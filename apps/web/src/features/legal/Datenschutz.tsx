@@ -184,21 +184,20 @@ export function Datenschutz() {
         und Konto oder E-Mail-Adresse.
       </p>
       <p>
-        Zugangscodes enthalten nur die Schule und die Zugangsart „Schülerin oder Schüler“ oder
-        „Lehrkraft“. Sie enthalten keinen Namen und keine Klasse. Ihren Namen tragen Sie selbst ein,
-        und er liegt nur verschlüsselt bei uns. Automatisch importierte Schuldaten werden nicht
-        allein aufgrund gleicher Namen oder E-Mail-Adressen mit Ihrem Konto verknüpft.
+        Zugangscodes enthalten nur die Schule, keinen Namen und keine Klasse. Ihren Namen tragen Sie
+        selbst ein, und er liegt nur verschlüsselt bei uns. Automatisch importierte Schuldaten
+        werden nicht allein aufgrund gleicher Namen oder E-Mail-Adressen mit Ihrem Konto verknüpft.
       </p>
 
       <h3>Speicherung auf dem Gerät</h3>
       <p>
         Studienbuch speichert Ihre Daten zuerst in einer Datenbank auf Ihrem Gerät und gleicht sie
         mit unseren Servern ab, sobald eine Verbindung besteht. Die App ist dadurch auch ohne Netz
-        nutzbar. Im Browser liegen diese Datenbank, ein Sitzungscookie und ein Schlüssel, der Ihre
-        Daten auf diesem Gerät schützt, im Speicher des Browsers. Das ist für den von Ihnen
-        angeforderten Dienst unbedingt erforderlich (§&nbsp;25 Absatz&nbsp;2 Nummer&nbsp;2 TDDDG).
-        Auf einem öffentlichen Computer können Sie bei der Anmeldung wählen, dass beim Abmelden
-        alles aus dem Browser gelöscht wird.
+        nutzbar. Im Browser liegen diese Datenbank, Ihr Anmeldeschlüssel (Sitzungstoken) und ein
+        Schlüssel, der Ihre Daten auf diesem Gerät schützt, im Speicher des Browsers. Das ist für
+        den von Ihnen angeforderten Dienst unbedingt erforderlich (§&nbsp;25 Absatz&nbsp;2
+        Nummer&nbsp;2 TDDDG). Auf einem öffentlichen Computer können Sie bei der Anmeldung wählen,
+        dass beim Abmelden alles aus dem Browser gelöscht wird.
       </p>
 
       <h3>Wiederherstellung</h3>
