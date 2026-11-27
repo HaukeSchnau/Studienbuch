@@ -142,10 +142,10 @@ export function Datenschutz() {
           IP-Adressen speichern wir dabei nicht.
         </li>
         <li>
-          Öffnet ein Gerät die Schlüsselsicherung Ihres Kontos, mit einem Passkey oder der
-          Notfallkarte, speichern wir den Zeitpunkt und das Verfahren, bei einem Passkey auch dessen
-          Kennung. Damit begrenzen wir diese Öffnungen auf 20 am Tag, und auf Ihre Anfrage können
-          wir nachvollziehen, ob es Öffnungen gab, die Sie nicht selbst vorgenommen haben.
+          Ruft ein Gerät die Schlüsselsicherung Ihres Kontos ab, um sie mit einem Passkey oder der
+          Notfallkarte zu öffnen, speichern wir den Zeitpunkt und das Verfahren, bei einem Passkey
+          auch dessen Kennung. Damit begrenzen wir diese Abrufe auf 20 am Tag, und auf Ihre Anfrage
+          nennen wir Ihnen diese Einträge, damit Sie prüfen können, ob alle von Ihnen stammen.
         </li>
         <li>
           beim Versand von Konto-E-Mails die Empfängeradresse, den Nachrichteninhalt und technische
@@ -277,7 +277,7 @@ export function Datenschutz() {
       <p>
         Konten und die zugehörigen Zugangsdaten speichern wir, solange das Konto besteht.
         Abgelaufene Sitzungen sowie Bestätigungs- und Wiederherstellungstoken löscht der Server
-        stündlich. Diese Einträge zu Öffnungen der Schlüsselsicherung löschen wir nach
+        stündlich. Diese Einträge zu Abrufen der Schlüsselsicherung löschen wir nach
         12&nbsp;Monaten; löschen Sie Ihr Konto, löschen wir sie mit ihm. Ihr Konto können Sie
         jederzeit in der App löschen. Geräte, die bei der Löschung noch angemeldet sind, löschen
         ihre Kopie, sobald sie sich wieder verbinden. Auf anderen Geräten bleiben Ihre Einträge, bis
