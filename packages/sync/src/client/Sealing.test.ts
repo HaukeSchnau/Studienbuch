@@ -66,7 +66,7 @@ const unlockWith = (rootKey: Uint8Array, generation: number) =>
   });
 
 const onEachDriver = <E>(body: (driver: Devices.Driver) => Effect.Effect<void, E>) =>
-  Effect.forEach(Devices.drivers, body, { discard: true });
+  Effect.forEach(Devices.drivers, body, { concurrency: 1, discard: true });
 
 /** Lena's notebook as the server lists it. */
 const notebook = (version: number, keyEpoch: number | null) => [
@@ -591,7 +591,7 @@ describe("Seal", () => {
             a,
           );
         }).pipe(Effect.scoped),
-      { discard: true },
+      { concurrency: 1, discard: true },
     ),
   );
 
@@ -971,7 +971,7 @@ describe("Seal", () => {
             yield* Devices.space("nb-lena", "notebook", "owner");
             yield* create("n1", "Mathe");
 
-            const lost: Scripted.PushAnswer = () => Effect.fail(new Replication.Disconnected());
+            const lost: Scripted.PushAnswer = () => Effect.fail(Replication.Disconnected.make());
 
             const server = Scripted.scripted({
               push: [lost, Scripted.applyAll],
@@ -996,7 +996,7 @@ describe("Seal", () => {
     onEachDriver((driver) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const lost: Scripted.PushAnswer = () => Effect.fail(new Replication.Disconnected());
+        const lost: Scripted.PushAnswer = () => Effect.fail(Replication.Disconnected.make());
 
         const server = Scripted.scripted({
           push: [lost, Scripted.applyAll],
@@ -1014,13 +1014,16 @@ describe("Seal", () => {
 
               if (Option.isNone(key)) return yield* Effect.die("No space key");
 
-              return yield* Effect.forEach(["n3", "n4"], (id) =>
-                SealedRow.seal(
-                  { space: "nb-lena", id, table: "Note", json: '{"title":"Andere"}' },
-                  Devices.actor,
-                  0,
-                  key.value,
-                ),
+              return yield* Effect.forEach(
+                ["n3", "n4"],
+                (id) =>
+                  SealedRow.seal(
+                    { space: "nb-lena", id, table: "Note", json: '{"title":"Andere"}' },
+                    Devices.actor,
+                    0,
+                    key.value,
+                  ),
+                { concurrency: 1 },
               );
             }),
             engine("a"),
@@ -1232,7 +1235,7 @@ describe("Seal", () => {
               pull: [
                 () =>
                   Effect.fail(
-                    new Protocol.EpochChanged({ syncEpoch: "epoch-2", lastMutationId: 0 }),
+                    Protocol.EpochChanged.make({ syncEpoch: "epoch-2", lastMutationId: 0 }),
                   ),
                 Scripted.page({
                   syncEpoch: "epoch-2",
@@ -1272,7 +1275,7 @@ describe("Seal", () => {
           Ports.DeviceSecrets.of({
             get: (name) =>
               locked
-                ? Effect.fail(new Ports.SecretsUnavailable({ secret: name }))
+                ? Effect.fail(Ports.SecretsUnavailable.make({ secret: name }))
                 : Effect.sync(() => Option.fromNullishOr(stored.get(name))),
             set: (name, value) => Effect.sync(() => void stored.set(name, value)),
             remove: (name) => Effect.sync(() => void stored.delete(name)),
@@ -1499,10 +1502,12 @@ describe("Seal", () => {
               yield* create("n1", "Mathe");
               yield* create("n2", "Deutsch");
 
-              const lost: Scripted.PushAnswer = () => Effect.fail(new Replication.Disconnected());
+              const lost: Scripted.PushAnswer = () => Effect.fail(Replication.Disconnected.make());
 
               const restored: Scripted.PushAnswer = () =>
-                Effect.fail(new Protocol.EpochChanged({ syncEpoch: "epoch-2", lastMutationId: 0 }));
+                Effect.fail(
+                  Protocol.EpochChanged.make({ syncEpoch: "epoch-2", lastMutationId: 0 }),
+                );
 
               const server = Scripted.scripted({
                 push: [lost, restored, Scripted.applyAll],
@@ -1518,8 +1523,10 @@ describe("Seal", () => {
               yield* Effect.exit(replicate(server.remote));
               yield* replicate(server.remote);
 
-              const sent = yield* Effect.forEach(server.pushes, (request) =>
-                encodeCommands(request.commands),
+              const sent = yield* Effect.forEach(
+                server.pushes,
+                (request) => encodeCommands(request.commands),
+                { concurrency: 1 },
               );
 
               expect(sent, driver).toHaveLength(3);

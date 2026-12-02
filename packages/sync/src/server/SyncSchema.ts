@@ -8,7 +8,7 @@ import { Sync } from "../definition/Sync.ts";
 export * as SyncSchema from "./SyncSchema.ts";
 
 export class Service extends Context.Service<Service, Sync.Definition>()(
-  "@stu/sync/server/SyncSchema",
+  "@stu/sync/server/SyncSchema/Service",
 ) {}
 
 /** Dies on the first rule the definition breaks, so a broken build never serves. */

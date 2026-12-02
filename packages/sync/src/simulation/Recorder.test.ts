@@ -37,7 +37,7 @@ describe("Recorder", () => {
       const bytes = new TextEncoder().encode(marker);
 
       const lines = yield* recorded(
-        Effect.fail(new Refused({ message: `refused ${marker}` })).pipe(
+        Effect.fail(Refused.make({ message: `refused ${marker}` })).pipe(
           Effect.withSpan("Sync.push", { attributes: { ct: bytes } }),
         ),
       );

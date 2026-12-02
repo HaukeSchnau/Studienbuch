@@ -115,24 +115,27 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
     json: yield* json(NotebookProfile.Row, { displayName: displayNames[persona] }),
   };
 
-  const entries = yield* Effect.forEach(homework[persona], (entry, index) =>
-    Effect.gen(function* () {
-      const fields: HomeworkJson = {
-        courseId: entry.course,
-        title: entry.title,
-        dueOn: yield* day(entry.due),
-      };
+  const entries = yield* Effect.forEach(
+    homework[persona],
+    (entry, index) =>
+      Effect.gen(function* () {
+        const fields: HomeworkJson = {
+          courseId: entry.course,
+          title: entry.title,
+          dueOn: yield* day(entry.due),
+        };
 
-      if (entry.description !== undefined) fields.description = entry.description;
+        if (entry.description !== undefined) fields.description = entry.description;
 
-      if (entry.done === true) fields.doneOn = yield* day(entry.due - 1);
+        if (entry.done === true) fields.doneOn = yield* day(entry.due - 1);
 
-      return {
-        table: Homework.Row.name,
-        id: yield* entryId(notebook, index),
-        json: yield* json(Homework.Row, fields),
-      };
-    }),
+        return {
+          table: Homework.Row.name,
+          id: yield* entryId(notebook, index),
+          json: yield* json(Homework.Row, fields),
+        };
+      }),
+    { concurrency: 1 },
   );
 
   return [profile, ...entries];
@@ -165,13 +168,16 @@ export const seal = Effect.fn("DemoNotebooks.seal")(function* (
   const key = yield* SpaceKey.generate;
   const box = yield* SpaceKey.box(notebook, [{ epoch: 0, key }], record, keys);
 
-  const writes = yield* Effect.forEach(yield* rows(persona, today), (row) =>
-    Effect.map(SealedRow.seal({ space: notebook, ...row }, account, 0, key), (sealed) => ({
-      space: notebook,
-      id: row.id,
-      base: Command.Absent.make({}),
-      ...sealed,
-    })),
+  const writes = yield* Effect.forEach(
+    yield* rows(persona, today),
+    (row) =>
+      Effect.map(SealedRow.seal({ space: notebook, ...row }, account, 0, key), (sealed) => ({
+        space: notebook,
+        id: row.id,
+        base: Command.Absent.make({}),
+        ...sealed,
+      })),
+    { concurrency: 1 },
   );
 
   const [client] = yield* sql<{ readonly last: number }>`

@@ -6,7 +6,7 @@ import type { Scope } from "./scope.ts";
 
 /** A file in rules/: the rule, and where it runs unless it runs everywhere. */
 interface RuleModule {
-  readonly default: Rule;
+  readonly rule: Rule;
   readonly scope?: Scope;
 }
 
@@ -16,7 +16,7 @@ const directory = new URL("rules/", import.meta.url);
 const modules = await Promise.all(
   NodeFS.readdirSync(directory)
     .filter((file) => file.endsWith(".ts"))
-    .sort()
+    .toSorted()
     .map(async (file) => {
       const module: RuleModule = await import(new URL(file, directory).href);
 
@@ -27,7 +27,7 @@ const modules = await Promise.all(
 /** Studienbuch's own rules: the conventions in AGENTS.md that a linter can check. */
 export default definePlugin({
   meta: { name: "studienbuch" },
-  rules: Object.fromEntries(modules.map(({ name, default: rule }) => [name, rule])),
+  rules: Object.fromEntries(modules.map(({ name, rule }) => [name, rule])),
 });
 
 const error = (name: string) => [`studienbuch/${name}`, "error"] as const;

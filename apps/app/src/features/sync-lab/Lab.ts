@@ -45,7 +45,7 @@ const allowed = Layer.effect(Faults.Allowed)(
 
     return System.isDevelopmentOrPreview(environment)
       ? { environment }
-      : yield* new Unavailable({ environment });
+      : yield* Unavailable.make({ environment });
   }).pipe(Effect.scoped),
 );
 
@@ -61,10 +61,13 @@ export class Service extends Context.Service<
     /** The server's view of the devices' spaces and clients, `None` while it doesn't answer. */
     readonly server: Stream.Stream<Option.Option<Inspect.Response>>;
   }
->()("SyncLab.Service") {}
+>()("@stu/app/features/sync-lab/Lab/Service") {}
 
 const make = Effect.gen(function* () {
-  const devices = yield* Effect.all(Record.map(LabDevice.specs, LabDevice.make));
+  const devices = yield* Effect.all(Record.map(LabDevice.specs, LabDevice.make), {
+    concurrency: 1,
+  });
+
   // The newest snapshot of each device, for the server panel's question and the forges.
   const newest = new Map<LabDevice.Id, LabDevice.Snapshot>();
 
@@ -75,9 +78,9 @@ const make = Effect.gen(function* () {
     );
   }
 
-  const tokens = Effect.forEach(Object.values(devices), (each) => Effect.option(each.token)).pipe(
-    Effect.map((all) => Option.firstSomeOf(all.map(Option.flatten))),
-  );
+  const tokens = Effect.forEach(Object.values(devices), (each) => Effect.option(each.token), {
+    concurrency: 1,
+  }).pipe(Effect.map((all) => Option.firstSomeOf(all.map(Option.flatten))));
 
   const ask = Effect.gen(function* () {
     const token = yield* tokens;
@@ -182,7 +185,7 @@ const otherNotebook = (device: LabDevice.LabDevice, all: Service["Service"]) =>
             ],
       ),
     ),
-  ).pipe(Effect.mapError(() => new NoOtherNotebook()));
+  ).pipe(Effect.mapError(() => NoOtherNotebook.make()));
 
 const perform = Effect.fn("SyncLab.perform")(function* (action: Action) {
   const all = yield* lab;

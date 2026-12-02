@@ -1,7 +1,7 @@
 import { useAtom } from "@effect/atom-react";
 import { Checkbox } from "@stu/ui/Checkbox";
 
-import { publicComputer } from "../../infra/device/publicComputer.ts";
+import { publicComputer } from "../../infra/device/public-computer.ts";
 import { AccountState } from "../account/AccountState.ts";
 
 /**

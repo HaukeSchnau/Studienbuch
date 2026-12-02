@@ -13,7 +13,7 @@ import { Pool } from "pg";
  * `sql.withTransaction` joins that transaction (ADR 0012).
  */
 export class Drizzle extends Context.Service<Drizzle, PgDrizzle.EffectPgDatabase>()(
-  "Database.Drizzle",
+  "@stu/server/infra/database/Database/Drizzle",
 ) {}
 
 // The pools beside `serve`'s own: `prepare`'s, an operator's console's and Better Auth's.

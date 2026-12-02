@@ -113,36 +113,44 @@ const readEntries = (
     ? client.timetable.getEntriesForResources({ resourceType: type, resources, ...range }).pipe(
         Effect.orDie,
         Effect.flatMap((results) =>
-          Effect.forEach(results, ({ resource, result }) =>
-            // A school day WebUntis left out or wouldn't show, or explained with an error, is no
-            // evidence of an empty timetable. A day it hid from the account is left out instead.
-            Result.isSuccess(result) &&
-            result.success.errors.length === 0 &&
-            result.success.days.every(
-              (day) => WebUntisEntry.shown(day) || WebUntisEntry.hidden(day),
-            ) &&
-            schoolDays.every((day) => result.success.days.some((each) => each.date.startsWith(day)))
-              ? Effect.succeed({
-                  resource,
-                  days: result.success.days.filter(WebUntisEntry.shown),
-                  hidden: result.success.days
-                    .filter(WebUntisEntry.hidden)
-                    .map((day) => day.date.slice(0, 10)),
-                })
-              : Effect.fail(new Incomplete({ read: `${type} ${resource} ${range.start}` })),
+          Effect.forEach(
+            results,
+            ({ resource, result }) =>
+              // A school day WebUntis left out or wouldn't show, or explained with an error, is no
+              // evidence of an empty timetable. A day it hid from the account is left out instead.
+              Result.isSuccess(result) &&
+              result.success.errors.length === 0 &&
+              result.success.days.every(
+                (day) => WebUntisEntry.shown(day) || WebUntisEntry.hidden(day),
+              ) &&
+              schoolDays.every((day) =>
+                result.success.days.some((each) => each.date.startsWith(day)),
+              )
+                ? Effect.succeed({
+                    resource,
+                    days: result.success.days.filter(WebUntisEntry.shown),
+                    hidden: result.success.days
+                      .filter(WebUntisEntry.hidden)
+                      .map((day) => day.date.slice(0, 10)),
+                  })
+                : Effect.fail(Incomplete.make({ read: `${type} ${resource} ${range.start}` })),
+            { concurrency: 1 },
           ),
         ),
       )
     : Effect.succeed([]);
 
-const incomplete = (read: string) => () => new Incomplete({ read });
+const incomplete = (read: string) => () => Incomplete.make({ read });
 
-type Range = { readonly start: string; readonly end: string };
+interface Range {
+  readonly start: string;
+  readonly end: string;
+}
 
 /** The parts of `a` that lie within `b`. */
 const within = (a: Range, b: Range): ReadonlyArray<Range> => {
-  const start = [a.start, b.start].sort()[1] ?? a.start;
-  const end = [a.end, b.end].sort()[0] ?? a.end;
+  const start = [a.start, b.start].toSorted()[1] ?? a.start;
+  const end = [a.end, b.end].toSorted()[0] ?? a.end;
 
   return start <= end ? [{ start, end }] : [];
 };
@@ -250,7 +258,7 @@ export const readViews = Effect.fn("Truth.readViews")(function* (
               previousRooms,
               plannedTeachers: idsOf(teacherNames.planned, teacherIds),
               subjects: WebUntisEntry.names(entry, "SUBJECT").current,
-              classes: [...new Set([...classNames.current, ...classNames.removed])].sort(),
+              classes: [...new Set([...classNames.current, ...classNames.removed])].toSorted(),
             };
           }),
         );
@@ -379,7 +387,7 @@ export const build = Effect.fn("Truth.build")(function* (corpus: Corpus.Corpus) 
   const appData = yield* client.app.getData.pipe(Effect.mapError(incomplete("app data")));
 
   return {
-    days: [...weekOf.keys()].sort(),
+    days: [...weekOf.keys()].toSorted(),
     weekOf,
     views: [...views.values()],
     changes: entries.filter((entry) => entry.status !== "Regular"),

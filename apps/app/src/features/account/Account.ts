@@ -130,7 +130,7 @@ const reasons = new Map<string, Reason>(
 );
 
 const problem = (error: AuthApi.Refused | AuthApi.Unreachable | AuthApi.ServerFailed) =>
-  new Problem({
+  Problem.make({
     reason:
       error._tag === "AuthApi.Unreachable"
         ? "offline"
@@ -148,7 +148,7 @@ const passkeyReasons: Record<Passkeys.Failed["reason"], Reason> = {
 };
 
 const passkeyProblem = (error: Passkeys.Failed) =>
-  new Problem({ reason: passkeyReasons[error.reason] });
+  Problem.make({ reason: passkeyReasons[error.reason] });
 
 /**
  * Refuses a new session while the device still holds another account whose session ended: its
@@ -159,7 +159,7 @@ const refuseOther = (
   signedIn: AuthApi.SignedIn,
 ): Effect.Effect<void, Problem> =>
   Option.exists(held, (signed) => signed.accountId !== signedIn.accountId)
-    ? Effect.fail(new Problem({ reason: "other-account" }))
+    ? Effect.fail(Problem.make({ reason: "other-account" }))
     : Effect.void;
 
 /** Ends a session the device didn't keep, so it doesn't wait on the server for 90 days. */
@@ -180,7 +180,7 @@ const refuseOtherAccount = Effect.fn("Account.refuseOtherAccount")(function* (
 /** Refuses a sign-up while the device holds an account, before anything leaves the device. */
 const refuseAnyAccount = Effect.flatMap(SessionStore.Service, (store) =>
   Effect.flatMap(store.current, (current) =>
-    Option.isSome(current) ? Effect.fail(new Problem({ reason: "other-account" })) : Effect.void,
+    Option.isSome(current) ? Effect.fail(Problem.make({ reason: "other-account" })) : Effect.void,
   ),
 );
 
@@ -203,13 +203,13 @@ const keep = Effect.fn("Account.keep")(function* <R = never>(
 ) {
   const store = yield* SessionStore.Service;
   const forgetting = yield* Forgetting.Service;
-  const failed = () => Effect.fail(new Problem({ reason: "failed" }));
+  const failed = () => Effect.fail(Problem.make({ reason: "failed" }));
 
   const install = Effect.gen(function* () {
     const { generation } = yield* SubscriptionRef.get(store.attempt);
 
     if (Option.exists(yield* Began, (began) => began !== generation)) {
-      return yield* new Problem({ reason: "signed-out" });
+      return yield* Problem.make({ reason: "signed-out" });
     }
 
     const held = yield* store.current;
@@ -248,11 +248,11 @@ export const signInAsPersona = Effect.fn("Account.signInAsPersona")(function* (
   publicComputer: boolean,
 ) {
   const api = yield* AuthApi.Service;
-  const noPersonas = () => Effect.fail(new Problem({ reason: "no-personas" }));
+  const noPersonas = () => Effect.fail(Problem.make({ reason: "no-personas" }));
 
   const signedIn = yield* api.personaSignIn(persona).pipe(
     Effect.catchTags({
-      "AuthApi.Unreachable": () => Effect.fail(new Problem({ reason: "offline" })),
+      "AuthApi.Unreachable": () => Effect.fail(Problem.make({ reason: "offline" })),
       "Demo.Unavailable": noPersonas,
       "Demo.NotSeeded": noPersonas,
     }),
@@ -261,7 +261,7 @@ export const signInAsPersona = Effect.fn("Account.signInAsPersona")(function* (
   if (signedIn.accountId !== Demo.accounts[persona]) {
     yield* endUnkept(signedIn);
 
-    return yield* new Problem({ reason: "failed" });
+    return yield* Problem.make({ reason: "failed" });
   }
 
   yield* keep(signedIn, publicComputer, true).pipe(Effect.tapError(() => endUnkept(signedIn)));
@@ -296,7 +296,7 @@ export const signUp = Effect.fn("Account.signUp")(function* (
 const checkAddress = (email: string) =>
   Accounts.isAddress(email.trim())
     ? Effect.void
-    : Effect.fail(new Problem({ reason: "invalid-email" }));
+    : Effect.fail(Problem.make({ reason: "invalid-email" }));
 
 export const sendCode = Effect.fn("Account.sendCode")(function* (email: string) {
   const api = yield* AuthApi.Service;
@@ -363,7 +363,7 @@ export class Confirmations extends Context.Service<
      */
     readonly newPasskeyAccount: Ref.Ref<Option.Option<PasskeyAccount>>;
   }
->()("Account.Confirmations") {}
+>()("@stu/app/features/account/Account/Confirmations") {}
 
 /**
  * Runs a sign-in, a sign-up or an account's confirmation as the device's one attempt
@@ -381,7 +381,7 @@ export const attempt = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       (began): Effect.Effect<A, E | Problem, R> =>
         Option.isSome(began)
           ? Effect.provideService(effect, Began, began)
-          : Effect.fail(new Problem({ reason: "busy" })),
+          : Effect.fail(Problem.make({ reason: "busy" })),
       Option.match({
         onNone: () => Effect.void,
         onSome: (generation) => endAttempt(store, generation),
@@ -455,13 +455,16 @@ const restore = Effect.gen(function* () {
 });
 
 export const confirmations = Layer.effect(Confirmations)(
-  Effect.all({
-    current: SubscriptionRef.make(Option.none<Confirmed>()),
-    guard: Semaphore.make(1),
-    signingUp: Effect.flatMap(restore, SubscriptionRef.make),
-    newCard: Ref.make(Option.none<Redacted.Redacted<Uint8Array>>()),
-    newPasskeyAccount: Ref.make(Option.none<PasskeyAccount>()),
-  }),
+  Effect.all(
+    {
+      current: SubscriptionRef.make(Option.none<Confirmed>()),
+      guard: Semaphore.make(1),
+      signingUp: Effect.flatMap(restore, SubscriptionRef.make),
+      newCard: Ref.make(Option.none<Redacted.Redacted<Uint8Array>>()),
+      newPasskeyAccount: Ref.make(Option.none<PasskeyAccount>()),
+    },
+    { concurrency: 1 },
+  ),
 );
 
 /** Sets the sign-up waiting for its code, and keeps it on the device without its password. */
@@ -506,7 +509,7 @@ export const confirmEmail = Effect.fn("Account.confirmEmail")(function* (
     ? Option.some(Redacted.make(password.value))
     : Option.flatMap(pending, (waiting) => waiting.password);
 
-  if (Option.isNone(known)) return yield* new Problem({ reason: "password-needed" });
+  if (Option.isNone(known)) return yield* Problem.make({ reason: "password-needed" });
 
   const signedIn = yield* api
     .confirmEmail(
@@ -520,7 +523,7 @@ export const confirmEmail = Effect.fn("Account.confirmEmail")(function* (
         const found = problem(error);
 
         return found.reason === "wrong-password"
-          ? new Problem({ reason: "password-mismatch" })
+          ? Problem.make({ reason: "password-mismatch" })
           : found;
       }),
     );
@@ -557,7 +560,7 @@ export const finish = Effect.fn("Account.finish")(function* (
   return yield* Effect.gen(function* () {
     const confirmed = yield* Effect.fromOption(
       confirmedFor(yield* SubscriptionRef.get(current), email),
-    ).pipe(Effect.mapError(() => new Problem({ reason: "failed" })));
+    ).pipe(Effect.mapError(() => Problem.make({ reason: "failed" })));
 
     const added = withPasskey
       ? Option.some(yield* addPasskey(confirmed.signedIn.token, publicComputer))
@@ -649,7 +652,7 @@ const keepWithCard = Effect.fn("Account.keepWithCard")(function* (
   yield* keep(signedIn, chosen, false, hold).pipe(Effect.onError(() => offer.withdraw(card)));
 });
 
-const cardNotKept = Effect.fail(new Problem({ reason: "card-not-kept" }));
+const cardNotKept = Effect.fail(Problem.make({ reason: "card-not-kept" }));
 
 /**
  * Creates an account without an address whose Notfallkarte signs up, on a device without
@@ -690,8 +693,8 @@ export const signUpWithCard = Effect.fn("Account.signUpWithCard")(function* (
     )
     .pipe(
       Effect.catchTags({
-        "Forgetting.Unfinished": () => Effect.fail(new Problem({ reason: "failed" })),
-        "Keychain.Unavailable": () => Effect.fail(new Problem({ reason: "failed" })),
+        "Forgetting.Unfinished": () => Effect.fail(Problem.make({ reason: "failed" })),
+        "Keychain.Unavailable": () => Effect.fail(Problem.make({ reason: "failed" })),
       }),
     );
 

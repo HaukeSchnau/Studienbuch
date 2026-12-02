@@ -37,7 +37,7 @@ export class Service extends Context.Service<
     /** The ticket's admission, once, within its lifetime, unless its session was revoked since. */
     readonly redeem: (ticket: string) => Effect.Effect<Option.Option<Admission>>;
   }
->()("@stu/sync/server/Tickets") {}
+>()("@stu/sync/server/Tickets/Service") {}
 
 export const layer = Layer.effect(
   Service,
@@ -64,7 +64,7 @@ export const layer = Layer.effect(
       yield* Effect.forEach(
         held.slice(0, Math.max(0, held.length - perSession + 1)),
         ([ticket]) => Cache.invalidate(open, ticket),
-        { discard: true },
+        { concurrency: 1, discard: true },
       );
 
       const ticket = Base64Url.encode(yield* Effect.orDie(crypto.randomBytes(32)));

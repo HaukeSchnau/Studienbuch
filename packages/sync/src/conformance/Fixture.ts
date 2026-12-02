@@ -82,13 +82,16 @@ const decodeCase = Schema.decodeUnknownEffect(Case);
 export const decode = Effect.fn("Fixture.decode")(function* (text: string) {
   const [, ...lines] = text.split("\n").filter((line) => line !== "");
 
-  return yield* Effect.forEach(lines, (line) =>
-    Effect.map(decodeCase(JSON.parse(line, revive)), ({ name, steps, outcomes, stored }) => ({
-      name,
-      steps,
-      // The outcomes and stored rows every engine agreed on, encoded as `encode` does. The engines
-      // wrote them in this key order, which the traces keep.
-      expected: JSON.stringify({ outcomes, stored }, nonFinite),
-    })),
+  return yield* Effect.forEach(
+    lines,
+    (line) =>
+      Effect.map(decodeCase(JSON.parse(line, revive)), ({ name, steps, outcomes, stored }) => ({
+        name,
+        steps,
+        // The outcomes and stored rows every engine agreed on, encoded as `encode` does. The engines
+        // wrote them in this key order, which the traces keep.
+        expected: JSON.stringify({ outcomes, stored }, nonFinite),
+      })),
+    { concurrency: 1 },
   );
 });

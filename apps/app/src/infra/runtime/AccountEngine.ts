@@ -57,7 +57,7 @@ const forApp = (accountId: string, publicComputer: boolean) =>
  * its keys, forks into it, so sign-out stops it with the engine.
  */
 export class EngineScope extends Context.Service<EngineScope, Scope.Scope>()(
-  "AccountEngine.EngineScope",
+  "@stu/app/infra/runtime/AccountEngine/EngineScope",
 ) {}
 
 /**
@@ -114,7 +114,7 @@ export class Engines extends Context.Service<
       session: Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | Forgetting.Unfinished | Keychain.Unavailable, R>;
   }
->()("AccountEngine.Engines") {}
+>()("@stu/app/infra/runtime/AccountEngine/Engines") {}
 
 /**
  * The commands waiting for the server as the question before sign-out shows them: the client id
@@ -175,7 +175,9 @@ export const engines = Layer.effect(Engines)(
       });
 
     yield* Effect.addFinalizer(() =>
-      turns.withPermit(Effect.forEach([...running.keys()], stop, { discard: true })),
+      turns.withPermit(
+        Effect.forEach([...running.keys()], stop, { concurrency: 1, discard: true }),
+      ),
     );
 
     return Engines.of({
@@ -187,13 +189,13 @@ export const engines = Layer.effect(Engines)(
               (signed) => signed.accountId === accountId,
             );
 
-            if (Option.isNone(session)) return yield* new SignedOut({ accountId });
+            if (Option.isNone(session)) return yield* SignedOut.make({ accountId });
             const known = running.get(accountId);
 
             if (known !== undefined) return known.context;
 
             if ((yield* Effect.provide(Forgetting.pending, device)).includes(accountId)) {
-              return yield* new SignedOut({ accountId });
+              return yield* SignedOut.make({ accountId });
             }
 
             const scope = yield* Scope.make();
@@ -216,7 +218,7 @@ export const engines = Layer.effect(Engines)(
             const gated = <A, E>(write: Effect.Effect<A, E>) =>
               writes.withPermit(
                 Effect.flatMap(Ref.get(stopped), (done) =>
-                  done ? Effect.die(new SignedOut({ accountId })) : write,
+                  done ? Effect.die(SignedOut.make({ accountId })) : write,
                 ),
               );
 
@@ -266,7 +268,7 @@ export const engines = Layer.effect(Engines)(
                 );
 
                 if (moreThan(now, unsent.value)) {
-                  return yield* new MoreUnsent({ newest: now.newest });
+                  return yield* MoreUnsent.make({ newest: now.newest });
                 }
               }
 

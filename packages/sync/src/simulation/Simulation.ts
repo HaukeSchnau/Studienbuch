@@ -361,7 +361,10 @@ const newerProfile = Effect.fnUntraced(function* (account: World.Account) {
   const notebook = World.accounts[account];
 
   const ct = Uint8Array.from(
-    yield* Effect.all(Array.from({ length: 64 }, () => Random.nextIntBetween(0, 255))),
+    yield* Effect.all(
+      Array.from({ length: 64 }, () => Random.nextIntBetween(0, 255)),
+      { concurrency: 1 },
+    ),
   );
 
   return yield* sql.withTransaction(
@@ -381,7 +384,7 @@ const newerProfile = Effect.fnUntraced(function* (account: World.Account) {
         return yield* Effect.die(`The locked space ${notebook} disappeared`);
 
       const envelope = yield* encodeEnvelope(
-        new SealedRow.Envelope({
+        SealedRow.Envelope.make({
           format: SealedRow.format + 1,
           suite: CryptoSuite.id,
           keyEpoch: space.epoch,
@@ -1004,7 +1007,7 @@ export const run = (workload: Workload) =>
     const devices = [...world.devices.values()];
 
     const allIdle = Effect.map(
-      Effect.forEach(devices, (each) => each.idle),
+      Effect.forEach(devices, (each) => each.idle, { concurrency: 1 }),
       (idle) => idle.every(Boolean),
     );
 

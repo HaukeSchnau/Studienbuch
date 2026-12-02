@@ -523,16 +523,19 @@ describe.skipIf(Postgres18.socket === null)("Schools.publish on PostgreSQL 18", 
           yield* writer.reconcile(
             "am-wald",
             CourseOffering.Row,
-            yield* Effect.forEach(courses, (courseId) =>
-              Effect.map(
-                decodeOffering({
-                  courseId,
-                  termId: term,
-                  gradeLevels: [11],
-                  classIds: [],
-                }),
-                (row) => ({ id: `${courseId}@${term}`, row }),
-              ),
+            yield* Effect.forEach(
+              courses,
+              (courseId) =>
+                Effect.map(
+                  decodeOffering({
+                    courseId,
+                    termId: term,
+                    gradeLevels: [11],
+                    classIds: [],
+                  }),
+                  (row) => ({ id: `${courseId}@${term}`, row }),
+                ),
+              { concurrency: 1 },
             ),
           );
 
@@ -550,11 +553,14 @@ describe.skipIf(Postgres18.socket === null)("Schools.publish on PostgreSQL 18", 
             .createMany(
               Course.Space,
               "am-wald",
-              yield* Effect.forEach(courses, (key) =>
-                Effect.map(Schools.courseSpace(School.Id.make("am-wald"), key), (id) => ({
-                  id,
-                  key,
-                })),
+              yield* Effect.forEach(
+                courses,
+                (key) =>
+                  Effect.map(Schools.courseSpace(School.Id.make("am-wald"), key), (id) => ({
+                    id,
+                    key,
+                  })),
+                { concurrency: 1 },
               ),
             )
             .pipe(

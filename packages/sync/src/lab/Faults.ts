@@ -40,7 +40,7 @@ export * as Faults from "./Faults.ts";
 export class Allowed extends Context.Service<
   Allowed,
   { readonly environment: "development" | "preview" }
->()("@stu/sync/lab/Faults.Allowed") {}
+>()("@stu/sync/lab/Faults/Allowed") {}
 
 /**
  * A command the device never made, as a modified app sends it, which the server must refuse.
@@ -104,8 +104,8 @@ export const reorderWindow = Duration.seconds(1);
 export const droppedCode = 1006;
 
 /** What every call in flight on a dropped connection fails with, as a closed socket fails them. */
-export const dropped = new RpcClientError.RpcClientError({
-  reason: new Socket.SocketCloseError({ code: droppedCode }),
+export const dropped = RpcClientError.RpcClientError.make({
+  reason: Socket.SocketCloseError.make({ code: droppedCode }),
 });
 
 const encodeForge = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
@@ -127,7 +127,7 @@ export const make = Effect.gen(function* () {
   const emit = (fault: Event["fault"], detail: string) =>
     Effect.flatMap(Clock.currentTimeMillis, (at) => PubSub.publish(events, { fault, at, detail }));
 
-  const dropAll = Effect.suspend(() => Effect.all([...drops], { discard: true }));
+  const dropAll = Effect.suspend(() => Effect.all([...drops], { concurrency: 1, discard: true }));
 
   /** Disarms a one-shot fault and says whether it was armed. */
   const take = (fault: OneShot) =>
@@ -215,7 +215,7 @@ export const make = Effect.gen(function* () {
   const transport = (inner: Ports.Transport["Service"]): Ports.Transport["Service"] => ({
     connect: Effect.fnUntraced(function* (token) {
       if ((yield* SubscriptionRef.get(settings)).offline) {
-        return yield* new Ports.ConnectFailed({ reason: "unreachable" });
+        return yield* Ports.ConnectFailed.make({ reason: "unreachable" });
       }
 
       const outer = yield* Effect.scope;
@@ -247,6 +247,7 @@ export const make = Effect.gen(function* () {
         tags.clear();
 
         return Effect.forEach([...handlers.values()], (handler) => handler(failed), {
+          concurrency: 1,
           discard: true,
         }).pipe(
           Effect.andThen(Deferred.succeed(closedBy, droppedCode)),
@@ -260,7 +261,11 @@ export const make = Effect.gen(function* () {
         Effect.sync(() => drops.delete(drop)),
       );
 
-      type Message<A> = { readonly clientId: number; readonly message: A; readonly due: number };
+      interface Message<A> {
+        readonly clientId: number;
+        readonly message: A;
+        readonly due: number;
+      }
 
       const up = yield* Queue.unbounded<Message<RpcMessage.FromClientEncoded>>();
       const down = yield* Queue.unbounded<Message<RpcMessage.FromServerEncoded>>();

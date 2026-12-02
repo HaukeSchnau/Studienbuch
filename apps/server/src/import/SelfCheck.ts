@@ -185,7 +185,7 @@ export const score = (input: Input) => {
         student: student.id,
         term,
         opening: openingWeeks.map(({ week }) => week),
-        courses: [...courses].sort().map((course) => Course.Id.make(course)),
+        courses: [...courses].toSorted().map((course) => Course.Id.make(course)),
         exact,
       });
 

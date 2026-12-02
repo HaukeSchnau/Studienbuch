@@ -115,7 +115,7 @@ export const planned = (years: ReadonlyArray<Schoolyear>, today: string) => {
     .toSorted((a, b) => day(b.dateRange.end).localeCompare(day(a.dateRange.end)))[0];
 
   return current === undefined
-    ? Effect.fail(new NoCurrentYear({ today }))
+    ? Effect.fail(NoCurrentYear.make({ today }))
     : Effect.succeed(previous === undefined ? [current] : [current, previous]);
 };
 
@@ -197,12 +197,15 @@ const previousWindows = Effect.fn("CapturePlan.previousWindows")(function* (
       end: yield* addDays(boundary, 13),
       why: "two weeks either side of the term boundary",
     },
-    ...(yield* Effect.forEach(examWeeks, ([week, count]) =>
-      Effect.map(addDays(week, 6), (sunday) => ({
-        start: week,
-        end: sunday,
-        why: `a week with ${count} exams`,
-      })),
+    ...(yield* Effect.forEach(
+      examWeeks,
+      ([week, count]) =>
+        Effect.map(addDays(week, 6), (sunday) => ({
+          start: week,
+          end: sunday,
+          why: `a week with ${count} exams`,
+        })),
+      { concurrency: 1 },
     )),
     summer === undefined
       ? {

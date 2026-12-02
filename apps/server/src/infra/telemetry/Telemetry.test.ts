@@ -37,7 +37,7 @@ const postgres = Object.assign(
 describe("Telemetry.withoutText", () => {
   it("keeps a failure's tag, code, constraint and frames, and drops its messages and fields", () => {
     const shown = Cause.pretty(
-      Telemetry.withoutText(Cause.fail(new QueryFailed({ address, cause: postgres }))),
+      Telemetry.withoutText(Cause.fail(QueryFailed.make({ address, cause: postgres }))),
     );
 
     expect({
@@ -60,7 +60,7 @@ describe("Telemetry.withoutText", () => {
 class Received extends Context.Service<
   Received,
   Array<{ readonly path: string; readonly body: string }>
->()("TelemetryTest.Received") {}
+>()("@stu/server/infra/telemetry/Telemetry.test/Received") {}
 
 const collector = HttpRouter.serve(
   HttpRouter.add("POST", "/v1/*", (request) =>
@@ -100,7 +100,7 @@ const exporting = Layer.unwrap(
 layer(collector, { excludeTestServices: true })("Telemetry.layer", (it) => {
   it.effect("exports logs and spans over OTLP, a failure only as its tags and codes", () =>
     Effect.gen(function* () {
-      const failure = new QueryFailed({ address, cause: postgres });
+      const failure = QueryFailed.make({ address, cause: postgres });
 
       yield* Effect.logError("A query failed", Cause.fail(failure)).pipe(
         Effect.andThen(Effect.exit(Effect.withSpan(Effect.fail(failure), "Telemetry.test"))),

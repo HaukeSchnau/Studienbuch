@@ -96,7 +96,7 @@ const tag = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A,
   Effect.map(Effect.flip(effect), ({ _tag }) => _tag);
 
 const withBox = (patch: Partial<SpaceKey.KeyBox>, original: SpaceKey.KeyBox) =>
-  new SpaceKey.KeyBox({
+  SpaceKey.KeyBox.make({
     format: original.format,
     suite: original.suite,
     space: patch.space ?? original.space,
@@ -141,6 +141,7 @@ describe("openBox", () => {
           withBox({ keyEpoch: 5 }, box),
         ],
         (changed) => tag(SpaceKey.openBox(changed, "nb", lena1, lena1Record)),
+        { concurrency: 1 },
       );
 
       assert.deepStrictEqual(new Set(tags), new Set(["E2ee.Untrusted"]));
@@ -228,10 +229,13 @@ describe("openBox", () => {
         ...Array.from({ length: 32 }, (_, index) => flipped(box.enc, 1088 + index)),
       ];
 
-      const tags = yield* Effect.forEach(crafted, (enc) =>
-        Effect.flatMap(resigned(withBox({ enc }, box), lena1), (changed) =>
-          tag(SpaceKey.openBox(changed, "nb", lena1, lena1Record)),
-        ),
+      const tags = yield* Effect.forEach(
+        crafted,
+        (enc) =>
+          Effect.flatMap(resigned(withBox({ enc }, box), lena1), (changed) =>
+            tag(SpaceKey.openBox(changed, "nb", lena1, lena1Record)),
+          ),
+        { concurrency: 1 },
       );
 
       assert.isTrue(tags.every((name) => name === "E2ee.Malformed" || name === "E2ee.WrongSecret"));
@@ -247,7 +251,7 @@ describe("box", () => {
       const lowOrder = lena1Record.sealingKey.slice();
       lowOrder.fill(0, 1184);
 
-      const planted = new AccountKey.Record({
+      const planted = AccountKey.Record.make({
         format: lena1Record.format,
         suite: lena1Record.suite,
         accountId: lena1Record.accountId,
@@ -276,7 +280,7 @@ describe("openLink", () => {
       const { lena1, lena1Record, tomRecord } = yield* accounts;
       const historyLink = yield* SpaceKey.link("nb", current, older.key, lena1);
 
-      const changed = new SpaceKey.HistoryLink({
+      const changed = SpaceKey.HistoryLink.make({
         format: historyLink.format,
         suite: historyLink.suite,
         space: historyLink.space,

@@ -22,7 +22,7 @@ const TEST_DIRECTORY =
 const TESTING_MODULE = /(?:^|\/)[A-Z][A-Za-z\d]*Testing(?:\.tsx?)?$/u;
 
 /** Test doubles stay in tests. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

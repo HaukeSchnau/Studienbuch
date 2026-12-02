@@ -105,7 +105,7 @@ export const claim = Effect.fn("Lease.claim")(
 
     const pausedBy = current?.pausedBy ?? null;
 
-    return yield* pausedBy === null ? new Busy() : new Paused({ by: pausedBy });
+    return yield* pausedBy === null ? Busy.make() : Paused.make({ by: pausedBy });
   },
   Effect.catchTags({ SqlError: Effect.die }),
 );
@@ -162,7 +162,7 @@ export const pause = Effect.fn("Lease.pause")(
     `;
 
     if (paused === undefined) {
-      return yield* new PausedByOther({ by: (yield* state(school))?.pausedBy ?? "" });
+      return yield* PausedByOther.make({ by: (yield* state(school))?.pausedBy ?? "" });
     }
 
     // Each look reads the pause and the lease from one row: once its owner resumed, the pause it
@@ -172,7 +172,7 @@ export const pause = Effect.fn("Lease.pause")(
       const now = yield* DateTime.now;
       const current = yield* state(school);
 
-      if (current?.pausedBy !== by) return yield* new NotPausedBy({ by });
+      if (current?.pausedBy !== by) return yield* NotPausedBy.make({ by });
 
       return passed(current.leaseUntil, now);
     });
@@ -195,7 +195,7 @@ export const resume = Effect.fn("Lease.resume")(
       returning 1
     `;
 
-    if (resumed === undefined) return yield* new NotPausedBy({ by });
+    if (resumed === undefined) return yield* NotPausedBy.make({ by });
   },
   Effect.catchTags({ SqlError: Effect.die }),
 );

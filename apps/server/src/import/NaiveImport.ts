@@ -100,7 +100,7 @@ const changeKind = (entry: TimetableEntry, status: Lesson.Status) => {
   return WebUntisEntry.names(entry, "ROOM").removed.length > 0 ? "RoomChange" : "Other";
 };
 
-const union = (lists: ReadonlyArray<ReadonlyArray<string>>) => Arr.dedupe(lists.flat()).sort();
+const union = (lists: ReadonlyArray<ReadonlyArray<string>>) => Arr.dedupe(lists.flat()).toSorted();
 
 /** An entry as the view of a class showed it, before the run knows which course it is of. */
 interface Seen {
@@ -174,7 +174,7 @@ const merge = (rows: Arr.NonEmptyReadonlyArray<Row>): SchoolImport.ImportedLesso
 export const layer = Layer.effect(SchoolImport.Service)(
   Effect.gen(function* () {
     const client = yield* WebUntisClient;
-    const failed = (reason: string) => () => new SchoolImport.ImportFailed({ reason });
+    const failed = (reason: string) => () => SchoolImport.ImportFailed.make({ reason });
 
     const run = Effect.fn("NaiveImport.run")(function* (input: SchoolImport.ImportInput) {
       const { profile, window, nightly } = input;
@@ -189,10 +189,13 @@ export const layer = Layer.effect(SchoolImport.Service)(
       const { year } = held.value;
       const yearRange = { start: held.value.start, end: held.value.end };
 
-      const yearDates = yield* Effect.all({
-        start: decodeDate(yearRange.start),
-        end: decodeDate(yearRange.end),
-      }).pipe(Effect.mapError(failed("school year dates")));
+      const yearDates = yield* Effect.all(
+        {
+          start: decodeDate(yearRange.start),
+          end: decodeDate(yearRange.end),
+        },
+        { concurrency: 1 },
+      ).pipe(Effect.mapError(failed("school year dates")));
 
       const calendar = SchoolYear.around(yearDates.start);
       const yearId = ImportIds.schoolYear(yearDates.start);
@@ -678,7 +681,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
           ...[...links].map(([id, refs]) => ({ id, refs })),
           ...[...courseClasses].map(([id, ids]) => ({
             id,
-            refs: [...ids].sort((a, b) => a - b).map((each) => resource("CLASS", each)),
+            refs: [...ids].toSorted((a, b) => a - b).map((each) => resource("CLASS", each)),
           })),
           ...lastingClasses.map(({ webUntisId, shortName }) => ({
             id: ImportIds.schoolClass(yearId, shortName),

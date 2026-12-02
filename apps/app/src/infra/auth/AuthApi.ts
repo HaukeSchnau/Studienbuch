@@ -129,10 +129,13 @@ type Read<A> = (
 const userOf = HttpIncomingMessage.schemaBodyJson(Schema.Struct({ user: User }));
 
 const signedIn: Read<SignedIn> = (response) =>
-  Effect.all({
-    user: Effect.map(userOf(response), (body) => body.user),
-    token: Effect.fromOption(Headers.get(response.headers, "set-auth-token")),
-  }).pipe(Effect.map(({ user, token }) => ({ accountId: user.id, token: Redacted.make(token) })));
+  Effect.all(
+    {
+      user: Effect.map(userOf(response), (body) => body.user),
+      token: Effect.fromOption(Headers.get(response.headers, "set-auth-token")),
+    },
+    { concurrency: 1 },
+  ).pipe(Effect.map(({ user, token }) => ({ accountId: user.id, token: Redacted.make(token) })));
 
 const sessionExpiry = HttpIncomingMessage.schemaBodyJson(
   Schema.NullOr(Schema.Struct({ session: Schema.Struct({ expiresAt: Schema.String }) })),
@@ -239,7 +242,7 @@ export class Service extends Context.Service<
       persona: Demo.Persona,
     ) => Effect.Effect<SignedIn, Unreachable | Demo.Unavailable | Demo.NotSeeded>;
   }
->()("AuthApi.Service") {}
+>()("@stu/app/infra/auth/AuthApi/Service") {}
 
 // A 4xx answer carries Better Auth's error code. Anything else wrong is the server's problem.
 const checked = (
@@ -248,13 +251,13 @@ const checked = (
   if (response.status < 400) return Effect.succeed(response);
 
   if (response.status >= 500) {
-    return Effect.fail(new ServerFailed({ cause: `HTTP ${response.status}` }));
+    return Effect.fail(ServerFailed.make({ cause: `HTTP ${response.status}` }));
   }
 
   return refusal(response).pipe(
     Effect.map(({ code }) => code),
     Effect.orElseSucceed(() => (response.status === 429 ? "RATE_LIMITED" : "UNKNOWN")),
-    Effect.flatMap((code) => Effect.fail(new Refused({ status: response.status, code }))),
+    Effect.flatMap((code) => Effect.fail(Refused.make({ status: response.status, code }))),
   );
 };
 
@@ -287,10 +290,10 @@ export const layer = Layer.effect(Service)(
       handle: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, Failure>,
     ) =>
       client.execute(request).pipe(
-        Effect.mapError((cause) => new Unreachable({ cause })),
+        Effect.mapError((cause) => Unreachable.make({ cause })),
         Effect.flatMap(checked),
         Effect.flatMap(handle),
-        Deadline.within(() => new Unreachable({ cause: "no answer in time" })),
+        Deadline.within(() => Unreachable.make({ cause: "no answer in time" })),
       );
 
     const send = (request: HttpClientRequest.HttpClientRequest) =>
@@ -298,15 +301,18 @@ export const layer = Layer.effect(Service)(
 
     const read = <A>(request: HttpClientRequest.HttpClientRequest, body: Read<A>) =>
       exchange(request, (response) =>
-        Effect.mapError(body(response), (cause) => new ServerFailed({ cause })),
+        Effect.mapError(body(response), (cause) => ServerFailed.make({ cause })),
       );
 
     const ceremony = <A>(request: HttpClientRequest.HttpClientRequest, body: Read<A>) =>
       exchange(request, (response) =>
-        Effect.all({
-          options: body(response),
-          challenge: Effect.fromOption(Headers.get(response.headers, Accounts.challengeHeader)),
-        }).pipe(Effect.mapError((cause) => new ServerFailed({ cause }))),
+        Effect.all(
+          {
+            options: body(response),
+            challenge: Effect.fromOption(Headers.get(response.headers, Accounts.challengeHeader)),
+          },
+          { concurrency: 1 },
+        ).pipe(Effect.mapError((cause) => ServerFailed.make({ cause }))),
       );
 
     const withChallenge = (request: HttpClientRequest.HttpClientRequest, challenge: string) =>
@@ -358,25 +364,28 @@ export const layer = Layer.effect(Service)(
       signOut: (token) =>
         Effect.asVoid(send(HttpClientRequest.bearerToken(post("/sign-out", {}), token))),
       waysIn: (token) =>
-        Effect.all({
-          password: Effect.map(
-            read(
-              HttpClientRequest.bearerToken(HttpClientRequest.get("/get-session"), token),
-              sessionUser,
-            ),
-            (found) => found !== null && !Accounts.isPlaceholder(found.user.email),
-          ),
-          passkey: Effect.map(
-            read(
-              HttpClientRequest.bearerToken(
-                HttpClientRequest.get("/passkey/list-user-passkeys"),
-                token,
+        Effect.all(
+          {
+            password: Effect.map(
+              read(
+                HttpClientRequest.bearerToken(HttpClientRequest.get("/get-session"), token),
+                sessionUser,
               ),
-              passkeyList,
+              (found) => found !== null && !Accounts.isPlaceholder(found.user.email),
             ),
-            (passkeys) => passkeys.length > 0,
-          ),
-        }),
+            passkey: Effect.map(
+              read(
+                HttpClientRequest.bearerToken(
+                  HttpClientRequest.get("/passkey/list-user-passkeys"),
+                  token,
+                ),
+                passkeyList,
+              ),
+              (passkeys) => passkeys.length > 0,
+            ),
+          },
+          { concurrency: 1 },
+        ),
       passkeySignInOptions: ceremony(
         HttpClientRequest.get("/passkey/generate-authenticate-options"),
         requestOptions,
@@ -428,8 +437,8 @@ export const layer = Layer.effect(Service)(
       personaSignIn: (persona) =>
         demo["Demo.signIn"]({ persona }).pipe(
           Effect.map(({ account, token }) => ({ accountId: account, token: Redacted.make(token) })),
-          Effect.catchTags({ RpcClientError: (cause) => Effect.fail(new Unreachable({ cause })) }),
-          Deadline.within(() => new Unreachable({ cause: "no answer in time" })),
+          Effect.catchTags({ RpcClientError: (cause) => Effect.fail(Unreachable.make({ cause })) }),
+          Deadline.within(() => Unreachable.make({ cause: "no answer in time" })),
         ),
     };
   }),

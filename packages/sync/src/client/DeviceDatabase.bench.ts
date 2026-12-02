@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import type * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as SqlClient from "effect/sql/SqlClient";
-import { test } from "vitest";
+import { test } from "vite-plus/test";
 import ProbeMigrations from "../conformance/migrations/migrations.js";
 import { ProbeDevice } from "../conformance/ProbeDevice.ts";
 import { DeviceDatabase } from "./DeviceDatabase.ts";

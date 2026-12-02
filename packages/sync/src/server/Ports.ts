@@ -32,7 +32,7 @@ export class SessionResolver extends Context.Service<
     /** The ids of sessions as they are revoked, such as at sign-out on another device. */
     readonly revoked: Stream.Stream<string>;
   }
->()("@stu/sync/server/SessionResolver") {}
+>()("@stu/sync/server/Ports/SessionResolver") {}
 
 /**
  * The accounts `apps/server` keeps. Deleting an account locks it, so every command, whose first
@@ -45,7 +45,7 @@ export class Accounts extends Context.Service<
     /** Holds the account for share until the transaction ends. False once it's gone. */
     readonly hold: (accountId: string) => Effect.Effect<boolean, SqlError.SqlError>;
   }
->()("@stu/sync/server/Accounts") {}
+>()("@stu/sync/server/Ports/Accounts") {}
 
 /**
  * The account key records `apps/server` keeps, which a `Seal` checks its key boxes' and history
@@ -63,4 +63,4 @@ export class AccountKeys extends Context.Service<
       accountId: string,
     ) => Effect.Effect<Option.Option<AccountKey.Record>, SqlError.SqlError>;
   }
->()("@stu/sync/server/AccountKeys") {}
+>()("@stu/sync/server/Ports/AccountKeys") {}

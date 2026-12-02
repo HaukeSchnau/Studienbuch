@@ -63,6 +63,7 @@ it.layer(
 
             return { budget, opened: both.filter(Option.isSome).length };
           }),
+        { concurrency: 1 },
       );
 
       expect(opened.filter((each) => each.opened !== 1)).toEqual([]);
@@ -76,8 +77,10 @@ it.layer(
       const revocations = yield* Revocations.Service;
       const tom = admission("tom");
 
-      const issued = yield* Effect.forEach(Array.from({ length: Tickets.perSession + 1 }), () =>
-        tickets.issue(tom),
+      const issued = yield* Effect.forEach(
+        Array.from({ length: Tickets.perSession + 1 }),
+        () => tickets.issue(tom),
+        { concurrency: 1 },
       );
 
       const [oldest, newest] = [issued[0] ?? "", issued.at(-1) ?? ""];

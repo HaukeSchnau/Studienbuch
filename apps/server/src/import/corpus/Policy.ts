@@ -26,7 +26,9 @@ export const version = 2;
 
 export type Json = Schema.Json;
 
-export type JsonObject = { readonly [key: string]: Json };
+export interface JsonObject {
+  readonly [key: string]: Json;
+}
 
 /** What a value at one path becomes. */
 export type Leaf = Data.TaggedEnum<{

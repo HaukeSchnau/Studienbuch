@@ -46,7 +46,7 @@ function isHorizontal(attribute: ESTree.JSXAttributeItem): boolean {
 }
 
 /** A screen's vertical scroller runs under the transparent header and tab bar, which track it. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

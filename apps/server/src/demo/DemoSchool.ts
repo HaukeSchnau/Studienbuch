@@ -264,5 +264,5 @@ export const personas: Readonly<Record<Demo.Persona, Persona>> = {
 export const choice = (persona: Persona, term: Term.Id): Schools.Choice => ({
   termId: term,
   gradeLevel,
-  courseIds: [...persona.courses].sort(),
+  courseIds: [...persona.courses].toSorted(),
 });

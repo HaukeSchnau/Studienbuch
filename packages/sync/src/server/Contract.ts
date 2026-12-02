@@ -19,10 +19,12 @@ export const initialMinimum: Minimum = { protocol: 1, schema: 1 };
 /** Fails a client whose protocol or schema is below `minimum`. */
 export const admit = (contract: Protocol.Contract, minimum: Minimum) =>
   contract.protocol < minimum.protocol || contract.schema < minimum.schema
-    ? Effect.fail(new Protocol.UpdateRequired({ minimum }))
+    ? Effect.fail(Protocol.UpdateRequired.make({ minimum }))
     : Effect.void;
 
-type Since = { readonly [tag: string]: number | undefined };
+interface Since {
+  readonly [tag: string]: number | undefined;
+}
 
 /**
  * The protocol version a client needs to decode every tag in `tags`. Tags outside `since`, such as
@@ -50,7 +52,7 @@ export const sendable = (
 
   return protocol > contract.protocol
     ? Effect.fail(
-        new Protocol.UpdateRequired({
+        Protocol.UpdateRequired.make({
           minimum: { protocol: Math.max(protocol, minimum.protocol), schema: minimum.schema },
         }),
       )

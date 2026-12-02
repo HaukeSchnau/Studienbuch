@@ -90,12 +90,12 @@ export const add = Sync.mutator("note.add", {
     const choice = yield* tx.get(Choice, args.notebook, choiceId);
 
     if (choice._tag === "None" || !choice.value.courses.includes(args.course)) {
-      return yield* new NotChosen({ course: args.course });
+      return yield* NotChosen.make({ course: args.course });
     }
 
     const notes = yield* tx.list(Note, args.notebook, { index: "course", equals: args.course });
 
-    if (notes.length >= limit) return yield* new Full({ course: args.course });
+    if (notes.length >= limit) return yield* Full.make({ course: args.course });
     yield* tx.insert(Note, args.notebook, args.id, { course: args.course, title: args.title });
   }),
 });
@@ -164,7 +164,7 @@ export const choose = Sync.mutator("choice.set", {
 
     for (const course of args.courses) {
       if ((yield* tx.get(Offer, args.school, course))._tag === "None") {
-        return yield* new NotOffered({ course });
+        return yield* NotOffered.make({ course });
       }
     }
 

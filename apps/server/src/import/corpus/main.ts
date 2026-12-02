@@ -59,7 +59,7 @@ const pseudonymKey = Effect.gen(function* () {
 
   return Result.isSuccess(key) && key.success.length === 32
     ? key.success
-    : yield* new Refused({ reason: "CORPUS_PSEUDONYM_KEY must be 32 bytes in base64" });
+    : yield* Refused.make({ reason: "CORPUS_PSEUDONYM_KEY must be 32 bytes in base64" });
 });
 
 const home = Config.String("HOME");
@@ -73,7 +73,7 @@ const identities = Effect.fn("Corpus.identities")(function* (file: Option.Option
 
   return found.length > 0
     ? found
-    : yield* new Refused({ reason: "the identity file holds no age identity" });
+    : yield* Refused.make({ reason: "the identity file holds no age identity" });
 });
 
 /** The live client, one connection that keeps two requests in flight at most. */
@@ -205,22 +205,22 @@ const capture = Command.make(
     const sources = [flags.go, flags.from, flags.raw].filter(Option.isSome).length;
 
     if (sources !== 1) {
-      return yield* new Refused({ reason: "name exactly one of --go, --from and --raw" });
+      return yield* Refused.make({ reason: "name exactly one of --go, --from and --raw" });
     }
 
     if (Option.isSome(flags.go) && flags.go.value.trim() === "") {
-      return yield* new Refused({ reason: "--go names the go, such as D100" });
+      return yield* Refused.make({ reason: "--go names the go, such as D100" });
     }
 
     if (Option.isSome(flags.from) && !flags.plan) {
-      return yield* new Refused({ reason: "--from only plans; a capture needs --go" });
+      return yield* Refused.make({ reason: "--from only plans; a capture needs --go" });
     }
 
     const printPlan = (plan: CapturePlan.Plan) => Console.log(CapturePlan.format(plan));
 
     if (flags.plan) {
       if (Option.isSome(flags.raw)) {
-        return yield* new Refused({ reason: "--plan reads WebUntis or a corpus, not --raw" });
+        return yield* Refused.make({ reason: "--plan reads WebUntis or a corpus, not --raw" });
       }
 
       const planning = Capture.run({ directory: flags.work, planOnly: true, onPlan: printPlan });
@@ -232,7 +232,7 @@ const capture = Command.make(
       return;
     }
 
-    if (Option.isNone(flags.out)) return yield* new Refused({ reason: "name --out" });
+    if (Option.isNone(flags.out)) return yield* Refused.make({ reason: "name --out" });
 
     const out = flags.out.value;
 
@@ -244,7 +244,7 @@ const capture = Command.make(
           yield* Archive.unpack(flags.raw.value, raw, yield* identities(flags.identity));
         } else {
           if (Option.isNone(flags.rawArchive)) {
-            return yield* new Refused({ reason: "name --raw-archive for the raw capture" });
+            return yield* Refused.make({ reason: "name --raw-archive for the raw capture" });
           }
 
           yield* Capture.run({ directory: raw, onPlan: printPlan }).pipe(Effect.provide(live));
@@ -310,7 +310,7 @@ const fetch = Command.make(
     );
 
     if (flags.pinned && named.length > 0) {
-      return yield* new Refused({ reason: "--pinned takes everything from pin.json" });
+      return yield* Refused.make({ reason: "--pinned takes everything from pin.json" });
     }
 
     const pin = flags.pinned ? Option.some(yield* Pin.pinned) : Option.none();
@@ -325,12 +325,12 @@ const fetch = Command.make(
       }),
     });
 
-    if (Option.isNone(source.archive)) return yield* new Refused({ reason: "name --archive" });
+    if (Option.isNone(source.archive)) return yield* Refused.make({ reason: "name --archive" });
 
     const name = source.archive.value;
 
     if (Option.isSome(source.commit) && Option.isNone(source.repository)) {
-      return yield* new Refused({ reason: "--commit needs --repository" });
+      return yield* Refused.make({ reason: "--commit needs --repository" });
     }
 
     yield* fs.makeDirectory(root, { recursive: true });
@@ -373,7 +373,7 @@ const fetch = Command.make(
           ]) {
             const code = yield* git(args);
 
-            if (code !== 0) return yield* new Refused({ reason: `git ended with code ${code}` });
+            if (code !== 0) return yield* Refused.make({ reason: `git ended with code ${code}` });
           }
 
           archive = path.join(clone, name);
@@ -382,7 +382,7 @@ const fetch = Command.make(
         const actual = yield* Archive.sha256(archive);
 
         if (Option.isSome(source.sha256) && actual !== source.sha256.value.toLowerCase()) {
-          return yield* new Refused({ reason: "the archive's SHA-256 differs from the pin" });
+          return yield* Refused.make({ reason: "the archive's SHA-256 differs from the pin" });
         }
 
         const target = Pin.directory(root, actual);

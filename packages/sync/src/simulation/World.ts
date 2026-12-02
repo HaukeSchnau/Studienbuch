@@ -216,11 +216,14 @@ const dump = Effect.gen(function* () {
     select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name
   `;
 
-  return yield* Effect.forEach(tables, ({ name }) =>
-    Effect.map(sql<Readonly<Record<string, Cell>>>`select * from ${sql(name)}`, (rows) => ({
-      name,
-      rows,
-    })),
+  return yield* Effect.forEach(
+    tables,
+    ({ name }) =>
+      Effect.map(sql<Readonly<Record<string, Cell>>>`select * from ${sql(name)}`, (rows) => ({
+        name,
+        rows,
+      })),
+    { concurrency: 1 },
   );
 }).pipe(Effect.orDie);
 
@@ -239,7 +242,7 @@ const load = (backup: Backup) =>
               ? Effect.void
               : Effect.asVoid(sql`insert into ${sql(name)} ${sql.insert(rows)}`),
           ),
-        { discard: true },
+        { concurrency: 1, discard: true },
       ),
     ),
   ).pipe(Effect.orDie);
@@ -525,7 +528,7 @@ export const make = Effect.gen(function* () {
   });
 
   const keys = yield* Effect.provide(
-    Effect.all({ lena: published("lena"), tom: published("tom") }),
+    Effect.all({ lena: published("lena"), tom: published("tom") }, { concurrency: 1 }),
     server,
   );
 
@@ -543,7 +546,9 @@ export const make = Effect.gen(function* () {
       }),
   );
 
-  const all = yield* Effect.forEach(deviceIds, (id) => makeDevice(id, network, keys[devices[id]]));
+  const all = yield* Effect.forEach(deviceIds, (id) => makeDevice(id, network, keys[devices[id]]), {
+    concurrency: 1,
+  });
 
   return {
     devices: new Map(all.map((device) => [device.id, device])),

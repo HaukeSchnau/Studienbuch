@@ -36,7 +36,7 @@ function namespaceFor(source: string): string {
 }
 
 /** Node built-ins read the same everywhere: `NodePath.join`, never a bare `join`. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

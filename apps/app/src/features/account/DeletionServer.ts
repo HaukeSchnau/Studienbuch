@@ -31,4 +31,4 @@ export class Service extends Context.Service<
     /** Whether the token's account was deleted. */
     readonly deleted: (token: Redacted.Redacted) => Effect.Effect<boolean, Unreachable>;
   }
->()("DeletionServer.Service") {}
+>()("@stu/app/features/account/DeletionServer/Service") {}

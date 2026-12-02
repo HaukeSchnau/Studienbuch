@@ -8,7 +8,7 @@ import type { Lesson } from "@stu/core";
 
 export * as WebUntisEntry from "./WebUntisEntry.ts";
 
-const sortedUnique = (values: ReadonlyArray<string>) => [...new Set(values)].sort();
+const sortedUnique = (values: ReadonlyArray<string>) => [...new Set(values)].toSorted();
 
 /**
  * The short names of the entry's resources of one type: what it has now, what a change removed,
@@ -41,7 +41,7 @@ export const names = (entry: TimetableEntry, type: string) => {
 
 /** The entry's WebUntis ids in ascending order, which is how two views of it are matched. */
 export const ids = (entry: TimetableEntry): ReadonlyArray<number> =>
-  [...entry.ids].sort((a, b) => a - b);
+  [...entry.ids].toSorted((a, b) => a - b);
 
 const clock = /(?:^|T)(?<hours>\d{2}):(?<minutes>\d{2})(?::(?<seconds>\d{2}))?$/u;
 

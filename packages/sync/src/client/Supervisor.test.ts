@@ -89,7 +89,7 @@ const harnessWith = Effect.fnUntraced(function* (
     const next = remaining.shift() ?? "unreachable";
 
     if (next !== "link" && next !== "unsubscribed") {
-      return yield* new Ports.ConnectFailed({ reason: next });
+      return yield* Ports.ConnectFailed.make({ reason: next });
     }
 
     const made = yield* makeLink(log);
@@ -328,10 +328,13 @@ describe("Supervisor", () => {
       const device = yield* harness(["link", "link"]);
       yield* TestClock.adjust(Supervisor.debounce);
 
-      yield* Effect.all([
-        device.links[0]?.close(Connection.CloseCode.sessionEnded) ?? Effect.void,
-        SubscriptionRef.set(device.token, Option.some(Redacted.make("token-2"))),
-      ]);
+      yield* Effect.all(
+        [
+          device.links[0]?.close(Connection.CloseCode.sessionEnded) ?? Effect.void,
+          SubscriptionRef.set(device.token, Option.some(Redacted.make("token-2"))),
+        ],
+        { concurrency: 1 },
+      );
 
       yield* TestClock.adjust(Supervisor.debounce);
 

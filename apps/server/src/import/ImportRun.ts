@@ -212,15 +212,15 @@ export const dispatch = Effect.fn("ImportRun.dispatch")(function* (
   const refused = yield* Ref.make(false);
 
   const admit = Effect.gen(function* () {
-    if (yield* Ref.get(lost)) return yield* new SessionLost();
+    if (yield* Ref.get(lost)) return yield* SessionLost.make();
 
-    if (!DateTime.isLessThan(yield* DateTime.now, until)) return yield* new PastDeadline();
+    if (!DateTime.isLessThan(yield* DateTime.now, until)) return yield* PastDeadline.make();
 
     const admitted = yield* Ref.modify(sent, (count) =>
       count < reserved ? [true, count + 1] : [false, count],
     );
 
-    if (!admitted) return yield* new OverReservation();
+    if (!admitted) return yield* OverReservation.make();
   });
 
   return {
@@ -229,7 +229,7 @@ export const dispatch = Effect.fn("ImportRun.dispatch")(function* (
     refuse: Ref.set(refused, true),
     /** What the account did to the run. It outranks any outcome the run reached after it. */
     account: Effect.map(
-      Effect.all([Ref.get(refused), Ref.get(lost)]),
+      Effect.all([Ref.get(refused), Ref.get(lost)], { concurrency: 1 }),
       ([isRefused, isLost]): Option.Option<Outcome> =>
         isRefused
           ? Option.some("CredentialsRefused")
@@ -410,12 +410,12 @@ const viewRead = (
     ).pipe(
       Effect.flatMap(
         ([answer]): Effect.Effect<unknown, ReadFailed | AnsweredWithErrors | WebUntisError> => {
-          if (answer === undefined) return Effect.fail(new ReadFailed());
+          if (answer === undefined) return Effect.fail(ReadFailed.make());
 
           if (Result.isFailure(answer.result)) return Effect.fail(answer.result.failure);
 
           return answer.result.success.errors.length > 0
-            ? Effect.fail(new AnsweredWithErrors())
+            ? Effect.fail(AnsweredWithErrors.make())
             : Effect.succeed(answer.raw);
         },
       ),
@@ -459,12 +459,15 @@ const readSnapshot = Effect.fn("ImportRun.readSnapshot")(function* (input: {
   yield* read(paths.appData, client.app.getData, encodeAppData);
   yield* read(paths.timeGrid, client.timetable.getTimeGrid, encodeTimeGrid);
 
-  const [classes] = yield* Effect.forEach(directories, (resourceType) =>
-    read(
-      paths.filter(year.id, resourceType),
-      ofYear(client.timetable.getFilter({ resourceType, start, end })),
-      encodeFilter,
-    ),
+  const [classes] = yield* Effect.forEach(
+    directories,
+    (resourceType) =>
+      read(
+        paths.filter(year.id, resourceType),
+        ofYear(client.timetable.getFilter({ resourceType, start, end })),
+        encodeFilter,
+      ),
+    { concurrency: 1 },
   );
 
   yield* read(
@@ -486,7 +489,7 @@ const readSnapshot = Effect.fn("ImportRun.readSnapshot")(function* (input: {
 
   // Each view takes a request at least, so a plan larger than what is left can't complete.
   if (views.length > (yield* input.left)) {
-    failures.push({ read: "plan", tag: new PlanTooLarge()._tag });
+    failures.push({ read: "plan", tag: PlanTooLarge.make()._tag });
 
     return done;
   }
@@ -527,7 +530,7 @@ const readStudents = Effect.fn("ImportRun.readStudents")(function* (input: {
   const students = Plan.students(input.profile, directory.value.students);
 
   if (students.length > (yield* input.left)) {
-    failures.push({ read: "plan", tag: new PlanTooLarge()._tag });
+    failures.push({ read: "plan", tag: PlanTooLarge.make()._tag });
 
     return { reads, failures };
   }
@@ -733,7 +736,9 @@ const store = Effect.fn("ImportRun.store")(function* (
 
   // Pruned with every write, so a version a write supersedes never outlives its 35 days.
   const [versionsStored, versionsPruned] = yield* sql.withTransaction(
-    Effect.all([SourceStore.write(school, now, versions), SourceStore.prune(school, now)]),
+    Effect.all([SourceStore.write(school, now, versions), SourceStore.prune(school, now)], {
+      concurrency: 1,
+    }),
   );
 
   yield* Ref.update(report, (current) => {
@@ -755,7 +760,7 @@ const store = Effect.fn("ImportRun.store")(function* (
       ...current,
       reads,
       failures: tags,
-      drift: [...new Set([...current.drift, ...drift])].sort(),
+      drift: [...new Set([...current.drift, ...drift])].toSorted(),
       versionsStored: current.versionsStored + versionsStored,
       versionsPruned: current.versionsPruned + versionsPruned,
     };
@@ -1046,7 +1051,7 @@ const leased = Effect.fn("ImportRun.leased")(function* (
         returning 1
       `;
 
-      if (moved === undefined) return yield* new Superseded();
+      if (moved === undefined) return yield* Superseded.make();
 
       if (profile.publish) {
         const status = statusOf(

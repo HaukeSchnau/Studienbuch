@@ -52,7 +52,7 @@ const refused = (status: Status, error: { readonly code: string; readonly messag
 
 // The passkey plugin's own callbacks run outside Effect, where rejecting refuses the request.
 const rejected = (status: Status, error: { readonly code: string; readonly message: string }) =>
-  // oxlint-disable-next-line studienbuch/no-throwing-errors -- Better Auth refuses a request by rejecting with APIError.
+  // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth refuses a request by rejecting with APIError.
   Promise.reject(APIError.from(status, error));
 
 const reservationRefused = {

@@ -51,7 +51,7 @@ class Tamper extends Context.Service<
     readonly release: Deferred.Deferred<void>;
     readonly failNote: Ref.Ref<boolean>;
   }
->()("Test.Tamper") {}
+>()("@stu/app/infra/runtime/AccountEngine.browser.test/Tamper") {}
 
 /** `engines`, on a keychain the test tampers with (`Tamper`). */
 const tamperedEngines = (device: string) =>
@@ -78,7 +78,7 @@ const tamperedEngines = (device: string) =>
 
             return Effect.flatMap(Ref.getAndSet(tamper.failNote, false), (fail) =>
               fail
-                ? Effect.fail(new Keychain.Unavailable({ operation: "set", cause: "locked" }))
+                ? Effect.fail(Keychain.Unavailable.make({ operation: "set", cause: "locked" }))
                 : store.set(name, value),
             );
           };
@@ -89,11 +89,14 @@ const tamperedEngines = (device: string) =>
     ),
     Layer.provideMerge(
       Layer.effect(Tamper)(
-        Effect.all({
-          reached: Deferred.make<void>(),
-          release: Deferred.make<void>(),
-          failNote: Ref.make(false),
-        }),
+        Effect.all(
+          {
+            reached: Deferred.make<void>(),
+            release: Deferred.make<void>(),
+            failNote: Ref.make(false),
+          },
+          { concurrency: 1 },
+        ),
       ),
     ),
     Layer.provideMerge(Layers.device({ name: device })),
@@ -568,7 +571,7 @@ it.live("keeps a new session only after a sign-out that retries has ended", () =
         isFirst
           ? Effect.andThen(
               Deferred.succeed(failedOnce, undefined),
-              Effect.fail(new Keychain.Unavailable({ operation: "remove", cause: "locked" })),
+              Effect.fail(Keychain.Unavailable.make({ operation: "remove", cause: "locked" })),
             )
           : Effect.void,
       ),

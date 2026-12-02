@@ -25,7 +25,7 @@ const groupOf = (entry: Metrics.TruthEntry, term: string | undefined) =>
     term,
     entry.subjects.join("+"),
     entry.classes.join("+"),
-    [...entry.plannedTeachers].sort((a, b) => a - b).join("+"),
+    [...entry.plannedTeachers].toSorted((a, b) => a - b).join("+"),
   ].join("\n");
 
 /** The weekly slot an entry meets in: its weekday, start and end. */

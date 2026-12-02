@@ -106,7 +106,7 @@ function isFrameOrTimerWait(node: ESTree.CallExpression): boolean {
 }
 
 /** Browser tests wait for what the user sees, never for a frame, a transition or a real timer. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

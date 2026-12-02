@@ -25,12 +25,12 @@ const write = (id: string, author = "lena"): Command.SealedWrite => ({
   space: "notebook",
   id,
   base: Command.Absent.make({}),
-  envelope: new SealedRow.Envelope({ format: 1, suite: CryptoSuite.id, keyEpoch: 0, author }),
+  envelope: SealedRow.Envelope.make({ format: 1, suite: CryptoSuite.id, keyEpoch: 0, author }),
   ct: new Uint8Array(32),
 });
 
 const box = (fields: { readonly space?: string; readonly enc?: number } = {}) =>
-  new SpaceKey.KeyBox({
+  SpaceKey.KeyBox.make({
     format: 1,
     suite: CryptoSuite.id,
     space: fields.space ?? "notebook",
@@ -72,17 +72,17 @@ describe("Bounds.refusalOf", () => {
       ].map(answer),
     ).toEqual([
       "fits",
-      new Refusal.InvalidArgs({ mutator: "enrollment.set", version: 1 }),
-      new Refusal.InvalidArgs({ mutator: "enrollment.set", version: 1 }),
-      new Refusal.InvalidArgs({ mutator: "enrollment.set", version: 1 }),
-      new Refusal.InvalidArgs({ mutator: "?", version: 1 }),
-      new Refusal.InvalidArgs({ mutator: "enrollment.set", version: Bounds.maxVersion + 1 }),
+      Refusal.InvalidArgs.make({ mutator: "enrollment.set", version: 1 }),
+      Refusal.InvalidArgs.make({ mutator: "enrollment.set", version: 1 }),
+      Refusal.InvalidArgs.make({ mutator: "enrollment.set", version: 1 }),
+      Refusal.InvalidArgs.make({ mutator: "?", version: 1 }),
+      Refusal.InvalidArgs.make({ mutator: "enrollment.set", version: Bounds.maxVersion + 1 }),
       "fits",
-      new Refusal.TooLarge({ space: "notebook", id: "row-0" }),
-      new Refusal.BadEnvelope({ space: "notebook", id: "?" }),
-      new Refusal.BadEnvelope({ space: "notebook", id: "row" }),
-      new Refusal.BadEnvelope({ space: "?", id: "0:lena" }),
-      new Refusal.TooLarge({ space: "notebook", id: "0:lena" }),
+      Refusal.TooLarge.make({ space: "notebook", id: "row-0" }),
+      Refusal.BadEnvelope.make({ space: "notebook", id: "?" }),
+      Refusal.BadEnvelope.make({ space: "notebook", id: "row" }),
+      Refusal.BadEnvelope.make({ space: "?", id: "0:lena" }),
+      Refusal.TooLarge.make({ space: "notebook", id: "0:lena" }),
     ]);
   });
 });

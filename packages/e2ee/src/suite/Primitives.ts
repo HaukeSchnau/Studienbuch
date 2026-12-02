@@ -137,7 +137,7 @@ const xWing = ml_kem768_x25519;
 // noble throws for a key or encapsulation it refuses: an ML-KEM key outside the modulus, a
 // low-order X25519 point.
 const kemCall = <A>(operation: () => A) =>
-  Effect.try({ try: operation, catch: () => new InvalidKey() });
+  Effect.try({ try: operation, catch: () => InvalidKey.make() });
 
 const probeRandomness = new Uint8Array(64);
 
@@ -210,7 +210,7 @@ export const make = (randomBytes: Interface["randomBytes"]): Interface => ({
 
       const plaintext = yield* Effect.tryPromise({
         try: () => subtle().decrypt(params, aesKey, own(ciphertext)),
-        catch: () => new NotAuthentic(),
+        catch: () => NotAuthentic.make(),
       });
 
       return bytesOf(plaintext);

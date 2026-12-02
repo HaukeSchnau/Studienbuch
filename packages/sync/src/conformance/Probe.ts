@@ -146,8 +146,10 @@ const step = (engine: Engine, space: string, step: Step) => {
       return run(
         Effect.flatMap(Tx.Service, (tx) => tx.list(table, space, step.where)).pipe(
           Effect.flatMap((entries) =>
-            Effect.forEach(entries, ({ id, row }) =>
-              Effect.map(canonicalRow(row), (text) => ({ id, row: text })),
+            Effect.forEach(
+              entries,
+              ({ id, row }) => Effect.map(canonicalRow(row), (text) => ({ id, row: text })),
+              { concurrency: 1 },
             ),
           ),
         ),
@@ -204,8 +206,11 @@ const stored = (engine: Engine, space: string) =>
     )
     .pipe(
       Effect.flatMap((rows) =>
-        Effect.forEach(rows, ({ id, data }) =>
-          Effect.map(Effect.fromResult(CanonicalJson.normalize(data)), (json) => ({ id, json })),
+        Effect.forEach(
+          rows,
+          ({ id, data }) =>
+            Effect.map(Effect.fromResult(CanonicalJson.normalize(data)), (json) => ({ id, json })),
+          { concurrency: 1 },
         ),
       ),
     );
@@ -226,7 +231,9 @@ export const run = Effect.fn("Probe.run")(function* (
     );
   }
 
-  const outcomes = yield* Effect.forEach(steps, (each) => step(engine, space, each));
+  const outcomes = yield* Effect.forEach(steps, (each) => step(engine, space, each), {
+    concurrency: 1,
+  });
 
   return { outcomes, stored: yield* stored(engine, space) } satisfies Trace;
 }, Effect.orDie);

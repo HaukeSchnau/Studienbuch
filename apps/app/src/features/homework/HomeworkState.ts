@@ -201,13 +201,12 @@ export const setDone = Atom.family((accountId: string) =>
           doneOn: toggle.doneOn,
         }),
       ).pipe(
-        Effect.mapError(
-          (refused) =>
-            new NotToggled({
-              id: toggle.id,
-              done: toggle.doneOn !== undefined,
-              reason: refused._tag,
-            }),
+        Effect.mapError((refused) =>
+          NotToggled.make({
+            id: toggle.id,
+            done: toggle.doneOn !== undefined,
+            reason: refused._tag,
+          }),
         ),
         holdRefusal("HomeworkState.NotToggled", toggle.id),
       ),
@@ -326,7 +325,7 @@ export const save = Atom.family((accountId: string) =>
                 id: Homework.Id.make(save.id),
                 ...HomeworkInput.changes(save.valid, save.current, save.touched),
               }),
-          (refused) => new Unsaved({ reason: refused._tag }),
+          (refused) => Unsaved.make({ reason: refused._tag }),
         );
 
         const registry = yield* AtomRegistry.AtomRegistry;
@@ -399,7 +398,7 @@ export const remove = Atom.family((accountId: string) =>
         sync.mutate(Homework.delete, { notebook, id: Homework.Id.make(id) }),
       ).pipe(
         Effect.asVoid,
-        Effect.mapError((refused) => new NotDeleted({ id, reason: refused._tag })),
+        Effect.mapError((refused) => NotDeleted.make({ id, reason: refused._tag })),
         holdRefusal("HomeworkState.NotDeleted", id),
       ),
   ),

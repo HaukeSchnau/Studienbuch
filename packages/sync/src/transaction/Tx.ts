@@ -137,7 +137,9 @@ export interface Interface {
   readonly remove: (table: Sync.Any, space: string, id: string) => Effect.Effect<void, Error>;
 }
 
-export class Service extends Context.Service<Service, Interface>()("@stu/sync/Tx") {}
+export class Service extends Context.Service<Service, Interface>()(
+  "@stu/sync/transaction/Tx/Service",
+) {}
 
 /** An index filter as the engines see it: the field and its encoded value, never `null`. */
 export interface StoreFilter {
@@ -221,12 +223,12 @@ export const make = (store: Store): Interface => {
       writable.has(table)
         ? isId(space) && isId(id)
           ? Effect.void
-          : Effect.fail(new InvalidId({ table: table.name, space, id }))
+          : Effect.fail(InvalidId.make({ table: table.name, space, id }))
         : Effect.die(`A write to ${table.name}, which the command doesn't declare`),
     );
 
   const invalid = (table: Sync.Any, space: string, id: string) => (error: Schema.SchemaError) =>
-    new InvalidRow({ table: table.name, space, id, message: error.message });
+    InvalidRow.make({ table: table.name, space, id, message: error.message });
 
   const parse = (table: Sync.Any, space: string, id: string, text: string) =>
     parseJson(text).pipe(Effect.mapError(invalid(table, space, id)));
@@ -234,12 +236,12 @@ export const make = (store: Store): Interface => {
   // `json` is a stored row after JSON parsing, and the codec is what parses it into a row. The codec
   // is generic over every table, so its decoded side is the table's row by construction.
   // oxlint-disable-next-line anti-slop/no-unknown-parameters -- see above
-  const decode = <T extends Sync.Any>(table: T, space: string, id: string, json: unknown) =>
-    Schema.decodeUnknownEffect(table.codec)(json).pipe(
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
-      Effect.map((row) => row as Sync.Row<T>),
-      Effect.mapError(invalid(table, space, id)),
-    );
+  const decode = <T extends Sync.Any>(table: T, space: string, id: string, json: unknown) => {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
+    const codec = table.codec as Schema.Codec<Sync.Row<T>, unknown>;
+
+    return Schema.decodeUnknownEffect(codec)(json).pipe(Effect.mapError(invalid(table, space, id)));
+  };
 
   const encode = <T extends Sync.Any>(table: T, space: string, id: string, row: Sync.Row<T>) =>
     encodeRow(table, row).pipe(Effect.mapError(invalid(table, space, id)));
@@ -278,8 +280,10 @@ export const make = (store: Store): Interface => {
       if (filter?.value === null) return [];
       const rows = yield* store.list(space, table.name, filter);
 
-      return yield* Effect.forEach(rows, ({ id, data }) =>
-        Effect.map(read(table, space, id, data), (row) => ({ id, row })),
+      return yield* Effect.forEach(
+        rows,
+        ({ id, data }) => Effect.map(read(table, space, id, data), (row) => ({ id, row })),
+        { concurrency: 1 },
       );
     }),
 
@@ -292,7 +296,7 @@ export const make = (store: Store): Interface => {
       yield* writing(table, space, id);
       const stored = yield* store.read(space, table.name, id);
 
-      if (Option.isSome(stored)) return yield* new RowExists({ table: table.name, space, id });
+      if (Option.isSome(stored)) return yield* RowExists.make({ table: table.name, space, id });
       yield* write(table, space, id, row);
     }),
 
@@ -308,7 +312,7 @@ export const make = (store: Store): Interface => {
       yield* writing(table, space, id);
       const stored = yield* store.read(space, table.name, id);
 
-      if (Option.isNone(stored)) return yield* new RowMissing({ table: table.name, space, id });
+      if (Option.isNone(stored)) return yield* RowMissing.make({ table: table.name, space, id });
       const json = yield* parse(table, space, id, stored.value);
       const current = yield* decode(table, space, id, json);
       const merged = yield* encode(table, space, id, mergeFields(current, fields));
@@ -356,8 +360,8 @@ const indexFilter = Effect.fnUntraced(function* <T extends Sync.Any>(table: T, w
   const encoded = yield* Schema.encodeUnknownEffect(table.indexCodec(where.index))({
     [where.index]: where.equals,
   }).pipe(
-    Effect.mapError(
-      (error) => new InvalidRow({ table: table.name, space: "", id: "", message: error.message }),
+    Effect.mapError((error) =>
+      InvalidRow.make({ table: table.name, space: "", id: "", message: error.message }),
     ),
   );
 

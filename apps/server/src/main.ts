@@ -119,11 +119,11 @@ const verify = Effect.gen(function* () {
   const db = yield* Database.Drizzle;
 
   if ((yield* db.$count(SyncTables.syncEpoch)) !== 1) {
-    return yield* new InvariantBroken({ invariant: "sync_epoch holds exactly one row" });
+    return yield* InvariantBroken.make({ invariant: "sync_epoch holds exactly one row" });
   }
 
   if ((yield* Notebooks.mismatched).length > 0) {
-    return yield* new InvariantBroken({
+    return yield* InvariantBroken.make({
       invariant: "each notebook's space and row name one school",
     });
   }

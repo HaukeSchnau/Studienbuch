@@ -19,8 +19,8 @@ import { useEffect } from "react";
 
 import { ApiProtocol } from "../../infra/api/ApiProtocol.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
-import { layer as signUpStore } from "../../infra/auth/signUpStore.ts";
-import { publicComputer } from "../../infra/device/publicComputer.ts";
+import { layer as signUpStore } from "../../infra/auth/sign-up-store.ts";
+import { publicComputer } from "../../infra/device/public-computer.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
 import { layer as authenticator } from "../../infra/passkeys/platform.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
@@ -40,7 +40,7 @@ const bearer = (token: Redacted.Redacted) => ({
   headers: { authorization: `Bearer ${Redacted.value(token)}` },
 });
 
-const unreachable = Effect.fail(new DeletionServer.Unreachable());
+const unreachable = Effect.fail(DeletionServer.Unreachable.make());
 
 /** `DeletionServer` over HTTP to `Ports.Server`, with the token each call names. */
 const deletionServer = Layer.effect(DeletionServer.Service)(
@@ -327,7 +327,7 @@ export const passkeysHere = runtime.atom(
  */
 export const signedOut = Atom.make(false).pipe(Atom.keepAlive);
 
-const failed = Effect.fail(new Account.Problem({ reason: "sign-out-failed" }));
+const failed = Effect.fail(Account.Problem.make({ reason: "sign-out-failed" }));
 
 /**
  * Signs the device out (`Account.signOut`). `unsent` is what the question before showed
@@ -393,11 +393,12 @@ export const leaveDeleted = (accountId: string) =>
       "AccountEngine.MoreUnsent": () => unchanged,
       "Keychain.Unavailable": () => unchanged,
       SqlError: () => unchanged,
-      "Forgetting.Unfinished": () => Effect.fail(new Deletion.Problem({ reason: "forget-failed" })),
+      "Forgetting.Unfinished": () =>
+        Effect.fail(Deletion.Problem.make({ reason: "forget-failed" })),
     }),
   );
 
-const unchanged = Effect.fail(new Deletion.Unchanged());
+const unchanged = Effect.fail(Deletion.Unchanged.make());
 
 /**
  * Why the device's account couldn't be deleted, for "Konto löschen". It belongs to that account:

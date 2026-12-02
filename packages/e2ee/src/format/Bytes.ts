@@ -59,7 +59,7 @@ export const utf8 = (
 ): Result.Result<Uint8Array, E2ee.Malformed> =>
   isWellFormed(value)
     ? Result.succeed(encoder.encode(value))
-    : Result.fail(new E2ee.Malformed({ format, reason: "unpaired surrogate" }));
+    : Result.fail(E2ee.Malformed.make({ format, reason: "unpaired surrogate" }));
 
 export const text = (
   value: string,

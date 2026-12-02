@@ -79,8 +79,8 @@ export const layer = Layer.effect(
     const http = yield* HttpClient.HttpClient;
     const webSocket = yield* Socket.WebSocketConstructor;
 
-    const unreachable = () => new Ports.ConnectFailed({ reason: "unreachable" });
-    const sessionEnded = () => new Ports.ConnectFailed({ reason: "session-ended" });
+    const unreachable = () => Ports.ConnectFailed.make({ reason: "unreachable" });
+    const sessionEnded = () => Ports.ConnectFailed.make({ reason: "session-ended" });
 
     const ticket = Effect.fnUntraced(function* (token: Redacted.Redacted) {
       const response = yield* http

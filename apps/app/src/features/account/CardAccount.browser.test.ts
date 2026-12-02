@@ -15,7 +15,7 @@ import * as Ref from "effect/Ref";
 
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
-import { layer as signUpStore } from "../../infra/auth/signUpStore.ts";
+import { layer as signUpStore } from "../../infra/auth/sign-up-store.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Layers } from "../../infra/runtime/Layers.ts";
@@ -33,7 +33,7 @@ const engineLayer = () =>
 
 type EngineServices = Layer.Success<ReturnType<typeof engineLayer>>;
 
-const reservation = new Access.Reservation({
+const reservation = Access.Reservation.make({
   token: "noa-reservation",
   schoolName: "Demoschule am Wiesengrund",
   kind: "student",
@@ -68,10 +68,12 @@ it.effect("signs up without an address, signs out, and signs in by card to the s
           },
         ),
       cardSignIn: (login) =>
-        Effect.flatMap(Effect.all([Ref.get(signedUp), Ref.get(keys.logins)]), ([up, added]) =>
-          [...up, ...Arr.getSomes(added)].includes(Redacted.value(login))
-            ? Effect.succeed({ accountId, token: Redacted.make("noa-2") })
-            : Effect.fail(new AuthApi.Refused({ status: 401, code: Accounts.unknownCard })),
+        Effect.flatMap(
+          Effect.all([Ref.get(signedUp), Ref.get(keys.logins)], { concurrency: 1 }),
+          ([up, added]) =>
+            [...up, ...Arr.getSomes(added)].includes(Redacted.value(login))
+              ? Effect.succeed({ accountId, token: Redacted.make("noa-2") })
+              : Effect.fail(AuthApi.Refused.make({ status: 401, code: Accounts.unknownCard })),
         ),
       signOut: () => Effect.void,
     });
@@ -162,7 +164,10 @@ it.effect("signs up without an address, signs out, and signs in by card to the s
     // Nothing of the account stays in the keychain: no card, no key.
     const left = yield* onDevice(
       Effect.provide(
-        Effect.all({ card: Effect.map(NotebookKeys.pendingCard, Option.isSome), rootKey }),
+        Effect.all(
+          { card: Effect.map(NotebookKeys.pendingCard, Option.isSome), rootKey },
+          { concurrency: 1 },
+        ),
         Keychain.accountSecrets(accountId),
       ),
     );

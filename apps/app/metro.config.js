@@ -34,7 +34,7 @@ const ownTypeScript = /^\.{1,2}\/.*\.tsx?$/;
 config.resolver.resolveRequest = (context, moduleName, platform) =>
   context.resolveRequest(
     context,
-    ownTypeScript.test(moduleName) && !context.originModulePath.includes("/node_modules/")
+    ownTypeScript.test(moduleName) && context.originModulePath.includes("/node_modules/") === false
       ? moduleName.replace(/\.tsx?$/, "")
       : moduleName,
     platform,

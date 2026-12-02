@@ -43,7 +43,7 @@ export const handlers = Access.Rpcs.toLayer(
         );
 
         if (Option.isSome(wait)) {
-          return yield* new Access.RateLimited({ retryAfterSeconds: wait.value });
+          return yield* Access.RateLimited.make({ retryAfterSeconds: wait.value });
         }
 
         const reserved = yield* AccessCodes.reserve(code).pipe(
@@ -57,7 +57,7 @@ export const handlers = Access.Rpcs.toLayer(
           Effect.catchTags({ SqlError: Effect.die }),
         );
 
-        return new Access.Reservation(reserved);
+        return Access.Reservation.make(reserved);
       }),
     });
   }),

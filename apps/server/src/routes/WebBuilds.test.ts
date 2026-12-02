@@ -100,6 +100,7 @@ layer(server)("WebBuilds", (it) => {
           "/nowhere",
         ],
         (url) => get(url),
+        { concurrency: 1 },
       );
 
       assert.deepStrictEqual(responses, [
@@ -125,12 +126,15 @@ layer(server)("WebBuilds", (it) => {
     Effect.gen(function* () {
       const client = yield* HttpClient.HttpClient;
 
-      const responses = yield* Effect.forEach(["/app", "/app?device=a"], (url) =>
-        Effect.map(client.get(url), (response) => ({
-          status: response.status,
-          location: response.headers["location"] ?? null,
-          cache: response.headers["cache-control"] ?? null,
-        })),
+      const responses = yield* Effect.forEach(
+        ["/app", "/app?device=a"],
+        (url) =>
+          Effect.map(client.get(url), (response) => ({
+            status: response.status,
+            location: response.headers["location"] ?? null,
+            cache: response.headers["cache-control"] ?? null,
+          })),
+        { concurrency: 1 },
       ).pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }));
 
       const moved = { status: 308, cache: "public, max-age=31536000" };
@@ -164,6 +168,7 @@ layer(server)("WebBuilds", (it) => {
           Effect.map(client.get(url), (response) =>
             (response.headers["content-security-policy"] ?? "").includes("default-src 'self'"),
           ),
+        { concurrency: 1 },
       );
 
       assert.deepStrictEqual(policies, [true, true, false]);

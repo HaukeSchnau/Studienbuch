@@ -165,7 +165,7 @@ it("brings the course step back when the server refused the course choice", () =
   const refused = Option.some({
     clientId: "device",
     mutationId: 3,
-    reason: new Enrollment.CourseNotOffered({ courseId: Course.Id.make("ma") }),
+    reason: Enrollment.CourseNotOffered.make({ courseId: Course.Id.make("ma") }),
   });
 
   assert.strictEqual(Onboarding.next(ready({ term: chosen, refused })), "courses");

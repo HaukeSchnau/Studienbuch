@@ -137,7 +137,7 @@ const textlessPart = <A>(part: A) =>
 /**
  * Wraps the current loggers and tracer, so that what they write holds no free text from a failure:
  * a cause, an error logged as a value, a failed span's exit and a URL's query. Messages and
- * annotations stay as the call site wrote them; `studienbuch/constant-log-message` keeps values
+ * annotations stay as the call site wrote them; `schnau/constant-log-message` keeps values
  * out of them.
  */
 export const textless = Layer.effectContext(

@@ -54,7 +54,7 @@ export const encode = (value: unknown): Result.Result<string, Unrepresentable> =
 export const normalize = (text: string): Result.Result<string, Unrepresentable> =>
   Result.try({
     try: () => JSON.parse(text) as unknown,
-    catch: () => new Unrepresentable({ path: "$", reason: "not-json" }),
+    catch: () => Unrepresentable.make({ path: "$", reason: "not-json" }),
   }).pipe(Result.flatMap(encode));
 
 const write = (value: unknown, path: string, depth: number): string | Unrepresentable => {
@@ -64,23 +64,23 @@ const write = (value: unknown, path: string, depth: number): string | Unrepresen
     case "boolean":
       return value ? "true" : "false";
     case "number":
-      if (!Number.isFinite(value)) return new Unrepresentable({ path, reason: "non-finite" });
+      if (!Number.isFinite(value)) return Unrepresentable.make({ path, reason: "non-finite" });
 
       if (Math.abs(value) > Number.MAX_SAFE_INTEGER) {
-        return new Unrepresentable({ path, reason: "unsafe-integer" });
+        return Unrepresentable.make({ path, reason: "unsafe-integer" });
       }
 
       return JSON.stringify(value);
     case "string":
       return checkText(value, path) ?? JSON.stringify(value);
     case "object":
-      if (depth >= maxDepth) return new Unrepresentable({ path, reason: "too-deep" });
+      if (depth >= maxDepth) return Unrepresentable.make({ path, reason: "too-deep" });
 
       return Array.isArray(value)
         ? writeArray(value, path, depth)
         : writeObject(value, path, depth);
     default:
-      return new Unrepresentable({ path, reason: "not-json" });
+      return Unrepresentable.make({ path, reason: "not-json" });
   }
 };
 
@@ -105,7 +105,7 @@ const writeObject = (value: object, path: string, depth: number): string | Unrep
   const prototype = Object.getPrototypeOf(value);
 
   if (prototype !== Object.prototype && prototype !== null) {
-    return new Unrepresentable({ path, reason: "not-json" });
+    return Unrepresentable.make({ path, reason: "not-json" });
   }
 
   const record = value as Readonly<Record<string, unknown>>;
@@ -133,17 +133,17 @@ const checkText = (text: string, path: string): Unrepresentable | undefined => {
   for (let index = 0; index < text.length; index++) {
     const unit = text.charCodeAt(index);
 
-    if (unit === 0) return new Unrepresentable({ path, reason: "nul" });
+    if (unit === 0) return Unrepresentable.make({ path, reason: "nul" });
 
     if (unit >= 0xdc00 && unit <= 0xdfff) {
-      return new Unrepresentable({ path, reason: "lone-surrogate" });
+      return Unrepresentable.make({ path, reason: "lone-surrogate" });
     }
 
     if (unit >= 0xd800 && unit <= 0xdbff) {
       const next = text.charCodeAt(index + 1);
 
       if (!(next >= 0xdc00 && next <= 0xdfff)) {
-        return new Unrepresentable({ path, reason: "lone-surrogate" });
+        return Unrepresentable.make({ path, reason: "lone-surrogate" });
       }
 
       index++;

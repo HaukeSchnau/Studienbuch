@@ -8,16 +8,16 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import type { TestProject } from "vitest/node";
+import type { TestProject } from "vite-plus/test/node";
 
-export default function setup(project: TestProject) {
+export function setup(project: TestProject) {
   const skip = (why: string) => {
     if (process.env["CI"] !== undefined) {
       const message = `${why}, and CI runs the tests that need a real server.`;
       // Vitest 5 fails printing an error thrown here, so the reason goes out first.
       console.error(message);
       // Vitest fails a run from its global setup only by throwing.
-      // oxlint-disable-next-line studienbuch/no-throwing-errors -- see above
+      // oxlint-disable-next-line schnau/no-throwing-errors -- see above
       throw new Error(message);
     }
 

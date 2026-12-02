@@ -112,7 +112,7 @@ export const make = Effect.fnUntraced(function* (
 
     /** Drops every open connection of a device at once, as when its network goes away. */
     sever: (device: string) =>
-      Effect.forEach([...opened(device)], (link) => link.sever, { discard: true }),
+      Effect.forEach([...opened(device)], (link) => link.sever, { concurrency: 1, discard: true }),
 
     /** How many connections of a device are open. */
     connections: (device: string) => Effect.sync(() => opened(device).size),

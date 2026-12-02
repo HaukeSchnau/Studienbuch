@@ -42,7 +42,7 @@ const noSessions = Layer.succeed(
 class Pause extends Context.Service<
   Pause,
   { readonly held: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }
->()("Test.Pause") {}
+>()("@stu/server/sync/Sync.test/Pause") {}
 
 const pausing = Layer.effect(Ports.Accounts)(
   Effect.gen(function* () {
@@ -62,7 +62,10 @@ const pausing = Layer.effect(Ports.Accounts)(
   Layer.provide(Deletion.accounts),
   Layer.provideMerge(
     Layer.effect(Pause)(
-      Effect.all({ held: Deferred.make<void>(), release: Deferred.make<void>() }),
+      Effect.all(
+        { held: Deferred.make<void>(), release: Deferred.make<void>() },
+        { concurrency: 1 },
+      ),
     ),
   ),
 );
@@ -81,8 +84,10 @@ const rows = <A>(
   decode: (json: Schema.Json) => Effect.Effect<A, Schema.SchemaError>,
   entries: { readonly [id: string]: Schema.Json },
 ) =>
-  Effect.forEach(Object.entries(entries), ([id, json]) =>
-    Effect.map(decode(json), (row) => ({ id, row })),
+  Effect.forEach(
+    Object.entries(entries),
+    ([id, json]) => Effect.map(decode(json), (row) => ({ id, row })),
+    { concurrency: 1 },
   );
 
 const decodeSchool = Schema.decodeUnknownEffect(School.Row.codec);
@@ -337,11 +342,12 @@ describe.skipIf(Postgres18.socket === null)("Sync with Studienbuch's definition"
         const courses = yield* Effect.forEach(
           ops.filter((op) => op.tbl === "Course"),
           (op) => decodeCourse3(op.row._tag === "Readable" ? op.row.data : null),
+          { concurrency: 1 },
         );
 
         expect({
           answers: answers.outcomes.map((outcome) => outcome._tag),
-          tables: [...new Set(ops.map((op) => op.tbl))].sort(),
+          tables: [...new Set(ops.map((op) => op.tbl))].toSorted(),
           courses,
           // A deleted lesson would answer its tag instead.
           lesson: lesson?._tag === "Readable" ? lesson.data : lesson?._tag,

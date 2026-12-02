@@ -5,8 +5,8 @@ import * as Schema from "effect/Schema";
 
 import { VirtualDevice } from "../device/VirtualDevice.ts";
 
-// resetStep.ts in a browser: the tab's sessionStorage, as the sign-up waiting for its code
-// (signUpStore.web.ts), so a phone's browser that drops the tab while the mail is read comes back
+// reset-step.ts in a browser: the tab's sessionStorage, as the sign-up waiting for its code
+// (sign-up-store.web.ts), so a phone's browser that drops the tab while the mail is read comes back
 // to the code. Another tab and a closed one don't.
 
 const tab = Atom.runtime(KeyValueStore.layerStorage(() => sessionStorage));

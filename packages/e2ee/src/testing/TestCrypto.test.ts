@@ -8,7 +8,7 @@ import { TestCrypto } from "./TestCrypto.ts";
 
 const draws = (sizes: ReadonlyArray<number>) =>
   CryptoSuite.Service.use((suite) =>
-    Effect.map(Effect.forEach(sizes, suite.randomBytes), (parts) =>
+    Effect.map(Effect.forEach(sizes, suite.randomBytes, { concurrency: 1 }), (parts) =>
       parts.map((part) => Hex.encode(part)).join(""),
     ),
   );

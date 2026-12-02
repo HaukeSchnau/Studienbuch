@@ -39,13 +39,13 @@ const firstDevice = (account: string, fill: number) =>
       keys,
     );
 
-    return { keys, record, device: new Keys.Sealed(device) };
+    return { keys, record, device: Keys.Sealed.make(device) };
   });
 
 const device = (id: string, fill: number, keys: AccountKey.Keys) =>
   Effect.map(
     Wrapper.create({ id, kind: "device", place: "", credentialId: "" }, secret(fill), keys),
-    (created) => new Keys.Sealed(created),
+    (created) => Keys.Sealed.make(created),
   );
 
 const recordJson = Schema.encodeEffect(
@@ -88,7 +88,7 @@ const card = (account: string, keys: AccountKey.Keys) =>
       secret(3, 16),
       keys,
     ),
-    (created) => new Keys.Sealed(created),
+    (created) => Keys.Sealed.make(created),
   );
 
 /** Another Notfallkarte of the account, from the card `fill` makes, saved in `place`. */
@@ -100,7 +100,7 @@ const cardFrom = (
 ) =>
   Effect.map(
     Wrapper.create({ id, kind: "code", place, credentialId: "" }, secret(fill, 16), keys),
-    (created) => new Keys.Sealed(created),
+    (created) => Keys.Sealed.make(created),
   );
 
 /** An account without an address, as a sign-up without one leaves it. */
@@ -124,7 +124,7 @@ class Pause extends Context.Service<
     readonly held: Queue.Queue<void>;
     readonly release: Queue.Queue<void>;
   }
->()("Test.Pause") {}
+>()("@stu/server/keys/KeyStore.test/Pause") {}
 
 /** `SchoolTesting.database` with a `Crypto` that `Pause` stops. */
 const pausing = Layer.effect(Crypto.Crypto)(
@@ -150,11 +150,14 @@ const pausing = Layer.effect(Crypto.Crypto)(
 ).pipe(
   Layer.provideMerge(
     Layer.effect(Pause)(
-      Effect.all({
-        armed: Ref.make(0),
-        held: Queue.unbounded<void>(),
-        release: Queue.unbounded<void>(),
-      }),
+      Effect.all(
+        {
+          armed: Ref.make(0),
+          held: Queue.unbounded<void>(),
+          release: Queue.unbounded<void>(),
+        },
+        { concurrency: 1 },
+      ),
     ),
   ),
   Layer.provideMerge(SchoolTesting.database),
@@ -565,7 +568,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             firstCard: {
               owner: Option.some("noa"),
               wrappers: 3,
-              sessions: [session, finder].sort(),
+              sessions: [session, finder].toSorted(),
             },
             card1: Option.none(),
             card2: Option.some("noa"),
@@ -638,9 +641,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           const notfallkarte = yield* card("kai", kai.keys);
           const { seal } = notfallkarte;
 
-          const cut = new Keys.Sealed({
+          const cut = Keys.Sealed.make({
             statement: notfallkarte.statement,
-            seal: new Wrapper.Seal({
+            seal: Wrapper.Seal.make({
               format: seal.format,
               suite: seal.suite,
               wrapperId: seal.wrapperId,

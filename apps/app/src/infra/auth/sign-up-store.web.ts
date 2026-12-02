@@ -14,7 +14,7 @@ export const layer = Layer.effect(PendingSignUp.Store)(
     const key = `studienbuch:${device.name}:sign-up`;
 
     const attempt = <A>(run: () => A) =>
-      Effect.try({ try: run, catch: (cause) => new PendingSignUp.Unavailable({ cause }) });
+      Effect.try({ try: run, catch: (cause) => PendingSignUp.Unavailable.make({ cause }) });
 
     return {
       get: attempt(() => Option.fromNullishOr(sessionStorage.getItem(key))),

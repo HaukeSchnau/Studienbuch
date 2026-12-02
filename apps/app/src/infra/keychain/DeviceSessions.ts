@@ -53,7 +53,7 @@ export class Service extends Context.Service<
     /** Removes a staged card, as a public computer's sign-up does when it takes it into memory. */
     readonly unstage: Effect.Effect<void, Keychain.Unavailable>;
   }
->()("DeviceSessions.Service") {}
+>()("@stu/app/infra/keychain/DeviceSessions/Service") {}
 
 const Tokens = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
 const AccountIds = Schema.fromJsonString(Schema.Array(Schema.String));

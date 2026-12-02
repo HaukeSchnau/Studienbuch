@@ -8,7 +8,7 @@ import * as Layer from "effect/Layer";
 export class Current extends Context.Service<
   Current,
   { readonly revision: string; readonly environment: System.Environment }
->()("Deployment.Current") {}
+>()("@stu/server/infra/config/Deployment/Current") {}
 
 export const layer = Layer.effect(Current)(
   Effect.map(

@@ -76,6 +76,7 @@ export const packages: ReadonlyArray<Boundary> = [
     ],
     forbidden: [
       "vitest{,/**}",
+      "vite-plus/test{,/**}",
       "@effect/vitest{,/**}",
       "drizzle-kit{,/**}",
       "@effect/sql-pg{,/**}",

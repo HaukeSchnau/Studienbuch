@@ -48,7 +48,7 @@ const flaky = (failures: number) =>
                 (n) =>
                   n > 0
                     ? Effect.fail(
-                        new Keychain.Unavailable({ operation: "remove", cause: "locked" }),
+                        Keychain.Unavailable.make({ operation: "remove", cause: "locked" }),
                       )
                     : memory.remove(name),
               ),
@@ -128,7 +128,7 @@ it.effect("a sign-out that stopped halfway finishes at the next start", () =>
     yield* signIn("tom");
 
     const stopped = yield* Effect.exit(
-      Forgetting.forget("tom", () => Effect.die(new Crash()), Effect.void),
+      Forgetting.forget("tom", () => Effect.die(Crash.make()), Effect.void),
     );
 
     assert.isTrue(stopped._tag === "Failure");

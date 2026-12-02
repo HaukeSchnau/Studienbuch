@@ -7,7 +7,7 @@ import {
   type ViewStyle,
 } from "react-native";
 
-import { spaceKey } from "./spaceKey.ts";
+import { spaceKey } from "./space-key.ts";
 import { Tokens } from "./Tokens.ts";
 import type { KeptFocus } from "./useKeptFocus.ts";
 

@@ -86,7 +86,7 @@ export const admit = Effect.fn("Access.admit")(function* (
       }
 
       if (school !== DemoSchool.id && (yield* DemoAccounts.isDemo(account))) {
-        return yield* new DemoAccount({ school });
+        return yield* DemoAccount.make({ school });
       }
 
       const [admitted] = yield* sql<{ readonly notebook: string }>`
@@ -107,7 +107,7 @@ export const admit = Effect.fn("Access.admit")(function* (
         select kind from space where id = ${school}
       `;
 
-      if (space?.kind !== School.Space.name) return yield* new UnknownSchool({ school });
+      if (space?.kind !== School.Space.name) return yield* UnknownSchool.make({ school });
 
       const notebook = named ?? Notebook.Id.make(yield* Effect.orDie(crypto.randomUUIDv4()));
       yield* Notebooks.create(notebook, school);

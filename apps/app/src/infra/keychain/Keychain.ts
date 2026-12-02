@@ -23,7 +23,7 @@ export class Store extends Context.Service<
     /** Removing a name that holds nothing succeeds. */
     readonly remove: (name: string) => Effect.Effect<void, Unavailable>;
   }
->()("Keychain.Store") {}
+>()("@stu/app/infra/keychain/Keychain/Store") {}
 
 export class Unavailable extends Schema.TaggedError<
   Unavailable,
@@ -83,7 +83,7 @@ export const secrets = (namespace: string) =>
       const entry = (secret: Ports.SecretName) => secretEntry(namespace, secret);
 
       const unavailable = (secret: Ports.SecretName) => () =>
-        new Ports.SecretsUnavailable({ secret });
+        Ports.SecretsUnavailable.make({ secret });
 
       return {
         get: (secret) =>
@@ -125,7 +125,7 @@ export const forgetSecrets = Effect.fn("Keychain.forgetSecrets")(function* (name
   yield* Effect.forEach(
     Ports.SecretName.literals,
     (secret) => store.remove(secretEntry(namespace, secret)),
-    { discard: true },
+    { concurrency: 1, discard: true },
   );
 });
 

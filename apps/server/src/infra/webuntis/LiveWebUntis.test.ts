@@ -16,7 +16,7 @@ import { LiveWebUntis } from "./LiveWebUntis.ts";
 
 /** Every request the server received, as `<method> <path>`. */
 class Received extends Context.Service<Received, Ref.Ref<ReadonlyArray<string>>>()(
-  "LiveWebUntisTest.Received",
+  "@stu/server/infra/webuntis/LiveWebUntis.test/Received",
 ) {}
 
 /** A server that counts what reaches it, and answers each path with its status. */
@@ -84,20 +84,23 @@ layer(server)("LiveWebUntis", (it) => {
           ["POST", "/moved"],
         ] as const;
 
-        const results = yield* Effect.forEach(cases, ([method, path]) =>
-          Effect.gen(function* () {
-            yield* Ref.set(received, []);
-            const { gate, admitted } = yield* counting;
-            const client = yield* LiveWebUntis.gated(yield* HttpClient.HttpClient, gate);
-            const response = yield* client.execute(yield* request(method, path));
+        const results = yield* Effect.forEach(
+          cases,
+          ([method, path]) =>
+            Effect.gen(function* () {
+              yield* Ref.set(received, []);
+              const { gate, admitted } = yield* counting;
+              const client = yield* LiveWebUntis.gated(yield* HttpClient.HttpClient, gate);
+              const response = yield* client.execute(yield* request(method, path));
 
-            return {
-              sent: `${method} ${path}`,
-              status: response.status,
-              admitted: yield* admitted,
-              received: (yield* Ref.get(received)).length,
-            };
-          }).pipe(Effect.provide(LiveWebUntis.transport)),
+              return {
+                sent: `${method} ${path}`,
+                status: response.status,
+                admitted: yield* admitted,
+                received: (yield* Ref.get(received)).length,
+              };
+            }).pipe(Effect.provide(LiveWebUntis.transport)),
+          { concurrency: 1 },
         );
 
         expect(results).toEqual([

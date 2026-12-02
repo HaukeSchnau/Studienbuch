@@ -273,7 +273,7 @@ export const waysIn = Atom.family((accountId: string) =>
       const api = yield* AuthApi.Service;
       const token = Option.flatMap(yield* store.current, (signed) => signed.token);
 
-      if (Option.isNone(token)) return yield* new NotebookKeys.Problem({ reason: "signed-out" });
+      if (Option.isNone(token)) return yield* NotebookKeys.Problem.make({ reason: "signed-out" });
 
       return yield* api.waysIn(token.value);
     }),
@@ -353,7 +353,7 @@ export const saveCard = Atom.family((accountId: string) =>
             : settled;
 
         if (Option.isSome(again.card)) {
-          return yield* new NotebookKeys.Problem({ reason: again.card.value });
+          return yield* NotebookKeys.Problem.make({ reason: again.card.value });
         }
       }).pipe(Effect.ensuring(refresh(accountId, get))),
     oneAttempt,
@@ -386,7 +386,7 @@ export const withCard = Atom.family((accountId: string) =>
         const settled = yield* NotebookKeys.settle;
 
         if (Option.isSome(settled.card)) {
-          return yield* new NotebookKeys.Problem({ reason: settled.card.value });
+          return yield* NotebookKeys.Problem.make({ reason: settled.card.value });
         }
       }).pipe(Effect.ensuring(refresh(accountId, get))),
     oneAttempt,
@@ -405,7 +405,7 @@ export const readBack = Atom.family((accountId: string) =>
         const code = yield* NotebookKeys.typedCard(typed);
 
         if (Option.isSome(held) && !NotebookKeys.sameCard(held.value.code, code)) {
-          return yield* new NotebookKeys.Problem({ reason: "not-this-card" });
+          return yield* NotebookKeys.Problem.make({ reason: "not-this-card" });
         }
 
         yield* Account.attempt(Account.signInWithCard(typed, yield* Device.PublicComputer, kept));
@@ -428,7 +428,7 @@ export const addPasskey = Atom.family((accountId: string) =>
       const store = yield* SessionStore.Service;
       const token = Option.flatMap(yield* store.current, (signed) => signed.token);
 
-      if (Option.isNone(token)) return yield* new NotebookKeys.Problem({ reason: "signed-out" });
+      if (Option.isNone(token)) return yield* NotebookKeys.Problem.make({ reason: "signed-out" });
 
       const added = yield* Account.addPasskey(token.value, yield* Device.PublicComputer);
 

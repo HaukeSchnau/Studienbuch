@@ -815,7 +815,7 @@ const build = Effect.fnUntraced(function* (calibration: Calibration.Calibration,
     const wanted = Math.min(2, Math.max(1, yield* draw(calibration.teachers.perCourse, 1)));
     const hinted = byId.get(draft.teacherOf ?? "")?.teachers ?? [];
 
-    const candidates = [...shuffledTeachers].sort(
+    const candidates = [...shuffledTeachers].toSorted(
       (a, b) => load(teacherBusy, a) - load(teacherBusy, b),
     );
 
@@ -841,7 +841,7 @@ const build = Effect.fnUntraced(function* (calibration: Calibration.Calibration,
       inherited !== undefined && isFree(roomBusy, inherited, draft.meetings)
         ? inherited
         : [...shuffledRooms]
-            .sort((a, b) => load(roomBusy, a) - load(roomBusy, b))
+            .toSorted((a, b) => load(roomBusy, a) - load(roomBusy, b))
             .find((each) => isFree(roomBusy, each, draft.meetings));
 
     draft.room = roomed ? room : undefined;
@@ -1183,7 +1183,10 @@ const encode = Effect.fnUntraced(function* (school: {
   const teachersNow = ({ course, change }: Occurrence) => change?.teachers ?? course.teachers;
   const roomNow = ({ course, change }: Occurrence) => change?.room ?? course.room;
 
-  type View = { readonly type: WebUntisBodies.ViewType; readonly resource: Resource };
+  interface View {
+    readonly type: WebUntisBodies.ViewType;
+    readonly resource: Resource;
+  }
 
   const entry = (view: View) => (occurrence: Occurrence) => {
     const { ids, date, block, course, change, added, event } = occurrence;

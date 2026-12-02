@@ -99,7 +99,7 @@ const removeDirectory = (location: Databases.Location) =>
 
       await device.removeEntry(location.name, { recursive: true });
     },
-    catch: (cause) => new Databases.RemoveFailed({ cause }),
+    catch: (cause) => Databases.RemoveFailed.make({ cause }),
   }).pipe(
     Effect.catchIf(
       (error) => notFound(error.cause),

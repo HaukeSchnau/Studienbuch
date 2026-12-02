@@ -10,7 +10,7 @@ const INTRINSIC_ELEMENT = /^[a-z]/u;
 const TITLE_IS_AN_ACCESSIBLE_NAME = new Set(["embed", "frame", "iframe", "math", "object"]);
 
 /** A hint that only a hovering mouse can see is a hint most of our users never get. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

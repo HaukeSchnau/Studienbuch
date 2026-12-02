@@ -10,7 +10,7 @@ import { Layers } from "../runtime/Layers.ts";
 Object.defineProperty(navigator.storage, "getDirectory", {
   configurable: true,
   value: () =>
-    // oxlint-disable-next-line studienbuch/no-throwing-errors -- the stub rejects as Safari's API does
+    // oxlint-disable-next-line schnau/no-throwing-errors -- the stub rejects as Safari's API does
     Promise.reject(
       new DOMException("The operation failed for an unknown transient reason", "UnknownError"),
     ),

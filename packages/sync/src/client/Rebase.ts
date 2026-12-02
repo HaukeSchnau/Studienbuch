@@ -336,7 +336,7 @@ const refusalOf = Effect.fnUntraced(function* (
   version: number,
   cause: Cause.Cause<{ readonly _tag: string }>,
 ) {
-  const invalid = encodeReason(new Refusal.InvalidArgs({ mutator: mutator.name, version }));
+  const invalid = encodeReason(Refusal.InvalidArgs.make({ mutator: mutator.name, version }));
   const error = Cause.findErrorOption(cause);
 
   if (Option.isNone(error)) return yield* Effect.orDie(invalid);

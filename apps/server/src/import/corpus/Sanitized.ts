@@ -30,5 +30,5 @@ export const only =
 
       return safe.has(tag)
         ? Effect.failCause<E | Failed>(cause)
-        : Effect.fail<E | Failed>(new Failed({ kind: tag }));
+        : Effect.fail<E | Failed>(Failed.make({ kind: tag }));
     });

@@ -95,7 +95,7 @@ const keysOn = (ops: ReturnType<typeof lessonOps>, days: ReadonlyArray<string>, 
   ops
     .filter(({ date }) => Option.exists(date, (row) => days.includes(row.date)))
     .map(({ key }) => `${key} ${tag}`)
-    .sort();
+    .toSorted();
 
 /** A day's read of one class's timetable, as a run stores it. */
 const dayRead = (day: string) => ({ path: "10/entries/CLASS/111", day, body: { days: [] } });
@@ -258,8 +258,8 @@ describe.skipIf(Postgres18.socket === null)("RetentionSweep on PostgreSQL 18", (
         expect({
           waited,
           days: yield* lessonDays(school),
-          later: later.map(({ key, tag }) => `${key} ${tag}`).sort(),
-          fresh: fresh.map(({ key, tag }) => `${key} ${tag}`).sort(),
+          later: later.map(({ key, tag }) => `${key} ${tag}`).toSorted(),
+          fresh: fresh.map(({ key, tag }) => `${key} ${tag}`).toSorted(),
           spaces: spaces.map(({ consistent }) => consistent),
         }).toEqual({
           waited: true,
@@ -267,7 +267,7 @@ describe.skipIf(Postgres18.socket === null)("RetentionSweep on PostgreSQL 18", (
           later: [
             ...keysOn(lessonOps(first), ["2026-11-13", "2026-11-16"], "Deleted"),
             ...keysOn(fresh, ["2026-12-16", "2026-12-17"], "Readable"),
-          ].sort(),
+          ].toSorted(),
           fresh: keysOn(fresh, ["2026-11-17", "2026-12-16", "2026-12-17"], "Readable"),
           spaces: [true, true],
         });
@@ -293,7 +293,7 @@ describe.skipIf(Postgres18.socket === null)("RetentionSweep on PostgreSQL 18", (
 
           expect({
             held: keysOn(held, ["2026-11-13", "2026-11-16", "2026-11-17"], "Readable").length,
-            later: later.map(({ key, tag }) => `${key} ${tag}`).sort(),
+            later: later.map(({ key, tag }) => `${key} ${tag}`).toSorted(),
           }).toEqual({
             held: 6,
             later: keysOn(held, ["2026-11-13", "2026-11-16"], "Deleted"),

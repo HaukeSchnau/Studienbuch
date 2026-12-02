@@ -248,7 +248,9 @@ export const everything = Effect.fn("NamedSchoolTesting.everything")(function* (
   };
 });
 
-export type Mutable = { [key: string]: Policy.Json };
+export interface Mutable {
+  [key: string]: Policy.Json;
+}
 
 const isMutable = (value: Policy.Json | undefined): value is Mutable => Policy.isObject(value);
 

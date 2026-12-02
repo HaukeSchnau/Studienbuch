@@ -11,7 +11,9 @@ export interface Options {
   readonly name: string;
 }
 
-export class Service extends Context.Service<Service, Options>()("Device.Service") {}
+export class Service extends Context.Service<Service, Options>()(
+  "@stu/app/infra/device/Device/Service",
+) {}
 
 export const layer = (options: Options) => Layer.succeed(Service)(options);
 
@@ -21,5 +23,5 @@ export const layer = (options: Options) => Layer.succeed(Service)(options);
  * it at sign-in (`SessionStore.Signed`), and `Layers.account` provides it.
  */
 export class PublicComputer extends Context.Service<PublicComputer, boolean>()(
-  "Device.PublicComputer",
+  "@stu/app/infra/device/Device/PublicComputer",
 ) {}

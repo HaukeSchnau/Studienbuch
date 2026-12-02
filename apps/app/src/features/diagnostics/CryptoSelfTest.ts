@@ -77,14 +77,17 @@ const sealedRows = Effect.forEach(
 
     return Effect.map(SealedRow.seal(row, "konto", 0, key), (sealed) => ({ row, sealed }));
   },
+  { concurrency: 1 },
 );
 
 const openRows = timing(
   "1.000 Zeilen öffnen",
   sealedRows,
   (prepared) =>
-    Effect.forEach(prepared, ({ row, sealed }) =>
-      SealedRow.open(row, sealed.envelope, sealed.ct, key),
+    Effect.forEach(
+      prepared,
+      ({ row, sealed }) => SealedRow.open(row, sealed.envelope, sealed.ct, key),
+      { concurrency: 1 },
     ),
   (duration) => `${milliseconds.format(Duration.toMillis(duration) / rowCount)} ms je Zeile`,
 );
@@ -145,7 +148,7 @@ const vectors = Effect.map(Vectors.run, (outcomes) =>
 export const run = Effect.gen(function* () {
   const first = yield* randomness;
   const checked = yield* vectors;
-  const timed = yield* Effect.all([openRows, sealBox, openBox, recover]);
+  const timed = yield* Effect.all([openRows, sealBox, openBox, recover], { concurrency: 1 });
 
   return [first, ...checked, ...timed];
 });
