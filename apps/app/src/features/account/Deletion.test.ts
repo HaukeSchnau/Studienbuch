@@ -14,7 +14,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
-import { layer as signUpStore } from "../../infra/auth/signUpStore.ts";
+import { layer as signUpStore } from "../../infra/auth/sign-up-store.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
 import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
@@ -25,7 +25,9 @@ import { Deletion } from "./Deletion.ts";
 import { DeletionServer } from "./DeletionServer.ts";
 
 /** Arms the device's keychain to refuse its next read of the stored sessions. */
-class Refuse extends Context.Service<Refuse, Ref.Ref<boolean>>()("Test.Refuse") {}
+class Refuse extends Context.Service<Refuse, Ref.Ref<boolean>>()(
+  "@stu/app/features/account/Deletion.test/Refuse",
+) {}
 
 const keychain = Layer.effect(Keychain.Store)(
   Effect.gen(function* () {
@@ -38,7 +40,7 @@ const keychain = Layer.effect(Keychain.Store)(
         name.startsWith("sessions.")
           ? Effect.flatMap(Ref.getAndSet(refuse, false), (now) =>
               now
-                ? Effect.fail(new Keychain.Unavailable({ operation: "get", cause: "locked" }))
+                ? Effect.fail(Keychain.Unavailable.make({ operation: "get", cause: "locked" }))
                 : store.get(name),
             )
           : store.get(name),
@@ -196,7 +198,7 @@ describe("Deletion", () => {
         deleted: () =>
           Effect.flatMap(
             Ref.updateAndGet(tries, (n) => n + 1),
-            (n) => (n < 3 ? Effect.fail(new DeletionServer.Unreachable()) : Effect.succeed(true)),
+            (n) => (n < 3 ? Effect.fail(DeletionServer.Unreachable.make()) : Effect.succeed(true)),
           ),
       });
 
@@ -233,8 +235,8 @@ describe("Deletion", () => {
           (n) =>
             Effect.fail(
               n === 1
-                ? new Deletion.Unchanged()
-                : new Deletion.Problem({ reason: "forget-failed" }),
+                ? Deletion.Unchanged.make()
+                : Deletion.Problem.make({ reason: "forget-failed" }),
             ),
         );
 
@@ -263,7 +265,7 @@ describe("Deletion", () => {
 
       const refusesOnce = (accountId: string) =>
         Effect.flatMap(Ref.getAndSet(refused, true), (before) =>
-          before ? leave(accountId) : Effect.fail(new Deletion.Unchanged()),
+          before ? leave(accountId) : Effect.fail(Deletion.Unchanged.make()),
         );
 
       const counting = server(new Set(), asked, {
@@ -341,7 +343,7 @@ describe("Deletion", () => {
       const deleting = yield* Deferred.make<void>();
       const answer = yield* Deferred.make<void>();
 
-      const unreachable = Effect.fail(new DeletionServer.Unreachable());
+      const unreachable = Effect.fail(DeletionServer.Unreachable.make());
 
       const slow = server(new Set(), asked, {
         delete: () =>
@@ -443,12 +445,12 @@ describe("Deletion", () => {
           delete: () =>
             Effect.andThen(
               Ref.update(deletes, (n) => n + 1),
-              Effect.fail(new AccountDeletion.SignedOut()),
+              Effect.fail(AccountDeletion.SignedOut.make()),
             ),
           deleted: () =>
             Effect.andThen(
               Ref.update(tries, (n) => n + 1),
-              Effect.fail(new DeletionServer.Unreachable()),
+              Effect.fail(DeletionServer.Unreachable.make()),
             ),
         });
 
@@ -481,7 +483,7 @@ describe("Deletion", () => {
       Effect.gen(function* () {
         const asked = yield* Queue.unbounded<string>();
         const { left, leave, report } = yield* leaving;
-        const signedOut = { delete: () => Effect.fail(new AccountDeletion.SignedOut()) };
+        const signedOut = { delete: () => Effect.fail(AccountDeletion.SignedOut.make()) };
 
         yield* signIn("lena", "token-gone");
         yield* Deletion.deleteAccount(leave, report).pipe(
@@ -513,35 +515,38 @@ describe("Deletion", () => {
         const { left, leave, report } = yield* leaving;
         yield* signIn("lena", "token-phone");
 
-        const refusals = yield* Effect.all([
-          Effect.flip(
-            Deletion.deleteAccount(leave, report).pipe(
-              Effect.provide(
-                server(new Set(), asked, {
-                  delete: () => Effect.fail(new AccountDeletion.NotFresh()),
-                }),
+        const refusals = yield* Effect.all(
+          [
+            Effect.flip(
+              Deletion.deleteAccount(leave, report).pipe(
+                Effect.provide(
+                  server(new Set(), asked, {
+                    delete: () => Effect.fail(AccountDeletion.NotFresh.make()),
+                  }),
+                ),
               ),
             ),
-          ),
-          Effect.flip(
-            Deletion.deleteAccount(leave, report).pipe(
-              Effect.provide(
-                server(new Set(), asked, {
-                  delete: () => Effect.fail(new DeletionServer.Unreachable()),
-                }),
+            Effect.flip(
+              Deletion.deleteAccount(leave, report).pipe(
+                Effect.provide(
+                  server(new Set(), asked, {
+                    delete: () => Effect.fail(DeletionServer.Unreachable.make()),
+                  }),
+                ),
               ),
             ),
-          ),
-          Effect.flip(
-            Deletion.deleteAccount(leave, report).pipe(
-              Effect.provide(
-                server(new Set(), asked, {
-                  delete: () => Effect.fail(new AccountDeletion.DemoAccount()),
-                }),
+            Effect.flip(
+              Deletion.deleteAccount(leave, report).pipe(
+                Effect.provide(
+                  server(new Set(), asked, {
+                    delete: () => Effect.fail(AccountDeletion.DemoAccount.make()),
+                  }),
+                ),
               ),
             ),
-          ),
-        ]);
+          ],
+          { concurrency: 1 },
+        );
 
         expect({
           reasons: refusals.map((error) =>

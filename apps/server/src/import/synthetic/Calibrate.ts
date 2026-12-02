@@ -42,7 +42,7 @@ const join = (a: Draft, b: Draft): Draft => ({
 export const histogram = (units: Iterable<Unit>, width = 1): Calibration.Histogram => {
   const drafts: Array<Draft> = [];
 
-  for (const unit of [...units].sort((a, b) => a.value - b.value)) {
+  for (const unit of [...units].toSorted((a, b) => a.value - b.value)) {
     const from = Math.floor(unit.value / width) * width;
     const last = drafts.at(-1);
     const own: Draft = { from, to: from + width - 1, count: 1, people: new Set(unit.people) };
@@ -82,7 +82,7 @@ const weekBins = (rates: ReadonlyArray<number>, width: number) => {
   }
 
   return [...bins]
-    .sort(([a], [b]) => a - b)
+    .toSorted(([a], [b]) => a - b)
     .map(([from, count]) => ({ from, to: from + width - 1, count }));
 };
 
@@ -90,14 +90,14 @@ const keyOf = (entry: Metrics.TruthEntry) => `${entry.date} ${entry.ids.join("+"
 
 const slotOf = (entry: Metrics.TruthEntry) => `${entry.date} ${entry.start}`;
 
-const sorted = (values: Iterable<string>) => [...new Set(values)].sort();
+const sorted = (values: Iterable<string>) => [...new Set(values)].toSorted();
 
 const mostCommon = <A>(values: Iterable<A>): A | undefined => {
   const counts = new Map<A, number>();
 
   for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
 
-  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return [...counts].toSorted((a, b) => b[1] - a[1])[0]?.[0];
 };
 
 const shared = (a: ReadonlySet<number>, b: ReadonlySet<number>) =>
@@ -195,7 +195,7 @@ export const observe = Effect.fn("Calibrate.observe")(function* (
     );
 
   const weekOf = (day: string) => truth.weekOf.get(day) ?? "";
-  const weeks = [...new Set(truth.days.map(weekOf))].sort();
+  const weeks = [...new Set(truth.days.map(weekOf))].toSorted();
 
   const inTerm = (day: string) => (term: { readonly start: string; readonly end: string }) =>
     term.start <= day && day <= term.end;
@@ -297,7 +297,7 @@ export const observe = Effect.fn("Calibrate.observe")(function* (
 
     for (const { entry, students: seen } of shown.values()) {
       const subject = entry.subjects.join("+");
-      const key = `${subject}\n${[...seen].sort((a, b) => a - b).join(" ")}`;
+      const key = `${subject}\n${[...seen].toSorted((a, b) => a - b).join(" ")}`;
 
       const known = rosters.get(key) ?? {
         subject,

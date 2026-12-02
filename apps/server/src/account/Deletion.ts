@@ -27,7 +27,9 @@ export * as Deletion from "./Deletion.ts";
  * The sessions a deletion ended. Their rows go by SQL, past Better Auth's hooks, so the session
  * resolver hears of them here and the sync server closes their connections.
  */
-export class Ended extends Context.Service<Ended, PubSub.PubSub<string>>()("Deletion.Ended") {}
+export class Ended extends Context.Service<Ended, PubSub.PubSub<string>>()(
+  "@stu/server/account/Deletion/Ended",
+) {}
 
 export const ended = Layer.effect(Ended)(PubSub.unbounded<string>());
 
@@ -215,7 +217,7 @@ export const handlers = AccountDeletion.Rpcs.toLayer(
         function* (_, { headers }) {
           const session = yield* sessions.resolve(headers);
 
-          if (Option.isNone(session)) return yield* new AccountDeletion.SignedOut();
+          if (Option.isNone(session)) return yield* AccountDeletion.SignedOut.make();
 
           const { accountId, sessionId } = session.value;
 
@@ -225,11 +227,11 @@ export const handlers = AccountDeletion.Rpcs.toLayer(
               Effect.provideService(SqlClient.SqlClient, sql),
             )
           ) {
-            return yield* new AccountDeletion.DemoAccount();
+            return yield* AccountDeletion.DemoAccount.make();
           }
 
           const fresh = Effect.flatMap(FreshSignIn.isFresh(accountId, sessionId), (isFresh) =>
-            isFresh ? Effect.void : Effect.fail(new AccountDeletion.NotFresh()),
+            isFresh ? Effect.void : Effect.fail(AccountDeletion.NotFresh.make()),
           );
 
           yield* run(accountId, fresh).pipe(
@@ -252,7 +254,7 @@ export const handlers = AccountDeletion.Rpcs.toLayer(
                 "A device's question about its deleted account went unanswered",
                 error,
               ),
-              Effect.fail(new AccountDeletion.Unavailable()),
+              Effect.fail(AccountDeletion.Unavailable.make()),
             ),
         }),
       ),

@@ -13,7 +13,7 @@ const CONSTRUCTORS = new Set(
 );
 
 /** Client code measures with `onLayout`, which works on all three platforms. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

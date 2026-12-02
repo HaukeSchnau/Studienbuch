@@ -189,9 +189,8 @@ const firstKeys = Effect.fnUntraced(
     const keys = yield* AccountKey.generate(account, 0);
 
     const wrapper = (method: Wrapper.Method, secret: Uint8Array) =>
-      Effect.map(
-        Wrapper.create(method, Redacted.make(secret), keys),
-        (made) => new Keys.Sealed(made),
+      Effect.map(Wrapper.create(method, Redacted.make(secret), keys), (made) =>
+        Keys.Sealed.make(made),
       );
 
     return {
@@ -295,35 +294,41 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
 
           // Every RPC the router serves, called by an account the seed didn't make. A new RPC fails
           // the census below until it joins this list.
-          const calls = yield* Effect.all({
-            "System.info": Effect.exit(client["System.info"](undefined, bearer(mia))),
-            "Mail.captured": Effect.exit(client["Mail.captured"](undefined, bearer(mia))),
-            "Dev.createSchool": Effect.exit(client["Dev.createSchool"](undefined, bearer(mia))),
-            "Dev.admit": Effect.exit(client["Dev.admit"]({ school: "demo-schule" }, bearer(mia))),
-            "Dev.admitToDemoSchool": Effect.exit(
-              client["Dev.admitToDemoSchool"](undefined, bearer(mia)),
-            ),
-            "Demo.signIn": Effect.exit(client["Demo.signIn"]({ persona: "lena" }, bearer(mia))),
-            "Demo.rootKey": Effect.exit(client["Demo.rootKey"](undefined, bearer(mia))),
-            "Access.redeem": Effect.exit(
-              client["Access.redeem"]({ code: "ZZZZ-ZZZZ-ZZZZ-ZZZZ" }, bearer(mia)),
-            ),
-            "Keys.state": Effect.exit(client["Keys.state"](undefined, bearer(mia))),
-            "Keys.init": Effect.exit(
-              client["Keys.init"]({ record: miaKeys.record, wrapper: miaKeys.device }, bearer(mia)),
-            ),
-            "Keys.addWrapper": Effect.exit(
-              client["Keys.addWrapper"]({ wrapper: miaKeys.card }, bearer(mia)),
-            ),
-            "Keys.fetchSeals": Effect.exit(
-              client["Keys.fetchSeals"]({ method: Keys.RecoveryCode.make({}) }, bearer(mia)),
-            ),
-            "AccountDeletion.deleted": Effect.exit(
-              client["AccountDeletion.deleted"](undefined, bearer(mia)),
-            ),
-            // Without a session, so Mia stays for the calls below.
-            "AccountDeletion.delete": Effect.exit(client["AccountDeletion.delete"](undefined)),
-          });
+          const calls = yield* Effect.all(
+            {
+              "System.info": Effect.exit(client["System.info"](undefined, bearer(mia))),
+              "Mail.captured": Effect.exit(client["Mail.captured"](undefined, bearer(mia))),
+              "Dev.createSchool": Effect.exit(client["Dev.createSchool"](undefined, bearer(mia))),
+              "Dev.admit": Effect.exit(client["Dev.admit"]({ school: "demo-schule" }, bearer(mia))),
+              "Dev.admitToDemoSchool": Effect.exit(
+                client["Dev.admitToDemoSchool"](undefined, bearer(mia)),
+              ),
+              "Demo.signIn": Effect.exit(client["Demo.signIn"]({ persona: "lena" }, bearer(mia))),
+              "Demo.rootKey": Effect.exit(client["Demo.rootKey"](undefined, bearer(mia))),
+              "Access.redeem": Effect.exit(
+                client["Access.redeem"]({ code: "ZZZZ-ZZZZ-ZZZZ-ZZZZ" }, bearer(mia)),
+              ),
+              "Keys.state": Effect.exit(client["Keys.state"](undefined, bearer(mia))),
+              "Keys.init": Effect.exit(
+                client["Keys.init"](
+                  { record: miaKeys.record, wrapper: miaKeys.device },
+                  bearer(mia),
+                ),
+              ),
+              "Keys.addWrapper": Effect.exit(
+                client["Keys.addWrapper"]({ wrapper: miaKeys.card }, bearer(mia)),
+              ),
+              "Keys.fetchSeals": Effect.exit(
+                client["Keys.fetchSeals"]({ method: Keys.RecoveryCode.make({}) }, bearer(mia)),
+              ),
+              "AccountDeletion.deleted": Effect.exit(
+                client["AccountDeletion.deleted"](undefined, bearer(mia)),
+              ),
+              // Without a session, so Mia stays for the calls below.
+              "AccountDeletion.delete": Effect.exit(client["AccountDeletion.delete"](undefined)),
+            },
+            { concurrency: 1 },
+          );
 
           const lena = calls["Demo.signIn"];
           const token = Exit.isSuccess(lena) ? lena.value.token : "";
@@ -354,7 +359,7 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
           );
 
           expect({
-            census: Object.keys(calls).sort(),
+            census: Object.keys(calls).toSorted(),
             answered: Object.fromEntries(
               Object.entries(calls).map(([name, exit]) => [name, exit._tag]),
             ),
@@ -368,7 +373,7 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
             unsigned: Option.isNone(unsigned),
             notDemo: notDemo._tag,
           }).toEqual({
-            census: [...Api.Rpcs.requests.keys()].sort(),
+            census: [...Api.Rpcs.requests.keys()].toSorted(),
             answered: {
               "System.info": "Success",
               "Mail.captured": "Success",

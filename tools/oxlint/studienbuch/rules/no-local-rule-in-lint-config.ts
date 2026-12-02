@@ -11,7 +11,7 @@ export const scope: Scope = {
  * A rule of this plugin says where it runs in its own file, so two branches that each add a rule
  * edit no common line of the lint config.
  */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

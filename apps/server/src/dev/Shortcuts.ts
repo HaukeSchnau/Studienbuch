@@ -51,7 +51,7 @@ export const createSchool = Effect.gen(function* () {
     AccessCodes.mint({ school: id, kind: "student", maxUses: 100 }),
   );
 
-  return new Dev.School({
+  return Dev.School.make({
     id,
     termId: term,
     courseIds: subjects.map((subject) => Schools.simpleCourse(subject.id)),
@@ -67,19 +67,20 @@ export const admit = Effect.fn("Shortcuts.admit")(function* (
 ) {
   const id = School.Id.makeOption(school);
 
-  if (Option.isNone(id)) return yield* new Dev.UnknownSchool({ school });
+  if (Option.isNone(id)) return yield* Dev.UnknownSchool.make({ school });
 
   const admitted = yield* Effect.result(
     Access.admit(account, id.value, yield* Schools.offered(id.value, grade)),
   );
 
-  if (Result.isSuccess(admitted)) return new Dev.Admission({ notebook: admitted.success.notebook });
+  if (Result.isSuccess(admitted))
+    return Dev.Admission.make({ notebook: admitted.success.notebook });
 
   const refusal = admitted.failure;
 
-  if (refusal._tag === "Access.UnknownSchool") return yield* new Dev.UnknownSchool({ school });
+  if (refusal._tag === "Access.UnknownSchool") return yield* Dev.UnknownSchool.make({ school });
 
-  if (refusal._tag === "Access.DemoAccount") return yield* new Dev.DemoAccount({ school });
+  if (refusal._tag === "Access.DemoAccount") return yield* Dev.DemoAccount.make({ school });
 
   // The choice is what the school offers, which `enrollment.set` accepts.
   return yield* Effect.die(refusal);
@@ -92,11 +93,11 @@ export const handlers = Dev.Rpcs.toLayer(
 
     /** The calling account, on a development or preview server only. */
     const caller = Effect.fn("Shortcuts.caller")(function* (headers: Headers.Headers) {
-      if (!System.isDevelopmentOrPreview(environment)) return yield* new Dev.Unavailable();
+      if (!System.isDevelopmentOrPreview(environment)) return yield* Dev.Unavailable.make();
 
       const session = yield* sessions.resolve(headers);
 
-      if (Option.isNone(session)) return yield* new Dev.SignedOut();
+      if (Option.isNone(session)) return yield* Dev.SignedOut.make();
 
       return session.value.accountId;
     });

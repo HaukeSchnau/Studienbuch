@@ -39,7 +39,9 @@ const Snapshot = Schema.Struct({
 
 const decodeSnapshot = Schema.decodeUnknownEffect(Snapshot);
 
-const committed = Effect.forEach([v1, v2, v3, v4, v5], (snapshot) => decodeSnapshot(snapshot));
+const committed = Effect.forEach([v1, v2, v3, v4, v5], (snapshot) => decodeSnapshot(snapshot), {
+  concurrency: 1,
+});
 
 const toJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 

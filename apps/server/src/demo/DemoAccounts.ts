@@ -22,7 +22,7 @@ export * as DemoAccounts from "./DemoAccounts.ts";
  * which the lint rule `studienbuch/demo-account-boundaries` enforces.
  */
 export class Seeding extends Context.Service<Seeding, { readonly granted: true }>()(
-  "DemoAccounts.Seeding",
+  "@stu/server/demo/DemoAccounts/Seeding",
 ) {}
 
 export const seeding = Layer.succeed(Seeding, { granted: true });

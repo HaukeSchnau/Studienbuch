@@ -87,7 +87,7 @@ function inMutatorRun(context: Context, node: ESTree.Node): boolean {
  * caught or `orDie`d `Tx` refusal makes the device and the server settle a command differently.
  * packages/core runs inside mutators, so the rule covers all of it.
  */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

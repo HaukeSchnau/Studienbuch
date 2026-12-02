@@ -140,13 +140,16 @@ export const tables = Effect.gen(function* () {
 export const scan = Effect.fn("Leaks.scan")(function* (among: ReadonlyArray<Table>) {
   const sql = yield* SqlClient.SqlClient;
 
-  const leaks = yield* Effect.forEach(among, ({ schema, name }) =>
-    Effect.map(
-      sql.unsafe<{ readonly row: string }>(
-        `select row_to_json(t)::text as row from ${quoted(schema)}.${quoted(name)} as t`,
+  const leaks = yield* Effect.forEach(
+    among,
+    ({ schema, name }) =>
+      Effect.map(
+        sql.unsafe<{ readonly row: string }>(
+          `select row_to_json(t)::text as row from ${quoted(schema)}.${quoted(name)} as t`,
+        ),
+        (rows) => rows.flatMap(({ row }) => findInRow(`postgres ${schema}.${name}`, row)),
       ),
-      (rows) => rows.flatMap(({ row }) => findInRow(`postgres ${schema}.${name}`, row)),
-    ),
+    { concurrency: 1 },
   );
 
   return leaks.flat();

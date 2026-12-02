@@ -182,12 +182,12 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       // set before the proof never survives it, and a failure here leaves the address unconfirmed.
       beforeEmailVerification: (user, request) =>
         user.emailVerified
-          ? // oxlint-disable-next-line studienbuch/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+          ? // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
             Promise.reject(APIError.from("BAD_REQUEST", alreadyConfirmed))
           : callbacks.proven(user.id, request).then((named) =>
               named
                 ? undefined
-                : // oxlint-disable-next-line studienbuch/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+                : // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
                   Promise.reject(APIError.from("UNAUTHORIZED", otherPassword)),
             ),
       // The confirming device names its own reservation, so a later sign-up of the address by
@@ -210,7 +210,7 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
             reservation === null ? Promise.resolve(false) : callbacks.signingUp(reservation)
           ).then((allowed) => {
             if (!allowed) {
-              // oxlint-disable-next-line studienbuch/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+              // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
               return Promise.reject(APIError.from("BAD_REQUEST", reservationRefused));
             }
 
@@ -234,7 +234,7 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
           const request = context.request;
 
           if (problem !== undefined || Option.isNone(password) || request === undefined) {
-            // oxlint-disable-next-line studienbuch/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+            // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
             return Promise.reject(APIError.from("BAD_REQUEST", problem ?? passwordRequired));
           }
 
@@ -612,7 +612,7 @@ export class Service extends Context.Service<
     /** Tells the resolver of sessions deleted outside Better Auth, as a new card deletes them. */
     readonly ended: (sessionIds: ReadonlyArray<string>) => Effect.Effect<void>;
   }
->()("Auth.Service") {}
+>()("@stu/server/auth/Auth/Service") {}
 
 const make = Effect.gen(function* () {
   const { environment } = yield* Deployment.Current;
@@ -628,12 +628,12 @@ const make = Effect.gen(function* () {
   });
 
   if (new TextEncoder().encode(Redacted.value(settings.secret)).length < 32) {
-    return yield* new WeakSecret();
+    return yield* WeakSecret.make();
   }
 
   const host = new URL(settings.publicUrl).hostname;
 
-  if (settings.rpId !== host) return yield* new ForeignRpId({ rpId: settings.rpId, host });
+  if (settings.rpId !== host) return yield* ForeignRpId.make({ rpId: settings.rpId, host });
 
   // Better Auth's callbacks run outside Effect, with this layer's logger and tracer.
   const services = yield* Effect.context();
@@ -990,7 +990,7 @@ const make = Effect.gen(function* () {
         const proof = request === undefined ? undefined : proofs.get(request);
 
         if (proof === undefined) {
-          // oxlint-disable-next-line studienbuch/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+          // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
           return Promise.reject(APIError.from("BAD_REQUEST", passwordRequired));
         }
 
@@ -1051,7 +1051,7 @@ const make = Effect.gen(function* () {
         Effect.orDie,
       ));
 
-    if (!demo) return yield* new NotDemo({ accountId });
+    if (!demo) return yield* NotDemo.make({ accountId });
 
     // Better Auth's own path, so its session hooks and expiry apply.
     const session = yield* Effect.promise(() => context.internalAdapter.createSession(accountId));

@@ -53,7 +53,7 @@ const admit = Effect.fn("AccessCommand.admit")(
     const sql = yield* SqlClient.SqlClient;
 
     if (Option.isSome(options.email) === Option.isSome(options.account)) {
-      return yield* new AccountRequired();
+      return yield* AccountRequired.make();
     }
 
     const named = Option.getOrElse(
@@ -65,23 +65,23 @@ const admit = Effect.fn("AccessCommand.admit")(
       ? sql<{ readonly id: string }>`select id from auth_user where lower(email) = lower(${named})`
       : sql<{ readonly id: string }>`select id from auth_user where id = ${named}`;
 
-    if (found === undefined) return yield* new UnknownAccount({ account: named });
+    if (found === undefined) return yield* UnknownAccount.make({ account: named });
 
     const school = School.Id.makeOption(options.school);
 
-    if (Option.isNone(school)) return yield* new Access.UnknownSchool({ school: options.school });
+    if (Option.isNone(school)) return yield* Access.UnknownSchool.make({ school: options.school });
 
     let choice = Option.none<Schools.Choice>();
 
     if (options.course.length > 0) {
       if (Option.isNone(options.grade)) {
-        return yield* new NoChoice({ reason: "--course needs --grade" });
+        return yield* NoChoice.make({ reason: "--course needs --grade" });
       }
 
       const term = yield* Schools.currentTerm(school.value);
 
       if (Option.isNone(term)) {
-        return yield* new NoChoice({ reason: `${options.school} has no term that holds today` });
+        return yield* NoChoice.make({ reason: `${options.school} has no term that holds today` });
       }
 
       choice = Option.some({
@@ -120,7 +120,7 @@ const schoolOf = Effect.fn("AccessCommand.schoolOf")(function* (school: string) 
     ? []
     : yield* sql`select 1 from space where id = ${id.value} and kind = ${School.Space.name}`;
 
-  if (Option.isNone(id) || found.length === 0) return yield* new UnknownSchool({ school });
+  if (Option.isNone(id) || found.length === 0) return yield* UnknownSchool.make({ school });
 
   return id.value;
 });

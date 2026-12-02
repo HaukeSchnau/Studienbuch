@@ -91,7 +91,8 @@ const replayed = Effect.fn("Invariants.replayed")(function* (
         select 1 from sync_sealed_row where space = ${row.space} and id = ${row.id} and tbl is null
       `;
 
-      if (parked.length > 0) return yield* new Refusal.Unreadable({ space: row.space, id: row.id });
+      if (parked.length > 0)
+        return yield* Refusal.Unreadable.make({ space: row.space, id: row.id });
     }
   });
 
@@ -106,7 +107,7 @@ const replayed = Effect.fn("Invariants.replayed")(function* (
       yield* sql.withTransaction(rerun(command)).pipe(Effect.ignore);
     }
 
-    return yield* new Replayed({ shown, rows: yield* views });
+    return yield* Replayed.make({ shown, rows: yield* views });
   });
 
   return yield* sql.withTransaction(replay).pipe(
@@ -148,7 +149,9 @@ export const replay = Effect.fn("Invariants.replay")(function* (
 export const gapless = Effect.fn("Invariants.gapless")(function* (place: string) {
   // One transaction, so a pull that settles commands can't commit between the two reads.
   const { meta, pending } = yield* Effect.flatMap(SqlClient.SqlClient, (sql) =>
-    sql.withTransaction(Effect.all({ meta: Outbox.meta, pending: Outbox.pending })),
+    sql.withTransaction(
+      Effect.all({ meta: Outbox.meta, pending: Outbox.pending }, { concurrency: 1 }),
+    ),
   );
 
   const waiting = pending.map((command) => command.mutationId).join(",");
@@ -474,8 +477,11 @@ export const settledState = Effect.gen(function* () {
     order by mutation_id
   `;
 
-  const refused = yield* Effect.forEach(rows, (row) =>
-    Effect.map(reasonOf(row.reason), (reason) => ({ mutationId: row.mutation_id, reason })),
+  const refused = yield* Effect.forEach(
+    rows,
+    (row) =>
+      Effect.map(reasonOf(row.reason), (reason) => ({ mutationId: row.mutation_id, reason })),
+    { concurrency: 1 },
   );
 
   // Kept for a week, and only the current client id's: renumbering forgets the old one's.
@@ -489,15 +495,18 @@ export const settledState = Effect.gen(function* () {
     select mutation_id, name, version, args, mode from sync_settled_command order by mutation_id
   `;
 
-  const applied = yield* Effect.forEach(settledRows, (row) =>
-    row.mode === "Seal"
-      ? Effect.succeed({ mutationId: row.mutation_id, content: sealed })
-      : Effect.flatMap(decodeArgs(row.args), (args) =>
-          Effect.map(contentOf(row.name, row.version, args), (content) => ({
-            mutationId: row.mutation_id,
-            content,
-          })),
-        ),
+  const applied = yield* Effect.forEach(
+    settledRows,
+    (row) =>
+      row.mode === "Seal"
+        ? Effect.succeed({ mutationId: row.mutation_id, content: sealed })
+        : Effect.flatMap(decodeArgs(row.args), (args) =>
+            Effect.map(contentOf(row.name, row.version, args), (content) => ({
+              mutationId: row.mutation_id,
+              content,
+            })),
+          ),
+    { concurrency: 1 },
   );
 
   return { meta, waiting, refused, applied };
@@ -552,35 +561,38 @@ export const serverLog = Effect.fn("Invariants.serverLog")(function* (clientId: 
       from command_log where client_id = ${clientId} order by mutation_id
     `;
 
-  return yield* Effect.forEach(rows, (row) =>
-    Effect.gen(function* () {
-      const refused = row.reason === null ? undefined : yield* reasonOf(row.reason);
+  return yield* Effect.forEach(
+    rows,
+    (row) =>
+      Effect.gen(function* () {
+        const refused = row.reason === null ? undefined : yield* reasonOf(row.reason);
 
-      if (row.kind === "Seal") {
-        const detail = yield* Effect.option(decodeSealDetail(row.detail));
+        if (row.kind === "Seal") {
+          const detail = yield* Effect.option(decodeSealDetail(row.detail));
 
-        const empty =
-          detail._tag === "Some" &&
-          detail.value.writes.length === 0 &&
-          detail.value.keys.length === 0;
+          const empty =
+            detail._tag === "Some" &&
+            detail.value.writes.length === 0 &&
+            detail.value.keys.length === 0;
 
-        return {
-          mutationId: row.mutation_id,
-          refused,
-          content: empty ? emptySeal : sealed,
-          empty,
-        } satisfies Processed;
-      }
+          return {
+            mutationId: row.mutation_id,
+            refused,
+            content: empty ? emptySeal : sealed,
+            empty,
+          } satisfies Processed;
+        }
 
-      const detail = yield* Effect.option(decodeDetail(row.detail));
+        const detail = yield* Effect.option(decodeDetail(row.detail));
 
-      const content =
-        detail._tag === "Some"
-          ? yield* contentOf(row.name, row.version, detail.value.args)
-          : `${row.name}@${row.version} unreadable ${row.detail}`;
+        const content =
+          detail._tag === "Some"
+            ? yield* contentOf(row.name, row.version, detail.value.args)
+            : `${row.name}@${row.version} unreadable ${row.detail}`;
 
-      return { mutationId: row.mutation_id, refused, content, empty: false } satisfies Processed;
-    }),
+        return { mutationId: row.mutation_id, refused, content, empty: false } satisfies Processed;
+      }),
+    { concurrency: 1 },
   );
 }, Effect.orDie);
 

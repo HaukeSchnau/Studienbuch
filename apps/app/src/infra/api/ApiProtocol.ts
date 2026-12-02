@@ -22,7 +22,7 @@ export const httpClient = FetchHttpClient.layer.pipe(
 
 export const layer = Layer.unwrap(
   Option.match(ServerOrigin.origin, {
-    onNone: () => Effect.fail(new ServerOrigin.NoServer()),
+    onNone: () => Effect.fail(ServerOrigin.NoServer.make()),
     onSome: (url) =>
       Effect.succeed(RpcClient.layerProtocolHttp({ url: `${url.origin}${Api.path}` })),
   }),

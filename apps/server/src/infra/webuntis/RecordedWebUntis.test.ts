@@ -186,7 +186,7 @@ describe("RecordedWebUntis", () => {
       captured: undefined,
       failure: {
         tag: "TransportError",
-        cause: new RecordedWebUntis.NotCaptured({ read: "10/entries/STUDENT/501 2026-11-09" }),
+        cause: RecordedWebUntis.NotCaptured.make({ read: "10/entries/STUDENT/501 2026-11-09" }),
       },
       log: { notCaptured: ["10/entries/STUDENT/501 2026-11-09"], decodeFailures: [] },
     },

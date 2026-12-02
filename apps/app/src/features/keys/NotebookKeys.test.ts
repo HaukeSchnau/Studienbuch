@@ -144,7 +144,7 @@ const reasonOf = <A, R>(
 describe("NotebookKeys", () => {
   it("a status that failed counts as locked, and only a loading one as not known yet", () => {
     const unlocked = NotebookKeys.Status.Unlocked();
-    const refused = new Ports.SecretsUnavailable({ secret: "root-key" });
+    const refused = Ports.SecretsUnavailable.make({ secret: "root-key" });
 
     for (const [status, expected] of [
       [AsyncResult.initial(), Option.none()],
@@ -590,7 +590,7 @@ describe("NotebookKeys", () => {
 
         const { statement } = card;
 
-        const forged = new Wrapper.Statement({
+        const forged = Wrapper.Statement.make({
           format: statement.format,
           suite: statement.suite,
           id: statement.id,
@@ -607,7 +607,7 @@ describe("NotebookKeys", () => {
 
         yield* Ref.set(
           server.seals,
-          Option.some([new Keys.Sealed({ statement: card.statement, seal: plantedSeal })]),
+          Option.some([Keys.Sealed.make({ statement: card.statement, seal: plantedSeal })]),
         );
 
         const plantedKey = yield* reasonOf(
@@ -616,7 +616,7 @@ describe("NotebookKeys", () => {
 
         yield* Ref.set(
           server.seals,
-          Option.some([new Keys.Sealed({ statement: forged, seal: card.seal })]),
+          Option.some([Keys.Sealed.make({ statement: forged, seal: card.seal })]),
         );
 
         const forgedAnchor = yield* reasonOf(
@@ -708,7 +708,7 @@ describe("NotebookKeys", () => {
 
         const code = Redacted.make(new Uint8Array(16).fill(4));
         const method = { id: "planted", kind: "code", place: "card", credentialId: "" } as const;
-        const planted = new Keys.Sealed(yield* Wrapper.create(method, code, stranger));
+        const planted = Keys.Sealed.make(yield* Wrapper.create(method, code, stranger));
         yield* Ref.set(server.stored, { records, wrappers: [own, planted] });
         const restored = yield* phone.run(NotebookKeys.summary);
 
@@ -901,12 +901,15 @@ describe("NotebookKeys", () => {
       const keys1 = yield* AccountKey.derive(Redacted.make(new Uint8Array(32).fill(7)), account, 1);
       const record1 = yield* AccountKey.record(keys1, { keys: old, record: record0 });
 
-      const renewed = yield* Effect.forEach(wrappers, ({ statement }) =>
-        Effect.gen(function* () {
-          const kept = yield* Wrapper.reendorse(statement, record0, keys1);
+      const renewed = yield* Effect.forEach(
+        wrappers,
+        ({ statement }) =>
+          Effect.gen(function* () {
+            const kept = yield* Wrapper.reendorse(statement, record0, keys1);
 
-          return new Keys.Sealed({ statement: kept, seal: yield* Wrapper.seal(kept, keys1) });
-        }),
+            return Keys.Sealed.make({ statement: kept, seal: yield* Wrapper.seal(kept, keys1) });
+          }),
+        { concurrency: 1 },
       );
 
       yield* Ref.set(server.stored, { records: [record0, record1], wrappers: renewed });

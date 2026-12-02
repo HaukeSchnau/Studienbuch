@@ -83,7 +83,7 @@ const failingTwelve = withBatch(
           {
             resource: 112,
             result: Result.fail(
-              new TransportError({ method: "GET", path: "timetable", message: "unavailable" }),
+              TransportError.make({ method: "GET", path: "timetable", message: "unavailable" }),
             ),
           },
         ])
@@ -112,7 +112,7 @@ const failingStudent = withBatch(
           {
             resource: 501,
             result: Result.fail(
-              new TransportError({ method: "GET", path: "timetable", message: "unavailable" }),
+              TransportError.make({ method: "GET", path: "timetable", message: "unavailable" }),
             ),
           },
         ])
@@ -219,7 +219,7 @@ const checkpointDays = (school: string) =>
   Effect.gen(function* () {
     const row = yield* checkpoint(school);
     const { lessons } = yield* decodeCheckpointDays(row?.previous ?? "");
-    const days = [...new Set(lessons.map(({ date }) => date))].sort();
+    const days = [...new Set(lessons.map(({ date }) => date))].toSorted();
 
     return { days, revision: row?.revision };
   });
@@ -235,7 +235,9 @@ const selfChecks = (school: string) =>
       where school_id = ${school} and self_check is not null order by started_at, id
     `,
   ).pipe(
-    Effect.flatMap((rows) => Effect.forEach(rows, ({ selfCheck }) => decodeSelfCheck(selfCheck))),
+    Effect.flatMap((rows) =>
+      Effect.forEach(rows, ({ selfCheck }) => decodeSelfCheck(selfCheck), { concurrency: 1 }),
+    ),
   );
 
 const outcomes = (school: string) =>
@@ -354,18 +356,21 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
             timeline: false,
           });
 
-          const nights = yield* Effect.forEach([false, true], (publish) =>
-            Effect.gen(function* () {
-              const school = publish ? "tiny-check-live" : "tiny-check-dark";
-              const run = options(school, { profile: { ...options(school).profile, publish } });
-              const first = yield* runAt(morning, run);
-              const again = yield* runAt(minutesAfter(10), run);
+          const nights = yield* Effect.forEach(
+            [false, true],
+            (publish) =>
+              Effect.gen(function* () {
+                const school = publish ? "tiny-check-live" : "tiny-check-dark";
+                const run = options(school, { profile: { ...options(school).profile, publish } });
+                const first = yield* runAt(morning, run);
+                const again = yield* runAt(minutesAfter(10), run);
 
-              return {
-                outcomes: [first.outcome, again.outcome],
-                checks: yield* selfChecks(school),
-              };
-            }),
+                return {
+                  outcomes: [first.outcome, again.outcome],
+                  checks: yield* selfChecks(school),
+                };
+              }),
+            { concurrency: 1 },
           );
 
           const measured = SelfCheck.Result.cases.Measured.make({
@@ -1109,11 +1114,11 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           outcome: later.outcome,
           // Her phone held lessons on both sides of the cutoff.
           held: [expired.length > 0, expired.length < held.length],
-          second: second.map(({ key, tag }) => `${key} ${tag}`).sort(),
+          second: second.map(({ key, tag }) => `${key} ${tag}`).toSorted(),
         }).toEqual({
           outcome: "Published",
           held: [true, true],
-          second: expired.map((key) => `${key} Deleted`).sort(),
+          second: expired.map((key) => `${key} Deleted`).toSorted(),
         });
       }),
     );

@@ -236,7 +236,7 @@ export class ImportFailed extends Schema.TaggedError<
 export class Service extends Context.Service<
   Service,
   { readonly run: (input: ImportInput) => Effect.Effect<ImportResult, ImportFailed> }
->()("SchoolImport.Service") {}
+>()("@stu/server/import/SchoolImport/Service") {}
 
 /** Rows in order of their ids. */
 export const idOrder = Order.mapInput(Order.String, (row: { readonly id: string }) => row.id);

@@ -175,7 +175,7 @@ export const record = Effect.fn("AccountKey.record")(function* (
   );
 
   if (previous === "first" || previous === "reset") {
-    return new Record({ ...fields, format, signature });
+    return Record.make({ ...fields, format, signature });
   }
 
   if (
@@ -191,7 +191,7 @@ export const record = Effect.fn("AccountKey.record")(function* (
     yield* linked(previous.record, fields),
   );
 
-  return new Record({ ...fields, format, signature, link });
+  return Record.make({ ...fields, format, signature, link });
 });
 
 /**
@@ -204,7 +204,7 @@ export const verifySignatures = Effect.fn("AccountKey.verifySignatures")(functio
   previous?: Record,
 ) {
   if (next.format !== format || next.suite !== CryptoSuite.id) {
-    return yield* new E2ee.Unsupported({
+    return yield* E2ee.Unsupported.make({
       format: "accountKey",
       version: next.format,
       suite: next.suite,
@@ -259,7 +259,7 @@ export const verifyChain = Effect.fn("AccountKey.verifyChain")(function* (
 
   for (const next of later) {
     if (!(yield* verifySignatures(next, current))) {
-      return yield* new E2ee.Untrusted({ format: "accountKey", reason: "chain" });
+      return yield* E2ee.Untrusted.make({ format: "accountKey", reason: "chain" });
     }
 
     current = next;

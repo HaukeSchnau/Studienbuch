@@ -75,7 +75,7 @@ describe.skipIf(Postgres18.socket === null)("Migrations", () => {
             concurrency: 2,
           });
 
-          assert.deepStrictEqual(runs.flat().sort(), ["20260101000000_a", "20260102000000_b"]);
+          assert.deepStrictEqual(runs.flat().toSorted(), ["20260101000000_a", "20260102000000_b"]);
         }),
       );
 

@@ -148,7 +148,7 @@ export const scan = Effect.fn("Checks.scan")(function* <E, R>(input: {
 
   const found = hits.list();
 
-  if (found.length > 0) return yield* new LeakFound({ hits: found });
+  if (found.length > 0) return yield* LeakFound.make({ hits: found });
 });
 
 /** A corpus id or a case id: lower-case words joined by hyphens, so neither can name a path. */
@@ -189,7 +189,7 @@ export const grammar = Effect.fn("Checks.grammar")(function* <E, R>(input: {
   const kept = input.manifest.kept;
 
   if (input.manifest.policy !== Policy.version || kept === undefined) {
-    return yield* new GrammarFailed({
+    return yield* GrammarFailed.make({
       problems: [
         { read: "manifest", path: "policy", problem: "not pseudonymized by this policy", count: 1 },
       ],
@@ -291,7 +291,7 @@ export const grammar = Effect.fn("Checks.grammar")(function* <E, R>(input: {
 
   const found = problems.list();
 
-  if (found.length > 0) return yield* new GrammarFailed({ problems: found });
+  if (found.length > 0) return yield* GrammarFailed.make({ problems: found });
 });
 
 /**
@@ -319,7 +319,7 @@ export const layout = Effect.fn("Checks.layout")(function* (directory: string) {
   });
 
   if (strays.length > 0) {
-    return yield* new GrammarFailed({
+    return yield* GrammarFailed.make({
       problems: [
         {
           read: "layout",

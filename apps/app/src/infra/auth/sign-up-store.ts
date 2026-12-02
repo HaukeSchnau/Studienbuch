@@ -15,7 +15,7 @@ export const layer = Layer.effect(PendingSignUp.Store)(
     const server = yield* Ports.Server;
     const entry = `sign-up.${Names.device(server.origin, device.name)}`;
 
-    const unavailable = (cause: Keychain.Unavailable) => new PendingSignUp.Unavailable({ cause });
+    const unavailable = (cause: Keychain.Unavailable) => PendingSignUp.Unavailable.make({ cause });
 
     return {
       get: keychain.get(entry).pipe(Effect.mapError(unavailable)),

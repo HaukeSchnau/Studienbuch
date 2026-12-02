@@ -9,7 +9,7 @@ import { WebUntisEntry } from "./WebUntisEntry.ts";
 
 export * as CourseKey from "./CourseKey.ts";
 
-const sorted = (names: Iterable<string>) => [...new Set(names)].sort();
+const sorted = (names: Iterable<string>) => [...new Set(names)].toSorted();
 
 /** A subject and the classes taught it together, such as `INF/11.1+11.2+11.3`. */
 export const family = (subject: string, classes: Iterable<string>) =>

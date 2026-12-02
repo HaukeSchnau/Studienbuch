@@ -141,7 +141,7 @@ describe("Students.joined", () => {
     },
   ])("$name", ({ classes, date, joined }) => {
     assert.deepStrictEqual(
-      [...Students.joined(offered, IgsLilienthal.classify, { classes }, date)].sort(),
+      [...Students.joined(offered, IgsLilienthal.classify, { classes }, date)].toSorted(),
       joined,
     );
   });

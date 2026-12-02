@@ -21,9 +21,8 @@ const handlers = System.Rpcs.merge(ApiMail.Rpcs).toLayer(
 
     return {
       "System.info": () =>
-        Effect.map(
-          DateTime.now,
-          (serverTime) => new System.Info({ revision, environment, serverTime }),
+        Effect.map(DateTime.now, (serverTime) =>
+          System.Info.make({ revision, environment, serverTime }),
         ),
       "Mail.captured": () => Mail.captured,
     };

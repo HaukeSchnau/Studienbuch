@@ -52,7 +52,7 @@ const decodeSmtpError = Schema.decodeUnknownOption(
 export class Service extends Context.Service<
   Service,
   { readonly send: (message: Message) => Effect.Effect<void, SendFailed> }
->()("Mail.Service") {}
+>()("@stu/server/infra/mail/Mail/Service") {}
 
 /**
  * Every layer's `send`. An account without an address has a placeholder under `.invalid`, and no
@@ -62,7 +62,7 @@ const make = (send: (message: Message) => Effect.Effect<void, SendFailed>) =>
   Service.of({
     send: (message) =>
       Accounts.isPlaceholder(message.to)
-        ? Effect.fail(new SendFailed({ code: "placeholder" }))
+        ? Effect.fail(SendFailed.make({ code: "placeholder" }))
         : send(message),
   });
 
@@ -78,7 +78,7 @@ export const layerCapture = Layer.effect(Service)(
         yield* db
           .insert(MailTables.capturedMail)
           .values({ ...message, sentAt })
-          .pipe(Effect.mapError(() => new SendFailed({ code: "capture" })));
+          .pipe(Effect.mapError(() => SendFailed.make({ code: "capture" })));
       }),
     );
   }),
@@ -89,7 +89,7 @@ export const captured = Effect.gen(function* () {
   const { environment } = yield* Deployment.Current;
 
   if (!System.isDevelopmentOrPreview(environment)) {
-    return yield* new ApiMail.NotCaptured();
+    return yield* ApiMail.NotCaptured.make();
   }
 
   const db = yield* Database.Drizzle;
@@ -101,8 +101,8 @@ export const captured = Effect.gen(function* () {
     .limit(50)
     .pipe(Effect.orDie);
 
-  return rows.map(
-    (row) => new ApiMail.Captured({ ...row, sentAt: DateTime.fromDateUnsafe(row.sentAt) }),
+  return rows.map((row) =>
+    ApiMail.Captured.make({ ...row, sentAt: DateTime.fromDateUnsafe(row.sentAt) }),
   );
 });
 
@@ -122,7 +122,7 @@ export const retried = (attempt: Effect.Effect<void, SendFailed>) =>
     Effect.retry({ while: isTransient, times: 2, schedule: Schedule.exponential("500 millis") }),
     Effect.timeoutOrElse({
       duration: sendTimeout,
-      orElse: () => Effect.fail(new SendFailed({ code: "timeout" })),
+      orElse: () => Effect.fail(SendFailed.make({ code: "timeout" })),
     }),
   );
 
@@ -154,7 +154,7 @@ export const layerSmtp = (url: Redacted.Redacted, from: string) =>
               catch: (cause) => {
                 const read = Option.getOrUndefined(decodeSmtpError(cause));
 
-                return new SendFailed({
+                return SendFailed.make({
                   code: read?.code ?? "unknown",
                   responseCode: read?.responseCode,
                 });
@@ -182,7 +182,7 @@ export const layer = Layer.unwrap(
     if (Redacted.value(url) !== "capture:") return layerSmtp(url, from);
 
     if (!System.isDevelopmentOrPreview(environment)) {
-      return yield* new CaptureNotAllowed({ environment });
+      return yield* CaptureNotAllowed.make({ environment });
     }
 
     return layerCapture;

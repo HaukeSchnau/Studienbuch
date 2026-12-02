@@ -80,7 +80,7 @@ const finishing = Effect.fn("Forgetting.finishing")(
     yield* write((yield* read).filter((id) => id !== accountId));
   },
   Effect.retry({ schedule: Schedule.exponential("200 millis"), times: 3 }),
-  Effect.mapError((cause) => new Unfinished({ cause })),
+  Effect.mapError((cause) => Unfinished.make({ cause })),
   Effect.uninterruptible,
 );
 
@@ -152,4 +152,4 @@ export class Service extends Context.Service<
       session: Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | Unfinished | Keychain.Unavailable, R>;
   }
->()("Forgetting.Service") {}
+>()("@stu/app/infra/runtime/Forgetting/Service") {}

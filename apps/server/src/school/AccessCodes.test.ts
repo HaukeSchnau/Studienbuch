@@ -353,11 +353,12 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
 
         const minted = yield* AccessCodes.mint({ school, kind: "student", maxUses: 30 });
         const { token } = yield* AccessCodes.reserve(minted.code);
-        const claims = [];
 
-        for (const account of ["mia", "mia-2", "mia-3", "mia-4"]) {
-          claims.push(yield* signUp(account, token));
-        }
+        const claims = yield* Effect.forEach(
+          ["mia", "mia-2", "mia-3", "mia-4"],
+          (account) => signUp(account, token),
+          { concurrency: 1 },
+        );
 
         yield* AccessCodes.admitConfirmed("mia", Option.some(token));
 

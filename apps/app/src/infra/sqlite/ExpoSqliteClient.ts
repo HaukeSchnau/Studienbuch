@@ -33,7 +33,7 @@ const params = Schema.decodeUnknownSync(
 );
 
 const fail = (operation: string) => (cause: unknown) =>
-  new SqlError.SqlError({
+  SqlError.SqlError.make({
     reason: SqlError.classifySqliteError(cause, { message: `Failed to ${operation}`, operation }),
   });
 
@@ -76,19 +76,19 @@ const make = Effect.fn("ExpoSqliteClient.make")(function* (config: Config) {
 
   const connection: SqlConnection.Connection = {
     execute: (sql, values, transform) =>
-      transform ? Effect.map(rows(sql, values), transform) : rows(sql, values),
+      transform !== undefined ? Effect.map(rows(sql, values), transform) : rows(sql, values),
     executeRaw: rows,
     executeValues: arrays,
     executeValuesUnprepared: arrays,
     executeUnprepared: (sql, values, transform) =>
-      transform ? Effect.map(rows(sql, values), transform) : rows(sql, values),
+      transform !== undefined ? Effect.map(rows(sql, values), transform) : rows(sql, values),
     executeStream: (sql, values, transform) => {
       const stream = Stream.fromAsyncIterable(
         db.getEachAsync<object>(sql, [...params(values)]),
         fail("stream"),
       );
 
-      return transform
+      return transform !== undefined
         ? Stream.flattenIterable(Stream.map(stream, (row) => transform([row])))
         : stream;
     },

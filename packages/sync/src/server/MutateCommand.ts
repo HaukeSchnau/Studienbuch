@@ -48,7 +48,7 @@ export const decide = Effect.fn("MutateCommand.decide")(function* (
   const mutator = definition.byName.mutators.Mutate.get(command.name);
 
   if (mutator === undefined) {
-    return yield* Decision.refuse(new Refusal.UnknownMutator({ mutator: command.name }));
+    return yield* Decision.refuse(Refusal.UnknownMutator.make({ mutator: command.name }));
   }
 
   const invoked = yield* Effect.result(Sync.invoke(mutator, command.version, command.args));
@@ -59,7 +59,7 @@ export const decide = Effect.fn("MutateCommand.decide")(function* (
     return invoked.failure._tag === "Sync.NewerVersion"
       ? Decision.Retry()
       : yield* Decision.refuse(
-          new Refusal.InvalidArgs({ mutator: command.name, version: command.version }),
+          Refusal.InvalidArgs.make({ mutator: command.name, version: command.version }),
         );
   }
 
@@ -70,7 +70,7 @@ export const decide = Effect.fn("MutateCommand.decide")(function* (
     const held = locked.get(space);
 
     if (held?.role === undefined || held.role === null) {
-      return yield* Decision.refuse(new Refusal.NotMember({ space }));
+      return yield* Decision.refuse(Refusal.NotMember.make({ space }));
     }
   }
 
@@ -112,7 +112,7 @@ export const decide = Effect.fn("MutateCommand.decide")(function* (
       held.role === null ||
       !Sync.mayWrite(definition, held.role, held.kind.name, row.table)
     ) {
-      return yield* Decision.refuse(new Refusal.NotAllowed({ space: row.space }));
+      return yield* Decision.refuse(Refusal.NotAllowed.make({ space: row.space }));
     }
   }
 

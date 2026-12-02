@@ -69,7 +69,7 @@ function isProcess(node: ESTree.Node): boolean {
 }
 
 /** Feature code receives the host it runs on instead of reading it, so tests can choose it. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

@@ -199,7 +199,7 @@ describe.skipIf(Postgres18.socket === null)("The sync routes on PostgreSQL 18", 
           const error = yield* Effect.flip(client["Sync.pull"](pullRequest("outdated-device")));
 
           expect([error, yield* closed]).toEqual([
-            new Protocol.UpdateRequired({ minimum: { protocol: 1, schema: 2 } }),
+            Protocol.UpdateRequired.make({ minimum: { protocol: 1, schema: 2 } }),
             Connection.CloseCode.updateRequired,
           ]);
         }),

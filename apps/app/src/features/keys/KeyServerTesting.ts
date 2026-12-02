@@ -55,7 +55,7 @@ export const make = Effect.gen(function* () {
   const answer = <A, E>(effect: Effect.Effect<A, E>) =>
     Effect.flatMap(effect, (value) =>
       Effect.flatMap(Ref.getAndSet(loseAnswer, false), (lost) =>
-        lost ? Effect.fail(new KeyServer.Unreachable()) : Effect.succeed(value),
+        lost ? Effect.fail(KeyServer.Unreachable.make()) : Effect.succeed(value),
       ),
     );
 
@@ -67,34 +67,34 @@ export const make = Effect.gen(function* () {
 
   const server = KeyServer.Service.of({
     state: Effect.flatMap(
-      Effect.all([Ref.get(stored), Ref.get(hideRecords), Ref.get(offline)]),
+      Effect.all([Ref.get(stored), Ref.get(hideRecords), Ref.get(offline)], { concurrency: 1 }),
       ([{ records, wrappers }, hidden, away]) =>
         away
-          ? Effect.fail(new KeyServer.Unreachable())
+          ? Effect.fail(KeyServer.Unreachable.make())
           : Effect.succeed(
-              new Keys.State({
+              Keys.State.make({
                 records: hidden ? [] : records,
-                wrappers: wrappers.map(
-                  ({ statement }) => new Keys.Listed({ statement, createdAt: since }),
+                wrappers: wrappers.map(({ statement }) =>
+                  Keys.Listed.make({ statement, createdAt: since }),
                 ),
               }),
             ),
     ),
     init: (record, wrapper) =>
       Effect.flatMap(
-        Effect.all([Ref.get(stored), Ref.get(sealedWith)]),
+        Effect.all([Ref.get(stored), Ref.get(sealedWith)], { concurrency: 1 }),
         ([{ records, wrappers }, sealer]): ReturnType<KeyServer.Service["Service"]["init"]> => {
           const [zero] = records;
 
           if (zero !== undefined && !samePublicKeys(zero, record)) {
-            return Effect.fail(new Keys.ChainExists());
+            return Effect.fail(Keys.ChainExists.make());
           }
 
           if (
             zero === undefined &&
             Option.exists(sealer, (sealed) => !samePublicKeys(sealed, record))
           ) {
-            return Effect.fail(new Keys.KeysLost());
+            return Effect.fail(Keys.KeysLost.make());
           }
 
           return answer(
@@ -114,11 +114,11 @@ export const make = Effect.gen(function* () {
       yield* Ref.update(logins, (all) => [...all, Option.map(login, Redacted.value)]);
 
       if (statement.kind !== Wrapper.kindByte.device && (yield* Ref.get(notFresh))) {
-        return yield* new Keys.NotFresh();
+        return yield* Keys.NotFresh.make();
       }
 
       if (card && (yield* Ref.get(retired)).some((key) => sameKey(key, statement.publicKey))) {
-        return yield* new Keys.Invalid({ reason: "statement" });
+        return yield* Keys.Invalid.make({ reason: "statement" });
       }
 
       // A new card retires every other card of the account.
@@ -145,7 +145,7 @@ export const make = Effect.gen(function* () {
       );
     }),
     fetchSeals: Effect.fn("KeyServerTesting.fetchSeals")(function* (method: Keys.Method) {
-      if (yield* Ref.get(offline)) return yield* new KeyServer.Unreachable();
+      if (yield* Ref.get(offline)) return yield* KeyServer.Unreachable.make();
       const { records, wrappers } = yield* Ref.get(stored);
       const kind = method._tag === "Passkey" ? Wrapper.kindByte.prf : Wrapper.kindByte.code;
 
@@ -157,7 +157,7 @@ export const make = Effect.gen(function* () {
 
       const answered = Option.getOrElse(yield* Ref.get(seals), () => found);
 
-      return new Keys.Seals({ records, wrappers: answered });
+      return Keys.Seals.make({ records, wrappers: answered });
     }),
     demoRootKey: Effect.andThen(
       Ref.update(demoAsked, (count) => count + 1),

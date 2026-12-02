@@ -525,7 +525,7 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
           const small = yield* runWith("job-small", { maximum: 14 });
 
           const failures = (ran: typeof short) =>
-            Option.map(ran.report, (report) => Object.keys(report.failures).sort());
+            Option.map(ran.report, (report) => Object.keys(report.failures).toSorted());
 
           expect({
             short: [short.outcome, short.sent, failures(short)],

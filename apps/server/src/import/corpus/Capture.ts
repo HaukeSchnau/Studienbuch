@@ -109,15 +109,18 @@ export const run = Effect.fn("Capture.run")(function* <E, R>(input: {
       end: year.dateRange.end.slice(0, 10),
     };
 
-    const filters = yield* Effect.forEach(CapturePlan.types, (resourceType) =>
-      observed(scoped(client.timetable.getFilter({ ...range, resourceType }))).pipe(
-        Effect.tap(({ value, at }) =>
-          Effect.flatMap(encodeFilter(value), (body) =>
-            once(RecordedWebUntis.paths.filter(year.id, resourceType), body, at),
+    const filters = yield* Effect.forEach(
+      CapturePlan.types,
+      (resourceType) =>
+        observed(scoped(client.timetable.getFilter({ ...range, resourceType }))).pipe(
+          Effect.tap(({ value, at }) =>
+            Effect.flatMap(encodeFilter(value), (body) =>
+              once(RecordedWebUntis.paths.filter(year.id, resourceType), body, at),
+            ),
           ),
+          Effect.map(({ value }) => value),
         ),
-        Effect.map(({ value }) => value),
-      ),
+      { concurrency: 1 },
     );
 
     const exams = yield* observed(scoped(client.exams.list({ ...range, withDeleted: true })));
@@ -125,7 +128,13 @@ export const run = Effect.fn("Capture.run")(function* <E, R>(input: {
 
     const [CLASS, TEACHER, SUBJECT, ROOM, STUDENT] = filters;
 
-    if (CLASS && TEACHER && SUBJECT && ROOM && STUDENT) {
+    if (
+      CLASS !== undefined &&
+      TEACHER !== undefined &&
+      SUBJECT !== undefined &&
+      ROOM !== undefined &&
+      STUDENT !== undefined
+    ) {
       directories.set(year.id, {
         filters: { CLASS, TEACHER, SUBJECT, ROOM, STUDENT },
         exams: exams.value.exams,
@@ -206,12 +215,12 @@ export const run = Effect.fn("Capture.run")(function* <E, R>(input: {
             RecordedWebUntis.paths.entries(year.id, resourceType, resource),
             { versions: each },
           ),
-        { discard: true },
+        { concurrency: 1, discard: true },
       );
     }
   }
 
-  if (failed.size > 0) return yield* new ReadsFailed({ reads: [...failed.values()] });
+  if (failed.size > 0) return yield* ReadsFailed.make({ reads: [...failed.values()] });
 
   const capturedAt = yield* DateTime.now;
 

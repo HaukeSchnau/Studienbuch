@@ -69,7 +69,7 @@ export const claim = (device: string) => {
 export const own = (device: string) =>
   Effect.flatMap(
     Effect.promise(() => claim(device)),
-    (ownership) => (ownership === "owner" ? Effect.void : Effect.fail(new InUse({ device }))),
+    (ownership) => (ownership === "owner" ? Effect.void : Effect.fail(InUse.make({ device }))),
   );
 
 /** "Hier verwenden": the owner reloads into the parked state. Resolves once this tab owns the device. */

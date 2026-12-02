@@ -59,6 +59,7 @@ const hiding = (student: number, days: ReadonlyArray<string>) =>
             ),
           },
         })),
+      { concurrency: 1 },
     );
 
     return {
@@ -307,7 +308,7 @@ describe("Evaluator", () => {
       name: "fails whenever the store holds something",
       importLayer: variant((result, input) =>
         Option.isSome(input.previous)
-          ? Effect.fail(new SchoolImport.ImportFailed({ reason: "variant" }))
+          ? Effect.fail(SchoolImport.ImportFailed.make({ reason: "variant" }))
           : Effect.succeed(result),
       ),
       measure: (report: Effect.Success<ReturnType<typeof evaluate>>) => ({
@@ -539,26 +540,32 @@ describe("Evaluator", () => {
     },
   ])("keeps a correct import's full lookahead when $name", ({ day, versions }) =>
     Effect.gen(function* () {
-      const reads = yield* Effect.forEach(TinySchool.corpus.reads, ([path, read]) =>
-        path.includes("/entries/")
-          ? Effect.forEach(versions, ({ observedAt, edit }) =>
-              encodeJson(
-                read.versions.findLast(
-                  (version) => (version.start ?? day) <= day && day <= (version.end ?? day),
-                )?.body ?? null,
+      const reads = yield* Effect.forEach(
+        TinySchool.corpus.reads,
+        ([path, read]) =>
+          path.includes("/entries/")
+            ? Effect.forEach(
+                versions,
+                ({ observedAt, edit }) =>
+                  encodeJson(
+                    read.versions.findLast(
+                      (version) => (version.start ?? day) <= day && day <= (version.end ?? day),
+                    )?.body ?? null,
+                  ).pipe(
+                    Effect.flatMap((text) => decodeJson(edit(text))),
+                    Effect.map((body) => ({
+                      observedAt: DateTime.makeUnsafe(observedAt),
+                      start: day,
+                      end: day,
+                      body,
+                    })),
+                  ),
+                { concurrency: 1 },
               ).pipe(
-                Effect.flatMap((text) => decodeJson(edit(text))),
-                Effect.map((body) => ({
-                  observedAt: DateTime.makeUnsafe(observedAt),
-                  start: day,
-                  end: day,
-                  body,
-                })),
-              ),
-            ).pipe(
-              Effect.map((added) => Tuple.make(path, { versions: [...read.versions, ...added] })),
-            )
-          : Effect.succeed(Tuple.make(path, read)),
+                Effect.map((added) => Tuple.make(path, { versions: [...read.versions, ...added] })),
+              )
+            : Effect.succeed(Tuple.make(path, read)),
+        { concurrency: 1 },
       );
 
       const { lookahead } = yield* evaluate(NaiveImport.layer, false, {
@@ -852,7 +859,7 @@ describe("Evaluator", () => {
 
       assert.deepStrictEqual(
         error,
-        new Evaluator.NothingMeasured({ captured: ["2026-W44", "2026-W45", "2026-W46"] }),
+        Evaluator.NothingMeasured.make({ captured: ["2026-W44", "2026-W45", "2026-W46"] }),
       );
     }),
   );
@@ -868,7 +875,7 @@ describe("Evaluator", () => {
 
       assert.deepStrictEqual(
         error,
-        new Evaluator.NotCaptured({
+        Evaluator.NotCaptured.make({
           reads: [`${read} 2026-10-26`, `${read} 2026-11-02`, `${read} 2026-11-09`],
         }),
       );

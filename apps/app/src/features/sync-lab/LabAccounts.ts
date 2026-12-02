@@ -40,7 +40,7 @@ export class Service extends Context.Service<
     /** A new session for the persona's account, for one device. */
     readonly signIn: (persona: Persona) => Effect.Effect<Account, Failed>;
   }
->()("LabAccounts.Service") {}
+>()("@stu/app/features/sync-lab/LabAccounts/Service") {}
 
 /** `Demo.signIn`, which development and preview servers answer. */
 export const demo = Layer.effect(Service)(
@@ -63,7 +63,7 @@ export const demo = Layer.effect(Service)(
 
     return Service.of({
       signIn: (persona) =>
-        signIn(persona).pipe(Effect.mapError((cause) => new Failed({ persona, cause }))),
+        signIn(persona).pipe(Effect.mapError((cause) => Failed.make({ persona, cause }))),
     });
   }),
 );

@@ -60,7 +60,7 @@ export const classes = (input: {
     Option.isSome(SchoolProfile.gradeLevelRead(profile, profile.classify(shortName))) ? [id] : [],
   );
 
-  return Arr.dedupe([...listed, ...known]).sort((a, b) => a - b);
+  return Arr.dedupe([...listed, ...known]).toSorted((a, b) => a - b);
 };
 
 /** The WebUntis ids of the students whose own views the nightly run reads, in id order. */
@@ -76,7 +76,7 @@ export const students = (
     directory.flatMap((each) =>
       SchoolProfile.readsStudent(profile, each) ? [each.student.id] : [],
     ),
-  ).sort((a, b) => a - b);
+  ).toSorted((a, b) => a - b);
 
 /**
  * The WebUntis school year that holds the window's first day, its dates, and the window's last day

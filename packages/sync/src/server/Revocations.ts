@@ -31,7 +31,7 @@ export class Service extends Context.Service<
     /** Completes once the session is revoked, at once if it was lately. */
     readonly revocation: (sessionId: string) => Effect.Effect<void>;
   }
->()("@stu/sync/server/Revocations") {}
+>()("@stu/sync/server/Revocations/Service") {}
 
 export const layer = Layer.effect(
   Service,
@@ -53,7 +53,7 @@ export const layer = Layer.effect(
     // revocation slips past a starting server. The stream ends only with its adapter, at shutdown.
     const next = yield* Stream.toPull(resolver.revoked);
     yield* next.pipe(
-      Effect.flatMap(Effect.forEach(revoke)),
+      Effect.flatMap(Effect.forEach(revoke, { concurrency: 1 })),
       Effect.forever,
       Effect.forkScoped({ startImmediately: true }),
     );

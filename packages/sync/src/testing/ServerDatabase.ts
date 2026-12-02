@@ -12,12 +12,13 @@ import { Tables } from "../server/Tables.ts";
 
 export * as ServerDatabase from "./ServerDatabase.ts";
 
-const statements = Effect.all([
-  Effect.promise(() => generateDrizzleJson({})),
-  Effect.promise(() => generateDrizzleJson(Tables.all)),
-]).pipe(
-  Effect.flatMap(([empty, tables]) => Effect.promise(() => generateMigration(empty, tables))),
-);
+const statements = Effect.all(
+  [
+    Effect.promise(() => generateDrizzleJson({})),
+    Effect.promise(() => generateDrizzleJson(Tables.all)),
+  ],
+  { concurrency: 1 },
+).pipe(Effect.flatMap(([empty, tables]) => Effect.promise(() => generateMigration(empty, tables))));
 
 /** Creates the engine's tables and writes the restore epoch, as `prepare` does on a host. */
 export const create = Effect.gen(function* () {

@@ -27,7 +27,7 @@ const attempt = <A>(operation: Keychain.Unavailable["operation"], run: () => Pro
 
       return run();
     },
-    catch: (cause) => new Keychain.Unavailable({ operation, cause }),
+    catch: (cause) => Keychain.Unavailable.make({ operation, cause }),
   });
 
 /** `Keychain.Store` on expo-secure-store, for iOS and Android. */

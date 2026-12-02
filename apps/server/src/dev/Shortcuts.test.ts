@@ -90,8 +90,11 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
 
         const id = School.Id.make(school.id);
 
-        const courses = yield* Effect.forEach(school.courseIds, (course) =>
-          Effect.map(Schools.courseSpace(id, course), (space) => `course ${space} reader`),
+        const courses = yield* Effect.forEach(
+          school.courseIds,
+          (course) =>
+            Effect.map(Schools.courseSpace(id, course), (space) => `course ${space} reader`),
+          { concurrency: 1 },
         );
 
         expect({
@@ -112,7 +115,7 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
           again: first,
           enrollments: ['1969-1 ["de-1", "en-1", "ma-1"]'],
           memberships: [
-            ...courses.sort(),
+            ...courses.toSorted(),
             `notebook ${first.notebook} owner`,
             `school ${school.id} reader`,
           ],

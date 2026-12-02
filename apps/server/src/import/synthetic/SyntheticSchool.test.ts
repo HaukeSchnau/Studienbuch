@@ -54,7 +54,7 @@ describe("SyntheticSchool", () => {
         const truth = yield* Truth.build(school.corpus);
         const weekOf = (date: string) => truth.weekOf.get(date) ?? "";
         const lessons = perfect(school, truth.entries);
-        const weeks = [...new Set(truth.days.map(weekOf))].sort();
+        const weeks = [...new Set(truth.days.map(weekOf))].toSorted();
 
         const full = weeks.filter(
           (week) => truth.days.filter((day) => weekOf(day) === week).length === 5,
@@ -145,10 +145,10 @@ describe("SyntheticSchool", () => {
         );
 
         assert.deepStrictEqual(
-          wrong.map(({ view }) => view.name).sort(),
+          wrong.map(({ view }) => view.name).toSorted(),
           attending
             .flatMap((view) => (movers.has(view.id) || joinedOn.has(view.id) ? [view.name] : []))
-            .sort(),
+            .toSorted(),
         );
 
         // A late joiner chose right, and misses the course they join from its week on.

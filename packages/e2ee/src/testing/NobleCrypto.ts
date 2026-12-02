@@ -30,7 +30,7 @@ const make: RandomStream.Make = (randomBytes) => ({
         (cipher) =>
           Effect.try({
             try: () => cipher.decrypt(ciphertext),
-            catch: () => new Primitives.NotAuthentic(),
+            catch: () => Primitives.NotAuthentic.make(),
           }),
       ),
   },

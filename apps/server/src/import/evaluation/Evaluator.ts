@@ -78,7 +78,7 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
   const { corpus } = options;
   const truth = yield* Truth.build(corpus);
   const weekOf = (day: string) => truth.weekOf.get(day) ?? "";
-  const captured = [...new Set(truth.days.map(weekOf))].sort();
+  const captured = [...new Set(truth.days.map(weekOf))].toSorted();
 
   const weeks = captured.filter(
     (week) =>
@@ -86,7 +86,7 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
       (options.weeks.value.from <= week && week <= options.weeks.value.to),
   );
 
-  if (weeks.length === 0) return yield* new NothingMeasured({ captured });
+  if (weeks.length === 0) return yield* NothingMeasured.make({ captured });
 
   const measured = new Set(weeks);
   const days = truth.days.filter((day) => measured.has(weekOf(day)));
@@ -175,7 +175,7 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
   const opening = (term: string | undefined) => openingWeeks.get(term) ?? new Set<string>();
 
   const lastOpening = new Map(
-    [...openingWeeks].map(([term, weeksOfTerm]) => [term, [...weeksOfTerm].sort().at(-1)]),
+    [...openingWeeks].map(([term, weeksOfTerm]) => [term, [...weeksOfTerm].toSorted().at(-1)]),
   );
 
   const measuredEntries = truth.entries.filter((entry) => measuredDays.has(entry.date));
@@ -252,9 +252,9 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
 
   const gaps = [
     ...new Set([...runs, base, again, reversed, failing].flatMap((each) => each.log.notCaptured)),
-  ].sort();
+  ].toSorted();
 
-  if (gaps.length > 0) return yield* new NotCaptured({ reads: gaps });
+  if (gaps.length > 0) return yield* NotCaptured.make({ reads: gaps });
 
   const final = Option.match(last, {
     onNone: () => SchoolImport.empty,
@@ -402,7 +402,7 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
     );
 
   const studentWeeks = viewWeeks("STUDENT");
-  const heldTerms = [...new Set(weeks.filter(held).map(termOfWeek))];
+  const heldTerms = [...new Set(weeks.flatMap((week) => (held(week) ? [termOfWeek(week)] : [])))];
 
   // Each held term's Kurswahl, against the opening weeks it was taken from. A student WebUntis
   // hid all of them from made no choice the truth can see.
@@ -613,7 +613,7 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
       ...courses.passing,
       ...labelsRight.map((each) => each.id),
       ...closuresPassing.map((each) => each.id),
-    ].sort(),
+    ].toSorted(),
     worst: studentWeeks
       .map(({ view, week, score }) => ({
         student: view.name,
@@ -623,7 +623,7 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
         wrong: score.covered - score.right,
       }))
       .filter((each) => each.missing + each.extra + each.wrong > 0)
-      .sort(
+      .toSorted(
         (a, b) =>
           b.missing + b.extra + b.wrong - (a.missing + a.extra + a.wrong) ||
           (a.student < b.student ? -1 : a.student > b.student ? 1 : 0) ||

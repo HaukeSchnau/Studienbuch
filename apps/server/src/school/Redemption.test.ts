@@ -62,7 +62,10 @@ describe.skipIf(Postgres18.socket === null)("Redemption on PostgreSQL 18", () =>
                       : "defect",
               );
 
-            const guesses = yield* Effect.forEach(wrong, (guess) => answer(guess, "10.0.0.1"));
+            const guesses = yield* Effect.forEach(wrong, (guess) => answer(guess, "10.0.0.1"), {
+              concurrency: 1,
+            });
+
             const blocked = yield* answer(code, "10.0.0.1");
             const elsewhere = yield* answer(code, "10.0.0.2");
 
@@ -70,12 +73,14 @@ describe.skipIf(Postgres18.socket === null)("Redemption on PostgreSQL 18", () =>
             const rights = yield* Effect.forEach(
               Array.from({ length: Redemption.failuresPerCode + 1 }, (_, index) => index),
               (index) => answer(code, `10.0.1.${index}`),
+              { concurrency: 1 },
             );
 
             // One wrong code, tried from many addresses.
             const tries = yield* Effect.forEach(
               Array.from({ length: Redemption.failuresPerCode + 1 }, (_, index) => index),
               (index) => answer("ZZZZ-ZZZZ-ZZZZ-ZZZZ", `10.0.2.${index}`),
+              { concurrency: 1 },
             );
 
             yield* TestClock.adjust("15 minutes");

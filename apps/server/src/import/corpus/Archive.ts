@@ -32,7 +32,7 @@ export class ArchiveFailed extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Archive.ArchiveFailed", { reason: Schema.String }) {}
 
-const failed = (reason: string) => () => new ArchiveFailed({ reason });
+const failed = (reason: string) => () => ArchiveFailed.make({ reason });
 
 /** Every file below `directory`, relative and in order. */
 const filesIn = Effect.fn("Archive.filesIn")(function* (directory: string) {
@@ -135,7 +135,7 @@ export const unpack = Effect.fn("Archive.unpack")(function* (
         if (entry.header.type === "Directory") return;
 
         if (entry.header.type !== "File" || !safe(name)) {
-          return yield* new ArchiveFailed({ reason: "the archive holds an entry it may not" });
+          return yield* ArchiveFailed.make({ reason: "the archive holds an entry it may not" });
         }
 
         const target = path.join(directory, ...name.split("/"));

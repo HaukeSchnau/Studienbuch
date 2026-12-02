@@ -53,7 +53,7 @@ export class Service extends Context.Service<
       readonly files: ReadonlyArray<File>;
     }) => Effect.Effect<{ readonly commit: string }, CommitRefused | CommitUnconfirmed>;
   }
->()("Gitea.Service") {}
+>()("@stu/server/infra/gitea/Gitea/Service") {}
 
 const Committed = Schema.Struct({ commit: Schema.Struct({ sha: Schema.String }) });
 
@@ -88,11 +88,11 @@ export const layer = (repository: Repository, token: Redacted.Redacted) =>
             const response = yield* client.execute(request);
 
             if (response.status >= 400 && response.status < 500) {
-              return yield* new CommitRefused({ status: response.status });
+              return yield* CommitRefused.make({ status: response.status });
             }
 
             if (response.status !== 201) {
-              return yield* new CommitUnconfirmed({
+              return yield* CommitUnconfirmed.make({
                 status: response.status,
                 reason: "Gitea answered without the commit",
               });
@@ -105,13 +105,13 @@ export const layer = (repository: Repository, token: Redacted.Redacted) =>
           Effect.timeoutOrElse({
             duration: timeout,
             orElse: () =>
-              Effect.fail(new CommitUnconfirmed({ reason: "Gitea didn't answer in time" })),
+              Effect.fail(CommitUnconfirmed.make({ reason: "Gitea didn't answer in time" })),
           }),
           Effect.catchTags({
             HttpClientError: () =>
-              Effect.fail(new CommitUnconfirmed({ reason: "the request failed" })),
+              Effect.fail(CommitUnconfirmed.make({ reason: "the request failed" })),
             SchemaError: () =>
-              Effect.fail(new CommitUnconfirmed({ reason: "Gitea's answer names no commit" })),
+              Effect.fail(CommitUnconfirmed.make({ reason: "Gitea's answer names no commit" })),
           }),
         ),
       });

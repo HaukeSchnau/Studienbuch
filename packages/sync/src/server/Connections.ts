@@ -75,7 +75,7 @@ export class Service extends Context.Service<
      */
     readonly shutdown: Effect.Effect<void>;
   }
->()("@stu/sync/server/Connections") {}
+>()("@stu/sync/server/Connections/Service") {}
 
 /**
  * Effect's RPC socket protocol on `socket` alone, in the WebSocket route's framing, and `ended`,
@@ -128,7 +128,10 @@ export const make = Effect.fn("Connections.make")(function* (minimum: Contract.M
   const shutdown = Effect.gen(function* () {
     shuttingDown = true;
     const closing = [...open];
-    yield* Effect.forEach(closing, ({ close }) => close(serviceRestart), { discard: true });
+    yield* Effect.forEach(closing, ({ close }) => close(serviceRestart), {
+      concurrency: 1,
+      discard: true,
+    });
 
     yield* Effect.forEach(closing, ({ ended }) => Deferred.await(ended), {
       concurrency: "unbounded",
@@ -196,7 +199,7 @@ export const make = Effect.fn("Connections.make")(function* (minimum: Contract.M
     yield* Effect.forEach(
       held.slice(0, Math.max(0, held.length - perSession)),
       (oldest) => oldest.close(policyViolation),
-      { discard: true },
+      { concurrency: 1, discard: true },
     );
 
     // The close frame follows the error it explains, so a device that reads one has the other.

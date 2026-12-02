@@ -26,7 +26,7 @@ export class Service extends Context.Service<
       request: Protocol.PullRequest,
     ) => Effect.Effect<Protocol.PullResponse, typeof Protocol.PullError.Type>;
   }
->()("@stu/sync/server/Pull") {}
+>()("@stu/sync/server/Pull/Service") {}
 
 interface Stored {
   readonly tbl: string;
@@ -107,7 +107,7 @@ export const make = Effect.fn("Pull.make")(function* (minimum: Contract.Minimum)
       `;
 
     if (client !== undefined && client.account !== account) {
-      return yield* new Protocol.ClientUnknown();
+      return yield* Protocol.ClientUnknown.make();
     }
 
     const lastMutationId = client?.lastMutationId ?? 0;
@@ -127,7 +127,7 @@ export const make = Effect.fn("Pull.make")(function* (minimum: Contract.Minimum)
       request.settledMutationId > lastMutationId ||
       spaces.some((space) => (cursors.get(space.id) ?? 0) > space.version);
 
-    if (rewound) return yield* new Protocol.EpochChanged({ syncEpoch, lastMutationId });
+    if (rewound) return yield* Protocol.EpochChanged.make({ syncEpoch, lastMutationId });
     const readable = new Set(spaces.map((space) => space.id));
     const removed = [...cursors.keys()].filter((space) => !readable.has(space)).sort();
     const patches: Array<Protocol.Patch> = [];
@@ -164,7 +164,7 @@ export const make = Effect.fn("Pull.make")(function* (minimum: Contract.Minimum)
         space: space.id,
         reset,
         to: complete ? space.version : (page.at(-1)?.version ?? first),
-        ops: yield* Effect.forEach(page, toOp),
+        ops: yield* Effect.forEach(page, toOp, { concurrency: 1 }),
       });
 
       remaining = Math.max(0, remaining - page.length);
@@ -184,11 +184,14 @@ export const make = Effect.fn("Pull.make")(function* (minimum: Contract.Minimum)
             order by mutation_id
           `;
 
-    const refusals = yield* Effect.forEach(refused, ({ mutationId, reason }) =>
-      Effect.map(Effect.orDie(decodeReason(reason)), (decoded) => ({
-        mutationId,
-        reason: decoded,
-      })),
+    const refusals = yield* Effect.forEach(
+      refused,
+      ({ mutationId, reason }) =>
+        Effect.map(Effect.orDie(decodeReason(reason)), (decoded) => ({
+          mutationId,
+          reason: decoded,
+        })),
+      { concurrency: 1 },
     );
 
     return {

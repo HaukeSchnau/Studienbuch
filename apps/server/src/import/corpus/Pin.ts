@@ -57,5 +57,5 @@ export const cached = Effect.gen(function* () {
   const pin = yield* pinned;
   const fetched = directory(yield* cacheRoot, pin.sha256);
 
-  return (yield* fs.exists(fetched)) ? fetched : yield* new NotFetched({ id: pin.id });
+  return (yield* fs.exists(fetched)) ? fetched : yield* NotFetched.make({ id: pin.id });
 });

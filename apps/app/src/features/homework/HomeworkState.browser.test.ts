@@ -59,7 +59,7 @@ const held: HomeworkState.Reading = {
         dueOn,
       }),
       at: 0,
-      reason: encodeNotMember(new Refusal.NotMember({ space: notebook })),
+      reason: encodeNotMember(Refusal.NotMember.make({ space: notebook })),
     },
   ],
   terms: [],
@@ -115,12 +115,12 @@ it("a refusal about homework another device deleted keeps its card, and none sho
   const titles = new Map([["vokabeln", "Vokabeln lernen"]]);
 
   const held = [
-    new HomeworkState.NotToggled({
+    HomeworkState.NotToggled.make({
       id: "deleted-elsewhere",
       done: true,
       reason: "Homework.NotFound",
     }),
-    new HomeworkState.NotDeleted({ id: "vokabeln", reason: "Homework.NotFound" }),
+    HomeworkState.NotDeleted.make({ id: "vokabeln", reason: "Homework.NotFound" }),
   ];
 
   assert.deepStrictEqual(

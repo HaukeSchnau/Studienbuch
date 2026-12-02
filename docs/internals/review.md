@@ -97,7 +97,7 @@ AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/im
 
 ## The hooks rule
 
-`studienbuch/no-ad-hoc-state-or-effects` allows React's state, effect and memoization hooks only in an exported `use…` hook with a doc comment. Lint checks where they are called. Review checks the rest:
+`schnau/no-ad-hoc-state-or-effects` allows React's state, effect and memoization hooks only in an exported `use…` hook with a doc comment. Lint checks where they are called. Review checks the rest:
 
 - State lives in its home: domain data in SQLite through live-query atoms, navigation and selection in the router, drafts in persisted atoms. A custom hook that copies any of these into `useState` is a finding.
 - The doc comment states the hook's purpose and contract. A hook that exists only to hold one component's `useEffect` is a finding, because its state belongs in one of the homes above.

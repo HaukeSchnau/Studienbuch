@@ -9,7 +9,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Redirect } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
-import { publicComputer } from "../../infra/device/publicComputer.ts";
+import { publicComputer } from "../../infra/device/public-computer.ts";
 import { RouteLink } from "../../ui/navigation/RouteLink.tsx";
 import { PublicComputerChoice } from "../keys/PublicComputerChoice.tsx";
 import { AccessCode } from "./AccessCode.ts";

@@ -63,7 +63,7 @@ export class Service extends Context.Service<
       account: string,
     ) => Effect.Effect<void, SqlError.SqlError>;
   }
->()("@stu/sync/server/Spaces") {}
+>()("@stu/sync/server/Spaces/Service") {}
 
 export interface Placement {
   readonly parent?: string;

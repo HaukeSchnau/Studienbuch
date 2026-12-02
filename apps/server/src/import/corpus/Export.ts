@@ -189,16 +189,16 @@ const make = Effect.fn("Export.make")(function* (input: Options) {
   const window = { since: DateTime.subtract(input.until, { days }), until: input.until };
 
   if (!holds(timeZone, window.since, yield* DateTime.now)) {
-    return yield* new Forgotten({ since: iso(window.since) });
+    return yield* Forgotten.make({ since: iso(window.since) });
   }
 
   const reads = yield* SourceStore.between(input.profile.id, timeZone, window);
 
-  if (reads.size === 0) return yield* new Empty({ since: iso(window.since) });
+  if (reads.size === 0) return yield* Empty.make({ since: iso(window.since) });
 
   // A read without a range keeps only its newest version, which a later one may have replaced.
   if ((yield* SourceStore.undatedPaths(input.profile.id)).some((path) => !reads.has(path))) {
-    return yield* new Forgotten({ since: iso(window.since) });
+    return yield* Forgotten.make({ since: iso(window.since) });
   }
 
   const id = idAt(input.until, timeZone);

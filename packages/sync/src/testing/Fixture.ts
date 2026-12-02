@@ -108,12 +108,12 @@ export const setEnrollment = Sync.mutator("enrollment.set", {
     const tx = yield* Tx.Service;
 
     if (Option.isNone(yield* tx.get(Term, args.school, args.termId))) {
-      return yield* new UnknownTerm({ termId: args.termId });
+      return yield* UnknownTerm.make({ termId: args.termId });
     }
 
     for (const courseId of args.courseIds) {
       if (Option.isNone(yield* tx.get(Offering, args.school, courseId))) {
-        return yield* new UnknownCourse({ courseId });
+        return yield* UnknownCourse.make({ courseId });
       }
     }
 
@@ -158,7 +158,7 @@ export const visit = Sync.mutator("enrollment.visit", {
     const tx = yield* Tx.Service;
 
     if (Option.isNone(yield* tx.get(Term, args.school, args.termId))) {
-      return yield* new UnknownTerm({ termId: args.termId });
+      return yield* UnknownTerm.make({ termId: args.termId });
     }
 
     yield* tx.put(Visit, args.notebook, tx.actor, { termId: args.termId });
@@ -414,7 +414,7 @@ export const envelope = (
   keyEpoch = 0,
   format = SealedRow.format,
   suite = CryptoSuite.id,
-) => new SealedRow.Envelope({ format, suite, keyEpoch, author });
+) => SealedRow.Envelope.make({ format, suite, keyEpoch, author });
 
 const zeroKey = () => Redacted.make(new Uint8Array(32));
 
@@ -460,7 +460,7 @@ export const alteredBox = (
   box: SpaceKey.KeyBox,
   changes: { readonly format?: number; readonly space?: string; readonly signature?: Uint8Array },
 ) =>
-  new SpaceKey.KeyBox({
+  SpaceKey.KeyBox.make({
     format: changes.format ?? box.format,
     suite: box.suite,
     space: changes.space ?? box.space,
@@ -479,7 +479,7 @@ export const alteredLink = (
   link: SpaceKey.HistoryLink,
   changes: { readonly format?: number; readonly signature?: Uint8Array },
 ) =>
-  new SpaceKey.HistoryLink({
+  SpaceKey.HistoryLink.make({
     format: changes.format ?? link.format,
     suite: link.suite,
     space: link.space,

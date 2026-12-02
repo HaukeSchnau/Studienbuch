@@ -51,7 +51,7 @@ export const overRpc = Effect.fnUntraced(function* (
     generateRequestId: () => RpcMessage.RequestId(requests++),
   }).pipe(Effect.provideService(RpcClient.Protocol, connected.protocol));
 
-  const disconnected = () => new Replication.Disconnected();
+  const disconnected = () => Replication.Disconnected.make();
 
   return {
     remote: {

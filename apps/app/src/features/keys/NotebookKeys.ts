@@ -31,7 +31,7 @@ export * as NotebookKeys from "./NotebookKeys.ts";
 export class Keyring extends Context.Service<
   Keyring,
   { readonly unlock: (keys: AccountKey.Keys) => Effect.Effect<void, Ports.SecretsUnavailable> }
->()("NotebookKeys.Keyring") {}
+>()("@stu/app/features/keys/NotebookKeys/Keyring") {}
 
 export const keyring = Layer.effect(Keyring)(
   Effect.map(SyncClient.Service, (sync) =>
@@ -111,7 +111,7 @@ export const sentence: Record<Reason, string> = {
     "Dieses Gerät konnte das gerade nicht speichern oder lesen. Versuch es noch einmal.",
 };
 
-const problem = (reason: Reason) => new Problem({ reason });
+const problem = (reason: Reason) => Problem.make({ reason });
 
 /** How every server call's common failures read on a screen, spread into `catchTags`. */
 const fromServer = {
@@ -155,7 +155,7 @@ const wrap = Effect.fn("NotebookKeys.wrap")(function* (
   const id = where.id ?? (yield* Ids.random);
   const method = { id, kind, place: where.place ?? "", credentialId: where.credentialId ?? "" };
 
-  return new Keys.Sealed(yield* Effect.orDie(Wrapper.create(method, secret, keys)));
+  return Keys.Sealed.make(yield* Effect.orDie(Wrapper.create(method, secret, keys)));
 });
 
 const firstRecord = (keys: AccountKey.Keys) => Effect.orDie(AccountKey.record(keys, "first"));
@@ -198,7 +198,9 @@ const current = Effect.gen(function* () {
  * takes this one permit per account. Two first-key steps at once could each make a key, and the
  * second one's refusal would delete the first's, which the server kept (Sol N3).
  */
-export class Guard extends Context.Service<Guard, Semaphore.Semaphore>()("NotebookKeys.Guard") {}
+export class Guard extends Context.Service<Guard, Semaphore.Semaphore>()(
+  "@stu/app/features/keys/NotebookKeys/Guard",
+) {}
 
 export const guard = Layer.effect(Guard)(Semaphore.make(1));
 

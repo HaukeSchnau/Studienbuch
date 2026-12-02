@@ -40,7 +40,9 @@ import { AuthTables } from "./AuthTables.ts";
 const publicUrl = "http://localhost:3000";
 
 /** Every mail the server hands to `Mail`, also the ones it sends in the background. */
-class Outbox extends Context.Service<Outbox, Queue.Queue<Mail.Message>>()("Test.Outbox") {}
+class Outbox extends Context.Service<Outbox, Queue.Queue<Mail.Message>>()(
+  "@stu/server/auth/Auth.test/Outbox",
+) {}
 
 /** Mail that keeps each message in `Outbox`, then runs `afterSend` before the server goes on. */
 const watchedMail = (afterSend: Effect.Effect<void, never, SqlClient.SqlClient>) =>
@@ -365,7 +367,7 @@ const freshCode = Effect.map(
 /** Whether the reservation has all its sign-ups left, which a refused sign-up gives back. */
 const untouched = (token: string) =>
   Effect.map(
-    Effect.forEach([1, 2, 3], () => AccessCodes.claimSignUp(token)),
+    Effect.forEach([1, 2, 3], () => AccessCodes.claimSignUp(token), { concurrency: 1 }),
     (claims) => claims.every(Boolean),
   );
 
@@ -662,11 +664,14 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             });
 
             // Five, which a reservation's three sign-ups allow with two reservations.
-            yield* Effect.forEach([0, 0, 0, 1, 1], (each, index) =>
-              call("POST", "/sign-up/email", {
-                body: { email, password: `fremdes-passwort-${index}`, name: "" },
-                reservation: theirs[each],
-              }),
+            yield* Effect.forEach(
+              [0, 0, 0, 1, 1],
+              (each, index) =>
+                call("POST", "/sign-up/email", {
+                  body: { email, password: `fremdes-passwort-${index}`, name: "" },
+                  reservation: theirs[each],
+                }),
+              { concurrency: 1 },
             );
 
             yield* TestClock.adjust("1 minute");
@@ -815,6 +820,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 call(method, path, { token, body: method === "POST" ? {} : undefined }),
                 (answer) => answer.status,
               ),
+            { concurrency: 1 },
           );
 
           assert.deepStrictEqual(statuses, [404, 404, 404, 404, 404, 404, 404, 404]);
@@ -923,11 +929,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
             assert.strictEqual(reset.status, 200);
             assert.deepStrictEqual(
-              [...(yield* Fiber.join(revoked))].sort(),
+              [...(yield* Fiber.join(revoked))].toSorted(),
               sessions
                 .flatMap(Option.toArray)
                 .map((found) => found.sessionId)
-                .sort(),
+                .toSorted(),
             );
             assert.isTrue(Option.isNone(yield* resolver.resolve(bearer(first))));
 
@@ -1037,8 +1043,10 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             code: string,
             extra: { readonly password?: string },
           ) =>
-            Effect.forEach([1, 2, 3, 4, 5, 6], () =>
-              call("POST", path, { body: { email, otp: code, ...extra } }),
+            Effect.forEach(
+              [1, 2, 3, 4, 5, 6],
+              () => call("POST", path, { body: { email, otp: code, ...extra } }),
+              { concurrency: 1 },
             );
 
           const reset = Effect.fnUntraced(function* (email: string) {
@@ -1116,8 +1124,10 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           const sql = yield* SqlClient.SqlClient;
           const notAddresses = ["x".repeat(100_000), `${"a".repeat(250)}@example.org`, "lena"];
 
-          const answers = yield* Effect.forEach(notAddresses, (email) =>
-            call("POST", "/email-otp/request-password-reset", { body: { email } }),
+          const answers = yield* Effect.forEach(
+            notAddresses,
+            (email) => call("POST", "/email-otp/request-password-reset", { body: { email } }),
+            { concurrency: 1 },
           );
 
           // The jobs run in order; once this one mailed, the ones before it are done.
@@ -1149,18 +1159,21 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
           // A minute apart, as the cooldown allows. The clock moves on only once the reset that runs
           // after the answer mailed, since a database connection times out by this clock too.
-          const answers = yield* Effect.forEach([1, 2, 3, 4, 5, 6], (each) =>
-            Effect.gen(function* () {
-              yield* TestClock.adjust("1 minute");
+          const answers = yield* Effect.forEach(
+            [1, 2, 3, 4, 5, 6],
+            (each) =>
+              Effect.gen(function* () {
+                yield* TestClock.adjust("1 minute");
 
-              const answer = yield* call("POST", "/email-otp/request-password-reset", {
-                body: { email },
-              });
+                const answer = yield* call("POST", "/email-otp/request-password-reset", {
+                  body: { email },
+                });
 
-              if (each <= 5) yield* resetCodeFor(email);
+                if (each <= 5) yield* resetCodeFor(email);
 
-              return answer;
-            }),
+                return answer;
+              }),
+            { concurrency: 1 },
           );
 
           assert.deepStrictEqual(
@@ -1351,10 +1364,14 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           );
 
           // Six resends in an hour mail five codes, and five wrong tries use up the last of them.
-          yield* Effect.forEach([1, 2, 3, 4, 5, 6], () => resend);
+          yield* Effect.forEach([1, 2, 3, 4, 5, 6], () => resend, { concurrency: 1 });
           const mailed = yield* mailCount(email);
           const sent = yield* codeFor(email);
-          const guesses = yield* Effect.forEach([1, 2, 3, 4, 5], () => confirm(wrongCode(sent)));
+
+          const guesses = yield* Effect.forEach([1, 2, 3, 4, 5], () => confirm(wrongCode(sent)), {
+            concurrency: 1,
+          });
+
           const right = yield* confirm(sent);
 
           yield* TestClock.adjust("1 hour");
@@ -1444,6 +1461,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           const wrong = yield* Effect.forEach(
             Array.from({ length: 10 }, (_, index) => `falsch-geraten-${index}`),
             change,
+            { concurrency: 1 },
           );
 
           const right = yield* change(password);
@@ -1510,6 +1528,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
                   return `${signedUp.status} ${confirmed.status}`;
                 }),
+              { concurrency: 1 },
             );
 
             // The last count is still free: one more failure takes it, and the next waits.
@@ -1523,6 +1542,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
                   return `${taken.status} ${waiting.status}`;
                 }),
+              { concurrency: 1 },
             );
 
             const [admitted] = yield* sql<{ readonly count: number }>`
@@ -1557,6 +1577,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 body: { email: `nobody.${index}@example.org`, otp: "123456", password },
                 reservation: junk,
               }),
+            { concurrency: 1 },
           );
 
           const email = "lena.klassenkamerad@example.org";
@@ -1594,18 +1615,21 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           yield* signUp(known);
 
           const signUps = (client: string, emails: ReadonlyArray<string>) =>
-            Effect.forEach(emails, (email) =>
-              Effect.gen(function* () {
-                const { token } = yield* AccessCodes.reserve(code);
+            Effect.forEach(
+              emails,
+              (email) =>
+                Effect.gen(function* () {
+                  const { token } = yield* AccessCodes.reserve(code);
 
-                const answer = yield* call("POST", "/sign-up/email", {
-                  from: client,
-                  body: { email, password, name: "" },
-                  reservation: token,
-                });
+                  const answer = yield* call("POST", "/sign-up/email", {
+                    from: client,
+                    body: { email, password, name: "" },
+                    reservation: token,
+                  });
 
-                return answer.status;
-              }),
+                  return answer.status;
+                }),
+              { concurrency: 1 },
             );
 
           const counted = (statuses: ReadonlyArray<number>) =>
@@ -1627,6 +1651,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 from,
                 body: { email: `ohne.code.${index}@example.org`, password, name: "" },
               }),
+            { concurrency: 1 },
           );
 
           const ownCode = yield* signUps(
@@ -1877,8 +1902,10 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           const minted = yield* AccessCodes.mint({ school, kind: "student", maxUses: 1 });
           const logins = Array.from({ length: 6 }, (_, index) => loginOf(20 + index));
 
-          const reservations = yield* Effect.forEach(logins, () =>
-            Effect.map(AccessCodes.reserve(minted.code), ({ token }) => token),
+          const reservations = yield* Effect.forEach(
+            logins,
+            () => Effect.map(AccessCodes.reserve(minted.code), ({ token }) => token),
+            { concurrency: 1 },
           );
 
           const answers = yield* Effect.forEach(
@@ -1891,7 +1918,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             { concurrency: "unbounded" },
           );
 
-          const owners = yield* Effect.forEach(logins, CardLogins.owner);
+          const owners = yield* Effect.forEach(logins, CardLogins.owner, { concurrency: 1 });
 
           const [code] = yield* sql<{ readonly uses: number }>`
             select uses from access_code where id = ${minted.id}
@@ -1899,7 +1926,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
           assert.deepStrictEqual(
             {
-              answers: answers.map((answer) => answer.status).sort((a, b) => a - b),
+              answers: answers.map((answer) => answer.status).toSorted((a, b) => a - b),
               refused: answers.every(
                 (answer) =>
                   answer.status === 200 || answer.text.includes(Access.reservationRefused),
@@ -1944,6 +1971,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 Effect.flatMap(call("POST", path, { body, reservation: held }), (answer) =>
                   Effect.map(decodeCode(answer.json), ({ code }) => `${answer.status} ${code}`),
                 ),
+              { concurrency: 1 },
             );
 
             const reset = yield* call("POST", "/email-otp/request-password-reset", {

@@ -93,7 +93,7 @@ const expected = (): Record<string, Table> => {
           indexed: fields
             .filter(({ field }) => field.index === true)
             .map(({ name }) => name)
-            .sort(),
+            .toSorted(),
         },
       ];
     }),
@@ -139,7 +139,7 @@ const declared = (): Record<string, Table> =>
               .map((column) =>
                 column !== undefined && "name" in column ? (column.name ?? "?") : "?",
               )
-              .sort(),
+              .toSorted(),
           },
         ];
       }),

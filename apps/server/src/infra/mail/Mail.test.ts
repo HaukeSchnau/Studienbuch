@@ -14,12 +14,12 @@ import { Mail } from "./Mail.ts";
 
 // Failures as `layerSmtp` keeps nodemailer's: a server greeting with "421 Too busy", a mailbox
 // that's busy or refused, a connection that dropped, a wrong login, and nodemailer's own timeout.
-const busy = new Mail.SendFailed({ code: "EPROTOCOL", responseCode: 421 });
-const mailboxBusy = new Mail.SendFailed({ code: "EENVELOPE", responseCode: 450 });
-const dropped = new Mail.SendFailed({ code: "ECONNECTION" });
-const refused = new Mail.SendFailed({ code: "EENVELOPE", responseCode: 550 });
-const wrongLogin = new Mail.SendFailed({ code: "EAUTH", responseCode: 535 });
-const silent = new Mail.SendFailed({ code: "ETIMEDOUT" });
+const busy = Mail.SendFailed.make({ code: "EPROTOCOL", responseCode: 421 });
+const mailboxBusy = Mail.SendFailed.make({ code: "EENVELOPE", responseCode: 450 });
+const dropped = Mail.SendFailed.make({ code: "ECONNECTION" });
+const refused = Mail.SendFailed.make({ code: "EENVELOPE", responseCode: 550 });
+const wrongLogin = Mail.SendFailed.make({ code: "EAUTH", responseCode: 535 });
+const silent = Mail.SendFailed.make({ code: "ETIMEDOUT" });
 
 /** Whether a mail whose tries fail with `failures` in turn, and then succeed, went out, and in how many tries. */
 const outcome = Effect.fnUntraced(function* (failures: ReadonlyArray<Mail.SendFailed>) {
@@ -51,6 +51,7 @@ describe("Mail", () => {
         const outcomes = yield* Effect.forEach(
           [[busy, dropped], [mailboxBusy, busy, dropped], [refused], [wrongLogin], [silent]],
           outcome,
+          { concurrency: 1 },
         );
 
         assert.deepStrictEqual(outcomes, [
@@ -96,6 +97,7 @@ describe("Mail", () => {
         const refused = yield* Effect.forEach(
           ["x7k2q9@konto.placeholder.invalid", "Lena@Example.INVALID"],
           (to) => Effect.flip(send(server, to)),
+          { concurrency: 1 },
         );
 
         assert.deepStrictEqual(

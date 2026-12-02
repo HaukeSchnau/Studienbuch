@@ -27,7 +27,7 @@ export function referenced(html: string): ReadonlyArray<string> {
     .flatMap((match) => match.groups?.path ?? [])
     .filter((path) => REPOSITORY_PATH.test(path));
 
-  return [...new Set([...links, ...lists, ...adrs, ...code])].sort();
+  return [...new Set([...links, ...lists, ...adrs, ...code])].toSorted();
 }
 
 /** The ADR numbers boxes cite that the ADR map has no file name for, sorted and unique. */
@@ -39,7 +39,9 @@ function unmappedAdrs(html: string): ReadonlyArray<string> {
     [...(match.groups?.list ?? "").matchAll(NUMBER)].map(([n]) => n),
   );
 
-  return [...new Set(cited)].filter((n) => !mapped.has(n)).sort((a, b) => Number(a) - Number(b));
+  return [...new Set(cited)]
+    .filter((n) => !mapped.has(n))
+    .toSorted((a, b) => Number(a) - Number(b));
 }
 
 /** The paths the atlas names that `exists` doesn't find, then the ADR numbers it can't link. */

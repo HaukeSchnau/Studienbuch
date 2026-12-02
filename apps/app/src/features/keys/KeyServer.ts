@@ -50,12 +50,12 @@ export class Service extends Context.Service<
       Unreachable | Keys.SignedOut
     >;
   }
->()("KeyServer.Service") {}
+>()("@stu/app/features/keys/KeyServer/Service") {}
 
-const unreachable = { RpcClientError: () => Effect.fail(new Unreachable()) };
+const unreachable = { RpcClientError: () => Effect.fail(Unreachable.make()) };
 
 /** No answer within `Deadline.answerWithin` counts as none, so no key step waits forever. */
-const inTime = Deadline.within(() => new Unreachable());
+const inTime = Deadline.within(() => Unreachable.make());
 
 /** `Service` over the RPC protocol, which carries the session's token. */
 export const layer = Layer.effect(Service)(
@@ -78,7 +78,7 @@ export const layer = Layer.effect(Service)(
         Effect.catchTags({
           ...unreachable,
           "Demo.NotDemo": () => Effect.succeedNone,
-          "Demo.SignedOut": () => Effect.fail(new Keys.SignedOut()),
+          "Demo.SignedOut": () => Effect.fail(Keys.SignedOut.make()),
         }),
         inTime,
       ),

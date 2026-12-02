@@ -27,7 +27,7 @@ export class Captured extends Context.Service<
     readonly idle: Latch.Latch;
     readonly served: Effect.Effect<void>;
   }
->()("TelemetryTesting.Captured") {}
+>()("@stu/server/infra/telemetry/TelemetryTesting/Captured") {}
 
 /**
  * Replaces the loggers with one that keeps each line as `formatJson` writes it, plus the full

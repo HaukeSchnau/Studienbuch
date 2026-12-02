@@ -75,7 +75,7 @@ function gitChanges(ref: string): Changes | null {
 
   if (changed === null || untracked === null) return null;
 
-  return { base: base.slice(0, 12), files: [...new Set([...changed, ...untracked])].sort() };
+  return { base: base.slice(0, 12), files: [...new Set([...changed, ...untracked])].toSorted() };
 }
 
 const rev = process.argv[2];
@@ -276,17 +276,18 @@ function cannotStart(browser: string): Promise<string | null> {
 
 // A browser that can't start is left out of the app's tests, and the summary says so. A test that
 // fails in a browser that starts still fails the run.
-const unstartable = testsByConfig.get(APP)?.some((file) => BROWSER_TEST.test(file))
-  ? (
-      await Promise.all(
-        Object.entries(APP_BROWSERS).map(async ([browser, name]) => {
-          const reason = await cannotStart(browser);
+const unstartable =
+  testsByConfig.get(APP)?.some((file) => BROWSER_TEST.test(file)) === true
+    ? (
+        await Promise.all(
+          Object.entries(APP_BROWSERS).map(async ([browser, name]) => {
+            const reason = await cannotStart(browser);
 
-          return reason === null ? [] : [{ browser, name, reason }];
-        }),
-      )
-    ).flat()
-  : [];
+            return reason === null ? [] : [{ browser, name, reason }];
+          }),
+        )
+      ).flat()
+    : [];
 
 // Directories with an install of their own whose install is missing, so their tests didn't run.
 const uninstalled: Array<string> = [];

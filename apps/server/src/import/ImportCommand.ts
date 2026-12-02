@@ -262,9 +262,9 @@ export const command = Command.make("import").pipe(
         ),
         Effect.catchTags({
           "Lease.PausedByOther": ({ by: holder }) =>
-            new Refused({ message: `${holder} holds the pause; only they resume it` }),
+            Refused.make({ message: `${holder} holds the pause; only they resume it` }),
           "Lease.NotPausedBy": () =>
-            new Refused({ message: `${flags.by}'s pause was resumed while it waited` }),
+            Refused.make({ message: `${flags.by}'s pause was resumed while it waited` }),
         }),
       ),
     ).pipe(
@@ -277,7 +277,7 @@ export const command = Command.make("import").pipe(
         const token = yield* Export.pushToken;
 
         if (Option.isNone(token)) {
-          return yield* new Refused({ message: "CORPUS_PUSH_TOKEN is unset; only beta exports" });
+          return yield* Refused.make({ message: "CORPUS_PUSH_TOKEN is unset; only beta exports" });
         }
 
         const pushed = yield* Export.run({
@@ -304,7 +304,7 @@ export const command = Command.make("import").pipe(
         Effect.andThen(Console.log(`Resumed: ${flags.by}'s pause is over.`)),
         Effect.catchTags({
           "Lease.NotPausedBy": () =>
-            new Refused({ message: `${flags.by} holds no pause, so nothing was resumed` }),
+            Refused.make({ message: `${flags.by} holds no pause, so nothing was resumed` }),
         }),
       ),
     ).pipe(

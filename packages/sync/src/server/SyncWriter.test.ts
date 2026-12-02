@@ -437,14 +437,17 @@ describe.skipIf(Postgres18.socket === null)("SyncWriter on PostgreSQL 18", () =>
               const course = `${name}-ph`;
               yield* spaces.create(school, Fixture.School);
 
-              yield* Effect.forEach(Arr.range(1, students), (n) =>
-                Effect.gen(function* () {
-                  const notebook = `${name}-notebook-${n}`;
-                  yield* spaces.create(notebook, Fixture.Notebook, { parent: school });
-                  yield* spaces.addMember(notebook, `${name}-account-${n}`, "owner");
-                  yield* spaces.addMember(school, `${name}-account-${n}`, "reader");
-                  yield* enroll(notebook, ["ph"]);
-                }),
+              yield* Effect.forEach(
+                Arr.range(1, students),
+                (n) =>
+                  Effect.gen(function* () {
+                    const notebook = `${name}-notebook-${n}`;
+                    yield* spaces.create(notebook, Fixture.Notebook, { parent: school });
+                    yield* spaces.addMember(notebook, `${name}-account-${n}`, "owner");
+                    yield* spaces.addMember(school, `${name}-account-${n}`, "reader");
+                    yield* enroll(notebook, ["ph"]);
+                  }),
+                { concurrency: 1 },
               );
 
               const sent = yield* statements(

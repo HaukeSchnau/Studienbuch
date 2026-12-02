@@ -61,7 +61,7 @@ const NAMES: ReadonlyMap<string, Capability> = new Map([
  * Only their own modules mint demo sessions, derive demo root keys, grant `Seeding` or touch
  * `demo_account`.
  */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

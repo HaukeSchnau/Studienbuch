@@ -221,6 +221,7 @@ describe.skipIf(Postgres18.socket === null)("Pull on PostgreSQL 18", () => {
                 Effect.as("ok"),
                 Effect.catch((error) => Effect.succeed(error._tag)),
               ),
+            { concurrency: 1 },
           );
 
           expect(answers).toEqual([

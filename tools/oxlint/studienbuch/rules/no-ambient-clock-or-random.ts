@@ -55,7 +55,7 @@ function effectModule(module: string, name: string): string | null {
 }
 
 /** Mutators give the same result on every device and on the server, so core reads no clock. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

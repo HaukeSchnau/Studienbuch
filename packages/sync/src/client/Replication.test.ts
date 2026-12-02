@@ -47,7 +47,7 @@ const onEachDevice = <E>(body: (driver: Devices.Driver) => Effect.Effect<void, E
         Effect.provide(engine.pipe(Layer.provideMerge(Devices.database(driver)))),
         Effect.scoped,
       ),
-    { discard: true },
+    { concurrency: 1, discard: true },
   );
 
 const enrolled = Effect.gen(function* () {
@@ -152,7 +152,7 @@ describe("SyncClient.replicate", () => {
         const reactivity = yield* Reactivity.Reactivity;
         yield* enrolled;
         const ma = yield* choose("ma");
-        const reason = yield* encodeReason(new Notes.NotOffered({ course: "ma" }));
+        const reason = yield* encodeReason(Notes.NotOffered.make({ course: "ma" }));
         const invalidated: Array<string> = [];
 
         for (const key of ["Choice", SyncClient.keys.refusals]) {
@@ -244,7 +244,7 @@ describe("SyncClient.replicate", () => {
 
         const server = Scripted.scripted({
           push: [
-            () => Effect.fail(new Replication.Disconnected()),
+            () => Effect.fail(Replication.Disconnected.make()),
             // The server applied 1 and 2 before the connection dropped: it reports them again.
             Scripted.applyAll,
           ],
@@ -315,7 +315,7 @@ describe("SyncClient.replicate", () => {
         const restored = Scripted.scripted({
           push: [
             () =>
-              Effect.fail(new Protocol.EpochChanged({ syncEpoch: "epoch-2", lastMutationId: 1 })),
+              Effect.fail(Protocol.EpochChanged.make({ syncEpoch: "epoch-2", lastMutationId: 1 })),
             Scripted.applyAll,
           ],
           // Every space comes back whole after a restore.
@@ -348,7 +348,7 @@ describe("SyncClient.replicate", () => {
         const forgotten = Scripted.scripted({
           push: [
             () =>
-              Effect.fail(new Protocol.EpochChanged({ syncEpoch: "epoch-3", lastMutationId: 2 })),
+              Effect.fail(Protocol.EpochChanged.make({ syncEpoch: "epoch-3", lastMutationId: 2 })),
             Scripted.applyAll,
           ],
           pull: [Scripted.page({ syncEpoch: "epoch-3", lastMutationId: 2 })],
@@ -372,7 +372,7 @@ describe("SyncClient.replicate", () => {
         const { clientId } = yield* Outbox.meta;
 
         const server = Scripted.scripted({
-          push: [() => Effect.fail(new Protocol.ClientUnknown()), Scripted.applyAll],
+          push: [() => Effect.fail(Protocol.ClientUnknown.make()), Scripted.applyAll],
           pull: [Scripted.page({ lastMutationId: 1 })],
         });
 
@@ -392,7 +392,7 @@ describe("SyncClient.replicate", () => {
         const minimum = { protocol: 2, schema: 1 };
 
         const server = Scripted.scripted({
-          push: [() => Effect.fail(new Protocol.UpdateRequired({ minimum }))],
+          push: [() => Effect.fail(Protocol.UpdateRequired.make({ minimum }))],
         });
 
         expect(yield* sync.replicate(server.remote), driver).toBe("update-required");
@@ -414,7 +414,7 @@ describe("SyncClient.replicate", () => {
         yield* enrolled;
         yield* choose("ma");
 
-        const revokedPush = () => Effect.fail(new Protocol.DeviceRevoked());
+        const revokedPush = () => Effect.fail(Protocol.DeviceRevoked.make());
 
         const once = Scripted.scripted({ push: [revokedPush], pull: [Scripted.page()] });
 
@@ -423,7 +423,7 @@ describe("SyncClient.replicate", () => {
 
         const confirmed = Scripted.scripted({
           push: [revokedPush],
-          pull: [() => Effect.fail(new Protocol.DeviceRevoked())],
+          pull: [() => Effect.fail(Protocol.DeviceRevoked.make())],
         });
 
         expect(yield* sync.replicate(confirmed.remote), driver).toBe("revoked");
@@ -565,7 +565,7 @@ describe("SyncClient.replicate pages and spaces", () => {
                 patches: [Scripted.schoolPatch],
                 more: true,
               }),
-              () => Effect.fail(new Replication.Disconnected()),
+              () => Effect.fail(Replication.Disconnected.make()),
               Scripted.page(),
             ],
           });
@@ -614,8 +614,8 @@ describe("SyncClient.replicate client ids", () => {
           push: [Scripted.retryFirst, Scripted.applyAll, Scripted.applyAll],
           pull: [
             () =>
-              Effect.fail(new Protocol.EpochChanged({ syncEpoch: "epoch-2", lastMutationId: 0 })),
-            () => Effect.fail(new Protocol.ClientUnknown()),
+              Effect.fail(Protocol.EpochChanged.make({ syncEpoch: "epoch-2", lastMutationId: 0 })),
+            () => Effect.fail(Protocol.ClientUnknown.make()),
             Scripted.page({
               syncEpoch: "epoch-2",
               patches: [Scripted.schoolPatch],
@@ -641,7 +641,7 @@ describe("SyncClient.replicate client ids", () => {
 
         for (const course of ["ma", "de", "en"]) yield* choose(course);
 
-        const reason = yield* encodeReason(new Notes.NotOffered({ course: "de" }));
+        const reason = yield* encodeReason(Notes.NotOffered.make({ course: "de" }));
 
         yield* sync.replicate(
           Scripted.scripted({
@@ -657,7 +657,7 @@ describe("SyncClient.replicate client ids", () => {
         const server = Scripted.scripted({
           push: [
             () =>
-              Effect.fail(new Protocol.EpochChanged({ syncEpoch: "epoch-2", lastMutationId: 0 })),
+              Effect.fail(Protocol.EpochChanged.make({ syncEpoch: "epoch-2", lastMutationId: 0 })),
             Scripted.applyAll,
           ],
           pull: [
@@ -689,7 +689,7 @@ describe("SyncClient.replicate client ids", () => {
           const { clientId } = yield* Outbox.meta;
 
           const server = Scripted.scripted({
-            push: [() => Effect.fail(new Protocol.OutOfOrder({ expected: 7 })), Scripted.applyAll],
+            push: [() => Effect.fail(Protocol.OutOfOrder.make({ expected: 7 })), Scripted.applyAll],
             pull: [Scripted.page({ lastMutationId: 1 }), Scripted.page({ lastMutationId: 1 })],
           });
 
@@ -757,8 +757,8 @@ describe("SyncClient.replicate client ids", () => {
         const { clientId } = yield* Outbox.meta;
 
         const revoked = Scripted.scripted({
-          push: [() => Effect.fail(new Protocol.DeviceRevoked())],
-          pull: [() => Effect.fail(new Protocol.DeviceRevoked())],
+          push: [() => Effect.fail(Protocol.DeviceRevoked.make())],
+          pull: [() => Effect.fail(Protocol.DeviceRevoked.make())],
         });
 
         expect(yield* sync.replicate(revoked.remote), driver).toBe("revoked");
@@ -786,7 +786,7 @@ describe("SyncClient wipe with a stuck secret", () => {
   const stuck = Layer.succeed(Ports.DeviceSecrets, {
     get: () => Effect.succeedNone,
     set: () => Effect.void,
-    remove: (name) => Effect.fail(new Ports.SecretsUnavailable({ secret: name })),
+    remove: (name) => Effect.fail(Ports.SecretsUnavailable.make({ secret: name })),
   });
 
   it.effect("keeps the client id, so the next pull wipes again", () =>
@@ -802,7 +802,7 @@ describe("SyncClient wipe with a stuck secret", () => {
           yield* sync.replicate(
             Scripted.scripted({
               push: [Scripted.retryFirst],
-              pull: [() => Effect.fail(new Protocol.DeviceRevoked())],
+              pull: [() => Effect.fail(Protocol.DeviceRevoked.make())],
             }).remote,
           );
 
@@ -825,7 +825,7 @@ describe("SyncClient wipe with a stuck secret", () => {
           ),
           Effect.scoped,
         ),
-      { discard: true },
+      { concurrency: 1, discard: true },
     ),
   );
 });
@@ -913,7 +913,7 @@ describe("SyncClient.replicate replays once per pull", () => {
           push: [Scripted.retryFirst],
           pull: [
             Scripted.page({ spaces: Scripted.listed(0, 3), patches: [dropMathe], more: true }),
-            () => Effect.fail(new Replication.Disconnected()),
+            () => Effect.fail(Replication.Disconnected.make()),
           ],
         });
 
@@ -951,7 +951,7 @@ describe("SyncClient.replicate replays once per pull", () => {
         const server = Scripted.scripted({
           pull: [
             () =>
-              Effect.fail(new Protocol.EpochChanged({ syncEpoch: "epoch-2", lastMutationId: 0 })),
+              Effect.fail(Protocol.EpochChanged.make({ syncEpoch: "epoch-2", lastMutationId: 0 })),
             snapshot,
           ],
         });
@@ -1064,7 +1064,7 @@ describe("SyncClient.replicate review cases", () => {
         const server = Scripted.scripted({
           pull: [
             () =>
-              Effect.fail(new Protocol.EpochChanged({ syncEpoch: "epoch-2", lastMutationId: 0 })),
+              Effect.fail(Protocol.EpochChanged.make({ syncEpoch: "epoch-2", lastMutationId: 0 })),
             Scripted.page({ syncEpoch: "epoch-2", patches: [snapshot], lastMutationId: 0 }),
           ],
         });
@@ -1095,7 +1095,7 @@ describe("SyncClient.replicate review cases", () => {
           expect(yield* rows("pending_row"), driver).toEqual([]);
           expect((yield* Outbox.meta).replayDue, driver).toBe(false);
         }).pipe(Effect.provide(Devices.database(driver)), Effect.scoped),
-      { discard: true },
+      { concurrency: 1, discard: true },
     ),
   );
 });

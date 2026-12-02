@@ -21,7 +21,7 @@ const ENGINE_KEYS = new Set(["SyncClient", "DeviceSchema"]);
  * the engine's own keys change with every write and pull, and the SQL client's `reactive` follows
  * a `Reactivity` the engine never invalidates.
  */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

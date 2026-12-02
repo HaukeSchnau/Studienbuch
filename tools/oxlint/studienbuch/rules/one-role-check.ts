@@ -8,7 +8,7 @@ import { memberKey, propertyKey } from "../syntax.ts";
 const HOME = "packages/sync/src/definition/Sync.ts";
 
 /** A table's `writableBy` is read only by the definition API. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

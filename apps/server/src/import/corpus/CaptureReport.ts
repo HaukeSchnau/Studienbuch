@@ -80,8 +80,10 @@ const weekBefore = Effect.fn("CaptureReport.weekBefore")(function* (manifest: Co
   const captured = yield* decodeDate(DateTime.formatIsoDate(manifest.capturedAt));
   const monday = CivilTime.addDays(captured, 1 - CivilTime.dayOfWeek(captured) - 7);
 
-  return yield* Effect.forEach([0, 1, 2, 3, 4], (offset) =>
-    encodeDate(CivilTime.addDays(monday, offset)),
+  return yield* Effect.forEach(
+    [0, 1, 2, 3, 4],
+    (offset) => encodeDate(CivilTime.addDays(monday, offset)),
+    { concurrency: 1 },
   );
 });
 

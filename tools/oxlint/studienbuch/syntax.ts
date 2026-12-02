@@ -2,11 +2,7 @@ import type { ESTree } from "@oxlint/plugins";
 
 export type FunctionNode = ESTree.ArrowFunctionExpression | ESTree.Function;
 
-type LoopNode = ESTree.DoWhileStatement | ESTree.ForStatement | ESTree.WhileStatement;
-
 const FUNCTIONS = new Set(["ArrowFunctionExpression", "FunctionDeclaration", "FunctionExpression"]);
-
-const LOOPS = new Set(["DoWhileStatement", "ForStatement", "WhileStatement"]);
 
 /** String literals are the `Literal` nodes written with quotes. */
 export function isStringLiteral(node: ESTree.Node): node is ESTree.StringLiteral {
@@ -24,18 +20,6 @@ export function enclosingFunction(node: ESTree.Node): FunctionNode | null {
   while (current !== null && !isFunction(current)) current = current.parent;
 
   return current;
-}
-
-export function isLoop(node: ESTree.Node): node is LoopNode {
-  return LOOPS.has(node.type);
-}
-
-/**
- * Where a rule about the whole file reports: its first statement. The program starts at the file's
- * first byte, so a `disable-next-line` directive above the first statement wouldn't cover it.
- */
-export function fileStart(program: ESTree.Program): ESTree.Node {
-  return program.body[0] ?? program;
 }
 
 /** The name in `import { name }` or `export { name }`, written as an identifier or a string. */

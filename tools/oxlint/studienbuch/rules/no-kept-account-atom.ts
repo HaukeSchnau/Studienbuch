@@ -32,7 +32,7 @@ function accountFamily(node: ESTree.Node): boolean {
  * No atom of an account stays alive. The registry keeps a kept atom, and every atom it read, until
  * the app ends: after sign-out, the next person on the device would meet the last student's data.
  */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

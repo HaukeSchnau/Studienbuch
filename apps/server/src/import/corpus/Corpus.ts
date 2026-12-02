@@ -179,6 +179,7 @@ export const writeRead = Effect.fn("Corpus.writeRead")(function* (
 export const write = Effect.fn("Corpus.write")(function* (directory: string, corpus: Corpus) {
   yield* writeHead(directory, corpus);
   yield* Effect.forEach(corpus.reads, ([name, recorded]) => writeRead(directory, name, recorded), {
+    concurrency: 1,
     discard: true,
   });
 });

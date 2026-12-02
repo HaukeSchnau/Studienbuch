@@ -45,7 +45,7 @@ const account = Effect.gen(function* () {
 });
 
 const withSeal = (original: Wrapper.Seal, patch: Partial<Wrapper.Seal>) =>
-  new Wrapper.Seal({
+  Wrapper.Seal.make({
     format: original.format,
     suite: original.suite,
     wrapperId: original.wrapperId,
@@ -56,7 +56,7 @@ const withSeal = (original: Wrapper.Seal, patch: Partial<Wrapper.Seal>) =>
   });
 
 const withStatement = (original: Wrapper.Statement, patch: Partial<Wrapper.Statement>) =>
-  new Wrapper.Statement({
+  Wrapper.Statement.make({
     format: original.format,
     suite: original.suite,
     id: original.id,
@@ -99,7 +99,7 @@ const serverSeal = (statement: Wrapper.Statement, keys: AccountKey.Keys) =>
       yield* suite.aead.seal(k, nonce, Redacted.value(keys.rootKey), info),
     );
 
-    return new Wrapper.Seal({
+    return Wrapper.Seal.make({
       format: 1,
       suite: 1,
       wrapperId: statement.id,
@@ -150,6 +150,7 @@ describe("derive", () => {
           ["code", "acc-tom"],
         ] as const,
         ([kind, accountId]) => Wrapper.derive(kind, secret(3), accountId),
+        { concurrency: 1 },
       );
 
       assert.strictEqual(new Set(derived.map(({ publicKey }) => Hex.encode(publicKey))).size, 3);
@@ -162,22 +163,26 @@ describe("open", () => {
     Effect.gen(function* () {
       const { keys0 } = yield* account;
 
-      const tags = yield* Effect.forEach(methods, ([method, fill, length]) =>
-        Effect.gen(function* () {
-          const { seal } = yield* Wrapper.create(method, secret(fill, length), keys0);
-          const { seed } = yield* Wrapper.derive(method.kind, secret(fill, length), "acc-lena");
-          const other = yield* Wrapper.derive(method.kind, secret(99, length), "acc-lena");
+      const tags = yield* Effect.forEach(
+        methods,
+        ([method, fill, length]) =>
+          Effect.gen(function* () {
+            const { seal } = yield* Wrapper.create(method, secret(fill, length), keys0);
+            const { seed } = yield* Wrapper.derive(method.kind, secret(fill, length), "acc-lena");
+            const other = yield* Wrapper.derive(method.kind, secret(99, length), "acc-lena");
 
-          return yield* Effect.forEach(
-            [
-              Wrapper.open(seal, "acc-lena", method.id, other.seed),
-              Wrapper.open(withSeal(seal, { generation: 1 }), "acc-lena", method.id, seed),
-              Wrapper.open(seal, "acc-lena", "w-other", seed),
-              Wrapper.open(seal, "acc-tom", method.id, seed),
-            ],
-            tag,
-          );
-        }),
+            return yield* Effect.forEach(
+              [
+                Wrapper.open(seal, "acc-lena", method.id, other.seed),
+                Wrapper.open(withSeal(seal, { generation: 1 }), "acc-lena", method.id, seed),
+                Wrapper.open(seal, "acc-lena", "w-other", seed),
+                Wrapper.open(seal, "acc-tom", method.id, seed),
+              ],
+              tag,
+              { concurrency: 1 },
+            );
+          }),
+        { concurrency: 1 },
       );
 
       assert.deepStrictEqual(new Set(tags.flat()), new Set(["E2ee.WrongSecret"]));
@@ -209,8 +214,10 @@ describe("open", () => {
           ),
         ];
 
-        const tags = yield* Effect.forEach(changed, (tampered) =>
-          tag(Wrapper.open(tampered, "acc-lena", card.id, seed)),
+        const tags = yield* Effect.forEach(
+          changed,
+          (tampered) => tag(Wrapper.open(tampered, "acc-lena", card.id, seed)),
+          { concurrency: 1 },
         );
 
         assert.strictEqual(tags[0], "E2ee.Malformed");
@@ -396,8 +403,10 @@ describe("kem.validate", () => {
       ];
 
       assert.deepStrictEqual(
-        yield* Effect.forEach(paths, ([path, effect]) =>
-          Effect.map(validatedBy(effect, names), (checked) => [path, checked]),
+        yield* Effect.forEach(
+          paths,
+          ([path, effect]) => Effect.map(validatedBy(effect, names), (checked) => [path, checked]),
+          { concurrency: 1 },
         ),
         [
           ["AccountKey.verify", ["record 1"]],

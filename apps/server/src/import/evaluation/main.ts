@@ -91,7 +91,7 @@ const parseWeeks = (text: string) => {
     !isIsoWeek(from) ||
     !isIsoWeek(to) ||
     from > to
-    ? Effect.fail(new BadWeeks({ weeks: text }))
+    ? Effect.fail(BadWeeks.make({ weeks: text }))
     : Effect.succeed({ from, to });
 };
 
@@ -109,7 +109,7 @@ const evaluate = Effect.fn("ImportEval.evaluate")(function* (flags: {
   const importLayer = Object.entries(imports).find(([name]) => name === flags.import)?.[1];
 
   if (importLayer === undefined) {
-    return yield* new UnknownImport({ requested: flags.import, known: Object.keys(imports) });
+    return yield* UnknownImport.make({ requested: flags.import, known: Object.keys(imports) });
   }
 
   const weeks = yield* Effect.transposeOption(Option.map(flags.weeks, parseWeeks));
@@ -143,7 +143,7 @@ const evaluate = Effect.fn("ImportEval.evaluate")(function* (flags: {
 
   if (Option.isNone(flags.against)) {
     if (Option.isSome(flags.comment))
-      return yield* new Refused({ reason: "--comment needs --against" });
+      return yield* Refused.make({ reason: "--comment needs --against" });
 
     const report = yield* run(flags.timeline);
 
@@ -157,7 +157,7 @@ const evaluate = Effect.fn("ImportEval.evaluate")(function* (flags: {
   }
 
   if (flags.timeline || Option.isSome(weeks)) {
-    return yield* new Refused({
+    return yield* Refused.make({
       reason: "--against measures every week, weekly and as a timeline",
     });
   }
@@ -212,7 +212,7 @@ const evaluate = Effect.fn("ImportEval.evaluate")(function* (flags: {
 
   for (const line of summary) yield* Console.log(line);
 
-  if (found.length > 0) return yield* new Differs({ count: found.length });
+  if (found.length > 0) return yield* Differs.make({ count: found.length });
 }, sanitized);
 
 const command = Command.make(

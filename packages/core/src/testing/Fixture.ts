@@ -66,7 +66,10 @@ export const write = <T extends Sync.Any>(
   db.transaction(
     { actor: "server", writes: [table], location: "server" },
     Effect.flatMap(Tx.Service, (tx) =>
-      Effect.forEach(rows, ([id, row]) => tx.put(table, space, id, row), { discard: true }),
+      Effect.forEach(rows, ([id, row]) => tx.put(table, space, id, row), {
+        concurrency: 1,
+        discard: true,
+      }),
     ),
   );
 

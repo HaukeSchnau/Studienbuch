@@ -96,7 +96,7 @@ export const sanitize = (
 
   if (rules === undefined) {
     return Result.fail(
-      new Unstorable({
+      Unstorable.make({
         read: Policy.readKind(read.path),
         problems: [{ path: "", problem: "a read without rules" }],
       }),
@@ -111,7 +111,7 @@ export const sanitize = (
     days.some((day) => !Policy.isObject(day) || day.resourceType !== "STUDENT")
   ) {
     return Result.fail(
-      new Unstorable({
+      Unstorable.make({
         read: Policy.readKind(read.path),
         problems: [{ path: "days[].resourceType", problem: "a day of another kind of view" }],
       }),
@@ -123,7 +123,7 @@ export const sanitize = (
 
   if (wrong.length > 0 || !rules.decodes(value)) {
     return Result.fail(
-      new Unstorable({
+      Unstorable.make({
         read: Policy.readKind(read.path),
         problems:
           wrong.length > 0

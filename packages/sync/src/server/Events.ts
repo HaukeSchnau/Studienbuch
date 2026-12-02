@@ -34,7 +34,7 @@ export class Service extends Context.Service<
       contract: Protocol.Contract,
     ) => Effect.Effect<Stream.Stream<Protocol.Event>, never, Scope.Scope>;
   }
->()("@stu/sync/server/Events") {}
+>()("@stu/sync/server/Events/Service") {}
 
 /** Commits that land this close together reach a device as one poke. */
 export const coalescing = Duration.millis(50);

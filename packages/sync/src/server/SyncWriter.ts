@@ -49,7 +49,7 @@ export class Service extends Context.Service<
       options?: { readonly covers?: (entry: Tx.Entry<Sync.Row<T>>) => boolean },
     ) => Effect.Effect<Reconciled, Tx.Error>;
   }
->()("@stu/sync/server/SyncWriter") {}
+>()("@stu/sync/server/SyncWriter/Service") {}
 
 /** Server writes run for no account. */
 const serverActor = "";
@@ -112,7 +112,7 @@ export const make = Effect.gen(function* () {
       Effect.catchTags({
         SchemaError: (error) =>
           Effect.fail(
-            new Tx.InvalidRow({ table: table.name, space, id: entry.id, message: error.message }),
+            Tx.InvalidRow.make({ table: table.name, space, id: entry.id, message: error.message }),
           ),
       }),
     );

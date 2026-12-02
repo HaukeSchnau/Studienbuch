@@ -33,7 +33,9 @@ export type InvalidKey = Primitives.InvalidKey;
 /** The suite's operations; `Primitives.ts` documents each one. */
 export type Interface = Primitives.Interface;
 
-export class Service extends Context.Service<Service, Interface>()("@stu/e2ee/CryptoSuite") {}
+export class Service extends Context.Service<Service, Interface>()(
+  "@stu/e2ee/suite/CryptoSuite/Service",
+) {}
 
 /**
  * The suite on the platform's WebCrypto: the browser's, Node's, or on iOS and Android the one that

@@ -10,7 +10,7 @@ export { generateMigration } from "drizzle-kit/api-postgres";
 export { PgliteClient } from "@effect/sql-pglite";
 
 // oxlint-disable-next-line studienbuch/import-boundaries -- fixture: Vitest loads only in tests
-export { inject } from "vitest";
+export { inject } from "vite-plus/test";
 
 // oxlint-disable-next-line studienbuch/test-only-imports -- fixture: a template literal names the test entry
 export const postgres = () => import(`@stu/sync/testing`);

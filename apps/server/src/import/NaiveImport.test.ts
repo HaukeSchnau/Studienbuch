@@ -175,8 +175,8 @@ describe("NaiveImport", () => {
         lessons
           .map(({ courseId, teachers, rooms, entries }) => ({
             courseId,
-            teacherIds: teachers.map((id) => ImportIds.teacher(school, id)).sort(),
-            roomIds: rooms.map((id) => ImportIds.room(school, id)).sort(),
+            teacherIds: teachers.map((id) => ImportIds.teacher(school, id)).toSorted(),
+            roomIds: rooms.map((id) => ImportIds.room(school, id)).toSorted(),
             entries,
           }))
           .toSorted(byCourse),
@@ -216,10 +216,10 @@ describe("NaiveImport", () => {
             result.lessons
               .filter(({ date, start }) => date === "2026-11-02" && start === maEStart)
               .map(({ courseId }) => courseId),
-          ).sort(),
+          ).toSorted(),
           unattributed: result.unattributed.filter(({ date }) => date === "2026-11-02"),
         },
-        { courses: courses.map(course).sort(), unattributed: [] },
+        { courses: courses.map(course).toSorted(), unattributed: [] },
       );
     }),
   );
@@ -333,8 +333,8 @@ describe("NaiveImport", () => {
           offerings: [
             {
               gradeLevels,
-              classIds: lasting ? [ImportIds.schoolClass(year, "11.1")] : [],
-              groupKey: joined ? undefined : SchoolImport.ownGroup(course(key)),
+              classIds: lasting === true ? [ImportIds.schoolClass(year, "11.1")] : [],
+              groupKey: joined === true ? undefined : SchoolImport.ownGroup(course(key)),
             },
           ],
         })),

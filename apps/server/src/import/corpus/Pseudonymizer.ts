@@ -191,7 +191,7 @@ export const run = Effect.fn("Pseudonymizer.run")(function* <E, R, E2, R2>(input
    */
   readonly students?: "named" | "unnamed";
 }) {
-  if (input.manifest.policy !== 0) return yield* new NotRaw({ policy: input.manifest.policy });
+  if (input.manifest.policy !== 0) return yield* NotRaw.make({ policy: input.manifest.policy });
 
   const tokens = Tokens.make(input.key);
   const problems = Policy.tally();
@@ -309,7 +309,7 @@ export const run = Effect.fn("Pseudonymizer.run")(function* <E, R, E2, R2>(input
 
   const found = problems.list().map((problem) => ({ ...problem, path: unnamed(problem.path) }));
 
-  if (found.length > 0) return yield* new PolicyFailed({ problems: found });
+  if (found.length > 0) return yield* PolicyFailed.make({ problems: found });
 
   // Registered in order of their ids, so a collision always resolves the same way.
   for (const kind of ["T", "S", "P"] as const) {
@@ -533,7 +533,7 @@ export const run = Effect.fn("Pseudonymizer.run")(function* <E, R, E2, R2>(input
 
   const left = problems.list();
 
-  if (left.length > 0) return yield* new PolicyFailed({ problems: left });
+  if (left.length > 0) return yield* PolicyFailed.make({ problems: left });
 
   const sorted = (counts: ReadonlyMap<string, number>) =>
     [...counts]

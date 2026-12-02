@@ -59,7 +59,7 @@ const leaving = <R>(leave: Effect.Effect<void, Problem | Unchanged, R>) =>
   Effect.uninterruptible(leave).pipe(
     Effect.retry({ schedule: askAgain, while: Schema.is(Unchanged) }),
     Effect.catchTags({
-      "Deletion.Unchanged": () => Effect.fail(new Problem({ reason: "not-forgotten" })),
+      "Deletion.Unchanged": () => Effect.fail(Problem.make({ reason: "not-forgotten" })),
     }),
   );
 
@@ -90,7 +90,7 @@ export const deleteAccount = Effect.fn("Deletion.deleteAccount")(function* <R>(
   const server = yield* DeletionServer.Service;
   const current = yield* store.current;
 
-  if (Option.isNone(current)) return yield* new Problem({ reason: "signed-out" });
+  if (Option.isNone(current)) return yield* Problem.make({ reason: "signed-out" });
 
   const { accountId, token } = current.value;
 
@@ -101,13 +101,13 @@ export const deleteAccount = Effect.fn("Deletion.deleteAccount")(function* <R>(
 
   yield* Effect.gen(function* () {
     // Its session ended: the device holds the account and no token to delete it with.
-    if (Option.isNone(token)) return yield* new Problem({ reason: "signed-out" });
+    if (Option.isNone(token)) return yield* Problem.make({ reason: "signed-out" });
 
     yield* server.delete(token.value).pipe(
       Effect.catchTags({
-        "DeletionServer.Unreachable": () => Effect.fail(new Problem({ reason: "offline" })),
-        "AccountDeletion.NotFresh": () => Effect.fail(new Problem({ reason: "not-fresh" })),
-        "AccountDeletion.DemoAccount": () => Effect.fail(new Problem({ reason: "demo" })),
+        "DeletionServer.Unreachable": () => Effect.fail(Problem.make({ reason: "offline" })),
+        "AccountDeletion.NotFresh": () => Effect.fail(Problem.make({ reason: "not-fresh" })),
+        "AccountDeletion.DemoAccount": () => Effect.fail(Problem.make({ reason: "demo" })),
         // The server deleted the account before, and its answer was lost or the device couldn't
         // finish leaving: the session is gone because the account is, so the device leaves now. The
         // student waits on the screen, so the server is asked a few times, not until it answers.
@@ -115,10 +115,10 @@ export const deleteAccount = Effect.fn("Deletion.deleteAccount")(function* <R>(
           server.deleted(token.value).pipe(
             Effect.retry({ schedule: askAgain, times: 3 }),
             Effect.catchTags({
-              "DeletionServer.Unreachable": () => Effect.fail(new Problem({ reason: "offline" })),
+              "DeletionServer.Unreachable": () => Effect.fail(Problem.make({ reason: "offline" })),
             }),
             Effect.flatMap((deleted) =>
-              deleted ? Effect.void : Effect.fail(new Problem({ reason: "signed-out" })),
+              deleted ? Effect.void : Effect.fail(Problem.make({ reason: "signed-out" })),
             ),
           ),
       }),

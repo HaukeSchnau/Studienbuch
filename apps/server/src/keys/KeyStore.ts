@@ -148,7 +148,7 @@ const insertWrapper = Effect.fn("KeyStore.insertWrapper")(function* (
       where created_by_session = ${session} and kind = ${statement.kind} and id <> ${statement.id}
     `;
 
-    if (made !== undefined) return yield* new Keys.Invalid({ reason: "limit" });
+    if (made !== undefined) return yield* Keys.Invalid.make({ reason: "limit" });
   }
 
   yield* sql`
@@ -165,7 +165,7 @@ const insertWrapper = Effect.fn("KeyStore.insertWrapper")(function* (
   if (stored === undefined) return yield* Effect.die("A wrapper vanished inside its transaction");
 
   if (!sameBytes((yield* decodeStatement(stored.statement)).publicKey, statement.publicKey)) {
-    return yield* new Keys.Invalid({ reason: "id" });
+    return yield* Keys.Invalid.make({ reason: "id" });
   }
 
   yield* sql`
@@ -256,7 +256,7 @@ const replaceCard = Effect.fn("KeyStore.replaceCard")(function* (
     : yield* CardLogins.replace(account, login.value, session);
 
   // The app one release back sends no login, and knows no newer reason than `statement`.
-  if (Option.isNone(replaced)) return yield* new Keys.Invalid({ reason: "statement" });
+  if (Option.isNone(replaced)) return yield* Keys.Invalid.make({ reason: "statement" });
 
   yield* retireOtherCards(account, statement);
 
@@ -322,29 +322,29 @@ export const publishFirst = Effect.fn("KeyStore.publishFirst")(function* (
   const sql = yield* SqlClient.SqlClient;
 
   if (!(yield* isFirstRecord(account, record))) {
-    return yield* new Keys.Invalid({ reason: "record" });
+    return yield* Keys.Invalid.make({ reason: "record" });
   }
 
   if (Option.isSome(first)) {
     if (!(yield* isStatement(account, first.value.wrapper.statement, record))) {
-      return yield* new Keys.Invalid({ reason: "statement" });
+      return yield* Keys.Invalid.make({ reason: "statement" });
     }
 
     if (!isSeal(account, first.value.wrapper, record.generation)) {
-      return yield* new Keys.Invalid({ reason: "seal" });
+      return yield* Keys.Invalid.make({ reason: "seal" });
     }
   }
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      if (!(yield* AccountLock.hold(account, "share"))) return yield* new Keys.SignedOut();
+      if (!(yield* AccountLock.hold(account, "share"))) return yield* Keys.SignedOut.make();
 
       const [held] = yield* sql`
         select 1 from account_key where account_id = ${account} and generation = 0
       `;
 
       if (held === undefined && !(yield* sealedBy(account, record))) {
-        return yield* new Keys.KeysLost();
+        return yield* Keys.KeysLost.make();
       }
 
       // A concurrent first publish of the same account waits here for the other to commit.
@@ -369,12 +369,12 @@ export const publishFirst = Effect.fn("KeyStore.publishFirst")(function* (
       }
 
       if (!sameRecord(yield* decodeRecord(zero.record), record)) {
-        return yield* new Keys.ChainExists();
+        return yield* Keys.ChainExists.make();
       }
 
       if (Option.isSome(first)) {
         // A wrapper endorsed by generation 0 after a renewal would hold a root key nobody uses.
-        if (stored.length > 1) return yield* new Keys.ChainExists();
+        if (stored.length > 1) return yield* Keys.ChainExists.make();
 
         yield* insertWrapper(account, first.value.wrapper, first.value.session);
       }
@@ -390,7 +390,7 @@ const records = Effect.fn("KeyStore.records")(function* (account: string) {
     select record from account_key where account_id = ${account} order by generation
   `;
 
-  return yield* Effect.forEach(rows, (row) => decodeRecord(row.record));
+  return yield* Effect.forEach(rows, (row) => decodeRecord(row.record), { concurrency: 1 });
 });
 
 /** The account's newest key record, locked for update (`AccountLock.newestKey`), so key changes queue. */
@@ -424,14 +424,15 @@ export const state = Effect.fn("KeyStore.state")(function* (account: string) {
     where account_id = ${account} order by created_at, id
   `;
 
-  return new Keys.State({
+  return Keys.State.make({
     records: yield* records(account),
-    wrappers: yield* Effect.forEach(wrappers, (row) =>
-      Effect.map(
-        decodeStatement(row.statement),
-        (statement) =>
-          new Keys.Listed({ statement, createdAt: DateTime.fromDateUnsafe(row.createdAt) }),
-      ),
+    wrappers: yield* Effect.forEach(
+      wrappers,
+      (row) =>
+        Effect.map(decodeStatement(row.statement), (statement) =>
+          Keys.Listed.make({ statement, createdAt: DateTime.fromDateUnsafe(row.createdAt) }),
+        ),
+      { concurrency: 1 },
     ),
   });
 });
@@ -458,28 +459,28 @@ export const addWrapper = Effect.fn("KeyStore.addWrapper")(function* (
         statement.kind === Wrapper.kindByte.code && !(yield* CardLogins.hasAddress(account));
 
       if (!(yield* AccountLock.hold(account, replacing ? "update" : "share"))) {
-        return yield* new Keys.SignedOut();
+        return yield* Keys.SignedOut.make();
       }
 
       if (
         statement.kind !== Wrapper.kindByte.device &&
         !(yield* FreshSignIn.isFresh(account, session))
       ) {
-        return yield* new Keys.NotFresh();
+        return yield* Keys.NotFresh.make();
       }
 
       const newest = yield* lockNewest(account);
 
       if (Option.isNone(newest) || statement.endorsedGeneration !== newest.value.generation) {
-        return yield* new Keys.Stale();
+        return yield* Keys.Stale.make();
       }
 
       if (!(yield* isStatement(account, statement, newest.value))) {
-        return yield* new Keys.Invalid({ reason: "statement" });
+        return yield* Keys.Invalid.make({ reason: "statement" });
       }
 
       if (!isSeal(account, wrapper, newest.value.generation)) {
-        return yield* new Keys.Invalid({ reason: "seal" });
+        return yield* Keys.Invalid.make({ reason: "seal" });
       }
 
       if (statement.kind === Wrapper.kindByte.prf) {
@@ -489,13 +490,13 @@ export const addWrapper = Effect.fn("KeyStore.addWrapper")(function* (
             and credential_id = ${statement.credentialId} and id <> ${statement.id}
         `;
 
-        if (count >= Keys.wrappersPerPasskey) return yield* new Keys.Invalid({ reason: "limit" });
+        if (count >= Keys.wrappersPerPasskey) return yield* Keys.Invalid.make({ reason: "limit" });
       }
 
       // A device that resends a card after a lost answer, when another device replaced it since,
       // finds it retired. "statement" is what the app one release back knows.
       if (statement.kind === Wrapper.kindByte.code && (yield* isRetired(account, statement))) {
-        return yield* new Keys.Invalid({ reason: "statement" });
+        return yield* Keys.Invalid.make({ reason: "statement" });
       }
 
       // A new card retires the old one for every account, and replaces its login only when the
@@ -529,11 +530,11 @@ export const fetchSeals = Effect.fn("KeyStore.fetchSeals")(function* (
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      if (!(yield* AccountLock.hold(account, "share"))) return yield* new Keys.SignedOut();
+      if (!(yield* AccountLock.hold(account, "share"))) return yield* Keys.SignedOut.make();
 
       const newest = yield* lockNewest(account);
 
-      if (Option.isNone(newest)) return new Keys.Seals({ records: [], wrappers: [] });
+      if (Option.isNone(newest)) return Keys.Seals.make({ records: [], wrappers: [] });
 
       const [{ count } = { count: 0 }] = yield* sql<{ readonly count: number }>`
         select count(*)::int as count from recovery_event
@@ -541,7 +542,7 @@ export const fetchSeals = Effect.fn("KeyStore.fetchSeals")(function* (
           and at > now() - interval '24 hours'
       `;
 
-      if (count >= Keys.fetchesPerDay) return yield* new Keys.TooManyAttempts();
+      if (count >= Keys.fetchesPerDay) return yield* Keys.TooManyAttempts.make();
 
       const rows = yield* sql<{
         readonly statement: typeof statementJson.Encoded;
@@ -563,15 +564,18 @@ export const fetchSeals = Effect.fn("KeyStore.fetchSeals")(function* (
         `;
       }
 
-      return new Keys.Seals({
+      return Keys.Seals.make({
         records: yield* records(account),
-        wrappers: yield* Effect.forEach(rows, (row) =>
-          Effect.gen(function* () {
-            return new Keys.Sealed({
-              statement: yield* decodeStatement(row.statement),
-              seal: yield* decodeSeal(row.seal),
-            });
-          }),
+        wrappers: yield* Effect.forEach(
+          rows,
+          (row) =>
+            Effect.gen(function* () {
+              return Keys.Sealed.make({
+                statement: yield* decodeStatement(row.statement),
+                seal: yield* decodeSeal(row.seal),
+              });
+            }),
+          { concurrency: 1 },
         ),
       });
     }),

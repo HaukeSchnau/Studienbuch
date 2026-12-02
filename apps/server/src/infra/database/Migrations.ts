@@ -67,9 +67,9 @@ export const read = Effect.fn("Migrations.read")(function* (folder: string) {
   const path = yield* Path.Path;
   const crypto = yield* Crypto.Crypto;
   const encoder = new TextEncoder();
-  const unreadable = (cause: unknown) => new Unreadable({ folder, cause });
+  const unreadable = (cause: unknown) => Unreadable.make({ folder, cause });
 
-  const names = (yield* fs.readDirectory(folder).pipe(Effect.mapError(unreadable))).sort();
+  const names = (yield* fs.readDirectory(folder).pipe(Effect.mapError(unreadable))).toSorted();
   const migrations: Array<Migration> = [];
 
   for (const name of names) {
@@ -96,7 +96,7 @@ export const read = Effect.fn("Migrations.read")(function* (folder: string) {
 
 /** The migrations this release ships. */
 export class Release extends Context.Service<Release, ReadonlyArray<Migration>>()(
-  "Migrations.Release",
+  "@stu/server/infra/database/Migrations/Release",
 ) {}
 
 export const layerRelease = (folder: string) => Layer.effect(Release)(read(folder));
@@ -112,7 +112,7 @@ const readApplied = Effect.gen(function* () {
   const [history] = yield* sql<{ readonly exists: boolean }>`
     SELECT to_regclass(${historyTable}) IS NOT NULL AS exists`;
 
-  if (!history?.exists) return [];
+  if (history?.exists !== true) return [];
 
   return yield* sql<Applied>`SELECT name, hash FROM ${sql(historyTable)} ORDER BY name`;
 });
@@ -131,7 +131,7 @@ const mismatchOf = (local: ReadonlyArray<Migration>, applied: ReadonlyArray<Appl
     if (localHash === hash || (localHash === undefined && head !== undefined && name > head))
       continue;
 
-    return new HistoryMismatch({
+    return HistoryMismatch.make({
       migration: name,
       appliedHash: hash,
       localHash: localHash ?? null,
@@ -158,7 +158,7 @@ export const requireHead = Effect.fn("Migrations.requireHead")(function* (
 ) {
   const { missing } = yield* status(local);
 
-  if (missing.length > 0) return yield* new SchemaBehind({ missing });
+  if (missing.length > 0) return yield* SchemaBehind.make({ missing });
 });
 
 /** `requireHead`, and no applied migration was edited or deleted. */

@@ -10,7 +10,7 @@ export const scope: Scope = {
 };
 
 /** A link to a screen of the app goes through `RouteLink`, the one composition that works on the web. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

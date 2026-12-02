@@ -388,14 +388,14 @@ describe("Export", () => {
     const hit = { read: "app-data", path: "user.name", problem: "a teacher longName", count: 1 };
     const hits = [hit];
 
-    assert.deepStrictEqual(Export.failureOf(Cause.fail(new Checks.LeakFound({ hits }))), {
+    assert.deepStrictEqual(Export.failureOf(Cause.fail(Checks.LeakFound.make({ hits }))), {
       failure: "Checks.LeakFound",
       problems: 1,
       found: hits,
     });
 
     // A defect can carry a check's error and any value in it, and stays a tag.
-    const forged = new Checks.LeakFound({ hits: [{ ...hit, problem: "Wiebke" }] });
+    const forged = Checks.LeakFound.make({ hits: [{ ...hit, problem: "Wiebke" }] });
 
     assert.deepStrictEqual(Export.failureOf(Cause.die(forged)), { failure: "Checks.LeakFound" });
   });

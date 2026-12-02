@@ -27,7 +27,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
-import { publicComputer } from "../../infra/device/publicComputer.ts";
+import { publicComputer } from "../../infra/device/public-computer.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Forgetting } from "../../infra/runtime/Forgetting.ts";
@@ -247,12 +247,10 @@ const serverAnswers = (
         Layer.buildWithScope(AuthApiTesting.layer({ signOut: () => Effect.void, ...calls }), scope),
       )
       .pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            FetchHttpClient.layer,
-            Layer.succeed(Ports.Server)({ origin: new URL(window.location.origin) }),
-          ),
-        ),
+        Effect.provide([
+          FetchHttpClient.layer,
+          Layer.succeed(Ports.Server)({ origin: new URL(window.location.origin) }),
+        ]),
       );
   });
 
@@ -356,7 +354,7 @@ it.effect("a public sign-up hands its card over though its button was pressed ag
     yield* signOut(registry);
     registry.set(publicComputer, true);
 
-    const reservation = new Access.Reservation({
+    const reservation = Access.Reservation.make({
       token: "twice-noa-reservation",
       schoolName: "Demoschule am Wiesengrund",
       kind: "student",
@@ -656,7 +654,7 @@ const refusesFirstNote = AccountEngine.engines.pipe(
               ? Effect.flatMap(Ref.getAndSet(refused, true), (before) =>
                   before
                     ? store.set(name, value)
-                    : Effect.fail(new Keychain.Unavailable({ operation: "set", cause: "locked" })),
+                    : Effect.fail(Keychain.Unavailable.make({ operation: "set", cause: "locked" })),
                 )
               : store.set(name, value),
         });

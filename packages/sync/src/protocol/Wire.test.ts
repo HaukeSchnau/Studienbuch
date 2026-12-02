@@ -35,6 +35,7 @@ const lines = Effect.flatMap(fixture("wire.jsonl"), (text) =>
   Effect.forEach(
     text.split("\n").filter((line) => line !== ""),
     (line, index) => Effect.map(decodeLine(line), (decoded) => ({ line: index + 1, ...decoded })),
+    { concurrency: 1 },
   ),
 );
 

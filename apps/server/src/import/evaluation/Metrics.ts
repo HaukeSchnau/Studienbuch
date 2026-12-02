@@ -87,7 +87,7 @@ export const sum = (fractions: ReadonlyArray<Fraction>) => fractions.reduce(add,
 const ascending = (a: number, b: number) => a - b;
 
 const sameSet = (a: ReadonlyArray<number>, b: ReadonlyArray<number>) =>
-  Equal.equals([...a].sort(ascending), [...b].sort(ascending));
+  Equal.equals([...a].toSorted(ascending), [...b].toSorted(ascending));
 
 /** A lesson's claims of entries on its own date. A claim of another day's entry matches nothing. */
 const claims = (lesson: Lesson) => lesson.entries.filter(({ date }) => date === lesson.date);
@@ -272,7 +272,7 @@ export const scoreCourses = (
 ) => {
   const passing = cases.filter((labelled) => {
     const distinctEntries = new Set(
-      labelled.entries.map(({ date, ids }) => `${date} ${[...ids].sort(ascending).join("+")}`),
+      labelled.entries.map(({ date, ids }) => `${date} ${[...ids].toSorted(ascending).join("+")}`),
     ).size;
 
     const courses = labelled.entries.map(
