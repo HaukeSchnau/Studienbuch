@@ -127,7 +127,7 @@ const finish = Effect.fn("Corpus.finish")(function* (input: {
   const archive = path.join(input.out, `corpus-${manifest.id}.tar.zst.age`);
   const report = path.join(input.out, `corpus-${manifest.id}.report.md`);
 
-  yield* Archive.pack(corpus, archive, [Archive.owner, ...input.recipients]);
+  yield* Archive.pack(corpus, archive, [Archive.owner, Archive.admin, ...input.recipients]);
   yield* fs.writeFileString(
     report,
     yield* CaptureReport.make({ manifest, reads: Corpus.readEach(corpus) }),
@@ -180,7 +180,7 @@ const capture = Command.make(
       Flag.optional,
     ),
     rawArchive: Flag.String("raw-archive").pipe(
-      Flag.withDescription("Where the raw capture goes, encrypted to Hauke's key only"),
+      Flag.withDescription("Where the raw capture goes, for the agents' and admin key only"),
       Flag.optional,
     ),
     out: Flag.String("out").pipe(
@@ -248,8 +248,8 @@ const capture = Command.make(
           }
 
           yield* Capture.run({ directory: raw, onPlan: printPlan }).pipe(Effect.provide(live));
-          yield* Archive.pack(raw, flags.rawArchive.value, [Archive.owner]);
-          yield* Console.log(`Raw capture ${flags.rawArchive.value}, for Hauke's key only`);
+          yield* Archive.pack(raw, flags.rawArchive.value, [Archive.owner, Archive.admin]);
+          yield* Console.log(`Raw capture ${flags.rawArchive.value}, for agents and admin`);
         }
 
         yield* finish({ raw, work: flags.work, out, recipients: flags.recipient });

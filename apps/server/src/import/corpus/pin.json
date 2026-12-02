@@ -1,7 +1,7 @@
 {
   "id": "capture-20261118-1946",
   "repository": "git@git.schnau.dev:schnau/studienbuch-import-corpus.git",
-  "commit": "8eeff9f6dd5caf3e3c78483774789ac76d59fcf8",
+  "commit": "d4e9177bdc0f47569e59a525bd666681f1570993",
   "archive": "corpus-capture-20261118-1946.tar.zst.age",
-  "sha256": "805bed690d6b8c421b4a9c543913840654be66f221cae33129b0610c30926a62"
+  "sha256": "356debbeb26323167c50bb918d0f18aca00bcaaf6c225394a41e954dd50675f2"
 }
