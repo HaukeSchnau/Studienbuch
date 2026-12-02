@@ -1,8 +1,8 @@
 /**
  * The weekly export (m2-import-path.md, section 7): what beta's source store saw in a week, as a
  * corpus version made with corpus v1's policy under a key drawn for this export alone (D111),
- * checked like a capture, packed for Hauke's and CI's age keys, and committed to the private
- * corpus repository. The store's bodies never leave the server.
+ * checked like a capture, packed for the agents', Hauke's admin and CI's age keys, and committed
+ * to the private corpus repository. The store's bodies never leave the server.
  */
 import { CivilTime, type School } from "@stu/core";
 import type * as Arr from "effect/Array";
@@ -43,8 +43,8 @@ export const repository: Gitea.Repository = {
 /** Days of the store's observations one export holds. */
 export const days = 7;
 
-/** Hauke's and CI's age recipients, the same as corpus v1's. */
-export const recipients = [Archive.owner, Archive.ci] as const;
+/** The agents', Hauke's admin and CI's age recipients. */
+export const recipients = [Archive.owner, Archive.admin, Archive.ci] as const;
 
 /**
  * A token of the one Gitea user who may write the corpus repository. Exports run where it is set,
