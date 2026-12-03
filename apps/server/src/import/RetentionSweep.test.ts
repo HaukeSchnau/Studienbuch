@@ -9,6 +9,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { Access } from "../school/Access.ts";
 import { SchoolTesting } from "../school/SchoolTesting.ts";
 import { Schools } from "../school/Schools.ts";
@@ -125,7 +126,7 @@ describe.skipIf(Postgres18.socket === null)("RetentionSweep on PostgreSQL 18", (
             select day from source_version where school_id = ${school} order by day
           `;
 
-          const claim = yield* Effect.flip(ImportTesting.at(slot)(Lease.claim(school)));
+          const claim = yield* Lease.claim(school).pipe(ImportTesting.at(slot), Effect.flip);
 
           const recorded = yield* sql<{
             readonly lessons: number | null;
@@ -225,15 +226,12 @@ describe.skipIf(Postgres18.socket === null)("RetentionSweep on PostgreSQL 18", (
         );
 
         yield* Deferred.await(held);
-        const sweep = yield* Effect.forkChild(sweepAt(slot));
+        const sweep = yield* slot.pipe(sweepAt, Effect.forkChild);
 
         // The sweep runs to its end, or waits for the school the publish holds.
         yield* Effect.raceFirst(
-          Effect.asVoid(Fiber.await(sweep)),
-          sql<{ readonly waiting: number }>`
-            select count(*)::int as waiting from pg_stat_activity
-            where datname = current_database() and wait_event_type = 'Lock'
-          `.pipe(Effect.repeat({ until: ([row]) => (row?.waiting ?? 0) > 0 }), Effect.asVoid),
+          sweep.pipe(Fiber.await, Effect.asVoid),
+          DatabaseTesting.someoneWaits,
         );
 
         const waited = sweep.pollUnsafe() === undefined;
@@ -318,7 +316,7 @@ describe("RetentionSweep", () => {
     const midnight = DateTime.makeUnsafe(`${day}T00:00:00Z`);
     const dateAt = (at: DateTime.Utc) => School.today(row, DateTime.toEpochMillis(at));
     // The day before's sweep, at noon UTC.
-    let last = Option.some(dateAt(DateTime.subtract(midnight, { hours: 12 })));
+    let last = midnight.pipe(DateTime.subtract({ hours: 12 }), dateAt, Option.some);
     const swept: Array<string> = [];
 
     for (let hour = 0; hour < 24; hour++) {
@@ -326,7 +324,7 @@ describe("RetentionSweep", () => {
 
       if (RetentionSweep.due(Option.some(row), at, last)) {
         swept.push(DateTime.formatIso(at));
-        last = Option.some(dateAt(at));
+        last = at.pipe(dateAt, Option.some);
       }
     }
 

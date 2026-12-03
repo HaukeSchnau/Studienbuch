@@ -42,7 +42,7 @@ const tablesOf = Effect.fnUntraced(function* (spaces: ReadonlyArray<string>) {
 // A batch of rows travels to SQLite as one JSON array, which is one statement and on the web one
 // worker message, however many rows a patch holds.
 const batch = (rows: ReadonlyArray<Schema.Json>) =>
-  Effect.orDie(Effect.fromResult(CanonicalJson.encode(rows)));
+  CanonicalJson.encode(rows).pipe(Effect.fromResult, Effect.orDie);
 
 /** What applying a pull needs from the keyring to take sealed rows. */
 export interface Opener {
@@ -110,7 +110,7 @@ const placeSealed = Effect.fnUntraced(function* (
     return Option.some(table);
   }
 
-  const envelope = yield* Effect.orDie(Effect.fromResult(CanonicalJson.encode(row.envelope)));
+  const envelope = yield* CanonicalJson.encode(row.envelope).pipe(Effect.fromResult, Effect.orDie);
 
   yield* sql`
     insert into sync_sealed_row (space, id, version, tbl, envelope, ct)
@@ -242,7 +242,7 @@ export const applyPull = Effect.fnUntraced(function* (
       if (op.tbl === Protocol.keyBoxTable) rekeyed.add(patch.space);
 
       if (op.row._tag === "Readable") {
-        const data = yield* Effect.orDie(Effect.fromResult(CanonicalJson.encode(op.row.data)));
+        const data = yield* CanonicalJson.encode(op.row.data).pipe(Effect.fromResult, Effect.orDie);
         upserts.push({ tbl: op.tbl, id: op.id, version: op.version, data });
       } else if (op.row._tag === "Deleted") {
         deletes.push({ tbl: op.tbl, id: op.id });

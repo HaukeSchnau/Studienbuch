@@ -71,7 +71,7 @@ const harnessWith = Effect.fnUntraced(function* (
     online: true,
   });
 
-  const token = yield* SubscriptionRef.make(Option.some(Redacted.make("token-1")));
+  const token = yield* Redacted.make("token-1").pipe(Option.some, SubscriptionRef.make);
   const offline = yield* SubscriptionRef.make(false);
   const writes = yield* PubSub.unbounded<void>();
   /** The tokens the attempts connected with, and those the supervisor said ended. */

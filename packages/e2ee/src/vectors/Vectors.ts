@@ -340,9 +340,9 @@ const chain = Effect.gen(function* () {
 });
 
 const secret = (keys: AccountKey.Keys) => ({
-  rootKey: hex(Redacted.value(keys.rootKey)),
-  signingSeed: hex(Redacted.value(keys.signingSeed)),
-  sealingSeed: hex(Redacted.value(keys.sealingSeed)),
+  rootKey: keys.rootKey.pipe(Redacted.value, hex),
+  signingSeed: keys.signingSeed.pipe(Redacted.value, hex),
+  sealingSeed: keys.sealingSeed.pipe(Redacted.value, hex),
 });
 
 const accountKey: Case = {
@@ -474,8 +474,8 @@ const wrapperCase = (
 
     return {
       secret: hex(wrapperSecret),
-      seed: hex(Redacted.value(derived.seed)),
-      authKey: hex(Redacted.value(derived.authKey)),
+      seed: derived.seed.pipe(Redacted.value, hex),
+      authKey: derived.authKey.pipe(Redacted.value, hex),
       publicKeySha256: hex(yield* sha256(derived.publicKey)),
       signed: hex(yield* Effect.fromResult(Wrapper.signed(fields))),
       anchor: hex(statement.anchor ?? new Uint8Array(0)),
@@ -529,8 +529,8 @@ const recoveryCode: Case = {
     return {
       bytes: hex(codeBytes),
       text: Redacted.value(text),
-      qr: Redacted.value(RecoveryCode.qr(text)),
-      login: hex(Redacted.value(yield* RecoveryCode.login(Redacted.make(codeBytes)))),
+      qr: text.pipe(RecoveryCode.qr, Redacted.value),
+      login: (yield* RecoveryCode.login(Redacted.make(codeBytes))).pipe(Redacted.value, hex),
     };
   }),
 };

@@ -152,7 +152,7 @@ function Overview({
         onInitial: () => null,
         onFailure: () => (
           <Card padded>
-            {Option.isNone(keyReasonOf(summary)) ? (
+            {summary.pipe(keyReasonOf, Option.isNone) ? (
               <Text variant="subhead" style={{ color: color.danger }}>
                 Das hat nicht geklappt. Versuch es noch einmal.
               </Text>

@@ -97,7 +97,7 @@ export const Found = Schema.Struct({
 export const Failure = Schema.Struct({
   failure: Schema.String,
   problems: Schema.optional(Schema.Int),
-  found: Schema.optional(Schema.Array(Found)),
+  found: Found.pipe(Schema.Array, Schema.optional),
 });
 
 export type Failure = typeof Failure.Type;
@@ -291,10 +291,14 @@ const isListed = Schema.is(
  * typed failure of a check lists anything; a defect stays a tag, whatever fields it carries.
  */
 export const failureOf = (cause: Cause.Cause<unknown>): Failure => {
-  const failure = Option.match(decodeReported(Cause.squash(cause)), {
-    onNone: () => "a defect",
-    onSome: (error) => (error._tag === "Corpus.Failed" ? (error.kind ?? error._tag) : error._tag),
-  });
+  const failure = cause.pipe(
+    Cause.squash,
+    decodeReported,
+    Option.match({
+      onNone: () => "a defect",
+      onSome: (error) => (error._tag === "Corpus.Failed" ? (error.kind ?? error._tag) : error._tag),
+    }),
+  );
 
   const listed = Option.flatMap(Cause.findErrorOption(cause), (error) =>
     isListed(error) ? Option.some("hits" in error ? error.hits : error.problems) : Option.none(),

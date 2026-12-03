@@ -22,7 +22,7 @@ export const provider = "recovery-code";
 export const digest = Effect.fn("CardLogins.digest")(function* (login: string) {
   const crypto = yield* Crypto.Crypto;
   // `Accounts.Login` checked the text, so it decodes. A login that didn't must never share a row.
-  const bytes = yield* Effect.orDie(Effect.fromResult(Base64Url.decode(login)));
+  const bytes = yield* Base64Url.decode(login).pipe(Effect.fromResult, Effect.orDie);
 
   return Hex.encode(yield* Effect.orDie(crypto.digest("SHA-256", bytes)));
 });

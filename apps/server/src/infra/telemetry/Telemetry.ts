@@ -168,7 +168,7 @@ export const textless = Layer.effectContext(
         const set = span.attribute.bind(span);
 
         span.end = (endTime, exit) =>
-          end(endTime, Exit.isFailure(exit) ? Exit.failCause(withoutText(exit.cause)) : exit);
+          end(endTime, Exit.isFailure(exit) ? exit.cause.pipe(withoutText, Exit.failCause) : exit);
 
         // A URL's query holds whatever a client typed.
         span.attribute = (key, value) => {

@@ -1,4 +1,4 @@
-import { defineRule, type Context, type ESTree } from "@oxlint/plugins";
+import { defineRule, type Context, type ESTree } from "vite-plus/lint/plugins";
 
 import { resolve } from "../bindings.ts";
 import { reactCode, type Scope } from "../scope.ts";

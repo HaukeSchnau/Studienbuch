@@ -89,12 +89,16 @@ export const overview = Atom.family((accountId: string) =>
         notebook: value.notebook,
         items: readable ? HomeworkItem.panel(value.homework, today) : undefined,
       })),
-      agenda: Option.map(Option.flatten(AsyncResult.value(timetable)), (held) =>
-        agenda(
-          held,
-          now.value,
-          disconnected,
-          Option.match(reading, { onNone: () => [], onSome: (value) => value.homework }),
+      agenda: timetable.pipe(
+        AsyncResult.value,
+        Option.flatten,
+        Option.map((held) =>
+          agenda(
+            held,
+            now.value,
+            disconnected,
+            Option.match(reading, { onNone: () => [], onSome: (value) => value.homework }),
+          ),
         ),
       ),
     });

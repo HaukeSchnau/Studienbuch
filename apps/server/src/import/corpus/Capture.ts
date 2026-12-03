@@ -112,7 +112,9 @@ export const run = Effect.fn("Capture.run")(function* <E, R>(input: {
     const filters = yield* Effect.forEach(
       CapturePlan.types,
       (resourceType) =>
-        observed(scoped(client.timetable.getFilter({ ...range, resourceType }))).pipe(
+        client.timetable.getFilter({ ...range, resourceType }).pipe(
+          scoped,
+          observed,
           Effect.tap(({ value, at }) =>
             Effect.flatMap(encodeFilter(value), (body) =>
               once(RecordedWebUntis.paths.filter(year.id, resourceType), body, at),
@@ -123,7 +125,7 @@ export const run = Effect.fn("Capture.run")(function* <E, R>(input: {
       { concurrency: 1 },
     );
 
-    const exams = yield* observed(scoped(client.exams.list({ ...range, withDeleted: true })));
+    const exams = yield* client.exams.list({ ...range, withDeleted: true }).pipe(scoped, observed);
     yield* once(RecordedWebUntis.paths.exams(year.id), yield* encodeExams(exams.value), exams.at);
 
     const [CLASS, TEACHER, SUBJECT, ROOM, STUDENT] = filters;

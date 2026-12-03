@@ -1,6 +1,6 @@
 import * as NodePath from "node:path";
 
-import type { Context } from "@oxlint/plugins";
+import type { Context } from "vite-plus/lint/plugins";
 
 // Fixtures pretend to live at the path below this directory, so path-scoped rules treat
 // `tools/oxlint/fixtures/packages/core/X.ts` like `packages/core/X.ts`.

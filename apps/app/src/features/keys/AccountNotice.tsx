@@ -26,7 +26,7 @@ const support = `mailto:info@urbs.one?subject=${encodeURIComponent("Mein Notizbu
  * (which also says when that needs the network), a key the account doesn't know to support.
  */
 export function AccountNotice({ children }: { readonly children: ReactNode }) {
-  const signed = Option.flatten(AsyncResult.value(useAtomValue(AccountState.current)));
+  const signed = useAtomValue(AccountState.current).pipe(AsyncResult.value, Option.flatten);
 
   return Option.match(signed, {
     onNone: () => children,

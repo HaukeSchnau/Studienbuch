@@ -243,7 +243,7 @@ describe("NotebookKeys", () => {
             ],
           },
           {
-            logins: [Option.some(Redacted.value(yield* NotebookKeys.cardLogin(code)))],
+            logins: [(yield* NotebookKeys.cardLogin(code)).pipe(Redacted.value, Option.some)],
             kinds: [Wrapper.kindByte.device, Wrapper.kindByte.code],
             locked: "Locked",
             laptop: "Unlocked",
@@ -328,7 +328,7 @@ describe("NotebookKeys", () => {
             cards: [cards(yield* Ref.get(server.stored)), cards(yield* Ref.get(other.stored))],
           },
           {
-            login: [Option.some(Redacted.value(yield* NotebookKeys.cardLogin(code)))],
+            login: [(yield* NotebookKeys.cardLogin(code)).pipe(Redacted.value, Option.some)],
             locked: "Locked",
             laptop: "Unlocked",
             sameKey: Option.getOrUndefined(yield* phone.rootKey),
@@ -392,7 +392,7 @@ describe("NotebookKeys", () => {
         const kioskKeeps = Option.isSome(yield* kiosk.run(NotebookKeys.pendingCard));
 
         // The own device signs in with the card as typed, which starts the notebook's key.
-        const card = yield* NotebookKeys.typedCard(Redacted.value(text));
+        const card = yield* text.pipe(Redacted.value, NotebookKeys.typedCard);
         const started = (yield* own.run(typed(card))).status;
 
         const locked = yield* third.run(NotebookKeys.status);
@@ -572,7 +572,7 @@ describe("NotebookKeys", () => {
         if (card === undefined) return yield* Effect.die("The card wasn't stored");
 
         // The server holds the card's public key, so it can seal a root key of its own to it.
-        const bytes = yield* Effect.fromResult(RecoveryCode.parse(Redacted.value(code)));
+        const bytes = yield* code.pipe(Redacted.value, RecoveryCode.parse, Effect.fromResult);
         const own = Redacted.make(new Uint8Array(32).fill(66));
         const planted = yield* AccountKey.derive(own, account, 0);
 
@@ -611,7 +611,7 @@ describe("NotebookKeys", () => {
         );
 
         const plantedKey = yield* reasonOf(
-          laptop.run(NotebookKeys.unlockWithCode(Redacted.value(code))),
+          laptop.run(code.pipe(Redacted.value, NotebookKeys.unlockWithCode)),
         );
 
         yield* Ref.set(
@@ -620,7 +620,7 @@ describe("NotebookKeys", () => {
         );
 
         const forgedAnchor = yield* reasonOf(
-          laptop.run(NotebookKeys.unlockWithCode(Redacted.value(code))),
+          laptop.run(code.pipe(Redacted.value, NotebookKeys.unlockWithCode)),
         );
 
         assert.deepStrictEqual(
@@ -1109,7 +1109,7 @@ describe("NotebookKeys", () => {
         yield* phone.run(NotebookKeys.cardSaved);
 
         if (Option.isSome(shown)) {
-          yield* laptop.run(NotebookKeys.unlockWithCode(Redacted.value(shown.value.text)));
+          yield* laptop.run(shown.value.text.pipe(Redacted.value, NotebookKeys.unlockWithCode));
         }
 
         const codes = (yield* Ref.get(server.stored)).wrappers.filter(
@@ -1166,7 +1166,7 @@ describe("NotebookKeys", () => {
         // The phone's new card is on the server, and the card step still shows it. The tablet,
         // unlocked and offline, holds the card the student typed there.
         const first = (yield* RecoveryCode.generate).bytes;
-        const text = Redacted.value(RecoveryCode.text(first));
+        const text = first.pipe(RecoveryCode.text, Redacted.value);
         yield* phone.run(Effect.andThen(fresh(first), NotebookKeys.settle));
         yield* tablet.run(NotebookKeys.unlockWithCode(text));
         yield* Ref.set(server.offline, true);

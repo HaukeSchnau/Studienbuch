@@ -2231,9 +2231,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
       () =>
         Effect.gen(function* () {
           const failure = (environment: string, overrides: Record<string, string>) =>
-            Effect.map(
-              Effect.flip(Effect.scoped(Layer.build(server(environment, overrides)))),
-              (error) => ("_tag" in error ? error._tag : "untagged"),
+            server(environment, overrides).pipe(
+              Layer.build,
+              Effect.scoped,
+              Effect.flip,
+              Effect.map((error) => ("_tag" in error ? error._tag : "untagged")),
             );
 
           assert.deepStrictEqual(

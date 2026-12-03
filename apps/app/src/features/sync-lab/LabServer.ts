@@ -40,13 +40,11 @@ export const api = (token: Option.Option<Redacted.Redacted>) =>
 
 /** What the server holds of `request`'s spaces and clients, asked with any session. */
 export const inspect = (token: Redacted.Redacted, request: Inspect.Request) =>
-  Effect.scoped(
-    Effect.flatMap(
-      RpcClient.make(Inspect.Rpcs).pipe(
-        Effect.provide(
-          protocol(Inspect.path, Option.some(token)).pipe(Layer.provide(Inspect.serialization)),
-        ),
-      ),
-      (client) => client["Sync.inspect"](request),
+  Inspect.Rpcs.pipe(
+    RpcClient.make,
+    Effect.provide(
+      protocol(Inspect.path, Option.some(token)).pipe(Layer.provide(Inspect.serialization)),
     ),
+    Effect.flatMap((client) => client["Sync.inspect"](request)),
+    Effect.scoped,
   );

@@ -26,9 +26,9 @@ config.resolver.sourceExts.push("sql", "jsonl");
 
 config.transformer.babelTransformerPath = require.resolve("./metro.transformer.js");
 
-// Our imports name the file with its extension (lint rule `import/extensions`), and Metro picks a
-// platform file such as `Database.web.ts` only for a specifier without one. So relative imports of
-// our own TypeScript lose the extension before Metro resolves them.
+// Our imports name the file with its extension, and Metro picks a platform file such as
+// `Database.web.ts` only for a specifier without one. So relative imports of our own TypeScript
+// lose the extension before Metro resolves them.
 const ownTypeScript = /^\.{1,2}\/.*\.tsx?$/;
 
 config.resolver.resolveRequest = (context, moduleName, platform) =>

@@ -4,7 +4,7 @@ import { defineConfig } from "vite-plus";
 import { defaultExclude } from "vite-plus/test/config";
 
 import { enabled as studienbuch } from "./tools/oxlint/studienbuch/index.ts";
-import { reactCode, withFixtures } from "./tools/oxlint/studienbuch/scope.ts";
+import { reactCode, sources, withFixtures } from "./tools/oxlint/studienbuch/scope.ts";
 
 const errors = (rules: ReadonlyArray<string>) =>
   Object.fromEntries(rules.map((rule): [string, "error"] => [rule, "error"]));
@@ -75,10 +75,12 @@ export default defineConfig({
           "tools/check-changed/check-changed.ts",
         ],
       }),
-      Preset.effect(),
+      // The lint plugin, the other tools' scripts and the configs are plain TypeScript.
+      Preset.effect({ files: [...sources, "tools/check-migrations/**"] }),
       Preset.react({
         files: reactCode,
         tests: ["{apps/app,apps/web,packages/ui,packages/domain-ui}/**/*.test.{ts,tsx}"],
+        atoms: true,
       }),
       Preset.expo({ files: deviceCode }),
     ],
@@ -95,7 +97,6 @@ export default defineConfig({
 
       "eslint/no-restricted-globals": ["error", temporal],
       "import/no-cycle": "error",
-      "import/no-unassigned-import": ["error", { allow: ["**/*.css"] }],
       "unicorn/error-message": "error",
 
       // Each rule in tools/oxlint/studienbuch/rules/ says where it runs.
@@ -107,17 +108,11 @@ export default defineConfig({
       // https://oxc.rs/docs/guide/usage/linter/rules/import/no-relative-parent-imports.html
       "import/no-relative-parent-imports": "off",
 
-      // Each finding needs a hand-written name for a value read once, mostly an assertion's subject
-      // as in `expect(yield* overlay).toEqual(...)`. The quick fix names every one `value_1`, and the
-      // names collide. 758 findings, 465 of them in tests.
-      // https://github.com/Effect-TS/tsgo/blob/main/docs/rules/yield-in-call-argument.md
-      "effecttsgo/yield-in-call-argument": "off",
-
-      // It turns any two nested calls into a pipe, React hooks included:
-      // `failureOf(useAtomValue(Lab.act(id)))` becomes `Lab.act(id).pipe(useAtomValue, failureOf)`,
-      // which hands the hook around as a value. 175 findings.
-      // https://github.com/Effect-TS/tsgo/blob/main/docs/rules/missed-pipeable-opportunity.md
-      "effecttsgo/missed-pipeable-opportunity": "off",
+      // SqlSchema decodes each row where `sql<Row>` only asserts its type. Moving there needs a
+      // schema per query that matches what PostgreSQL and SQLite return, and puts SchemaError in
+      // every query's error channel, so it is a migration of its own. 249 findings, 105 in tests.
+      // https://github.com/Effect-TS/tsgo/blob/main/docs/rules/sql-tagged-row-type-to-sql-schema.md
+      "effecttsgo/sql-tagged-row-type-to-sql-schema": "off",
     },
     overrides: [
       {
@@ -152,18 +147,6 @@ export default defineConfig({
             .filter((rule) => !effectNativeRulesForUi.includes(rule))
             .map((rule): [string, "off"] => [rule, "off"]),
         ),
-      },
-      {
-        // Our imports name the file with its extension, and apps/app/metro.config.js drops it before
-        // Metro looks for a platform file. The packages need it because Node runs them on the server.
-        files: deviceCode,
-        rules: {
-          "import/extensions": [
-            "error",
-            "always",
-            { ignorePackages: true, checkTypeImports: true },
-          ],
-        },
       },
       ...studienbuch.overrides,
       {

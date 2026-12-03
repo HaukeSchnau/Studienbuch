@@ -42,9 +42,10 @@ const runtime = Atom.family((accountId: string) =>
 
 /** The account signed in on this device, while one is. */
 export const useAccountId = (): Option.Option<string> =>
-  Option.map(
-    Option.flatten(AsyncResult.value(useAtomValue(AccountState.current))),
-    (signed) => signed.accountId,
+  useAtomValue(AccountState.current).pipe(
+    AsyncResult.value,
+    Option.flatten,
+    Option.map((signed) => signed.accountId),
   );
 
 /**
@@ -168,7 +169,7 @@ export const held = Atom.family((accountId: string) =>
  */
 export const republish = Atom.family((accountId: string) =>
   runtime(accountId).atom((get) =>
-    Option.contains(Option.flatten(AsyncResult.value(get(held(accountId)))), "no-key-record")
+    Option.contains(get(held(accountId)).pipe(AsyncResult.value, Option.flatten), "no-key-record")
       ? NotebookKeys.reconcile
       : Effect.void,
   ),
@@ -176,7 +177,7 @@ export const republish = Atom.family((accountId: string) =>
 
 /** Why the engine holds this account's encrypted changes back, while it does. */
 export const useHeld = (accountId: string) =>
-  Option.flatten(AsyncResult.value(useAtomValue(held(accountId))));
+  useAtomValue(held(accountId)).pipe(AsyncResult.value, Option.flatten);
 
 /** "Notizbuch-Schlüssel": the methods the server holds, and whether one survives this device. */
 export const summary = Atom.family((accountId: string) =>

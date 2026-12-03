@@ -13,7 +13,6 @@
   "devDependencies": {
     "@effect/tsgo": "catalog:",
     "@effect/vitest": "catalog:",
-    "@oxlint/plugins": "catalog:",
     "@schnau/oxlint": "catalog:",
     "@schnau/tsconfig": "catalog:",
     "@types/node": "catalog:",

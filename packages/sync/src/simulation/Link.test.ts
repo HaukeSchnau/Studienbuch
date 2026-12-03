@@ -32,7 +32,7 @@ describe("Link", () => {
       expect(opening.pollUnsafe()).toBeUndefined();
 
       yield* Effect.asVoid(read(link.server));
-      yield* Effect.asVoid(Fiber.join(opening));
+      yield* opening.pipe(Fiber.join, Effect.asVoid);
     }),
   );
 
@@ -49,7 +49,7 @@ describe("Link", () => {
       yield* (yield* link.server.writer).write("hello");
       yield* Deferred.await(arrived);
 
-      const pulled = yield* Effect.forkChild(Effect.flatten(read(link.device)));
+      const pulled = yield* read(link.device).pipe(Effect.flatten, Effect.forkChild);
       yield* TestClock.adjust("1 second");
       expect(pulled.pollUnsafe()).toStrictEqual(Exit.succeed(["hello"]));
     }),

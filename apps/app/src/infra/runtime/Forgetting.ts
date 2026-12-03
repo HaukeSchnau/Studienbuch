@@ -17,7 +17,7 @@ import { Keychain } from "../keychain/Keychain.ts";
 
 export * as Forgetting from "./Forgetting.ts";
 
-const Pending = Schema.fromJsonString(Schema.Array(Schema.String));
+const Pending = Schema.String.pipe(Schema.Array, Schema.fromJsonString);
 
 const decodePending = Schema.decodeEffect(Pending);
 const encodePending = Schema.encodeEffect(Pending);

@@ -50,13 +50,13 @@ const Step = Schema.Union([
     op: Schema.Literals(["insert", "put"]),
     id: Schema.String,
     row: Row,
-    unset: Schema.optionalKey(Schema.Array(Field)),
+    unset: Field.pipe(Schema.Array, Schema.optionalKey),
   }),
   Schema.Struct({
     op: Schema.Literal("patch"),
     id: Schema.String,
     fields: Row.mapFields(Struct.map(Schema.optionalKey)),
-    unset: Schema.optionalKey(Schema.Array(Field)),
+    unset: Field.pipe(Schema.Array, Schema.optionalKey),
   }),
   Schema.Struct({ op: Schema.Literals(["remove", "get"]), id: Schema.String }),
   Schema.Struct({

@@ -71,7 +71,7 @@ export interface Credential {
 const Descriptor = Schema.Struct({
   id: Schema.String,
   type: Schema.Literal("public-key"),
-  transports: Schema.optional(Schema.Array(Schema.String)),
+  transports: Schema.String.pipe(Schema.Array, Schema.optional),
 });
 
 const Requirement = Schema.Literals(["discouraged", "preferred", "required"]);
@@ -85,7 +85,7 @@ export const CreationOptions = Schema.Struct({
     Schema.Struct({ type: Schema.Literal("public-key"), alg: Schema.Int }),
   ),
   timeout: Schema.optional(Schema.Int),
-  excludeCredentials: Schema.optional(Schema.Array(Descriptor)),
+  excludeCredentials: Descriptor.pipe(Schema.Array, Schema.optional),
   authenticatorSelection: Schema.optional(
     Schema.Struct({
       authenticatorAttachment: Schema.optional(Schema.Literals(["platform", "cross-platform"])),
@@ -94,8 +94,9 @@ export const CreationOptions = Schema.Struct({
       userVerification: Schema.optional(Requirement),
     }),
   ),
-  hints: Schema.optional(
-    Schema.Array(Schema.Literals(["security-key", "client-device", "hybrid"])),
+  hints: Schema.Literals(["security-key", "client-device", "hybrid"]).pipe(
+    Schema.Array,
+    Schema.optional,
   ),
   attestation: Schema.optional(Schema.Literals(["none", "indirect", "direct", "enterprise"])),
 });
@@ -107,7 +108,7 @@ export const RequestOptions = Schema.Struct({
   challenge: Schema.String,
   rpId: Schema.optional(Schema.String),
   timeout: Schema.optional(Schema.Int),
-  allowCredentials: Schema.optional(Schema.Array(Descriptor)),
+  allowCredentials: Descriptor.pipe(Schema.Array, Schema.optional),
   userVerification: Schema.optional(Requirement),
 });
 
@@ -331,15 +332,16 @@ export const layer = Layer.effect(Service)(
 
     return {
       signUp: (email, password, reservation) =>
-        Effect.asVoid(
-          send(reserved(post("/sign-up/email", { email, password, name: "" }), reservation)),
+        reserved(post("/sign-up/email", { email, password, name: "" }), reservation).pipe(
+          send,
+          Effect.asVoid,
         ),
       signIn: (email, password) => read(post("/sign-in/email", { email, password }), signedIn),
-      sendCode: (email) => Effect.asVoid(send(post("/send-verification-email", { email }))),
+      sendCode: (email) => post("/send-verification-email", { email }).pipe(send, Effect.asVoid),
       requestPasswordReset: (email) =>
-        Effect.asVoid(send(post("/email-otp/request-password-reset", { email }))),
+        post("/email-otp/request-password-reset", { email }).pipe(send, Effect.asVoid),
       resetPassword: (email, code, password) =>
-        Effect.asVoid(send(post("/email-otp/reset-password", { email, otp: code, password }))),
+        post("/email-otp/reset-password", { email, otp: code, password }).pipe(send, Effect.asVoid),
       confirmEmail: (email, code, password, reservation) =>
         read(
           reserved(
@@ -362,7 +364,7 @@ export const layer = Layer.effect(Service)(
             Option.map(Option.fromNullishOr(found), ({ session }) => new Date(session.expiresAt)),
         ),
       signOut: (token) =>
-        Effect.asVoid(send(HttpClientRequest.bearerToken(post("/sign-out", {}), token))),
+        post("/sign-out", {}).pipe(HttpClientRequest.bearerToken(token), send, Effect.asVoid),
       waysIn: (token) =>
         Effect.all(
           {
@@ -409,8 +411,10 @@ export const layer = Layer.effect(Service)(
           creationOptions,
         ),
       addPasskey: (token, challenge, credential) =>
-        Effect.asVoid(
-          send(HttpClientRequest.bearerToken(registration(challenge, credential), token)),
+        registration(challenge, credential).pipe(
+          HttpClientRequest.bearerToken(token),
+          send,
+          Effect.asVoid,
         ),
       passkeySignUpOptions: (reservation) =>
         ceremony(

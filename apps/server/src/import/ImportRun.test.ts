@@ -849,10 +849,10 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         yield* Deferred.await(reading);
         const clock = yield* TestClock.make();
 
-        const pause = yield* Effect.forkChild(
-          Effect.flip(
-            Lease.pause(school, "live-test-a").pipe(Effect.provideService(Clock.Clock, clock)),
-          ),
+        const pause = yield* Lease.pause(school, "live-test-a").pipe(
+          Effect.provideService(Clock.Clock, clock),
+          Effect.flip,
+          Effect.forkChild,
         );
 
         const leased = Lease.drained(school).pipe(ImportTesting.at(minutesAfter(1)));

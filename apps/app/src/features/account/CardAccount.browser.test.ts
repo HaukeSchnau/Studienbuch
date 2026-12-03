@@ -137,7 +137,7 @@ it.effect("signs up without an address, signs out, and signs in by card to the s
     // the card in the account's secrets before it keeps the session.
     yield* onDevice(Account.signUpWithCard(reservation, false, offer));
     // The browser's storage is shared by every test here: a step that fails leaves nothing either.
-    yield* Effect.addFinalizer(() => Effect.ignore(onDevice(signOut)));
+    yield* Effect.addFinalizer(() => signOut.pipe(onDevice, Effect.ignore));
 
     const first = engine();
 

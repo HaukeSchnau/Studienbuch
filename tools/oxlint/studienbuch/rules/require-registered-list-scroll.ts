@@ -1,4 +1,4 @@
-import { defineRule, type ESTree } from "@oxlint/plugins";
+import { defineRule, type ESTree } from "vite-plus/lint/plugins";
 import { withFixtures, type Scope } from "../scope.ts";
 
 // The app's screens scroll under the native stack header and the native tabs.

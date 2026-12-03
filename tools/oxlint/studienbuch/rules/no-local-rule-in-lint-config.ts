@@ -1,4 +1,4 @@
-import { defineRule } from "@oxlint/plugins";
+import { defineRule } from "vite-plus/lint/plugins";
 
 import { isStringLiteral } from "../syntax.ts";
 import type { Scope } from "../scope.ts";

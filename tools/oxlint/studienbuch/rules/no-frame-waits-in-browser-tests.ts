@@ -1,4 +1,4 @@
-import { defineRule, type ESTree } from "@oxlint/plugins";
+import { defineRule, type ESTree } from "vite-plus/lint/plugins";
 
 import { isFunction, memberKey, pathOf, propertyKey, staticString, unwrap } from "../syntax.ts";
 import type { Scope } from "../scope.ts";

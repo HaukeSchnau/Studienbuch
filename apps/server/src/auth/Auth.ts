@@ -653,7 +653,7 @@ const make = Effect.gen(function* () {
     );
 
   const run = <A, E>(effect: Effect.Effect<A, E, Needs>) =>
-    Effect.runPromiseWith(services)(provided(effect));
+    effect.pipe(provided, Effect.runPromiseWith(services));
 
   const deleted = yield* PubSub.unbounded<string>();
 

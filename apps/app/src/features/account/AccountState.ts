@@ -79,7 +79,11 @@ export const current = runtime
 
 /** The account the device holds: the same through a new token and through the session's end. */
 const holder = Atom.make((get) =>
-  Option.map(Option.flatten(AsyncResult.value(get(current))), (signed) => signed.accountId),
+  get(current).pipe(
+    AsyncResult.value,
+    Option.flatten,
+    Option.map((signed) => signed.accountId),
+  ),
 ).pipe(Atom.withEquality(Equal.equals));
 
 /**
@@ -311,7 +315,10 @@ export const signUpWithPasskey = runtime
 export const signInWithCard = runtime
   .fn<string>()(
     (typed, get) =>
-      Effect.asVoid(Account.attempt(Account.signInWithCard(typed, chosen(get), offerCard(get)))),
+      Account.signInWithCard(typed, chosen(get), offerCard(get)).pipe(
+        Account.attempt,
+        Effect.asVoid,
+      ),
     oneAttempt,
   )
   .pipe(Atom.keepAlive);

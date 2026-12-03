@@ -50,7 +50,7 @@ export const sheet = Atom.family((accountId: string) =>
 
       if (Option.isNone(screen) || AsyncResult.isInitial(held)) return Sheet.Reading();
 
-      const found = Option.flatten(AsyncResult.value(held));
+      const found = held.pipe(AsyncResult.value, Option.flatten);
 
       if (Option.isNone(found)) return Sheet.Gone();
 

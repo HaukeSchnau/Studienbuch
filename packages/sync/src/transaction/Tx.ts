@@ -251,7 +251,9 @@ export const make = (store: Store): Interface => {
 
   const write = <T extends Sync.Any>(table: T, space: string, id: string, row: Sync.Row<T>) =>
     canonical(table, row).pipe(
-      Effect.catchTags({ SchemaError: (error) => Effect.fail(invalid(table, space, id)(error)) }),
+      Effect.catchTags({
+        SchemaError: (error) => error.pipe(invalid(table, space, id), Effect.fail),
+      }),
       Effect.flatMap((text) => store.write(space, table.name, id, text)),
     );
 

@@ -170,6 +170,6 @@ it.effect("the home's queries run again for writes to what they read, and only f
 
     expect(runs(), "after dismissing a refusal").toEqual({ onboarding: 3, homework: 3 });
 
-    yield* until(panel, (now) => refusalsOf(Option.some(now)).length === 0);
+    yield* until(panel, (now) => now.pipe(Option.some, refusalsOf).length === 0);
   }).pipe(Effect.scoped),
 );

@@ -33,7 +33,7 @@ export const table = Sync.table("Probe", {
     // oxlint-disable-next-line effecttsgo/schema-number -- see above
     amount: Schema.Number,
     flag: Schema.Boolean,
-    note: Schema.optional(Schema.NullOr(Schema.String)),
+    note: Schema.String.pipe(Schema.NullOr, Schema.optional),
     nested: Schema.Json,
     group: Schema.String,
     key: Schema.Json,
@@ -109,7 +109,7 @@ const step = (engine: Engine, space: string, step: Step) => {
   const run = (effect: Effect.Effect<Ok, Tx.Error, Tx.Service>) =>
     engine.transaction(effect).pipe(
       Effect.map((ok): Outcome => ({ ok })),
-      Effect.catch((error: Tx.Error) => Effect.succeed(describe(error))),
+      Effect.catch((error: Tx.Error) => error.pipe(describe, Effect.succeed)),
     );
 
   switch (step.op) {
@@ -160,7 +160,7 @@ const step = (engine: Engine, space: string, step: Step) => {
       return seed(engine, space, step.id, step.json).pipe(
         Effect.as<Outcome>({ ok: null }),
         Effect.catchTags({
-          "CanonicalJson.Unrepresentable": (error) => Effect.succeed(describe(error)),
+          "CanonicalJson.Unrepresentable": (error) => error.pipe(describe, Effect.succeed),
         }),
       );
   }

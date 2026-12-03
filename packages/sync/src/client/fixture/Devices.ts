@@ -35,7 +35,9 @@ const client = (driver: Driver) =>
  * devices in one tab has.
  */
 export const databaseOn = <A, E, R>(client: Layer.Layer<A, E, R>) =>
-  Layer.effectDiscard(Effect.orDie(DeviceDatabase.migrate(NotesMigrations.migrations))).pipe(
+  DeviceDatabase.migrate(NotesMigrations.migrations).pipe(
+    Effect.orDie,
+    Layer.effectDiscard,
     Layer.provideMerge(client),
     Layer.provideMerge(Layer.fresh(Reactivity.layer)),
     Layer.orDie,
@@ -50,7 +52,7 @@ const token = Redacted.make("token-lena");
 export const session = Layer.succeed(Ports.Session, {
   accountId: actor,
   token: Effect.succeedSome(token),
-  changes: Stream.make(Option.some(token)),
+  changes: token.pipe(Option.some, Stream.make),
   ended: () => Effect.void,
 });
 

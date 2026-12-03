@@ -56,7 +56,7 @@ export class Service extends Context.Service<
 >()("@stu/app/infra/keychain/DeviceSessions/Service") {}
 
 const Tokens = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
-const AccountIds = Schema.fromJsonString(Schema.Array(Schema.String));
+const AccountIds = Schema.String.pipe(Schema.Array, Schema.fromJsonString);
 const decodeCard = Schema.decodeEffect(Schema.Uint8ArrayFromBase64);
 
 export const layer = Layer.effect(Service)(
@@ -147,7 +147,8 @@ export const layer = Layer.effect(Service)(
       set,
       remove,
       staged: Effect.map(card.read, Option.map(Redacted.make)),
-      stage: (code) => writer.withPermit(store.set(cardEntry, Base64.encode(Redacted.value(code)))),
+      stage: (code) =>
+        writer.withPermit(store.set(cardEntry, code.pipe(Redacted.value, Base64.encode))),
       unstage: writer.withPermit(card.remove),
       tidy: writer.withPermit(
         Effect.flatMap(tokens.read, (held) =>

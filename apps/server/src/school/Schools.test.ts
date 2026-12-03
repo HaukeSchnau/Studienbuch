@@ -165,22 +165,20 @@ const interleave = <E1, R1, A2, E2, R2, A3, E3, R3>(
     const held = yield* Deferred.make<void>();
     const release = yield* Deferred.make<void>();
 
-    const first = yield* Effect.forkChild(
-      Effect.exit(
-        sql.withTransaction(
-          Effect.gen(function* () {
-            yield* locks;
-            yield* Deferred.succeed(held, undefined);
-            yield* Deferred.await(release);
+    const first = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* locks;
+          yield* Deferred.succeed(held, undefined);
+          yield* Deferred.await(release);
 
-            return yield* rest;
-          }),
-        ),
-      ),
-    );
+          return yield* rest;
+        }),
+      )
+      .pipe(Effect.exit, Effect.forkChild);
 
     yield* Deferred.await(held);
-    const second = yield* Effect.forkChild(Effect.exit(waiting));
+    const second = yield* waiting.pipe(Effect.exit, Effect.forkChild);
 
     // Without a lock to wait for, the second runs through, and the check fails on `blocked`.
     const blocked = yield* Effect.raceFirst(

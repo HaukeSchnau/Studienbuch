@@ -66,10 +66,14 @@ const decodeTagged = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.Str
 
 /** What failed, such as `SqlError`, or `Defect` for a failure without a tag. */
 const tagOf = (cause: Cause.Cause<unknown>) =>
-  Option.match(decodeTagged(Cause.squash(cause)), {
-    onNone: () => "Defect",
-    onSome: ({ _tag }) => _tag,
-  });
+  cause.pipe(
+    Cause.squash,
+    decodeTagged,
+    Option.match({
+      onNone: () => "Defect",
+      onSome: ({ _tag }) => _tag,
+    }),
+  );
 
 /** A sweep's counts, or the tag of what failed, as `retention_sweep` holds them. */
 interface Outcome {

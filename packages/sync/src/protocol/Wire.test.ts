@@ -67,7 +67,7 @@ const Frame = Schema.Union([
     id: RequestId,
     tag: Schema.String,
     payload: Schema.Json,
-    headers: Schema.Array(Schema.mutable(Schema.Tuple([Schema.String, Schema.String]))),
+    headers: Schema.Tuple([Schema.String, Schema.String]).pipe(Schema.mutable, Schema.Array),
   }),
   Schema.TaggedStruct("Exit", { requestId: RequestId, exit: ExitEncoded }),
   Schema.TaggedStruct("Chunk", { requestId: RequestId, values: Schema.NonEmptyArray(Schema.Json) }),

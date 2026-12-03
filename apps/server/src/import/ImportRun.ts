@@ -857,11 +857,13 @@ const checkSelf = Effect.fn("ImportRun.checkSelf")(function* (input: {
         };
       }).pipe(
         Effect.catchCause((cause) =>
-          unmeasured(
-            Option.match(Cause.findErrorOption(cause), {
+          cause.pipe(
+            Cause.findErrorOption,
+            Option.match({
               onNone: () => "Defect",
               onSome: tagOf,
             }),
+            unmeasured,
           ),
         ),
       );
@@ -958,7 +960,7 @@ const leased = Effect.fn("ImportRun.leased")(function* (
   const left = Effect.map(requests.sent, (sent) => options.maximum - sent);
 
   // One connection for the whole run: the self-check reads after the publish, without a second login.
-  const connected = yield* Effect.result(Layer.build(options.source(requests.gate)));
+  const connected = yield* options.source(requests.gate).pipe(Layer.build, Effect.result);
 
   const client = Result.match(connected, {
     onSuccess: (context) => Option.some(Context.get(context, WebUntisClient)),

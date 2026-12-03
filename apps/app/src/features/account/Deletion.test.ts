@@ -356,8 +356,9 @@ describe("Deletion", () => {
       yield* Effect.gen(function* () {
         yield* signIn("lena", "token-lena");
 
-        const deletion = yield* Effect.forkChild(
-          Effect.flip(Deletion.deleteAccount(leave, report)),
+        const deletion = yield* Deletion.deleteAccount(leave, report).pipe(
+          Effect.flip,
+          Effect.forkChild,
         );
 
         yield* Deferred.await(deleting);
@@ -462,7 +463,7 @@ describe("Deletion", () => {
           });
 
           yield* TestClock.adjust("1 minute");
-          const refused = yield* Effect.flip(Fiber.join(deleting));
+          const refused = yield* deleting.pipe(Fiber.join, Effect.flip);
 
           expect({
             refused: refused._tag === "Deletion.Problem" ? refused.reason : refused._tag,

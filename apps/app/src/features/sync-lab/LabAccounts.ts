@@ -48,11 +48,12 @@ export const demo = Layer.effect(Service)(
     const services = yield* Effect.context<Ports.Server | HttpClient.HttpClient>();
 
     const signIn = Effect.fn("LabAccounts.signIn")(function* (persona: Persona) {
-      const session = yield* Effect.scoped(
-        Effect.flatMap(LabServer.api(Option.none()), (client) =>
-          client["Demo.signIn"]({ persona }),
-        ),
-      ).pipe(Effect.provide(services));
+      const session = yield* Option.none().pipe(
+        LabServer.api,
+        Effect.flatMap((client) => client["Demo.signIn"]({ persona })),
+        Effect.scoped,
+        Effect.provide(services),
+      );
 
       return {
         accountId: session.account,

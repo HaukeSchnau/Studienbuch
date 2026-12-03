@@ -57,19 +57,18 @@ const withDatabase = (database: typeof Database.layer) =>
 const runtime = withDatabase(Database.commandLayer);
 
 // devenv runs Vite and Metro beside the server and names them, and a release serves their builds.
-const webBuilds = Layer.unwrap(
+const webBuilds = Config.all({
+  web: Config.String("STUDIENBUCH_DEV_WEB_URL"),
+  app: Config.String("STUDIENBUCH_DEV_APP_URL"),
+}).pipe(
+  Config.option,
   Effect.map(
-    Config.option(
-      Config.all({
-        web: Config.String("STUDIENBUCH_DEV_WEB_URL"),
-        app: Config.String("STUDIENBUCH_DEV_APP_URL"),
-      }),
-    ),
     Option.match({
       onNone: () => WebBuilds.layer({ web: besideServer("web"), app: besideServer("app") }),
       onSome: DevServers.layer,
     }),
   ),
+  Layer.unwrap,
 );
 
 const http = HttpRouter.serve(
@@ -179,9 +178,9 @@ const teardown: Runtime.Teardown = (exit, onExit) =>
 // `runMain` would log a failure itself, outside every layer and so with its causes' messages.
 const reported = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.tapCause(effect, (cause) =>
-    Cause.hasInterruptsOnly(cause) || !Runtime.getErrorReported(Cause.squash(cause))
+    Cause.hasInterruptsOnly(cause) || !cause.pipe(Cause.squash, Runtime.getErrorReported)
       ? Effect.void
-      : Effect.logError(Telemetry.withoutText(cause)),
+      : cause.pipe(Telemetry.withoutText, Effect.logError),
   );
 
 Command.run(cli, { version: packageJson.version }).pipe(

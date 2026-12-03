@@ -1,4 +1,4 @@
-import { definePlugin, type Rule } from "@oxlint/plugins";
+import { definePlugin, type Rule } from "vite-plus/lint/plugins";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

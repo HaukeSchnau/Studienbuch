@@ -36,8 +36,10 @@ const postgres = Object.assign(
 
 describe("Telemetry.withoutText", () => {
   it("keeps a failure's tag, code, constraint and frames, and drops its messages and fields", () => {
-    const shown = Cause.pretty(
-      Telemetry.withoutText(Cause.fail(QueryFailed.make({ address, cause: postgres }))),
+    const shown = QueryFailed.make({ address, cause: postgres }).pipe(
+      Cause.fail,
+      Telemetry.withoutText,
+      Cause.pretty,
     );
 
     expect({
