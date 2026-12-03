@@ -1163,7 +1163,7 @@ describe("Account", () => {
         );
 
         const ended = yield* Queue.take(ending);
-        const next = yield* Effect.exit(Account.attempt(Effect.void));
+        const next = yield* Effect.void.pipe(Account.attempt, Effect.exit);
 
         assert.deepStrictEqual(
           { ended, next: next._tag },

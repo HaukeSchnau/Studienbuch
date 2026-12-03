@@ -222,7 +222,7 @@ describe("Faults on the simulated network", () => {
       yield* faults.disconnect;
       yield* TestClock.adjust(Duration.millis(300));
 
-      expect(yield* Effect.flip(Fiber.join(queued))).toStrictEqual(Faults.dropped);
+      expect(yield* queued.pipe(Fiber.join, Effect.flip)).toStrictEqual(Faults.dropped);
       expect(yield* Effect.flip(client["Sync.push"](push))).toStrictEqual(Faults.dropped);
 
       const settings = yield* SubscriptionRef.get(faults.settings);
@@ -340,9 +340,9 @@ describe("Faults on the simulated network", () => {
       yield* faults.setOffline(true);
       expect(yield* connection.closed).toBe(Faults.droppedCode);
 
-      const refused = yield* Effect.flip(
-        Effect.scoped(transport.connect(Redacted.make("token-a"))),
-      );
+      const refused = yield* transport
+        .connect(Redacted.make("token-a"))
+        .pipe(Effect.scoped, Effect.flip);
 
       expect(refused).toStrictEqual(Ports.ConnectFailed.make({ reason: "unreachable" }));
 

@@ -408,15 +408,12 @@ describe.skipIf(Postgres18.socket === null)("Sync with Studienbuch's definition"
 
         // The deletion runs to its end, or waits for the account the push holds.
         yield* Effect.raceFirst(
-          Effect.asVoid(Fiber.await(deleting)),
-          sql<{ readonly waiting: number }>`
-            select count(*)::int as waiting from pg_stat_activity
-            where datname = current_database() and wait_event_type = 'Lock'
-          `.pipe(Effect.repeat({ until: ([row]) => (row?.waiting ?? 0) > 0 }), Effect.asVoid),
+          deleting.pipe(Fiber.await, Effect.asVoid),
+          DatabaseTesting.someoneWaits,
         );
 
         yield* Deferred.succeed(pause.release, undefined);
-        const raced = yield* Effect.exit(Fiber.join(pushing));
+        const raced = yield* pushing.pipe(Fiber.join, Effect.exit);
         yield* Fiber.join(deleting);
 
         const after = yield* Effect.exit(

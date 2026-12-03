@@ -1,4 +1,4 @@
-import type { Context, ESTree } from "@oxlint/plugins";
+import type { Context, ESTree } from "vite-plus/lint/plugins";
 
 import { enclosingFunction, type FunctionNode } from "./syntax.ts";
 

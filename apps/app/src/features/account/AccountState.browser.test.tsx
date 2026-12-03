@@ -194,7 +194,7 @@ it.effect("an account's memory lasts through a new token and the session's end, 
 
     yield* session(
       (store) => store.ended(Redacted.make("first")),
-      (signed) => Option.isSome(signed) && Option.isNone(token(signed)),
+      (signed) => Option.isSome(signed) && signed.pipe(token, Option.isNone),
     );
 
     const afterEnd = held();
@@ -555,7 +555,7 @@ it.effect("a card sign-in that sign-out took over from leaves its screen ready f
     const answer = yield* Deferred.make<void>();
     const requests = yield* Ref.make(0);
     const accountId = "late-cleo";
-    const card = Redacted.value(RecoveryCode.text(Redacted.make(new Uint8Array(16).fill(7))));
+    const card = Redacted.make(new Uint8Array(16).fill(7)).pipe(RecoveryCode.text, Redacted.value);
 
     yield* serverAnswers(registry, {
       // The first request waits for `answer`, the next answers at once.

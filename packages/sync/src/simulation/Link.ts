@@ -169,7 +169,7 @@ export const make = Effect.fnUntraced(function* (
     });
 
   const run = (queue: Queue.Queue<Frame>, handle: (frame: Frame) => Effect.Effect<unknown>) =>
-    Effect.forkScoped(Effect.forever(Effect.flatMap(Queue.take(queue), handle)));
+    Queue.take(queue).pipe(Effect.flatMap(handle), Effect.forever, Effect.forkScoped);
 
   yield* run(up, deliver("up", device, server));
   yield* run(down, deliver("down", server, device));

@@ -1,4 +1,4 @@
-import type { Context, ESTree, Scope, Variable } from "@oxlint/plugins";
+import type { Context, ESTree, Scope, Variable } from "vite-plus/lint/plugins";
 
 import { moduleExportName } from "./syntax.ts";
 

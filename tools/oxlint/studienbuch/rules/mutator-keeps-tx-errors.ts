@@ -1,4 +1,4 @@
-import { type Context, defineRule, type ESTree } from "@oxlint/plugins";
+import { type Context, defineRule, type ESTree } from "vite-plus/lint/plugins";
 
 import { importOf, isEffectModule } from "../bindings.ts";
 import { layoutPath } from "../repository-path.ts";

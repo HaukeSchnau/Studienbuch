@@ -276,11 +276,11 @@ describe("SyncQuery.family", () => {
           const registry = AtomRegistry.make();
           yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
 
-          const runtime = Atom.runtime(
-            Layer.effectDiscard(Devices.space("nb-lena", "notebook", "owner")).pipe(
-              Layer.provideMerge(engine),
-              Layer.provideMerge(Devices.database(driver)),
-            ),
+          const runtime = Devices.space("nb-lena", "notebook", "owner").pipe(
+            Layer.effectDiscard,
+            Layer.provideMerge(engine),
+            Layer.provideMerge(Devices.database(driver)),
+            Atom.runtime,
           );
 
           const atom = SyncQuery.family(runtime, notesIn)("nb-lena");

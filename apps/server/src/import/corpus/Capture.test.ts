@@ -48,7 +48,7 @@ const client = (reads: RecordedWebUntis.Recording) =>
 layer(NodeServices.layer)("Capture.run", (it) => {
   it.effect("plans 195 requests for the invented school without reading a timetable", () =>
     Effect.gen(function* () {
-      yield* TestClock.setTime(DateTime.toEpochMillis(capturedAt));
+      yield* capturedAt.pipe(DateTime.toEpochMillis, TestClock.setTime);
 
       const { plan, manifest } = yield* Capture.run({
         directory: "/nonexistent",
@@ -71,7 +71,7 @@ layer(NodeServices.layer)("Capture.run", (it) => {
 
   it.effect("records what WebUntis answered, as the harness replays it", () =>
     Effect.gen(function* () {
-      yield* TestClock.setTime(DateTime.toEpochMillis(capturedAt));
+      yield* capturedAt.pipe(DateTime.toEpochMillis, TestClock.setTime);
 
       const fs = yield* FileSystem.FileSystem;
       const directory = yield* fs.makeTempDirectoryScoped();

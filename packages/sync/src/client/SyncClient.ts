@@ -284,7 +284,7 @@ export const make = Effect.fnUntraced(function* (
   definition: Sync.Definition,
   options: Options = {},
 ) {
-  yield* Effect.orDie(Effect.fromResult(Sync.validate(definition)));
+  yield* Sync.validate(definition).pipe(Effect.fromResult, Effect.orDie);
   const sql = yield* SqlClient.SqlClient;
   const reactivity = yield* Reactivity.Reactivity;
   const actor = (yield* Ports.Session).accountId;
@@ -526,7 +526,7 @@ export const make = Effect.fnUntraced(function* (
       }),
     );
 
-    const reason = yield* Effect.orDie(encodeRevoked(Protocol.DeviceRevoked.make()));
+    const reason = yield* Protocol.DeviceRevoked.make().pipe(encodeRevoked, Effect.orDie);
 
     for (const { mutationId, deferred } of waiters.values()) {
       yield* Deferred.fail(deferred, Rejected.make({ mutationId, reason }));

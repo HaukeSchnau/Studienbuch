@@ -1,6 +1,6 @@
 import * as NodePath from "node:path";
 
-import { defineRule, type ESTree } from "@oxlint/plugins";
+import { defineRule, type ESTree } from "vite-plus/lint/plugins";
 
 import { layoutPath } from "../repository-path.ts";
 import { staticString } from "../syntax.ts";

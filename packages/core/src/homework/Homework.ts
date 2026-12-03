@@ -127,7 +127,7 @@ export const update = Sync.mutator("homework.update", {
      * `null` removes the description. Not `Schema.optional`, whose JSON codec would send an
      * `undefined` as `null` too.
      */
-    description: Schema.optionalKey(Schema.NullOr(Description)),
+    description: Description.pipe(Schema.NullOr, Schema.optionalKey),
     dueOn: Schema.optional(CivilTime.PlainDate),
   }),
   error: Refusal,

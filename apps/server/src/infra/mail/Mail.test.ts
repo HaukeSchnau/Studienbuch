@@ -34,7 +34,7 @@ const outcome = Effect.fnUntraced(function* (failures: ReadonlyArray<Mail.SendFa
       }),
   );
 
-  const sending = yield* Effect.forkChild(Effect.exit(Mail.retried(attempt)), {
+  const sending = yield* Effect.forkChild(attempt.pipe(Mail.retried, Effect.exit), {
     startImmediately: true,
   });
 
@@ -66,7 +66,7 @@ describe("Mail", () => {
 
   it.effect("gives up on a server that never answers", () =>
     Effect.gen(function* () {
-      const sending = yield* Effect.forkChild(Effect.flip(Mail.retried(Effect.never)), {
+      const sending = yield* Effect.forkChild(Effect.never.pipe(Mail.retried, Effect.flip), {
         startImmediately: true,
       });
 

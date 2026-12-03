@@ -16,7 +16,7 @@ export const shown = (disconnected: Stream.Stream<boolean>): Stream.Stream<boole
     Stream.changes,
     Stream.switchMap((offline) =>
       offline
-        ? Stream.fromEffect(Effect.as(Effect.sleep(Duration.seconds(2)), true))
+        ? Duration.seconds(2).pipe(Effect.sleep, Effect.as(true), Stream.fromEffect)
         : Stream.succeed(false),
     ),
     Stream.changes,

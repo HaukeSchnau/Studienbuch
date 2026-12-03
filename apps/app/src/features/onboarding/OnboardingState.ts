@@ -170,7 +170,7 @@ export const Draft = Schema.Struct({
   adult: Schema.NullOr(Schema.Boolean),
   gradeLevel: Schema.NullOr(Schema.Int),
   classId: Schema.NullOr(Schema.String),
-  chosen: Schema.NullOr(Schema.Array(Schema.String)),
+  chosen: Schema.String.pipe(Schema.Array, Schema.NullOr),
 });
 
 export type Draft = typeof Draft.Type;

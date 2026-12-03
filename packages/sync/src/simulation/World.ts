@@ -197,7 +197,9 @@ const seedServer = Effect.gen(function* () {
  * crypto suite whose random bytes follow `seed`.
  */
 const devicePlatform = (before: DeviceSqlite.Before, seed: string) =>
-  Layer.effectDiscard(Effect.orDie(DeviceDatabase.migrate(PlannerMigrations.migrations))).pipe(
+  DeviceDatabase.migrate(PlannerMigrations.migrations).pipe(
+    Effect.orDie,
+    Layer.effectDiscard,
     Layer.provideMerge(Layer.effect(SqlClient.SqlClient, DeviceSqlite.make(before))),
     Layer.provideMerge(Reactivity.layer),
     Layer.provideMerge(Devices.secrets),

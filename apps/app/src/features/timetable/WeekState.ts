@@ -82,32 +82,41 @@ export const screen = Atom.family((accountId: string) =>
 
       const card = AsyncResult.isInitial(timetable)
         ? Card.Reading()
-        : Option.match(Option.flatten(AsyncResult.value(timetable)), {
-            onNone: () => Card.NoTimetable(),
-            onSome: (reading): Card => {
-              // The device's lessons from the earlier Monday on tell whether there is a timetable.
-              if (reading.plan.coveredUntil === undefined && reading.plan.lessons.length === 0) {
-                return Card.NoTimetable();
-              }
+        : timetable.pipe(
+            AsyncResult.value,
+            Option.flatten,
+            Option.match({
+              onNone: () => Card.NoTimetable(),
+              onSome: (reading): Card => {
+                // The device's lessons from the earlier Monday on tell whether there is a
+                // timetable.
+                if (reading.plan.coveredUntil === undefined && reading.plan.lessons.length === 0) {
+                  return Card.NoTimetable();
+                }
 
-              const shown = Timetable.week(reading.plan, monday);
+                const shown = Timetable.week(reading.plan, monday);
 
-              return Card.Week({
-                week: WeekItem.week(shown, reading.names, now.value, homework),
-                days: shown.columns.map((_, index) =>
-                  WeekItem.day(shown, index, reading.names, now.value, homework),
-                ),
-                stand: AgendaItem.staleStand(reading.observedAt, now.value, disconnected),
-              });
-            },
-          });
+                return Card.Week({
+                  week: WeekItem.week(shown, reading.names, now.value, homework),
+                  days: shown.columns.map((_, index) =>
+                    WeekItem.day(shown, index, reading.names, now.value, homework),
+                  ),
+                  stand: AgendaItem.staleStand(reading.observedAt, now.value, disconnected),
+                });
+              },
+            }),
+          );
 
       // Monday to Friday, and Saturday when a lesson falls on it.
       const days = card._tag === "Week" ? card.week.days.length : 5;
 
       // The school's rows are read whole, so the opening week's read has every label.
-      const label = Option.flatMap(Option.flatten(AsyncResult.value(opened)), (reading) =>
-        Option.fromNullishOr(reading.weekLabels.get(CivilTime.isoWeek(monday))),
+      const label = opened.pipe(
+        AsyncResult.value,
+        Option.flatten,
+        Option.flatMap((reading) =>
+          Option.fromNullishOr(reading.weekLabels.get(CivilTime.isoWeek(monday))),
+        ),
       );
 
       return Option.some({

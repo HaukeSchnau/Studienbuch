@@ -33,6 +33,6 @@ export const provider = Effect.fn("SecretFiles.provider")(function* (
 });
 
 /** The process environment, with `*_FILE` secrets. */
-export const layer = ConfigProvider.layer(provider(ConfigProvider.fromEnv()));
+export const layer = ConfigProvider.fromEnv().pipe(provider, ConfigProvider.layer);
 
 export * as SecretFiles from "./SecretFiles.ts";

@@ -62,7 +62,11 @@ export const Status = Data.taggedEnum<Status>();
 export const unlocked = (status: AsyncResult.AsyncResult<Status, unknown>) =>
   AsyncResult.isInitial(status)
     ? Option.none()
-    : Option.some(Option.exists(AsyncResult.value(status), (now) => now._tag === "Unlocked"));
+    : status.pipe(
+        AsyncResult.value,
+        Option.exists((now) => now._tag === "Unlocked"),
+        Option.some,
+      );
 
 export const Reason = Schema.Literals([
   "typo",
@@ -507,7 +511,7 @@ export const cardLogin = Effect.fn("NotebookKeys.cardLogin")(function* (
 ) {
   const login = yield* RecoveryCode.login(code);
 
-  return Redacted.make(Base64Url.encode(Redacted.value(login)));
+  return login.pipe(Redacted.value, Base64Url.encode, Redacted.make);
 });
 
 /**
@@ -598,7 +602,8 @@ const pendingPasskey = Effect.flatMap(
   Option.match({
     onNone: () => Effect.succeedNone,
     // Only this module writes it, so a value that doesn't parse is a defect.
-    onSome: (bytes) => Effect.asSome(Effect.orDie(decodePendingPasskey(textDecoder.decode(bytes)))),
+    onSome: (bytes) =>
+      decodePendingPasskey(textDecoder.decode(bytes)).pipe(Effect.orDie, Effect.asSome),
   }),
 );
 
@@ -716,7 +721,7 @@ export const afterConfirmation = (
     }),
   );
 
-const UnseenCards = Schema.fromJsonString(Schema.Array(Schema.String));
+const UnseenCards = Schema.String.pipe(Schema.Array, Schema.fromJsonString);
 const decodeUnseen = Schema.decodeEffect(UnseenCards);
 const encodeUnseen = Schema.encodeEffect(UnseenCards);
 
@@ -901,7 +906,7 @@ export const dropCard = (code: Redacted.Redacted<Uint8Array>) =>
   );
 
 /** "Weiter" after the card step heard that a newer card from another device replaced this one. */
-export const leaveCard = (code: Redacted.Redacted<Uint8Array>) => guarded(dropCard(code));
+export const leaveCard = (code: Redacted.Redacted<Uint8Array>) => code.pipe(dropCard, guarded);
 
 /** Whether two codes are the same card. */
 export const sameCard = (a: Redacted.Redacted<Uint8Array>, b: Redacted.Redacted<Uint8Array>) =>

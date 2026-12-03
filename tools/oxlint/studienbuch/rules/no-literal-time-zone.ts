@@ -1,4 +1,4 @@
-import { defineRule } from "@oxlint/plugins";
+import { defineRule } from "vite-plus/lint/plugins";
 
 import { memberKey, staticString, unwrap } from "../syntax.ts";
 import { sources, tests, withFixtures, type Scope } from "../scope.ts";

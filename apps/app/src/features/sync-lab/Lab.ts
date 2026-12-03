@@ -248,18 +248,22 @@ export const agreement = Atom.make((get) => {
 
 /** The server panel, once the server answered. */
 export const panel = Atom.make((get) =>
-  Option.map(Option.flatten(AsyncResult.value(get(server))), (response) =>
-    Panel.describe(
-      response,
-      LabDevice.ids.map((id) => {
-        const current = Option.getOrUndefined(AsyncResult.value(get(engine(id))));
+  get(server).pipe(
+    AsyncResult.value,
+    Option.flatten,
+    Option.map((response) =>
+      Panel.describe(
+        response,
+        LabDevice.ids.map((id) => {
+          const current = get(engine(id)).pipe(AsyncResult.value, Option.getOrUndefined);
 
-        return {
-          id,
-          accountId: current?._tag === "Running" ? current.accountId : undefined,
-          snapshot: Option.getOrUndefined(AsyncResult.value(get(snapshot(id)))),
-        };
-      }),
+          return {
+            id,
+            accountId: current?._tag === "Running" ? current.accountId : undefined,
+            snapshot: get(snapshot(id)).pipe(AsyncResult.value, Option.getOrUndefined),
+          };
+        }),
+      ),
     ),
   ),
 );

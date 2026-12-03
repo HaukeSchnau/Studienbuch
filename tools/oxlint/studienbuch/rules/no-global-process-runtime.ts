@@ -1,4 +1,4 @@
-import { defineRule, type ESTree } from "@oxlint/plugins";
+import { defineRule, type ESTree } from "vite-plus/lint/plugins";
 
 import { importOf, isGlobalRead } from "../bindings.ts";
 import { isInDocumentedHook } from "../custom-hooks.ts";

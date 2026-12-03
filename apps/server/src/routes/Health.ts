@@ -93,7 +93,7 @@ export const layer = Layer.mergeAll(
   HttpRouter.add(
     "GET",
     "/api/health/live",
-    HttpMiddleware.withLoggerDisabled(Effect.succeed(HttpServerResponse.text("live"))),
+    HttpServerResponse.text("live").pipe(Effect.succeed, HttpMiddleware.withLoggerDisabled),
   ),
   HttpRouter.add(
     "GET",

@@ -38,7 +38,7 @@ const closeCode = (error: Socket.SocketError) =>
 export const fromSocket = Effect.fnUntraced(function* (socket: Socket.Socket) {
   const closed = yield* Deferred.make<number>();
   const end = (code: number) => Effect.asVoid(Deferred.succeed(closed, code));
-  const ended = (error: Socket.SocketError) => end(closeCode(error));
+  const ended = (error: Socket.SocketError) => error.pipe(closeCode, end);
 
   const watched = Socket.make({
     reader: socket.reader.pipe(

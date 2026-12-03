@@ -423,8 +423,9 @@ export interface SigningUp {
   readonly password: Option.Option<Redacted.Redacted>;
 }
 
-const Kept = Schema.fromJsonString(
-  Schema.toCodecJson(Schema.Struct({ email: Schema.String, reservation: Access.Reservation })),
+const Kept = Schema.Struct({ email: Schema.String, reservation: Access.Reservation }).pipe(
+  Schema.toCodecJson,
+  Schema.fromJsonString,
 );
 
 const decodeKept = Schema.decodeEffect(Kept);
@@ -735,7 +736,9 @@ const passkeyAccount = Effect.fn("Account.passkeyAccount")(function* (
 
   const created = yield* passkeys
     .create(options)
-    .pipe(Effect.catchTags({ "Passkeys.Failed": (error) => Effect.fail(passkeyProblem(error)) }));
+    .pipe(
+      Effect.catchTags({ "Passkeys.Failed": (error) => error.pipe(passkeyProblem, Effect.fail) }),
+    );
 
   const signedIn = yield* api
     .passkeySignUp(reservation.token, challenge, created.credential)
@@ -834,7 +837,9 @@ export const signInWithPasskey = Effect.fn("Account.signInWithPasskey")(function
 
   const asserted = yield* passkeys
     .get(options)
-    .pipe(Effect.catchTags({ "Passkeys.Failed": (error) => Effect.fail(passkeyProblem(error)) }));
+    .pipe(
+      Effect.catchTags({ "Passkeys.Failed": (error) => error.pipe(passkeyProblem, Effect.fail) }),
+    );
 
   const signedIn = yield* api
     .passkeySignIn(challenge, asserted.credential)
@@ -868,7 +873,9 @@ export const addPasskey = Effect.fn("Account.addPasskey")(function* (
 
   const created = yield* passkeys
     .create(publicComputer ? { ...options, hints: ["hybrid", "security-key"] } : options)
-    .pipe(Effect.catchTags({ "Passkeys.Failed": (error) => Effect.fail(passkeyProblem(error)) }));
+    .pipe(
+      Effect.catchTags({ "Passkeys.Failed": (error) => error.pipe(passkeyProblem, Effect.fail) }),
+    );
 
   yield* api.addPasskey(token, challenge, created.credential).pipe(Effect.mapError(problem));
 
@@ -887,7 +894,9 @@ export const passkeyOutput = Effect.fn("Account.passkeyOutput")(function* (crede
 
   const asserted = yield* passkeys
     .get({ ...options, allowCredentials: [{ id: credentialId, type: "public-key" }] })
-    .pipe(Effect.catchTags({ "Passkeys.Failed": (error) => Effect.fail(passkeyProblem(error)) }));
+    .pipe(
+      Effect.catchTags({ "Passkeys.Failed": (error) => error.pipe(passkeyProblem, Effect.fail) }),
+    );
 
   return Option.map(asserted.prf, (bytes) => Redacted.make(bytes));
 });
@@ -1011,9 +1020,12 @@ export const keepsNothing = (
 ): AsyncResult.AsyncResult<boolean> =>
   AsyncResult.isInitial(current)
     ? AsyncResult.initial()
-    : AsyncResult.success(
-        Option.match(Option.flatten(AsyncResult.value(current)), {
+    : current.pipe(
+        AsyncResult.value,
+        Option.flatten,
+        Option.match({
           onNone: () => chosen,
           onSome: (signed) => signed.publicComputer,
         }),
+        AsyncResult.success,
       );
