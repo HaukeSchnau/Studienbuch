@@ -26,10 +26,6 @@ Before adding functionality, check whether shared logic belongs in its own modul
 
 I like ambitious ideas, simple systems, and software that feels obvious. Do not preserve complexity just because it already exists. Do not introduce machinery because it looks architecturally impressive. Understand the real constraint, then fight for the smallest model that makes the correct behavior unsurprising.
 
-Channel both "measure twice, cut once" and "yagni". Fight scope creep. Try to honor the dev's intent in both a minimal and realistic fashion.
-
-The rest of this document is meant to help you navigate the codebase and make changes effectively. Think of these instructions less as "hard rules", more as "good defaults". The developer's preferences should be able to override anything here.
-
 ## Glossary
 
 People:
@@ -76,13 +72,12 @@ The domain. UI copy is German, code is English:
 |                     | `Refusal`               | A mutator's typed reason to reject a change, shown as "Nicht übernommen"                         |
 | Schlüssel           | `SpaceKey`              | The key of one encrypted space in one key epoch. Only members' devices hold it                   |
 
-## The five ways to hurt yourself
+## The four ways to hurt yourself
 
-1. **Killing by pattern.** Kill only a PID you captured at spawn, or the owner of your port from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is your worktree. Your own agent process has this worktree's path in its argv, and the host runs other agents' dev servers.
-2. **Logging the school out of WebUntis.** Two logins with one WebUntis account log each other out, and beta's import logs in on schedule with the IGS account. Develop and test the import against the anonymized corpus. A live login needs Hauke's go and beta's import paused first: `ssh srv-2 sudo -n fleet console studienbuch-beta import pause --by <you>` returns once no run reads, and `import resume --by <you>` ends it after the login. The import pauses itself after a refused password or two lost sessions in a row; `import status` says so, and `import resume --by import` ends that pause. Accounts: beta's import, webuntis-api's live tests and the M2 corpus capture share one IGS account, so every live test or capture runs `import pause --by <ref>` first and `import resume --by <ref>` after, and a capture and a live test never overlap. Legacy production (studienbuch.app) never logs into WebUntis.
-3. **Baking in an origin.** One web build serves every preview, beta and later prod. `EXPO_PUBLIC_API_URL` exists for native builds only, set for the store builds in `.calder/ci.ts`.
-4. **Leaking plaintext.** Content of encrypted tables exists in plaintext only on devices. Logs, spans, error messages, the command log, Postgres, dumps and the blob store carry ids, tags and ciphertext. Real names and real student data stay out of fixtures, logs and the repository. School data follows the same rule in logs and spans: `Telemetry.textless` writes a failure as its tags, codes and frames, never its message, and log messages and annotations take ids, tags and counts, never a value turned into text. `main.test.ts` seeds invented names into a school and finds none in what the server logs.
-5. **Changing srv-2 by hand.** Previews, beta, their databases and the app stores change only through the pipeline (Calder and the Alchemy stack). Reading status and logs is fine. Anything that writes needs Hauke's go at the time.
+1. **Logging the school out of WebUntis.** Two logins with one WebUntis account log each other out, and beta's import logs in on schedule with the IGS account. Develop and test the import against the anonymized corpus. A live login needs Hauke's go and beta's import paused first: `ssh srv-2 sudo -n fleet console studienbuch-beta import pause --by <you>` returns once no run reads, and `import resume --by <you>` ends it after the login. The import pauses itself after a refused password or two lost sessions in a row; `import status` says so, and `import resume --by import` ends that pause. Accounts: beta's import, webuntis-api's live tests and the M2 corpus capture share one IGS account, so every live test or capture runs `import pause --by <ref>` first and `import resume --by <ref>` after, and a capture and a live test never overlap. Legacy production (studienbuch.app) never logs into WebUntis.
+2. **Baking in an origin.** One web build serves every preview, beta and later prod. `EXPO_PUBLIC_API_URL` exists for native builds only, set for the store builds in `.calder/ci.ts`.
+3. **Leaking plaintext.** Content of encrypted tables exists in plaintext only on devices. Logs, spans, error messages, the command log, Postgres, dumps and the blob store carry ids, tags and ciphertext. Real names and real student data stay out of fixtures, logs and the repository. School data follows the same rule in logs and spans: `Telemetry.textless` writes a failure as its tags, codes and frames, never its message, and log messages and annotations take ids, tags and counts, never a value turned into text. `main.test.ts` seeds invented names into a school and finds none in what the server logs.
+4. **Changing srv-2 by hand.** Previews, beta, their databases and the app stores change only through the pipeline (Calder and the Alchemy stack). Reading status and logs is fine. Anything that writes needs Hauke's go at the time.
 
 ## Hit every surface
 
@@ -107,7 +102,7 @@ devenv on localhost is the dev environment, one instance per worktree ([ADR 0006
 - `studienbuch-console <command>` runs the operator CLI against this worktree's database, for example `studienbuch-console status`.
 - Release builds come from the flake: `nix build .#packages.x86_64-linux.bundle`, and `nix build .#checks.x86_64-linux.serverSmoke` or `.closureGuard`. After a change to `pnpm-lock.yaml`, run `vp run nix:update-hash` and commit `nix/pnpm-deps.json`; until then the release build fails and names that command. Build on the tower or dev-hauke rather than srv-2.
 - Test in browsers, iOS simulators and Android emulators whenever it helps. That never needs permission. Use agent-browser or Playwright against localhost, and run iOS work on m1 through `builder-control`.
-- Stop what you started, by the PID you captured (rule 1).
+- Stop what you started, by the PID you captured. If you lost it, the owner of your port in `ss -H -ltnp` is yours once its `/proc/<pid>/cwd` is your worktree.
 - Commands have one home each, and there is no Justfile ([ADR 0009](docs/adr/0009-no-justfile.md)): tools run directly (`vp check`, `vp test`), a package's commands are scripts in its `package.json` run with `vp run`, long-running processes belong to devenv, and CI is `.calder/ci.ts`.
 
 ## Test data
@@ -150,7 +145,7 @@ Most code changes need no documentation change, because agents can read the code
 - `docs/architecture/` holds the atlas, the map of modules and data flows. [Architecture](#architecture) says when it changes.
 - `docs/adr/` holds one decision per file: the context, the decision and why, in a few sentences. Write one when a decision is hard to reverse, surprising without context, and the result of a real trade-off. A changed decision gets a new ADR that supersedes the old one.
 - `docs/product/` holds the legacy behavior catalogue and the scenario contracts. A scenario states a user-visible rule independent of any test runner; the E2E test implements it.
-- `docs/operations/` will hold procedures for running, releasing and debugging. Create it with the first one.
+- `docs/operations/` holds procedures for running, releasing and debugging, such as the service worker's kill switch.
 - `docs/internals/` holds guides for agents working on the code, such as the review guide.
 - Document reasons and constraints the code can't show. Leave out feature lists, field lists, control-flow narration and PR summaries. When a documented decision changes, rewrite the text instead of appending.
 - Plans, research notes and scratch files stay out of the tree. The rewrite's roadmap and design documents are at <https://files.schnau.dev/html/studienbuch-roadmap/> (Tailnet), and ADRs link into them.
@@ -160,8 +155,6 @@ Most code changes need no documentation change, because agents can read the code
 Every synced row lives in exactly one space: a student's notebook, a school, a course, and later chats and family spaces. Membership is the only read rule. Devices push commands and pull rows. A command runs its mutator from `packages/core` against local SQLite, so the screen updates at once, and waits in the outbox until the server settles it. For readable tables (`Mutate`), the server runs the same mutator again and may refuse it. For encrypted tables (`Seal`), the device's result is authoritative, and the server checks membership, key epoch, base version and signatures without reading the content. Rows come back by per-space version cursors, and a device's view is always its base rows plus a replay of its outbox. The WebUntis import comes in M2 as a job inside the server: a school profile will turn provider records into rows, and `SyncWriter` will write them on the same versioned path. CI builds one architecture-independent JS bundle (server, landing page and console, Expo web export), and srv-2 runs it with its own Node 26 as a `Fleet.Service`, one per preview and one for beta. Native builds reach phones through TestFlight and Play internal: Calder builds them after each push to main that changes the app, and until M5.16's update server runs, that is also how new JavaScript reaches them.
 
 ## Where code lives
-
-The layout below is the target. Packages appear as M0 builds them.
 
 | Path                          | Owns                                                                                                                                                                  | Must not                                                                |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
