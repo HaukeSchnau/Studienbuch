@@ -191,6 +191,31 @@ const deployChecks = [
   }),
 ];
 
+// Diagnostic only, never merged: why `alchemy state read` exits 1 after the preview's deploy.
+const diagScript = [
+  "set -uo pipefail",
+  "cd deploy",
+  "export DO_NOT_TRACK=1",
+  'export ALCHEMY_HOME="$(mktemp -d)"',
+  'mkdir -p "$HOME/.alchemy/logs" && ln -s "$HOME/.alchemy/logs" "$ALCHEMY_HOME/logs"',
+  "echo == plain",
+  "node_modules/.bin/alchemy state read Studienbuch/pr-184/output --env-file \"$1\"; echo \"plain-exit=$?\"",
+  "echo == piped like Calder",
+  "node_modules/.bin/alchemy state read Studienbuch/pr-184/output --env-file \"$1\" | cat; echo \"piped-exit=${PIPESTATUS[*]}\"",
+  "echo == strace",
+  "st=$(command -v strace || true); if [ -z \"$st\" ]; then st=$(nix build --no-link --print-out-paths nixpkgs#strace 2>/dev/null)/bin/strace; fi; echo \"strace=$st\"",
+  "\"$st\" -f -qq -e trace=exit_group,kill,tgkill,tkill -e signal=all -o \"$TMPDIR/trace\" node_modules/.bin/alchemy state read Studienbuch/pr-184/output --env-file \"$1\"; echo \"strace-exit=$?\"",
+  "grep -v 'SIGCHLD\\|SIGURG\\|SIGWINCH' \"$TMPDIR/trace\" | tail -40",
+].join("\n");
+
+const diag = Task.make("diag-state-read", {
+  shell,
+  setup: deployInstall,
+  secrets: { FLEET_TOKEN_FILE: Secret.file("placement-token") },
+  reuse: "never",
+  run: cmd`bash -c ${diagScript} diag ${Secret.file("cloudflare")}`,
+});
+
 const checks = [
   ...[fmt, lint, knip, atlas, typecheck, ...tests, ...deployChecks].map(Step.timeout("15 minutes")),
   ...flakeChecks,
@@ -368,6 +393,7 @@ export default Environments.project({
   // The corpus gate runs where secrets reach: same-repo pull requests and pushes to main. The
   // synthetic school's needs none.
   rules: [
+    On.push("diag/preview-outputs", [diag]),
     On.pullRequest([
       migrationOrder,
       pnpmDeps,
