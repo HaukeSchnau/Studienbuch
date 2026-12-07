@@ -1,7 +1,7 @@
 inputs:
   # projects-sdk, the flake's input at the same revision, for nix/toolchain.nix.
   projectSdk:
-    url: github:HaukeSchnau/projects-sdk/v0.1.0
+    url: github:HaukeSchnau/projects-sdk/v0.5.0
     flake: false
   # The same revision as flake.lock's nixpkgs, so devenv and CI run one Node, pnpm and PostgreSQL.
   nixpkgs:
