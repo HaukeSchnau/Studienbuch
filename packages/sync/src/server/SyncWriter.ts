@@ -37,8 +37,18 @@ export class Service extends Context.Service<
       effect: Effect.Effect<A, E, Tx.Service>,
     ) => Effect.Effect<A, E | Tx.Error>;
     /**
-     * Makes `table` in `space` hold `rows`: writes the new and changed ones, compared by canonical
-     * JSON, and deletes the existing rows that `covers` claims and `rows` lacks. Without `covers`
+     * The rows of `rows` that `table` in `space` lacks or holds otherwise, compared by canonical
+     * JSON: those `reconcile` would write. Without the space's lock, the answer holds only while
+     * nothing else writes the table, as under a school's publish lock.
+     */
+    readonly changed: <T extends Sync.Any>(
+      space: string,
+      table: T,
+      rows: ReadonlyArray<Tx.Entry<Sync.Row<T>>>,
+    ) => Effect.Effect<ReadonlyArray<Tx.Entry<Sync.Row<T>>>, Tx.Error>;
+    /**
+     * Makes `table` in `space` hold `rows`: writes the new and changed ones ({@link changed}), and
+     * deletes the existing rows that `covers` claims and `rows` lacks. Without `covers`
      * it deletes nothing, because a missing observation isn't a deletion. A call that changes
      * nothing writes nothing and wakes no device.
      */
@@ -117,6 +127,28 @@ export const make = Effect.gen(function* () {
       }),
     );
 
+  const changed = Effect.fn("SyncWriter.changed")(function* <T extends Sync.Any>(
+    space: string,
+    table: T,
+    rows: ReadonlyArray<Tx.Entry<Sync.Row<T>>>,
+  ) {
+    if (rows.length === 0) return [];
+
+    const stored = yield* sql<{ readonly id: string; readonly data: string }>`
+      select id, data::text as data from sync_row
+      where space_id = ${space} and tbl = ${table.name} and data is not null
+    `;
+
+    // Rows another build wrote compare as different, so the desired rows replace them.
+    const current = new Map(
+      stored.map(({ id, data }) => [id, Result.getOrUndefined(CanonicalJson.normalize(data))]),
+    );
+
+    return yield* Effect.filter(rows, (entry) =>
+      Effect.map(canonical(table, space, entry), (json) => current.get(entry.id) !== json),
+    );
+  });
+
   const reconcile = <T extends Sync.Any>(
     space: string,
     table: T,
@@ -128,28 +160,9 @@ export const make = Effect.gen(function* () {
       [table],
       Effect.gen(function* () {
         const tx = yield* Tx.Service;
+        const writes = yield* changed(space, table, rows);
 
-        // A delete-only call compares nothing, so only `covers` below reads the table.
-        const stored =
-          rows.length === 0
-            ? []
-            : yield* sql<{ readonly id: string; readonly data: string }>`
-                select id, data::text as data from sync_row
-                where space_id = ${space} and tbl = ${table.name} and data is not null
-              `;
-
-        // Rows another build wrote compare as different, so the desired rows replace them.
-        const current = new Map(
-          stored.map(({ id, data }) => [id, Result.getOrUndefined(CanonicalJson.normalize(data))]),
-        );
-
-        let written = 0;
-
-        for (const entry of rows) {
-          if (current.get(entry.id) === (yield* canonical(table, space, entry))) continue;
-          yield* tx.put(table, space, entry.id, entry.row);
-          written++;
-        }
+        for (const entry of writes) yield* tx.put(table, space, entry.id, entry.row);
 
         const covers = options?.covers;
         const wanted = new Set(rows.map((entry) => entry.id));
@@ -163,11 +176,11 @@ export const make = Effect.gen(function* () {
           }
         }
 
-        return { written, removed } satisfies Reconciled;
+        return { written: writes.length, removed } satisfies Reconciled;
       }),
     ).pipe(Effect.withSpan("SyncWriter.reconcile", { attributes: { space, table: table.name } }));
 
-  return Service.of({ write, reconcile });
+  return Service.of({ write, changed, reconcile });
 });
 
 export const layer = Layer.effect(Service, make);

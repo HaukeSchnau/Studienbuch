@@ -28,15 +28,24 @@ export const gradeLevel = 11;
 
 const school = { name: "Demoschule am Wiesengrund", timeZone: School.defaultTimeZone };
 
-/** One course of each subject, `ma-1` and so on. A student takes Kunst or Musik. */
+/**
+ * One course of each subject, `ma-1` and so on. A student takes Biologie or Chemie, Geschichte or
+ * Politik-Wirtschaft, and Kunst or Musik, and every other course.
+ */
 const subjects = [
   { id: "ma", name: "Mathematik", shortName: "MA" },
   { id: "de", name: "Deutsch", shortName: "DE" },
   { id: "en", name: "Englisch", shortName: "EN" },
-  { id: "bi", name: "Biologie", shortName: "BI" },
-  { id: "ch", name: "Chemie", shortName: "CH" },
-  { id: "ge", name: "Geschichte", shortName: "GE" },
-  { id: "pw", name: "Politik-Wirtschaft", shortName: "PW" },
+  { id: "bi", name: "Biologie", shortName: "BI", groupKey: "bio-chemie", choiceRequired: true },
+  { id: "ch", name: "Chemie", shortName: "CH", groupKey: "bio-chemie", choiceRequired: true },
+  { id: "ge", name: "Geschichte", shortName: "GE", groupKey: "ge-pw", choiceRequired: true },
+  {
+    id: "pw",
+    name: "Politik-Wirtschaft",
+    shortName: "PW",
+    groupKey: "ge-pw",
+    choiceRequired: true,
+  },
   { id: "ku", name: "Kunst", shortName: "KU", groupKey: "kunst-musik", choiceRequired: true },
   { id: "mu", name: "Musik", shortName: "MU", groupKey: "kunst-musik", choiceRequired: true },
   { id: "sp", name: "Sport", shortName: "SP" },
