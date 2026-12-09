@@ -241,6 +241,27 @@ export const layer = Layer.effect(SchoolImport.Service)(
       const roomId = (id: number) => ImportIds.room(school, id);
       const knownCourses = new Set(previous.courses.map(({ id }) => id));
 
+      // The course with a subject an earlier run filed each entry under, which an outing keeps.
+      const lessonCourses = new Map(previous.lessons.map(({ id, courseId }) => [id, courseId]));
+
+      const subjectCourses = new Set(
+        previous.courses.flatMap(({ id, subjectId }) => (subjectId === undefined ? [] : [id])),
+      );
+
+      const filedUnder = new Map(
+        previous.links.flatMap(({ id, refs }) => {
+          const courseId = lessonCourses.get(id);
+
+          return courseId === undefined || !subjectCourses.has(courseId)
+            ? []
+            : refs.flatMap((ref) =>
+                ref._tag === "Entry"
+                  ? [[`${ref.date} ${ref.ids.join("+")}`, courseId] as const]
+                  : [],
+              );
+        }),
+      );
+
       const courses = new Map<string, typeof SchoolImport.ImportedCourse.Type>();
       const courseClasses = new Map<string, Set<number>>();
       const offerings = new Map<string, SchoolImport.ImportedOffering>();
@@ -407,26 +428,32 @@ export const layer = Layer.effect(SchoolImport.Service)(
         courseKey: (family: string, teachers: ReadonlyArray<string>) => string,
         ownCourse: (outing: Omit<CourseKey.Taught, "key">) => Option.Option<Seen & { key: string }>,
       ) => {
-        // An outing is a lesson of its teacher's course when the import can tell which one.
-        // Otherwise an entry without a subject that its classes don't join is its teachers'
-        // group's.
-        const filed = outing ? ownCourse({ date, teachers, taughtTo }) : Option.none();
+        // An entry without a subject that its classes don't join is its teachers' group's.
+        const apart = () =>
+          courseOf(
+            date,
+            subject,
+            grouped
+              ? courseKey(family, teachers)
+              : joined
+                ? family
+                : CourseKey.group(family, teachers),
+            taughtTo,
+            joined,
+          );
 
-        const course = Option.match(filed, {
-          onSome: (of) => courseOf(date, of.subject, of.key, of.taughtTo, of.joined),
-          onNone: () =>
-            courseOf(
-              date,
-              subject,
-              grouped
-                ? courseKey(family, teachers)
-                : joined
-                  ? family
-                  : CourseKey.group(family, teachers),
-              taughtTo,
-              joined,
-            ),
-        });
+        // An outing is a lesson of its teacher's course when the import can tell which one, and
+        // stays where a run filed it once that course's own lessons have left the window.
+        const course = outing
+          ? Option.match(ownCourse({ date, teachers, taughtTo }), {
+              onSome: (of) => courseOf(date, of.subject, of.key, of.taughtTo, of.joined),
+              onNone: () =>
+                Option.orElse(
+                  Option.fromUndefinedOr(filedUnder.get(`${date} ${ids.join("+")}`)),
+                  apart,
+                ),
+            })
+          : apart();
 
         if (Option.isNone(course)) return unattributedEntry(date, ids);
 

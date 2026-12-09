@@ -350,6 +350,61 @@ describe("NaiveImport", () => {
     }),
   );
 
+  // An outing at the end of a term often comes after its course's last lesson.
+  it.effect(
+    "keeps an outing under its teacher's course once that course's lessons left the window",
+    () =>
+      Effect.gen(function* () {
+        // `INF`'s Kopplung entry of 11 November as an outing, and without `INF`'s other entries
+        // unless `withCourse`.
+        const outingOfInf = (withCourse: boolean) =>
+          [111, 112].reduce(
+            (corpus, view) =>
+              planted(corpus, entriesOf(view), (body) => {
+                for (const day of list(body.days).map(object)) {
+                  day.gridEntries = list(day.gridEntries).filter((each) => {
+                    const entry = object(each);
+
+                    const inf =
+                      object(object(list(entry.position2)[0]).current).shortName === "INF";
+
+                    if (day.date === "2026-11-11" && list(entry.ids).includes(1212)) {
+                      entry.position2 = null;
+
+                      return true;
+                    }
+
+                    return withCourse || !inf;
+                  });
+                }
+              }),
+            TinySchool.corpus,
+          );
+
+        // The course of the lesson that claims the outing's entry.
+        const filed = (result: SchoolImport.ImportResult) => {
+          const claims = result.links.find(({ refs }) =>
+            refs.some(
+              (ref) => ref._tag === "Entry" && ref.date === "2026-11-11" && ref.ids.includes(1212),
+            ),
+          );
+
+          return result.lessons.find(({ id }) => id === claims?.id)?.courseId;
+        };
+
+        const first = yield* ImportTesting.naive(outingOfInf(true));
+
+        const { result } = yield* ImportTesting.naive(outingOfInf(false), {
+          previous: SchoolImport.apply(SchoolImport.empty, first.result),
+        });
+
+        assert.deepStrictEqual(
+          [filed(first.result), filed(result)],
+          [course("INF/11.1+12"), course("INF/11.1+12")],
+        );
+      }),
+  );
+
   it.effect("leaves an entry of a course it doesn't know out of a daytime run", () =>
     Effect.gen(function* () {
       const nightly = yield* ImportTesting.naive(TinySchool.corpus);
