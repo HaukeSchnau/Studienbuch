@@ -5,6 +5,7 @@ import * as Socket from "effect/socket/Socket";
 import { ApiProtocol } from "../api/ApiProtocol.ts";
 import { ServerOrigin } from "../api/ServerOrigin.ts";
 import { Device } from "../device/Device.ts";
+import { clearUrlCache } from "../device/files.ts";
 import { VirtualDevice } from "../device/VirtualDevice.ts";
 import { DeviceSessions } from "../keychain/DeviceSessions.ts";
 import { Keychain } from "../keychain/Keychain.ts";
@@ -20,10 +21,15 @@ import { Forgetting } from "./Forgetting.ts";
 
 export * as Layers from "./Layers.ts";
 
+// A sign-out deletes the account's database, and empties the URL cache of anything an older server
+// let it keep.
+const remove = (accountId: string) =>
+  Effect.andThen(AccountDatabase.remove(accountId), clearUrlCache);
+
 // Before anyone signs in: finish the sign-outs an earlier run left, drop a sign-up's card that a
-// kept session replaced, and delete what M0 builds kept.
+// kept session replaced, delete what M0 builds kept, and empty the URL cache.
 const start = Effect.all(
-  [Forgetting.resume(AccountDatabase.remove), DeviceSessions.tidy, removeLeftovers],
+  [Forgetting.resume(remove), DeviceSessions.tidy, removeLeftovers, clearUrlCache],
   { concurrency: 1 },
 );
 
@@ -66,15 +72,15 @@ export const account = (accountId: string, publicComputer: boolean) => {
 
 /**
  * Deletes what an account left on this device at sign-out: its database, its secrets and its
- * session, and only its own, then runs `signedOut` (`Forgetting.forget`). Close its `account`
- * layer first.
+ * session, and only its own, and empties the URL cache, then runs `signedOut`
+ * (`Forgetting.forget`). Close its `account` layer first.
  */
 export const forget = <E, R>(accountId: string, signedOut: Effect.Effect<void, E, R>) =>
-  Forgetting.forget(accountId, AccountDatabase.remove, signedOut);
+  Forgetting.forget(accountId, remove, signedOut);
 
 /** The rest of a sign-out that `AccountEngine.Engines.forget` began (`Forgetting.end`). */
 export const endSignOut = <E, R>(accountId: string, signedOut: Effect.Effect<void, E, R>) =>
-  Forgetting.end(accountId, AccountDatabase.remove, signedOut);
+  Forgetting.end(accountId, remove, signedOut);
 
 /** Finishes the sign-outs this device began and didn't finish (`Forgetting.finish`). */
-export const finishSignOuts = Forgetting.finish(AccountDatabase.remove);
+export const finishSignOuts = Forgetting.finish(remove);

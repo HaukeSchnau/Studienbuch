@@ -11,7 +11,9 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Runtime from "effect/Runtime";
@@ -76,8 +78,34 @@ const webBuilds = Config.all({
   Layer.unwrap,
 );
 
+// iOS's URL cache keeps every answer that doesn't forbid it, with the request's body and
+// Authorization header: passwords, mail codes and tokens. So no answer that names no lifetime of its
+// own is kept: the whole API, its errors and unknown paths among them. The web builds name theirs.
+const noStore = HttpRouter.middleware(
+  (app) =>
+    Effect.andThen(
+      HttpEffect.appendPreResponseHandler((_, response) =>
+        Effect.succeed(
+          response.headers["cache-control"] === undefined
+            ? HttpServerResponse.setHeader(response, "cache-control", "no-store")
+            : response,
+        ),
+      ),
+      app,
+    ),
+  { global: true },
+);
+
 const http = HttpRouter.serve(
-  Layer.mergeAll(Health.layer, Rpc.layer, Sync.layer, webBuilds, Auth.route, WellKnown.layer),
+  Layer.mergeAll(
+    Health.layer,
+    Rpc.layer,
+    Sync.layer,
+    webBuilds,
+    Auth.route,
+    WellKnown.layer,
+    noStore,
+  ),
 ).pipe(
   Layer.provide(Auth.layer.pipe(Layer.provide(Mail.layer))),
   Layer.provide(

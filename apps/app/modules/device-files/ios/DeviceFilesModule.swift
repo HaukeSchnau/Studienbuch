@@ -63,5 +63,12 @@ public class DeviceFilesModule: Module {
       try Data().write(to: marker)
       return deleted
     }
+
+    // expo/fetch's session keeps answers in the shared URL cache (Library/Caches/<bundle>/Cache.db),
+    // request bodies and headers included. The server says no-store since December 2026; this
+    // empties what it let the cache keep before, sign-in codes and tokens among them.
+    Function("clearUrlCache") {
+      URLCache.shared.removeAllCachedResponses()
+    }
   }
 }
