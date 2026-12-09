@@ -11,6 +11,7 @@ import {
   Enrollment,
   ImportStatus,
   Lesson,
+  Notebook,
   Room,
   School,
   SchoolClass,
@@ -204,6 +205,40 @@ export const holdSpaces = Effect.fn("Schools.holdSpaces")(function* (
     : sql`select pg_advisory_xact_lock_shared(hashtextextended(${key}, 0))`;
 });
 
+/**
+ * Brings the enrollments of `notebooks` in line with the school's offerings as published
+ * (`Enrollment.asOffered`), for a publish that changed them and holds the notebooks' locks. A
+ * notebook without an enrollment, or one deleted before the publish locked it, has no rows.
+ */
+const followOfferings = Effect.fn("Schools.followOfferings")(function* (
+  school: School.Id,
+  notebooks: ReadonlyArray<string>,
+) {
+  const writer = yield* SyncWriter.Service;
+
+  const list = <T extends Sync.Any>(table: T, space: string) =>
+    reading(Effect.flatMap(Tx.Service, (tx) => tx.list(table, space)));
+
+  const offerings = (yield* list(CourseOffering.Row, school)).map(({ row }) => row);
+  let written = 0;
+
+  for (const notebook of notebooks) {
+    const enrollments = yield* list(Enrollment.Row, notebook);
+
+    if (enrollments.length === 0) continue;
+
+    const reconciled = yield* writer.reconcile(
+      notebook,
+      Enrollment.Row,
+      enrollments.map(({ id, row }) => ({ id, row: Enrollment.asOffered(row, offerings) })),
+    );
+
+    written += reconciled.written;
+  }
+
+  return { written, removed: 0 } satisfies SyncWriter.Reconciled;
+});
+
 /** Rows a publish wrote and removed, by table, summed over spaces. */
 export interface Written {
   readonly [table: string]: SyncWriter.Reconciled;
@@ -212,8 +247,8 @@ export interface Written {
 /**
  * Makes the school's spaces hold `data` in one transaction, creating those it lacks. Rows `data`
  * lacks stay unless `removals` names them, and the same data again writes nothing. It locks the
- * School space and the Course spaces first, in id order as commands and `Spaces` do, and every
- * space of the school when it creates a Course space, whose regrant reads them all.
+ * School and Course spaces in id order, and all of the school's when it creates a Course space or
+ * changes an offering, which can change every notebook's courses.
  */
 export const publish = Effect.fn("Schools.publish")(function* (data: Data, removals: Removals) {
   const sql = yield* SqlClient.SqlClient;
@@ -243,6 +278,8 @@ export const publish = Effect.fn("Schools.publish")(function* (data: Data, remov
       { concurrency: 1 },
     ),
   );
+
+  const offerings = yield* entries(CourseOffering.Row, data.offerings);
 
   const lessons = new Map(
     yield* Effect.forEach(
@@ -280,9 +317,12 @@ export const publish = Effect.fn("Schools.publish")(function* (data: Data, remov
       );
 
       const created = [...courses].filter(([course]) => !published.has(course));
+      const reoffered = (yield* writer.changed(data.id, CourseOffering.Row, offerings)).length > 0;
 
       const locked =
-        created.length === 0 ? [...published.values()] : children.map((child) => child.id);
+        created.length === 0 && !reoffered
+          ? [...published.values()]
+          : children.map((child) => child.id);
 
       yield* sql`
         select 1 from space where id = any(${[data.id, ...locked]}) order by id
@@ -295,7 +335,9 @@ export const publish = Effect.fn("Schools.publish")(function* (data: Data, remov
       yield* write(Subject.Row, data.subjects);
       yield* write(SchoolClass.Row, data.classes);
       yield* write(Course.Row, data.courses);
-      yield* write(CourseOffering.Row, data.offerings);
+      yield* writer
+        .reconcile(data.id, CourseOffering.Row, offerings)
+        .pipe(Effect.tap(count(CourseOffering.Row)));
       yield* write(Teacher.Row, data.teachers);
       yield* write(Room.Row, data.rooms);
       yield* write(WeekLabel.Row, data.weekLabels);
@@ -321,6 +363,15 @@ export const publish = Effect.fn("Schools.publish")(function* (data: Data, remov
         data.id,
         created.map(([key, id]) => ({ id, key })),
       );
+
+      // After the Course spaces exist, so an enrollment that gains a new course reads it.
+      if (reoffered) {
+        const notebooks = children.flatMap(({ id, kind }) =>
+          kind === Notebook.Space.name ? [id] : [],
+        );
+
+        yield* followOfferings(data.id, notebooks).pipe(Effect.tap(count(Enrollment.Row)));
+      }
 
       const reconciled = new Map([...courses, ...published]);
 

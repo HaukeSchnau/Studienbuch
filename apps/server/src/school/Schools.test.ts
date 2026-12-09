@@ -201,23 +201,51 @@ const admitted = (account: string, school: string) =>
     return notebook;
   });
 
-const enroll = (account: string, notebook: string, courseIds: ReadonlyArray<string>) =>
-  Effect.flatMap(Push.Service, (service) =>
+/** An `enrollment.set` from the account's phone, or the device and class `from` names. */
+const enroll = (
+  account: string,
+  notebook: string,
+  courseIds: ReadonlyArray<string>,
+  from: { readonly device?: string; readonly mutationId?: number; readonly classId?: string } = {},
+) => {
+  const args = { notebook, termId: term, gradeLevel: 11, courseIds };
+
+  return Effect.flatMap(Push.Service, (service) =>
     service.push(account, {
-      clientId: `${account}-phone`,
+      clientId: `${account}-${from.device ?? "phone"}`,
       syncEpoch: null,
       contract: Studienbuch.schema.contract,
       commands: [
         Command.Mutate.make({
-          mutationId: 1,
+          mutationId: from.mutationId ?? 1,
           name: Enrollment.set.name,
           version: Enrollment.set.version,
-          args: { notebook, termId: term, gradeLevel: 11, courseIds },
+          args: from.classId === undefined ? args : { ...args, classId: from.classId },
           at: DateTime.makeUnsafe(0),
         }),
       ],
     }),
   ).pipe(Effect.map(({ outcomes }) => outcomes.map((outcome) => outcome._tag)));
+};
+
+/** The courses the notebook's enrollment lists, and those whose Course space its account reads. */
+const coursesOf = (account: string, notebook: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+
+    const [row] = yield* sql<{ readonly courseIds: ReadonlyArray<string> }>`
+      select data -> 'courseIds' as "courseIds" from sync_row
+      where space_id = ${notebook} and tbl = ${Enrollment.Row.name} and id = ${term}
+    `;
+
+    const reads = yield* sql<{ readonly key: string }>`
+      select s.key from space_member m join space s on s.id = m.space_id
+      where m.account_id = ${account} and s.kind = ${Course.Space.name}
+      order by s.key
+    `;
+
+    return { chosen: row?.courseIds, reads: reads.map(({ key }) => key) };
+  });
 
 const outcome = <A, E>(exit: Exit.Exit<A, E>) => (Exit.isSuccess(exit) ? "done" : String(exit));
 
@@ -404,8 +432,8 @@ describe.skipIf(Postgres18.socket === null)("Schools.publish on PostgreSQL 18", 
           lena: ["Applied"],
           choiceFirst: [true, "done", "done"],
           tom: ["Applied"],
-          // The school, the notebook, and both courses.
-          courses: [4, 4],
+          // The school, the notebook, both courses, and Chemie, which the last publish requires.
+          courses: [5, 5],
         });
       }),
     );
@@ -506,6 +534,107 @@ describe.skipIf(Postgres18.socket === null)("Schools.publish on PostgreSQL 18", 
           physics: true,
         });
       }),
+    );
+
+    it.effect(
+      "a required course offered later reaches its class's notebooks, and leaves with the class",
+      () =>
+        Effect.gen(function* () {
+          const school = School.Id.make("am-hang");
+
+          const september: Schools.Data = {
+            ...schoolWith(school, ["ma-1"]),
+            classes: {
+              "11-1": { schoolYearId: "2026", name: "11.1", gradeLevel: 11 },
+              "11-2": { schoolYearId: "2026", name: "11.2", gradeLevel: 11 },
+            },
+          };
+
+          // The import finds a class's project week in December, as a course of its own.
+          const withWeek = (classIds: ReadonlyArray<string>): Schools.Data => ({
+            ...september,
+            courses: { ...september.courses, "pw-1": { name: "Projektwoche" } },
+            offerings: {
+              ...september.offerings,
+              [`pw-1@${term}`]: { courseId: "pw-1", termId: term, gradeLevels: [11], classIds },
+            },
+            lessons: { "pw-1": { "pw-1-mon": lesson("pw-1", "2026-12-14") } },
+          });
+
+          yield* Schools.publish(september, keepAll);
+          const lena = yield* admitted("lena-hang", school);
+          const tom = yield* admitted("tom-hang", school);
+
+          const chosen = [
+            ...(yield* enroll("lena-hang", lena, ["ma-1"], { classId: "11-2" })),
+            ...(yield* enroll("tom-hang", tom, ["ma-1"], { classId: "11-1" })),
+          ];
+
+          const first = yield* SchoolTesting.pullOnce("lena-hang", []);
+          const cursors = first.patches.map(({ space, to }) => ({ space, version: to }));
+
+          const written = (yield* Schools.publish(withWeek(["11-2"]), keepAll)).Enrollment;
+          const december = [yield* coursesOf("lena-hang", lena), yield* coursesOf("tom-hang", tom)];
+
+          // Her phone, offline since September, asks with the cursors it held then.
+          const back = yield* SchoolTesting.pullOnce("lena-hang", cursors);
+          const week = yield* Schools.courseSpace(school, "pw-1");
+
+          // Her tablet hasn't pulled the week yet, like the app one release back, and chooses.
+          const tablet = yield* enroll("lena-hang", lena, ["ma-1"], {
+            device: "tablet",
+            classId: "11-2",
+          });
+
+          const stale = yield* coursesOf("lena-hang", lena);
+
+          // The week moves to 11.1, then Tom moves to 11.2.
+          yield* Schools.publish(withWeek(["11-1"]), keepAll);
+          const moved = [yield* coursesOf("lena-hang", lena), yield* coursesOf("tom-hang", tom)];
+
+          const tomMoves = yield* enroll("tom-hang", tom, ["ma-1"], {
+            mutationId: 2,
+            classId: "11-2",
+          });
+
+          const both = { chosen: ["ma-1", "pw-1"], reads: ["ma-1", "pw-1"] };
+          const math = { chosen: ["ma-1"], reads: ["ma-1"] };
+
+          expect({
+            chosen,
+            written,
+            december,
+            back: {
+              enrollment: back.patches.flatMap(({ ops }) =>
+                ops.flatMap(({ tbl, row }) =>
+                  tbl === Enrollment.Row.name && row._tag === "Readable" ? [row.data] : [],
+                ),
+              ),
+              lessons: SchoolTesting.lessonOps(back).map(({ key, tag }) => `${key} ${tag}`),
+            },
+            tablet,
+            stale,
+            moved,
+            tomMoves,
+            tom: yield* coursesOf("tom-hang", tom),
+          }).toEqual({
+            chosen: ["Applied", "Applied"],
+            // Tom's enrollment stays as it was.
+            written: { written: 1, removed: 0 },
+            december: [both, math],
+            back: {
+              enrollment: [
+                { termId: term, gradeLevel: 11, classId: "11-2", courseIds: both.chosen },
+              ],
+              lessons: [`${week} pw-1-mon Readable`],
+            },
+            tablet: ["Applied"],
+            stale: both,
+            moved: [math, both],
+            tomMoves: ["Applied"],
+            tom: math,
+          });
+        }),
     );
 
     it.effect(
