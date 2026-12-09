@@ -70,7 +70,7 @@ export class Service extends Context.Service<
      */
     readonly attempt: SubscriptionRef.SubscriptionRef<Attempt>;
   }
->()("SessionStore.Service") {}
+>()("@stu/app/infra/auth/SessionStore/Service") {}
 
 /**
  * Whether `accountId` keeps its session and secrets in memory only: as the device holds it

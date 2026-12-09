@@ -50,13 +50,13 @@ const Step = Schema.Union([
     op: Schema.Literals(["insert", "put"]),
     id: Schema.String,
     row: Row,
-    unset: Schema.optionalKey(Schema.Array(Field)),
+    unset: Field.pipe(Schema.Array, Schema.optionalKey),
   }),
   Schema.Struct({
     op: Schema.Literal("patch"),
     id: Schema.String,
     fields: Row.mapFields(Struct.map(Schema.optionalKey)),
-    unset: Schema.optionalKey(Schema.Array(Field)),
+    unset: Field.pipe(Schema.Array, Schema.optionalKey),
   }),
   Schema.Struct({ op: Schema.Literals(["remove", "get"]), id: Schema.String }),
   Schema.Struct({
@@ -82,13 +82,16 @@ const decodeCase = Schema.decodeUnknownEffect(Case);
 export const decode = Effect.fn("Fixture.decode")(function* (text: string) {
   const [, ...lines] = text.split("\n").filter((line) => line !== "");
 
-  return yield* Effect.forEach(lines, (line) =>
-    Effect.map(decodeCase(JSON.parse(line, revive)), ({ name, steps, outcomes, stored }) => ({
-      name,
-      steps,
-      // The outcomes and stored rows every engine agreed on, encoded as `encode` does. The engines
-      // wrote them in this key order, which the traces keep.
-      expected: JSON.stringify({ outcomes, stored }, nonFinite),
-    })),
+  return yield* Effect.forEach(
+    lines,
+    (line) =>
+      Effect.map(decodeCase(JSON.parse(line, revive)), ({ name, steps, outcomes, stored }) => ({
+        name,
+        steps,
+        // The outcomes and stored rows every engine agreed on, encoded as `encode` does. The engines
+        // wrote them in this key order, which the traces keep.
+        expected: JSON.stringify({ outcomes, stored }, nonFinite),
+      })),
+    { concurrency: 1 },
   );
 });

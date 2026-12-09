@@ -1,6 +1,6 @@
-import type { Context, ESTree, Scope, Variable } from "@oxlint/plugins";
+import type { Context, ESTree, Scope, Variable } from "vite-plus/lint/plugins";
 
-import { moduleExportName, unwrap } from "./syntax.ts";
+import { moduleExportName } from "./syntax.ts";
 
 type Identifier = Extract<ESTree.Node, { type: "Identifier" }>;
 
@@ -23,19 +23,6 @@ export function resolve(context: Context, node: ESTree.Node, name: string): Vari
   }
 
   return null;
-}
-
-/** Whether `node` names something imported, global or declared at module level: `Draft.reduce`. */
-export function isModuleLevel(context: Context, node: ESTree.Node): boolean {
-  let root = unwrap(node);
-
-  while (root.type === "MemberExpression") root = unwrap(root.object);
-
-  if (root.type !== "Identifier") return false;
-
-  const scope = resolve(context, root, root.name)?.scope.type;
-
-  return scope === undefined || scope === "module" || scope === "global";
 }
 
 /** What `identifier` was imported as, null for a local or a global. */

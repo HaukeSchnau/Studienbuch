@@ -36,7 +36,9 @@ export * as Schools from "./Schools.ts";
 type Encoded<T extends Sync.Any> = Schema.Struct.Encoded<T["fields"]>;
 
 /** A table's rows by id. */
-type Rows<T extends Sync.Any> = { readonly [id: string]: Encoded<T> };
+interface Rows<T extends Sync.Any> {
+  readonly [id: string]: Encoded<T>;
+}
 
 /** Everything in a School space and its Course spaces. */
 export interface Data {
@@ -103,13 +105,16 @@ const reading = <A, E>(effect: Effect.Effect<A, E, Tx.Service>) =>
   Effect.provideServiceEffect(effect, Tx.Service, PostgresTx.make({ actor: "", writes: [] }));
 
 const entries = <T extends Sync.Any>(table: T, rows: Rows<T>) =>
-  Effect.forEach(Object.entries(rows), ([id, row]) =>
-    Effect.map(Schema.decodeUnknownEffect(table.codec)(row), (decoded) => ({
-      id,
-      // A table's codec decodes to its row by construction, which TypeScript can't see through `T`.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
-      row: decoded as Sync.Row<T>,
-    })),
+  Effect.forEach(
+    Object.entries(rows),
+    ([id, row]) =>
+      Effect.map(Schema.decodeUnknownEffect(table.codec)(row), (decoded) => ({
+        id,
+        // A table's codec decodes to its row by construction, which TypeScript can't see through `T`.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
+        row: decoded as Sync.Row<T>,
+      })),
+    { concurrency: 1 },
   );
 
 /**
@@ -131,7 +136,7 @@ const datesWhere = (
 
   const kept: Array<{ start: CivilTime.PlainDate; end: CivilTime.PlainDate }> = [];
 
-  for (const day of days.sort(CivilTime.order)) {
+  for (const day of days.toSorted(CivilTime.order)) {
     const last = kept.at(-1);
 
     if (last === undefined || CivilTime.order(day, CivilTime.addDays(last.end, 1)) > 0) {
@@ -200,7 +205,9 @@ export const holdSpaces = Effect.fn("Schools.holdSpaces")(function* (
 });
 
 /** Rows a publish wrote and removed, by table, summed over spaces. */
-export type Written = { readonly [table: string]: SyncWriter.Reconciled };
+export interface Written {
+  readonly [table: string]: SyncWriter.Reconciled;
+}
 
 /**
  * Makes the school's spaces hold `data` in one transaction, creating those it lacks. Rows `data`
@@ -230,22 +237,27 @@ export const publish = Effect.fn("Schools.publish")(function* (data: Data, remov
     );
 
   const courses = new Map(
-    yield* Effect.forEach(Object.keys(data.courses), (course) =>
-      Effect.map(courseSpace(data.id, course), (space) => [course, space] as const),
+    yield* Effect.forEach(
+      Object.keys(data.courses),
+      (course) => Effect.map(courseSpace(data.id, course), (space) => [course, space] as const),
+      { concurrency: 1 },
     ),
   );
 
   const lessons = new Map(
-    yield* Effect.forEach(Object.entries(data.lessons), ([course, rows]) =>
-      Effect.gen(function* () {
-        const decoded = yield* entries(Lesson.Row, rows);
+    yield* Effect.forEach(
+      Object.entries(data.lessons),
+      ([course, rows]) =>
+        Effect.gen(function* () {
+          const decoded = yield* entries(Lesson.Row, rows);
 
-        if (decoded.some(({ row }) => row.courseId !== course)) {
-          return yield* Effect.die(`The lessons of ${course} name another course`);
-        }
+          if (decoded.some(({ row }) => row.courseId !== course)) {
+            return yield* Effect.die(`The lessons of ${course} name another course`);
+          }
 
-        return [course, decoded] as const;
-      }),
+          return [course, decoded] as const;
+        }),
+      { concurrency: 1 },
     ),
   );
 
@@ -331,12 +343,51 @@ export const publish = Effect.fn("Schools.publish")(function* (data: Data, remov
   // The data is the caller's own constant or the import's checked records.
 }, Effect.orDie);
 
+/**
+ * Removes the school's published lessons that `lesson` names, on the publish's versioned path and
+ * under its lock, so a publish never runs halfway through. Devices lose them with their next pull,
+ * and a call that removes nothing writes nothing.
+ */
+export const removeLessons = Effect.fn("Schools.removeLessons")(function* (
+  school: School.Id,
+  lesson: (entry: Tx.Entry<Lesson.Row>) => boolean,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const writer = yield* SyncWriter.Service;
+
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* holdSpaces(school, "update");
+
+      // In id order, as a publish locks them.
+      const spaces = yield* sql<{ readonly id: string }>`
+        select id from space where parent_id = ${school} and kind = ${Course.Space.name}
+        order by id
+      `;
+
+      let removed = 0;
+
+      for (const { id } of spaces) {
+        removed += (yield* writer.reconcile(id, Lesson.Row, [], { covers: lesson })).removed;
+      }
+
+      return removed;
+    }),
+  );
+  // A database failure is a defect here, as in the publish.
+}, Effect.orDie);
+
 // Data holds rows in their encoded form, as constants and the import's records write them. A
 // school row encodes to itself, because a time zone is a string.
 const encode = {
   schoolYear: Schema.encodeEffect(Schema.Struct(SchoolYear.Row.fields)),
   term: Schema.encodeEffect(Schema.Struct(Term.Row.fields)),
 };
+
+/** The school's published row with its rules, if it has one. */
+export const row = Effect.fn("Schools.row")(function* (school: School.Id) {
+  return yield* reading(Effect.flatMap(Tx.Service, (read) => read.get(School.Row, school, school)));
+}, Effect.orDie);
 
 /** The school's published Stand, if it has one. */
 export const importStatus = Effect.fn("Schools.importStatus")(function* (school: School.Id) {
@@ -379,11 +430,14 @@ export const simple = Effect.fn("Schools.simple")(function* (options: {
   const year = SchoolYear.around(options.today);
   const termId = (half: SchoolYear.Half) => Term.Id.make(`${year.id}-${half.number}`);
 
-  const terms = yield* Effect.forEach(year.halves, (half) =>
-    Effect.map(
-      encode.term({ schoolYearId: year.id, name: half.name, dates: half.dates }),
-      (row) => [termId(half), row] as const,
-    ),
+  const terms = yield* Effect.forEach(
+    year.halves,
+    (half) =>
+      Effect.map(
+        encode.term({ schoolYearId: year.id, name: half.name, dates: half.dates }),
+        (row) => [termId(half), row] as const,
+      ),
+    { concurrency: 1 },
   );
 
   const data: Data = {
@@ -485,7 +539,7 @@ export const offered = Effect.fn("Schools.offered")(function* (
         classId: classes
           .filter(({ row }) => row.gradeLevel === gradeLevel)
           .map(({ id }) => SchoolClass.Id.make(id))
-          .sort()[0],
+          .toSorted()[0],
         offerings: yield* read.list(CourseOffering.Row, school, {
           index: "termId",
           equals: termId,

@@ -42,9 +42,10 @@ const runtime = Atom.family((accountId: string) =>
 
 /** The account signed in on this device, while one is. */
 export const useAccountId = (): Option.Option<string> =>
-  Option.map(
-    Option.flatten(AsyncResult.value(useAtomValue(AccountState.current))),
-    (signed) => signed.accountId,
+  useAtomValue(AccountState.current).pipe(
+    AsyncResult.value,
+    Option.flatten,
+    Option.map((signed) => signed.accountId),
   );
 
 /**
@@ -168,7 +169,7 @@ export const held = Atom.family((accountId: string) =>
  */
 export const republish = Atom.family((accountId: string) =>
   runtime(accountId).atom((get) =>
-    Option.contains(Option.flatten(AsyncResult.value(get(held(accountId)))), "no-key-record")
+    Option.contains(get(held(accountId)).pipe(AsyncResult.value, Option.flatten), "no-key-record")
       ? NotebookKeys.reconcile
       : Effect.void,
   ),
@@ -176,7 +177,7 @@ export const republish = Atom.family((accountId: string) =>
 
 /** Why the engine holds this account's encrypted changes back, while it does. */
 export const useHeld = (accountId: string) =>
-  Option.flatten(AsyncResult.value(useAtomValue(held(accountId))));
+  useAtomValue(held(accountId)).pipe(AsyncResult.value, Option.flatten);
 
 /** "Notizbuch-Schlüssel": the methods the server holds, and whether one survives this device. */
 export const summary = Atom.family((accountId: string) =>
@@ -273,7 +274,7 @@ export const waysIn = Atom.family((accountId: string) =>
       const api = yield* AuthApi.Service;
       const token = Option.flatMap(yield* store.current, (signed) => signed.token);
 
-      if (Option.isNone(token)) return yield* new NotebookKeys.Problem({ reason: "signed-out" });
+      if (Option.isNone(token)) return yield* NotebookKeys.Problem.make({ reason: "signed-out" });
 
       return yield* api.waysIn(token.value);
     }),
@@ -353,7 +354,7 @@ export const saveCard = Atom.family((accountId: string) =>
             : settled;
 
         if (Option.isSome(again.card)) {
-          return yield* new NotebookKeys.Problem({ reason: again.card.value });
+          return yield* NotebookKeys.Problem.make({ reason: again.card.value });
         }
       }).pipe(Effect.ensuring(refresh(accountId, get))),
     oneAttempt,
@@ -386,7 +387,7 @@ export const withCard = Atom.family((accountId: string) =>
         const settled = yield* NotebookKeys.settle;
 
         if (Option.isSome(settled.card)) {
-          return yield* new NotebookKeys.Problem({ reason: settled.card.value });
+          return yield* NotebookKeys.Problem.make({ reason: settled.card.value });
         }
       }).pipe(Effect.ensuring(refresh(accountId, get))),
     oneAttempt,
@@ -405,7 +406,7 @@ export const readBack = Atom.family((accountId: string) =>
         const code = yield* NotebookKeys.typedCard(typed);
 
         if (Option.isSome(held) && !NotebookKeys.sameCard(held.value.code, code)) {
-          return yield* new NotebookKeys.Problem({ reason: "not-this-card" });
+          return yield* NotebookKeys.Problem.make({ reason: "not-this-card" });
         }
 
         yield* Account.attempt(Account.signInWithCard(typed, yield* Device.PublicComputer, kept));
@@ -428,7 +429,7 @@ export const addPasskey = Atom.family((accountId: string) =>
       const store = yield* SessionStore.Service;
       const token = Option.flatMap(yield* store.current, (signed) => signed.token);
 
-      if (Option.isNone(token)) return yield* new NotebookKeys.Problem({ reason: "signed-out" });
+      if (Option.isNone(token)) return yield* NotebookKeys.Problem.make({ reason: "signed-out" });
 
       const added = yield* Account.addPasskey(token.value, yield* Device.PublicComputer);
 

@@ -25,7 +25,7 @@ const scratch = open({ device: VirtualDevice.current, name: "conformance", memor
 );
 
 /** Every case with its outcome, and how long the replay took. */
-export const replay = Atom.make(Effect.timed(Replay.run.pipe(Effect.provide(scratch))));
+export const replay = Atom.make(Replay.run.pipe(Effect.provide(scratch), Effect.timed));
 
 const Count = Schema.Tuple([Schema.Struct({ count: Schema.Int })]);
 
@@ -62,10 +62,10 @@ export const accountDatabase = Atom.runtime(Layers.app).atom((get) =>
   Effect.gen(function* () {
     const publicComputer = yield* get.resultOnce(AccountState.keepsNothing);
 
-    const count = yield* Effect.scoped(
-      Effect.flatMap(Layer.build(Layers.account(accountId, publicComputer)), (context) =>
-        Effect.provide(signedIn, context),
-      ),
+    const count = yield* Layers.account(accountId, publicComputer).pipe(
+      Layer.build,
+      Effect.flatMap((context) => Effect.provide(signedIn, context)),
+      Effect.scoped,
     );
 
     if (!publicComputer) yield* Layers.forget(accountId, Effect.void);

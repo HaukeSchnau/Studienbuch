@@ -40,12 +40,12 @@ const descriptors = <D extends { readonly transports?: ReadonlyArray<string> | u
 const supported = Effect.suspend(() =>
   Passkey.isSupported()
     ? Effect.void
-    : Effect.fail(new Passkeys.Failed({ reason: "unsupported", detail: "react-native-passkeys" })),
+    : Effect.fail(Passkeys.Failed.make({ reason: "unsupported", detail: "react-native-passkeys" })),
 );
 
 // `null` means the platform gave no credential, as when the sheet closes without one.
 const answered = <A>(answer: A | null) =>
-  answer === null ? Effect.fail(new Passkeys.Cancelled()) : Effect.succeed(answer);
+  answer === null ? Effect.fail(Passkeys.Cancelled.make()) : Effect.succeed(answer);
 
 export const layer = Layer.effect(Passkeys.Authenticator)(
   Effect.map(Wrapper.prfSalt, (salt) =>

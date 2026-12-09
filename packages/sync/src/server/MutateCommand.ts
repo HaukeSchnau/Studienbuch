@@ -4,6 +4,7 @@
  * may refuse. As on the device, the account's role decides on the rows it wrote. Then the
  * membership rules of the tables it wrote apply.
  */
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -47,7 +48,7 @@ export const decide = Effect.fn("MutateCommand.decide")(function* (
   const mutator = definition.byName.mutators.Mutate.get(command.name);
 
   if (mutator === undefined) {
-    return yield* Decision.refuse(new Refusal.UnknownMutator({ mutator: command.name }));
+    return yield* Decision.refuse(Refusal.UnknownMutator.make({ mutator: command.name }));
   }
 
   const invoked = yield* Effect.result(Sync.invoke(mutator, command.version, command.args));
@@ -58,7 +59,7 @@ export const decide = Effect.fn("MutateCommand.decide")(function* (
     return invoked.failure._tag === "Sync.NewerVersion"
       ? Decision.Retry()
       : yield* Decision.refuse(
-          new Refusal.InvalidArgs({ mutator: command.name, version: command.version }),
+          Refusal.InvalidArgs.make({ mutator: command.name, version: command.version }),
         );
   }
 
@@ -69,7 +70,7 @@ export const decide = Effect.fn("MutateCommand.decide")(function* (
     const held = locked.get(space);
 
     if (held?.role === undefined || held.role === null) {
-      return yield* Decision.refuse(new Refusal.NotMember({ space }));
+      return yield* Decision.refuse(Refusal.NotMember.make({ space }));
     }
   }
 
@@ -86,8 +87,8 @@ export const decide = Effect.fn("MutateCommand.decide")(function* (
     // A defect is the server's bug, not the command's, so the command waits for a fix.
     Effect.catchDefect((defect) =>
       Effect.as(
-        Effect.logError("A mutator died on the server").pipe(
-          Effect.annotateLogs({ mutator: command.name, defect: String(defect) }),
+        Effect.logError("A mutator died on the server", Cause.die(defect)).pipe(
+          Effect.annotateLogs({ mutator: command.name }),
         ),
         undefined,
       ),
@@ -111,7 +112,7 @@ export const decide = Effect.fn("MutateCommand.decide")(function* (
       held.role === null ||
       !Sync.mayWrite(definition, held.role, held.kind.name, row.table)
     ) {
-      return yield* Decision.refuse(new Refusal.NotAllowed({ space: row.space }));
+      return yield* Decision.refuse(Refusal.NotAllowed.make({ space: row.space }));
     }
   }
 

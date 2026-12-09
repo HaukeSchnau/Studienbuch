@@ -34,6 +34,7 @@ const wire = Effect.forEach(
     .split("\n")
     .filter(isMessageLine),
   (line) => decodeLine(line),
+  { concurrency: 1 },
 );
 
 /** The messages `wire.jsonl` records under `name`, decoded with their JSON codec. */
@@ -44,15 +45,19 @@ const recorded = <A, I>(name: string, schema: Schema.Codec<A, I>) => {
     Effect.forEach(
       lines.filter((line) => line.message === name),
       (line) => decode(line.json),
+      { concurrency: 1 },
     ),
   );
 };
 
-const fixtures = Effect.all({
-  pushes: recorded("Sync.push payload", Protocol.PushRequest),
-  pulls: recorded("Sync.pull success", Protocol.PullResponse),
-  events: recorded("Sync.events chunk", Protocol.Event),
-}).pipe(Effect.orDie);
+const fixtures = Effect.all(
+  {
+    pushes: recorded("Sync.push payload", Protocol.PushRequest),
+    pulls: recorded("Sync.pull success", Protocol.PullResponse),
+    events: recorded("Sync.events chunk", Protocol.Event),
+  },
+  { concurrency: 1 },
+).pipe(Effect.orDie);
 
 const session = {
   accountId: "account-lena",
@@ -217,7 +222,7 @@ describe("Faults on the simulated network", () => {
       yield* faults.disconnect;
       yield* TestClock.adjust(Duration.millis(300));
 
-      expect(yield* Effect.flip(Fiber.join(queued))).toStrictEqual(Faults.dropped);
+      expect(yield* queued.pipe(Fiber.join, Effect.flip)).toStrictEqual(Faults.dropped);
       expect(yield* Effect.flip(client["Sync.push"](push))).toStrictEqual(Faults.dropped);
 
       const settings = yield* SubscriptionRef.get(faults.settings);
@@ -335,11 +340,11 @@ describe("Faults on the simulated network", () => {
       yield* faults.setOffline(true);
       expect(yield* connection.closed).toBe(Faults.droppedCode);
 
-      const refused = yield* Effect.flip(
-        Effect.scoped(transport.connect(Redacted.make("token-a"))),
-      );
+      const refused = yield* transport
+        .connect(Redacted.make("token-a"))
+        .pipe(Effect.scoped, Effect.flip);
 
-      expect(refused).toStrictEqual(new Ports.ConnectFailed({ reason: "unreachable" }));
+      expect(refused).toStrictEqual(Ports.ConnectFailed.make({ reason: "unreachable" }));
 
       yield* faults.setOffline(false);
       yield* Effect.scoped(transport.connect(Redacted.make("token-a")));

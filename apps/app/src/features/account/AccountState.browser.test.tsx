@@ -27,7 +27,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
-import { publicComputer } from "../../infra/device/publicComputer.ts";
+import { publicComputer } from "../../infra/device/public-computer.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Forgetting } from "../../infra/runtime/Forgetting.ts";
@@ -194,7 +194,7 @@ it.effect("an account's memory lasts through a new token and the session's end, 
 
     yield* session(
       (store) => store.ended(Redacted.make("first")),
-      (signed) => Option.isSome(signed) && Option.isNone(token(signed)),
+      (signed) => Option.isSome(signed) && signed.pipe(token, Option.isNone),
     );
 
     const afterEnd = held();
@@ -247,12 +247,10 @@ const serverAnswers = (
         Layer.buildWithScope(AuthApiTesting.layer({ signOut: () => Effect.void, ...calls }), scope),
       )
       .pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            FetchHttpClient.layer,
-            Layer.succeed(Ports.Server)({ origin: new URL(window.location.origin) }),
-          ),
-        ),
+        Effect.provide([
+          FetchHttpClient.layer,
+          Layer.succeed(Ports.Server)({ origin: new URL(window.location.origin) }),
+        ]),
       );
   });
 
@@ -356,7 +354,7 @@ it.effect("a public sign-up hands its card over though its button was pressed ag
     yield* signOut(registry);
     registry.set(publicComputer, true);
 
-    const reservation = new Access.Reservation({
+    const reservation = Access.Reservation.make({
       token: "twice-noa-reservation",
       schoolName: "Demoschule am Wiesengrund",
       kind: "student",
@@ -557,7 +555,7 @@ it.effect("a card sign-in that sign-out took over from leaves its screen ready f
     const answer = yield* Deferred.make<void>();
     const requests = yield* Ref.make(0);
     const accountId = "late-cleo";
-    const card = Redacted.value(RecoveryCode.text(Redacted.make(new Uint8Array(16).fill(7))));
+    const card = Redacted.make(new Uint8Array(16).fill(7)).pipe(RecoveryCode.text, Redacted.value);
 
     yield* serverAnswers(registry, {
       // The first request waits for `answer`, the next answers at once.
@@ -656,7 +654,7 @@ const refusesFirstNote = AccountEngine.engines.pipe(
               ? Effect.flatMap(Ref.getAndSet(refused, true), (before) =>
                   before
                     ? store.set(name, value)
-                    : Effect.fail(new Keychain.Unavailable({ operation: "set", cause: "locked" })),
+                    : Effect.fail(Keychain.Unavailable.make({ operation: "set", cause: "locked" })),
                 )
               : store.set(name, value),
         });

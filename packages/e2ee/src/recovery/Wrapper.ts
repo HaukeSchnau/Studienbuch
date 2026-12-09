@@ -97,10 +97,10 @@ const keyLength = 32;
 const nonceLength = 12;
 const encLength = 1120;
 
-const malformed = (reason: string) => new E2ee.Malformed({ format: "wrapper", reason });
+const malformed = (reason: string) => E2ee.Malformed.make({ format: "wrapper", reason });
 
 const untrusted = (reason: E2ee.Untrusted["reason"]) =>
-  new E2ee.Untrusted({ format: "wrapper", reason });
+  E2ee.Untrusted.make({ format: "wrapper", reason });
 
 /** The PRF salt every passkey evaluates: `SHA-256("studienbuch.prf.v1")`. */
 export const prfSalt = CryptoSuite.Service.use((suite) =>
@@ -209,7 +209,7 @@ const known = (statement: Statement) =>
   kindOf(statement.kind) !== undefined
     ? Effect.void
     : Effect.fail(
-        new E2ee.Unsupported({
+        E2ee.Unsupported.make({
           format: "wrapper",
           version: statement.format,
           suite: statement.suite,
@@ -281,8 +281,8 @@ const endorse = Effect.fn("Wrapper.endorse")(function* (
   const unanchored = { ...fields, format, anchorGeneration, endorsedGeneration: keys.generation };
 
   return anchor === undefined
-    ? new Statement({ ...unanchored, endorsement })
-    : new Statement({ ...unanchored, anchor, endorsement });
+    ? Statement.make({ ...unanchored, endorsement })
+    : Statement.make({ ...unanchored, anchor, endorsement });
 });
 
 /**
@@ -337,7 +337,7 @@ export const seal = Effect.fn("Wrapper.seal")(function* (
     yield* suite.aead.seal(k, nonce, Redacted.value(keys.rootKey), info),
   );
 
-  return new Seal({
+  return Seal.make({
     format,
     suite: CryptoSuite.id,
     wrapperId: statement.id,
@@ -402,7 +402,7 @@ export const open = Effect.fn("Wrapper.open")(function* (
   seed: Redacted.Redacted<Uint8Array>,
 ) {
   if (sealed.format !== format || sealed.suite !== CryptoSuite.id) {
-    return yield* new E2ee.Unsupported({
+    return yield* E2ee.Unsupported.make({
       format: "wrapperSeal",
       version: sealed.format,
       suite: sealed.suite,
@@ -410,7 +410,7 @@ export const open = Effect.fn("Wrapper.open")(function* (
   }
 
   if (sealed.enc.length !== encLength || sealed.ct.length !== nonceLength + keyLength + 16) {
-    return yield* new E2ee.Malformed({ format: "wrapperSeal", reason: "length" });
+    return yield* E2ee.Malformed.make({ format: "wrapperSeal", reason: "length" });
   }
 
   const suite = yield* CryptoSuite.Service;
@@ -419,7 +419,9 @@ export const open = Effect.fn("Wrapper.open")(function* (
   const sharedSecret = yield* suite.kem
     .decapsulate(sealed.enc, Redacted.value(seed))
     .pipe(
-      Effect.mapError(() => new E2ee.Malformed({ format: "wrapperSeal", reason: "encapsulation" })),
+      Effect.mapError(() =>
+        E2ee.Malformed.make({ format: "wrapperSeal", reason: "encapsulation" }),
+      ),
     );
 
   const k = yield* suite.hkdf({
@@ -431,7 +433,7 @@ export const open = Effect.fn("Wrapper.open")(function* (
 
   const rootKey = yield* suite.aead
     .open(k, sealed.ct.subarray(0, nonceLength), sealed.ct.subarray(nonceLength), info)
-    .pipe(Effect.mapError(() => new E2ee.WrongSecret({ format: "wrapperSeal" })));
+    .pipe(Effect.mapError(() => E2ee.WrongSecret.make({ format: "wrapperSeal" })));
 
   return Redacted.make(rootKey);
 });
@@ -474,7 +476,7 @@ export const recover = Effect.fn("Wrapper.recover")(function* (
     statement.accountId === accountId &&
     Bytes.equal(derived.publicKey, statement.publicKey);
 
-  if (!fits) return yield* new E2ee.WrongSecret({ format: "wrapper" });
+  if (!fits) return yield* E2ee.WrongSecret.make({ format: "wrapper" });
 
   const origin = records.find(
     (candidate) =>

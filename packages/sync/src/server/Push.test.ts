@@ -473,6 +473,20 @@ describe.skipIf(Postgres18.socket === null)("Push on PostgreSQL 18", () => {
               args: {},
               at,
             }),
+            // A field the mutator's codec drops, which the log must drop too.
+            Command.Mutate.make({
+              mutationId: 8,
+              name: Fixture.setEnrollment.name,
+              version: 1,
+              args: {
+                notebook: lena.notebook,
+                school: world.school,
+                termId: world.term,
+                courseIds: [],
+                studentName: "MARKER-extra",
+              },
+              at,
+            }),
           ]),
         );
 
@@ -482,7 +496,7 @@ describe.skipIf(Postgres18.socket === null)("Push on PostgreSQL 18", () => {
         `;
 
         expect(outcomes).toEqual({
-          lastMutationId: 7,
+          lastMutationId: 8,
           outcomes: [
             "1 Sync.UnknownMutator",
             "2 Sync.InvalidArgs",
@@ -491,10 +505,11 @@ describe.skipIf(Postgres18.socket === null)("Push on PostgreSQL 18", () => {
             "5 Sync.BadEnvelope",
             "6 Sync.InvalidArgs",
             "7 Sync.InvalidArgs",
+            "8 Applied",
           ],
         });
 
-        expect(logged).toHaveLength(7);
+        expect(logged).toHaveLength(8);
         expect(logged.filter(({ row }) => row.includes("MARKER"))).toEqual([]);
       }),
     );
@@ -763,10 +778,10 @@ describe.skipIf(Postgres18.socket === null)("Push on PostgreSQL 18", () => {
 
         expect(
           yield* Effect.flip(service.push(lena.account, { ...request, syncEpoch: "restored" })),
-        ).toEqual(new Protocol.EpochChanged({ syncEpoch, lastMutationId: 1 }));
+        ).toEqual(Protocol.EpochChanged.make({ syncEpoch, lastMutationId: 1 }));
 
         expect(yield* Effect.flip(strict.push(lena.account, { ...request, syncEpoch }))).toEqual(
-          new Protocol.UpdateRequired({ minimum: { protocol: 1, schema: 2 } }),
+          Protocol.UpdateRequired.make({ minimum: { protocol: 1, schema: 2 } }),
         );
       }),
     );
@@ -793,7 +808,7 @@ describe.skipIf(Postgres18.socket === null)("Push on PostgreSQL 18", () => {
                       write(lena.notebook, `${client}-${mutationId}`, lena.account),
                     ]),
                   ]),
-                { discard: true },
+                { concurrency: 1, discard: true },
               ),
             { concurrency: "unbounded", discard: true },
           );

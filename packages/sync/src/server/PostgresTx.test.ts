@@ -19,7 +19,7 @@ const database = Layer.effectDiscard(
     Effect.forEach(
       ["order", "busy-a", "busy-b"],
       (space) => sql`insert into space (id, kind) values (${space}, 'note')`,
-      { discard: true },
+      { concurrency: 1, discard: true },
     ),
   ),
 ).pipe(Layer.provideMerge(Fixture.database));
@@ -95,7 +95,7 @@ describe.skipIf(Postgres18.socket === null)("PostgresTx on PostgreSQL 18", () =>
                   [`${writer}-${index}-x`, `${writer}-${index}-y`],
                   Effect.yieldNow,
                 ),
-              { discard: true },
+              { concurrency: 1, discard: true },
             ),
           { concurrency: "unbounded", discard: true },
         );

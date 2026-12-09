@@ -165,22 +165,20 @@ const interleave = <E1, R1, A2, E2, R2, A3, E3, R3>(
     const held = yield* Deferred.make<void>();
     const release = yield* Deferred.make<void>();
 
-    const first = yield* Effect.forkChild(
-      Effect.exit(
-        sql.withTransaction(
-          Effect.gen(function* () {
-            yield* locks;
-            yield* Deferred.succeed(held, undefined);
-            yield* Deferred.await(release);
+    const first = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* locks;
+          yield* Deferred.succeed(held, undefined);
+          yield* Deferred.await(release);
 
-            return yield* rest;
-          }),
-        ),
-      ),
-    );
+          return yield* rest;
+        }),
+      )
+      .pipe(Effect.exit, Effect.forkChild);
 
     yield* Deferred.await(held);
-    const second = yield* Effect.forkChild(Effect.exit(waiting));
+    const second = yield* waiting.pipe(Effect.exit, Effect.forkChild);
 
     // Without a lock to wait for, the second runs through, and the check fails on `blocked`.
     const blocked = yield* Effect.raceFirst(
@@ -523,16 +521,19 @@ describe.skipIf(Postgres18.socket === null)("Schools.publish on PostgreSQL 18", 
           yield* writer.reconcile(
             "am-wald",
             CourseOffering.Row,
-            yield* Effect.forEach(courses, (courseId) =>
-              Effect.map(
-                decodeOffering({
-                  courseId,
-                  termId: term,
-                  gradeLevels: [11],
-                  classIds: [],
-                }),
-                (row) => ({ id: `${courseId}@${term}`, row }),
-              ),
+            yield* Effect.forEach(
+              courses,
+              (courseId) =>
+                Effect.map(
+                  decodeOffering({
+                    courseId,
+                    termId: term,
+                    gradeLevels: [11],
+                    classIds: [],
+                  }),
+                  (row) => ({ id: `${courseId}@${term}`, row }),
+                ),
+              { concurrency: 1 },
             ),
           );
 
@@ -550,11 +551,14 @@ describe.skipIf(Postgres18.socket === null)("Schools.publish on PostgreSQL 18", 
             .createMany(
               Course.Space,
               "am-wald",
-              yield* Effect.forEach(courses, (key) =>
-                Effect.map(Schools.courseSpace(School.Id.make("am-wald"), key), (id) => ({
-                  id,
-                  key,
-                })),
+              yield* Effect.forEach(
+                courses,
+                (key) =>
+                  Effect.map(Schools.courseSpace(School.Id.make("am-wald"), key), (id) => ({
+                    id,
+                    key,
+                  })),
+                { concurrency: 1 },
               ),
             )
             .pipe(

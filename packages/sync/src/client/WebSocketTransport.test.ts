@@ -100,7 +100,7 @@ describe("WebSocketTransport.fromSocket", () => {
       );
 
       const { connected, client } = yield* connectTo(socket);
-      const call = yield* Effect.forkScoped(Effect.exit(client["Sync.pull"](pull)));
+      const call = yield* client["Sync.pull"](pull).pipe(Effect.exit, Effect.forkScoped);
       yield* TestClock.adjust(0);
 
       expect(opened).toHaveLength(1);
@@ -145,7 +145,7 @@ describe("Supervisor.overRpc", () => {
 
         const connected = yield* WebSocketTransport.fromSocket(socket);
         const { remote } = yield* Supervisor.overRpc(connected, pull.contract);
-        yield* Effect.forkScoped(Effect.exit(remote.pull(pull)));
+        yield* remote.pull(pull).pipe(Effect.exit, Effect.forkScoped);
         yield* TestClock.adjust(0);
       }
 

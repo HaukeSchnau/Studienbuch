@@ -157,16 +157,19 @@ export const decodeView = <Fields extends Sync.Fields>(
   );
 
   return (rows: ReadonlyArray<object>) =>
-    Effect.forEach(rows, (row) =>
-      Effect.zipWith(
-        decodeIdentity(row),
-        decodeFields(
-          Object.fromEntries(
-            Object.entries(row).filter(([name, value]) => value !== null || !optional.has(name)),
+    Effect.forEach(
+      rows,
+      (row) =>
+        Effect.zipWith(
+          decodeIdentity(row),
+          decodeFields(
+            Object.fromEntries(
+              Object.entries(row).filter(([name, value]) => value !== null || !optional.has(name)),
+            ),
           ),
+          (identity, fields) => ({ ...identity, ...fields }),
         ),
-        (identity, fields) => ({ ...identity, ...fields }),
-      ),
+      { concurrency: 1 },
     );
 };
 

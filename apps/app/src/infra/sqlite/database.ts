@@ -44,7 +44,7 @@ export const remove: Databases.Remove = (location) =>
     ? Effect.void
     : Effect.tryPromise({
         try: () => SQLite.deleteDatabaseAsync(file(location)),
-        catch: (cause) => new Databases.RemoveFailed({ cause }),
+        catch: (cause) => Databases.RemoveFailed.make({ cause }),
       }).pipe(
         Effect.catchIf(
           (error) => notFound(error.cause),
@@ -60,7 +60,7 @@ export const removeLeftovers: Databases.RemoveLeftovers = Effect.gen(function* (
 
   const existed = yield* Effect.tryPromise({
     try: () => SQLite.deleteDatabaseAsync("studienbuch.db"),
-    catch: (cause) => new Databases.RemoveFailed({ cause }),
+    catch: (cause) => Databases.RemoveFailed.make({ cause }),
   }).pipe(
     Effect.as(true),
     Effect.catchIf(

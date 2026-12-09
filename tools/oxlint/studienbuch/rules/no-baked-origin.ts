@@ -1,4 +1,4 @@
-import { defineRule, type ESTree } from "@oxlint/plugins";
+import { defineRule, type ESTree } from "vite-plus/lint/plugins";
 
 import { isStringLiteral } from "../syntax.ts";
 import { clientCode, type Scope } from "../scope.ts";
@@ -12,7 +12,7 @@ const OWN_ORIGIN =
   /(?:(?:https?|wss?):)?\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|(?:[\w-]+\.)*studienbuch\.(?:app|schnau\.dev))(?![\w.-])/iu;
 
 /** Client code reaches the server through its own origin, never through a literal host. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

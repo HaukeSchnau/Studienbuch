@@ -22,11 +22,10 @@ export * as Layers from "./Layers.ts";
 
 // Before anyone signs in: finish the sign-outs an earlier run left, drop a sign-up's card that a
 // kept session replaced, and delete what M0 builds kept.
-const start = Effect.all([
-  Forgetting.resume(AccountDatabase.remove),
-  DeviceSessions.tidy,
-  removeLeftovers,
-]);
+const start = Effect.all(
+  [Forgetting.resume(AccountDatabase.remove), DeviceSessions.tidy, removeLeftovers],
+  { concurrency: 1 },
+);
 
 /**
  * Everything a device has before anyone signs in: the server, the sessions of the accounts signed

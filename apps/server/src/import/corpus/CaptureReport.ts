@@ -77,11 +77,13 @@ const line = ({ date, entry }: Lesson) => {
 
 /** The school days of the last full week before the capture, as its lessons were then. */
 const weekBefore = Effect.fn("CaptureReport.weekBefore")(function* (manifest: Corpus.Manifest) {
-  const captured = yield* decodeDate(DateTime.formatIsoDate(manifest.capturedAt));
+  const captured = yield* manifest.capturedAt.pipe(DateTime.formatIsoDate, decodeDate);
   const monday = CivilTime.addDays(captured, 1 - CivilTime.dayOfWeek(captured) - 7);
 
-  return yield* Effect.forEach([0, 1, 2, 3, 4], (offset) =>
-    encodeDate(CivilTime.addDays(monday, offset)),
+  return yield* Effect.forEach(
+    [0, 1, 2, 3, 4],
+    (offset) => encodeDate(CivilTime.addDays(monday, offset)),
+    { concurrency: 1 },
   );
 });
 

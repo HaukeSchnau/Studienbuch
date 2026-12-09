@@ -30,8 +30,10 @@ layer(NodeServices.layer)("The shipped migrations", (it) => {
           }
         }
 
-        const modules = yield* Effect.forEach([config.schema ?? []].flat(), (schema) =>
-          Effect.promise((): Promise<object> => import(path.join(root, schema))),
+        const modules = yield* Effect.forEach(
+          [config.schema ?? []].flat(),
+          (schema) => Effect.promise((): Promise<object> => import(path.join(root, schema))),
+          { concurrency: 1 },
         );
 
         const shipped = yield* Effect.promise(() => reconstruct(Object.fromEntries(snapshots)));

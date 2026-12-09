@@ -35,6 +35,7 @@ const lines = Effect.flatMap(fixture("wire.jsonl"), (text) =>
   Effect.forEach(
     text.split("\n").filter((line) => line !== ""),
     (line, index) => Effect.map(decodeLine(line), (decoded) => ({ line: index + 1, ...decoded })),
+    { concurrency: 1 },
   ),
 );
 
@@ -66,7 +67,7 @@ const Frame = Schema.Union([
     id: RequestId,
     tag: Schema.String,
     payload: Schema.Json,
-    headers: Schema.Array(Schema.mutable(Schema.Tuple([Schema.String, Schema.String]))),
+    headers: Schema.Tuple([Schema.String, Schema.String]).pipe(Schema.mutable, Schema.Array),
   }),
   Schema.TaggedStruct("Exit", { requestId: RequestId, exit: ExitEncoded }),
   Schema.TaggedStruct("Chunk", { requestId: RequestId, values: Schema.NonEmptyArray(Schema.Json) }),

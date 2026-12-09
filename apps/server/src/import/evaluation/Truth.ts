@@ -4,7 +4,7 @@
  * the exams. It reads the corpus through the recorded client, as of the capture's end.
  */
 import type { WebUntisClient } from "@schnau/webuntis-api";
-import type { Schoolyear, TimetableEntryDay } from "@schnau/webuntis-api/schemas";
+import type { Schoolyear, TimetableEntryDay, TimetableFilter } from "@schnau/webuntis-api/schemas";
 import { CivilTime } from "@stu/core";
 import * as Arr from "effect/Array";
 import type * as DateTime from "effect/DateTime";
@@ -34,7 +34,23 @@ export interface View {
   readonly weeks: ReadonlySet<string>;
   /** Days WebUntis hid from the capture's account. They hold no entries and aren't measured. */
   readonly hidden: ReadonlySet<string>;
+  /** A student's classes, as the student directory of each school year read dates them. */
+  readonly classes: ReadonlyArray<ClassAssignment>;
 }
+
+/** A student in a class, by its short name, from `start` to `end`, both inclusive. */
+export interface ClassAssignment {
+  readonly name: string;
+  readonly start: string;
+  readonly end: string;
+}
+
+/** A student's classes on `date`. */
+export const classesOn = (view: Pick<View, "classes">, date: string) => [
+  ...new Set(
+    view.classes.flatMap(({ name, start, end }) => (start <= date && date <= end ? [name] : [])),
+  ),
+];
 
 export interface Truth {
   /** Monday to Friday of every captured range, within a school year. */
@@ -97,44 +113,58 @@ const readEntries = (
     ? client.timetable.getEntriesForResources({ resourceType: type, resources, ...range }).pipe(
         Effect.orDie,
         Effect.flatMap((results) =>
-          Effect.forEach(results, ({ resource, result }) =>
-            // A school day WebUntis left out or wouldn't show, or explained with an error, is no
-            // evidence of an empty timetable. A day it hid from the account is left out instead.
-            Result.isSuccess(result) &&
-            result.success.errors.length === 0 &&
-            result.success.days.every(
-              (day) => WebUntisEntry.shown(day) || WebUntisEntry.hidden(day),
-            ) &&
-            schoolDays.every((day) => result.success.days.some((each) => each.date.startsWith(day)))
-              ? Effect.succeed({
-                  resource,
-                  days: result.success.days.filter(WebUntisEntry.shown),
-                  hidden: result.success.days
-                    .filter(WebUntisEntry.hidden)
-                    .map((day) => day.date.slice(0, 10)),
-                })
-              : Effect.fail(new Incomplete({ read: `${type} ${resource} ${range.start}` })),
+          Effect.forEach(
+            results,
+            ({ resource, result }) =>
+              // A school day WebUntis left out or wouldn't show, or explained with an error, is no
+              // evidence of an empty timetable. A day it hid from the account is left out instead.
+              Result.isSuccess(result) &&
+              result.success.errors.length === 0 &&
+              result.success.days.every(
+                (day) => WebUntisEntry.shown(day) || WebUntisEntry.hidden(day),
+              ) &&
+              schoolDays.every((day) =>
+                result.success.days.some((each) => each.date.startsWith(day)),
+              )
+                ? Effect.succeed({
+                    resource,
+                    days: result.success.days.filter(WebUntisEntry.shown),
+                    hidden: result.success.days
+                      .filter(WebUntisEntry.hidden)
+                      .map((day) => day.date.slice(0, 10)),
+                  })
+                : Effect.fail(Incomplete.make({ read: `${type} ${resource} ${range.start}` })),
+            { concurrency: 1 },
           ),
         ),
       )
     : Effect.succeed([]);
 
-const incomplete = (read: string) => () => new Incomplete({ read });
+const incomplete = (read: string) => () => Incomplete.make({ read });
 
-type Range = { readonly start: string; readonly end: string };
+interface Range {
+  readonly start: string;
+  readonly end: string;
+}
 
 /** The parts of `a` that lie within `b`. */
 const within = (a: Range, b: Range): ReadonlyArray<Range> => {
-  const start = [a.start, b.start].sort()[1] ?? a.start;
-  const end = [a.end, b.end].sort()[0] ?? a.end;
+  const start = [a.start, b.start].toSorted()[1] ?? a.start;
+  const end = [a.end, b.end].toSorted()[0] ?? a.end;
 
   return start <= end ? [{ start, end }] : [];
 };
 
-/** Each student's, teacher's and room's timetable on the school days of `ranges`. */
-const readViews = Effect.fn("Truth.readViews")(function* (
+/**
+ * The timetables of the students `reads` names, of the teachers and of the rooms, those of `types`
+ * only, on the school days of `ranges`. Teachers and rooms are resolved through their directories
+ * whichever types are read.
+ */
+export const readViews = Effect.fn("Truth.readViews")(function* (
   client: WebUntisClient["Service"],
   ranges: ReadonlyArray<Range>,
+  types: ReadonlyArray<ViewType>,
+  reads: (student: TimetableFilter["students"][number]) => boolean,
 ) {
   const years = yield* client.schoolyears.list.pipe(Effect.mapError(incomplete("school years")));
   const views = new Map<string, View>();
@@ -162,10 +192,22 @@ const readViews = Effect.fn("Truth.readViews")(function* (
           .getFilter({ resourceType, start, end })
           .pipe(Effect.mapError(incomplete(`${resourceType} directory ${year.id}`)));
 
-      // The capture reads the upper school's students only, so only they have a truth.
-      const students = (yield* directory("STUDENT")).students
-        .filter(CapturePlan.upperSchool)
-        .map((each) => each.student);
+      const ofStudents = types.includes("STUDENT")
+        ? (yield* directory("STUDENT")).students.filter(reads)
+        : [];
+
+      const students = ofStudents.map((each) => each.student);
+
+      const classesOf = new Map(
+        ofStudents.map((each) => [
+          each.student.id,
+          each.classes.map(({ class: ofStudent, dateRange }): ClassAssignment => ({
+            name: ofStudent.shortName,
+            start: dateRange.start.slice(0, 10),
+            end: dateRange.end.slice(0, 10),
+          })),
+        ]),
+      );
 
       const teachers = (yield* directory("TEACHER")).teachers.map((each) => each.teacher);
       const rooms = (yield* directory("ROOM")).rooms.map((each) => each.room);
@@ -175,11 +217,26 @@ const readViews = Effect.fn("Truth.readViews")(function* (
       const idsOf = (names: ReadonlyArray<string>, directory_: ReadonlyMap<string, number>) =>
         names.flatMap((name) => Option.toArray(Option.fromNullishOr(directory_.get(name))));
 
-      const entriesOf = (timetable: ReadonlyArray<TimetableEntryDay>) =>
+      // A teacher's or room's view leaves out the view's own resource unless a change added it,
+      // as a class's view does its class, so it counts among the current ones.
+      const withOwn = (
+        ids: ReadonlyArray<number>,
+        removed: ReadonlyArray<number>,
+        own: number | undefined,
+      ) => (own === undefined || ids.includes(own) || removed.includes(own) ? ids : [...ids, own]);
+
+      const entriesOf = (
+        timetable: ReadonlyArray<TimetableEntryDay>,
+        type: ViewType,
+        resource: number,
+      ) =>
         timetable.flatMap((day) =>
           day.gridEntries.map((entry): Metrics.TruthEntry => {
             const teacherNames = WebUntisEntry.names(entry, "TEACHER");
             const roomNames = WebUntisEntry.names(entry, "ROOM");
+            const classNames = WebUntisEntry.names(entry, "CLASS");
+            const previousTeachers = idsOf(teacherNames.removed, teacherIds);
+            const previousRooms = idsOf(roomNames.removed, roomIds);
 
             return {
               date: day.date.slice(0, 10),
@@ -187,20 +244,32 @@ const readViews = Effect.fn("Truth.readViews")(function* (
               start: Option.getOrElse(WebUntisEntry.timeOfDay(entry.duration.start), () => -1),
               end: Option.getOrElse(WebUntisEntry.timeOfDay(entry.duration.end), () => -1),
               status: WebUntisEntry.status(entry),
-              teachers: idsOf(teacherNames.current, teacherIds),
-              rooms: idsOf(roomNames.current, roomIds),
-              previousTeachers: idsOf(teacherNames.removed, teacherIds),
-              previousRooms: idsOf(roomNames.removed, roomIds),
+              teachers: withOwn(
+                idsOf(teacherNames.current, teacherIds),
+                previousTeachers,
+                type === "TEACHER" ? resource : undefined,
+              ),
+              rooms: withOwn(
+                idsOf(roomNames.current, roomIds),
+                previousRooms,
+                type === "ROOM" ? resource : undefined,
+              ),
+              previousTeachers,
+              previousRooms,
+              plannedTeachers: idsOf(teacherNames.planned, teacherIds),
               subjects: WebUntisEntry.names(entry, "SUBJECT").current,
+              classes: [...new Set([...classNames.current, ...classNames.removed])].toSorted(),
             };
           }),
         );
 
-      for (const [type, resources] of [
-        ["STUDENT", students],
-        ["TEACHER", teachers],
-        ["ROOM", rooms],
-      ] as const) {
+      for (const [type, resources] of (
+        [
+          ["STUDENT", students],
+          ["TEACHER", teachers],
+          ["ROOM", rooms],
+        ] as const
+      ).filter(([type]) => types.includes(type))) {
         const names = new Map(resources.map(({ id, shortName }) => [id, shortName]));
 
         const timetables = yield* readEntries(
@@ -224,14 +293,17 @@ const readViews = Effect.fn("Truth.readViews")(function* (
             // Overlapping ranges read some days twice; each entry counts once.
             entries: [
               ...new Map(
-                [...(earlier?.entries ?? []), ...entriesOf(timetable)].map((entry) => [
-                  `${entry.date} ${entry.ids.join("+")}`,
-                  entry,
-                ]),
+                [...(earlier?.entries ?? []), ...entriesOf(timetable, type, resource)].map(
+                  (entry) => [`${entry.date} ${entry.ids.join("+")}`, entry],
+                ),
               ).values(),
             ],
             weeks: new Set([...(earlier?.weeks ?? []), ...weeks]),
             hidden: new Set([...(earlier?.hidden ?? []), ...hidden]),
+            classes: [
+              ...(earlier?.classes ?? []),
+              ...(type === "STUDENT" ? (classesOf.get(resource) ?? []) : []),
+            ],
           });
         }
       }
@@ -268,13 +340,29 @@ const halvesOf = Effect.fn("Truth.halvesOf")(function* (
   return halves;
 }, Effect.orDie);
 
+/**
+ * The kinds of views the corpus holds. An export of the source store has no teacher or room
+ * views, so their measures say they measured nothing instead of the truth failing.
+ */
+export const typesIn = (corpus: Corpus.Corpus): ReadonlyArray<ViewType> =>
+  viewTypes.filter((type) =>
+    [...corpus.reads.keys()].some((path) => path.includes(`/entries/${type}/`)),
+  );
+
 /** What WebUntis showed at the capture's end. */
 export const build = Effect.fn("Truth.build")(function* (corpus: Corpus.Corpus) {
   const { client } = yield* RecordedWebUntis.make(corpus.reads, {
     asOf: corpus.manifest.capturedAt,
   });
 
-  const { views, read, parts, entries, years } = yield* readViews(client, corpus.manifest.ranges);
+  const { views, read, parts, entries, years } = yield* readViews(
+    client,
+    corpus.manifest.ranges,
+    typesIn(corpus),
+    // The capture reads the upper school's students only, so only they have a truth.
+    CapturePlan.upperSchool,
+  );
+
   const exams: Array<Metrics.TruthExam> = [];
 
   for (const { year, start, end } of parts) {
@@ -299,7 +387,7 @@ export const build = Effect.fn("Truth.build")(function* (corpus: Corpus.Corpus) 
   const appData = yield* client.app.getData.pipe(Effect.mapError(incomplete("app data")));
 
   return {
-    days: [...weekOf.keys()].sort(),
+    days: [...weekOf.keys()].toSorted(),
     weekOf,
     views: [...views.values()],
     changes: entries.filter((entry) => entry.status !== "Regular"),
@@ -330,5 +418,7 @@ export const entriesAt = Effect.fn("Truth.entriesAt")(function* (
   return (yield* readViews(
     client,
     corpus.manifest.ranges.flatMap((captured) => within(captured, range)),
+    typesIn(corpus),
+    CapturePlan.upperSchool,
   )).entries;
 });

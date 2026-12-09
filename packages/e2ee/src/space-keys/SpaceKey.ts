@@ -135,7 +135,7 @@ const unsupported = (
 ) =>
   record.format === 1 && record.suite === CryptoSuite.id
     ? Effect.void
-    : Effect.fail(new E2ee.Unsupported({ format, version: record.format, suite: record.suite }));
+    : Effect.fail(E2ee.Unsupported.make({ format, version: record.format, suite: record.suite }));
 
 /** The keyEpoch's key first, then strictly older epochs. */
 const ordered = (keys: ReadonlyArray<EpochKey>) =>
@@ -163,15 +163,15 @@ export const box = Effect.fn("SpaceKey.box")(function* (
   const suite = yield* CryptoSuite.Service;
 
   if (!ordered(keys)) {
-    return yield* new E2ee.Malformed({ format: "keyBox", reason: "keys not newest first" });
+    return yield* E2ee.Malformed.make({ format: "keyBox", reason: "keys not newest first" });
   }
 
   if (!(yield* suite.kem.validate(recipient.sealingKey))) {
-    return yield* new E2ee.Malformed({ format: "keyBox", reason: "sealing key" });
+    return yield* E2ee.Malformed.make({ format: "keyBox", reason: "sealing key" });
   }
 
   if (!(yield* AccountKey.verifySignatures(recipient))) {
-    return yield* new E2ee.Untrusted({ format: "keyBox", reason: "signature" });
+    return yield* E2ee.Untrusted.make({ format: "keyBox", reason: "signature" });
   }
 
   const header: BoxHeader = {
@@ -188,7 +188,7 @@ export const box = Effect.fn("SpaceKey.box")(function* (
 
   const { sharedSecret, enc } = yield* suite.kem
     .encapsulate(recipient.sealingKey)
-    .pipe(Effect.mapError(() => new E2ee.Malformed({ format: "keyBox", reason: "sealing key" })));
+    .pipe(Effect.mapError(() => E2ee.Malformed.make({ format: "keyBox", reason: "sealing key" })));
 
   const k = yield* boxKey(sharedSecret, info);
   const nonce = yield* suite.randomBytes(nonceLength);
@@ -206,7 +206,7 @@ export const box = Effect.fn("SpaceKey.box")(function* (
     yield* Effect.fromResult(boxSigned(unsigned)),
   );
 
-  return new KeyBox({ ...unsigned, signature });
+  return KeyBox.make({ ...unsigned, signature });
 });
 
 const authorIs = (record: AccountKey.Record, account: string, generation: number) =>
@@ -247,7 +247,7 @@ export const openBox = Effect.fn("SpaceKey.openBox")(function* (
     keyBox.author === recipient.accountId && keyBox.authorGeneration !== recipient.generation;
 
   if (ownOlder || !authorIs(author, keyBox.author, keyBox.authorGeneration)) {
-    return yield* new E2ee.Untrusted({ format: "keyBox", reason: "chain" });
+    return yield* E2ee.Untrusted.make({ format: "keyBox", reason: "chain" });
   }
 
   const expected: BoxBody = {
@@ -265,29 +265,31 @@ export const openBox = Effect.fn("SpaceKey.openBox")(function* (
   const message = yield* Effect.fromResult(boxSigned(expected));
 
   if (!(yield* suite.sign.verify(author.signingKey, message, keyBox.signature))) {
-    return yield* new E2ee.Untrusted({ format: "keyBox", reason: "signature" });
+    return yield* E2ee.Untrusted.make({ format: "keyBox", reason: "signature" });
   }
 
   if (keyBox.enc.length !== encLength || keyBox.ct.length < nonceLength + 16) {
-    return yield* new E2ee.Malformed({ format: "keyBox", reason: "length" });
+    return yield* E2ee.Malformed.make({ format: "keyBox", reason: "length" });
   }
 
   const info = yield* Effect.fromResult(boxInfo(expected));
 
   const sharedSecret = yield* suite.kem
     .decapsulate(keyBox.enc, Redacted.value(recipient.sealingSeed))
-    .pipe(Effect.mapError(() => new E2ee.Malformed({ format: "keyBox", reason: "encapsulation" })));
+    .pipe(
+      Effect.mapError(() => E2ee.Malformed.make({ format: "keyBox", reason: "encapsulation" })),
+    );
 
   const k = yield* boxKey(sharedSecret, info);
 
   const payload = yield* suite.aead
     .open(k, keyBox.ct.subarray(0, nonceLength), keyBox.ct.subarray(nonceLength), info)
-    .pipe(Effect.mapError(() => new E2ee.WrongSecret({ format: "keyBox" })));
+    .pipe(Effect.mapError(() => E2ee.WrongSecret.make({ format: "keyBox" })));
 
   const keys = readKeys(payload);
 
   if (keys === undefined || keys[0]?.epoch !== keyBox.keyEpoch || !ordered(keys)) {
-    return yield* new E2ee.Malformed({ format: "keyBox", reason: "payload" });
+    return yield* E2ee.Malformed.make({ format: "keyBox", reason: "payload" });
   }
 
   return keys;
@@ -346,7 +348,7 @@ export const link = Effect.fn("SpaceKey.link")(function* (
     yield* Effect.fromResult(linkSigned(unsigned)),
   );
 
-  return new HistoryLink({ ...unsigned, signature });
+  return HistoryLink.make({ ...unsigned, signature });
 });
 
 /** Whether the link is signed by `author`, the key record of its author at `authorGeneration`. */
@@ -374,7 +376,7 @@ export const openLink = Effect.fn("SpaceKey.openLink")(function* (
   const suite = yield* CryptoSuite.Service;
 
   if (!authorIs(author, historyLink.author, historyLink.authorGeneration)) {
-    return yield* new E2ee.Untrusted({ format: "historyLink", reason: "chain" });
+    return yield* E2ee.Untrusted.make({ format: "historyLink", reason: "chain" });
   }
 
   const expected: LinkBody = {
@@ -389,13 +391,13 @@ export const openLink = Effect.fn("SpaceKey.openLink")(function* (
   const message = yield* Effect.fromResult(linkSigned(expected));
 
   if (!(yield* suite.sign.verify(author.signingKey, message, historyLink.signature))) {
-    return yield* new E2ee.Untrusted({ format: "historyLink", reason: "signature" });
+    return yield* E2ee.Untrusted.make({ format: "historyLink", reason: "signature" });
   }
 
   const { ct } = historyLink;
 
   if (ct.length !== nonceLength + keyLength + 16 || current.epoch < 1) {
-    return yield* new E2ee.Malformed({ format: "historyLink", reason: "length" });
+    return yield* E2ee.Malformed.make({ format: "historyLink", reason: "length" });
   }
 
   const previous = yield* suite.aead
@@ -405,7 +407,7 @@ export const openLink = Effect.fn("SpaceKey.openLink")(function* (
       ct.subarray(nonceLength),
       yield* Effect.fromResult(linkAad(expected)),
     )
-    .pipe(Effect.mapError(() => new E2ee.WrongSecret({ format: "historyLink" })));
+    .pipe(Effect.mapError(() => E2ee.WrongSecret.make({ format: "historyLink" })));
 
   return { epoch: current.epoch - 1, key: Redacted.make(previous) } satisfies EpochKey;
 });

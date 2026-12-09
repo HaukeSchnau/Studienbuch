@@ -76,7 +76,7 @@ export class Authenticator extends Context.Service<
      */
     readonly available: Effect.Effect<boolean>;
   }
->()("Passkeys.Authenticator") {}
+>()("@stu/app/infra/passkeys/Passkeys/Authenticator") {}
 
 /** A registration's PRF answer, from its `enabled` flag and first output. */
 export const createdPrf = (
@@ -131,17 +131,17 @@ export const failure = (thrown: unknown): Cancelled | Failed => {
 
   const detail = names.join(": ") || "unknown";
 
-  if (names.some((name) => cancelled.has(name))) return new Cancelled();
+  if (names.some((name) => cancelled.has(name))) return Cancelled.make();
 
-  if (names.includes("NotSupportedError")) return new Failed({ reason: "unsupported", detail });
+  if (names.includes("NotSupportedError")) return Failed.make({ reason: "unsupported", detail });
 
   if (names.some((name) => registered.has(name))) {
-    return new Failed({ reason: "already-registered", detail });
+    return Failed.make({ reason: "already-registered", detail });
   }
 
-  if (names.includes("NoCredentials")) return new Failed({ reason: "no-passkey", detail });
+  if (names.includes("NoCredentials")) return Failed.make({ reason: "no-passkey", detail });
 
-  if (names.includes("ERR_BIOMETRIC")) return new Failed({ reason: "no-biometrics", detail });
+  if (names.includes("ERR_BIOMETRIC")) return Failed.make({ reason: "no-biometrics", detail });
 
-  return new Failed({ reason: "failed", detail });
+  return Failed.make({ reason: "failed", detail });
 };

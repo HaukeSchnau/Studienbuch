@@ -26,10 +26,6 @@ Before adding functionality, check whether shared logic belongs in its own modul
 
 I like ambitious ideas, simple systems, and software that feels obvious. Do not preserve complexity just because it already exists. Do not introduce machinery because it looks architecturally impressive. Understand the real constraint, then fight for the smallest model that makes the correct behavior unsurprising.
 
-Channel both "measure twice, cut once" and "yagni". Fight scope creep. Try to honor the dev's intent in both a minimal and realistic fashion.
-
-The rest of this document is meant to help you navigate the codebase and make changes effectively. Think of these instructions less as "hard rules", more as "good defaults". The developer's preferences should be able to override anything here.
-
 ## Glossary
 
 People:
@@ -76,13 +72,12 @@ The domain. UI copy is German, code is English:
 |                     | `Refusal`               | A mutator's typed reason to reject a change, shown as "Nicht übernommen"                         |
 | Schlüssel           | `SpaceKey`              | The key of one encrypted space in one key epoch. Only members' devices hold it                   |
 
-## The five ways to hurt yourself
+## The four ways to hurt yourself
 
-1. **Killing by pattern.** Kill only a PID you captured at spawn, or the owner of your port from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is your worktree. Your own agent process has this worktree's path in its argv, and the host runs other agents' dev servers.
-2. **Logging the school out of WebUntis.** Two logins with one WebUntis account log each other out, and beta's import logs in on schedule with the IGS account. Develop and test the import against the anonymized corpus. A live login needs Hauke's go and beta's import paused first: `ssh srv-2 sudo -n fleet console studienbuch-beta import pause --by <you>` returns once no run reads, and `import resume --by <you>` ends it after the login. The import pauses itself after a refused password or two lost sessions in a row; `import status` says so, and `import resume --by import` ends that pause. Accounts: beta's import, webuntis-api's live tests and the M2 corpus capture share one IGS account, so every live test or capture runs `import pause --by <ref>` first and `import resume --by <ref>` after, and a capture and a live test never overlap. Legacy production (studienbuch.app) never logs into WebUntis.
-3. **Baking in an origin.** One web build serves every preview, beta and later prod. `EXPO_PUBLIC_API_URL` exists for native builds only, set for the store builds in `.calder/ci.ts`.
-4. **Leaking plaintext.** Content of encrypted tables exists in plaintext only on devices. Logs, spans, error messages, the command log, Postgres, dumps and the blob store carry ids, tags and ciphertext. Real names and real student data stay out of fixtures, logs and the repository.
-5. **Changing srv-2 by hand.** Previews, beta, their databases and the app stores change only through the pipeline (Calder and the Alchemy stack). Reading status and logs is fine. Anything that writes needs Hauke's go at the time.
+1. **Logging the school out of WebUntis.** Two logins with one WebUntis account log each other out, and beta's import logs in on schedule with the IGS account. Develop and test the import against the anonymized corpus. A live login needs Hauke's go and beta's import paused first: `ssh srv-2 sudo -n fleet console studienbuch-beta import pause --by <you>` returns once no run reads, and `import resume --by <you>` ends it after the login. The import pauses itself after a refused password or two lost sessions in a row; `import status` says so, and `import resume --by import` ends that pause. Accounts: beta's import, webuntis-api's live tests and the M2 corpus capture share one IGS account, so every live test or capture runs `import pause --by <ref>` first and `import resume --by <ref>` after, and a capture and a live test never overlap. Legacy production (studienbuch.app) never logs into WebUntis.
+2. **Baking in an origin.** One web build serves every preview, beta and later prod. `EXPO_PUBLIC_API_URL` exists for native builds only, set for the store builds in `.calder/ci.ts` and for simulator builds by `apps/app/build-ios-simulator.sh`.
+3. **Leaking plaintext.** Content of encrypted tables exists in plaintext only on devices. Logs, spans, error messages, the command log, Postgres, dumps and the blob store carry ids, tags and ciphertext. Real names and real student data stay out of fixtures, logs and the repository. School data follows the same rule in logs and spans: `Telemetry.textless` writes a failure as its tags, codes and frames, never its message, and log messages and annotations take ids, tags and counts, never a value turned into text. `main.test.ts` seeds invented names into a school and finds none in what the server logs.
+4. **Changing srv-2 by hand.** Previews, beta, their databases and the app stores change only through the pipeline (Calder and the Alchemy stack). Reading status and logs is fine. Anything that writes needs Hauke's go at the time.
 
 ## Hit every surface
 
@@ -107,7 +102,8 @@ devenv on localhost is the dev environment, one instance per worktree ([ADR 0006
 - `studienbuch-console <command>` runs the operator CLI against this worktree's database, for example `studienbuch-console status`.
 - Release builds come from the flake: `nix build .#packages.x86_64-linux.bundle`, and `nix build .#checks.x86_64-linux.serverSmoke` or `.closureGuard`. After a change to `pnpm-lock.yaml`, run `vp run nix:update-hash` and commit `nix/pnpm-deps.json`; until then the release build fails and names that command. Build on the tower or dev-hauke rather than srv-2.
 - Test in browsers, iOS simulators and Android emulators whenever it helps. That never needs permission. Use agent-browser or Playwright against localhost, and run iOS work on m1 through `builder-control`.
-- Stop what you started, by the PID you captured (rule 1).
+- On m1, `apps/app/build-ios-simulator.sh [<server URL>]` builds the simulator app. Run it in a git clone of your pushed bookmark in its own `~/Developer/<task>/`, and delete that clone when you hand back. It installs the dependencies, runs `expo prebuild` and `pod install`, runs `xcodebuild` through `builder-control`, writes each step's log to `apps/app/build/` and prints the `.app`'s path. The server defaults to beta; pass a preview's URL or a dev instance tunnelled to m1's localhost. Fix or extend this script rather than writing your own.
+- Stop what you started, by the PID you captured. If you lost it, the owner of your port in `ss -H -ltnp` is yours once its `/proc/<pid>/cwd` is your worktree.
 - Commands have one home each, and there is no Justfile ([ADR 0009](docs/adr/0009-no-justfile.md)): tools run directly (`vp check`, `vp test`), a package's commands are scripts in its `package.json` run with `vp run`, long-running processes belong to devenv, and CI is `.calder/ci.ts`.
 
 ## Test data
@@ -115,7 +111,7 @@ devenv on localhost is the dev environment, one instance per worktree ([ADR 0006
 An empty database is a bad test.
 
 - The demo school: `prepare` seeds it deterministically when `STUDIENBUCH_DEMO_SCHOOL=seed`, with personas: two students, and later a teacher and a parent. On dev instances and previews, the welcome and sign-in screens show "Anmelden als Lena" and "Anmelden als Tom", which sign in without a password. The server decides: the app shows them when `System.info` names a development or preview server, and `Demo.signIn` refuses on every other. On beta the personas sign in with the demo password only.
-- The import runs against an anonymized WebUntis corpus that lives outside this public repository. Real WebUntis data stays out of the tree. `vp run import:eval` in `apps/server` measures an import against a corpus; by default it uses TinySchool, an invented school in the tree that every pull request runs on. CI's `import-eval` step also measures every import change on the pinned real corpus against `baseline.json`, which `calder check` can't read, so before pushing an import change run `vp run corpus:fetch --pinned` and `vp run import:eval --corpus pinned --against baseline` there. A change that moves a number updates `baseline.json` in the same commit (`--json src/import/evaluation/baseline.json`).
+- The import runs against an anonymized WebUntis corpus that lives outside this public repository. Real WebUntis data stays out of the tree. `vp run import:eval` in `apps/server` measures an import against a corpus; by default it uses TinySchool, an invented school in the tree that every pull request runs on. `--corpus synthetic` measures the synthetic school, generated from the aggregates in `src/import/synthetic/calibration.json`; once a school signs an AVV, it is the realistic data agents work on (D112). CI's `import-eval-synthetic` step gates it against `baseline.json`, and `import-eval` also measures every import change on the pinned real corpus, which `calder check` can't read, so before pushing an import change run `vp run corpus:fetch --pinned` and `vp run import:eval --corpus pinned --against baseline` there. A change that moves a number updates `baseline.json` in the same commit (`--against baseline --json src/import/evaluation/baseline.json`, once per corpus).
 - E2E tests create their own school per run, so they can run against previews and beta without a reset.
 
 ## Verifying
@@ -150,7 +146,7 @@ Most code changes need no documentation change, because agents can read the code
 - `docs/architecture/` holds the atlas, the map of modules and data flows. [Architecture](#architecture) says when it changes.
 - `docs/adr/` holds one decision per file: the context, the decision and why, in a few sentences. Write one when a decision is hard to reverse, surprising without context, and the result of a real trade-off. A changed decision gets a new ADR that supersedes the old one.
 - `docs/product/` holds the legacy behavior catalogue and the scenario contracts. A scenario states a user-visible rule independent of any test runner; the E2E test implements it.
-- `docs/operations/` will hold procedures for running, releasing and debugging. Create it with the first one.
+- `docs/operations/` holds procedures for running, releasing and debugging, such as the service worker's kill switch.
 - `docs/internals/` holds guides for agents working on the code, such as the review guide.
 - Document reasons and constraints the code can't show. Leave out feature lists, field lists, control-flow narration and PR summaries. When a documented decision changes, rewrite the text instead of appending.
 - Plans, research notes and scratch files stay out of the tree. The rewrite's roadmap and design documents are at <https://files.schnau.dev/html/studienbuch-roadmap/> (Tailnet), and ADRs link into them.
@@ -160,8 +156,6 @@ Most code changes need no documentation change, because agents can read the code
 Every synced row lives in exactly one space: a student's notebook, a school, a course, and later chats and family spaces. Membership is the only read rule. Devices push commands and pull rows. A command runs its mutator from `packages/core` against local SQLite, so the screen updates at once, and waits in the outbox until the server settles it. For readable tables (`Mutate`), the server runs the same mutator again and may refuse it. For encrypted tables (`Seal`), the device's result is authoritative, and the server checks membership, key epoch, base version and signatures without reading the content. Rows come back by per-space version cursors, and a device's view is always its base rows plus a replay of its outbox. The WebUntis import comes in M2 as a job inside the server: a school profile will turn provider records into rows, and `SyncWriter` will write them on the same versioned path. CI builds one architecture-independent JS bundle (server, landing page and console, Expo web export), and srv-2 runs it with its own Node 26 as a `Fleet.Service`, one per preview and one for beta. Native builds reach phones through TestFlight and Play internal: Calder builds them after each push to main that changes the app, and until M5.16's update server runs, that is also how new JavaScript reaches them.
 
 ## Where code lives
-
-The layout below is the target. Packages appear as M0 builds them.
 
 | Path                          | Owns                                                                                                                                                                  | Must not                                                                |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -192,16 +186,16 @@ The layout below is the target. Packages appear as M0 builds them.
 - Effect Schema parses every boundary: HTTP, RPC, environment, storage, JSON.
 - Errors are tagged values in Effect's error channel. Defects use `Effect.die`. `Option` means absence, never a failed parse.
 - Ids and timestamps reach a mutator as arguments. Civil time follows [ADR 0001](docs/adr/0001-model-civil-time-explicitly.md).
-- Data and subscriptions belong in atoms, navigation and selection in the router, drafts in locally persisted atoms. React's state, effect and memoization hooks may only be called in an exported `use…` hook with a doc comment (`studienbuch/no-ad-hoc-state-or-effects`).
+- Data and subscriptions belong in atoms, navigation and selection in the router, drafts in locally persisted atoms. React's state, effect and memoization hooks may only be called in an exported `use…` hook with a doc comment (`schnau/no-ad-hoc-state-or-effects`).
 - Platform differences live in `infra/` adapters, `ui/` components, `app/` routes and `.web.tsx` or `.native.tsx` files. Feature code gets them through an injected service or a documented hook (`studienbuch/no-global-process-runtime`).
 - Comments state a reason the code can't show, describe how a function is used, and move with the code.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
 
 ## Lint
 
-`vp check` enforces most rules of this codebase, through oxlint with type information, the Effect presets, anti-slop and our plugin in `tools/oxlint/`: no throwing, the module shape, package boundaries, mutator purity, APIs Hermes lacks, baked-in origins, directory names, deterministic tests, `Effect.fn` and `catchTags`, no platform reads in feature code, platform files that share their twin's extension, comments of at most four lines, no em dashes in copy, time zones written out only in core, and a reason on every suppression. Many of the plugin's rules come from T3 Code (MIT, `tools/T3CODE-LICENSE`). When a rule fights a real need, change the rule in its own PR rather than suppressing it in passing. A convention a lint rule can check gets that rule in `tools/oxlint/`, in the PR that sets it.
+`vp check` enforces most rules of this codebase through oxlint with type information. `vite.config.ts` extends `@schnau/oxlint`, the preset our TypeScript repositories share, which brings the Effect presets, anti-slop and the `schnau/` rules: no throwing, the module shape, directory names, deterministic tests, `Effect.fn` and `catchTags`, APIs Hermes lacks, platform files that share their twin's extension, comments of at most four lines, no em dashes in copy, constant log messages, and a reason on every suppression and every rule turned off. Our plugin in `tools/oxlint/` adds the `studienbuch/` rules only this codebase needs: package boundaries, mutator purity, baked-in origins, no platform reads in feature code and time zones written out only in core. Many of its rules come from T3 Code (MIT, `tools/T3CODE-LICENSE`). When a rule fights a real need, change the rule in its own PR rather than suppressing it in passing: a `schnau/` rule in the preset's repository (its `package.json` names it), a `studienbuch/` rule here. A convention a lint rule can check gets that rule in the PR that sets it, in `tools/oxlint/` or, when every repository shares the convention, in the preset.
 
-A rule is one file in `tools/oxlint/studienbuch/rules/`, named after the rule. Its default export is the rule, and `export const scope` says where it runs; without one it runs everywhere. The plugin loads every file there, and `vite.config.ts` turns each rule on from its scope, so a new rule edits no shared file. Its fixture goes in `tools/oxlint/fixtures/`, where every import is untyped and needs no declaration.
+A rule is one file in `tools/oxlint/studienbuch/rules/`, named after the rule. It exports the rule as `rule`, and `export const scope` says where it runs; without one it runs everywhere. The plugin loads every file there, and `vite.config.ts` turns each rule on from its scope, so a new rule edits no shared file. Its fixture goes in `tools/oxlint/fixtures/`, where every import is untyped and needs no declaration.
 
 ## Effect
 

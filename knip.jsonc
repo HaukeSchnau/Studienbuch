@@ -3,10 +3,6 @@
   // A module exports itself as a namespace, so a member it uses itself, such as an error class in
   // its functions' error channels, belongs to that namespace even without an outside import.
   "ignoreExportsUsedInFile": true,
-  "ignoreDependencies": [
-    // The tsconfig plugin that @effect/tsgo patches into tsrs, not a package.
-    "@effect/language-service",
-  ],
   // PostgreSQL 18 comes from Nix, not npm. The sync tests start a throwaway server with it.
   "ignoreBinaries": ["pg_ctl", "postgres"],
   "workspaces": {
@@ -43,8 +39,6 @@
     ".calder/**",
     // The Alchemy stack is its own package, with dependencies the workspace doesn't install.
     "deploy/**",
-    // Vendored as upstream wrote it, unused helpers included.
-    "tools/oxlint/anti-slop/**",
     // Each fixture exists to fail the lint, not to be imported.
     "tools/oxlint/fixtures/**",
     // TypeScript finds the declaration of `x.jsonl` as `x.d.jsonl.ts` by name, which knip doesn't.

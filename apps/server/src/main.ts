@@ -36,6 +36,7 @@ import { Mail } from "./infra/mail/Mail.ts";
 import { Telemetry } from "./infra/telemetry/Telemetry.ts";
 import { ImportCommand } from "./import/ImportCommand.ts";
 import { ImportJob } from "./import/ImportJob.ts";
+import { RetentionSweep } from "./import/RetentionSweep.ts";
 import { KeyStore } from "./keys/KeyStore.ts";
 import { Health } from "./routes/Health.ts";
 import { DevServers } from "./routes/DevServers.ts";
@@ -61,19 +62,18 @@ const withDatabase = (database: typeof Database.layer) =>
 const runtime = withDatabase(Database.commandLayer);
 
 // devenv runs Vite and Metro beside the server and names them, and a release serves their builds.
-const webBuilds = Layer.unwrap(
+const webBuilds = Config.all({
+  web: Config.String("STUDIENBUCH_DEV_WEB_URL"),
+  app: Config.String("STUDIENBUCH_DEV_APP_URL"),
+}).pipe(
+  Config.option,
   Effect.map(
-    Config.option(
-      Config.all({
-        web: Config.String("STUDIENBUCH_DEV_WEB_URL"),
-        app: Config.String("STUDIENBUCH_DEV_APP_URL"),
-      }),
-    ),
     Option.match({
       onNone: () => WebBuilds.layer({ web: besideServer("web"), app: besideServer("app") }),
       onSome: DevServers.layer,
     }),
   ),
+  Layer.unwrap,
 );
 
 const http = HttpRouter.serve(
@@ -107,16 +107,16 @@ const serve = Effect.gen(function* () {
   return yield* Layer.launch(
     Layer.mergeAll(
       SyncServer.closeFirst.pipe(Layer.provide(http)),
-      Jobs.layer({ import: ImportJob.layer, expiry }),
+      Jobs.layer({ import: ImportJob.layer, retention: RetentionSweep.layer, expiry }),
     ),
   );
 }).pipe(Effect.provide(withDatabase(Database.layer)));
 
 const prepare = Effect.gen(function* () {
-  const applied = yield* Migrations.apply(yield* Migrations.Release);
+  const applied = yield* Migrations.prepare(yield* Migrations.Release);
   yield* SyncEpoch.initialize;
-  yield* Effect.logInfo(
-    applied.length === 0 ? "The schema is at head" : `Applied ${applied.join(", ")}`,
+  yield* Effect.logInfo(applied.length === 0 ? "The schema is at head" : "Applied migrations").pipe(
+    Effect.annotateLogs({ applied }),
   );
   yield* Seed.whenEnabled.pipe(Effect.provide(DemoAccounts.seeding));
 }).pipe(Effect.provide(runtime));
@@ -133,11 +133,11 @@ const verify = Effect.gen(function* () {
   const db = yield* Database.Drizzle;
 
   if ((yield* db.$count(SyncTables.syncEpoch)) !== 1) {
-    return yield* new InvariantBroken({ invariant: "sync_epoch holds exactly one row" });
+    return yield* InvariantBroken.make({ invariant: "sync_epoch holds exactly one row" });
   }
 
   if ((yield* Notebooks.mismatched).length > 0) {
-    return yield* new InvariantBroken({
+    return yield* InvariantBroken.make({
       invariant: "each notebook's space and row name one school",
     });
   }
@@ -190,7 +190,16 @@ const teardown: Runtime.Teardown = (exit, onExit) =>
     ? onExit(0)
     : Runtime.defaultTeardown(exit, onExit);
 
+// `runMain` would log a failure itself, outside every layer and so with its causes' messages.
+const reported = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.tapCause(effect, (cause) =>
+    Cause.hasInterruptsOnly(cause) || !cause.pipe(Cause.squash, Runtime.getErrorReported)
+      ? Effect.void
+      : cause.pipe(Telemetry.withoutText, Effect.logError),
+  );
+
 Command.run(cli, { version: packageJson.version }).pipe(
+  reported,
   Effect.provide(SecretFiles.layer.pipe(Layer.provideMerge(NodeServices.layer))),
-  NodeRuntime.runMain({ teardown }),
+  NodeRuntime.runMain({ teardown, disableErrorReporting: true }),
 );

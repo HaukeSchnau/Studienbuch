@@ -1,4 +1,4 @@
-import { defineRule, type ESTree } from "@oxlint/plugins";
+import { defineRule, type ESTree } from "vite-plus/lint/plugins";
 
 import { layoutPath } from "../repository-path.ts";
 import { isStringLiteral } from "../syntax.ts";
@@ -61,7 +61,7 @@ const NAMES: ReadonlyMap<string, Capability> = new Map([
  * Only their own modules mint demo sessions, derive demo root keys, grant `Seeding` or touch
  * `demo_account`.
  */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

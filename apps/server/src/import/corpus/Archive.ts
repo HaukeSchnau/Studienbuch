@@ -19,17 +19,23 @@ import * as NodeZlib from "node:zlib";
 export * as Archive from "./Archive.ts";
 
 /**
- * Hauke's age recipient, the one `.sops.yaml` names for `secrets/`. The raw capture is encrypted
- * to it alone.
+ * The agents' age recipient, the first `.sops.yaml` names for `secrets/`, whose key every fleet
+ * host has in ~/.config/sops/age/keys.txt. The raw capture is encrypted to it and `admin` alone.
  */
-export const owner = "age18q0vl05uxfugy0wemxwgd5y0rnrcxw9l5srkf3nhhf3ju4klufhq9vcwk3";
+export const owner = "age1f54r04y4dm2zd0gf6squk2s6svsu2q8gem0xt4h0e0knzmny8e0scqtlc0";
+
+/** Hauke's admin age recipient, the second in `.sops.yaml`: how he takes the agents' key back. */
+export const admin = "age1mw4drjh87949taxfh2wcqr0z88jflk2hlua3l9xmxj99pfuvneqs8umaed";
+
+/** Studienbuch CI's recipient, whose identity is the Calder secret `import-corpus-age-identity`. */
+export const ci = "age1d46554xaj6azlmgpd02ktv9znfslhn5yjfe3wz8sv8u96urkhg4qnkcs0f";
 
 export class ArchiveFailed extends Schema.TaggedError<
   ArchiveFailed,
   { readonly brand: unique symbol }
 >()("Archive.ArchiveFailed", { reason: Schema.String }) {}
 
-const failed = (reason: string) => () => new ArchiveFailed({ reason });
+const failed = (reason: string) => () => ArchiveFailed.make({ reason });
 
 /** Every file below `directory`, relative and in order. */
 const filesIn = Effect.fn("Archive.filesIn")(function* (directory: string) {
@@ -132,7 +138,7 @@ export const unpack = Effect.fn("Archive.unpack")(function* (
         if (entry.header.type === "Directory") return;
 
         if (entry.header.type !== "File" || !safe(name)) {
-          return yield* new ArchiveFailed({ reason: "the archive holds an entry it may not" });
+          return yield* ArchiveFailed.make({ reason: "the archive holds an entry it may not" });
         }
 
         const target = path.join(directory, ...name.split("/"));

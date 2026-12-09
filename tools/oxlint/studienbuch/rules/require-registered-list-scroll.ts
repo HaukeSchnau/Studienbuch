@@ -1,4 +1,4 @@
-import { defineRule, type ESTree } from "@oxlint/plugins";
+import { defineRule, type ESTree } from "vite-plus/lint/plugins";
 import { withFixtures, type Scope } from "../scope.ts";
 
 // The app's screens scroll under the native stack header and the native tabs.
@@ -46,7 +46,7 @@ function isHorizontal(attribute: ESTree.JSXAttributeItem): boolean {
 }
 
 /** A screen's vertical scroller runs under the transparent header and tab bar, which track it. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

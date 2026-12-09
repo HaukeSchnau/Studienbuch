@@ -16,14 +16,14 @@ export const provider = Effect.fn("SecretFiles.provider")(function* (
     Effect.flatMap(env.load([...path, "FILE"]), (node) =>
       node?._tag === "Value"
         ? fs.readFileString(node.value).pipe(
-            Effect.map((content) => ConfigProvider.makeValue(content.trim())),
-            Effect.mapError(
-              (cause) =>
+            Effect.mapBoth({
+              onSuccess: (content) => ConfigProvider.makeValue(content.trim()),
+              onFailure: (cause) =>
                 new ConfigProvider.SourceError({
                   message: `Cannot read ${path.join("_")}_FILE at ${node.value}`,
                   cause,
                 }),
-            ),
+            }),
           )
         : Effect.undefined,
     ),
@@ -33,6 +33,6 @@ export const provider = Effect.fn("SecretFiles.provider")(function* (
 });
 
 /** The process environment, with `*_FILE` secrets. */
-export const layer = ConfigProvider.layer(provider(ConfigProvider.fromEnv()));
+export const layer = ConfigProvider.fromEnv().pipe(provider, ConfigProvider.layer);
 
 export * as SecretFiles from "./SecretFiles.ts";

@@ -22,7 +22,7 @@ export const handlers = Keys.Rpcs.toLayer(
     const caller = Effect.fn("KeyCalls.caller")(function* (headers: Headers.Headers) {
       const session = yield* sessions.resolve(headers);
 
-      if (Option.isNone(session)) return yield* new Keys.SignedOut();
+      if (Option.isNone(session)) return yield* Keys.SignedOut.make();
 
       return session.value;
     });
@@ -42,7 +42,7 @@ export const handlers = Keys.Rpcs.toLayer(
           // A first device unlocks with its own wrapper; passkeys and cards follow through
           // `addWrapper`, which checks the sign-in's age.
           if (wrapper.statement.kind !== Wrapper.kindByte.device) {
-            return yield* new Keys.Invalid({ reason: "statement" });
+            return yield* Keys.Invalid.make({ reason: "statement" });
           }
 
           yield* KeyStore.publishFirst(

@@ -172,7 +172,7 @@ export const route = (answers: boolean) =>
             ) {
               const session = answers ? yield* resolver.resolve(headers) : Option.none();
 
-              if (Option.isNone(session)) return yield* new Inspect.Unavailable();
+              if (Option.isNone(session)) return yield* Inspect.Unavailable.make();
 
               return yield* Effect.provide(snapshot(request), services);
             }),

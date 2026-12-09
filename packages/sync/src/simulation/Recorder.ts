@@ -134,7 +134,7 @@ export const make = Effect.sync(() => {
         attributes: span.attributes,
         events: span.events,
         links: span.links.map((link) => link.attributes),
-        failure: Exit.isFailure(exit) ? portable(Cause.pretty(exit.cause)) : undefined,
+        failure: Exit.isFailure(exit) ? exit.cause.pipe(Cause.pretty, portable) : undefined,
       })}`,
     );
   });

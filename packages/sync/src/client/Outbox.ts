@@ -30,9 +30,9 @@ export const Draft = Schema.Struct({
 
 export type Draft = typeof Draft.Type;
 
-const Drafts = Schema.fromJsonString(Schema.Array(Draft));
+const Drafts = Draft.pipe(Schema.Array, Schema.fromJsonString);
 const encodeDrafts = Schema.encodeEffect(Drafts);
-const Sealed = Schema.fromJsonString(Schema.toCodecJson(Wire.Seal));
+const Sealed = Wire.Seal.pipe(Schema.toCodecJson, Schema.fromJsonString);
 const encodeSealed = Schema.encodeEffect(Sealed);
 const encodeReason = Schema.encodeEffect(Schema.fromJsonString(Refusal.Reason));
 
@@ -91,7 +91,7 @@ const CommandRow = Schema.Struct({
   ...commandFields,
   mode: Schema.Literals(["Mutate", "Seal"]),
   writes: Schema.NullOr(Drafts),
-  failure: Schema.NullOr(Schema.fromJsonString(Refusal.Reason)),
+  failure: Refusal.Reason.pipe(Schema.fromJsonString, Schema.NullOr),
   sealed: Schema.NullOr(Sealed),
 });
 
@@ -337,7 +337,7 @@ export const lastWriter = Effect.fnUntraced(function* (space: string, id: string
 const decodeSettling = decodeRows(
   Schema.Struct({
     mutation_id: Schema.Int,
-    failure: Schema.NullOr(Schema.fromJsonString(Refusal.Reason)),
+    failure: Refusal.Reason.pipe(Schema.fromJsonString, Schema.NullOr),
   }),
 );
 
@@ -396,7 +396,7 @@ export const settle = Effect.fnUntraced(function* (
   });
 
   for (const { mutationId, reason } of refused) {
-    const text = yield* Effect.orDie(Effect.fromResult(CanonicalJson.encode(reason)));
+    const text = yield* CanonicalJson.encode(reason).pipe(Effect.fromResult, Effect.orDie);
 
     yield* sql`
       insert into sync_rejected_command (client_id, mutation_id, name, version, args, at, reason)

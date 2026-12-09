@@ -51,7 +51,7 @@ class Tamper extends Context.Service<
     readonly release: Deferred.Deferred<void>;
     readonly failNote: Ref.Ref<boolean>;
   }
->()("Test.Tamper") {}
+>()("@stu/app/infra/runtime/AccountEngine.browser.test/Tamper") {}
 
 /** `engines`, on a keychain the test tampers with (`Tamper`). */
 const tamperedEngines = (device: string) =>
@@ -78,7 +78,7 @@ const tamperedEngines = (device: string) =>
 
             return Effect.flatMap(Ref.getAndSet(tamper.failNote, false), (fail) =>
               fail
-                ? Effect.fail(new Keychain.Unavailable({ operation: "set", cause: "locked" }))
+                ? Effect.fail(Keychain.Unavailable.make({ operation: "set", cause: "locked" }))
                 : store.set(name, value),
             );
           };
@@ -89,11 +89,14 @@ const tamperedEngines = (device: string) =>
     ),
     Layer.provideMerge(
       Layer.effect(Tamper)(
-        Effect.all({
-          reached: Deferred.make<void>(),
-          release: Deferred.make<void>(),
-          failNote: Ref.make(false),
-        }),
+        Effect.all(
+          {
+            reached: Deferred.make<void>(),
+            release: Deferred.make<void>(),
+            failNote: Ref.make(false),
+          },
+          { concurrency: 1 },
+        ),
       ),
     ),
     Layer.provideMerge(Layers.device({ name: device })),
@@ -196,13 +199,11 @@ it.effect("signs out while a screen asks for the engine, which stays off", () =>
       engines.forget(
         "lena",
         Option.none(),
-        Effect.andThen(
-          Effect.forkScoped(
-            Effect.flatMap(Effect.exit(engines.context("lena")), (exit) =>
-              Deferred.succeed(asked, exit),
-            ),
-          ),
-          erase("lena"),
+        engines.context("lena").pipe(
+          Effect.exit,
+          Effect.flatMap((exit) => Deferred.succeed(asked, exit)),
+          Effect.forkScoped,
+          Effect.andThen(erase("lena")),
         ),
       ),
     );
@@ -311,13 +312,11 @@ it.effect("work in the engine's scope outlives the screen that waits for it, not
     const gate = yield* Deferred.make<void>();
     const written = yield* Deferred.make<void>();
 
-    const screen = yield* Effect.forkChild(
-      inEngine(
-        Deferred.succeed(started, undefined).pipe(
-          Effect.andThen(Deferred.await(gate)),
-          Effect.andThen(Deferred.succeed(written, undefined)),
-        ),
-      ),
+    const screen = yield* Deferred.succeed(started, undefined).pipe(
+      Effect.andThen(Deferred.await(gate)),
+      Effect.andThen(Deferred.succeed(written, undefined)),
+      inEngine,
+      Effect.forkChild,
     );
 
     yield* Deferred.await(started);
@@ -327,8 +326,10 @@ it.effect("work in the engine's scope outlives the screen that waits for it, not
 
     const pending = yield* Deferred.make<void>();
 
-    const late = yield* Effect.forkChild(
-      inEngine(Effect.andThen(Deferred.succeed(pending, undefined), Effect.never)),
+    const late = yield* Deferred.succeed(pending, undefined).pipe(
+      Effect.andThen(Effect.never),
+      inEngine,
+      Effect.forkChild,
     );
 
     yield* Deferred.await(pending);
@@ -568,7 +569,7 @@ it.live("keeps a new session only after a sign-out that retries has ended", () =
         isFirst
           ? Effect.andThen(
               Deferred.succeed(failedOnce, undefined),
-              Effect.fail(new Keychain.Unavailable({ operation: "remove", cause: "locked" })),
+              Effect.fail(Keychain.Unavailable.make({ operation: "remove", cause: "locked" })),
             )
           : Effect.void,
       ),

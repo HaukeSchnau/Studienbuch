@@ -13,7 +13,6 @@ import type {
 } from "@schnau/webuntis-api/schemas";
 import { CivilTime } from "@stu/core";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { IgsLilienthal } from "../profiles/IgsLilienthal.ts";
 import { SchoolProfile } from "../profiles/SchoolProfile.ts";
@@ -38,15 +37,8 @@ export const aheadDays = 56;
  * Whether a capture reads this student's timetable: one of their classes is in a grade level the
  * school's profile imports, IGS's upper school. The harness scores the same students.
  */
-export const upperSchool = ({ classes }: TimetableFilter["students"][number]) =>
-  classes.some(({ class: each }) =>
-    Option.isSome(
-      SchoolProfile.gradeLevelRead(
-        IgsLilienthal.profile,
-        IgsLilienthal.profile.classify(each.shortName),
-      ),
-    ),
-  );
+export const upperSchool = (student: TimetableFilter["students"][number]) =>
+  SchoolProfile.readsStudent(IgsLilienthal.profile, student);
 
 /** School years, the app data and the time grid. */
 const masterReads = 3;
@@ -123,7 +115,7 @@ export const planned = (years: ReadonlyArray<Schoolyear>, today: string) => {
     .toSorted((a, b) => day(b.dateRange.end).localeCompare(day(a.dateRange.end)))[0];
 
   return current === undefined
-    ? Effect.fail(new NoCurrentYear({ today }))
+    ? Effect.fail(NoCurrentYear.make({ today }))
     : Effect.succeed(previous === undefined ? [current] : [current, previous]);
 };
 
@@ -205,12 +197,15 @@ const previousWindows = Effect.fn("CapturePlan.previousWindows")(function* (
       end: yield* addDays(boundary, 13),
       why: "two weeks either side of the term boundary",
     },
-    ...(yield* Effect.forEach(examWeeks, ([week, count]) =>
-      Effect.map(addDays(week, 6), (sunday) => ({
-        start: week,
-        end: sunday,
-        why: `a week with ${count} exams`,
-      })),
+    ...(yield* Effect.forEach(
+      examWeeks,
+      ([week, count]) =>
+        Effect.map(addDays(week, 6), (sunday) => ({
+          start: week,
+          end: sunday,
+          why: `a week with ${count} exams`,
+        })),
+      { concurrency: 1 },
     )),
     summer === undefined
       ? {

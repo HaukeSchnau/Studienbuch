@@ -1,4 +1,4 @@
-import { defineRule, type ESTree } from "@oxlint/plugins";
+import { defineRule, type ESTree } from "vite-plus/lint/plugins";
 
 import { importOf, isGlobalRead } from "../bindings.ts";
 import { memberKey, moduleExportName, unwrap } from "../syntax.ts";
@@ -55,7 +55,7 @@ function effectModule(module: string, name: string): string | null {
 }
 
 /** Mutators give the same result on every device and on the server, so core reads no clock. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

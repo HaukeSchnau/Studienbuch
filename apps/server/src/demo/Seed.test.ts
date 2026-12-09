@@ -140,20 +140,23 @@ const opened = (account: string, notebook: string) =>
       where space_id = ${notebook} and tbl = '' and ct is not null order by id
     `;
 
-    return yield* Effect.forEach(sealed, (row) =>
-      Effect.gen(function* () {
-        const envelope = yield* decodeEnvelope(row.envelope);
-        const key = epoch?.key ?? Redacted.make(new Uint8Array(32));
+    return yield* Effect.forEach(
+      sealed,
+      (row) =>
+        Effect.gen(function* () {
+          const envelope = yield* decodeEnvelope(row.envelope);
+          const key = epoch?.key ?? Redacted.make(new Uint8Array(32));
 
-        const { table, json } = yield* SealedRow.open(
-          { space: notebook, id: row.id },
-          envelope,
-          row.ct,
-          key,
-        );
+          const { table, json } = yield* SealedRow.open(
+            { space: notebook, id: row.id },
+            envelope,
+            row.ct,
+            key,
+          );
 
-        return `${table} ${json}`;
-      }),
+          return `${table} ${json}`;
+        }),
+      { concurrency: 1 },
     );
   }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: demoKeySeed }))));
 
@@ -289,14 +292,12 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
             redeemed: redeemed._tag === "Success" ? redeemed.value.schoolName : "refused",
           };
         }).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              SchoolTesting.database,
-              DemoAccounts.seeding,
-              CryptoSuite.layer,
-              Layer.succeed(Deployment.Current, { revision: "test", environment }),
-            ),
-          ),
+          Effect.provide([
+            SchoolTesting.database,
+            DemoAccounts.seeding,
+            CryptoSuite.layer,
+            Layer.succeed(Deployment.Current, { revision: "test", environment }),
+          ]),
         );
 
       expect({ preview: yield* codes("preview"), beta: yield* codes("beta") }).toEqual({

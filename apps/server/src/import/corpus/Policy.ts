@@ -26,7 +26,9 @@ export const version = 2;
 
 export type Json = Schema.Json;
 
-export type JsonObject = { readonly [key: string]: Json };
+export interface JsonObject {
+  readonly [key: string]: Json;
+}
 
 /** What a value at one path becomes. */
 export type Leaf = Data.TaggedEnum<{
@@ -613,16 +615,23 @@ export const personOfView = (type: string): Tokens.Person | undefined =>
 export const entriesPath = (view: NonNullable<Read["view"]>, resource: number) =>
   `${view.year}/entries/${view.type}/${resource}`;
 
-const placeholders: Readonly<Record<Tokens.Person, string>> = {
-  T: "teacher",
-  S: "student",
-  P: "person",
-};
+const placeholders = { S: "student", P: "person" } as const;
+
+/**
+ * What the store writes in place of a student's or the account's name: `student-12` after the id
+ * beside it, or `student` where there is none. Staff names stay, so a teacher has none.
+ */
+export const placeholder = (kind: Tokens.Person, id: Json | undefined) =>
+  kind === "T"
+    ? undefined
+    : Predicate.isNumber(id)
+      ? `${placeholders[kind]}-${id}`
+      : placeholders[kind];
 
 /**
  * What the source store keeps (m2-import-path.md, section 3): school data, staff names and free
- * text as WebUntis sent them, every id, and in place of a student's or the account's name a
- * placeholder named after the id beside it, or one without an id where there is none.
+ * text as WebUntis sent them, but no text of a student's own view, every id, and in place of a
+ * student's or the account's name a placeholder named after the id beside it, or one without.
  */
 export const store: Handlers = {
   column: "store",
@@ -647,11 +656,16 @@ export const store: Handlers = {
 
     if (!Predicate.isString(value)) return Result.fail("expected text");
 
-    if (leaf._tag !== "PersonName" || leaf.kind === "T") return Result.succeed(value);
+    // A student's own view is read for the self-check, which needs no text, and its lessons'
+    // texts could name the student.
+    if (leaf._tag === "Text" && ancestors.some((each) => each.resourceType === "STUDENT")) {
+      return Result.succeed("");
+    }
 
-    const id = leaf.by === "id" ? ancestors[0]?.id : undefined;
-    const name = placeholders[leaf.kind];
+    if (leaf._tag !== "PersonName") return Result.succeed(value);
 
-    return Result.succeed(Predicate.isNumber(id) ? `${name}-${id}` : name);
+    return Result.succeed(
+      placeholder(leaf.kind, leaf.by === "id" ? ancestors[0]?.id : undefined) ?? value,
+    );
   },
 };

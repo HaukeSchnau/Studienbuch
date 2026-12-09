@@ -51,7 +51,7 @@ const sealedRefusal = (
   refusal: typeof Refusal.TooLarge | typeof Refusal.BadEnvelope,
   space: string,
   id: string,
-) => new refusal({ space: named(space), id: named(id) });
+) => refusal.make({ space: named(space), id: named(id) });
 
 const sealedProblem = (
   command: Command.Seal,
@@ -116,7 +116,7 @@ const mutateProblem = (command: Command.Mutate): Refusal.InvalidArgs | undefined
 
   return fits
     ? undefined
-    : new Refusal.InvalidArgs({ mutator: named(command.name), version: command.version });
+    : Refusal.InvalidArgs.make({ mutator: named(command.name), version: command.version });
 };
 
 /** The refusals `refusalOf` answers with. */

@@ -60,7 +60,7 @@ describe.skipIf(Postgres18.socket === null)("CardLogins on PostgreSQL 18", () =>
           // The replacement waits for the sign-in, unless nothing makes it.
           yield* Effect.raceFirst(
             DatabaseTesting.someoneWaits,
-            Effect.asVoid(Fiber.await(replacing)),
+            replacing.pipe(Fiber.await, Effect.asVoid),
           );
           yield* Deferred.succeed(go, undefined);
 

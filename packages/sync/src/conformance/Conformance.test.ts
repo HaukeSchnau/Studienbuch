@@ -144,7 +144,10 @@ const agree = (steps: ReadonlyArray<Probe.Step>) =>
   Effect.gen(function* () {
     const engines = yield* Engines.Service;
     const space = Probe.freshSpace();
-    const traces = yield* Effect.forEach(engines, (engine) => Probe.run(engine, space, steps));
+
+    const traces = yield* Effect.forEach(engines, (engine) => Probe.run(engine, space, steps), {
+      concurrency: 1,
+    });
 
     for (const [index, engine] of engines.entries()) {
       expect(traces[index], `${engine.name} against ${Arr.getUnsafe(engines, 0).name}`).toEqual(

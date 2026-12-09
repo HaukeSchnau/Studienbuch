@@ -81,13 +81,13 @@ export type Refusal = typeof Refusal.Type;
 
 const requireChosen = (notebook: Notebook.Id, courseId: Course.Id) =>
   Effect.flatMap(Enrollment.isChosen(notebook, courseId), (chosen) =>
-    chosen ? Effect.void : Effect.fail(new CourseNotChosen({ courseId })),
+    chosen ? Effect.void : Effect.fail(CourseNotChosen.make({ courseId })),
   );
 
 const requireExisting = (notebook: Notebook.Id, id: Id) =>
   Effect.flatMap(Tx.Service, (tx) => tx.get(Row, notebook, id)).pipe(
     Effect.flatMap(
-      Option.match({ onNone: () => Effect.fail(new NotFound({ id })), onSome: Effect.succeed }),
+      Option.match({ onNone: () => Effect.fail(NotFound.make({ id })), onSome: Effect.succeed }),
     ),
   );
 
@@ -127,7 +127,7 @@ export const update = Sync.mutator("homework.update", {
      * `null` removes the description. Not `Schema.optional`, whose JSON codec would send an
      * `undefined` as `null` too.
      */
-    description: Schema.optionalKey(Schema.NullOr(Description)),
+    description: Description.pipe(Schema.NullOr, Schema.optionalKey),
     dueOn: Schema.optional(CivilTime.PlainDate),
   }),
   error: Refusal,

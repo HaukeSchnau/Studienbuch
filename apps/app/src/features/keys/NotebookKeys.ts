@@ -31,7 +31,7 @@ export * as NotebookKeys from "./NotebookKeys.ts";
 export class Keyring extends Context.Service<
   Keyring,
   { readonly unlock: (keys: AccountKey.Keys) => Effect.Effect<void, Ports.SecretsUnavailable> }
->()("NotebookKeys.Keyring") {}
+>()("@stu/app/features/keys/NotebookKeys/Keyring") {}
 
 export const keyring = Layer.effect(Keyring)(
   Effect.map(SyncClient.Service, (sync) =>
@@ -62,7 +62,11 @@ export const Status = Data.taggedEnum<Status>();
 export const unlocked = (status: AsyncResult.AsyncResult<Status, unknown>) =>
   AsyncResult.isInitial(status)
     ? Option.none()
-    : Option.some(Option.exists(AsyncResult.value(status), (now) => now._tag === "Unlocked"));
+    : status.pipe(
+        AsyncResult.value,
+        Option.exists((now) => now._tag === "Unlocked"),
+        Option.some,
+      );
 
 export const Reason = Schema.Literals([
   "typo",
@@ -111,7 +115,7 @@ export const sentence: Record<Reason, string> = {
     "Dieses Gerät konnte das gerade nicht speichern oder lesen. Versuch es noch einmal.",
 };
 
-const problem = (reason: Reason) => new Problem({ reason });
+const problem = (reason: Reason) => Problem.make({ reason });
 
 /** How every server call's common failures read on a screen, spread into `catchTags`. */
 const fromServer = {
@@ -155,7 +159,7 @@ const wrap = Effect.fn("NotebookKeys.wrap")(function* (
   const id = where.id ?? (yield* Ids.random);
   const method = { id, kind, place: where.place ?? "", credentialId: where.credentialId ?? "" };
 
-  return new Keys.Sealed(yield* Effect.orDie(Wrapper.create(method, secret, keys)));
+  return Keys.Sealed.make(yield* Effect.orDie(Wrapper.create(method, secret, keys)));
 });
 
 const firstRecord = (keys: AccountKey.Keys) => Effect.orDie(AccountKey.record(keys, "first"));
@@ -198,7 +202,9 @@ const current = Effect.gen(function* () {
  * takes this one permit per account. Two first-key steps at once could each make a key, and the
  * second one's refusal would delete the first's, which the server kept (Sol N3).
  */
-export class Guard extends Context.Service<Guard, Semaphore.Semaphore>()("NotebookKeys.Guard") {}
+export class Guard extends Context.Service<Guard, Semaphore.Semaphore>()(
+  "@stu/app/features/keys/NotebookKeys/Guard",
+) {}
 
 export const guard = Layer.effect(Guard)(Semaphore.make(1));
 
@@ -505,7 +511,7 @@ export const cardLogin = Effect.fn("NotebookKeys.cardLogin")(function* (
 ) {
   const login = yield* RecoveryCode.login(code);
 
-  return Redacted.make(Base64Url.encode(Redacted.value(login)));
+  return login.pipe(Redacted.value, Base64Url.encode, Redacted.make);
 });
 
 /**
@@ -596,7 +602,8 @@ const pendingPasskey = Effect.flatMap(
   Option.match({
     onNone: () => Effect.succeedNone,
     // Only this module writes it, so a value that doesn't parse is a defect.
-    onSome: (bytes) => Effect.asSome(Effect.orDie(decodePendingPasskey(textDecoder.decode(bytes)))),
+    onSome: (bytes) =>
+      decodePendingPasskey(textDecoder.decode(bytes)).pipe(Effect.orDie, Effect.asSome),
   }),
 );
 
@@ -714,7 +721,7 @@ export const afterConfirmation = (
     }),
   );
 
-const UnseenCards = Schema.fromJsonString(Schema.Array(Schema.String));
+const UnseenCards = Schema.String.pipe(Schema.Array, Schema.fromJsonString);
 const decodeUnseen = Schema.decodeEffect(UnseenCards);
 const encodeUnseen = Schema.encodeEffect(UnseenCards);
 
@@ -899,7 +906,7 @@ export const dropCard = (code: Redacted.Redacted<Uint8Array>) =>
   );
 
 /** "Weiter" after the card step heard that a newer card from another device replaced this one. */
-export const leaveCard = (code: Redacted.Redacted<Uint8Array>) => guarded(dropCard(code));
+export const leaveCard = (code: Redacted.Redacted<Uint8Array>) => code.pipe(dropCard, guarded);
 
 /** Whether two codes are the same card. */
 export const sameCard = (a: Redacted.Redacted<Uint8Array>, b: Redacted.Redacted<Uint8Array>) =>

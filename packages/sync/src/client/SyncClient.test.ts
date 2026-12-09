@@ -55,7 +55,7 @@ const onEachDevice = <E>(body: (driver: Devices.Driver) => Effect.Effect<void, E
         yield* Devices.space("nb-lena", "notebook", "owner");
         yield* body(driver).pipe(Effect.provide(engine));
       }).pipe(Effect.provide(Devices.database(driver)), Effect.scoped),
-    { discard: true },
+    { concurrency: 1, discard: true },
   );
 
 const create = (id: string, title: string, notebook = "nb-lena") =>
@@ -186,7 +186,7 @@ describe("SyncClient.mutate", () => {
           sync.mutate(Notes.comment, { notebook: "nb-lena", course: "ma", comment: text });
 
         const ids = Array.from({ length: Bounds.maxSealedWrites + 1 }, (_, index) => `n${index}`);
-        const invalidArgs = new Refusal.InvalidArgs({ mutator: "choice.comment", version: 1 });
+        const invalidArgs = Refusal.InvalidArgs.make({ mutator: "choice.comment", version: 1 });
 
         expect(yield* Effect.flip(comment("x".repeat(Bounds.maxArgsBytes))), driver).toEqual(
           invalidArgs,
@@ -195,13 +195,13 @@ describe("SyncClient.mutate", () => {
         expect(
           yield* Effect.flip(sync.mutate(Notes.createMany, { notebook: "nb-lena", ids })),
           driver,
-        ).toEqual(new Refusal.TooLarge({ space: "nb-lena", id: "n0" }));
+        ).toEqual(Refusal.TooLarge.make({ space: "nb-lena", id: "n0" }));
         expect(
           yield* Effect.flip(
             sync.mutate(Notes.createMany, { notebook: "nb-lena", ids: ["n\u0000"] }),
           ),
           driver,
-        ).toEqual(new Refusal.BadEnvelope({ space: "nb-lena", id: "?" }));
+        ).toEqual(Refusal.BadEnvelope.make({ space: "nb-lena", id: "?" }));
         expect(yield* mutationIds, driver).toEqual([1]);
         expect(yield* overlay, driver).toEqual([{ id: "ma" }]);
 
@@ -276,11 +276,11 @@ describe("SyncQuery.family", () => {
           const registry = AtomRegistry.make();
           yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
 
-          const runtime = Atom.runtime(
-            Layer.effectDiscard(Devices.space("nb-lena", "notebook", "owner")).pipe(
-              Layer.provideMerge(engine),
-              Layer.provideMerge(Devices.database(driver)),
-            ),
+          const runtime = Devices.space("nb-lena", "notebook", "owner").pipe(
+            Layer.effectDiscard,
+            Layer.provideMerge(engine),
+            Layer.provideMerge(Devices.database(driver)),
+            Atom.runtime,
           );
 
           const atom = SyncQuery.family(runtime, notesIn)("nb-lena");
@@ -306,7 +306,7 @@ describe("SyncQuery.family", () => {
             Option.some([{ space: "nb-lena", id: "n1", title: "Vokabeln", done: null }]),
           );
         }).pipe(Effect.scoped),
-      { discard: true },
+      { concurrency: 1, discard: true },
     ),
   );
 });
@@ -331,7 +331,7 @@ describe("SyncClient restarts", () => {
           expect((yield* Outbox.meta).clientId, driver).toBe(before.clientId);
           expect(yield* notes, driver).toHaveLength(2);
         }).pipe(Effect.provide(Devices.database(driver)), Effect.scoped),
-      { discard: true },
+      { concurrency: 1, discard: true },
     ),
   );
 });
@@ -358,7 +358,7 @@ describe("SyncClient refusals", () => {
         version: 1,
         args: { id: "n1", notebook, title: "Vokabeln" },
         at: 0,
-        reason: yield* encodeReason(new Refusal.NotMember({ space: "nb-lena" })),
+        reason: yield* encodeReason(Refusal.NotMember.make({ space: "nb-lena" })),
       } satisfies Outbox.Rejected;
     });
 
@@ -370,7 +370,9 @@ describe("SyncClient refusals", () => {
 
         expect(yield* SyncClient.refusals.run(), driver).toEqual([refused]);
 
-        const [first, second] = yield* Effect.all([sync.redo(refused), sync.redo(refused)]);
+        const [first, second] = yield* Effect.all([sync.redo(refused), sync.redo(refused)], {
+          concurrency: 1,
+        });
 
         expect(
           Option.map(first, (mutation) => mutation.mutationId),
@@ -551,7 +553,7 @@ describe("SyncClient online", () => {
             expect((yield* sync.status.get).connection, driver).toBe("online");
           }).pipe(Effect.provide(online));
         }).pipe(Effect.scoped),
-      { discard: true },
+      { concurrency: 1, discard: true },
     ),
   );
 });

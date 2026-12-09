@@ -46,7 +46,9 @@ import { Rpc } from "../routes/Rpc.ts";
 const publicUrl = "http://localhost:3000";
 
 /** Every mail the server hands to `Mail`, also the ones it sends after answering. */
-class Outbox extends Context.Service<Outbox, Queue.Queue<Mail.Message>>()("Test.Outbox") {}
+class Outbox extends Context.Service<Outbox, Queue.Queue<Mail.Message>>()(
+  "@stu/server/account/Deletion.test/Outbox",
+) {}
 
 const watchedMail = Layer.effect(Mail.Service)(
   Effect.gen(function* () {
@@ -137,14 +139,17 @@ const mentions = (needles: ReadonlyArray<string>) =>
       order by table_name
     `;
 
-    const counts = yield* Effect.forEach(tables, ({ name }) =>
-      Effect.map(
-        sql<{ readonly count: number }>`
+    const counts = yield* Effect.forEach(
+      tables,
+      ({ name }) =>
+        Effect.map(
+          sql<{ readonly count: number }>`
           select count(*)::int as count from ${sql(name)} t
           where exists (select 1 from unnest(${needles}::text[]) n where strpos(t::text, n) > 0)
         `,
-        ([row]) => [name, row?.count ?? 0] as const,
-      ),
+          ([row]) => [name, row?.count ?? 0] as const,
+        ),
+      { concurrency: 1 },
     );
 
     return counts.filter(([, count]) => count > 0).map(([name, count]) => `${name} ${count}`);
@@ -174,7 +179,7 @@ const card = (rootKey: Uint8Array) =>
       keys,
     );
 
-    return new Keys.Sealed(made);
+    return Keys.Sealed.make(made);
   }).pipe(Effect.provide(TestCrypto.layer("Deletion.test")));
 
 /** Lena on two devices, with a passkey, a Notfallkarte she used once and a reset code waiting. */
@@ -273,7 +278,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
             toms: yield* mentions(["demo-tom"]),
             revoked: Option.map(
               yield* Effect.timeoutOption(Fiber.join(revoked), "10 seconds"),
-              (ids) => [...ids].sort(),
+              (ids) => [...ids].toSorted(),
             ),
             resolved: [yield* sessionOf(devices.phone), yield* sessionOf(devices.laptop)],
             deleted: {
@@ -297,7 +302,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
             before: true,
             after: [],
             toms,
-            revoked: Option.some(Arr.getSomes(sessions).sort()),
+            revoked: Option.some(Arr.getSomes(sessions).toSorted()),
             resolved: [Option.none(), Option.none()],
             deleted: {
               phone: true,
@@ -416,11 +421,8 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
 
           // The deletion runs to its end, or waits for the login the sign-in holds.
           yield* Effect.raceFirst(
-            Effect.asVoid(Fiber.await(deleting)),
-            sql<{ readonly waiting: number }>`
-            select count(*)::int as waiting from pg_stat_activity
-            where datname = current_database() and wait_event_type = 'Lock'
-          `.pipe(Effect.repeat({ until: ([row]) => (row?.waiting ?? 0) > 0 }), Effect.asVoid),
+            deleting.pipe(Fiber.await, Effect.asVoid),
+            DatabaseTesting.someoneWaits,
           );
 
           yield* Deferred.succeed(release, undefined);
@@ -471,7 +473,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
 
         expect(
           Option.map(yield* Effect.timeoutOption(Fiber.join(revoked), "10 seconds"), (ids) =>
-            [...ids].sort(),
+            [...ids].toSorted(),
           ),
         ).toEqual(Option.some(["inactive-laptop", "inactive-phone"]));
       }),

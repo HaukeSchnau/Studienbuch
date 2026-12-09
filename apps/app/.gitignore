@@ -5,3 +5,6 @@ expo-env.d.ts
 # Native projects come from `expo prebuild`
 /ios/
 /android/
+
+# build-ios-simulator.sh's logs and Xcode output
+/build/

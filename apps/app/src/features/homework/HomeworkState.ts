@@ -201,13 +201,12 @@ export const setDone = Atom.family((accountId: string) =>
           doneOn: toggle.doneOn,
         }),
       ).pipe(
-        Effect.mapError(
-          (refused) =>
-            new NotToggled({
-              id: toggle.id,
-              done: toggle.doneOn !== undefined,
-              reason: refused._tag,
-            }),
+        Effect.mapError((refused) =>
+          NotToggled.make({
+            id: toggle.id,
+            done: toggle.doneOn !== undefined,
+            reason: refused._tag,
+          }),
         ),
         holdRefusal("HomeworkState.NotToggled", toggle.id),
       ),
@@ -326,7 +325,7 @@ export const save = Atom.family((accountId: string) =>
                 id: Homework.Id.make(save.id),
                 ...HomeworkInput.changes(save.valid, save.current, save.touched),
               }),
-          (refused) => new Unsaved({ reason: refused._tag }),
+          (refused) => Unsaved.make({ reason: refused._tag }),
         );
 
         const registry = yield* AtomRegistry.AtomRegistry;
@@ -399,7 +398,7 @@ export const remove = Atom.family((accountId: string) =>
         sync.mutate(Homework.delete, { notebook, id: Homework.Id.make(id) }),
       ).pipe(
         Effect.asVoid,
-        Effect.mapError((refused) => new NotDeleted({ id, reason: refused._tag })),
+        Effect.mapError((refused) => NotDeleted.make({ id, reason: refused._tag })),
         holdRefusal("HomeworkState.NotDeleted", id),
       ),
   ),
@@ -412,8 +411,9 @@ const heldTable = Device.homework_local_refusal;
 
 const heldKey = getTableName(heldTable);
 
-const RefusalJson = Schema.fromJsonString(
-  Schema.toCodecJson(Schema.Union([NotToggled, NotDeleted])),
+const RefusalJson = Schema.Union([NotToggled, NotDeleted]).pipe(
+  Schema.toCodecJson,
+  Schema.fromJsonString,
 );
 
 const encodeRefusal = Schema.encodeEffect(RefusalJson);
@@ -460,13 +460,13 @@ export const localRefusals = Atom.family((accountId: string) =>
  * that unmounts can't cut the write short.
  */
 const writeHeld = <E>(write: Effect.Effect<unknown, E, SqlClient.SqlClient>) =>
-  AccountEngine.inEngineScope(Reactivity.mutation(Effect.asVoid(write), [heldKey]));
+  write.pipe(Effect.asVoid, Reactivity.mutation([heldKey]), AccountEngine.inEngineScope);
 
 const holdOne = (refused: LocalRefusal) =>
   writeHeld(
     Effect.gen(function* () {
       const db = yield* DeviceDatabase.make;
-      const refusal = yield* Effect.orDie(encodeRefusal(refused));
+      const refusal = yield* refused.pipe(encodeRefusal, Effect.orDie);
 
       yield* db
         .insert(heldTable)
@@ -532,7 +532,7 @@ export const shown = (
 export const screen = Atom.family((accountId: string) =>
   Atom.make((get): Option.Option<Screen> => {
     // Read before today, so the notebook's read runs beside the school's rather than after it.
-    const held = Option.flatten(AsyncResult.value(get(reading(accountId))));
+    const held = get(reading(accountId)).pipe(AsyncResult.value, Option.flatten);
     const today = get(DeviceStatus.today(accountId));
 
     if (Option.isNone(today)) return Option.none();

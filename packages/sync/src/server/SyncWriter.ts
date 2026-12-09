@@ -49,7 +49,7 @@ export class Service extends Context.Service<
       options?: { readonly covers?: (entry: Tx.Entry<Sync.Row<T>>) => boolean },
     ) => Effect.Effect<Reconciled, Tx.Error>;
   }
->()("@stu/sync/server/SyncWriter") {}
+>()("@stu/sync/server/SyncWriter/Service") {}
 
 /** Server writes run for no account. */
 const serverActor = "";
@@ -112,7 +112,7 @@ export const make = Effect.gen(function* () {
       Effect.catchTags({
         SchemaError: (error) =>
           Effect.fail(
-            new Tx.InvalidRow({ table: table.name, space, id: entry.id, message: error.message }),
+            Tx.InvalidRow.make({ table: table.name, space, id: entry.id, message: error.message }),
           ),
       }),
     );
@@ -129,10 +129,14 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const tx = yield* Tx.Service;
 
-        const stored = yield* sql<{ readonly id: string; readonly data: string }>`
-          select id, data::text as data from sync_row
-          where space_id = ${space} and tbl = ${table.name} and data is not null
-        `;
+        // A delete-only call compares nothing, so only `covers` below reads the table.
+        const stored =
+          rows.length === 0
+            ? []
+            : yield* sql<{ readonly id: string; readonly data: string }>`
+                select id, data::text as data from sync_row
+                where space_id = ${space} and tbl = ${table.name} and data is not null
+              `;
 
         // Rows another build wrote compare as different, so the desired rows replace them.
         const current = new Map(

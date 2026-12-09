@@ -73,7 +73,8 @@ AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/im
 ## Migrations
 
 - drizzle-kit generates the server's migrations from the Drizzle declarations (`vp run db:generate` in `apps/server`). A hand-written or hand-edited `migration.sql` is a finding.
-- An applied migration never changes. The runner checks hashes and stops `prepare` on a mismatch (`apps/server/src/infra/database/Migrations.ts`).
+- An applied migration never changes. The runner checks hashes and stops `prepare` on a mismatch (`apps/server/src/infra/database/Migrations.ts`). A preview starts over instead, because it holds only the demo school.
+- A new migration sorts after main's newest. CI's `migration-order` step checks it against main on Gitea and names the rename.
 - Migrations expand, then contract. A release adds tables and columns and stops reading the old shape; a later release drops it. Dropping or renaming what the previous release reads breaks rollback.
 - Effect's `cluster_*` tables migrate themselves and stay out of drizzle-kit.
 - Device migrations come from drizzle-kit too. A phone may skip releases and sit offline for weeks, so its migrations run from any older schema and keep the outbox.
@@ -96,7 +97,7 @@ AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/im
 
 ## The hooks rule
 
-`studienbuch/no-ad-hoc-state-or-effects` allows React's state, effect and memoization hooks only in an exported `use…` hook with a doc comment. Lint checks where they are called. Review checks the rest:
+`schnau/no-ad-hoc-state-or-effects` allows React's state, effect and memoization hooks only in an exported `use…` hook with a doc comment. Lint checks where they are called. Review checks the rest:
 
 - State lives in its home: domain data in SQLite through live-query atoms, navigation and selection in the router, drafts in persisted atoms. A custom hook that copies any of these into `useState` is a finding.
 - The doc comment states the hook's purpose and contract. A hook that exists only to hold one component's `useEffect` is a finding, because its state belongs in one of the homes above.

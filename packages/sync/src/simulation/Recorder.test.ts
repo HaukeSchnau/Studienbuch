@@ -36,10 +36,10 @@ describe("Recorder", () => {
     Effect.gen(function* () {
       const bytes = new TextEncoder().encode(marker);
 
-      const lines = yield* recorded(
-        Effect.fail(new Refused({ message: `refused ${marker}` })).pipe(
-          Effect.withSpan("Sync.push", { attributes: { ct: bytes } }),
-        ),
+      const lines = yield* Refused.make({ message: `refused ${marker}` }).pipe(
+        Effect.fail,
+        Effect.withSpan("Sync.push", { attributes: { ct: bytes } }),
+        recorded,
       );
 
       expect(lines).toHaveLength(1);

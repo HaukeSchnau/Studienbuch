@@ -1,4 +1,4 @@
-import { defineRule, type Context, type ESTree } from "@oxlint/plugins";
+import { defineRule, type Context, type ESTree } from "vite-plus/lint/plugins";
 
 import { resolve } from "../bindings.ts";
 import { reactCode, type Scope } from "../scope.ts";
@@ -29,7 +29,7 @@ function followConst(context: Context, node: ESTree.Node): ESTree.Node {
     definition.parent?.type !== "VariableDeclaration" ||
     definition.parent.kind !== "const" ||
     definition.node.type !== "VariableDeclarator" ||
-    !definition.node.init
+    definition.node.init === null
   ) {
     return value;
   }
@@ -73,7 +73,7 @@ const makesCheckable = (context: Context, name: string, value: ESTree.Node | nul
 };
 
 /** A checkbox or radio goes through `Checkable`, the one pressable that answers Space on the web. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

@@ -30,7 +30,7 @@ function Unlock({ accountId }: { readonly accountId: string }) {
   const status = useAtomValue(KeysState.status(accountId));
   const signInProblem = useAtomValue(KeysState.signInProblem);
   const [passkey, withPasskey] = useAtom(KeysState.withPasskey(accountId));
-  const current = Option.getOrUndefined(AsyncResult.value(status))?._tag;
+  const current = status.pipe(AsyncResult.value, Option.getOrUndefined)?._tag;
 
   // A device whose key the account renewed elsewhere holds one, and unlocks again here.
   const behind = Option.contains(KeysState.useHeld(accountId), "keys-behind");

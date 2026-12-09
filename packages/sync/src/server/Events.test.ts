@@ -30,7 +30,12 @@ describe.skipIf(Postgres18.socket === null)("Events on PostgreSQL 18", () => {
             const spaces = yield* Spaces.Service;
             const events = yield* Events.Service;
             const heard = yield* events.subscribe(lena.account, Fixture.definition.contract);
-            const collected = yield* Effect.forkChild(Stream.runCollect(Stream.take(heard, 2)));
+
+            const collected = yield* heard.pipe(
+              Stream.take(2),
+              Stream.runCollect,
+              Effect.forkChild,
+            );
 
             // Tom's notebook is no space of Lena's, so its commit never reaches her connection.
             yield* writer.write(
@@ -68,7 +73,7 @@ describe.skipIf(Postgres18.socket === null)("Events on PostgreSQL 18", () => {
             const sql = yield* SqlClient.SqlClient;
             const events = yield* Events.Service;
             const heard = yield* events.subscribe("reconnect-lena", Fixture.definition.contract);
-            const first = yield* Effect.forkChild(Stream.runHead(heard));
+            const first = yield* heard.pipe(Stream.runHead, Effect.forkChild);
 
             yield* sql`
             select pg_terminate_backend(pid) from pg_stat_activity

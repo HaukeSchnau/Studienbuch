@@ -1,6 +1,6 @@
 import * as NodePath from "node:path";
 
-import { defineRule, type ESTree } from "@oxlint/plugins";
+import { defineRule, type ESTree } from "vite-plus/lint/plugins";
 
 import { layoutPath } from "../repository-path.ts";
 import { staticString } from "../syntax.ts";
@@ -22,7 +22,7 @@ const TEST_DIRECTORY =
 const TESTING_MODULE = /(?:^|\/)[A-Z][A-Za-z\d]*Testing(?:\.tsx?)?$/u;
 
 /** Test doubles stay in tests. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

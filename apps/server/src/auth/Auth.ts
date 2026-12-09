@@ -32,7 +32,6 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
-import { Pool } from "pg";
 import { Deletion } from "../account/Deletion.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
@@ -99,7 +98,7 @@ export interface Callbacks {
   /** Admits the account to the school of the reservation the confirming device carries. */
   readonly confirmed: (account: string, reservation: Option.Option<string>) => Promise<void>;
   readonly sessionDeleted: (sessionId: string) => void;
-  readonly log: (level: "debug" | "info" | "success" | "warn" | "error", message: string) => void;
+  readonly log: (level: "debug" | "info" | "success" | "warn" | "error") => void;
   readonly withoutAddress: WithoutAddress.Callbacks;
 }
 
@@ -183,12 +182,12 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       // set before the proof never survives it, and a failure here leaves the address unconfirmed.
       beforeEmailVerification: (user, request) =>
         user.emailVerified
-          ? // oxlint-disable-next-line studienbuch/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+          ? // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
             Promise.reject(APIError.from("BAD_REQUEST", alreadyConfirmed))
           : callbacks.proven(user.id, request).then((named) =>
               named
                 ? undefined
-                : // oxlint-disable-next-line studienbuch/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+                : // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
                   Promise.reject(APIError.from("UNAUTHORIZED", otherPassword)),
             ),
       // The confirming device names its own reservation, so a later sign-up of the address by
@@ -211,7 +210,7 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
             reservation === null ? Promise.resolve(false) : callbacks.signingUp(reservation)
           ).then((allowed) => {
             if (!allowed) {
-              // oxlint-disable-next-line studienbuch/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+              // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
               return Promise.reject(APIError.from("BAD_REQUEST", reservationRefused));
             }
 
@@ -235,7 +234,7 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
           const request = context.request;
 
           if (problem !== undefined || Option.isNone(password) || request === undefined) {
-            // oxlint-disable-next-line studienbuch/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+            // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
             return Promise.reject(APIError.from("BAD_REQUEST", problem ?? passwordRequired));
           }
 
@@ -613,7 +612,7 @@ export class Service extends Context.Service<
     /** Tells the resolver of sessions deleted outside Better Auth, as a new card deletes them. */
     readonly ended: (sessionIds: ReadonlyArray<string>) => Effect.Effect<void>;
   }
->()("Auth.Service") {}
+>()("@stu/server/auth/Auth/Service") {}
 
 const make = Effect.gen(function* () {
   const { environment } = yield* Deployment.Current;
@@ -629,15 +628,12 @@ const make = Effect.gen(function* () {
   });
 
   if (new TextEncoder().encode(Redacted.value(settings.secret)).length < 32) {
-    return yield* new WeakSecret();
+    return yield* WeakSecret.make();
   }
 
   const host = new URL(settings.publicUrl).hostname;
 
-  if (settings.rpId !== host) return yield* new ForeignRpId({ rpId: settings.rpId, host });
-
-  const databaseUrl = yield* Config.Redacted("DATABASE_URL");
-  const { auth: authConnections } = yield* Database.connections;
+  if (settings.rpId !== host) return yield* ForeignRpId.make({ rpId: settings.rpId, host });
 
   // Better Auth's callbacks run outside Effect, with this layer's logger and tracer.
   const services = yield* Effect.context();
@@ -657,7 +653,7 @@ const make = Effect.gen(function* () {
     );
 
   const run = <A, E>(effect: Effect.Effect<A, E, Needs>) =>
-    Effect.runPromiseWith(services)(provided(effect));
+    effect.pipe(provided, Effect.runPromiseWith(services));
 
   const deleted = yield* PubSub.unbounded<string>();
 
@@ -949,13 +945,7 @@ const make = Effect.gen(function* () {
   const sessionOf: WithoutAddress.Callbacks["session"] = (headers) =>
     auth.api.getSession({ headers });
 
-  // Better Auth's own pool, beside Effect's client: auth queries are rare (stack.md).
-  const pool = yield* Effect.acquireRelease(
-    Effect.sync(
-      () => new Pool({ connectionString: Redacted.value(databaseUrl), max: authConnections }),
-    ),
-    (pool) => Effect.promise(() => pool.end()),
-  );
+  const pool = yield* Database.authPool;
 
   const auth = betterAuth({
     ...options(settings, {
@@ -1000,7 +990,7 @@ const make = Effect.gen(function* () {
         const proof = request === undefined ? undefined : proofs.get(request);
 
         if (proof === undefined) {
-          // oxlint-disable-next-line studienbuch/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+          // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
           return Promise.reject(APIError.from("BAD_REQUEST", passwordRequired));
         }
 
@@ -1021,13 +1011,15 @@ const make = Effect.gen(function* () {
         PubSub.publishUnsafe(deleted, sessionId);
       },
       withoutAddress: { run, session: sessionOf },
-      log: (level, message) => {
+      // Better Auth formats its messages itself, and they can quote a request's values, such as a
+      // callback URL with an address in it. Only that it logged reaches the logs.
+      log: (level) => {
         Effect.runForkWith(services)(
           level === "error"
-            ? Effect.logError(message)
+            ? Effect.logError("Better Auth logged an error")
             : level === "warn"
-              ? Effect.logWarning(message)
-              : Effect.logDebug(message),
+              ? Effect.logWarning("Better Auth logged a warning")
+              : Effect.logDebug("Better Auth logged a message"),
         );
       },
     }),
@@ -1059,7 +1051,7 @@ const make = Effect.gen(function* () {
         Effect.orDie,
       ));
 
-    if (!demo) return yield* new NotDemo({ accountId });
+    if (!demo) return yield* NotDemo.make({ accountId });
 
     // Better Auth's own path, so its session hooks and expiry apply.
     const session = yield* Effect.promise(() => context.internalAdapter.createSession(accountId));

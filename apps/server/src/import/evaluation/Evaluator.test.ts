@@ -19,6 +19,7 @@ import { ImportIds } from "../ImportIds.ts";
 import { NaiveImport } from "../NaiveImport.ts";
 import { SchoolImport } from "../SchoolImport.ts";
 import { Evaluator } from "./Evaluator.ts";
+import { Report } from "./Report.ts";
 import { TinySchool } from "./TinySchool.ts";
 
 const of = (right: number, total: number) => ({ right, of: total });
@@ -58,6 +59,7 @@ const hiding = (student: number, days: ReadonlyArray<string>) =>
             ),
           },
         })),
+      { concurrency: 1 },
     );
 
     return {
@@ -171,7 +173,8 @@ describe("Evaluator", () => {
       expected: {
         ...both,
         mode: "weekly" as const,
-        // Students count in W46 only. Precision misses the other MA-E group.
+        // Students count in W46 only. Precision misses the other MA-E group. A teacher-week with
+        // no upper-school entry and none of our lessons counts nowhere.
         views: {
           student: {
             weeks: of(4, 8),
@@ -180,7 +183,7 @@ describe("Evaluator", () => {
             attributes: of(33, 33),
           },
           teacher: {
-            weeks: of(15, 18),
+            weeks: of(14, 17),
             recall: of(39, 40),
             precision: of(39, 40),
             attributes: of(38, 39),
@@ -220,7 +223,7 @@ describe("Evaluator", () => {
             attributes: of(33, 33),
           },
           teacher: {
-            weeks: of(18, 18),
+            weeks: of(17, 17),
             recall: of(40, 40),
             precision: of(40, 40),
             attributes: of(40, 40),
@@ -305,7 +308,7 @@ describe("Evaluator", () => {
       name: "fails whenever the store holds something",
       importLayer: variant((result, input) =>
         Option.isSome(input.previous)
-          ? Effect.fail(new SchoolImport.ImportFailed({ reason: "variant" }))
+          ? Effect.fail(SchoolImport.ImportFailed.make({ reason: "variant" }))
           : Effect.succeed(result),
       ),
       measure: (report: Effect.Success<ReturnType<typeof evaluate>>) => ({
@@ -537,26 +540,32 @@ describe("Evaluator", () => {
     },
   ])("keeps a correct import's full lookahead when $name", ({ day, versions }) =>
     Effect.gen(function* () {
-      const reads = yield* Effect.forEach(TinySchool.corpus.reads, ([path, read]) =>
-        path.includes("/entries/")
-          ? Effect.forEach(versions, ({ observedAt, edit }) =>
-              encodeJson(
-                read.versions.findLast(
-                  (version) => (version.start ?? day) <= day && day <= (version.end ?? day),
-                )?.body ?? null,
+      const reads = yield* Effect.forEach(
+        TinySchool.corpus.reads,
+        ([path, read]) =>
+          path.includes("/entries/")
+            ? Effect.forEach(
+                versions,
+                ({ observedAt, edit }) =>
+                  encodeJson(
+                    read.versions.findLast(
+                      (version) => (version.start ?? day) <= day && day <= (version.end ?? day),
+                    )?.body ?? null,
+                  ).pipe(
+                    Effect.flatMap((text) => decodeJson(edit(text))),
+                    Effect.map((body) => ({
+                      observedAt: DateTime.makeUnsafe(observedAt),
+                      start: day,
+                      end: day,
+                      body,
+                    })),
+                  ),
+                { concurrency: 1 },
               ).pipe(
-                Effect.flatMap((text) => decodeJson(edit(text))),
-                Effect.map((body) => ({
-                  observedAt: DateTime.makeUnsafe(observedAt),
-                  start: day,
-                  end: day,
-                  body,
-                })),
-              ),
-            ).pipe(
-              Effect.map((added) => Tuple.make(path, { versions: [...read.versions, ...added] })),
-            )
-          : Effect.succeed(Tuple.make(path, read)),
+                Effect.map((added) => Tuple.make(path, { versions: [...read.versions, ...added] })),
+              )
+            : Effect.succeed(Tuple.make(path, read)),
+        { concurrency: 1 },
       );
 
       const { lookahead } = yield* evaluate(NaiveImport.layer, false, {
@@ -649,6 +658,78 @@ describe("Evaluator", () => {
       );
 
       assert.deepStrictEqual(withLowerSchool, whole);
+    }),
+  );
+
+  it.effect("says a corpus without students' views measures no Kurswahl, ghost or identity", () =>
+    Effect.gen(function* () {
+      const withoutStudents = {
+        ...TinySchool.corpus,
+        reads: new Map(
+          [...TinySchool.corpus.reads].filter(([path]) => !path.includes("/entries/STUDENT/")),
+        ),
+      };
+
+      const text = Report.format(yield* evaluate(NaiveImport.layer, false, withoutStudents));
+
+      assert.deepStrictEqual(
+        text
+          .split("\n")
+          .filter((line) => /Kurswahl|chose|identity/u.test(line))
+          .map((line) => line.trim()),
+        [
+          "Kurswahl exactly right         not measured",
+          "Courses no student chose: not measured.",
+          "Course identity: not measured.",
+        ],
+      );
+    }),
+  );
+
+  // An export of the source store holds no teacher or room views.
+  it.effect("reports views the corpus lacks as not measured, and measures the rest alike", () =>
+    Effect.gen(function* () {
+      const withoutStaff = {
+        ...TinySchool.corpus,
+        reads: new Map(
+          [...TinySchool.corpus.reads].filter(
+            ([path]) => !/\/entries\/(?:TEACHER|ROOM)\//u.test(path),
+          ),
+        ),
+      };
+
+      const whole = yield* evaluate(NaiveImport.layer);
+      const partial = yield* evaluate(NaiveImport.layer, false, withoutStaff);
+
+      const nothing = {
+        weeks: of(0, 0),
+        recall: of(0, 0),
+        precision: of(0, 0),
+        attributes: of(0, 0),
+      };
+
+      assert.deepStrictEqual(
+        {
+          views: partial.views,
+          kurswahl: partial.kurswahl,
+          notMeasured: Report.format(partial)
+            .split("\n")
+            .filter((line) => line.endsWith("not measured"))
+            .map((line) => line.replace("not measured", "").trim()),
+        },
+        {
+          views: { ...whole.views, teacher: nothing, room: nothing },
+          kurswahl: whole.kurswahl,
+          notMeasured: [
+            "Teacher lesson recall",
+            "Teacher lesson precision",
+            "Room lesson recall",
+            "Room lesson precision",
+            "Teacher-weeks exactly right",
+            "Room-weeks exactly right",
+          ],
+        },
+      );
     }),
   );
 
@@ -778,7 +859,7 @@ describe("Evaluator", () => {
 
       assert.deepStrictEqual(
         error,
-        new Evaluator.NothingMeasured({ captured: ["2026-W44", "2026-W45", "2026-W46"] }),
+        Evaluator.NothingMeasured.make({ captured: ["2026-W44", "2026-W45", "2026-W46"] }),
       );
     }),
   );
@@ -794,7 +875,7 @@ describe("Evaluator", () => {
 
       assert.deepStrictEqual(
         error,
-        new Evaluator.NotCaptured({
+        Evaluator.NotCaptured.make({
           reads: [`${read} 2026-10-26`, `${read} 2026-11-02`, `${read} 2026-11-09`],
         }),
       );

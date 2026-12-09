@@ -21,7 +21,7 @@ export class Service extends Context.Service<
       channel: string,
     ) => Effect.Effect<Stream.Stream<string, SqlError.SqlError>, SqlError.SqlError, Scope.Scope>;
   }
->()("@stu/sync/server/Listener") {}
+>()("@stu/sync/server/Listener/Service") {}
 
 /** A client that listens, such as `PgClient` or `PgliteClient`. */
 export interface Client<A, E> {

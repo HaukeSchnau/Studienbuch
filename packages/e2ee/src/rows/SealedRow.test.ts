@@ -10,7 +10,7 @@ import { CryptoSuite } from "../suite/CryptoSuite.ts";
 import { TestCrypto } from "../testing/TestCrypto.ts";
 import { SealedRow } from "./SealedRow.ts";
 
-const envelope = new SealedRow.Envelope({ format: 1, suite: 1, keyEpoch: 2, author: "acc-1" });
+const envelope = SealedRow.Envelope.make({ format: 1, suite: 1, keyEpoch: 2, author: "acc-1" });
 
 const hexOf = (bytes: Result.Result<Uint8Array, { readonly _tag: string }>) =>
   Result.match(bytes, { onFailure: ({ _tag }) => _tag, onSuccess: Hex.encode });
@@ -74,7 +74,7 @@ const row = { space: "notebook-1", id: "row-1", table: "Homework", json: '{"titl
 const sealed = SealedRow.seal(row, "acc-1", 2, key);
 
 const changed = (original: SealedRow.Envelope, patch: Partial<SealedRow.Envelope>) =>
-  new SealedRow.Envelope({
+  SealedRow.Envelope.make({
     format: patch.format ?? original.format,
     suite: patch.suite ?? original.suite,
     keyEpoch: patch.keyEpoch ?? original.keyEpoch,
@@ -93,15 +93,19 @@ describe("open", () => {
         (index) => index < 12 || index >= tagStart || index % 13 === 0,
       );
 
-      const failures = yield* Effect.forEach(positions, (index) => {
-        const tampered = ct.slice();
-        tampered[index] = (tampered[index] ?? 0) ^ (1 << (index % 8));
+      const failures = yield* Effect.forEach(
+        positions,
+        (index) => {
+          const tampered = ct.slice();
+          tampered[index] = (tampered[index] ?? 0) ^ (1 << (index % 8));
 
-        return Effect.map(
-          Effect.flip(SealedRow.open(row, envelope, tampered, key)),
-          ({ _tag }) => _tag,
-        );
-      });
+          return Effect.map(
+            Effect.flip(SealedRow.open(row, envelope, tampered, key)),
+            ({ _tag }) => _tag,
+          );
+        },
+        { concurrency: 1 },
+      );
 
       assert.deepStrictEqual([...new Set(failures)], ["E2ee.WrongSecret"]);
     }).pipe(Effect.provide(TestCrypto.layer("SealedRow.test"))),
@@ -121,8 +125,10 @@ describe("open", () => {
           SealedRow.open(row, envelope, ct, Redacted.make(new Uint8Array(32).fill(8))),
         ];
 
-        const tags = yield* Effect.forEach(attempts, (attempt) =>
-          Effect.map(Effect.flip(attempt), ({ _tag }) => _tag),
+        const tags = yield* Effect.forEach(
+          attempts,
+          (attempt) => Effect.map(Effect.flip(attempt), ({ _tag }) => _tag),
+          { concurrency: 1 },
         );
 
         assert.deepStrictEqual(

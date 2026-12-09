@@ -17,7 +17,7 @@ export const { isPad } = Platform;
 // oxlint-disable-next-line studienbuch/no-global-process-runtime -- fixture: through a namespace import
 export const isAndroid = ReactNative.Platform.OS === "android";
 
-// oxlint-disable-next-line studienbuch/no-global-process-runtime -- fixture: Expo's build-time platform
+// oxlint-disable-next-line studienbuch/no-global-process-runtime, node/no-process-env -- fixture: Expo's build-time platform
 export const expoOs = process.env.EXPO_OS;
 
 // oxlint-disable-next-line studienbuch/no-global-process-runtime -- fixture: the host's platform

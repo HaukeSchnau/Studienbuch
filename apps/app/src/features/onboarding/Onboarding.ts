@@ -60,12 +60,14 @@ export const Reading = Data.taggedEnum<Reading>();
 export const greeting = (reading: AsyncResult.AsyncResult<Reading, unknown>) =>
   AsyncResult.isInitial(reading)
     ? Option.none()
-    : Option.some(
-        Option.flatMap(AsyncResult.value(reading), (now) =>
+    : reading.pipe(
+        AsyncResult.value,
+        Option.flatMap((now) =>
           now._tag === "Ready"
             ? Option.fromNullishOr(now.snapshot.profile.displayName)
             : Option.none(),
         ),
+        Option.some,
       );
 
 /** Where the first start stands: "done" lets the student into the app. */

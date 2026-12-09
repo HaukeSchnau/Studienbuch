@@ -117,7 +117,7 @@ const decodeDate = Schema.decodeEffect(CivilTime.PlainDate);
 const encodeDate = Schema.encodeEffect(CivilTime.PlainDate);
 
 const reverseDeep = (value: Schema.Json): Schema.Json => {
-  if (Array.isArray(value)) return value.map(reverseDeep).reverse();
+  if (Array.isArray(value)) return value.map(reverseDeep).toReversed();
 
   // JSON's objects are the only instances left once arrays are out; strings and numbers aren't.
   if (!(value instanceof Object)) return value;
@@ -161,8 +161,8 @@ const datesBetween = Effect.fn("RecordedWebUntis.datesBetween")(
 
     return dates;
   },
-  Effect.mapError(
-    () => new InvalidRequestError({ path: "start", message: "start and end must be dates" }),
+  Effect.mapError(() =>
+    InvalidRequestError.make({ path: "start", message: "start and end must be dates" }),
   ),
 );
 
@@ -200,15 +200,15 @@ export const make = Effect.fn("RecordedWebUntis.make")(function* (
       [[read, day] as const, ...more],
       ([each, eachDay]) =>
         note(eachDay === undefined || inRange(eachDay) ? "notCaptured" : "outOfRange", each),
-      { discard: true },
+      { concurrency: 1, discard: true },
     ).pipe(
       Effect.andThen(
         Effect.fail(
-          new TransportError({
+          TransportError.make({
             method: "GET",
             path: read,
             message: "not captured",
-            cause: new NotCaptured({ read }),
+            cause: NotCaptured.make({ read }),
           }),
         ),
       ),
@@ -217,7 +217,7 @@ export const make = Effect.fn("RecordedWebUntis.make")(function* (
   const decodeFailed = (read: string) =>
     note("decodeFailures", read).pipe(
       Effect.andThen(
-        Effect.fail(new DecodeError({ path: read, message: "the recorded body doesn't decode" })),
+        Effect.fail(DecodeError.make({ path: read, message: "the recorded body doesn't decode" })),
       ),
     );
 
@@ -227,7 +227,10 @@ export const make = Effect.fn("RecordedWebUntis.make")(function* (
    * Fails a read the recording could answer when the run injects a failure for `key`. A read that
    * fails anyway isn't counted as injected.
    */
-  const inject = Effect.fn("RecordedWebUntis.inject")(function* (key: string, fallible = true) {
+  const inject = Effect.fn("RecordedWebUntis.inject")(function* (
+    key: string,
+    fallible: boolean = true,
+  ) {
     const failures = options.failures;
 
     if (
@@ -237,7 +240,7 @@ export const make = Effect.fn("RecordedWebUntis.make")(function* (
     ) {
       yield* note("injected", key);
 
-      return yield* new TransportError({ method: "GET", path: key, message: "injected failure" });
+      return yield* TransportError.make({ method: "GET", path: key, message: "injected failure" });
     }
   });
 
@@ -290,7 +293,7 @@ export const make = Effect.fn("RecordedWebUntis.make")(function* (
   /** The live client refuses a range that ends before it starts, before it sends anything. */
   const backwards = (range: { readonly start: string; readonly end: string }) =>
     range.start > range.end
-      ? Effect.fail(new InvalidRequestError({ path: "end", message: "must not be before start" }))
+      ? Effect.fail(InvalidRequestError.make({ path: "end", message: "must not be before start" }))
       : Effect.void;
 
   /** One resource's entries, assembled day by day from the versions that cover each day. */
@@ -322,7 +325,9 @@ export const make = Effect.fn("RecordedWebUntis.make")(function* (
     const missing: Array<readonly [string, string]> = [];
     const undecodable: Array<string> = [];
 
-    for (const day of yield* datesBetween(input.start, input.end)) {
+    const dates = yield* datesBetween(input.start, input.end);
+
+    for (const day of dates) {
       const year = yearIn(years, day);
 
       const path =
@@ -364,7 +369,9 @@ export const make = Effect.fn("RecordedWebUntis.make")(function* (
     }
 
     // A gap in the capture fails the read first, day by day, then a body that doesn't decode. Days
-    // past the capture come last and count once, because lookahead makes them normal.
+    // past the capture come last and count once, because lookahead makes them normal. A read that
+    // also reaches captured days answers with those, as WebUntis does when it leaves days out, so
+    // the import keeps their lessons and can't count the read complete.
     const [firstGap, ...moreGaps] = missing.filter(([, day]) => inRange(day));
 
     if (firstGap !== undefined) return yield* notCaptured(firstGap[0], firstGap[1], moreGaps);
@@ -375,7 +382,11 @@ export const make = Effect.fn("RecordedWebUntis.make")(function* (
 
     const [firstMissing] = missing;
 
-    if (firstMissing !== undefined) return yield* notCaptured(firstMissing[0], firstMissing[1]);
+    if (firstMissing !== undefined && missing.length === dates.length) {
+      return yield* notCaptured(firstMissing[0], firstMissing[1]);
+    }
+
+    if (firstMissing !== undefined) yield* note("outOfRange", firstMissing[0]);
 
     yield* inject(key);
 
@@ -480,12 +491,12 @@ export const make = Effect.fn("RecordedWebUntis.make")(function* (
       getEntriesForResources: (input, entriesOptions) =>
         input.resources.length === 0
           ? Effect.fail(
-              new InvalidRequestError({ path: "resources", message: "at least one resource" }),
+              InvalidRequestError.make({ path: "resources", message: "at least one resource" }),
             )
           : backwards(input).pipe(
               Effect.andThen(
                 Effect.forEach(
-                  options.reversed === true ? [...input.resources].reverse() : input.resources,
+                  options.reversed === true ? [...input.resources].toReversed() : input.resources,
                   (resource) =>
                     entries({ ...input, resource }).pipe(
                       Effect.map(({ decoded, raw }) =>
@@ -497,6 +508,7 @@ export const make = Effect.fn("RecordedWebUntis.make")(function* (
                         Effect.succeed({ resource, result: Result.fail(error) }),
                       ),
                     ),
+                  { concurrency: 1 },
                 ),
               ),
             ),

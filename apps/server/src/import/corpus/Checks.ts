@@ -48,6 +48,9 @@ export class GrammarFailed extends Schema.TaggedError<
 }
 
 const encodeManifest = Schema.encodeEffect(Schema.toCodecJson(Corpus.Manifest));
+
+/** The zone ids the runtime knows, such as `Europe/Berlin`. */
+const zones: ReadonlySet<string> = new Set(Intl.supportedValuesOf("timeZone"));
 const encodeCases = Schema.encodeEffect(Schema.toCodecJson(Corpus.Cases));
 
 type Reads<E, R> = Stream.Stream<readonly [string, RecordedWebUntis.Read], E, R>;
@@ -114,8 +117,19 @@ export const scan = Effect.fn("Checks.scan")(function* <E, R>(input: {
       }),
     );
 
-  // A manifest and cases that decoded encode again; a failure would be a defect.
-  look("manifest", yield* Effect.orDie(encodeManifest(input.manifest)));
+  // A manifest and cases that decoded encode again; a failure would be a defect. The key's literal and
+  // a zone of the runtime's list carry no data but can spell a name word, as `per-export` did a first
+  // name. Any other zone value, such as one with annotations, is scanned.
+  const { key: _literal, ...manifest } = input.manifest;
+  const encoded = yield* Effect.orDie(encodeManifest(manifest));
+  const listed = zones.has(input.manifest.timeZone);
+
+  look(
+    "manifest",
+    listed && Policy.isObject(encoded)
+      ? Object.fromEntries(Object.entries(encoded).filter(([field]) => field !== "timeZone"))
+      : encoded,
+  );
   look("cases", yield* Effect.orDie(encodeCases(input.cases)));
 
   for (const id of input.dictionary.ids) {
@@ -134,7 +148,7 @@ export const scan = Effect.fn("Checks.scan")(function* <E, R>(input: {
 
   const found = hits.list();
 
-  if (found.length > 0) return yield* new LeakFound({ hits: found });
+  if (found.length > 0) return yield* LeakFound.make({ hits: found });
 });
 
 /** A corpus id or a case id: lower-case words joined by hyphens, so neither can name a path. */
@@ -175,7 +189,7 @@ export const grammar = Effect.fn("Checks.grammar")(function* <E, R>(input: {
   const kept = input.manifest.kept;
 
   if (input.manifest.policy !== Policy.version || kept === undefined) {
-    return yield* new GrammarFailed({
+    return yield* GrammarFailed.make({
       problems: [
         { read: "manifest", path: "policy", problem: "not pseudonymized by this policy", count: 1 },
       ],
@@ -277,7 +291,7 @@ export const grammar = Effect.fn("Checks.grammar")(function* <E, R>(input: {
 
   const found = problems.list();
 
-  if (found.length > 0) return yield* new GrammarFailed({ problems: found });
+  if (found.length > 0) return yield* GrammarFailed.make({ problems: found });
 });
 
 /**
@@ -305,7 +319,7 @@ export const layout = Effect.fn("Checks.layout")(function* (directory: string) {
   });
 
   if (strays.length > 0) {
-    return yield* new GrammarFailed({
+    return yield* GrammarFailed.make({
       problems: [
         {
           read: "layout",

@@ -151,7 +151,9 @@ export interface Interface {
   ) => Effect.Effect<Replication.Outcome, Replication.Disconnected | SqlError.SqlError>;
 }
 
-export class Service extends Context.Service<Service, Interface>()("@stu/sync/client/SyncClient") {}
+export class Service extends Context.Service<Service, Interface>()(
+  "@stu/sync/client/SyncClient/Service",
+) {}
 
 /** The `Reactivity` keys of the engine's own queries. Synced tables use their names as keys. */
 export const keys = DeviceSchema.keys;
@@ -201,10 +203,13 @@ export const outbox: SyncQuery.SyncQuery<
   run: () =>
     Effect.flatMap(SqlClient.SqlClient, (sql) =>
       sql.withTransaction(
-        Effect.all({
-          clientId: Effect.map(Outbox.meta, (meta) => meta.clientId),
-          commands: Outbox.pending,
-        }),
+        Effect.all(
+          {
+            clientId: Effect.map(Outbox.meta, (meta) => meta.clientId),
+            commands: Outbox.pending,
+          },
+          { concurrency: 1 },
+        ),
       ),
     ),
 };
@@ -279,12 +284,12 @@ export const make = Effect.fnUntraced(function* (
   definition: Sync.Definition,
   options: Options = {},
 ) {
-  yield* Effect.orDie(Effect.fromResult(Sync.validate(definition)));
+  yield* Sync.validate(definition).pipe(Effect.fromResult, Effect.orDie);
   const sql = yield* SqlClient.SqlClient;
   const reactivity = yield* Reactivity.Reactivity;
   const actor = (yield* Ports.Session).accountId;
 
-  const envelope = new SealedRow.Envelope({
+  const envelope = SealedRow.Envelope.make({
     format: SealedRow.format,
     suite: CryptoSuite.id,
     keyEpoch: 0,
@@ -348,7 +353,7 @@ export const make = Effect.fnUntraced(function* (
     },
   ) {
     if (!invocation.spaces.every(isId)) {
-      return yield* new Refusal.InvalidArgs({ mutator: mutator.name, version });
+      return yield* Refusal.InvalidArgs.make({ mutator: mutator.name, version });
     }
 
     const at = yield* Clock.currentTimeMillis;
@@ -364,7 +369,7 @@ export const make = Effect.fnUntraced(function* (
     const spaces = yield* knownSpaces(invocation.spaces);
 
     for (const space of invocation.spaces) {
-      if (!spaces.has(space)) return yield* new Refusal.NotMember({ space });
+      if (!spaces.has(space)) return yield* Refusal.NotMember.make({ space });
     }
 
     const { tx, written } = yield* SqliteTx.tracked({ actor, writes: mutator.writes });
@@ -379,7 +384,7 @@ export const make = Effect.fnUntraced(function* (
       }
 
       if (!Sync.mayWrite(definition, space.role, space.kind, row.table)) {
-        return yield* new Refusal.NotAllowed({ space: row.space });
+        return yield* Refusal.NotAllowed.make({ space: row.space });
       }
     }
 
@@ -401,7 +406,7 @@ export const make = Effect.fnUntraced(function* (
       const large = writes.find(Sealing.tooLarge);
 
       if (large !== undefined) {
-        return yield* new Refusal.TooLarge({ space: large.space, id: large.id });
+        return yield* Refusal.TooLarge.make({ space: large.space, id: large.id });
       }
     }
 
@@ -466,7 +471,7 @@ export const make = Effect.fnUntraced(function* (
       const waiter = take(mutationId);
 
       if (waiter !== undefined) {
-        yield* Deferred.fail(waiter.deferred, new Rejected({ mutationId, reason }));
+        yield* Deferred.fail(waiter.deferred, Rejected.make({ mutationId, reason }));
       }
     }
   });
@@ -489,17 +494,20 @@ export const make = Effect.fnUntraced(function* (
    * the old client id stays too, and the next pull wipes again.
    */
   const wipe = Effect.gen(function* () {
-    const removed = yield* Effect.forEach(Ports.SecretName.literals, (name) =>
-      secrets.remove(name).pipe(
-        Effect.as(true),
-        Effect.catchTags({
-          "DeviceSecrets.SecretsUnavailable": () =>
-            Effect.as(
-              Effect.logWarning("A secret stayed on the device after the wipe", { secret: name }),
-              false,
-            ),
-        }),
-      ),
+    const removed = yield* Effect.forEach(
+      Ports.SecretName.literals,
+      (name) =>
+        secrets.remove(name).pipe(
+          Effect.as(true),
+          Effect.catchTags({
+            "DeviceSecrets.SecretsUnavailable": () =>
+              Effect.as(
+                Effect.logWarning("A secret stayed on the device after the wipe", { secret: name }),
+                false,
+              ),
+          }),
+        ),
+      { concurrency: 1 },
     );
 
     yield* keyring.forget;
@@ -518,10 +526,10 @@ export const make = Effect.fnUntraced(function* (
       }),
     );
 
-    const reason = yield* Effect.orDie(encodeRevoked(new Protocol.DeviceRevoked()));
+    const reason = yield* Protocol.DeviceRevoked.make().pipe(encodeRevoked, Effect.orDie);
 
     for (const { mutationId, deferred } of waiters.values()) {
-      yield* Deferred.fail(deferred, new Rejected({ mutationId, reason }));
+      yield* Deferred.fail(deferred, Rejected.make({ mutationId, reason }));
     }
 
     waiters.clear();
@@ -691,7 +699,7 @@ export const make = Effect.fnUntraced(function* (
     }
 
     const invalid = () =>
-      new Refusal.InvalidArgs({ mutator: mutator.name, version: mutator.version });
+      Refusal.InvalidArgs.make({ mutator: mutator.name, version: mutator.version });
 
     const encoded = yield* Effect.mapError(Schema.encodeEffect(mutator.args)(args), invalid);
     // Replays and the server run the command on its stored arguments, so this first run does too.
@@ -718,11 +726,10 @@ export const make = Effect.fnUntraced(function* (
         const { name, version, args } = taken.value;
         const mutator = definition.mutators.find((each) => each.name === name);
 
-        if (mutator === undefined) return yield* new Refusal.UnknownMutator({ mutator: name });
+        if (mutator === undefined) return yield* Refusal.UnknownMutator.make({ mutator: name });
 
-        const invocation = yield* Effect.mapError(
-          Sync.invoke(mutator, version, args),
-          () => new Refusal.InvalidArgs({ mutator: name, version }),
+        const invocation = yield* Effect.mapError(Sync.invoke(mutator, version, args), () =>
+          Refusal.InvalidArgs.make({ mutator: name, version }),
         );
 
         const queued = yield* queue(mutator, version, args, invocation);

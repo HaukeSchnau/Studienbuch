@@ -44,11 +44,14 @@ export const run = Effect.gen(function* () {
 
   const cases = yield* Fixture.decode(fixture).pipe(Effect.orDie);
 
-  return yield* Effect.forEach(cases, ({ name, steps, expected }) =>
-    Effect.map(Probe.run(engine, Probe.freshSpace(), steps), (trace): Result => {
-      const actual = Fixture.encode(trace);
+  return yield* Effect.forEach(
+    cases,
+    ({ name, steps, expected }) =>
+      Effect.map(Probe.run(engine, Probe.freshSpace(), steps), (trace): Result => {
+        const actual = Fixture.encode(trace);
 
-      return { name, matches: actual === expected, actual, expected };
-    }),
+        return { name, matches: actual === expected, actual, expected };
+      }),
+    { concurrency: 1 },
   );
 }).pipe(Effect.withSpan("Replay.run"));

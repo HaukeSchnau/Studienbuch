@@ -178,12 +178,12 @@ export const set = Sync.mutator("enrollment.set", {
 
     const notebook = yield* tx.get(Notebook.Row, args.notebook, args.notebook);
 
-    if (Option.isNone(notebook)) return yield* new UnknownTerm({ termId: args.termId });
+    if (Option.isNone(notebook)) return yield* UnknownTerm.make({ termId: args.termId });
 
     const school = notebook.value.schoolId;
     const term = yield* tx.get(Term.Row, school, args.termId);
 
-    if (Option.isNone(term)) return yield* new UnknownTerm({ termId: args.termId });
+    if (Option.isNone(term)) return yield* UnknownTerm.make({ termId: args.termId });
 
     const classes = yield* tx.list(SchoolClass.Row, school, {
       index: "schoolYearId",
@@ -192,7 +192,7 @@ export const set = Sync.mutator("enrollment.set", {
 
     const ofGradeLevel = classes.filter(({ row }) => row.gradeLevel === args.gradeLevel);
 
-    if (!classFits(ofGradeLevel, args.classId)) return yield* new ClassRequired();
+    if (!classFits(ofGradeLevel, args.classId)) return yield* ClassRequired.make();
 
     const offerings = yield* tx.list(CourseOffering.Row, school, {
       index: "termId",
@@ -211,12 +211,12 @@ export const set = Sync.mutator("enrollment.set", {
     for (const courseId of courseIds) {
       const offering = offered.get(courseId);
 
-      if (offering === undefined) return yield* new CourseNotOffered({ courseId });
+      if (offering === undefined) return yield* CourseNotOffered.make({ courseId });
 
       const { groupKey } = offering;
 
       if (groupKey !== undefined) {
-        if (groups.has(groupKey)) return yield* new TwoInOneGroup({ groupKey });
+        if (groups.has(groupKey)) return yield* TwoInOneGroup.make({ groupKey });
 
         groups.add(groupKey);
       }

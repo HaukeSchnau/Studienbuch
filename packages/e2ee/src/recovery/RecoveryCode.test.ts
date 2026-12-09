@@ -6,7 +6,7 @@ import { RecoveryCode } from "./RecoveryCode.ts";
 
 // 0x08 in every byte gives a text full of 0 and 1, the characters that have lookalikes.
 const bytes = Redacted.make(new Uint8Array(16).fill(0x08));
-const text = Redacted.value(RecoveryCode.text(bytes));
+const text = bytes.pipe(RecoveryCode.text, Redacted.value);
 
 const reason = (input: string) =>
   Result.match(RecoveryCode.parse(input), {
@@ -41,7 +41,7 @@ describe("parse", () => {
       text.replaceAll("-", ""),
       text.replaceAll("0", "O").replaceAll("1", "I"),
       text.replaceAll("1", "l"),
-      `  ${Redacted.value(RecoveryCode.qr(RecoveryCode.text(bytes)))}\n`,
+      `  ${bytes.pipe(RecoveryCode.text, RecoveryCode.qr, Redacted.value)}\n`,
     ];
 
     assert.isTrue(text.includes("0") && text.includes("1"));
@@ -71,7 +71,8 @@ describe("parse", () => {
     const missed: Array<string> = [];
 
     for (const code of codes) {
-      const characters = Redacted.value(RecoveryCode.text(Redacted.make(code)))
+      const characters = Redacted.make(code)
+        .pipe(RecoveryCode.text, Redacted.value)
         .replaceAll("-", "")
         .split("");
 

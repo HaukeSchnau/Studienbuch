@@ -166,7 +166,7 @@ describe("Projection", () => {
     assert.deepStrictEqual(
       {
         classes: Object.keys(data.classes),
-        courses: Object.keys(data.courses).sort(),
+        courses: Object.keys(data.courses).toSorted(),
         offerings: Object.values(data.offerings).map(({ courseId, gradeLevels }) => ({
           courseId,
           gradeLevels,
@@ -198,8 +198,10 @@ describe("Projection", () => {
       const { data } = project(narrower, previous);
       const chooser = { termId: term, gradeLevel: 11, classId: ofClass("11.1") };
 
-      const rows = yield* Effect.forEach(Object.values(data.offerings), (row) =>
-        decodeOffering(row),
+      const rows = yield* Effect.forEach(
+        Object.values(data.offerings),
+        (row) => decodeOffering(row),
+        { concurrency: 1 },
       );
 
       assert.isTrue(rows.some((row) => CourseOffering.isFor(row, chooser)));

@@ -328,7 +328,7 @@ export const make = Effect.fn("LabDevice.make")(function* (spec: Spec) {
   ) {
     const current = yield* SubscriptionRef.get(engine);
 
-    if (current._tag !== "Running") return yield* new NotRunning({ device: spec.id });
+    if (current._tag !== "Running") return yield* NotRunning.make({ device: spec.id });
 
     return yield* Effect.provide(effect, current.services);
   });
@@ -337,7 +337,7 @@ export const make = Effect.fn("LabDevice.make")(function* (spec: Spec) {
 
   const admitted = Effect.flatMap(onEngine(read), (held) =>
     Option.match(held.enrollment, {
-      onNone: () => Effect.fail(new NotAdmitted({ device: spec.id })),
+      onNone: () => Effect.fail(NotAdmitted.make({ device: spec.id })),
       onSome: (enrollment) => Effect.succeed({ held, enrollment }),
     }),
   );
@@ -348,7 +348,7 @@ export const make = Effect.fn("LabDevice.make")(function* (spec: Spec) {
     const chosen = enrollment.courseIds;
     const courseId = chosen[held.homework.length % Math.max(1, chosen.length)];
 
-    if (courseId === undefined) return yield* new NotAdmitted({ device: spec.id });
+    if (courseId === undefined) return yield* NotAdmitted.make({ device: spec.id });
 
     return yield* onEngine(
       Effect.gen(function* () {

@@ -40,7 +40,7 @@ export class Service extends Context.Service<
     /** A new session for the persona's account, for one device. */
     readonly signIn: (persona: Persona) => Effect.Effect<Account, Failed>;
   }
->()("LabAccounts.Service") {}
+>()("@stu/app/features/sync-lab/LabAccounts/Service") {}
 
 /** `Demo.signIn`, which development and preview servers answer. */
 export const demo = Layer.effect(Service)(
@@ -48,11 +48,12 @@ export const demo = Layer.effect(Service)(
     const services = yield* Effect.context<Ports.Server | HttpClient.HttpClient>();
 
     const signIn = Effect.fn("LabAccounts.signIn")(function* (persona: Persona) {
-      const session = yield* Effect.scoped(
-        Effect.flatMap(LabServer.api(Option.none()), (client) =>
-          client["Demo.signIn"]({ persona }),
-        ),
-      ).pipe(Effect.provide(services));
+      const session = yield* Option.none().pipe(
+        LabServer.api,
+        Effect.flatMap((client) => client["Demo.signIn"]({ persona })),
+        Effect.scoped,
+        Effect.provide(services),
+      );
 
       return {
         accountId: session.account,
@@ -63,7 +64,7 @@ export const demo = Layer.effect(Service)(
 
     return Service.of({
       signIn: (persona) =>
-        signIn(persona).pipe(Effect.mapError((cause) => new Failed({ persona, cause }))),
+        signIn(persona).pipe(Effect.mapError((cause) => Failed.make({ persona, cause }))),
     });
   }),
 );

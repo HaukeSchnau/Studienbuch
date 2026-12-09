@@ -38,7 +38,7 @@ export const host: Option.Option<string> = Option.map(origin, (url) => url.host)
 /** `Ports.Server` for the engine. */
 export const layer = Layer.effect(Ports.Server)(
   Option.match(origin, {
-    onNone: () => Effect.fail(new NoServer()),
+    onNone: () => Effect.fail(NoServer.make()),
     onSome: (url) => Effect.succeed({ origin: url }),
   }),
 );

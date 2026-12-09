@@ -38,7 +38,7 @@ const label = encoder.encode("stu.demo.root.v1");
 /** The demo account's root key, generation 0. */
 export const rootKey = Effect.fn("DemoKeys.rootKey")(function* (account: string) {
   if (!(yield* Effect.orDie(DemoAccounts.isDemo(account)))) {
-    return yield* new NotDemo({ account });
+    return yield* NotDemo.make({ account });
   }
 
   const suite = yield* CryptoSuite.Service;

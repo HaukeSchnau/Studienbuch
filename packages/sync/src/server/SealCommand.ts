@@ -84,7 +84,7 @@ const signatures = Effect.fn("SealCommand.signatures")(function* (
     if (!(yield* SpaceKey.verifyBox(box, newest.value))) {
       const forged = { space: box.space, id: Protocol.keyBoxId(box) };
 
-      return decided(yield* Decision.refuse(new Refusal.BadEnvelope(forged)));
+      return decided(yield* Decision.refuse(Refusal.BadEnvelope.make(forged)));
     }
   }
 
@@ -92,7 +92,7 @@ const signatures = Effect.fn("SealCommand.signatures")(function* (
     if (!(yield* SpaceKey.verifyLink(link, newest.value))) {
       const forged = { space: link.space, id: Protocol.historyLinkId(link) };
 
-      return decided(yield* Decision.refuse(new Refusal.BadEnvelope(forged)));
+      return decided(yield* Decision.refuse(Refusal.BadEnvelope.make(forged)));
     }
   }
 
@@ -129,7 +129,7 @@ export const decide = Effect.fn("SealCommand.decide")(function* (
   const foreign = authored.find((item) => item.author !== account);
 
   if (foreign !== undefined) {
-    return yield* Decision.refuse(new Refusal.NotMember({ space: foreign.space }));
+    return yield* Decision.refuse(Refusal.NotMember.make({ space: foreign.space }));
   }
 
   const spaces = [...new Set(authored.map((item) => item.space))].sort();
@@ -140,11 +140,11 @@ export const decide = Effect.fn("SealCommand.decide")(function* (
     const held = locked.get(space);
 
     if (held?.role === undefined || held.role === null) {
-      return yield* Decision.refuse(new Refusal.NotMember({ space }));
+      return yield* Decision.refuse(Refusal.NotMember.make({ space }));
     }
 
     if (!Sync.maySeal(definition, held.role, held.kind.name)) {
-      return yield* Decision.refuse(new Refusal.NotAllowed({ space }));
+      return yield* Decision.refuse(Refusal.NotAllowed.make({ space }));
     }
   }
 
@@ -204,7 +204,7 @@ export const decide = Effect.fn("SealCommand.decide")(function* (
 
   if (unknown !== undefined) {
     return yield* Decision.refuse(
-      new Refusal.BadEnvelope({ space: unknown.space, id: unknown.id }),
+      Refusal.BadEnvelope.make({ space: unknown.space, id: unknown.id }),
     );
   }
 
@@ -215,7 +215,7 @@ export const decide = Effect.fn("SealCommand.decide")(function* (
   const large = writes.find((write) => (write.ct?.length ?? 0) > Command.maxSealedBytes);
 
   if (large !== undefined) {
-    return yield* Decision.refuse(new Refusal.TooLarge({ space: large.space, id: large.id }));
+    return yield* Decision.refuse(Refusal.TooLarge.make({ space: large.space, id: large.id }));
   }
 
   const puts: Array<Put> = [];

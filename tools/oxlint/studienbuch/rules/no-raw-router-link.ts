@@ -1,4 +1,4 @@
-import { defineRule } from "@oxlint/plugins";
+import { defineRule } from "vite-plus/lint/plugins";
 
 import { moduleExportName } from "../syntax.ts";
 import { withFixtures, type Scope } from "../scope.ts";
@@ -10,7 +10,7 @@ export const scope: Scope = {
 };
 
 /** A link to a screen of the app goes through `RouteLink`, the one composition that works on the web. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

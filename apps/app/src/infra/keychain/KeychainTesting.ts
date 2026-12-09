@@ -30,7 +30,7 @@ export const make = Effect.gen(function* () {
   ) =>
     Effect.flatMap(Ref.get(refusals), (all) =>
       all.some((each) => each.operation === operation && name.includes(each.name))
-        ? Effect.fail(new Keychain.Unavailable({ operation, cause: "refused" }))
+        ? Effect.fail(Keychain.Unavailable.make({ operation, cause: "refused" }))
         : call,
     );
 

@@ -28,7 +28,7 @@ export interface Engine extends Probe.Engine {
 }
 
 export class Service extends Context.Service<Service, ReadonlyArray<Engine>>()(
-  "@stu/sync/testing/Engines",
+  "@stu/sync/testing/Engines/Service",
 ) {}
 
 const engine = Effect.fnUntraced(function* (

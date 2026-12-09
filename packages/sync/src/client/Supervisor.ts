@@ -51,7 +51,7 @@ export const overRpc = Effect.fnUntraced(function* (
     generateRequestId: () => RpcMessage.RequestId(requests++),
   }).pipe(Effect.provideService(RpcClient.Protocol, connected.protocol));
 
-  const disconnected = () => new Replication.Disconnected();
+  const disconnected = () => Replication.Disconnected.make();
 
   return {
     remote: {
@@ -300,7 +300,7 @@ export const run = Effect.fnUntraced(function* (options: Options) {
     const nextOrStop = <A>(effect: Effect.Effect<A>) =>
       Effect.raceFirst(
         Effect.map(effect, () => Option.none<End>()),
-        Effect.asSome(Deferred.await(stop)),
+        stop.pipe(Deferred.await, Effect.asSome),
       );
 
     yield* Queue.offer(rounds, undefined);
@@ -349,10 +349,13 @@ export const run = Effect.fnUntraced(function* (options: Options) {
     stop: Deferred.Deferred<End>,
     token: Redacted.Redacted,
   ) {
-    const connected = yield* Effect.raceFirst(
-      Effect.asSome(Effect.result(options.connect(token))),
-      Effect.as(Deferred.await(stop), Option.none()),
-    );
+    const connected = yield* options
+      .connect(token)
+      .pipe(
+        Effect.result,
+        Effect.asSome,
+        Effect.raceFirst(Effect.as(Deferred.await(stop), Option.none())),
+      );
 
     if (Option.isNone(connected)) return yield* Deferred.await(stop);
     const link = connected.value;
@@ -495,7 +498,7 @@ export const run = Effect.fnUntraced(function* (options: Options) {
         // as before a new Notfallkarte, the device holds a newer token, which stays and connects.
         yield* options.report("offline");
         yield* options.session.ended(token);
-        yield* tokenOtherThan(Option.some(token));
+        yield* token.pipe(Option.some, tokenOtherThan);
         failures = 0;
         continue;
       }

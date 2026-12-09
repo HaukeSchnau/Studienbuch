@@ -83,11 +83,14 @@ it.effect(
         runtime.atom(
           Effect.andThen(
             seed,
-            Effect.all([
-              TimetableState.query.run("2027-01-25"),
-              TimetableState.lessonQuery.run("ma-summer"),
-              TimetableState.lessonQuery.run("sp-summer"),
-            ]),
+            Effect.all(
+              [
+                TimetableState.query.run("2027-01-25"),
+                TimetableState.lessonQuery.run("ma-summer"),
+                TimetableState.lessonQuery.run("sp-summer"),
+              ],
+              { concurrency: 1 },
+            ),
           ),
         ),
         { suspendOnWaiting: true },

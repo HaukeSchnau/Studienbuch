@@ -142,10 +142,10 @@ export const parse = (input: string): Result.Result<Redacted.Redacted<Uint8Array
     .map((character) => lookalikes.get(character) ?? character)
     .join("");
 
-  if (normalized.length !== textLength) return Result.fail(new Invalid({ reason: "length" }));
+  if (normalized.length !== textLength) return Result.fail(Invalid.make({ reason: "length" }));
   const values = normalized.split("").map((character) => alphabet.indexOf(character));
 
-  if (values.includes(-1)) return Result.fail(new Invalid({ reason: "character" }));
+  if (values.includes(-1)) return Result.fail(Invalid.make({ reason: "character" }));
   const bytes = new Uint8Array(codeLength);
   let pending = 0;
   let pendingBits = 0;
@@ -166,5 +166,5 @@ export const parse = (input: string): Result.Result<Redacted.Redacted<Uint8Array
   // What remains are the 12 bits of the check.
   return pending === check(bytes)
     ? Result.succeed(Redacted.make(bytes))
-    : Result.fail(new Invalid({ reason: "check" }));
+    : Result.fail(Invalid.make({ reason: "check" }));
 };

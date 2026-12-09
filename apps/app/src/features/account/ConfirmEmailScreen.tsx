@@ -11,7 +11,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Redirect, useRouter } from "expo-router";
 import { Keyboard, StyleSheet } from "react-native";
 
-import { publicComputer } from "../../infra/device/publicComputer.ts";
+import { publicComputer } from "../../infra/device/public-computer.ts";
 import { Account } from "./Account.ts";
 import {
   Done,

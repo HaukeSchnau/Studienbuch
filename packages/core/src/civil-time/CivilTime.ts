@@ -110,7 +110,7 @@ export const Instant = Schema.String.check(
               new SchemaIssue.InvalidValue({ expected: "an instant that exists" }, text, options),
             ),
         }),
-      encode: (utc) => Effect.succeed(DateTime.formatIso(utc)),
+      encode: (utc) => utc.pipe(DateTime.formatIso, Effect.succeed),
     }),
   ),
 );

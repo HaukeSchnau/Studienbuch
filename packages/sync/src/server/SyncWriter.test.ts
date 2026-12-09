@@ -200,6 +200,17 @@ describe.skipIf(Postgres18.socket === null)("SyncWriter on PostgreSQL 18", () =>
           expect((yield* rows("school-reconcile", "Lesson")).map(({ id }) => id)).toEqual([
             "tue-1",
           ]);
+
+          // A delete-only call reads the table once, as a call without `covers` does.
+          const deleteOnly = yield* statements(
+            writer.reconcile("school-reconcile", Fixture.Lesson, [], { covers: () => false }),
+          );
+
+          const unchanged = yield* statements(
+            writer.reconcile("school-reconcile", Fixture.Lesson, lessons({ "tue-1": "B2" })),
+          );
+
+          expect(deleteOnly).toBe(unchanged);
         }),
     );
 
@@ -426,14 +437,17 @@ describe.skipIf(Postgres18.socket === null)("SyncWriter on PostgreSQL 18", () =>
               const course = `${name}-ph`;
               yield* spaces.create(school, Fixture.School);
 
-              yield* Effect.forEach(Arr.range(1, students), (n) =>
-                Effect.gen(function* () {
-                  const notebook = `${name}-notebook-${n}`;
-                  yield* spaces.create(notebook, Fixture.Notebook, { parent: school });
-                  yield* spaces.addMember(notebook, `${name}-account-${n}`, "owner");
-                  yield* spaces.addMember(school, `${name}-account-${n}`, "reader");
-                  yield* enroll(notebook, ["ph"]);
-                }),
+              yield* Effect.forEach(
+                Arr.range(1, students),
+                (n) =>
+                  Effect.gen(function* () {
+                    const notebook = `${name}-notebook-${n}`;
+                    yield* spaces.create(notebook, Fixture.Notebook, { parent: school });
+                    yield* spaces.addMember(notebook, `${name}-account-${n}`, "owner");
+                    yield* spaces.addMember(school, `${name}-account-${n}`, "reader");
+                    yield* enroll(notebook, ["ph"]);
+                  }),
+                { concurrency: 1 },
               );
 
               const sent = yield* statements(

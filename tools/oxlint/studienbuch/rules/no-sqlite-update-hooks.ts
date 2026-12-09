@@ -1,4 +1,4 @@
-import { defineRule, type ESTree } from "@oxlint/plugins";
+import { defineRule, type ESTree } from "vite-plus/lint/plugins";
 
 import { memberKey, propertyKey, unwrap } from "../syntax.ts";
 import { clientCode, type Scope } from "../scope.ts";
@@ -20,7 +20,7 @@ const calleeName = (callee: ESTree.Node) => {
 };
 
 /** The sync engine refreshes the screens itself, so no SQLite client reports its rows. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

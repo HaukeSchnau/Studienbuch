@@ -52,7 +52,7 @@ export class DeviceSecrets extends Context.Service<
     readonly set: (name: SecretName, value: Uint8Array) => Effect.Effect<void, SecretsUnavailable>;
     readonly remove: (name: SecretName) => Effect.Effect<void, SecretsUnavailable>;
   }
->()("@stu/sync/client/DeviceSecrets") {}
+>()("@stu/sync/client/Ports/DeviceSecrets") {}
 
 /** The signed-in account that the device database belongs to, and its bearer token. */
 export class Session extends Context.Service<
@@ -71,7 +71,7 @@ export class Session extends Context.Service<
      */
     readonly ended: (token: Redacted.Redacted) => Effect.Effect<void>;
   }
->()("@stu/sync/client/Session") {}
+>()("@stu/sync/client/Ports/Session") {}
 
 /** Opening a connection failed. */
 export class ConnectFailed extends Schema.TaggedError<
@@ -110,11 +110,11 @@ export class Transport extends Context.Service<
       token: Redacted.Redacted,
     ) => Effect.Effect<Connected, ConnectFailed, Scope.Scope>;
   }
->()("@stu/sync/client/Transport") {}
+>()("@stu/sync/client/Ports/Transport") {}
 
 /** Where the server is: `EXPO_PUBLIC_API_URL` on native, the page's own origin on the web. */
 export class Server extends Context.Service<Server, { readonly origin: URL }>()(
-  "@stu/sync/client/Server",
+  "@stu/sync/client/Ports/Server",
 ) {}
 
 export interface LifecycleState {
@@ -134,4 +134,4 @@ export class Lifecycle extends Context.Service<
     /** The state now, then each change. */
     readonly changes: Stream.Stream<LifecycleState>;
   }
->()("@stu/sync/client/Lifecycle") {}
+>()("@stu/sync/client/Ports/Lifecycle") {}

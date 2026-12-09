@@ -53,7 +53,7 @@ const atOnce = <A, E, R, B, E2, R2>(
     );
 
     yield* Deferred.await(done);
-    const other = yield* Effect.forkChild(Effect.exit(second));
+    const other = yield* second.pipe(Effect.exit, Effect.forkChild);
     yield* DatabaseTesting.someoneWaits;
     yield* Deferred.succeed(release, undefined);
 
@@ -274,14 +274,16 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
 
         yield* Deferred.await(holding);
 
-        const first = yield* Effect.forkChild(
-          Effect.exit(AccessCodes.admitConfirmed("ivo", Option.some(token))),
+        const first = yield* AccessCodes.admitConfirmed("ivo", Option.some(token)).pipe(
+          Effect.exit,
+          Effect.forkChild,
         );
 
         yield* DatabaseTesting.waiting(1);
 
-        const second = yield* Effect.forkChild(
-          Effect.exit(AccessCodes.admitConfirmed("ivo", Option.some(token))),
+        const second = yield* AccessCodes.admitConfirmed("ivo", Option.some(token)).pipe(
+          Effect.exit,
+          Effect.forkChild,
         );
 
         yield* DatabaseTesting.waiting(2);
@@ -353,11 +355,12 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
 
         const minted = yield* AccessCodes.mint({ school, kind: "student", maxUses: 30 });
         const { token } = yield* AccessCodes.reserve(minted.code);
-        const claims = [];
 
-        for (const account of ["mia", "mia-2", "mia-3", "mia-4"]) {
-          claims.push(yield* signUp(account, token));
-        }
+        const claims = yield* Effect.forEach(
+          ["mia", "mia-2", "mia-3", "mia-4"],
+          (account) => signUp(account, token),
+          { concurrency: 1 },
+        );
 
         yield* AccessCodes.admitConfirmed("mia", Option.some(token));
 
@@ -394,7 +397,7 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
           kind: "student",
           maxUses: 30,
           // The TestClock starts at 0, so this is past.
-          expiresAt: Option.some(DateTime.toDateUtc(DateTime.makeUnsafe(-1))),
+          expiresAt: DateTime.makeUnsafe(-1).pipe(DateTime.toDateUtc, Option.some),
         });
 
         const outcome = (code: string) =>

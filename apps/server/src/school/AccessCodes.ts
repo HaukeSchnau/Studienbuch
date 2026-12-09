@@ -152,7 +152,7 @@ const spent = (code: Locked) => code.uses >= code.maxUses;
 export const reserve = Effect.fn("AccessCodes.reserve")(function* (typed: string) {
   const sql = yield* SqlClient.SqlClient;
 
-  if (!Api.isCode(typed)) return yield* new Api.CodeUnavailable();
+  if (!Api.isCode(typed)) return yield* Api.CodeUnavailable.make();
 
   const secretHash = yield* digest(Api.canonical(typed));
   const token = Base64Url.encode(yield* random(32));
@@ -169,7 +169,7 @@ export const reserve = Effect.fn("AccessCodes.reserve")(function* (typed: string
   `;
 
   if (code === undefined || !open(code, at(now)) || spent(code)) {
-    return yield* new Api.CodeUnavailable();
+    return yield* Api.CodeUnavailable.make();
   }
 
   yield* sql`

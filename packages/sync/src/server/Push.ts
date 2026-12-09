@@ -46,7 +46,7 @@ export class Service extends Context.Service<
       request: Protocol.PushRequest,
     ) => Effect.Effect<Protocol.PushResponse, typeof Protocol.PushError.Type>;
   }
->()("@stu/sync/server/Push") {}
+>()("@stu/sync/server/Push/Service") {}
 
 /** What the command log keeps of a `Mutate`: arguments a readable table's mutator decoded. */
 const MutateDetail = Schema.Struct({ args: Schema.Json });
@@ -72,6 +72,10 @@ const SealDetail = Schema.Struct({
   ),
   keys: Schema.Array(Schema.Struct({ space: Ids.Id, tbl: Schema.String, id: Schema.String })),
 });
+
+/** A `Mutate`'s arguments as its mutator's codec reads them, without the fields it drops. */
+const argsAsRead = (mutator: Sync.AnyMutator, args: Schema.Json) =>
+  Schema.decodeEffect(mutator.args)(args).pipe(Effect.flatMap(Schema.encodeEffect(mutator.args)));
 
 const encodeMutateDetail = Schema.encodeEffect(Schema.fromJsonString(MutateDetail));
 
@@ -115,7 +119,7 @@ const isDataException = (error: unknown): error is SqlError.SqlError =>
 /** The refusal for a command whose values Postgres rejected after `Bounds` let them through. */
 const dataRefusal = (command: Command.Any) => {
   if (command._tag === "Mutate") {
-    return new Refusal.InvalidArgs({ mutator: command.name, version: command.version });
+    return Refusal.InvalidArgs.make({ mutator: command.name, version: command.version });
   }
 
   const [write] = command.writes;
@@ -131,7 +135,7 @@ const dataRefusal = (command: Command.Any) => {
           ? [link.space, Protocol.historyLinkId(link)]
           : ["?", "?"];
 
-  return new Refusal.BadEnvelope({ space, id });
+  return Refusal.BadEnvelope.make({ space, id });
 };
 
 const ReasonJson = Schema.fromJsonString(Refusal.Reason);
@@ -141,11 +145,18 @@ const encodeReason = Schema.encodeEffect(ReasonJson);
 const decodeReason = Schema.decodeEffect(ReasonJson);
 
 /** A transaction couldn't take the command's mutation id, and rolls back. */
-class Unclaimed extends Data.TaggedError("Push.Unclaimed")<{
-  readonly why: "duplicate" | "client-unknown" | { readonly expected: number };
-}> {}
+class Unclaimed extends Schema.TaggedError<Unclaimed, { readonly brand: unique symbol }>()(
+  "Push.Unclaimed",
+  {
+    why: Schema.Union([
+      Schema.Literals(["duplicate", "client-unknown"]),
+      Schema.Struct({ expected: Ids.LastMutationId }),
+    ]),
+  },
+) {}
 
 /** The command isn't applied, so its transaction rolls back. */
+// oxlint-disable-next-line effecttsgo/prefer-schema-tagged-error -- it ends one transaction and is never encoded, and `Decision` has no schema
 class Declined extends Data.TaggedError("Push.Declined")<{
   readonly decision: Exclude<Decision.Decision, { readonly _tag: "Applied" }>;
 }> {}
@@ -218,10 +229,15 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
       mutator !== undefined &&
       Result.isSuccess(yield* Effect.result(Sync.invoke(mutator, command.version, command.args)));
 
+    const args =
+      mutator !== undefined && decodes
+        ? yield* Effect.option(argsAsRead(mutator, command.args))
+        : Option.none();
+
     return {
       name: command.name,
       version: command.version,
-      detail: decodes ? yield* encodeMutateDetail({ args: command.args }) : yield* opaque,
+      detail: Option.isSome(args) ? yield* encodeMutateDetail({ args: args.value }) : yield* opaque,
     };
   });
 
@@ -261,15 +277,15 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
 
     // Another account registered the id, or the server forgot a client whose commands it applied.
     if (bumped.account !== account || (bumped.inserted && command.mutationId > 1)) {
-      return yield* new Unclaimed({ why: "client-unknown" });
+      return yield* Unclaimed.make({ why: "client-unknown" });
     }
 
     if (command.mutationId < bumped.lastMutationId) {
-      return yield* new Unclaimed({ why: "duplicate" });
+      return yield* Unclaimed.make({ why: "duplicate" });
     }
 
     if (command.mutationId > bumped.lastMutationId) {
-      return yield* new Unclaimed({ why: { expected: bumped.lastMutationId } });
+      return yield* Unclaimed.make({ why: { expected: bumped.lastMutationId } });
     }
   });
 
@@ -309,7 +325,7 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
     if (row !== undefined && row.sha256 !== null) {
       const { sha256: sent } = yield* Effect.orDie(fingerprint(command));
 
-      if (sent !== row.sha256) return yield* new Protocol.ClientUnknown();
+      if (sent !== row.sha256) return yield* Protocol.ClientUnknown.make();
     }
 
     if (row?.reason === undefined || row.reason === null) {
@@ -372,8 +388,8 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
       why === "duplicate"
         ? earlier(client, command)
         : why === "client-unknown"
-          ? Effect.fail(new Protocol.ClientUnknown())
-          : Effect.fail(new Protocol.OutOfOrder({ expected: why.expected }));
+          ? Effect.fail(Protocol.ClientUnknown.make())
+          : Effect.fail(Protocol.OutOfOrder.make({ expected: why.expected }));
 
   /** A deadlock or a dropped connection is tried three times, then answered `Retry`. */
   const attempts = <A, E, R>(
@@ -430,7 +446,7 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
       const known = yield* clientRow(request.clientId);
 
       if (known !== undefined && known.account !== account) {
-        return yield* new Protocol.ClientUnknown();
+        return yield* Protocol.ClientUnknown.make();
       }
 
       const syncEpoch = yield* SyncEpoch.current;
@@ -438,7 +454,7 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
       if (request.syncEpoch !== null && request.syncEpoch !== syncEpoch) {
         const lastMutationId = known?.lastMutationId ?? 0;
 
-        return yield* new Protocol.EpochChanged({ syncEpoch, lastMutationId });
+        return yield* Protocol.EpochChanged.make({ syncEpoch, lastMutationId });
       }
 
       const outcomes: Array<Protocol.Outcome> = [];

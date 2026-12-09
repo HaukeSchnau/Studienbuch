@@ -63,7 +63,7 @@ export const create = Sync.mutator("note.create", {
   run: Effect.fn("Notes.create")(function* (args) {
     const tx = yield* Tx.Service;
 
-    if ((yield* tx.list(Note, args.notebook)).length >= limit) return yield* new Full();
+    if ((yield* tx.list(Note, args.notebook)).length >= limit) return yield* Full.make();
     yield* tx.insert(Note, args.notebook, args.id, { title: args.title });
   }),
 });
@@ -103,7 +103,7 @@ export const choose = Sync.mutator("choice.set", {
     yield* tx.put(Choice, args.notebook, args.course, { course: args.course });
 
     if ((yield* tx.get(Course, args.school, args.course))._tag === "None") {
-      return yield* new NotOffered({ course: args.course });
+      return yield* NotOffered.make({ course: args.course });
     }
   }),
 });

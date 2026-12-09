@@ -1,7 +1,7 @@
 import { TransportError, WebUntisClient } from "@schnau/webuntis-api";
 import { assert, describe, expect, it, layer } from "@effect/vitest";
-import { CivilTime, Enrollment, School } from "@stu/core";
-import { SyncWriter } from "@stu/sync/server";
+import { CivilTime, Enrollment, School, Studienbuch } from "@stu/core";
+import { Pull, SyncWriter } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -13,7 +13,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Struct from "effect/Struct";
 import * as TestClock from "effect/testing/TestClock";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { RecordedWebUntis } from "../infra/webuntis/RecordedWebUntis.ts";
@@ -22,14 +24,19 @@ import { SchoolTesting } from "../school/SchoolTesting.ts";
 import { Schools } from "../school/Schools.ts";
 import type { Corpus } from "./corpus/Corpus.ts";
 import { NamedSchoolTesting } from "./corpus/NamedSchoolTesting.ts";
+import { Evaluator } from "./evaluation/Evaluator.ts";
 import { TinySchool } from "./evaluation/TinySchool.ts";
 import { ImportIds } from "./ImportIds.ts";
 import { ImportRun } from "./ImportRun.ts";
 import { ImportTesting } from "./ImportTesting.ts";
 import { Lease } from "./Lease.ts";
+import { NaiveImport } from "./NaiveImport.ts";
+import { RetentionSweep } from "./RetentionSweep.ts";
+import { SelfCheck } from "./SelfCheck.ts";
 import { SourceStore } from "./source/SourceStore.ts";
 
-const { list, object, planted } = NamedSchoolTesting;
+const { dayOf, firstEntryOn, list, object, planted } = NamedSchoolTesting;
+const { lessonDays, lessonOps, pullOnce } = SchoolTesting;
 const { morning } = ImportTesting;
 const entriesOf = (resource: number) => RecordedWebUntis.paths.entries(10, "CLASS", resource);
 const minutesAfter = (minutes: number) => DateTime.add(morning, { minutes });
@@ -76,7 +83,7 @@ const failingTwelve = withBatch(
           {
             resource: 112,
             result: Result.fail(
-              new TransportError({ method: "GET", path: "timetable", message: "unavailable" }),
+              TransportError.make({ method: "GET", path: "timetable", message: "unavailable" }),
             ),
           },
         ])
@@ -96,6 +103,55 @@ const erringTwelve = withBatch(
         ])
       : client.timetable.getEntriesForResources(input, batchOptions),
 );
+
+/** The view of the student `S1` fails, as one resource of a batch can. */
+const failingStudent = withBatch(
+  (client) => (input, batchOptions) =>
+    input.resourceType === "STUDENT" && input.resources.includes(501)
+      ? Effect.succeed([
+          {
+            resource: 501,
+            result: Result.fail(
+              TransportError.make({ method: "GET", path: "timetable", message: "unavailable" }),
+            ),
+          },
+        ])
+      : client.timetable.getEntriesForResources(input, batchOptions),
+);
+
+/** The students' directory dies, as a defect after the publish would. */
+const dyingDirectory = (client: Client): Client => ({
+  ...client,
+  timetable: {
+    ...client.timetable,
+    getFilter: (input) =>
+      input.resourceType === "STUDENT" ? Effect.die("broken") : client.timetable.getFilter(input),
+  },
+});
+
+/** The students' directory without its last student, which only the nightly self-check reads. */
+const shorterDirectory = (client: Client): Client => ({
+  ...client,
+  timetable: {
+    ...client.timetable,
+    getFilter: (input) =>
+      input.resourceType === "STUDENT"
+        ? Effect.map(client.timetable.getFilter(input), (filter) => ({
+            ...filter,
+            students: filter.students.slice(0, -1),
+          }))
+        : client.timetable.getFilter(input),
+  },
+});
+
+/** TinySchool with its term opening on Monday of 2026-W45, the day of the runs' first window. */
+const openingOnW45: Corpus.Corpus = {
+  ...TinySchool.corpus,
+  cases: {
+    ...TinySchool.corpus.cases,
+    terms: [{ id: "after-break", start: "2026-11-02", end: "2027-01-31" }],
+  },
+};
 
 const options = (
   school: string,
@@ -152,6 +208,38 @@ const checkpoint = (school: string) =>
     `,
   ).pipe(Effect.map(([row]) => row));
 
+const decodeCheckpointDays = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({ lessons: Schema.Array(Schema.Struct({ date: Schema.String })) }),
+  ),
+);
+
+/** The days of the checkpoint's lessons, in order, and its revision. */
+const checkpointDays = (school: string) =>
+  Effect.gen(function* () {
+    const row = yield* checkpoint(school);
+    const { lessons } = yield* decodeCheckpointDays(row?.previous ?? "");
+    const days = [...new Set(lessons.map(({ date }) => date))].toSorted();
+
+    return { days, revision: row?.revision };
+  });
+
+const decodeSelfCheck = Schema.decodeUnknownEffect(Schema.fromJsonString(SelfCheck.Result));
+
+/** The school's self-checks, run by run. */
+const selfChecks = (school: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ readonly selfCheck: string }>`
+      select self_check::text as "selfCheck" from import_run
+      where school_id = ${school} and self_check is not null order by started_at, id
+    `,
+  ).pipe(
+    Effect.flatMap((rows) =>
+      Effect.forEach(rows, ({ selfCheck }) => decodeSelfCheck(selfCheck), { concurrency: 1 }),
+    ),
+  );
+
 const outcomes = (school: string) =>
   Effect.flatMap(
     SqlClient.SqlClient,
@@ -169,12 +257,6 @@ const mondayDe = (school: string) =>
     8 * 3_600_000,
   );
 
-const dayOf = (body: NamedSchoolTesting.Mutable, date: string) =>
-  object(list(body.days).find((day) => object(day).date === date));
-
-const firstEntryOn = (body: NamedSchoolTesting.Mutable, date: string) =>
-  object(list(dayOf(body, date).gridEntries)[0]);
-
 /** `11.1`'s view without its first entry of 9 November. */
 const withoutMondayDe = planted(TinySchool.corpus, entriesOf(111), (body) => {
   const day = dayOf(body, "2026-11-09");
@@ -190,15 +272,15 @@ const movedMondayDe = planted(TinySchool.corpus, entriesOf(111), (body) => {
   };
 });
 
-/** The recording answering a week longer, without lessons, so a run on Tuesday reads a window. */
-const throughDecember = (corpus: Corpus.Corpus): Corpus.Corpus => ({
+/** The recording answering until January's end, without lessons after November, for later runs. */
+const throughJanuary = (corpus: Corpus.Corpus): Corpus.Corpus => ({
   ...corpus,
   reads: new Map(
     [...corpus.reads].map(([path, read]) => [
       path,
       {
         versions: read.versions.map((version) =>
-          version.end === "2026-11-29" ? { ...version, end: "2026-12-06" } : version,
+          version.end === "2026-11-29" ? { ...version, end: "2027-01-31" } : version,
         ),
       },
     ]),
@@ -219,7 +301,9 @@ const withBridgeDay = planted(TinySchool.corpus, RecordedWebUntis.paths.appData,
 
 describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => {
   // The live clock, moved to the invented school's dates for each run (`ImportTesting.at`).
-  layer(SchoolTesting.database, { excludeTestServices: true })((it) => {
+  layer(Pull.layer(Studienbuch.schema.contract).pipe(Layer.provideMerge(SchoolTesting.database)), {
+    excludeTestServices: true,
+  })((it) => {
     it.effect(
       "publishes a snapshot, and the same snapshot again writes only the Stand's step",
       () =>
@@ -254,6 +338,93 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
             status: Option.some(["2026-11-02T05:31", "2026-11-29"]),
           });
         }),
+    );
+
+    // The harness takes each Kurswahl from 2026-W45 and W46 and scores W47 and W48, as the night's
+    // self-check does on its first window in the import's term.
+    it.effect(
+      "the nightly self-check measures as the harness does, before and after publishing",
+      () =>
+        Effect.gen(function* () {
+          const harness = yield* Evaluator.evaluate({
+            corpus: openingOnW45,
+            corpusName: "tiny-school",
+            profile: TinySchool.profile,
+            importName: "naive",
+            importLayer: NaiveImport.layer,
+            weeks: Option.none(),
+            timeline: false,
+          });
+
+          const nights = yield* Effect.forEach(
+            [false, true],
+            (publish) =>
+              Effect.gen(function* () {
+                const school = publish ? "tiny-check-live" : "tiny-check-dark";
+                const run = options(school, { profile: { ...options(school).profile, publish } });
+                const first = yield* runAt(morning, run);
+                const again = yield* runAt(minutesAfter(10), run);
+
+                return {
+                  outcomes: [first.outcome, again.outcome],
+                  checks: yield* selfChecks(school),
+                };
+              }),
+            { concurrency: 1 },
+          );
+
+          const measured = SelfCheck.Result.cases.Measured.make({
+            students: 8,
+            chosen: 8,
+            studentWeeks: harness.views.student,
+            kurswahl: harness.kurswahl,
+            ghostCourses: harness.ghostCourses,
+            courseIdentity: Struct.omit(harness.courseIdentity, ["subjects"]),
+            hiddenDays: 0,
+          });
+
+          // The second night takes no Kurswahl: it keeps the first night's.
+          const checks = [measured, { ...measured, chosen: 0 }];
+
+          assert.isAbove(harness.views.student.weeks.of, 0);
+
+          expect(nights).toEqual([
+            { outcomes: ["Dark", "Dark"], checks },
+            { outcomes: ["Published", "Published"], checks },
+          ]);
+        }),
+    );
+
+    it.effect.each([
+      { name: "a student view fails", change: failingStudent, reason: "TransportError" },
+      // A defect after the publish: the publish stands, and the self-check says the run failed.
+      { name: "the self-check dies", change: dyingDirectory, reason: "Failed" },
+    ])("when $name the self-check is unmeasured and the night's rows stand", ({ change, reason }) =>
+      Effect.gen(function* () {
+        const school = `tiny-check-${reason}`;
+        const sql = yield* SqlClient.SqlClient;
+
+        const ran = yield* runAt(
+          morning,
+          options(school, { source: recorded(TinySchool.corpus, change) }),
+        );
+
+        const [kept] = yield* sql<{ readonly kurswahl: string }>`
+          select kurswahl::text as kurswahl from import_school where school_id = ${school}
+        `;
+
+        expect({
+          outcome: ran.outcome,
+          lessons: (yield* idsOf(school, "Lesson")).size,
+          checks: yield* selfChecks(school),
+          kept: kept?.kurswahl,
+        }).toEqual({
+          outcome: "Published",
+          lessons: 60,
+          checks: [SelfCheck.Result.cases.NotMeasured.make({ reason })],
+          kept: "[]",
+        });
+      }),
     );
 
     it.effect.each([
@@ -678,10 +849,10 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         yield* Deferred.await(reading);
         const clock = yield* TestClock.make();
 
-        const pause = yield* Effect.forkChild(
-          Effect.flip(
-            Lease.pause(school, "live-test-a").pipe(Effect.provideService(Clock.Clock, clock)),
-          ),
+        const pause = yield* Lease.pause(school, "live-test-a").pipe(
+          Effect.provideService(Clock.Clock, clock),
+          Effect.flip,
+          Effect.forkChild,
         );
 
         const leased = Lease.drained(school).pipe(ImportTesting.at(minutesAfter(1)));
@@ -811,7 +982,16 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           },
         );
 
-        const ran = yield* runAt(morning, options(school, { source: recorded(named) }));
+        // The same lesson in a student's own view, whose text names the student.
+        const namedInOwnView = planted(
+          named,
+          RecordedWebUntis.paths.entries(10, "STUDENT", 501),
+          (body) => {
+            firstEntryOn(body, "2026-11-11").lessonText = "Nachschreiben Lena Muster";
+          },
+        );
+
+        const ran = yield* runAt(morning, options(school, { source: recorded(namedInOwnView) }));
 
         const bodies = yield* sql<{ readonly body: string }>`
           select body::text as body from source_version where school_id = ${school}
@@ -837,8 +1017,8 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           // The store keeps WebUntis's free text; the checkpoint only stock phrases, as rows do.
           freeText: [text.includes("Herr Beispiel"), kept.includes("Herr Beispiel")],
           // The exam's students, the account's own name, and the planted ones.
-          names: ["Schüler", '"S1"', '"S4"', '"S9"', "Konto A", "secretNote"].filter((name) =>
-            text.includes(name),
+          names: ["Schüler", '"S1"', '"S4"', '"S9"', "Konto A", "secretNote", "Lena"].filter(
+            (name) => text.includes(name),
           ),
         }).toEqual({
           outcome: "Published",
@@ -857,7 +1037,7 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         const school = "tiny-dark-monday";
         const sql = yield* SqlClient.SqlClient;
         const dark = { ...options(school).profile, publish: false };
-        const source = recorded(throughDecember(TinySchool.corpus));
+        const source = recorded(throughJanuary(TinySchool.corpus));
         yield* runAt(morning, options(school, { profile: dark, source }));
 
         const tuesday = yield* runAt(
@@ -871,6 +1051,126 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         `;
 
         expect([tuesday.outcome, monday?.lessons]).toEqual(["Published", 0]);
+      }),
+    );
+
+    // 3 December is day 29 after 4 November, whose lessons hold an Entfall. Each row runs where the
+    // school's date is a day ahead of UTC's, and Auckland's also of Berlin's.
+    it.effect.each([
+      { school: "tiny-kept-berlin", zone: "Europe/Berlin", at: "2026-12-02T23:30:00Z" },
+      { school: "tiny-kept-auckland", zone: "Pacific/Auckland", at: "2026-12-02T12:00:00Z" },
+    ])(
+      "on 3 December in $zone, removes 4 November's lessons and keeps 5 November's",
+      ({ school, zone, at }) =>
+        Effect.gen(function* () {
+          const tiny = options(school).profile;
+          const timeZone = CivilTime.TimeZone.make(zone);
+          const profile = { ...tiny, school: { ...tiny.school, timeZone } };
+          const source = recorded(throughJanuary(TinySchool.corpus));
+          yield* runAt(morning, options(school, { profile, source }));
+          const before = yield* lessonDays(school);
+          const later = yield* runAt(DateTime.makeUnsafe(at), options(school, { profile, source }));
+          const after = yield* lessonDays(school);
+
+          expect({
+            outcome: later.outcome,
+            removed: before.filter((day) => !after.includes(day)),
+            first: after[0],
+          }).toEqual({
+            outcome: "Published",
+            removed: ["2026-11-02", "2026-11-03", "2026-11-04"],
+            first: "2026-11-05",
+          });
+        }),
+    );
+
+    it.effect("a device offline for six weeks loses the lessons more than 28 days past", () =>
+      Effect.gen(function* () {
+        const school = School.Id.make("tiny-offline");
+        const source = recorded(throughJanuary(TinySchool.corpus));
+        yield* runAt(morning, options(school, { source }));
+        yield* SchoolTesting.account("lena-offline");
+        const { notebook } = yield* Access.admit("lena-offline", school, Option.none());
+        const offered = yield* ImportTesting.at(morning)(Schools.offered(school, 11));
+        yield* Access.enroll(notebook, Option.getOrThrow(offered));
+
+        const first = yield* pullOnce("lena-offline", []);
+        const held = lessonOps(first);
+        const cursors = first.patches.map(({ space, to }) => ({ space, version: to }));
+
+        // 14 December less 28 days.
+        const expired = held.flatMap(({ key, date }) =>
+          Option.exists(date, (row) => row.date < "2026-11-16") ? [key] : [],
+        );
+
+        const later = yield* runAt(
+          DateTime.add(morning, { days: 42 }),
+          options(school, { source }),
+        );
+
+        const second = lessonOps(yield* pullOnce("lena-offline", cursors));
+
+        expect({
+          outcome: later.outcome,
+          // Her phone held lessons on both sides of the cutoff.
+          held: [expired.length > 0, expired.length < held.length],
+          second: second.map(({ key, tag }) => `${key} ${tag}`).toSorted(),
+        }).toEqual({
+          outcome: "Published",
+          held: [true, true],
+          second: expired.map((key) => `${key} Deleted`).toSorted(),
+        });
+      }),
+    );
+
+    // Beta's import is dark, so its checkpoint is the only copy of the lessons it read.
+    it.effect(
+      "a sweep during a pause leaves no lesson more than 28 days past in the checkpoint",
+      () =>
+        Effect.gen(function* () {
+          const school = School.Id.make("tiny-swept");
+          const dark = { ...options(school).profile, publish: false };
+          yield* runAt(morning, options(school, { profile: dark }));
+          yield* ImportTesting.at(morning)(Lease.pause(school, "retention-test"));
+          const before = yield* checkpointDays(school);
+          // 03:00 in Berlin on 3 December, so 5 November is the oldest day kept.
+          const slot = DateTime.makeUnsafe("2026-12-03T02:00:00Z");
+          yield* RetentionSweep.sweepDue.pipe(ImportTesting.at(slot));
+          const after = yield* checkpointDays(school);
+
+          expect({
+            held: before.days.includes("2026-11-05"),
+            dropped: before.days.filter((day) => !after.days.includes(day)),
+            first: after.days[0],
+            revision: after.revision === before.revision,
+          }).toEqual({
+            held: true,
+            dropped: ["2026-11-02", "2026-11-03", "2026-11-04"],
+            first: "2026-11-05",
+            revision: true,
+          });
+        }),
+    );
+
+    it.effect("a night whose students' directory changed keeps none older than 35 days", () =>
+      Effect.gen(function* () {
+        const school = School.Id.make("tiny-directory");
+        const sql = yield* SqlClient.SqlClient;
+        const corpus = throughJanuary(TinySchool.corpus);
+        yield* runAt(morning, options(school, { source: recorded(corpus) }));
+        const changed = options(school, { source: recorded(corpus, shorterDirectory) });
+        const ran = yield* runAt(DateTime.add(morning, { days: 36 }), changed);
+
+        const kept = yield* sql<{ readonly observed: string }>`
+          select to_char(observed_at at time zone 'UTC', 'YYYY-MM-DD') as observed
+          from source_version
+          where school_id = ${school} and path = ${RecordedWebUntis.paths.filter(10, "STUDENT")}
+        `;
+
+        expect([ran.outcome, kept.map(({ observed }) => observed)]).toEqual([
+          "Published",
+          ["2026-12-08"],
+        ]);
       }),
     );
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { Protocol } from "../protocol/Protocol.ts";
 import { Contract } from "./Contract.ts";
 
@@ -10,7 +10,10 @@ const minimum = { protocol: 1, schema: 2 };
 const client = (protocol: number) => ({ protocol, schema: 2, hash: "build" });
 
 /** An error of a later protocol than the client's. */
-class Later extends Data.TaggedError("Sync.Later")<{}> {}
+class Later extends Schema.TaggedError<Later, { readonly brand: unique symbol }>()(
+  "Sync.Later",
+  {},
+) {}
 
 describe("Contract.sendable", () => {
   it.effect(
@@ -29,14 +32,14 @@ describe("Contract.sendable", () => {
           // A mutator's own refusal tag travels in an open record that every version decodes.
           yield* answer(1, ["Applied", "Homework.CourseNotChosen"]),
           // An error the client can't decode is answered the same way.
-          yield* Contract.failSendable(Effect.fail(new Later()), client(1), minimum, since).pipe(
+          yield* Contract.failSendable(Effect.fail(Later.make({})), client(1), minimum, since).pipe(
             Effect.catchTags({ "Sync.UpdateRequired": (error) => Effect.succeed(error) }),
           ),
         ]).toEqual([
-          new Protocol.UpdateRequired({ minimum: { protocol: 2, schema: 2 } }),
+          Protocol.UpdateRequired.make({ minimum: { protocol: 2, schema: 2 } }),
           "sent",
           "sent",
-          new Protocol.UpdateRequired({ minimum: { protocol: 2, schema: 2 } }),
+          Protocol.UpdateRequired.make({ minimum: { protocol: 2, schema: 2 } }),
         ]);
       }),
   );

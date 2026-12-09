@@ -52,7 +52,7 @@ export const readiness = Effect.gen(function* () {
 
     // `job_run` may not exist yet while the schema is behind.
     if (schema.missing.length > 0) {
-      return new Readiness({
+      return Readiness.make({
         status: "schema-behind",
         revision,
         environment,
@@ -61,7 +61,7 @@ export const readiness = Effect.gen(function* () {
       });
     }
 
-    return new Readiness({
+    return Readiness.make({
       status: "ready",
       revision,
       environment,
@@ -75,7 +75,7 @@ export const readiness = Effect.gen(function* () {
     Effect.catch((cause) =>
       Effect.as(
         Effect.logWarning("Readiness cannot reach the database", cause),
-        new Readiness({
+        Readiness.make({
           status: "database-unavailable",
           revision,
           environment,
@@ -93,7 +93,7 @@ export const layer = Layer.mergeAll(
   HttpRouter.add(
     "GET",
     "/api/health/live",
-    HttpMiddleware.withLoggerDisabled(Effect.succeed(HttpServerResponse.text("live"))),
+    HttpServerResponse.text("live").pipe(Effect.succeed, HttpMiddleware.withLoggerDisabled),
   ),
   HttpRouter.add(
     "GET",

@@ -82,7 +82,7 @@ const counting = (start: number, length: number) =>
   Uint8Array.from({ length }, (_, index) => (start + index) & 0xff);
 
 const expect = (holds: boolean, field: string) =>
-  holds ? Effect.void : Effect.fail(new Mismatch({ field }));
+  holds ? Effect.void : Effect.fail(Mismatch.make({ field }));
 
 const same = (a: Uint8Array, b: Uint8Array, field: string) => expect(Bytes.equal(a, b), field);
 
@@ -340,9 +340,9 @@ const chain = Effect.gen(function* () {
 });
 
 const secret = (keys: AccountKey.Keys) => ({
-  rootKey: hex(Redacted.value(keys.rootKey)),
-  signingSeed: hex(Redacted.value(keys.signingSeed)),
-  sealingSeed: hex(Redacted.value(keys.sealingSeed)),
+  rootKey: keys.rootKey.pipe(Redacted.value, hex),
+  signingSeed: keys.signingSeed.pipe(Redacted.value, hex),
+  sealingSeed: keys.sealingSeed.pipe(Redacted.value, hex),
 });
 
 const accountKey: Case = {
@@ -474,8 +474,8 @@ const wrapperCase = (
 
     return {
       secret: hex(wrapperSecret),
-      seed: hex(Redacted.value(derived.seed)),
-      authKey: hex(Redacted.value(derived.authKey)),
+      seed: derived.seed.pipe(Redacted.value, hex),
+      authKey: derived.authKey.pipe(Redacted.value, hex),
       publicKeySha256: hex(yield* sha256(derived.publicKey)),
       signed: hex(yield* Effect.fromResult(Wrapper.signed(fields))),
       anchor: hex(statement.anchor ?? new Uint8Array(0)),
@@ -529,8 +529,8 @@ const recoveryCode: Case = {
     return {
       bytes: hex(codeBytes),
       text: Redacted.value(text),
-      qr: Redacted.value(RecoveryCode.qr(text)),
-      login: hex(Redacted.value(yield* RecoveryCode.login(Redacted.make(codeBytes)))),
+      qr: text.pipe(RecoveryCode.qr, Redacted.value),
+      login: (yield* RecoveryCode.login(Redacted.make(codeBytes))).pipe(Redacted.value, hex),
     };
   }),
 };
@@ -568,11 +568,14 @@ const layerOf = (suites: Suites, { name, randomness }: Case) =>
 
 /** Every case's values on `suites`, as `vectors.json` holds them. */
 export const computeOn = (suites: Suites) =>
-  Effect.forEach(cases, (entry) =>
-    Effect.map(Effect.provide(entry.values, layerOf(suites, entry)), (computed) => ({
-      name: entry.name,
-      values: computed,
-    })),
+  Effect.forEach(
+    cases,
+    (entry) =>
+      Effect.map(Effect.provide(entry.values, layerOf(suites, entry)), (computed) => ({
+        name: entry.name,
+        values: computed,
+      })),
+    { concurrency: 1 },
   );
 
 /** Every case's values on the platform's primitives. */
@@ -583,14 +586,14 @@ const compare = (
   computed: Values,
   verifiedOnly: ReadonlyArray<string>,
 ) => {
-  if (expected === undefined) return Effect.fail(new Mismatch({ field: "case" }));
+  if (expected === undefined) return Effect.fail(Mismatch.make({ field: "case" }));
   const fields = [...new Set([...Object.keys(expected), ...Object.keys(computed)])];
 
   const differing = fields.find(
     (field) => !verifiedOnly.includes(field) && expected[field] !== computed[field],
   );
 
-  if (differing !== undefined) return Effect.fail(new Mismatch({ field: differing }));
+  if (differing !== undefined) return Effect.fail(Mismatch.make({ field: differing }));
   const exact = fields.length - verifiedOnly.length;
   const values = exact === 1 ? "1 Wert stimmt" : `${exact} Werte stimmen`;
 
@@ -631,22 +634,26 @@ export const runOn = Effect.fn("Vectors.runOn")(function* (suites: Suites) {
   const byName = new Map(expected.map((entry) => [entry.name, entry.values]));
   const randomized = yield* hedgedOn(suites);
 
-  return yield* Effect.forEach(cases, (entry) => {
-    const { name, title, signatures = [], values } = entry;
+  return yield* Effect.forEach(
+    cases,
+    (entry) => {
+      const { name, title, signatures = [], values } = entry;
 
-    return Effect.provide(values, layerOf(suites, entry)).pipe(
-      Effect.flatMap((computed) =>
-        compare(byName.get(name), computed, randomized ? signatures : []),
-      ),
-      Effect.exit,
-      Effect.timed,
-      Effect.map(([duration, exit]): Outcome =>
-        Exit.isSuccess(exit)
-          ? { name, title, status: "passed", detail: exit.value, duration }
-          : { name, title, status: "failed", detail: describe(exit.cause), duration },
-      ),
-    );
-  });
+      return Effect.provide(values, layerOf(suites, entry)).pipe(
+        Effect.flatMap((computed) =>
+          compare(byName.get(name), computed, randomized ? signatures : []),
+        ),
+        Effect.exit,
+        Effect.timed,
+        Effect.map(([duration, exit]): Outcome =>
+          Exit.isSuccess(exit)
+            ? { name, title, status: "passed", detail: exit.value, duration }
+            : { name, title, status: "failed", detail: describe(exit.cause), duration },
+        ),
+      );
+    },
+    { concurrency: 1 },
+  );
 });
 
 /** Runs every case on the platform's primitives against `vectors.json`, as the self-test does. */

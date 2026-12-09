@@ -38,7 +38,7 @@ const closeCode = (error: Socket.SocketError) =>
 export const fromSocket = Effect.fnUntraced(function* (socket: Socket.Socket) {
   const closed = yield* Deferred.make<number>();
   const end = (code: number) => Effect.asVoid(Deferred.succeed(closed, code));
-  const ended = (error: Socket.SocketError) => end(closeCode(error));
+  const ended = (error: Socket.SocketError) => error.pipe(closeCode, end);
 
   const watched = Socket.make({
     reader: socket.reader.pipe(
@@ -79,8 +79,8 @@ export const layer = Layer.effect(
     const http = yield* HttpClient.HttpClient;
     const webSocket = yield* Socket.WebSocketConstructor;
 
-    const unreachable = () => new Ports.ConnectFailed({ reason: "unreachable" });
-    const sessionEnded = () => new Ports.ConnectFailed({ reason: "session-ended" });
+    const unreachable = () => Ports.ConnectFailed.make({ reason: "unreachable" });
+    const sessionEnded = () => Ports.ConnectFailed.make({ reason: "session-ended" });
 
     const ticket = Effect.fnUntraced(function* (token: Redacted.Redacted) {
       const response = yield* http

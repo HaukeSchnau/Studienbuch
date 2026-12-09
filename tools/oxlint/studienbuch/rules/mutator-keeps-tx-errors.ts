@@ -1,4 +1,4 @@
-import { type Context, defineRule, type ESTree } from "@oxlint/plugins";
+import { type Context, defineRule, type ESTree } from "vite-plus/lint/plugins";
 
 import { importOf, isEffectModule } from "../bindings.ts";
 import { layoutPath } from "../repository-path.ts";
@@ -87,7 +87,7 @@ function inMutatorRun(context: Context, node: ESTree.Node): boolean {
  * caught or `orDie`d `Tx` refusal makes the device and the server settle a command differently.
  * packages/core runs inside mutators, so the rule covers all of it.
  */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

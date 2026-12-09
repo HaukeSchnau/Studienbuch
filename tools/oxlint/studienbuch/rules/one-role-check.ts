@@ -1,4 +1,4 @@
-import { defineRule } from "@oxlint/plugins";
+import { defineRule } from "vite-plus/lint/plugins";
 
 import { layoutPath } from "../repository-path.ts";
 import { memberKey, propertyKey } from "../syntax.ts";
@@ -8,7 +8,7 @@ import { memberKey, propertyKey } from "../syntax.ts";
 const HOME = "packages/sync/src/definition/Sync.ts";
 
 /** A table's `writableBy` is read only by the definition API. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

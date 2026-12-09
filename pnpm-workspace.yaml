@@ -6,9 +6,7 @@ catalogMode: strict
 pmOnFail: error
 
 catalog:
-  "@effect/tsgo": 0.73.4
-  # Exactly the oxlint that Vite+ bundles, which loads the local plugins in tools/oxlint.
-  "@oxlint/plugins": 1.94.0
+  "@effect/tsgo": 0.74.1
   knip: 6.43.0
   # Exactly the tsrs that Vite+ bundles, so the lint's type check and `tsrs -p` are one compiler.
   tsrs: 7.1.0-beta.tsrs4
@@ -127,7 +125,8 @@ catalog:
   # age encryption for the import corpus's archives (m2-import-corpus.md, section 5), so packing and
   # fetching need no age binary on the dev hosts or in CI.
   age-encryption: 0.3.1
-  "@schnau/tsconfig": ^0.1.1
+  "@schnau/tsconfig": ^0.1.3
+  "@schnau/oxlint": ^0.1.2
 
 overrides:
   vite@*: "catalog:"
@@ -143,8 +142,9 @@ peerDependencyRules:
     "@effect/sql-sqlite-wasm>@effect/wa-sqlite": 0.2.1
 
 minimumReleaseAgeExclude:
-  # Ours, so its releases are usable the day they come out.
+  # Ours, so their releases are usable the day they come out.
   - "@schnau/tsconfig"
+  - "@schnau/oxlint"
   # Same-day releases we need now. Delete each entry at the next bump of its package.
   - effect@4.0.7
   - "@effect/platform-node-shared@4.0.7"

@@ -26,18 +26,18 @@ export const handlers = Demo.Rpcs.toLayer(
 
     return Demo.Rpcs.of({
       "Demo.signIn": Effect.fn("PersonaSignIn.signIn")(function* ({ persona }) {
-        if (!System.isDevelopmentOrPreview(environment)) return yield* new Demo.Unavailable();
+        if (!System.isDevelopmentOrPreview(environment)) return yield* Demo.Unavailable.make();
 
         const account = yield* Effect.orDie(DemoAccounts.accountOf(persona));
 
-        if (Option.isNone(account)) return yield* new Demo.NotSeeded({ persona });
+        if (Option.isNone(account)) return yield* Demo.NotSeeded.make({ persona });
 
         // Both checks above hold, so `rootKey` and `signInDemo` agree. The key comes first, so a
         // server without its seed fails before it creates a session.
         const rootKey = yield* Effect.orDie(DemoKeys.rootKey(account.value));
         const token = yield* Effect.orDie(auth.signInDemo(account.value));
 
-        return new Demo.Session({
+        return Demo.Session.make({
           account: account.value,
           token,
           rootKey: Redacted.value(rootKey),
@@ -50,17 +50,17 @@ export const handlers = Demo.Rpcs.toLayer(
       ) {
         const session = yield* auth.sessions.resolve(headers);
 
-        if (Option.isNone(session)) return yield* new Demo.SignedOut();
+        if (Option.isNone(session)) return yield* Demo.SignedOut.make();
 
         const rootKey = yield* DemoKeys.rootKey(session.value.accountId).pipe(
           Effect.catchTags({
-            "DemoKeys.NotDemo": () => Effect.fail(new Demo.NotDemo()),
+            "DemoKeys.NotDemo": () => Effect.fail(Demo.NotDemo.make()),
             // The server's own secret is missing or too short, which `prepare` already refused.
             ConfigError: Effect.die,
           }),
         );
 
-        return new Demo.RootKey({ rootKey: Redacted.value(rootKey) });
+        return Demo.RootKey.make({ rootKey: Redacted.value(rootKey) });
       }),
     });
   }),

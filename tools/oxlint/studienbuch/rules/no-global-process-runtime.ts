@@ -1,4 +1,4 @@
-import { defineRule, type ESTree } from "@oxlint/plugins";
+import { defineRule, type ESTree } from "vite-plus/lint/plugins";
 
 import { importOf, isGlobalRead } from "../bindings.ts";
 import { isInDocumentedHook } from "../custom-hooks.ts";
@@ -69,7 +69,7 @@ function isProcess(node: ESTree.Node): boolean {
 }
 
 /** Feature code receives the host it runs on instead of reading it, so tests can choose it. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

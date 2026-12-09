@@ -10,27 +10,13 @@ import { RecordedWebUntis } from "../../infra/webuntis/RecordedWebUntis.ts";
 import type { Corpus } from "../corpus/Corpus.ts";
 import { IgsLilienthal } from "../profiles/IgsLilienthal.ts";
 import type { SchoolProfile } from "../profiles/SchoolProfile.ts";
+import { WebUntisBodies } from "../synthetic/WebUntisBodies.ts";
 
 export * as TinySchool from "./TinySchool.ts";
 
-interface Resource {
-  readonly id: number;
-  readonly shortName: string;
-  readonly longName: string;
-}
+type Resource = WebUntisBodies.Resource;
 
-const resource = (id: number, shortName: string, longName = shortName): Resource => ({
-  id,
-  shortName,
-  longName,
-});
-
-const display = ({ id, shortName, longName }: Resource) => ({
-  id,
-  shortName,
-  longName,
-  displayName: longName,
-});
+const { resource, display, position } = WebUntisBodies;
 
 const year = { id: 10, name: "2026/2027", start: "2026-08-13", end: "2027-07-07" };
 
@@ -38,7 +24,11 @@ const year = { id: 10, name: "2026/2027", start: "2026-08-13", end: "2027-07-07"
 const c11 = resource(111, "11.1");
 const c12 = resource(112, "12");
 const c13 = resource(113, "13");
-const classes = [c11, c12, c13];
+
+// Case: `8.1` is a lower-school class, whose lessons the import never reads.
+const c81 = resource(181, "8.1");
+
+const classes = [c11, c12, c13, c81];
 
 const teacher = (id: number, letter: string) => resource(id, `L${letter}`, `Lehrkraft ${letter}`);
 const la = teacher(201, "A");
@@ -215,6 +205,8 @@ const plan: ReadonlyArray<Slot> = [
   },
   // Case: S8 takes two `DE` courses, which only a label tells apart from one.
   { weekday: 2, block: 3, subject: de, teacher: la, room: r101, classes: [c13], students: [s8] },
+  // Case: `LA` and `R101` also teach `8.1`, which their views show and no measure may count.
+  { weekday: 4, block: 3, subject: de, teacher: la, room: r101, classes: [c81], students: [] },
 ];
 
 // Case: the weeks after the autumn break, 2026-W44 to W48, alternate from A, against ISO parity,
@@ -252,6 +244,7 @@ const changes = (version: 1 | 2): ReadonlyMap<string, Change> =>
       ? [["2026-11-04 6", { status: "CANCELLED" }] as const]
       : [["2026-11-04 7", { status: "CHANGED", teacher: lb, text: "Vertretung" }] as const]),
     ["2026-11-06 11", { status: "CHANGED", teacher: ld, text: "Betreuung" }],
+    ["2026-11-12 16", { status: "CANCELLED" }],
   ]);
 
 interface Occurrence {
@@ -285,57 +278,57 @@ const occurrences = (version: 1 | 2): ReadonlyArray<Occurrence> =>
     }),
   );
 
-const position = (type: string, status: string, { shortName, longName }: Resource) => ({
-  type,
-  status,
-  shortName,
-  longName,
-  displayName: longName,
-  displayNameLabel: null,
-});
-
 const positions = (type: string, now: Resource | undefined, before: Resource) =>
-  now === undefined || now === before
-    ? [{ current: position(type, "REGULAR", before), removed: null }]
-    : [{ current: position(type, "ADDED", now), removed: position(type, "REMOVED", before) }];
+  WebUntisBodies.positions(type, [now ?? before], [before]);
 
 const currentTeacher = ({ slot, change }: Occurrence) => change?.teacher ?? slot.teacher;
 
 const currentRoom = ({ slot, change }: Occurrence) => change?.room ?? slot.room;
 
-const entry = ({ ids, date, slot, change }: Occurrence) => {
-  const [start, end] = blocks[slot.block - 1] ?? blocks[0];
+/**
+ * An occurrence as `view` shows it. Like WebUntis, a teacher's or room's view leaves out its own
+ * teacher or room unless a change added it.
+ */
+const entry =
+  (view: (typeof views)[number]) =>
+  ({ ids, date, slot, change }: Occurrence) => {
+    const [start, end] = blocks[slot.block - 1] ?? blocks[0];
 
-  return {
-    ids,
-    duration: { start: `${date}T${start}`, end: `${date}T${end}` },
-    type: "NORMAL_TEACHING_PERIOD",
-    status: change?.status ?? "REGULAR",
-    statusDetail: null,
-    name: null,
-    layoutStartPosition: 0,
-    layoutWidth: 1000,
-    layoutGroup: 0,
-    color: "#f4c430",
-    // WebUntis writes an empty note as `null` in some entries and `""` in others.
-    notesAll: (ids[0] ?? 0) % 4 === 0 ? null : "",
-    icons: [],
-    position1:
-      slot.teacher === undefined ? null : positions("TEACHER", change?.teacher, slot.teacher),
-    position2: [{ current: position("SUBJECT", "REGULAR", slot.subject), removed: null }],
-    position3: positions("ROOM", change?.room, slot.room),
-    position4: slot.classes.map((each) => ({
-      current: position("CLASS", "REGULAR", each),
-      removed: null,
-    })),
-    texts: [],
-    lessonText: "",
-    lessonInfo: null,
-    substitutionText: change?.text ?? null,
+    return {
+      ids,
+      duration: { start: `${date}T${start}`, end: `${date}T${end}` },
+      type: "NORMAL_TEACHING_PERIOD",
+      status: change?.status ?? "REGULAR",
+      statusDetail: null,
+      name: null,
+      layoutStartPosition: 0,
+      layoutWidth: 1000,
+      layoutGroup: 0,
+      color: "#f4c430",
+      // WebUntis writes an empty note as `null` in some entries and `""` in others.
+      notesAll: (ids[0] ?? 0) % 4 === 0 ? null : "",
+      icons: [],
+      position1:
+        slot.teacher === undefined || (view.type === "TEACHER" && change?.teacher === undefined)
+          ? null
+          : positions("TEACHER", change?.teacher, slot.teacher),
+      position2: [{ current: position("SUBJECT", "REGULAR", slot.subject), removed: null }],
+      position3:
+        view.type === "ROOM" && change?.room === undefined
+          ? null
+          : positions("ROOM", change?.room, slot.room),
+      position4: slot.classes.map((each) => ({
+        current: position("CLASS", "REGULAR", each),
+        removed: null,
+      })),
+      texts: [],
+      lessonText: "",
+      lessonInfo: null,
+      substitutionText: change?.text ?? null,
+    };
   };
-};
 
-type ViewType = "CLASS" | "TEACHER" | "SUBJECT" | "ROOM" | "STUDENT";
+type ViewType = WebUntisBodies.ViewType;
 
 const views: ReadonlyArray<{
   readonly type: ViewType;
@@ -385,7 +378,7 @@ const timetable = (view: (typeof views)[number], version: 1 | 2, dates: Readonly
     dayEntries: [],
     gridEntries: occurrences(version)
       .filter((occurrence) => occurrence.date === date && view.shows(occurrence))
-      .map(entry),
+      .map(entry(view)),
     backEntries: [],
   })),
   errors: [],
@@ -412,27 +405,7 @@ const entryReads = views.map((view): [string, RecordedWebUntis.Read] => {
   ];
 });
 
-const once = (body: RecordedWebUntis.Version["body"]): RecordedWebUntis.Read => ({
-  versions: [{ observedAt: firstSeen, body }],
-});
-
-const filter = (type: ViewType, lists: Record<string, RecordedWebUntis.Version["body"]>) =>
-  once({
-    resourceType: type,
-    preSelected: null,
-    buildings: [],
-    departments: [],
-    roomGroups: [],
-    resourceTypes: [],
-    assignmentGroups: [],
-    classes: [],
-    resources: [],
-    rooms: [],
-    subjects: [],
-    students: [],
-    teachers: [],
-    ...lists,
-  });
+const once = (body: RecordedWebUntis.Version["body"]) => WebUntisBodies.once(firstSeen, body);
 
 // Case: an exam for one `MA-E` group, which a course of both groups would show to the other.
 const exam = {
@@ -455,14 +428,7 @@ const exam = {
   classes: [display(c12)],
   teachers: [display(lc)],
   studentgroup: display(resource(801, "MA-E/1")),
-  students: [s4, s5].map((student) => ({
-    ...display(student),
-    gender: null,
-    klasse: null,
-    imageUrl: "",
-    gradeProtection: false,
-    disadvantageCompensation: false,
-  })),
+  students: [s4, s5].map(WebUntisBodies.examStudent),
   invigilators: [],
   rooms: [display(r103)],
   lessonId: 7001,
@@ -476,110 +442,16 @@ const exam = {
 };
 
 const reads: RecordedWebUntis.Recording = new Map([
-  [
-    RecordedWebUntis.paths.schoolYears,
-    once([{ id: year.id, name: year.name, dateRange: { start: year.start, end: year.end } }]),
-  ],
-  [
-    RecordedWebUntis.paths.appData,
-    once({
-      currentSchoolYear: {
-        id: year.id,
-        name: year.name,
-        dateRange: { start: year.start, end: year.end },
-        timeGrid: {
-          schoolyearId: year.id,
-          units: blocks.map(([start, end], index) => ({
-            unitOfDay: index + 1,
-            startTime: Number(start.replace(":", "")),
-            endTime: Number(end.replace(":", "")),
-          })),
-        },
-      },
-      tenant: { displayName: "Erfundene Schule", id: "1", name: "erfundene-schule" },
-      user: {
-        id: 1,
-        locale: "de",
-        name: "Konto A",
-        email: null,
-        permissions: { views: [] },
-        roles: [],
-      },
-      permissions: [],
-      settings: [],
-      holidays: [
-        { id: 1, name: "Herbstferien", start: "2026-10-12", end: "2026-10-23", bookable: false },
-        { id: 2, name: "Ferientag", start: freeDay, end: freeDay, bookable: false },
-      ],
-    }),
-  ],
-  [
-    RecordedWebUntis.paths.timeGrid,
-    once({
-      schoolyearId: year.id,
-      units: blocks.map(([start, end], index) => ({
-        unitOfDay: index + 1,
-        startTime: Number(start.replace(":", "")),
-        endTime: Number(end.replace(":", "")),
-      })),
-    }),
-  ],
-  [
-    RecordedWebUntis.paths.filter(year.id, "CLASS"),
-    filter("CLASS", {
-      classes: classes.map((each) => ({
-        class: display(each),
-        classTeacher1: null,
-        classTeacher2: null,
-        department: null,
-      })),
-    }),
-  ],
-  [
-    RecordedWebUntis.paths.filter(year.id, "TEACHER"),
-    filter("TEACHER", {
-      teachers: teachers.map((each) => ({
-        teacher: display(each),
-        departments: [],
-        imageUrl: null,
-      })),
-    }),
-  ],
-  [
-    RecordedWebUntis.paths.filter(year.id, "SUBJECT"),
-    filter("SUBJECT", {
-      subjects: subjects.map((each) => ({ subject: display(each), departments: [] })),
-    }),
-  ],
-  [
-    RecordedWebUntis.paths.filter(year.id, "ROOM"),
-    filter("ROOM", {
-      rooms: rooms.map((each) => ({
-        room: display(each),
-        capacity: 30,
-        roomGroups: [],
-        building: null,
-        department: null,
-      })),
-    }),
-  ],
-  [
-    RecordedWebUntis.paths.filter(year.id, "STUDENT"),
-    filter("STUDENT", {
-      students: students.map((each) => ({
-        student: display(each),
-        classes: [
-          {
-            class: display(each.schoolClass),
-            dateRange: { start: year.start, end: year.end },
-            department: null,
-          },
-        ],
-        assignmentGroups: [],
-        imageUrl: null,
-      })),
-    }),
-  ],
+  ...WebUntisBodies.masterReads(firstSeen, {
+    year,
+    blocks,
+    tenant: "Erfundene Schule",
+    holidays: [
+      { id: 1, name: "Herbstferien", start: "2026-10-12", end: "2026-10-23" },
+      { id: 2, name: "Ferientag", start: freeDay, end: freeDay },
+    ],
+  }),
+  ...WebUntisBodies.directories(firstSeen, year, { classes, teachers, subjects, rooms, students }),
   [RecordedWebUntis.paths.exams(year.id), once({ exams: [exam], withDeleted: true })],
   ...entryReads,
 ]);

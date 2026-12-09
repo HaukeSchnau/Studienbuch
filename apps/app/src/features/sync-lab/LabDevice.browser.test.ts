@@ -34,7 +34,7 @@ const accounts = (signIns: { count: number }) =>
               token: Redacted.make("token"),
               rootKey: crypto.getRandomValues(new Uint8Array(32)),
             })
-          : Effect.fail(new LabAccounts.Failed({ persona, cause: "signed in once" }));
+          : Effect.fail(LabAccounts.Failed.make({ persona, cause: "signed in once" }));
       }),
   });
 

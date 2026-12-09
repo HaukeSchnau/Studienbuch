@@ -1,4 +1,4 @@
-import { defineRule } from "@oxlint/plugins";
+import { defineRule } from "vite-plus/lint/plugins";
 
 import { memberKey, staticString, unwrap } from "../syntax.ts";
 import { sources, tests, withFixtures, type Scope } from "../scope.ts";
@@ -16,7 +16,7 @@ const CONSTRUCTORS = new Set(["make", "makeOption", "makeEffect"]);
  * "Today" comes from the school's row through core's `School.today`, so the device and the server
  * agree on it. Only core, which holds `School.defaultTimeZone`, and tests write a time zone out.
  */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

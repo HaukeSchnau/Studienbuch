@@ -220,13 +220,14 @@ function LessonCell({
       : "teacher";
 
   const changedRoom = changed === "room";
+  const changedTo = (changedRoom ? cell.room?.now : cell.teacher?.now) ?? "";
 
   // On a phone the note says the new teacher or room; from 768 points on the details line does.
   const note =
     cell.note === undefined
       ? undefined
-      : !wide && changed !== undefined
-        ? (changedRoom ? cell.room?.now : cell.teacher?.now) || cell.note
+      : !wide && changed !== undefined && changedTo !== ""
+        ? changedTo
         : cell.note;
 
   // On a phone a tall cell writes the note in place of its changed line, so the text above places

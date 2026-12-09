@@ -22,7 +22,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
-import { layer as signUpStore } from "../../infra/auth/signUpStore.ts";
+import { layer as signUpStore } from "../../infra/auth/sign-up-store.ts";
 import { Device } from "../../infra/device/Device.ts";
 import { Names } from "../../infra/device/Names.ts";
 import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
@@ -74,7 +74,7 @@ const confirmations = (keychain: Layer.Layer<Keychain.Store> = MemoryKeychain.la
   );
 
 const reservation = (expiresAt: string) =>
-  new Access.Reservation({
+  Access.Reservation.make({
     token: "am-see",
     schoolName: "Demoschule am Wiesengrund",
     kind: "student",
@@ -92,7 +92,7 @@ const later = reservation("1970-01-01T04:00:00Z");
 const device = Effect.map(KeychainTesting.make, ({ keychain, refuse }) => ({
   refuse,
   run: <A, E, R>(effect: Effect.Effect<A, E, R>, api: Layer.Layer<AuthApi.Service>) =>
-    effect.pipe(Effect.provide(Layer.mergeAll(storeOn(keychain), api, confirmations(keychain)))),
+    effect.pipe(Effect.provide([storeOn(keychain), api, confirmations(keychain)])),
 }));
 
 const restarts = Effect.map(device, ({ run }) => run);
@@ -161,13 +161,16 @@ class Passkey extends Context.Service<
     readonly dialog: Deferred.Deferred<"created" | "closed">;
     readonly revoked: Ref.Ref<ReadonlyArray<string>>;
   }
->()("Test.Passkey") {}
+>()("@stu/app/features/account/Account.test/Passkey") {}
 
 const passkeyDialog = Layer.effect(Passkey)(
-  Effect.all({
-    dialog: Deferred.make<"created" | "closed">(),
-    revoked: Ref.make<ReadonlyArray<string>>([]),
-  }),
+  Effect.all(
+    {
+      dialog: Deferred.make<"created" | "closed">(),
+      revoked: Ref.make<ReadonlyArray<string>>([]),
+    },
+    { concurrency: 1 },
+  ),
 );
 
 const credential: AuthApi.Credential = {
@@ -203,7 +206,7 @@ const withPasskeyDialog = Layer.mergeAll(
             Effect.flatMap(Deferred.await(dialog), (answer) =>
               answer === "created"
                 ? Effect.succeed({ credential, prf: Passkeys.CreatedPrf.Unsupported() })
-                : Effect.fail(new Passkeys.Cancelled()),
+                : Effect.fail(Passkeys.Cancelled.make()),
             ),
           get: () => Effect.die("no sign-in was asked for"),
         }),
@@ -300,9 +303,7 @@ describe("Account", () => {
           yield* Fiber.join(tom),
           yield* DeviceSessions.Service.use((each) => each.all),
         ] as const;
-      }).pipe(
-        Effect.provide(Layer.mergeAll(sessionsOn(MemoryKeychain.layer()), oneTurnAtATime, api)),
-      );
+      }).pipe(Effect.provide([sessionsOn(MemoryKeychain.layer()), oneTurnAtATime, api]));
 
       // Whichever fiber's turn came first won; the other ended its own session only.
       const [winner, loser] = lena._tag === "Success" ? ["lena", "tom"] : ["tom", "lena"];
@@ -430,7 +431,7 @@ describe("Account", () => {
         cardSignUp: (login) =>
           Effect.andThen(
             Ref.update(sent, (all) => [...all, Redacted.value(login)]),
-            Effect.fail(new AuthApi.Unreachable({ cause: "answer lost" })),
+            Effect.fail(AuthApi.Unreachable.make({ cause: "answer lost" })),
           ),
       });
 
@@ -486,7 +487,7 @@ describe("Account", () => {
         yield* signIn;
 
         return { during, second, after, asked: yield* Queue.size(asked) };
-      }).pipe(Effect.provide(Layer.mergeAll(store, confirmations(), api)));
+      }).pipe(Effect.provide([store, confirmations(), api]));
 
       assert.deepStrictEqual(result, { during: true, second: "busy", after: false, asked: 1 });
     }),
@@ -505,7 +506,7 @@ describe("Account", () => {
         Ref.updateAndGet(tries, (count) => count + 1),
         (count) =>
           count === 1
-            ? Effect.fail(new Forgetting.Unfinished({ cause: "keychain locked" }))
+            ? Effect.fail(Forgetting.Unfinished.make({ cause: "keychain locked" }))
             : Effect.void,
       );
 
@@ -527,22 +528,20 @@ describe("Account", () => {
         );
         assert.deepStrictEqual(yield* Ref.get(ended), ["token-1"]);
       }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            store,
-            AuthApiTesting.layer({
-              signIn: () =>
-                Effect.map(
-                  Ref.updateAndGet(tokens, (count) => count + 1),
-                  (count) => signedIn("lena", `token-${count}`),
-                ),
-              signOut: (token) => Ref.update(ended, (all) => [...all, Redacted.value(token)]),
-            }),
-            Layer.succeed(Forgetting.Service)({
-              keep: (session) => Effect.andThen(finish, session),
-            }),
-          ),
-        ),
+        Effect.provide([
+          store,
+          AuthApiTesting.layer({
+            signIn: () =>
+              Effect.map(
+                Ref.updateAndGet(tokens, (count) => count + 1),
+                (count) => signedIn("lena", `token-${count}`),
+              ),
+            signOut: (token) => Ref.update(ended, (all) => [...all, Redacted.value(token)]),
+          }),
+          Layer.succeed(Forgetting.Service)({
+            keep: (session) => Effect.andThen(finish, session),
+          }),
+        ]),
       );
     }),
   );
@@ -559,7 +558,7 @@ describe("Account", () => {
         confirmEmail: (email, _code, password, reservation) =>
           // The server takes only a password a sign-up of the address chose (D88).
           Redacted.value(password).endsWith("-typo")
-            ? Effect.fail(new AuthApi.Refused({ status: 401, code: "INVALID_EMAIL_OR_PASSWORD" }))
+            ? Effect.fail(AuthApi.Refused.make({ status: 401, code: "INVALID_EMAIL_OR_PASSWORD" }))
             : Effect.as(
                 Ref.update(sent, (made) => [
                   ...made,
@@ -648,11 +647,17 @@ describe("Account", () => {
         Effect.map(Effect.flip(effect), (problem) => problem.reason);
 
       const refused = yield* run(
-        Effect.forEach(addresses, (email) =>
-          Effect.all([
-            reason(Account.signUp(email, "lenas-passwort-123", soon)),
-            reason(Account.requestPasswordReset(email)),
-          ]),
+        Effect.forEach(
+          addresses,
+          (email) =>
+            Effect.all(
+              [
+                reason(Account.signUp(email, "lenas-passwort-123", soon)),
+                reason(Account.requestPasswordReset(email)),
+              ],
+              { concurrency: 1 },
+            ),
+          { concurrency: 1 },
         ),
         api,
       );
@@ -687,7 +692,7 @@ describe("Account", () => {
               Ref.update(sent, (all) => [...all, `sign-up ${Redacted.value(login)}`]),
               Effect.flatMap(Ref.getAndSet(answerLost, false), (lost) =>
                 lost
-                  ? Effect.fail(new AuthApi.Unreachable({ cause: "answer lost" }))
+                  ? Effect.fail(AuthApi.Unreachable.make({ cause: "answer lost" }))
                   : Effect.succeed(signedIn(`noa-${Redacted.value(login)}`, "noa-1")),
               ),
             ),
@@ -696,7 +701,7 @@ describe("Account", () => {
               Ref.update(sent, (all) => [...all, `sign-in ${Redacted.value(login)}`]),
               Redacted.value(login) === vectorLogin
                 ? Effect.succeed(signedIn("mia", "mia-1"))
-                : Effect.fail(new AuthApi.Refused({ status: 401, code: Accounts.unknownCard })),
+                : Effect.fail(AuthApi.Refused.make({ status: 401, code: Accounts.unknownCard })),
             ),
         });
 
@@ -725,7 +730,9 @@ describe("Account", () => {
         const [holder, kept] = yield* phoneRun(
           Effect.andThen(
             Account.signUpWithCard(later, false, offer),
-            Effect.all([SessionStore.Service.use((each) => each.current), keptCard]),
+            Effect.all([SessionStore.Service.use((each) => each.current), keptCard], {
+              concurrency: 1,
+            }),
           ),
           api,
         );
@@ -739,12 +746,19 @@ describe("Account", () => {
         );
 
         const laptop = yield* laptopRun(
-          Effect.all({
-            typo: reason(Account.signInWithCard(`${vector.slice(0, -1)}2`, false, offer)),
-            short: reason(Account.signInWithCard(vector.slice(0, 20), false, offer)),
-            unknown: reason(Account.signInWithCard(Redacted.value(unknown), false, offer)),
-            typed: Account.signInWithCard(vector.toLowerCase().replaceAll("-", " "), false, offer),
-          }),
+          Effect.all(
+            {
+              typo: reason(Account.signInWithCard(`${vector.slice(0, -1)}2`, false, offer)),
+              short: reason(Account.signInWithCard(vector.slice(0, 20), false, offer)),
+              unknown: reason(Account.signInWithCard(Redacted.value(unknown), false, offer)),
+              typed: Account.signInWithCard(
+                vector.toLowerCase().replaceAll("-", " "),
+                false,
+                offer,
+              ),
+            },
+            { concurrency: 1 },
+          ),
           api,
         );
 
@@ -805,18 +819,23 @@ describe("Account", () => {
         });
 
         const signUp = Account.signUpWithCard(soon, false, noOffer);
-        const now = Effect.all({ held, staged });
+        const now = Effect.all({ held, staged }, { concurrency: 1 });
 
         // The card can't be staged, or read back: nothing goes out.
         yield* phone.refuse({ operation: "set", name: "sign-up-card" });
-        const unstaged = yield* phone.run(Effect.all([reason(signUp), now]), api);
+
+        const unstaged = yield* phone.run(
+          Effect.all([reason(signUp), now], { concurrency: 1 }),
+          api,
+        );
+
         yield* phone.refuse({ operation: "get", name: "sign-up-card" });
         const unread = yield* phone.run(reason(signUp), api);
         const sentBefore = (yield* Ref.get(sent)).length;
 
         // The account's secrets refuse the card: the session goes, the staged card stays.
         yield* phone.refuse({ operation: "set", name: "pending-card" });
-        const unheld = yield* phone.run(Effect.all([reason(signUp), now]), api);
+        const unheld = yield* phone.run(Effect.all([reason(signUp), now], { concurrency: 1 }), api);
 
         // After a restart it works, but the staged card can't go with the kept session.
         yield* phone.refuse({ operation: "remove", name: "sign-up-card" });
@@ -881,7 +900,7 @@ describe("Account", () => {
               Ref.update(sent, (all) => [...all, Redacted.value(login)]),
               Effect.flatMap(Ref.getAndSet(answerLost, false), (lost) =>
                 lost
-                  ? Effect.fail(new AuthApi.Unreachable({ cause: "answer lost" }))
+                  ? Effect.fail(AuthApi.Unreachable.make({ cause: "answer lost" }))
                   : Effect.succeed(signedIn(`noa-${Redacted.value(login).slice(0, 8)}`, "noa-1")),
               ),
             ),
@@ -895,7 +914,12 @@ describe("Account", () => {
 
         // A public tab that can't remove that card sends nothing.
         yield* kiosk.refuse({ operation: "remove", name: "sign-up-card" });
-        const refused = yield* kiosk.run(Effect.all([reason(signUp(true)), staged]), api);
+
+        const refused = yield* kiosk.run(
+          Effect.all([reason(signUp(true)), staged], { concurrency: 1 }),
+          api,
+        );
+
         const sentBefore = (yield* Ref.get(sent)).length;
         yield* kiosk.refuse();
 
@@ -1071,12 +1095,12 @@ describe("Account", () => {
 
       yield* TestClock.adjust("2 hours");
 
-      const expired = yield* run(Effect.all([kept, stored]), api);
+      const expired = yield* run(Effect.all([kept, stored], { concurrency: 1 }), api);
 
       yield* run(Account.signUp("lena@example.org", "lenas-passwort-123", later), api);
       yield* run(Account.cancelSignUp, api);
 
-      const cancelled = yield* run(Effect.all([kept, stored]), api);
+      const cancelled = yield* run(Effect.all([kept, stored], { concurrency: 1 }), api);
 
       assert.deepStrictEqual(
         [withinTwoHours, expired, cancelled],
@@ -1107,15 +1131,13 @@ describe("Account", () => {
         assert.isTrue(Option.isNone(yield* sessions.current));
         assert.deepStrictEqual(yield* Ref.get(forgotten), ["lena"]);
       }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            store,
-            confirmations(),
-            AuthApiTesting.layer({
-              signOut: () => Effect.fail(new AuthApi.Unreachable({ cause: "offline" })),
-            }),
-          ),
-        ),
+        Effect.provide([
+          store,
+          confirmations(),
+          AuthApiTesting.layer({
+            signOut: () => Effect.fail(AuthApi.Unreachable.make({ cause: "offline" })),
+          }),
+        ]),
       );
     }),
   );
@@ -1141,23 +1163,21 @@ describe("Account", () => {
         );
 
         const ended = yield* Queue.take(ending);
-        const next = yield* Effect.exit(Account.attempt(Effect.void));
+        const next = yield* Effect.void.pipe(Account.attempt, Effect.exit);
 
         assert.deepStrictEqual(
           { ended, next: next._tag },
           { ended: "token-kept", next: "Success" },
         );
       }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            store,
-            confirmations(),
-            AuthApiTesting.layer({
-              signOut: (token) =>
-                Effect.andThen(Queue.offer(ending, Redacted.value(token)), Effect.never),
-            }),
-          ),
-        ),
+        Effect.provide([
+          store,
+          confirmations(),
+          AuthApiTesting.layer({
+            signOut: (token) =>
+              Effect.andThen(Queue.offer(ending, Redacted.value(token)), Effect.never),
+          }),
+        ]),
       );
     }),
   );
@@ -1172,7 +1192,7 @@ describe("Account", () => {
 
       const refused = yield* Effect.flip(Account.finish("tom@example.org", true, false));
 
-      assert.deepStrictEqual(refused, new Account.Problem({ reason: "failed" }));
+      assert.deepStrictEqual(refused, Account.Problem.make({ reason: "failed" }));
       assert.isTrue(Option.isNone(yield* sessions.current));
 
       yield* Account.finish(" lena@example.org", false, false);
@@ -1182,18 +1202,16 @@ describe("Account", () => {
         Option.some("lena"),
       );
     }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          store,
-          confirmations(),
-          AuthApiTesting.layer({}),
-          Layer.succeed(Passkeys.Authenticator)({
-            available: Effect.succeed(true),
-            create: () => Effect.die("no passkey was asked for"),
-            get: () => Effect.die("no passkey was asked for"),
-          }),
-        ),
-      ),
+      Effect.provide([
+        store,
+        confirmations(),
+        AuthApiTesting.layer({}),
+        Layer.succeed(Passkeys.Authenticator)({
+          available: Effect.succeed(true),
+          create: () => Effect.die("no passkey was asked for"),
+          get: () => Effect.die("no passkey was asked for"),
+        }),
+      ]),
     ),
   );
 
@@ -1303,12 +1321,15 @@ describe("Account", () => {
       };
 
       const kept = <E, R>(way: (choice: boolean) => Effect.Effect<unknown, E, R>) =>
-        Effect.forEach([false, true], (choice) =>
-          way(choice).pipe(
-            Effect.andThen(SessionStore.Service.use((sessions) => sessions.current)),
-            Effect.map(Option.map((signed) => signed.publicComputer)),
-            Effect.provide(Layer.mergeAll(store, confirmations(), api, authenticator)),
-          ),
+        Effect.forEach(
+          [false, true],
+          (choice) =>
+            way(choice).pipe(
+              Effect.andThen(SessionStore.Service.use((sessions) => sessions.current)),
+              Effect.map(Option.map((signed) => signed.publicComputer)),
+              Effect.provide([store, confirmations(), api, authenticator]),
+            ),
+          { concurrency: 1 },
         );
 
       const both = [Option.some(false), Option.some(true)];
@@ -1362,7 +1383,7 @@ describe("Account", () => {
           yield* Effect.andThen(
             confirmed("lena@example.org", "lena", "token-lena"),
             Account.finish("lena@example.org", true, publicComputer),
-          ).pipe(Effect.provide(Layer.mergeAll(store, confirmations(), api, authenticator)));
+          ).pipe(Effect.provide([store, confirmations(), api, authenticator]));
 
           return Option.map(yield* Ref.get(created), (options) => ({
             attachment: options.authenticatorSelection?.authenticatorAttachment,
@@ -1459,36 +1480,34 @@ describe("Account", () => {
           },
         );
       }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            store,
-            AuthApiTesting.layer({
-              // A dishonest server answers one password with an ordinary account.
-              signIn: (_email, password) =>
-                Effect.succeed(
-                  signedIn(password === "echtes-konto" ? "lena" : "demo-lena", "token-password"),
-                ),
-              passkeySignInOptions: Effect.succeed({
-                options: { challenge: "challenge" },
-                challenge: "challenge",
-              }),
-              passkeySignIn: () => Effect.succeed(signedIn("demo-lena", "token-passkey")),
-              // It answers Lena's persona with an ordinary account.
-              personaSignIn: (persona) =>
-                Effect.succeed(
-                  persona === "tom"
-                    ? signedIn("demo-tom", "token-tom")
-                    : signedIn("lena", "token-planted"),
-                ),
-              signOut: (token) => Effect.sync(() => ended.push(Redacted.value(token))),
+        Effect.provide([
+          store,
+          AuthApiTesting.layer({
+            // A dishonest server answers one password with an ordinary account.
+            signIn: (_email, password) =>
+              Effect.succeed(
+                signedIn(password === "echtes-konto" ? "lena" : "demo-lena", "token-password"),
+              ),
+            passkeySignInOptions: Effect.succeed({
+              options: { challenge: "challenge" },
+              challenge: "challenge",
             }),
-            Layer.succeed(Passkeys.Authenticator)({
-              available: Effect.succeed(true),
-              create: () => Effect.die("no passkey was created"),
-              get: () => Effect.succeed({ credential, prf: Option.none() }),
-            }),
-          ),
-        ),
+            passkeySignIn: () => Effect.succeed(signedIn("demo-lena", "token-passkey")),
+            // It answers Lena's persona with an ordinary account.
+            personaSignIn: (persona) =>
+              Effect.succeed(
+                persona === "tom"
+                  ? signedIn("demo-tom", "token-tom")
+                  : signedIn("lena", "token-planted"),
+              ),
+            signOut: (token) => Effect.sync(() => ended.push(Redacted.value(token))),
+          }),
+          Layer.succeed(Passkeys.Authenticator)({
+            available: Effect.succeed(true),
+            create: () => Effect.die("no passkey was created"),
+            get: () => Effect.succeed({ credential, prf: Option.none() }),
+          }),
+        ]),
       );
     },
   );
@@ -1505,8 +1524,8 @@ describe("Account", () => {
 
       assert.deepStrictEqual(
         [
-          yield* reasonFor(new AuthApi.Unreachable({ cause: "offline" })),
-          yield* reasonFor(new AuthApi.ServerFailed({ cause: "HTTP 502" })),
+          yield* reasonFor(AuthApi.Unreachable.make({ cause: "offline" })),
+          yield* reasonFor(AuthApi.ServerFailed.make({ cause: "HTTP 502" })),
         ],
         ["offline", "server-error"],
       );

@@ -23,7 +23,7 @@ const Sealed = Schema.Struct({ iv: Schema.Uint8Array, data: Schema.Uint8Array })
 const decodeSealed = Schema.decodeUnknownEffect(Sealed);
 
 const unavailable = (operation: Keychain.Unavailable["operation"]) => (cause: unknown) =>
-  new Keychain.Unavailable({ operation, cause });
+  Keychain.Unavailable.make({ operation, cause });
 
 /** Resolves with the request's result once its transaction committed. */
 const committed = <T>(

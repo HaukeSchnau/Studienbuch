@@ -104,7 +104,7 @@ const tagLength = 16;
 
 const decoder = new TextDecoder();
 
-const malformed = (reason: string) => Effect.fail(new E2ee.Malformed({ format: "row", reason }));
+const malformed = (reason: string) => Effect.fail(E2ee.Malformed.make({ format: "row", reason }));
 
 /**
  * Seals a row under the space key of `keyEpoch`. Called once per row on every push, so it carries
@@ -117,7 +117,7 @@ export const seal = Effect.fnUntraced(function* (
   key: Redacted.Redacted<Uint8Array>,
 ) {
   const suite = yield* CryptoSuite.Service;
-  const envelope = new Envelope({ format, suite: CryptoSuite.id, keyEpoch, author });
+  const envelope = Envelope.make({ format, suite: CryptoSuite.id, keyEpoch, author });
   const associated = yield* Effect.fromResult(aad(row, envelope));
   const table = yield* Effect.fromResult(Bytes.text(row.table, "row"));
   const json = yield* Effect.fromResult(Bytes.utf8(row.json, "row"));
@@ -139,7 +139,7 @@ export const open = Effect.fnUntraced(function* (
   key: Redacted.Redacted<Uint8Array>,
 ) {
   if (envelope.format !== format || envelope.suite !== CryptoSuite.id) {
-    return yield* new E2ee.Unsupported({
+    return yield* E2ee.Unsupported.make({
       format: "row",
       version: envelope.format,
       suite: envelope.suite,
@@ -152,7 +152,7 @@ export const open = Effect.fnUntraced(function* (
 
   const padded = yield* suite.aead
     .open(Redacted.value(key), ct.subarray(0, nonceLength), ct.subarray(nonceLength), associated)
-    .pipe(Effect.mapError(() => new E2ee.WrongSecret({ format: "row" })));
+    .pipe(Effect.mapError(() => E2ee.WrongSecret.make({ format: "row" })));
 
   const plaintext = unpad(padded);
 

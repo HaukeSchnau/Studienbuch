@@ -13,8 +13,10 @@ const tag = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A,
 
 /** Generations 0 to 2 of one account, each linked from the one before. */
 const chain = Effect.gen(function* () {
-  const keys = yield* Effect.forEach([0, 1, 2], (generation) =>
-    AccountKey.derive(rootKey(generation + 1), "acc-lena", generation),
+  const keys = yield* Effect.forEach(
+    [0, 1, 2],
+    (generation) => AccountKey.derive(rootKey(generation + 1), "acc-lena", generation),
+    { concurrency: 1 },
   );
 
   const [keys0, keys1, keys2] = keys;
@@ -40,6 +42,7 @@ describe("derive", () => {
           ["acc-tom", 0],
         ] as const,
         ([account, generation]) => AccountKey.derive(rootKey(9), account, generation),
+        { concurrency: 1 },
       );
 
       const signing = new Set(derived.map(({ signingKey }) => Hex.encode(signingKey)));
@@ -79,6 +82,7 @@ describe("verifyChain", () => {
           [reset, afterReset],
         ],
         (records) => tag(AccountKey.verifyChain(record0, records)),
+        { concurrency: 1 },
       );
 
       assert.deepStrictEqual(
@@ -92,7 +96,7 @@ describe("verifyChain", () => {
 });
 
 const changedRecord = (original: AccountKey.Record, patch: Partial<AccountKey.Record>) =>
-  new AccountKey.Record({
+  AccountKey.Record.make({
     format: patch.format ?? original.format,
     suite: original.suite,
     accountId: original.accountId,

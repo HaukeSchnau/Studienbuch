@@ -40,7 +40,7 @@ const connect = Effect.fnUntraced(function* (
   headers?: Headers.Headers,
 ) {
   const link = yield* Link.make(() => Effect.void);
-  yield* Effect.forkScoped(Effect.scoped(connections.serve(session, link.server, headers)));
+  yield* connections.serve(session, link.server, headers).pipe(Effect.scoped, Effect.forkScoped);
 
   const protocol = yield* RpcClient.makeProtocolSocket({ retryTransientErrors: false }).pipe(
     Effect.provideService(Socket.Socket, link.device),

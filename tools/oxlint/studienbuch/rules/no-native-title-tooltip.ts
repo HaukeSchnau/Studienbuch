@@ -1,4 +1,4 @@
-import { defineRule } from "@oxlint/plugins";
+import { defineRule } from "vite-plus/lint/plugins";
 
 // Ported from T3 Code's rule of the same name (github.com/pingdotgg/t3code, MIT, copyright T3 Tools
 // Inc.). T3 points at its Tooltip component; we have none, so the text goes on screen instead.
@@ -10,7 +10,7 @@ const INTRINSIC_ELEMENT = /^[a-z]/u;
 const TITLE_IS_AN_ACCESSIBLE_NAME = new Set(["embed", "frame", "iframe", "math", "object"]);
 
 /** A hint that only a hovering mouse can see is a hint most of our users never get. */
-export default defineRule({
+export const rule = defineRule({
   meta: {
     type: "problem",
     docs: {

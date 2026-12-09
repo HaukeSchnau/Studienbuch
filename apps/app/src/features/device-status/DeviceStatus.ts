@@ -28,7 +28,7 @@ const everyMinute = Cron.make({ minutes: [], hours: [], days: [], months: [], we
 
 /** The device's clock in epoch milliseconds, read at once and then as each minute begins. */
 const clock = Atom.make(
-  Stream.concat(Stream.make(undefined), Stream.fromSchedule(Schedule.cron(everyMinute))).pipe(
+  Stream.concat(Stream.make(undefined), Schedule.cron(everyMinute).pipe(Stream.fromSchedule)).pipe(
     Stream.mapEffect(() => Clock.currentTimeMillis),
   ),
 );
@@ -67,7 +67,7 @@ export const now = Atom.family((accountId: string) =>
 
     if (AsyncResult.isInitial(held)) return Option.none();
 
-    const row = Option.getOrUndefined(Option.flatten(AsyncResult.value(held)));
+    const row = held.pipe(AsyncResult.value, Option.flatten, Option.getOrUndefined);
 
     return Option.map(AsyncResult.value(get(clock)), (at) => School.now(row, at));
   }),

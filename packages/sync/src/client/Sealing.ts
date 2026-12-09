@@ -52,7 +52,7 @@ export const drafts = Effect.fnUntraced(function* <E, R>(
     `;
 
     if (stored !== undefined && stored.tbl === null) {
-      return yield* new Refusal.Unreadable({ space: row.space, id: row.id });
+      return yield* Refusal.Unreadable.make({ space: row.space, id: row.id });
     }
 
     const earlier = yield* writer(row.space, row.id);
@@ -138,7 +138,7 @@ export const seal = Effect.fnUntraced(function* (
     const sealed =
       draft.data === null
         ? {
-            envelope: new SealedRow.Envelope({
+            envelope: SealedRow.Envelope.make({
               format: SealedRow.format,
               suite: CryptoSuite.id,
               keyEpoch: epoch,

@@ -1,6 +1,6 @@
 /**
  * The import's server-only tables (m2-import-path.md, section 3). They never sync: what WebUntis
- * sent, what each run did, and each school's lease, pause and checkpoint.
+ * sent, what each run did, each school's lease, pause and checkpoint, and its last retention sweep.
  */
 import { sql } from "drizzle-orm";
 import {
@@ -70,8 +70,28 @@ export const importRun = pgTable(
     report: jsonb("report")
       .notNull()
       .default(sql`'{}'::jsonb`),
+    /** The nightly self-check's measures, or why it measured nothing: a `SelfCheck.Result`. */
+    selfCheck: jsonb("self_check"),
   },
   (table) => [index("import_run_school_date").on(table.schoolId, table.date)],
+);
+
+/** One export of the store into the corpus repository, and what it pushed or why it didn't. */
+export const importExport = pgTable(
+  "import_export",
+  {
+    id: uuid("id").primaryKey(),
+    schoolId: text("school_id").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }).notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true, mode: "date" }),
+    /** `Pushed`, the failure's tag, or null while it runs or when its process died. */
+    outcome: text("outcome"),
+    /** The archive's name, size, hash and counts, and the commit. Never a body or a name. */
+    report: jsonb("report")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+  },
+  (table) => [index("import_export_school_started").on(table.schoolId, table.startedAt)],
 );
 
 /** One school's import: who may read WebUntis now, who paused it, and what the last run left. */
@@ -94,4 +114,23 @@ export const importSchool = pgTable("import_school", {
   pending: jsonb("pending")
     .notNull()
     .default(sql`'[]'::jsonb`),
+  /** Each student's Kurswahl per term, kept until the term ends: `SelfCheck.Kept`s. */
+  kurswahl: jsonb("kurswahl")
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+});
+
+/**
+ * Each school's last daily sweep (`RetentionSweep`): when it ran, and what it deleted as counts, or
+ * the tag of what failed. A school is swept once per date of its own, also when that sweep failed.
+ */
+export const retentionSweep = pgTable("retention_sweep", {
+  schoolId: text("school_id").primaryKey(),
+  /** The school's date the sweep deleted for, which the next sweep must be after. */
+  sweptOn: date("swept_on", { mode: "string" }).notNull(),
+  sweptAt: timestamp("swept_at", { withTimezone: true, mode: "date" }).notNull(),
+  lessons: integer("lessons"),
+  checkpoint: integer("checkpoint"),
+  versions: integer("versions"),
+  failure: text("failure"),
 });

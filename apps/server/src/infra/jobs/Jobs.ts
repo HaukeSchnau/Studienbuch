@@ -11,7 +11,7 @@ import { Database } from "../database/Database.ts";
 import { Schema as Tables } from "../database/Schema.ts";
 
 /** Every job the server knows. */
-export const Name = Schema.Literals(["heartbeat", "import", "expiry"]);
+export const Name = Schema.Literals(["heartbeat", "import", "retention", "expiry"]);
 
 export type Name = typeof Name.Type;
 

@@ -21,8 +21,10 @@ const entry = (
   teachers: [],
   rooms: [],
   previousTeachers: [],
+  plannedTeachers: [],
   previousRooms: [],
   subjects: [subject],
+  classes: ["12"],
 });
 
 /** A lesson of `courseId` that claims the entries. */

@@ -53,7 +53,9 @@ layer(Engines.deviceLayer)("Drizzle on the device", (it) => {
         );
 
         expect(rows, engine.name).toEqual(
-          yield* Effect.forEach(expected, ({ id, row }) => asViewRow(space, id, row)),
+          yield* Effect.forEach(expected, ({ id, row }) => asViewRow(space, id, row), {
+            concurrency: 1,
+          }),
         );
         // The view can't tell an absent `note` from a `null` one, so both decode as absent.
         expect(yield* decodeProbes(rows), engine.name).toEqual(

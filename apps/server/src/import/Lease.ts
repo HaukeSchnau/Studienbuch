@@ -53,6 +53,8 @@ export interface Claim {
   readonly previous: unknown;
   /** `Projection.Candidate`s as JSON. */
   readonly pending: unknown;
+  /** The self-check's `SelfCheck.Kept` Kurswahlen as JSON. */
+  readonly kurswahl: unknown;
 }
 
 const row = (school: School.Id) =>
@@ -88,12 +90,13 @@ export const claim = Effect.fn("Lease.claim")(
       readonly revision: number;
       readonly previous: unknown;
       readonly pending: unknown;
+      readonly kurswahl: unknown;
     }>`
       update import_school
       set lease_until = ${DateTime.toDateUtc(until)}, lease_owner = gen_random_uuid()
       where school_id = ${school} and paused_by is null
         and (lease_until is null or lease_until <= ${DateTime.toDateUtc(now)})
-      returning lease_owner::text as owner, revision, previous, pending
+      returning lease_owner::text as owner, revision, previous, pending, kurswahl
     `;
 
     if (claimed !== undefined) return { ...claimed, until } satisfies Claim;
@@ -102,7 +105,7 @@ export const claim = Effect.fn("Lease.claim")(
 
     const pausedBy = current?.pausedBy ?? null;
 
-    return yield* pausedBy === null ? new Busy() : new Paused({ by: pausedBy });
+    return yield* pausedBy === null ? Busy.make() : Paused.make({ by: pausedBy });
   },
   Effect.catchTags({ SqlError: Effect.die }),
 );
@@ -159,7 +162,7 @@ export const pause = Effect.fn("Lease.pause")(
     `;
 
     if (paused === undefined) {
-      return yield* new PausedByOther({ by: (yield* state(school))?.pausedBy ?? "" });
+      return yield* PausedByOther.make({ by: (yield* state(school))?.pausedBy ?? "" });
     }
 
     // Each look reads the pause and the lease from one row: once its owner resumed, the pause it
@@ -169,7 +172,7 @@ export const pause = Effect.fn("Lease.pause")(
       const now = yield* DateTime.now;
       const current = yield* state(school);
 
-      if (current?.pausedBy !== by) return yield* new NotPausedBy({ by });
+      if (current?.pausedBy !== by) return yield* NotPausedBy.make({ by });
 
       return passed(current.leaseUntil, now);
     });
@@ -192,7 +195,7 @@ export const resume = Effect.fn("Lease.resume")(
       returning 1
     `;
 
-    if (resumed === undefined) return yield* new NotPausedBy({ by });
+    if (resumed === undefined) return yield* NotPausedBy.make({ by });
   },
   Effect.catchTags({ SqlError: Effect.die }),
 );

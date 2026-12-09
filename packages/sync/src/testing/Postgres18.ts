@@ -2,7 +2,7 @@ import { PgClient } from "@effect/sql-pg";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import { inject } from "vitest";
+import { inject } from "vite-plus/test";
 
 declare module "vitest" {
   export interface ProvidedContext {

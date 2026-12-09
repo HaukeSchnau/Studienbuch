@@ -80,7 +80,7 @@ export const spaceKind = <const Name extends string, const Role extends string>(
 export type Class = "readable" | "encrypted";
 
 /** Row fields. */
-export type Fields = { readonly [field: string]: Portable };
+export type Fields = Readonly<Record<string, Portable>>;
 
 /** A device view already has these columns for a row's identity, so no table may declare them. */
 export const reservedFields = ["space", "id"] as const;
@@ -91,7 +91,9 @@ type WithoutReservedFields = { readonly [field in (typeof reservedFields)[number
  * The roles that may write a table, by space kind name. A table without an entry is written by
  * the server only.
  */
-export type WritableBy = { readonly [kind: string]: ReadonlyArray<string> };
+export interface WritableBy {
+  readonly [kind: string]: ReadonlyArray<string>;
+}
 
 export interface Table<
   Name extends string = string,
@@ -256,11 +258,11 @@ export const invoke = (
   args: Schema.Json,
 ): Effect.Effect<Invocation, Schema.SchemaError | NewerVersion | OlderVersion> => {
   if (version > mutator.version) {
-    return Effect.fail(new NewerVersion({ mutator: mutator.name, version }));
+    return Effect.fail(NewerVersion.make({ mutator: mutator.name, version }));
   }
 
   if (version < mutator.version) {
-    return Effect.fail(new OlderVersion({ mutator: mutator.name, version }));
+    return Effect.fail(OlderVersion.make({ mutator: mutator.name, version }));
   }
 
   return Effect.map(Schema.decodeEffect(mutator.args)(args), (decoded) => {
@@ -540,7 +542,7 @@ function* problems(definition: Definition): Generator<InvalidDefinition> {
   const { spaceKinds, tables } = definition.byName;
 
   const problem = (reason: InvalidDefinition["reason"], subject: string) =>
-    new InvalidDefinition({ reason, subject });
+    InvalidDefinition.make({ reason, subject });
 
   const mutators = new Set(definition.mutators.map((mutator) => mutator.name));
 
