@@ -13,7 +13,7 @@ export function Datenschutz() {
   return (
     <LegalPage title="Datenschutzerklärung">
       <p>
-        Diese Erklärung gilt für die Website <strong>studienbuch.app</strong> und für die
+        Diese Erklärung gilt für die Website <strong>beta.studienbuch.app</strong> und für die
         Studienbuch-App für Android, iOS und den Browser. Beide werden getrennt beschrieben, weil
         sich unterscheidet, wer über die Verarbeitung entscheidet.
       </p>
@@ -47,10 +47,14 @@ export function Datenschutz() {
       <h3>Server-Logfiles</h3>
       <p>
         Bei jedem Aufruf der Website protokolliert unser Server Datum und Uhrzeit, die abgerufene
-        Adresse und den HTTP-Statuscode. Um wiederholte Versuche bei Anmeldung, Registrierung und
-        Zugangscodes zu begrenzen, zählt der Server außerdem Anfragen je IP-Adresse in Zeitfenstern
-        von bis zu 15&nbsp;Minuten. Diese Zählungen liegen nur im Arbeitsspeicher; abgelaufene
-        löscht der Server bei späteren Anfragen, spätestens bei seinem nächsten Neustart.
+        Adresse und den HTTP-Statuscode. Um wiederholte Versuche bei Registrierung, Anmeldung,
+        Passwörtern, E-Mail-Codes und Zugangscodes zu begrenzen, zählt der Server außerdem in
+        Zeitfenstern von 10&nbsp;Sekunden bis zu einer Stunde: Anfragen je IP-Adresse und Funktion,
+        bei Registrierungen auch je IP-Adresse und Zugangscode; falsche Passwörter und angeforderte
+        Code-E-Mails je E-Mail-Adresse; und fehlgeschlagene Einlösungen von Zugangscodes je
+        IP-Adresse und je eingegebenem Code, den er dafür nur als kryptografischen Hash festhält.
+        Diese Zählungen liegen nur im Arbeitsspeicher; abgelaufene löscht der Server bei späteren
+        Anfragen, spätestens bei seinem nächsten Neustart.
       </p>
       <p>
         Rechtsgrundlage ist Artikel&nbsp;6 Absatz&nbsp;1 Buchstabe&nbsp;f DSGVO. Unser berechtigtes
@@ -132,9 +136,16 @@ export function Datenschutz() {
           interne Kennung, an die nie eine E-Mail geht.
         </li>
         <li>
-          Sitzungs- und Gerätedaten wie Ablaufzeit, IP-Adresse, Browser- und Gerätekennung, die
-          Zeitpunkte, zu denen sich Ihre Geräte melden, sowie kurzlebige Bestätigungs- und
-          Wiederherstellungstoken
+          Sitzungs- und Gerätedaten wie Anmelde- und Ablaufzeit, die Kennung des Browsers oder der
+          App (User-Agent), eine zufällige Kennung je Gerät für den Abgleich, die Zeitpunkte, zu
+          denen sich Ihre Geräte melden, sowie kurzlebige Bestätigungs- und Wiederherstellungstoken.
+          IP-Adressen speichern wir dabei nicht.
+        </li>
+        <li>
+          Ruft ein Gerät die Schlüsselsicherung Ihres Kontos ab, um sie mit einem Passkey oder der
+          Notfallkarte zu öffnen, speichern wir den Zeitpunkt und das Verfahren, bei einem Passkey
+          auch dessen Kennung. Damit begrenzen wir diese Abrufe auf 20 am Tag, und auf Ihre Anfrage
+          nennen wir Ihnen diese Einträge, damit Sie prüfen können, ob alle von Ihnen stammen.
         </li>
         <li>
           beim Versand von Konto-E-Mails die Empfängeradresse, den Nachrichteninhalt und technische
@@ -173,21 +184,20 @@ export function Datenschutz() {
         und Konto oder E-Mail-Adresse.
       </p>
       <p>
-        Zugangscodes enthalten nur die Schule und die Zugangsart „Schülerin oder Schüler“ oder
-        „Lehrkraft“. Sie enthalten keinen Namen und keine Klasse. Ihren Namen tragen Sie selbst ein,
-        und er liegt nur verschlüsselt bei uns. Automatisch importierte Schuldaten werden nicht
-        allein aufgrund gleicher Namen oder E-Mail-Adressen mit Ihrem Konto verknüpft.
+        Zugangscodes enthalten nur die Schule, keinen Namen und keine Klasse. Ihren Namen tragen Sie
+        selbst ein, und er liegt nur verschlüsselt bei uns. Automatisch importierte Schuldaten
+        werden nicht allein aufgrund gleicher Namen oder E-Mail-Adressen mit Ihrem Konto verknüpft.
       </p>
 
       <h3>Speicherung auf dem Gerät</h3>
       <p>
         Studienbuch speichert Ihre Daten zuerst in einer Datenbank auf Ihrem Gerät und gleicht sie
         mit unseren Servern ab, sobald eine Verbindung besteht. Die App ist dadurch auch ohne Netz
-        nutzbar. Im Browser liegen diese Datenbank, ein Sitzungscookie und ein Schlüssel, der Ihre
-        Daten auf diesem Gerät schützt, im Speicher des Browsers. Das ist für den von Ihnen
-        angeforderten Dienst unbedingt erforderlich (§&nbsp;25 Absatz&nbsp;2 Nummer&nbsp;2 TDDDG).
-        Auf einem öffentlichen Computer können Sie bei der Anmeldung wählen, dass beim Abmelden
-        alles aus dem Browser gelöscht wird.
+        nutzbar. Im Browser liegen diese Datenbank, Ihr Anmeldeschlüssel (Sitzungstoken) und ein
+        Schlüssel, der Ihre Daten auf diesem Gerät schützt, im Speicher des Browsers. Das ist für
+        den von Ihnen angeforderten Dienst unbedingt erforderlich (§&nbsp;25 Absatz&nbsp;2
+        Nummer&nbsp;2 TDDDG). Auf einem öffentlichen Computer können Sie bei der Anmeldung wählen,
+        dass beim Abmelden alles aus dem Browser gelöscht wird.
       </p>
 
       <h3>Wiederherstellung</h3>
@@ -272,8 +282,9 @@ export function Datenschutz() {
       </p>
       <p>
         Konten und die zugehörigen Zugangsdaten speichern wir, solange das Konto besteht.
-        Abgelaufene Sitzungen sowie Bestätigungs- und Wiederherstellungstoken werden gelöscht,
-        sobald sie für ihren Sicherheitszweck nicht mehr benötigt werden. Ihr Konto können Sie
+        Abgelaufene Sitzungen sowie Bestätigungs- und Wiederherstellungstoken löscht der Server
+        stündlich. Diese Einträge zu Abrufen der Schlüsselsicherung löschen wir nach
+        12&nbsp;Monaten; löschen Sie Ihr Konto, löschen wir sie mit ihm. Ihr Konto können Sie
         jederzeit in der App löschen. Geräte, die bei der Löschung noch angemeldet sind, löschen
         ihre Kopie, sobald sie sich wieder verbinden. Auf anderen Geräten bleiben Ihre Einträge, bis
         Sie dort die App oder die Websitedaten löschen. Datensicherungen bewahren wir bis zu
