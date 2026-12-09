@@ -225,7 +225,8 @@ describe("NaiveImport", () => {
   );
 
   // A course its students choose is offered as a choice of its own, one their classes join as
-  // required: IGS's events, entries without a subject under no teacher or several.
+  // required: IGS's events, entries without a subject under no teacher or several. An outing, under
+  // one teacher, is a lesson of that teacher's course.
   const joint = { classes: [111, 112], gradeLevels: [11, 12], lasting: false, joined: false };
 
   it.effect.each([
@@ -258,11 +259,18 @@ describe("NaiveImport", () => {
       courses: { "?/11.1+12": { ...joint, joined: true } },
     },
     {
-      name: "makes an entry without a subject under one teacher, an outing, a course of its own",
+      name: "files one teacher's outing under the course that teacher teaches its classes",
       shownBy112: true,
       subject: false,
       teachers: ["LF"],
-      courses: { "?/11.1+12/LF": joint },
+      courses: { "INF/11.1+12": joint },
+    },
+    {
+      name: "makes an outing a course of its own when its teacher teaches its classes nothing",
+      shownBy112: true,
+      subject: false,
+      teachers: ["LE"],
+      courses: { "?/11.1+12/LE": joint },
     },
   ])("$name", ({ shownBy112, subject, teachers, courses }) =>
     Effect.gen(function* () {

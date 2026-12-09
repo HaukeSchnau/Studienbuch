@@ -301,6 +301,31 @@ export const widen = (
 };
 
 /**
+ * The state from `today` on: no lesson before it, and no course without a subject, an event or an
+ * outing, with no lesson left. The next nightly run that reads an entry of such a course makes it
+ * again under the same id, and one an older rule filed never reaches a first publish.
+ */
+export const ahead = (state: ImportResult, today: string): ImportResult => {
+  const lessons = state.lessons.filter(({ date }) => today <= date);
+  const named = new Set<string>(lessons.map(({ courseId }) => courseId));
+
+  const gone = new Set<string>([
+    ...state.lessons.flatMap(({ id, date }) => (date < today ? [id] : [])),
+    ...state.courses.flatMap(({ id, subjectId }) =>
+      subjectId === undefined && !named.has(id) ? [id] : [],
+    ),
+  ]);
+
+  return {
+    ...state,
+    lessons,
+    courses: state.courses.filter(({ id }) => !gone.has(id)),
+    offerings: state.offerings.filter(({ courseId }) => !gone.has(courseId)),
+    links: state.links.filter(({ id }) => !gone.has(id)),
+  };
+};
+
+/**
  * What the store holds once `result` lands on `state`. A row of `state` that `result` lacks goes
  * only where {@link deletes} says so, every row of the result is added or updated by id, and
  * offerings only {@link widen}. Rows come out sorted by id, so the order of reads can't show.

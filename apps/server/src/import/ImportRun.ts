@@ -586,15 +586,15 @@ const without = (
 };
 
 /**
- * What the next run builds on: nothing before today, which never changes, a lesson's text only as
- * a stock phrase, as it is published, and no diagnostics.
+ * What the next run builds on: the state from today on (`SchoolImport.ahead`), a lesson's text
+ * only as a stock phrase, as it is published, and no diagnostics.
  */
 const checkpointOf = (
   profile: SchoolProfile.SchoolProfile,
   state: SchoolImport.ImportResult,
   today: string,
 ): SchoolImport.ImportResult => {
-  const kept = without(state, ({ date }) => date < today);
+  const kept = SchoolImport.ahead(state, today);
   const past = new Set(kept.exams.flatMap(({ id, date }) => (date < today ? [id] : [])));
 
   return {
@@ -947,11 +947,11 @@ const leased = Effect.fn("ImportRun.leased")(function* (
   const now = yield* DateTime.now;
   const window = Plan.window(profile.school, now);
   const today = CivilTime.format(window.start);
-  // Lessons before today never change, so neither the import nor the publish sees them.
 
-  const known = without(
+  // Lessons before today never change, so neither the import nor the publish sees them.
+  const known = SchoolImport.ahead(
     Option.getOrElse(previous, () => SchoolImport.empty),
-    ({ date }) => date < today,
+    today,
   );
 
   // A lease that passed meanwhile, also during the wait for the reservation, opens no connection.
