@@ -188,7 +188,7 @@ function keyRow(summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>)
         ? { title, detail: "Abgesichert, auch ohne dieses Gerät" }
         : {
             title: "Notizbuch nicht abgesichert",
-            detail: "Geht dieses Gerät verloren, sind deine Hausaufgaben weg.",
+            detail: "Geht dieses Gerät verloren, sind deine Noten und Hausaufgaben weg.",
             attention: true,
           },
   });
