@@ -36,7 +36,13 @@ export const classify = (name: string): SchoolProfile.Classification => {
 
 export const profile: SchoolProfile.SchoolProfile = {
   id: School.Id.make("igs-lilienthal"),
-  school: { name: "IGS Lilienthal", timeZone: School.defaultTimeZone },
+  // Lernentwicklungsberichte up to Jahrgang 7, grades from 8 (research for D84).
+  school: {
+    name: "IGS Lilienthal",
+    timeZone: School.defaultTimeZone,
+    state: "DE-NI",
+    firstGradedLevel: 8,
+  },
   gradeLevels: [11, 12, 13],
   classify,
   stockPhrases: [

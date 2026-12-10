@@ -972,7 +972,7 @@ const unsentLoss = (unsent: AsyncResult.AsyncResult<number, unknown>): Option.Op
 const notebookLoss: Record<NotebookKeys.AtSignOut, Option.Option<string>> = {
   kept: Option.none(),
   lost: Option.some(
-    "Dein Notizbuch hängt an diesem Gerät. Wenn du dich abmeldest, sind deine Hausaufgaben weg, und niemand kann sie zurückholen. Mit einer Notfallkarte kommst du wieder rein.",
+    "Dein Notizbuch hängt an diesem Gerät. Wenn du dich abmeldest, sind deine Noten und Hausaufgaben weg, und niemand kann sie zurückholen. Mit einer Notfallkarte kommst du wieder rein.",
   ),
   unknown: Option.some(
     "Dieses Gerät kann gerade nicht prüfen, ob du dein Notizbuch auch ohne dieses Gerät öffnen kannst. Ohne Passkey oder Notfallkarte ist es nach dem Abmelden weg.",

@@ -1,6 +1,10 @@
 export { CivilTime } from "./civil-time/CivilTime.ts";
 
+export { Grade } from "./grades/Grade.ts";
+
 export { GradeRules } from "./grades/GradeRules.ts";
+
+export { WrittenShare } from "./grades/WrittenShare.ts";
 
 export { Standing } from "./grades/Standing.ts";
 

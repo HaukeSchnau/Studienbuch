@@ -26,7 +26,13 @@ export const id = School.Id.make("demo-schule");
 /** Every demo course is offered to this grade level, and Lena and Tom are in it. */
 export const gradeLevel = 11;
 
-const school = { name: "Demoschule am Wiesengrund", timeZone: School.defaultTimeZone };
+/** Niedersachsen's grade rules, grading from Jahrgang 8 as IGS Lilienthal does. */
+const school = {
+  name: "Demoschule am Wiesengrund",
+  timeZone: School.defaultTimeZone,
+  state: "DE-NI",
+  firstGradedLevel: 8,
+};
 
 /**
  * One course of each subject, `ma-1` and so on. A student takes Biologie or Chemie, Geschichte or
