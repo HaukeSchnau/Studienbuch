@@ -1,0 +1,16 @@
+{
+  "name": "@stu/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "license": "BUSL-1.1",
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@stu/api": "workspace:*",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "playwright": "catalog:"
+  }
+}

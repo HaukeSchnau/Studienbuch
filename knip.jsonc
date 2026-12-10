@@ -25,6 +25,11 @@
       // app.config.ts hands the font files to expo-font by path.
       "ignoreDependencies": ["@expo-google-fonts/nunito"],
     },
+    "apps/e2e": {
+      // Playwright runs the scenarios of playwright.config.ts, whose plugin knip enables only for
+      // `@playwright/test`.
+      "entry": ["playwright.config.ts", "src/scenarios/*.e2e.ts"],
+    },
     "packages/ui": {
       // Metro bundles `X.web.tsx` in place of the `X.tsx` a relative import names, for the web.
       "entry": ["src/*.web.{ts,tsx}"],
