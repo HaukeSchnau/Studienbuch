@@ -4,7 +4,7 @@
  * courses nobody chose. A course the import splits or renames after the Kurswahl then shows as
  * missing lessons, not as a new choice. Only entries and our lessons go in, never a corpus.
  */
-import { CivilTime, Enrollment } from "@stu/core";
+import { CivilTime, Course, type CourseOffering, Enrollment } from "@stu/core";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { SchoolProfile } from "../profiles/SchoolProfile.ts";
@@ -110,6 +110,28 @@ export const attended = (
 /** What a store offers: the terms, classes and offerings a Kurswahl is made from. */
 export type Offered = Pick<SchoolImport.ImportResult, "terms" | "classes" | "offerings">;
 
+/** The term of `date` in what a store offers. */
+const termOn = (offered: Offered, date: string) =>
+  offered.terms.find(({ start, end }) => start <= date && date <= end);
+
+/** Who a student of the class `name` chooses as in `term`, or none for a class of no grade. */
+const chooserOf = (
+  offered: Offered,
+  classify: SchoolProfile.SchoolProfile["classify"],
+  term: Offered["terms"][number],
+  name: string,
+): Option.Option<CourseOffering.Chooser> => {
+  const classification = classify(name);
+
+  if (classification._tag === "Collection") return Option.none();
+
+  const classId = offered.classes.find(
+    (each) => each.schoolYearId === term.schoolYearId && each.name === name,
+  )?.id;
+
+  return Option.some({ termId: term.id, gradeLevel: classification.gradeLevel, classId });
+};
+
 /**
  * The courses a student takes on `date` without choosing them, by being in their classes: those
  * `Enrollment.courses` gives every student the term's offerings are for, such as a project week.
@@ -120,34 +142,91 @@ export const joined = (
   student: Pick<Truth.View, "classes">,
   date: string,
 ): ReadonlySet<string> => {
-  const term = offered.terms.find(({ start, end }) => start <= date && date <= end);
+  const term = termOn(offered, date);
 
   if (term === undefined) return new Set();
 
   return new Set(
-    Truth.classesOn(student, date).flatMap((name) => {
-      const classification = classify(name);
-
-      if (classification._tag === "Collection") return [];
-
-      const { gradeLevel } = classification;
-
-      const classId = offered.classes.find(
-        (each) => each.schoolYearId === term.schoolYearId && each.name === name,
-      )?.id;
-
-      return Enrollment.courses(
-        offered.offerings,
-        { termId: term.id, gradeLevel, classId },
-        new Set(),
-      );
-    }),
+    Truth.classesOn(student, date).flatMap((name) =>
+      Option.match(chooserOf(offered, classify, term, name), {
+        onNone: () => [],
+        onSome: (chooser) => Enrollment.courses(offered.offerings, chooser, new Set()),
+      }),
+    ),
   );
 };
 
+/**
+ * The class a student names in the app to choose `wanted` in the term of `day`: of their classes in
+ * its school year, the one whose offerings take most of `wanted`, on a tie the one dated to `day`.
+ * The directory dates some classes months after the timetable shows them (corpus v1).
+ */
+export const chooser = (
+  offered: Offered,
+  classify: SchoolProfile.SchoolProfile["classify"],
+  student: Pick<Truth.View, "classes">,
+  day: string,
+  wanted: ReadonlySet<Course.Id>,
+): Option.Option<CourseOffering.Chooser> => {
+  const term = termOn(offered, day);
+
+  if (term === undefined) return Option.none();
+
+  const ofYear = offered.terms.filter(({ schoolYearId }) => schoolYearId === term.schoolYearId);
+
+  const [start = term.start, end = term.end] = [
+    ofYear.map((each) => each.start).toSorted()[0],
+    ofYear.map((each) => each.end).toSorted((a, b) => (a < b ? 1 : -1))[0],
+  ];
+
+  const dated = new Set(Truth.classesOn(student, day));
+
+  const names = new Set(
+    student.classes.flatMap((each) => (each.start <= end && start <= each.end ? [each.name] : [])),
+  );
+
+  const candidates = [...names].toSorted().flatMap((name) =>
+    Option.toArray(chooserOf(offered, classify, term, name)).map((each) => ({
+      chooser: each,
+      takes: Enrollment.courses(offered.offerings, each, wanted).filter((id) => wanted.has(id))
+        .length,
+      dated: dated.has(name),
+    })),
+  );
+
+  const best = candidates.toSorted(
+    (a, b) => b.takes - a.takes || Number(b.dated) - Number(a.dated),
+  )[0];
+
+  return Option.fromUndefinedOr(best?.chooser);
+};
+
+/**
+ * Of the courses a student wants in the term of `day`, those the app's course step keeps, with the
+ * term's required ones: `Enrollment.courses` for the class they name ({@link chooser}). Without a
+ * class in the directory that year, which one they'd name is unknown, so they keep every course.
+ */
+export const accepts =
+  (
+    offered: Offered,
+    classify: SchoolProfile.SchoolProfile["classify"],
+    student: Pick<Truth.View, "classes">,
+    day: string,
+  ) =>
+  (wanted: ReadonlySet<string>): ReadonlySet<string> => {
+    const ids = new Set([...wanted].map((id) => Course.Id.make(id)));
+
+    return new Set(
+      Option.match(chooser(offered, classify, student, day, ids), {
+        onNone: () => [...ids],
+        onSome: (each) => Enrollment.courses(offered.offerings, each, ids),
+      }),
+    );
+  };
+
 /** The courses the term of `date` requires of whoever its offerings are for, such as events. */
 export const required = (offered: Offered, date: string): ReadonlySet<string> => {
-  const term = offered.terms.find(({ start, end }) => start <= date && date <= end);
+  const term = termOn(offered, date);
 
   return new Set(
     offered.offerings.flatMap(({ courseId, termId, groupKey }) =>
@@ -206,9 +285,9 @@ const takenOf = (
 ) => lessons.filter(({ courseId, date }) => coursesOn(date).has(courseId));
 
 /**
- * A student's Kurswahl from their entries of the opening days, the courses no class requires, and
- * whether its lessons on the opening days, with those of the courses their classes join them to
- * on each day, are exactly those entries.
+ * A student's Kurswahl: the courses of their entries of the opening days that `accepts` keeps, but
+ * those a class requires. With it, whether its lessons on the opening days, with those of the
+ * courses their classes join them to on each day, are exactly those entries.
  */
 export const choose = (
   student: View,
@@ -219,13 +298,15 @@ export const choose = (
   },
   classes: {
     readonly required: ReadonlySet<string>;
+    /** Of the courses a student wants, those the app lets them choose, such as {@link accepts}. */
+    readonly accepts: (wanted: ReadonlySet<string>) => ReadonlySet<string>;
     readonly joinedOn: (date: string) => ReadonlySet<string>;
   },
 ) => {
   const entries = student.entries.filter((entry) => opening(entry.date));
 
   const courses = new Set(
-    [...kurswahl(entries, store.index)].filter((id) => !classes.required.has(id)),
+    [...classes.accepts(kurswahl(entries, store.index))].filter((id) => !classes.required.has(id)),
   );
 
   const lessons = takenOf(
