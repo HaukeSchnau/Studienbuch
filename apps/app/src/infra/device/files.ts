@@ -12,6 +12,7 @@ import { Platform } from "react-native";
 interface Native {
   readonly excludeFromBackup: (path: string) => boolean;
   readonly clearKeychainAfterInstall: (services: ReadonlyArray<string>) => number;
+  readonly clearUrlCache: () => void;
 }
 
 const native = Option.fromNullishOr(requireOptionalNativeModule<Native>("DeviceFiles"));
@@ -45,3 +46,16 @@ export const clearKeychainAfterInstall = (services: ReadonlyArray<string>): numb
   Platform.OS === "ios" && Option.isSome(native)
     ? native.value.clearKeychainAfterInstall(services)
     : 0;
+
+/**
+ * Empties iOS's URL cache of what servers before December 2026 let it keep, sign-in bodies and
+ * tokens among them. Android has nothing to empty: OkHttp keeps GET answers only, without their
+ * request headers, and the one GET whose answer holds a token, get-session, always said no-store.
+ */
+export const clearUrlCache = Effect.suspend(() =>
+  Platform.OS === "ios" && Option.isSome(native)
+    ? Effect.try(() => native.value.clearUrlCache()).pipe(
+        Effect.catch((error) => Effect.logWarning("The URL cache stays", error)),
+      )
+    : Effect.void,
+);

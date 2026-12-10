@@ -9,14 +9,13 @@ const release = {
   bundle: "/nix/store/aaaa-studienbuch-bundle",
   node: "/nix/store/bbbb-nodejs-slim-26",
 };
-const storage = { endpoint: "https://account.eu.r2.cloudflarestorage.com", bucket: "bucket" };
 const environment = (stage: string) => Option.getOrThrow(Environments.of(stage));
 
 describe("Platform.spec", () => {
   it("runs a preview on the Tailnet with captured mail and a database that goes with it", () => {
     const generated = { AUTH_SECRET: Redacted.make("a"), DEMO_KEY_SEED: Redacted.make("b") };
 
-    assert.deepStrictEqual(Platform.spec(environment("pr-7"), release, storage, generated), {
+    assert.deepStrictEqual(Platform.spec(environment("pr-7"), release, generated), {
       host: "srv-2",
       name: "studienbuch-pr-7",
       release: { revision: "8f3c2a1e", paths: { bundle: release.bundle, node: release.node } },
@@ -35,24 +34,15 @@ describe("Platform.spec", () => {
         PASSKEY_RP_ID: "pr-7.studienbuch.schnau.dev",
         MAIL_FROM: "Studienbuch <konto@studienbuch.app>",
         MAIL_URL: "capture:",
-        S3_ENDPOINT: storage.endpoint,
-        S3_REGION: "auto",
-        S3_BUCKET: "bucket",
-        S3_PREFIX: "pr-7/",
-        S3_FORCE_PATH_STYLE: "true",
       },
-      secrets: {
-        ...generated,
-        S3_ACCESS_KEY_ID: { sops: "projects/studienbuch/r2/previews/access-key-id" },
-        S3_SECRET_ACCESS_KEY: { sops: "projects/studienbuch/r2/previews/secret-access-key" },
-      },
+      secrets: generated,
       memory: { max: "512M" },
     });
   });
 
   it("keeps beta's database and reads its mail, demo password, WebUntis account, corpus token and keys from SOPS", () => {
     const beta = environment("beta");
-    const spec = Platform.spec(beta, release, storage, Platform.sopsSecrets(beta));
+    const spec = Platform.spec(beta, release, Platform.sopsSecrets(beta));
 
     assert.deepStrictEqual(spec.database, {
       env: "DATABASE_URL",
@@ -68,8 +58,6 @@ describe("Platform.spec", () => {
       WEBUNTIS_USERNAME: { sops: "projects/studienbuch/beta/webuntis-username" },
       WEBUNTIS_PASSWORD: { sops: "projects/studienbuch/beta/webuntis-password" },
       CORPUS_PUSH_TOKEN: { sops: "projects/studienbuch/beta/corpus-push-token" },
-      S3_ACCESS_KEY_ID: { sops: "projects/studienbuch/r2/beta/access-key-id" },
-      S3_SECRET_ACCESS_KEY: { sops: "projects/studienbuch/r2/beta/secret-access-key" },
     });
     assert.deepStrictEqual(
       [spec.env.WEBUNTIS_SCHOOL_LOGIN_NAME, spec.env.WEBUNTIS_SERVER_URL],
@@ -77,23 +65,25 @@ describe("Platform.spec", () => {
     );
     assert.isFalse("MAIL_URL" in spec.env);
     assert.deepStrictEqual(
-      [
-        spec.env.STUDIENBUCH_ENVIRONMENT,
-        spec.env.PASSKEY_RP_ID,
-        spec.env.S3_PREFIX,
-        spec.env.DATABASE_CONNECTIONS,
-      ],
-      ["beta", "beta.studienbuch.app", "", "40"],
+      [spec.env.STUDIENBUCH_ENVIRONMENT, spec.env.PASSKEY_RP_ID, spec.env.DATABASE_CONNECTIONS],
+      ["beta", "beta.studienbuch.app", "40"],
     );
     assert.deepStrictEqual(JSON.parse(spec.env.STUDIENBUCH_NATIVE_APPS ?? "null"), {
       ios: ["2243J9RD68.dev.schnau.studienbuch"],
-      android: [],
+      android: [
+        {
+          package: "dev.schnau.studienbuch",
+          sha256: [
+            "89:32:C3:C4:EC:3E:FA:61:76:8A:75:26:03:F2:77:40:9A:AD:E8:D6:AB:1E:4E:B8:47:98:65:89:F5:B0:47:B7",
+          ],
+        },
+      ],
     });
   });
 
   it("gives production neither the WebUntis account, the school nor the corpus token", () => {
     const prod = environment("prod");
-    const spec = Platform.spec(prod, release, storage, Platform.sopsSecrets(prod));
+    const spec = Platform.spec(prod, release, Platform.sopsSecrets(prod));
     const names = [...Object.keys(spec.secrets), ...Object.keys(spec.env)];
 
     assert.deepStrictEqual(

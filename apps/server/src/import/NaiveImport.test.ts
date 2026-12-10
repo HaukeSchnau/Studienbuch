@@ -225,7 +225,8 @@ describe("NaiveImport", () => {
   );
 
   // A course its students choose is offered as a choice of its own, one their classes join as
-  // required: IGS's events, entries without a subject under no teacher or several.
+  // required: IGS's events, entries without a subject under no teacher or several. An outing, under
+  // one teacher, is a lesson of that teacher's course.
   const joint = { classes: [111, 112], gradeLevels: [11, 12], lasting: false, joined: false };
 
   it.effect.each([
@@ -258,11 +259,18 @@ describe("NaiveImport", () => {
       courses: { "?/11.1+12": { ...joint, joined: true } },
     },
     {
-      name: "makes an entry without a subject under one teacher, an outing, a course of its own",
+      name: "files one teacher's outing under the course that teacher teaches its classes",
       shownBy112: true,
       subject: false,
       teachers: ["LF"],
-      courses: { "?/11.1+12/LF": joint },
+      courses: { "INF/11.1+12": joint },
+    },
+    {
+      name: "makes an outing a course of its own when its teacher teaches its classes nothing",
+      shownBy112: true,
+      subject: false,
+      teachers: ["LE"],
+      courses: { "?/11.1+12/LE": joint },
     },
   ])("$name", ({ shownBy112, subject, teachers, courses }) =>
     Effect.gen(function* () {
@@ -340,6 +348,61 @@ describe("NaiveImport", () => {
         })),
       );
     }),
+  );
+
+  // An outing at the end of a term often comes after its course's last lesson.
+  it.effect(
+    "keeps an outing under its teacher's course once that course's lessons left the window",
+    () =>
+      Effect.gen(function* () {
+        // `INF`'s Kopplung entry of 11 November as an outing, and without `INF`'s other entries
+        // unless `withCourse`.
+        const outingOfInf = (withCourse: boolean) =>
+          [111, 112].reduce(
+            (corpus, view) =>
+              planted(corpus, entriesOf(view), (body) => {
+                for (const day of list(body.days).map(object)) {
+                  day.gridEntries = list(day.gridEntries).filter((each) => {
+                    const entry = object(each);
+
+                    const inf =
+                      object(object(list(entry.position2)[0]).current).shortName === "INF";
+
+                    if (day.date === "2026-11-11" && list(entry.ids).includes(1212)) {
+                      entry.position2 = null;
+
+                      return true;
+                    }
+
+                    return withCourse || !inf;
+                  });
+                }
+              }),
+            TinySchool.corpus,
+          );
+
+        // The course of the lesson that claims the outing's entry.
+        const filed = (result: SchoolImport.ImportResult) => {
+          const claims = result.links.find(({ refs }) =>
+            refs.some(
+              (ref) => ref._tag === "Entry" && ref.date === "2026-11-11" && ref.ids.includes(1212),
+            ),
+          );
+
+          return result.lessons.find(({ id }) => id === claims?.id)?.courseId;
+        };
+
+        const first = yield* ImportTesting.naive(outingOfInf(true));
+
+        const { result } = yield* ImportTesting.naive(outingOfInf(false), {
+          previous: SchoolImport.apply(SchoolImport.empty, first.result),
+        });
+
+        assert.deepStrictEqual(
+          [filed(first.result), filed(result)],
+          [course("INF/11.1+12"), course("INF/11.1+12")],
+        );
+      }),
   );
 
   it.effect("leaves an entry of a course it doesn't know out of a daytime run", () =>

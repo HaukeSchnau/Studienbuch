@@ -16,39 +16,74 @@ import { Effect, Option, Schema } from "effect";
 import { flake } from "./flake.ts";
 
 const shell = flake.devShells.ci;
+const nightly = "0 3 * * *";
 const install = Pnpm.install({ shell });
 
-// The checks of `tools/check-changed`, over the whole repository: format, type-aware lint, knip, the
-// atlas's paths, a typecheck of every project and every test.
+/**
+ * What every step of the native app evaluates its config with, the same for each (std's Expo). Store
+ * builds talk to beta and offer its passkeys, which needs the App ID's Associated Domains capability.
+ * The web export never sees this, so one web build serves every deployment.
+ */
+const betaHost = "beta.studienbuch.app";
 
-const fmt = Task.make("fmt", { shell, setup: install, run: cmd`vp fmt --check` });
-const lint = Task.make("lint", { shell, setup: install, run: cmd`vp lint` });
-const knip = Task.make("knip", { shell, setup: install, run: cmd`knip` });
-const atlas = Task.make("atlas", { shell, setup: install, run: cmd`vp run check:atlas` });
+const app = {
+  dir: "apps/app",
+  env: { EXPO_PUBLIC_API_URL: `https://${betaHost}`, STUDIENBUCH_ASSOCIATED_DOMAIN: betaHost },
+};
+
+/** `app.env` as shell assignments, for a command that evaluates the app config outside std's Expo. */
+const appEnv = Object.entries(app.env)
+  .map(([name, value]) => `${name}=${value}`)
+  .join(" ");
 
 /**
+ * The checks that take seconds each, in one task: as eight tasks, each queued for an agent's slot for
+ * minutes (agent-notes bottlenecks-1210, ci.md). They are the checks of `tools/check-changed` over the
+ * whole repository (format, type-aware lint, knip, the atlas's paths, a typecheck of every project
+ * that has a tsconfig.json), the migration order and the native fingerprints, so a pull request shows
+ * a change to the native layer before merging. Each runs even after another failed, and the log ends
+ * with the last lines of each that failed, which the run's excerpt and the pull request's comment show.
+ *
  * A migration that sorts before main's newest fails, naming the rename. It reads main from Gitea,
- * because a sibling may have merged after this branch's base, so it runs every time. It runs for
- * pull requests and their merge trains only: a push to main holds no migration main lacks.
+ * because a sibling may have merged after this branch's base, so the task runs every time.
  */
-const migrationOrder = Task.make("migration-order", {
+const quickChecks = Task.make("quick-checks", {
   shell,
   setup: install,
-  run: cmd`vp run check:migrations`,
   reuse: "never",
-}).pipe(Step.timeout("15 minutes"));
-
-/**
- * Every project, which check:changed takes to be a directory under apps, packages or tools with its
- * own tsconfig.json. All of them take seconds together, less than a task of its own costs each.
- */
-const typecheck = Task.make("typecheck", {
-  shell,
-  setup: install,
   run: cmd`bash -c ${[
-    "status=0",
-    'for config in apps/*/tsconfig.json packages/*/tsconfig.json tools/*/tsconfig.json; do tsrs --noEmit -p "$config" || status=1; done',
-    "exit $status",
+    "set -uo pipefail",
+    "logs=$(mktemp -d)",
+    "failed=()",
+    "check() {",
+    "  local name=$1 start=$SECONDS",
+    "  shift",
+    '  echo "=== $name"',
+    '  "$@" 2>&1 | tee "$logs/$name"',
+    "  local status=${PIPESTATUS[0]}",
+    '  if [ "$status" -eq 0 ]; then echo "=== $name passed in $((SECONDS - start)) s"; else echo "=== $name failed with $status"; failed+=("$name"); fi',
+    "}",
+    "typecheck() {",
+    "  local status=0",
+    '  for config in apps/*/tsconfig.json packages/*/tsconfig.json tools/*/tsconfig.json; do tsrs --noEmit -p "$config" || status=1; done',
+    "  return $status",
+    "}",
+    // As std's runtime-ios and runtime-android compute it for the store builds (Expo.runtimeVersion).
+    `runtime() { (cd ${app.dir} && ${appEnv} node_modules/.bin/expo-updates runtimeversion:resolve --platform "$1") | node -e 'const { runtimeVersion } = JSON.parse(require("fs").readFileSync(0, "utf8")); if (typeof runtimeVersion !== "string") { console.error("the app has no " + process.argv[1] + " runtime version: set runtimeVersion in its Expo config"); process.exit(1) } console.log(runtimeVersion)' "$1"; }`,
+    "check fmt vp fmt --check",
+    "check lint vp lint",
+    "check knip knip",
+    "check atlas vp run check:atlas",
+    "check typecheck typecheck",
+    "check migration-order vp run check:migrations",
+    "check runtime-ios runtime ios",
+    "check runtime-android runtime android",
+    '[ "${#failed[@]}" -eq 0 ] && exit 0',
+    // The run's excerpt is the log's last 40 lines.
+    "lines=$((30 / ${#failed[@]}))",
+    'for name in "${failed[@]}"; do echo "=== $name failed:"; tail -n "$lines" "$logs/$name"; done',
+    'echo "failed: ${failed[*]}"',
+    "exit 1",
   ].join("\n")}`,
 });
 
@@ -192,7 +227,7 @@ const deployChecks = [
 ];
 
 const checks = [
-  ...[fmt, lint, knip, atlas, typecheck, ...tests, ...deployChecks].map(Step.timeout("15 minutes")),
+  ...[quickChecks, ...tests, ...deployChecks].map(Step.timeout("15 minutes")),
   ...flakeChecks,
 ];
 
@@ -219,8 +254,8 @@ const evaluation = (corpus: "pinned" | "synthetic") => ({
 /**
  * The corpus gate (m2-import-corpus.md, section 6, "CI"): the import's numbers on the pinned private
  * corpus against baseline.json. It needs the corpus's deploy key and age identity, so it runs in
- * trusted runs only, and again only when the import, the recorded client, the harness or the pin
- * changes. Its output and its comment hold aggregates, never corpus content.
+ * trusted runs only: on pushes to main, again only when the import, the recorded client, the harness
+ * or the pin changes, and every night. Its output and its comment hold aggregates, never corpus content.
  */
 const importEval = Task.make("import-eval", {
   shell: flake.devShells.corpus,
@@ -295,12 +330,6 @@ const importEvalSyntheticGate = gateOf("import-eval-synthetic-gate", importEvalS
 
 // The native app, from the TestFlight and Play internal builds of every push to main that changes it.
 
-/**
- * What every step of the native app evaluates its config with, the same for each (std's Expo). Store
- * builds talk to beta; the web export never sees this, so one web build serves every deployment.
- */
-const app = { dir: "apps/app", env: { EXPO_PUBLIC_API_URL: "https://beta.studienbuch.app" } };
-
 /** The native layer's fingerprint on each platform (apps/app/fingerprint.config.js). */
 const runtimeIos = Expo.runtimeVersion("ios", { ...app, shell, setup: install });
 const runtimeAndroid = Expo.runtimeVersion("android", { ...app, shell, setup: install });
@@ -363,20 +392,13 @@ export default Environments.project({
   // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007).
   previews: { url: (_pr, outputs) => outputs.url, after: [serverSmoke] },
   environments: { beta: { on: { push: "main" }, after: checks, then: storeBuilds } },
-  nightly: "0 3 * * *",
-  // A pull request shows its fingerprints, so a change to the native layer is visible before merging.
-  // The corpus gate runs where secrets reach: same-repo pull requests and pushes to main. The
-  // synthetic school's needs none.
+  nightly,
+  // The corpus gate runs on pushes to main and every night, not on pull requests, where it held a
+  // run's critical path and one of srv-2's task slots for 12 to 27 minutes (Hauke, 10.12.). Pull
+  // requests measure the synthetic school, which needs no secret.
   rules: [
-    On.pullRequest([
-      migrationOrder,
-      pnpmDeps,
-      runtimeIos,
-      runtimeAndroid,
-      importEvalSynthetic,
-      importEvalSyntheticGate,
-    ]),
-    On.preview([importEval, importEvalGate]),
+    On.pullRequest([pnpmDeps, importEvalSynthetic, importEvalSyntheticGate]),
+    On.schedule(nightly, { reuse: "none" }, [importEval, importEvalGate]),
     On.push("main", [
       pnpmDeps,
       importEval,

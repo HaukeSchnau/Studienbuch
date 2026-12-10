@@ -1,7 +1,7 @@
 /**
- * Kurswahl: the courses a student takes in one term. It stays readable, because the server derives
- * course memberships from it, so `enrollment.set` is the one mutator the server runs again and
- * may refuse.
+ * Kurswahl: the courses a student takes in one term, with every required course of their class,
+ * which the server keeps current as offerings change. It stays readable, because the server
+ * derives course memberships from it, so `enrollment.set` is the one mutator it runs again.
  */
 import { Sync, Tx } from "@stu/sync";
 import * as Arr from "effect/Array";
@@ -143,6 +143,16 @@ export const courses = (
 };
 
 /**
+ * The row as the term's `offerings` make it now: the required courses they open to its class, and
+ * of its other courses those still offered to it, one per group. `set` writes rows this way, and
+ * the server applies it to every enrollment of a school whose offerings a publish changed.
+ */
+export const asOffered = (row: Row, offerings: ReadonlyArray<CourseOffering.Row>): Row => ({
+  ...row,
+  courseIds: courses(offerings, row, new Set(row.courseIds)),
+});
+
+/**
  * The required groups open to `chooser` of which `chosen` holds no course, by key. The course step
  * waits for them. `set` accepts a choice that leaves one out, because the app one release back
  * doesn't ask for them and would show its refusal only as "Nicht übernommen" without a reason.
@@ -158,8 +168,9 @@ export const unanswered = (
 
 /**
  * Chooses the courses of one term at the notebook's school, replacing the term's earlier choice.
- * An empty list leaves every course of the term. The checks run in this order: the term, the
- * class, each course's offering, the elective groups.
+ * The row adds the required courses of the class ({@link asOffered}), which a device that hasn't
+ * pulled a new one yet leaves out, so an empty list leaves every elective of the term. The checks
+ * run in this order: the term, the class, each course's offering, the elective groups.
  */
 export const set = Sync.mutator("enrollment.set", {
   version: 1,
@@ -222,12 +233,10 @@ export const set = Sync.mutator("enrollment.set", {
       }
     }
 
-    const row = {
-      termId: args.termId,
-      gradeLevel: args.gradeLevel,
-      classId: args.classId,
-      courseIds,
-    };
+    const row = asOffered(
+      { termId: args.termId, gradeLevel: args.gradeLevel, classId: args.classId, courseIds },
+      offerings.map((entry) => entry.row),
+    );
 
     const existing = yield* tx.get(Row, args.notebook, args.termId);
 
@@ -263,10 +272,10 @@ export const isChosen = (notebook: Notebook.Id, courseId: Course.Id) =>
   );
 
 /**
- * The members of a notebook read the Course space of every course its enrollments list. The
- * server applies the difference in every command that writes an enrollment, so a course chosen
- * offline shows its lessons once the push and the next pull went through. Past terms still count
- * until M3 bounds the rule to the current and later terms.
+ * The members of a notebook read the Course space of every course its enrollments list. The server
+ * applies the difference in every write of an enrollment, by a command or a publish, so a course
+ * chosen offline shows once the push and the next pull went through. Past terms still count until
+ * M3 bounds the rule to the current and later terms.
  */
 export const courseMembership = Sync.membershipRule({
   kind: Course.Space,

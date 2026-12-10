@@ -117,6 +117,8 @@ interface Seen {
   readonly grouped: boolean;
   /** Whether its students take its course by their class, as the profile says. */
   readonly joined: boolean;
+  /** Whether it is an outing of one of its teachers' courses, as the profile says. */
+  readonly outing: boolean;
   readonly teachers: ReadonlyArray<string>;
 }
 
@@ -238,6 +240,27 @@ export const layer = Layer.effect(SchoolImport.Service)(
       const teacherId = (id: number) => ImportIds.teacher(school, id);
       const roomId = (id: number) => ImportIds.room(school, id);
       const knownCourses = new Set(previous.courses.map(({ id }) => id));
+
+      // The course with a subject an earlier run filed each entry under, which an outing keeps.
+      const lessonCourses = new Map(previous.lessons.map(({ id, courseId }) => [id, courseId]));
+
+      const subjectCourses = new Set(
+        previous.courses.flatMap(({ id, subjectId }) => (subjectId === undefined ? [] : [id])),
+      );
+
+      const filedUnder = new Map(
+        previous.links.flatMap(({ id, refs }) => {
+          const courseId = lessonCourses.get(id);
+
+          return courseId === undefined || !subjectCourses.has(courseId)
+            ? []
+            : refs.flatMap((ref) =>
+                ref._tag === "Entry"
+                  ? [[`${ref.date} ${ref.ids.join("+")}`, courseId] as const]
+                  : [],
+              );
+        }),
+      );
 
       const courses = new Map<string, typeof SchoolImport.ImportedCourse.Type>();
       const courseClasses = new Map<string, Set<number>>();
@@ -378,6 +401,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
               ...ofFamily,
               teachers,
               joined: profile.joinedByClass({ subject, teachers }),
+              outing: profile.outing({ subject, teachers }),
             });
           }
         }
@@ -399,18 +423,37 @@ export const layer = Layer.effect(SchoolImport.Service)(
           grouped,
           teachers,
           joined,
+          outing,
         }: Seen,
         courseKey: (family: string, teachers: ReadonlyArray<string>) => string,
+        ownCourse: (outing: Omit<CourseKey.Taught, "key">) => Option.Option<Seen & { key: string }>,
       ) => {
-        // An entry without a subject that its classes don't join is its teachers' group's, such as
-        // one course's outing.
-        const key = grouped
-          ? courseKey(family, teachers)
-          : joined
-            ? family
-            : CourseKey.group(family, teachers);
+        // An entry without a subject that its classes don't join is its teachers' group's.
+        const apart = () =>
+          courseOf(
+            date,
+            subject,
+            grouped
+              ? courseKey(family, teachers)
+              : joined
+                ? family
+                : CourseKey.group(family, teachers),
+            taughtTo,
+            joined,
+          );
 
-        const course = courseOf(date, subject, key, taughtTo, joined);
+        // An outing is a lesson of its teacher's course when the import can tell which one, and
+        // stays where a run filed it once that course's own lessons have left the window.
+        const course = outing
+          ? Option.match(ownCourse({ date, teachers, taughtTo }), {
+              onSome: (of) => courseOf(date, of.subject, of.key, of.taughtTo, of.joined),
+              onNone: () =>
+                Option.orElse(
+                  Option.fromUndefinedOr(filedUnder.get(`${date} ${ids.join("+")}`)),
+                  apart,
+                ),
+            })
+          : apart();
 
         if (Option.isNone(course)) return unattributedEntry(date, ids);
 
@@ -541,7 +584,25 @@ export const layer = Layer.effect(SchoolImport.Service)(
         (key) => knownCourses.has(ImportIds.course(school, key)),
       );
 
-      for (const each of seen) addRow(each, courseKey);
+      // The lessons of courses with a subject, by term, among which an outing finds its course.
+      const taught = Arr.groupBy(
+        seen.flatMap((each) =>
+          each.grouped && Option.exists(each.subject, (name) => subjectIds.has(name))
+            ? [{ ...each, key: courseKey(each.family, each.teachers) }]
+            : [],
+        ),
+        ({ date }) => termOf(date)?.id ?? "",
+      );
+
+      const ownCourse = (outing: Omit<CourseKey.Taught, "key">) => {
+        const ofTerm = taught[termOf(outing.date)?.id ?? ""] ?? [];
+
+        return Option.flatMap(CourseKey.outingCourse(outing, ofTerm), (key) =>
+          Option.fromUndefinedOr(ofTerm.find((each) => each.key === key)),
+        );
+      };
+
+      for (const each of seen) addRow(each, courseKey, ownCourse);
 
       const lessons = [...slots.values()].map(merge);
 
