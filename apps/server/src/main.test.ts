@@ -54,6 +54,9 @@ const email = "quendolin.amselreuter@example.test";
 const displayName = "Rodewald Brombeerhag";
 const password = "Brombeerhag-geheim-42";
 
+/** The operator who records the school's AVV, named as a person signs. */
+const operator = "Wiebke Haselgrund";
+
 /** A code that names no school, as a student might mistype one. */
 const wrongCode = "QXZW-7777-8888-9999";
 
@@ -267,7 +270,7 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           "--signed-on",
           "2026-12-01",
           "--by",
-          "operator",
+          operator,
         ]);
         yield* cli(["access", "avv", "show", "--school", school]);
         yield* cli(["access", "admit", "--email", email, "--school", school]);
@@ -328,6 +331,7 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           email,
           displayName,
           password,
+          operator,
           code,
           code.replaceAll("-", ""),
           wrongCode,

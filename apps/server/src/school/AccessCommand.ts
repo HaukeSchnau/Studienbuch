@@ -219,10 +219,6 @@ const expiryOf = Effect.fn("AccessCommand.expiryOf")(function* (text: string, sc
 
 const decodeUses = Schema.decodeUnknownEffect(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)));
 
-/** An instant as the school's wall clock shows it, with the offset. */
-const atSchool = (instant: DateTime.DateTime, timeZone: CivilTime.TimeZone) =>
-  DateTime.formatIsoOffset(DateTime.makeZonedUnsafe(instant, { timeZone }));
-
 const createCode = Effect.fn("AccessCommand.createCode")(function* (options: {
   readonly school: string;
   readonly kind: string;
@@ -253,7 +249,7 @@ const createCode = Effect.fn("AccessCommand.createCode")(function* (options: {
 
   const until = Option.isNone(expiresAt)
     ? ""
-    : `, until ${atSchool(expiresAt.value, yield* timeZoneOf(school))}`;
+    : `, until ${DateTime.formatIsoOffset(expiresAt.value)}`;
 
   // The only place the code is ever shown. The database keeps its hash.
   yield* Console.log(minted.code);
@@ -263,20 +259,12 @@ const createCode = Effect.fn("AccessCommand.createCode")(function* (options: {
 const listCodes = Effect.fn("AccessCommand.listCodes")(function* (options: {
   readonly school: string;
 }) {
-  const school = yield* schoolOf(options.school);
-  const codes = yield* AccessCodes.list(school);
-  const timeZone = yield* timeZoneOf(school);
+  const codes = yield* AccessCodes.list(yield* schoolOf(options.school));
 
   for (const code of codes) {
     const uses = `${code.uses}/${code.maxUses}`;
-
-    const ends =
-      code.expiresAt === null
-        ? ""
-        : ` bis ${atSchool(DateTime.fromDateUnsafe(code.expiresAt), timeZone)}`;
-
+    const ends = code.expiresAt === null ? "" : ` bis ${code.expiresAt.toISOString()}`;
     const revoked = code.revokedAt === null ? "" : " widerrufen";
-
     yield* Console.log(`${code.id} ${code.kind} ${uses}${ends}${revoked}`);
   }
 });
