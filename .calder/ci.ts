@@ -300,12 +300,15 @@ const evaluation = (corpus: "pinned" | "synthetic") => ({
 
 /**
  * The corpus gate (m2-import-corpus.md, section 6, "CI"): the import's numbers on the pinned private
- * corpus against baseline.json. It needs the corpus's deploy key and age identity, so it runs in
- * trusted runs only: on pushes to main, again only when the import, the recorded client, the harness
- * or the pin changes, and every night. Its output and its comment hold aggregates, never corpus content.
+ * corpus against baseline.json. It needs the repository's deploy key and the corpus key, which no
+ * SOPS file holds (fleet's services/studienbuch-corpus-key), so it runs in trusted runs only: on
+ * pushes to main that change the import, the recorded client, the harness or the pin, and every
+ * night, on srv-2 alone. Its output and its comment hold aggregates, never corpus content.
  */
 const importEval = Task.make("import-eval", {
   shell: flake.devShells.corpus,
+  // The corpus key and the decrypted corpus stay on srv-2, the one CI host signing day erases.
+  offload: false,
   setup: install,
   inputs: Files.union(
     Files.imports([
@@ -321,12 +324,15 @@ const importEval = Task.make("import-eval", {
   ),
   secrets: {
     CORPUS_DEPLOY_KEY: Secret.file("import-corpus-deploy-key"),
-    SOPS_AGE_KEY_FILE: Secret.file("import-corpus-age-identity"),
+    CORPUS_AGE_KEY_FILE: Secret.file("import-corpus-key"),
   },
   run: cmd`bash -c ${[
     "set -euo pipefail",
     // The deploy key alone, against git.schnau.dev's pinned host key.
     'export GIT_SSH_COMMAND="ssh -F /dev/null -o IdentityAgent=none -o IdentitiesOnly=yes -i $CORPUS_DEPLOY_KEY -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$PWD/.calder/known_hosts -o GlobalKnownHostsFile=/dev/null"',
+    // A cache of its own, gone when the step ends, so no decrypted corpus stays in the job's home.
+    'export XDG_CACHE_HOME="$(mktemp -d)"',
+    `trap 'rm -rf "$XDG_CACHE_HOME"' EXIT`,
     ...evaluation("pinned").run,
   ].join("\n")}`,
   value: evaluation("pinned").value,

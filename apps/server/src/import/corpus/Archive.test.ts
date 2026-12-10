@@ -10,7 +10,7 @@ import { Archive } from "./Archive.ts";
 import { Corpus } from "./Corpus.ts";
 
 layer(NodeServices.layer)("Archive", (it) => {
-  it.effect("opens for its recipients only, and gives back the corpus it packed", () =>
+  it.effect("opens for its recipient only, and gives back the corpus it packed", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -20,10 +20,7 @@ layer(NodeServices.layer)("Archive", (it) => {
       const stranger = yield* Effect.promise(() => Age.generateIdentity());
 
       yield* Corpus.write(path.join(root, "corpus"), TinySchool.corpus);
-      yield* Archive.pack(path.join(root, "corpus"), path.join(root, "corpus.age"), [
-        Archive.owner,
-        recipient,
-      ]);
+      yield* Archive.pack(path.join(root, "corpus"), path.join(root, "corpus.age"), recipient);
 
       const sealed = yield* fs.readFileString(path.join(root, "corpus.age"), "latin1");
 
@@ -44,12 +41,28 @@ layer(NodeServices.layer)("Archive", (it) => {
     }),
   );
 
-  it.effect("encrypts to the recipient .sops.yaml names for secrets", () =>
+  // Every SOPS file and its history open with the agents' and the admin key, so signing day can
+  // destroy neither; it destroys the corpus key, which must be an archive's only recipient.
+  it.effect("seals for the corpus key alone by default, which no .sops.yaml recipient is", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
       const sops = NodeURL.fileURLToPath(new URL("../../../../../.sops.yaml", import.meta.url));
+      const sopsRecipients = (yield* fs.readFileString(sops)).match(/age1[0-9a-z]+/gu) ?? [];
 
-      assert.include(yield* fs.readFileString(sops), `age: ${Archive.owner}`);
+      yield* Corpus.write(path.join(root, "corpus"), TinySchool.corpus);
+      yield* Archive.pack(path.join(root, "corpus"), path.join(root, "corpus.age"));
+
+      const sealed = yield* fs.readFileString(path.join(root, "corpus.age"), "latin1");
+      const header = sealed.slice(0, sealed.indexOf("\n---")).split("\n");
+
+      assert.lengthOf(
+        header.filter((line) => line.startsWith("-> ")),
+        1,
+      );
+      assert.isNotEmpty(sopsRecipients);
+      assert.notInclude(sopsRecipients, Archive.recipient);
     }),
   );
 });
