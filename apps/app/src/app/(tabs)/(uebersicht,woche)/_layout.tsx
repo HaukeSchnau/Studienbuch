@@ -1,7 +1,6 @@
-import { Theme } from "@stu/ui/Theme";
-import { Tokens } from "@stu/ui/Tokens";
 import { Stack } from "expo-router";
-import { Platform } from "react-native";
+
+import { StackOptions } from "../../../ui/navigation/StackOptions.ts";
 
 // One stack per tab. A link straight to a lesson or a homework page still opens on top of the tab's
 // first screen, so back leads somewhere.
@@ -13,27 +12,8 @@ export const unstable_settings = { uebersicht: { anchor: "index" }, woche: { anc
  * current tab's copy. `segment` names the tab, as `(uebersicht)`.
  */
 export default function PlannerLayout({ segment }: { readonly segment: string }) {
-  const { color } = Theme.useTheme();
-
-  // The lesson sheet and the add and edit sheet. The phones present the system's sheet, which closes
-  // on a swipe down; the web keeps the page below and draws its own sheet over it (ui/Sheet.web.tsx).
-  const sheet = (title: string) =>
-    Platform.OS === "web"
-      ? {
-          title,
-          headerShown: false,
-          presentation: "transparentModal" as const,
-          animation: "fade" as const,
-        }
-      : {
-          title,
-          headerShown: false,
-          presentation: "formSheet" as const,
-          sheetAllowedDetents: [1],
-          sheetGrabberVisible: true,
-          sheetCornerRadius: Tokens.radius.panel,
-          contentStyle: { backgroundColor: color.surface },
-        };
+  // The lesson sheet and the add and edit sheet.
+  const sheet = StackOptions.useSheet();
 
   return (
     <Stack screenOptions={{ headerBackButtonDisplayMode: "minimal", headerShadowVisible: false }}>

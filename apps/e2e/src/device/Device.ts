@@ -1,0 +1,37 @@
+/** A device's network and restarts. A device is one browser context; its pages are app starts. */
+import { expect, type Page } from "playwright/test";
+
+export * as Device from "./Device.ts";
+
+/**
+ * Takes the device offline once its service worker is active, which means it has kept the release
+ * for an offline start. A dev instance serves the app from Metro without one, so this fails there.
+ */
+export const goOffline = async (page: Page) => {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          async () =>
+            (await navigator.serviceWorker.getRegistration())?.active?.state === "activated",
+        ),
+      {
+        message:
+          "no active service worker: an offline start needs a release build, such as a preview",
+        timeout: 30_000,
+      },
+    )
+    .toBe(true);
+  await page.context().setOffline(true);
+};
+
+/** Ends the app and starts it again without network. Answers the new start. */
+export const restartOffline = async (page: Page): Promise<Page> => {
+  await goOffline(page);
+  const context = page.context();
+  await page.close();
+  const started = await context.newPage();
+  await started.goto("/app/");
+
+  return started;
+};

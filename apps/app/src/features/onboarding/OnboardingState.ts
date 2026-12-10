@@ -171,6 +171,8 @@ export const Draft = Schema.Struct({
   gradeLevel: Schema.NullOr(Schema.Int),
   classId: Schema.NullOr(Schema.String),
   chosen: Schema.String.pipe(Schema.Array, Schema.NullOr),
+  // How the student passed the Notfallkarte step. Optional, so a draft an older release kept reads.
+  card: Schema.optionalKey(Schema.Literals(["declined", "made"])),
 });
 
 export type Draft = typeof Draft.Type;

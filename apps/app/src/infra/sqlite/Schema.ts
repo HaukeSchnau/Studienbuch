@@ -23,10 +23,12 @@ export const {
   WeekLabel,
   ImportStatus,
   Lesson,
+  Exam,
   Notebook,
   NotebookProfile,
   Enrollment,
   Homework,
+  Grade,
 } = DeviceSchema.make(Studienbuch.tables);
 
 /**

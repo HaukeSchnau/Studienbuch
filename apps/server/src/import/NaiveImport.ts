@@ -425,7 +425,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
           joined,
           outing,
         }: Seen,
-        courseKey: (family: string, teachers: ReadonlyArray<string>) => string,
+        courseKey: (family: string, teachers: ReadonlyArray<string>, date?: string) => string,
         ownCourse: (outing: Omit<CourseKey.Taught, "key">) => Option.Option<Seen & { key: string }>,
       ) => {
         // An entry without a subject that its classes don't join is its teachers' group's.
@@ -434,7 +434,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
             date,
             subject,
             grouped
-              ? courseKey(family, teachers)
+              ? courseKey(family, teachers, date)
               : joined
                 ? family
                 : CourseKey.group(family, teachers),
@@ -565,32 +565,28 @@ export const layer = Layer.effect(SchoolImport.Service)(
 
       // Which families meet in parallel groups shows only across the whole window. Only the nightly
       // run, which alone creates courses, splits a family; a daytime run keeps the courses it knows.
-      const courseKey = CourseKey.resolver(
-        CourseKey.parallel(
-          seen.flatMap(({ family, grouped, date, start, teachers, entry }) =>
-            nightly && grouped
-              ? [
-                  {
-                    family,
-                    date,
-                    start,
-                    teachers,
-                    regular: WebUntisEntry.status(entry) === "Regular",
-                  },
-                ]
-              : [],
-          ),
-        ),
-        (key) => knownCourses.has(ImportIds.course(school, key)),
+      const meetings = seen.flatMap(({ family, grouped, date, start, teachers, entry }) =>
+        nightly && grouped
+          ? [{ family, date, start, teachers, status: WebUntisEntry.status(entry) }]
+          : [],
       );
 
-      // The lessons of courses with a subject, by term, among which an outing finds its course.
+      const courseKey = CourseKey.resolver(CourseKey.grouping(meetings), (key) =>
+        knownCourses.has(ImportIds.course(school, key)),
+      );
+
+      // The lessons of courses with a subject, by term, among which an outing finds its course. A
+      // course of one day takes no outing.
       const taught = Arr.groupBy(
-        seen.flatMap((each) =>
-          each.grouped && Option.exists(each.subject, (name) => subjectIds.has(name))
-            ? [{ ...each, key: courseKey(each.family, each.teachers) }]
-            : [],
-        ),
+        seen.flatMap((each) => {
+          const key = courseKey(each.family, each.teachers, each.date);
+
+          return each.grouped &&
+            Option.exists(each.subject, (name) => subjectIds.has(name)) &&
+            key === courseKey(each.family, each.teachers)
+            ? [{ ...each, key }]
+            : [];
+        }),
         ({ date }) => termOf(date)?.id ?? "",
       );
 
@@ -667,15 +663,18 @@ export const layer = Layer.effect(SchoolImport.Service)(
               exam.teachers.map(({ shortName }) => shortName),
             );
 
-            return [
-              {
-                id,
-                courseId: ImportIds.course(school, key),
-                date: exam.examStart.slice(0, 10),
-                start: start.value,
-                end: end.value,
-              },
-            ];
+            const row = {
+              id,
+              courseId: ImportIds.course(school, key),
+              date: exam.examStart.slice(0, 10),
+              start: start.value,
+              end: end.value,
+            };
+
+            // WebUntis pads some names, such as "Lernkontrolle ".
+            const kind = exam.examType.longName.trim();
+
+            return [kind === "" ? row : { ...row, kind }];
           });
 
           // An exam whose time didn't read would otherwise be deleted with nothing in its place.

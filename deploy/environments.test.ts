@@ -3,30 +3,23 @@ import * as Option from "effect/Option";
 import { Environments } from "./environments.ts";
 
 describe("Environments.of", () => {
-  it("gives each stage its service, host, bucket and database policy", () => {
+  it("gives each stage its service, host and database policy", () => {
     const cases = [
-      [
-        "pr-12",
-        "studienbuch-pr-12",
-        "pr-12.studienbuch.schnau.dev",
-        "tailnet",
-        "previews",
-        "pr-12/",
-        true,
-      ],
-      ["beta", "studienbuch-beta", "beta.studienbuch.app", "public", "beta", "", false],
-      ["prod", "studienbuch", "studienbuch.app", "public", "prod", "", false],
+      ["pr-12", "studienbuch-pr-12", "pr-12.studienbuch.schnau.dev", "tailnet", true],
+      ["beta", "studienbuch-beta", "beta.studienbuch.app", "public", false],
+      ["prod", "studienbuch", "studienbuch.app", "public", false],
     ] as const;
 
-    for (const [stage, service, hostName, visibility, storage, blobPrefix, dropDatabase] of cases) {
+    for (const [stage, service, hostName, visibility, dropDatabase] of cases) {
       const environment = Option.getOrThrow(Environments.of(stage));
       assert.deepStrictEqual(
-        [environment.service, environment.hostName, environment.visibility],
-        [service, hostName, visibility],
-      );
-      assert.deepStrictEqual(
-        [environment.storage, environment.blobPrefix, environment.dropDatabase],
-        [storage, blobPrefix, dropDatabase],
+        [
+          environment.service,
+          environment.hostName,
+          environment.visibility,
+          environment.dropDatabase,
+        ],
+        [service, hostName, visibility, dropDatabase],
       );
     }
   });

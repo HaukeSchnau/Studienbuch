@@ -347,9 +347,9 @@ describe("Deletion", () => {
 
       const slow = server(new Set(), asked, {
         delete: () =>
-          Effect.andThen(
-            Effect.andThen(Deferred.succeed(deleting, undefined), Deferred.await(answer)),
-            unreachable,
+          Deferred.succeed(deleting, undefined).pipe(
+            Effect.andThen(Deferred.await(answer)),
+            Effect.andThen(unreachable),
           ),
       });
 

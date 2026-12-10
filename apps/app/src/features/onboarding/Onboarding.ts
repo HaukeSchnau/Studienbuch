@@ -97,6 +97,14 @@ export const next = (reading: Reading): Step => {
     : "done";
 };
 
+/**
+ * Whether the first start asks about a Notfallkarte before the name (D39). A student with a name,
+ * as at a term's change, has passed it, and so has one who declined it or made a card on this
+ * device. Whether the account holds a card already is the server's to say, so the step asks it.
+ */
+export const asksForCard = (snapshot: Snapshot, passed: boolean) =>
+  snapshot.profile.displayName === undefined && !passed;
+
 export interface TermChoices {
   readonly id: Term.Id;
   readonly classes: ReadonlyArray<{ readonly id: SchoolClass.Id } & SchoolClass.Row>;

@@ -1,0 +1,27 @@
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+
+import type { Download } from "./download.ts";
+
+// Safari reads an object URL after the click returns, so the URL stays a while.
+const revoke = (url: string) =>
+  Effect.sync(() => URL.revokeObjectURL(url)).pipe(Effect.delay("1 minute"), Effect.forkDetach);
+
+/**
+ * Hands a file to the browser, which saves it or, on iOS, opens it to share or print. It runs
+ * without waiting, so it stays inside the press that asked for it.
+ */
+export const download = Option.some<Download>((file) =>
+  Effect.gen(function* () {
+    const url = URL.createObjectURL(new Blob([file.bytes.slice()], { type: file.type }));
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = file.name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+
+    yield* revoke(url);
+  }),
+);

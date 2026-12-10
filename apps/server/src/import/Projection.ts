@@ -1,14 +1,15 @@
 /**
- * From an import's result to what a publish writes (m2-import-path.md, section 4): the rows of the
- * School space and of each course's space as `Schools.Data`, and what the publish may remove as
- * `Schools.Removals`. It is pure, so the harness and the nightly self-check project without a
- * database. Only the profile's grade levels enter, and a lesson's text only as a stock phrase.
+ * From an import's result to what a publish writes (m2-import-path.md, section 4): `Schools.Data`
+ * and `Schools.Removals`. It is pure, so the harness and the nightly self-check project without a
+ * database. Only the profile's grade levels enter, a lesson's text only as a stock phrase, and an
+ * exam without who sits it.
  */
 import {
   CivilTime,
   Closure,
   Course,
   CourseOffering,
+  Exam,
   Lesson,
   Room,
   SchoolClass,
@@ -179,7 +180,12 @@ const within = (
  * publish, so a malformed one removes nothing, and a confirmed one loses only the dates both
  * snapshots covered.
  */
-const removalsOf = (input: Input, published: Schools.Data, refused: ReadonlySet<string>) => {
+const removalsOf = (
+  input: Input,
+  published: Schools.Data,
+  refused: ReadonlySet<string>,
+  refusedExams: ReadonlySet<string>,
+) => {
   const { previous, result } = input;
   const today = CivilTime.format(input.today);
 
@@ -236,6 +242,13 @@ const removalsOf = (input: Input, published: Schools.Data, refused: ReadonlySet<
     today: input.today,
     // An expired lesson goes with its change, whatever the snapshot says.
     lesson: (entry) => expired(entry) || lessons.moved.has(entry.id) || confirmed.has(entry.id),
+    // One list answers for every exam, so a complete read of its day that lacks it is evidence.
+    // Past exams stay.
+    exam: ({ id, row }) => {
+      const date = CivilTime.format(row.date);
+
+      return today <= date && !refusedExams.has(id) && SchoolImport.deletes(result, "exams", date);
+    },
     // A closure WebUntis still lists may lose the dates it no longer names, when the holiday read
     // covers all of them.
     closureDates: ({ id, row }) => {
@@ -315,6 +328,29 @@ const lessonRow = (
   return row;
 };
 
+const examRow = (exam: SchoolImport.ImportedExam): Encoded<typeof Exam.Row> => {
+  const { id: _, ...row } = exam;
+
+  return row;
+};
+
+/** Rows by their course's id, as `Schools.Data` holds lessons and exams. */
+const byCourse = <T extends Sync.Any>(
+  table: T,
+  rows: ReadonlyArray<readonly [string, Encoded<T> & { readonly courseId: string }]>,
+  rejected: Array<{ readonly table: string; readonly id: string }>,
+) => {
+  const grouped = new Map<string, Array<readonly [string, Encoded<T>]>>();
+
+  for (const [id, row] of rows) {
+    grouped.set(row.courseId, [...(grouped.get(row.courseId) ?? []), [id, row]]);
+  }
+
+  return Object.fromEntries(
+    [...grouped].map(([course, ofCourse]) => [course, tableOf(table, ofCourse, rejected)]),
+  );
+};
+
 export const project = (input: Input): Projection => {
   const { profile } = input;
   const state = SchoolImport.apply(input.previous, input.result);
@@ -338,6 +374,7 @@ export const project = (input: Input): Projection => {
   const courseIds = new Set<string>(offerings.map(({ courseId }) => courseId));
   const courses = state.courses.filter(({ id }) => courseIds.has(id));
   const lessons = state.lessons.filter(({ courseId }) => courseIds.has(courseId));
+  const exams = state.exams.filter(({ courseId }) => courseIds.has(courseId));
   const subjectIds = new Set(courses.flatMap(({ subjectId }) => subjectId ?? []));
 
   const named = (pick: (lesson: SchoolImport.ImportedLesson) => ReadonlyArray<string>) =>
@@ -349,14 +386,6 @@ export const project = (input: Input): Projection => {
   ]);
 
   const roomIds = named((lesson) => [...lesson.roomIds, ...(lesson.change?.previousRoomIds ?? [])]);
-  const byCourse = new Map<string, Array<readonly [string, Encoded<typeof Lesson.Row>]>>();
-
-  for (const lesson of lessons) {
-    byCourse.set(lesson.courseId, [
-      ...(byCourse.get(lesson.courseId) ?? []),
-      [lesson.id, lessonRow(profile, lesson)],
-    ]);
-  }
 
   const data: Schools.Data = {
     id: profile.id,
@@ -425,14 +454,25 @@ export const project = (input: Input): Projection => {
       ),
       rejected,
     ),
-    lessons: Object.fromEntries(
-      [...byCourse].map(([course, rows]) => [course, tableOf(Lesson.Row, rows, rejected)]),
+    lessons: byCourse(
+      Lesson.Row,
+      lessons.map((lesson) => [lesson.id, lessonRow(profile, lesson)] as const),
+      rejected,
+    ),
+    exams: byCourse(
+      Exam.Row,
+      exams.map((exam) => [exam.id, examRow(exam)] as const),
+      rejected,
     ),
   };
 
-  const refused = new Set(
-    rejected.flatMap(({ table, id }) => (table === Lesson.Row.name ? [id] : [])),
-  );
+  const refusedOf = (table: Sync.Any) =>
+    new Set(rejected.flatMap((each) => (each.table === table.name ? [each.id] : [])));
 
-  return { state, data, ...removalsOf(input, data, refused), rejected };
+  return {
+    state,
+    data,
+    ...removalsOf(input, data, refusedOf(Lesson.Row), refusedOf(Exam.Row)),
+    rejected,
+  };
 };
