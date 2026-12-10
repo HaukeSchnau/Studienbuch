@@ -19,8 +19,7 @@ RunSchool.test(
     await page.reload();
     expect(await Student.shownCard(page)).toBe(card);
 
-    await page.getByRole("button", { name: "Ich habe ihn aufgeschrieben" }).click();
-    await page.getByRole("button", { name: "Später" }).click();
+    await Student.cardSaved(page);
     await Student.readBack(page, typo(card));
     await expect(page.getByText("Da stimmt ein Zeichen nicht")).toBeVisible();
 

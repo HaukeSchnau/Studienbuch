@@ -28,10 +28,18 @@ export const shownCard = async (page: Page): Promise<Card> => {
   return (label ?? "").slice("Code: ".length).split(", ").join("-");
 };
 
-/** "Ich habe ihn aufgeschrieben", "Später" for the passkey, and the card typed back once. */
-export const confirmCard = async (page: Page, card: Card) => {
-  await page.getByRole("button", { name: "Ich habe ihn aufgeschrieben" }).click();
+/**
+ * "Ich habe ihn gesichert", which the web says where it offers the card as a PDF, then "Später" for
+ * the passkey. "Einmal abtippen" follows.
+ */
+export const cardSaved = async (page: Page) => {
+  await page.getByRole("button", { name: "Ich habe ihn gesichert" }).click();
   await page.getByRole("button", { name: "Später" }).click();
+};
+
+/** `cardSaved`, and the card typed back once. */
+export const confirmCard = async (page: Page, card: Card) => {
+  await cardSaved(page);
   await readBack(page, card);
 };
 

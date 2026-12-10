@@ -4,6 +4,7 @@
  * unlocks"). Each device is a browser context of its own, so A can go offline while B stays online.
  */
 import { expect, type Page } from "playwright/test";
+import { Device } from "../device/Device.ts";
 import { Homework } from "../homework/Homework.ts";
 import { RunSchool } from "../school/RunSchool.ts";
 import { Student } from "../student/Student.ts";
@@ -26,18 +27,13 @@ RunSchool.test(
     const b = await other.newPage();
     await Student.signInWithCard(b, card, "Jonas");
 
-    // A release build's service worker keeps the app for an offline start; dev instances have none.
-    await a.evaluate(() => navigator.serviceWorker.ready);
     await a.context().setOffline(true);
     await expect(offline(a)).toBeVisible();
     await Homework.add(a, entry);
     await expect(a.getByText("Offline, 1 Änderung wartet")).toBeVisible();
     await expect(Homework.rows(a, entry)).toHaveCount(1);
 
-    // A cold start without network: the tab is gone, and a new one opens the app offline.
-    await a.close();
-    const relaunched = await a.context().newPage();
-    await relaunched.goto("/app/");
+    const relaunched = await Device.restartOffline(a);
     await expect(Homework.rows(relaunched, entry)).toHaveCount(1);
     await expect(Homework.rows(b, entry)).toHaveCount(0);
 

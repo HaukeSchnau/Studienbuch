@@ -4,6 +4,7 @@
  * cold start without network. The run's school gives every student three courses.
  */
 import { expect } from "playwright/test";
+import { Device } from "../device/Device.ts";
 import { Homework } from "../homework/Homework.ts";
 import { RunSchool } from "../school/RunSchool.ts";
 import { Student } from "../student/Student.ts";
@@ -40,11 +41,7 @@ RunSchool.test(
     const due = await Homework.add(page, entry);
     await expect(Homework.rows(page, entry)).toHaveCount(1);
 
-    await page.evaluate(() => navigator.serviceWorker.ready);
-    await page.context().setOffline(true);
-    await page.close();
-    const relaunched = await page.context().newPage();
-    await relaunched.goto("/app/");
+    const relaunched = await Device.restartOffline(page);
 
     await Homework.rows(relaunched, entry).click();
     await expect(relaunched.getByRole("heading", { name: entry.title, level: 1 })).toBeVisible();

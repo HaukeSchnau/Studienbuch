@@ -14,8 +14,8 @@ E2E_ORIGIN=http://localhost:3000 vp run e2e create-task   # one file, against a 
 ```
 
 `E2E_ORIGIN` is any server that answers the `Dev` RPCs: a preview or a dev instance. A dev instance
-serves the app from Metro without a service worker, so a step that starts the app offline fails
-there; run those against a preview. Keep to one worker on shared hosts, which the config already
+serves the app from Metro without a service worker, so `Device.restartOffline` fails there at once;
+run those scenarios against a preview. Keep to one worker on shared hosts, which the config already
 does. On failure, `test-results/` holds each test's trace and the page it ended on.
 
 CI runs the suite as `e2e` once a pull request's preview reports its revision (`.calder/ci.ts`).
@@ -30,11 +30,11 @@ run shows which.
 2. Start from `RunSchool.test`, which hands every test `school`: a fresh school with three
    required courses (Deutsch, Englisch, Mathematik) and an access code for any number of students.
    Never use the demo school's rows or a persona's notebook; another run may change them.
-3. Reuse the steps in `src/student/` and `src/homework/`, and add a module next to them for a new
-   area rather than repeating locators in tests. Find elements as the screen reader does
+3. Reuse the steps in `src/student/`, `src/homework/` and `src/device/`, and add a module next to
+   them for a new area rather than repeating locators in tests. Find elements as the screen reader does
    (`getByRole`, `getByLabel`, the German copy), because the app sets no test ids.
 4. A second device is a second browser context (`browser.newContext`), so one can be offline while
-   the other stays online. A cold start is a new page in the same context, after
-   `navigator.serviceWorker.ready` if it starts offline.
+   the other stays online. `Device.restartOffline` ends a device's app and starts it again
+   without network.
 5. Wait on what the student sees (`expect(...).toBeVisible()`, `toHaveCount`), never on time.
 6. Run it against a preview, then break the behavior it guards once and watch it fail.
