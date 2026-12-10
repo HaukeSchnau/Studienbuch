@@ -753,8 +753,8 @@ svg .st { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
     <li><b>The access flow is shorter.</b>domain.md has <code>access.reserve(code)</code> then <code>access.redeem(reservation)</code>. The code has one <code>Access.redeem({code})</code> that returns a reservation; the sign-up carries it in a header, and confirming the email admits, or for an account without an address the sign-up itself.<span class="src"><code>packages/api/src/Access.ts</code>, <code>apps/server/src/auth/Auth.ts</code></span></li>
     <li><b>The profile mutator changed.</b>domain.md's <code>notebook.update(cohortId?, adult?, displayName?)</code> is <code>notebookProfile.set(notebook, displayName, adult)</code>. The server-written <code>Notebook</code> row and the separate <code>CourseOffering</code> table aren't in domain.md.<span class="src"><code>packages/core/src/notebook/</code></span></li>
     <li><b>Space keys live in SQLite.</b>encryption.md keeps them in a <code>space_key</code> table and deletes them from the keychain at logout. They are in <code>sync_space_key</code> in the account database.<span class="src"><code>packages/sync/src/client/EngineTables.ts</code></span></li>
-    <li><b>architecture.md is ahead of the code.</b>It describes the WebUntis import and blobs in the present tense. The import publishes only IGS's school data, only on beta, since go 2 (D114), and no server code reads the blob buckets.<span class="src"><code>apps/server/src/main.ts</code></span></li>
-    <li><b>Hosting details drifted.</b>hosting.md puts the R2 bucket in the Studienbuch stack (infra's tokens stack makes it), removes previews after 7 idle days (only closing the PR does), lets the preview wait on the bundle (it waits on serverSmoke) and grants 6 services (4).<span class="src"><code>.calder/ci.ts</code>, <code>deploy/alchemy.run.ts</code></span></li>
+    <li><b>architecture.md is ahead of the code.</b>It describes the WebUntis import and blobs in the present tense. The import publishes only IGS's school data, only on beta, since go 2 (D114), and no server has a blob bucket.<span class="src"><code>apps/server/src/main.ts</code></span></li>
+    <li><b>Hosting details drifted.</b>hosting.md gives every deployed environment an R2 bucket (none has one; blobs wait for M4 and an EU provider), removes previews after 7 idle days (only closing the PR does), lets the preview wait on the bundle (it waits on serverSmoke) and grants 6 services (4).<span class="src"><code>.calder/ci.ts</code>, <code>deploy/alchemy.run.ts</code></span></li>
   </ul>
 </section>
 
@@ -766,7 +766,7 @@ svg .st { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
     <li><b>The simulation never seals.</b>It runs with <code>sealing = false</code>, so the engine's own encrypted path (sealing at push, Stale and re-seal, opening on pull) isn't exercised there, and the plaintext invariant only ever sees forged markers. The flag's comment still says the engine sends no <code>Seal</code> yet, which stopped being true when <code>Sealing.ts</code> landed. The encrypted path is the one that matters most for privacy.</li>
     <li><b>E2E doesn't run in CI.</b>No E2E runner exists yet although 74 scenario contracts are accepted. The browser tests run in CI (<code>test-app-browser</code>), in the CI shell's Chromium and Firefox, which an E2E job can use as well.</li>
     <li><b>Some security state lives only in memory.</b>Rate limits and session revocations are per process. A restart clears every limit. A second server process would miss revocations, so a revoked session's sockets there stay open until that connection checks its session again, 4 to 6 minutes later.</li>
-    <li><b>Provisioned, unused.</b>Garage and R2 buckets exist in every environment with credentials in the process, and no code reads them until M4. The heartbeat job runs on every preview because <code>STUDIENBUCH_JOBS</code> is never set.</li>
+    <li><b>Provisioned, unused.</b>Every dev instance runs Garage and hands the server its credentials, and no code reads it until M4. Deployed environments get no bucket; infra's tokens stack still holds the R2 buckets and keys they once got. The heartbeat job runs on every preview because <code>STUDIENBUCH_JOBS</code> is never set.</li>
     <li><b>Probing seal fetches is free.</b><code>fetchSeals</code> counts only fetches that found seals. Probing unknown credential ids costs nothing, though it also returns nothing.</li>
   </ul>
   <h3>Ideas</h3>
@@ -845,7 +845,6 @@ DIAGRAMS.system = {
     { id: "pg", x: 520, y: 470, w: 320, h: 66, t: "PostgreSQL 18", s: "one cluster, a database and role per service", k: "infra" },
 
     { id: "smtp", x: 940, y: 212, w: 220, h: 62, t: "Mail over SMTP", s: "beta sends codes\ndev and previews capture them", k: "infra" },
-    { id: "r2", x: 940, y: 296, w: 220, h: 62, t: "Cloudflare R2", s: "buckets for previews and beta\nset up, no code reads them", k: "infra", ms: "M4" },
     { id: "webuntis", x: 940, y: 380, w: 220, h: 62, t: "WebUntis", s: "the school's timetable\nthe import job reads it", k: "infra", ms: "M2" },
     { id: "otlp", x: 940, y: 464, w: 220, h: 62, t: "OTLP collector", s: "exports once an endpoint\nis set; none is today", k: "infra", ms: "M5" },
 
@@ -869,7 +868,6 @@ DIAGRAMS.system = {
     { a: "beta", b: "pg", l: "SQL, LISTEN stu_sync", k: "plain", ao: 0 },
     { a: "prN", b: "pg", l: "", k: "plain" },
     { a: "beta", b: "smtp", k: "plain", as: "r", bs: "l", ao: -24, ex: 905, la: [905, 240], lanchor: "middle" },
-    { a: "beta", b: "r2", k: "plain", as: "r", bs: "l", ao: 28, ex: 912, ms: "M4" },
     { a: "beta", b: "webuntis", k: "plain", as: "b", bs: "l", ao: 70, ex: 912, via: [[600, 430], [912, 430], [912, 411]], ms: "M2" },
     { a: "gitea", b: "calder", k: "plain" },
     { a: "calder", b: "ctrl", l: "alchemy deploy\nFleet.Service", k: "plain", ao: 0 },
@@ -1445,8 +1443,6 @@ const INFO = {
 
   smtp: { t: "Mail", k: "infra", d: ["Beta sends the confirmation and reset codes over SMTP from <code>konto@studienbuch.app</code>, with the URL from SOPS. Dev and previews set <code>MAIL_URL=capture:</code> and keep each mail in the <code>captured_mail</code> table for the console.", "A mail's content never reaches a log, and no layer sends to an address under <code>.invalid</code>, which an account without an address carries."], f: ["apps/server/src/infra/mail/Mail.ts", "apps/web/src/features/mail/CapturedMail.tsx"] },
 
-  r2: { t: "Cloudflare R2", k: "infra", ms: "M4", d: ["Buckets for previews (objects expire after 14 days) and beta exist, made by infra's tokens stack, and the server gets <code>S3_*</code> variables. No server code reads them yet.", "They wait for photos and signatures, blob sync in M4."] },
-
   webuntis: { t: "WebUntis", k: "infra", ms: "M2", d: ["The school's timetable and substitutions. The import is a job inside the server: every ten minutes by day and once a night it logs in once and reads a snapshot. Where the school's profile publishes, it turns the snapshot into rows of the school and course spaces through <code>SyncWriter</code>.", "Since go 1 (D107), beta's job logs in with the IGS account that live tests and captures also use, and since go 2 (D114) it publishes IGS's rows. Production has no account. The corpus tools captured it once, with Hauke's go, into a pseudonymized corpus."], f: ["packages/sync/src/server/SyncWriter.ts", "apps/server/src/import/SchoolImport.ts", "apps/server/src/import/ImportJob.ts", "apps/server/src/infra/webuntis/LiveWebUntis.ts"], a: [11] },
 
   otlp: { t: "OTLP export", k: "infra", ms: "M5", d: ["The server exports traces, logs and metrics over OTLP as soon as <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> is set. No environment sets it today.", "Every logger and the tracer write through <code>textless</code>: a failure leaves as its tags, codes and frames, and a URL without its query, so no library's message can carry a name.", "Crash reporting and server OTLP are M5.3."], f: ["apps/server/src/infra/telemetry/Telemetry.ts"] },
@@ -1459,7 +1455,7 @@ const INFO = {
 
   metro: { t: "Metro", k: "plain", d: ["Bundles the Expo app for <code>/app</code> during development. A release uses the Expo web export in <code>app/</code> beside the server."], f: ["apps/app/metro.config.js"] },
 
-  garage: { t: "Garage", k: "infra", ms: "M4", d: ["A local S3 store with a bucket and a fixed key, the dev twin of R2. Like R2, nothing uses it until blob sync."], f: ["devenv.nix"] },
+  garage: { t: "Garage", k: "infra", ms: "M4", d: ["A local S3 store with a bucket and a fixed key, whose <code>S3_*</code> variables the dev server gets. Nothing reads it until blob sync in M4."], f: ["devenv.nix"] },
 
   mailcap: { t: "Captured mail", k: "infra", d: ["On dev and previews, mail lands in <code>captured_mail</code> and the console shows it, so testers can sign up with any address and read the code."], f: ["apps/server/src/infra/mail/MailTables.ts", "apps/web/src/features/mail/CapturedMail.tsx"] },
 
