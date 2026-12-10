@@ -74,7 +74,8 @@ const harnessWith = Effect.fnUntraced(function* (
   const token = yield* Redacted.make("token-1").pipe(Option.some, SubscriptionRef.make);
   const offline = yield* SubscriptionRef.make(false);
   const writes = yield* PubSub.unbounded<void>();
-  const refreshes = yield* Queue.unbounded<Deferred.Deferred<void>>();
+  const refreshes = yield* Queue.unbounded<Deferred.Deferred<Option.Option<Supervisor.Progress>>>();
+  const progress = yield* SubscriptionRef.make(Supervisor.noProgress);
   /** The tokens the attempts connected with, and those the supervisor said ended. */
   const used: Array<string> = [];
   const ended: Array<string> = [];
@@ -123,6 +124,7 @@ const harnessWith = Effect.fnUntraced(function* (
     lifecycle: { changes: SubscriptionRef.changes(lifecycle) },
     writes: Stream.fromPubSub(writes),
     refreshes: Stream.fromQueue(refreshes),
+    progress,
     offline,
     report: (connection) => Effect.sync(() => void reports.push(connection)),
     outdated: Effect.sync(() => {
@@ -142,8 +144,18 @@ const harnessWith = Effect.fnUntraced(function* (
     token,
     offline,
     write: PubSub.publish(writes, undefined),
-    /** Asks for a refresh, and returns what completes when the supervisor answers it. */
-    refresh: Effect.tap(Deferred.make<void>(), (done) => Queue.offer(refreshes, done)),
+    /** Asks for a refresh, and returns what completes when it ends. */
+    refresh: Effect.gen(function* () {
+      const done = yield* Deferred.make<void>();
+
+      yield* Supervisor.refresh(progress, (answer) => Queue.offer(refreshes, answer)).pipe(
+        Effect.andThen(Deferred.succeed(done, undefined)),
+        Effect.forkScoped,
+      );
+      yield* TestClock.adjust(0);
+
+      return done;
+    }),
     ended: () => ended.length,
     endedWith: ended,
     used,
