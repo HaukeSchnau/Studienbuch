@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signatures and photos</title>
+<style>
+  :root {
+    --c-fg: var(--foreground, #1b1d1f);
+    --c-muted: var(--muted-foreground, #5d6369);
+    --c-card: var(--card, #ffffff);
+    --c-border: var(--border, #dcdfe3);
+    --c-soft: var(--secondary, #f1f3f5);
+    --c-soft-fg: var(--secondary-foreground, #1b1d1f);
+    --c-accent: var(--primary, #2f6f4f);
+    --c-accent-fg: var(--primary-foreground, #ffffff);
+    --c-photo: var(--chart-2, #3b6fb6);
+    --c-sig: var(--chart-1, #2f8f5f);
+    --c-ok: var(--success, #2f8f5f);
+    --c-radius: var(--radius, 10px);
+    --c-mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    --c-page: #f7f8f9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --c-fg: var(--foreground, #e7e9ec);
+      --c-muted: var(--muted-foreground, #a2a8ae);
+      --c-card: var(--card, #1d2023);
+      --c-border: var(--border, #33383d);
+      --c-soft: var(--secondary, #272b2f);
+      --c-soft-fg: var(--secondary-foreground, #e7e9ec);
+      --c-accent: var(--primary, #6cc39a);
+      --c-accent-fg: var(--primary-foreground, #0f1a14);
+      --c-photo: var(--chart-2, #7aa7e6);
+      --c-sig: var(--chart-1, #6cc39a);
+      --c-page: #131517;
+    }
+  }
+  :root[data-theme="dark"] {
+    --c-fg: var(--foreground, #e7e9ec);
+    --c-muted: var(--muted-foreground, #a2a8ae);
+    --c-card: var(--card, #1d2023);
+    --c-border: var(--border, #33383d);
+    --c-soft: var(--secondary, #272b2f);
+    --c-soft-fg: var(--secondary-foreground, #e7e9ec);
+    --c-accent: var(--primary, #6cc39a);
+    --c-accent-fg: var(--primary-foreground, #0f1a14);
+    --c-photo: var(--chart-2, #7aa7e6);
+    --c-sig: var(--chart-1, #6cc39a);
+    --c-page: #131517;
+  }
+  html.standalone body { background: var(--c-page); color: var(--c-fg); padding: 16px; margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  html.standalone .wrap { max-width: 760px; margin: 0 auto; }
+  .wrap { display: flex; flex-direction: column; gap: 14px; font-size: 14px; line-height: 1.5; color: var(--c-fg); }
+  h1 { font-size: 19px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 6px; }
+  p { margin: 0 0 8px; }
+  .muted { color: var(--c-muted); }
+  .small { font-size: 12px; }
+  .card { border: 1px solid var(--c-border); border-radius: var(--c-radius); padding: 14px 16px; background: var(--c-card); }
+  .lanes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 560px) { .lanes { grid-template-columns: 1fr; } }
+  .lane { border: 1px solid var(--c-border); border-radius: var(--c-radius); padding: 12px 14px; background: var(--c-card); }
+  .lane h2 { display: flex; align-items: center; gap: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+  .lane ol { margin: 6px 0 0; padding-left: 20px; }
+  .lane li { margin-bottom: 4px; }
+  .tag { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--c-soft); color: var(--c-soft-fg); white-space: nowrap; }
+  svg text { font-family: inherit; }
+  .flow { width: 100%; height: auto; display: block; }
+  .padbox { position: relative; border: 1px dashed var(--c-border); border-radius: var(--c-radius); background: var(--c-soft); touch-action: none; }
+  .padbox canvas { display: block; width: 100%; aspect-ratio: 20 / 7; cursor: crosshair; border-radius: var(--c-radius); }
+  .padbox .hint { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font-size: 12px; color: var(--c-muted); pointer-events: none; }
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+  @media (max-width: 560px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .stat { background: var(--c-soft); border-radius: 8px; padding: 8px 10px; }
+  .stat b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 11px; color: var(--c-muted); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  .replay { border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); width: 100%; max-width: 300px; aspect-ratio: 20 / 7; display: block; }
+  code, .mono { font-family: var(--c-mono); font-size: 12px; }
+  .pathout { font-family: var(--c-mono); font-size: 11px; color: var(--c-muted); word-break: break-all; max-height: 3.2em; overflow: hidden; margin-top: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--c-border); vertical-align: top; }
+  th { font-weight: 600; color: var(--c-muted); font-size: 12px; border-top: none; }
+  .tablewrap { overflow-x: auto; }
+  button { font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--c-border); background: var(--c-soft); color: var(--c-soft-fg); cursor: pointer; }
+  button.rec { background: var(--c-accent); color: var(--c-accent-fg); border-color: var(--c-accent); }
+  button[disabled] { opacity: .5; cursor: default; }
+  .q { border: 1px solid var(--c-border); border-radius: var(--c-radius); padding: 14px 16px; background: var(--c-card); }
+  .q h3 { margin: 0 0 4px; font-size: 15px; }
+  .q p { color: var(--c-muted); margin: 0 0 10px; }
+  .opts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .done { font-size: 12px; color: var(--c-ok); margin-top: 8px; display: none; }
+  .prs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 640px) { .prs { grid-template-columns: 1fr; } }
+  .pr { border: 1px solid var(--c-border); border-radius: var(--c-radius); padding: 10px 12px; background: var(--c-card); }
+  .pr b { display: block; margin-bottom: 4px; }
+  .pr .needs { font-size: 12px; color: var(--c-muted); margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>M4.3: signatures go in the row, photos become blobs</h1>
+    <p class="muted small">Design for M4.3, 11.12.2026, bookmark <span class="mono">m4/blob-sync</span>. Full text: design/m4-3-blobs.md, ADR draft 0034.</p>
+  </div>
+
+  <div class="card">
+    <p>The brief assumed signatures are too large for a row. They aren't. A drawing encodes to about 2 KB of path data, and a sealed row holds 32 KiB. So signatures ride inside the row they sign and need nothing new. Photos are the only blobs, and they wait for an EU bucket.</p>
+  </div>
+
+  <div class="lanes">
+    <div class="lane">
+      <h2><span class="dot" style="background: var(--c-sig)"></span>Signature <span class="tag">PR 1, now</span></h2>
+      <svg class="flow" viewBox="0 0 320 120" role="img" aria-label="A signature travels inside its row: device, one sealed row, server">
+        <rect x="4" y="34" width="88" height="52" rx="8" fill="none" stroke="var(--c-border)"/>
+        <text x="48" y="58" text-anchor="middle" font-size="12" fill="var(--c-fg)">Device</text>
+        <text x="48" y="74" text-anchor="middle" font-size="10" fill="var(--c-muted)">draws, mutates</text>
+        <rect x="118" y="40" width="96" height="40" rx="6" fill="none" stroke="var(--c-sig)" stroke-width="2"/>
+        <text x="166" y="58" text-anchor="middle" font-size="11" fill="var(--c-fg)">Absence row</text>
+        <text x="166" y="72" text-anchor="middle" font-size="10" fill="var(--c-sig)">+ signature, 2 KB</text>
+        <rect x="236" y="34" width="80" height="52" rx="8" fill="none" stroke="var(--c-border)"/>
+        <text x="276" y="58" text-anchor="middle" font-size="12" fill="var(--c-fg)">Server</text>
+        <text x="276" y="74" text-anchor="middle" font-size="10" fill="var(--c-muted)">sync_row.ct</text>
+        <path d="M92 60 H116 M214 60 H234" stroke="var(--c-muted)" stroke-width="1.5" marker-end="url(#a)"/>
+        <text x="160" y="104" text-anchor="middle" font-size="10" fill="var(--c-muted)">one sealed write, the path every row takes</text>
+        <defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="var(--c-muted)"/></marker></defs>
+      </svg>
+      <ol>
+        <li>Parent draws on the student's phone; strokes become SVG path data on a 1000 by 350 box.</li>
+        <li><span class="mono">absence.sign</span> writes it into the row, offline or not.</li>
+        <li>Sync, two devices, refusals and deletion all come from the row. No server change.</li>
+      </ol>
+    </div>
+    <div class="lane">
+      <h2><span class="dot" style="background: var(--c-photo)"></span>Photo <span class="tag">PR 2 and 3, later</span></h2>
+      <svg class="flow" viewBox="0 0 320 120" role="img" aria-label="A photo is uploaded as an encrypted blob before its row is pushed">
+        <rect x="4" y="34" width="80" height="52" rx="8" fill="none" stroke="var(--c-border)"/>
+        <text x="44" y="58" text-anchor="middle" font-size="12" fill="var(--c-fg)">Device</text>
+        <text x="44" y="74" text-anchor="middle" font-size="10" fill="var(--c-muted)">seals, hashes</text>
+        <rect x="128" y="8" width="84" height="34" rx="6" fill="none" stroke="var(--c-photo)" stroke-width="2"/>
+        <text x="170" y="22" text-anchor="middle" font-size="10" fill="var(--c-fg)">1. PUT /api/blobs</text>
+        <text x="170" y="35" text-anchor="middle" font-size="10" fill="var(--c-photo)">ciphertext</text>
+        <rect x="128" y="78" width="84" height="34" rx="6" fill="none" stroke="var(--c-sig)" stroke-width="2"/>
+        <text x="170" y="92" text-anchor="middle" font-size="10" fill="var(--c-fg)">2. push the row</text>
+        <text x="170" y="105" text-anchor="middle" font-size="10" fill="var(--c-sig)">with the hash</text>
+        <rect x="244" y="4" width="72" height="42" rx="8" fill="none" stroke="var(--c-border)"/>
+        <text x="280" y="22" text-anchor="middle" font-size="11" fill="var(--c-fg)">EU bucket</text>
+        <text x="280" y="36" text-anchor="middle" font-size="9" fill="var(--c-muted)">blobs/&lt;hash&gt;</text>
+        <rect x="244" y="74" width="72" height="42" rx="8" fill="none" stroke="var(--c-border)"/>
+        <text x="280" y="92" text-anchor="middle" font-size="11" fill="var(--c-fg)">Server</text>
+        <text x="280" y="106" text-anchor="middle" font-size="9" fill="var(--c-muted)">envelope.blobs</text>
+        <path d="M84 50 L126 28 M212 25 H242 M84 70 L126 94 M212 95 H242" stroke="var(--c-muted)" stroke-width="1.5" fill="none" marker-end="url(#b)"/>
+        <defs><marker id="b" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="var(--c-muted)"/></marker></defs>
+      </svg>
+      <ol>
+        <li>Downscale, drop EXIF, pad to 64 KiB steps, encrypt with a random key, name by hash.</li>
+        <li>The server takes a row with a new photo only after its upload, so the photo is on the server whenever another device gets the row.</li>
+        <li>Download needs membership of a space whose row lists the hash. Deleted 31 days after the server first finds it unreferenced.</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Try it: draw a signature</h2>
+    <p class="muted small">This runs the encoder the design specifies: scale to the box, simplify, relative path data, simplify harder past 6,144 characters, at most 64 strokes. The row size is an <span class="mono">Absence</span> with a short reason and three courses.</p>
+    <div class="padbox" id="padbox">
+      <canvas id="pad"></canvas>
+      <div class="hint" id="hint">Unterschrift der Eltern</div>
+    </div>
+    <div class="stats">
+      <div class="stat"><b id="sPts">0</b><span>points captured</span></div>
+      <div class="stat"><b id="sKept">0</b><span>points kept</span></div>
+      <div class="stat"><b id="sBytes">0 B</b><span>signature in the row</span></div>
+      <div class="stat"><b id="sRow">1 KiB</b><span>row after padding</span></div>
+    </div>
+    <div class="row">
+      <button id="clear">Löschen</button>
+      <span class="small muted" id="sTol"></span>
+    </div>
+    <div class="row" style="align-items:flex-start">
+      <div style="flex:1; min-width:220px">
+        <div class="small muted">What the other device draws from the row:</div>
+        <svg class="replay" id="replay" viewBox="0 0 1000 350" preserveAspectRatio="xMidYMid meet"><path id="replayPath" d="" fill="none" stroke="var(--c-fg)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div class="pathout" id="pathout"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>What changes from the earlier design</h2>
+    <div class="tablewrap">
+    <table>
+      <tr><th>Earlier (sync.md 6, hosting.md)</th><th>Now</th></tr>
+      <tr><td>A signature is an SVG blob with a <span class="mono">BlobRef</span></td><td>Path data inside the row</td></tr>
+      <tr><td>The row syncs first; other devices wait for the photo</td><td>The server takes the row only after the photo's upload, and says which uploads it misses</td></tr>
+      <tr><td>A <span class="mono">blob_ref</span> table kept in step on every write</td><td>The envelope's <span class="mono">blobs</span> list, found through a GIN index</td></tr>
+      <tr><td>Blob fields declared per table</td><td>One reserved field, <span class="mono">attachments</span>, so older apps keep the photos</td></tr>
+      <tr><td>Preview photos expire after 14 days</td><td>A preview's photos go when the preview goes</td></tr>
+      <tr><td>Photos up to 16 MiB, 25 MB ingress</td><td>Up to 4 MiB after downscaling</td></tr>
+    </table>
+    </div>
+    <p class="small muted" style="margin-top:8px">LiveStore has no file support; its docs say to keep metadata in the store and bytes in S3. Groundswell has none. Legacy Flutter keeps signature SVGs as local files and never syncs them.</p>
+  </div>
+
+  <div>
+    <h2>Pull requests</h2>
+    <div class="prs">
+      <div class="pr"><b>1. Fehltage get signatures</b>Signature module in core, two optional fields and <span class="mono">absence.sign</span>, pad and view, "Entschuldigen" and "entschuldigt". Stacked on #223.<div class="needs">Needs: your answers 1 to 3. No bucket, no native build.</div></div>
+      <div class="pr"><b>2. Blobs in engine and server</b>Sealed blob format, the attachments field, envelope list, routes, quota, GC, device storage, the server's upload check. Tested on Garage.<div class="needs">Needs: nothing from you to build; answer 4 for the download rule.</div></div>
+      <div class="pr"><b>3. Homework photos</b>Camera and photo library, the photo strip on the homework sheet.<div class="needs">Needs: the EU bucket and tokens, a store build, the provider in the privacy notice.</div></div>
+    </div>
+  </div>
+
+  <div class="q" data-id="inline">
+    <h3>1. Signatures in the row instead of as blobs?</h3>
+    <p>No bucket, upload or garbage collection; signatures ship now. Cost: a 6 KiB cap per drawing, which simplification keeps out of sight.</p>
+    <div class="opts">
+      <button class="rec" data-a="Signatures go in the row, as designed">In the row (recommended)</button>
+      <button data-a="Signatures as blobs, as sync.md planned">As blobs</button>
+    </div>
+    <div class="done"></div>
+  </div>
+
+  <div class="q" data-id="signers">
+    <h3>2. Who signs a Fehltag?</h3>
+    <p>Legacy and the paper Studienbuch: parent, then teacher, on the student's phone; a student of age needs only the teacher. M4.2's text names only the parent. Nothing reaches the school either way (D93).</p>
+    <div class="opts">
+      <button class="rec" data-a="Fehltag signers: parent then teacher, teacher only when of age">Parent, then teacher (recommended)</button>
+      <button data-a="Fehltag signers: parent only">Parent only</button>
+    </div>
+    <div class="done"></div>
+  </div>
+
+  <div class="q" data-id="delete">
+    <h3>3. Can a signed Fehltag be deleted?</h3>
+    <p>It is the student's own note and a drawing proves nothing. The question would say the signatures go too. Legacy hid "Löschen" once both had signed.</p>
+    <div class="opts">
+      <button class="rec" data-a="Signed Fehltage can be deleted, the question names the signatures">Yes, with a warning (recommended)</button>
+      <button data-a="Signed Fehltage can't be deleted once fully signed, as legacy">No, once fully signed</button>
+    </div>
+    <div class="done"></div>
+  </div>
+
+  <div class="q" data-id="eager">
+    <h3>4. Does every device download every photo?</h3>
+    <p>In the background after each pull, as rows sync, so photos show offline. Under 100 MB a year by my estimate. The alternative fetches a photo on first view and fails offline.</p>
+    <div class="opts">
+      <button class="rec" data-a="Photos: every device downloads every photo in the background">Every photo, in the background (recommended)</button>
+      <button data-a="Photos: download on first view only">On first view</button>
+    </div>
+    <div class="done"></div>
+  </div>
+</div>
+<script>
+(function () {
+  try { if (!(window.t3 && window.t3.send)) document.documentElement.classList.add('standalone'); }
+  catch (e) { document.documentElement.classList.add('standalone'); }
+
+  document.querySelectorAll('.q').forEach(function (q) {
+    q.querySelectorAll('button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var text = 'M4.3 decision ' + q.querySelector('h3').textContent.split('.')[0] + ': ' + b.dataset.a;
+        var sent = false;
+        try { if (window.t3 && window.t3.send) { window.t3.send(text); sent = true; } } catch (e) {}
+        if (!sent) { try { navigator.clipboard.writeText(text); } catch (e) {} }
+        q.querySelectorAll('button').forEach(function (x) { x.disabled = true; });
+        var d = q.querySelector('.done');
+        d.textContent = (sent ? 'Sent: ' : 'Copied: ') + b.textContent;
+        d.style.display = 'block';
+      });
+    });
+  });
+
+  var BOX_W = 1000, BOX_H = 350, CAP = 6144, MAX_STROKES = 64;
+  var canvas = document.getElementById('pad');
+  var ctx = canvas.getContext('2d');
+  var strokes = [], current = null;
+
+  function size() {
+    var r = canvas.getBoundingClientRect();
+    var dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(r.width * dpr);
+    canvas.height = Math.round(r.height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+
+  function ink() { return getComputedStyle(document.documentElement).getPropertyValue('--c-fg').trim() || '#111'; }
+
+  function draw() {
+    var r = canvas.getBoundingClientRect();
+    ctx.clearRect(0, 0, r.width, r.height);
+    ctx.strokeStyle = ink(); ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    strokes.forEach(function (s) {
+      ctx.beginPath();
+      s.forEach(function (p, i) { var x = p[0] * r.width, y = p[1] * r.height; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+      if (s.length === 1) ctx.lineTo(s[0][0] * r.width + 0.1, s[0][1] * r.height);
+      ctx.stroke();
+    });
+  }
+
+  function point(e) {
+    var r = canvas.getBoundingClientRect();
+    return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+  }
+
+  canvas.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    if (strokes.length >= MAX_STROKES) {
+      document.getElementById('sTol').textContent = 'Zu viele Striche. Bitte neu unterschreiben.';
+      return;
+    }
+    current = [point(e)]; strokes.push(current);
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    document.getElementById('hint').style.display = 'none';
+    draw(); update();
+  });
+  canvas.addEventListener('pointermove', function (e) {
+    if (!current) return;
+    var evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    if (!evs.length) evs = [e];
+    evs.forEach(function (c) { current.push(point(c)); });
+    schedule();
+  });
+  var queued = false;
+  function schedule() {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(function () { queued = false; draw(); update(); });
+  }
+  function end() { current = null; draw(); update(); }
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
+  document.getElementById('clear').addEventListener('click', function () {
+    strokes = []; current = null; document.getElementById('hint').style.display = 'block'; draw(); update();
+  });
+
+  function rdp(pts, eps) {
+    if (pts.length < 3) return pts;
+    var a = pts[0], b = pts[pts.length - 1], dx = b[0] - a[0], dy = b[1] - a[1];
+    var len = Math.hypot(dx, dy), max = 0, idx = 0;
+    for (var i = 1; i < pts.length - 1; i++) {
+      var d = len === 0 ? Math.hypot(pts[i][0] - a[0], pts[i][1] - a[1])
+        : Math.abs(dy * pts[i][0] - dx * pts[i][1] + b[0] * a[1] - b[1] * a[0]) / len;
+      if (d > max) { max = d; idx = i; }
+    }
+    if (max <= eps) return [a, b];
+    return rdp(pts.slice(0, idx + 1), eps).slice(0, -1).concat(rdp(pts.slice(idx), eps));
+  }
+
+  function encode(simple) {
+    return simple.map(function (s) {
+      var q = s.map(function (p) { return [Math.round(p[0]), Math.round(p[1])]; });
+      var out = 'M' + q[0][0] + ' ' + q[0][1] + 'l';
+      if (q.length === 1) return out + '0 0';
+      var px = q[0][0], py = q[0][1];
+      for (var i = 1; i < q.length; i++) {
+        var dx = q[i][0] - px, dy = q[i][1] - py; px = q[i][0]; py = q[i][1];
+        out += (i === 1 || dx < 0 ? '' : ' ') + dx + (dy < 0 ? '' : ' ') + dy;
+      }
+      return out;
+    }).join('');
+  }
+
+  function padded(n) { var s = 1024; while (s < n + 1) s *= 2; return s; }
+
+  var baseRow = JSON.stringify({
+    termId: 'demo-2026-27-winter', days: { start: '2026-12-10', end: '2026-12-10' }, reason: 'krank',
+    courses: [{ courseId: 'demo-de-g1', lessons: ['2026-12-10'] }, { courseId: 'demo-ma-e', lessons: ['2026-12-10', '2026-12-10'] }, { courseId: 'demo-bio-3', lessons: ['2026-12-10'] }]
+  });
+
+  function update() {
+    var raw = strokes.reduce(function (n, s) { return n + s.length; }, 0);
+    document.getElementById('sPts').textContent = raw;
+    var boxed = strokes.map(function (s) { return s.map(function (p) { return [p[0] * BOX_W, p[1] * BOX_H]; }); });
+    var tol = 1, path = '', kept = 0;
+    if (strokes.length) {
+      for (;;) {
+        var simple = boxed.map(function (s) { return rdp(s, tol); });
+        path = encode(simple);
+        kept = simple.reduce(function (n, s) { return n + s.length; }, 0);
+        // Past the box's diagonal every stroke is its two ends, and 64 of those always fit.
+        if (path.length <= CAP || tol >= 2048) break;
+        tol *= 2;
+      }
+    }
+    document.getElementById('sKept').textContent = kept;
+    document.getElementById('sBytes').textContent = path.length.toLocaleString('en') + ' B';
+    var row = strokes.length
+      ? baseRow.slice(0, -1) + ',"parentSignature":{"strokes":' + JSON.stringify(path) + ',"signedOn":"2026-12-11"}}'
+      : baseRow;
+    var bytes = 4 + 'Absence'.length + new TextEncoder().encode(row).length;
+    document.getElementById('sRow').textContent = (padded(bytes) / 1024) + ' KiB';
+    document.getElementById('sTol').textContent = strokes.length >= MAX_STROKES
+      ? 'Zu viele Striche. Bitte neu unterschreiben.'
+      : strokes.length ? 'tolerance ' + tol + ' unit' + (tol === 1 ? '' : 's') + (tol > 1 ? ', raised to fit the cap' : '') : '';
+    document.getElementById('replayPath').setAttribute('d', path);
+    document.getElementById('pathout').textContent = path;
+  }
+
+  window.addEventListener('resize', size);
+  if (window.matchMedia) {
+    var mq = window.matchMedia('(prefers-color-scheme: dark)');
+    if (mq.addEventListener) mq.addEventListener('change', draw);
+  }
+  size(); update();
+})();
+</script>
+</body>
+</html>
