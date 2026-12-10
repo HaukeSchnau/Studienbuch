@@ -19,6 +19,9 @@ export default function ProfileLayout() {
       <Stack.Screen name="profil" options={{ title: "Profil", headerShown: false }} />
       <Stack.Screen name="diagnose" options={{ title: "Diagnose", ...overHero }} />
       <Stack.Screen name="konto-loeschen" options={{ title: "Konto löschen", ...overHero }} />
+      <Stack.Screen name="ueber" options={{ title: "Über die App", ...overHero }} />
+      <Stack.Screen name="lizenzen" options={{ title: "Open-Source-Lizenzen", ...overHero }} />
+      <Stack.Screen name="lizenz" options={{ title: "Lizenz", ...overHero }} />
       <Stack.Screen
         name="selbsttest"
         options={{ title: "Verschlüsselung", headerLargeTitle: Platform.OS === "ios" }}
