@@ -129,7 +129,8 @@ const withPatience = (request) =>
 // A navigation asks the server first, so an online start gets the release it serves, which its
 // ETags keep fresh. Every other file is named by its content and comes from a copy.
 const navigate = async (request) => {
-  const copy = ownShell();
+  // A retired worker kept no copy of its own, so it opens the newest release it finds.
+  const copy = retired ? fromCopies(shell) : ownShell();
 
   try {
     const response = await withPatience(request);

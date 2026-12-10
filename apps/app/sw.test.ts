@@ -220,6 +220,7 @@ it("lets a worker of the legacy /app/ scope write no copies and unregister", asy
   assert.deepStrictEqual(b.copies(), ["A:2"]);
   assert.isTrue(legacy.registration.unregistered);
   assert.strictEqual(await current.start(), shell);
+  assert.strictEqual(await legacy.start(), shell);
 });
 
 it("drops older releases and abandoned unfinished copies, and keeps young unfinished ones", async () => {
