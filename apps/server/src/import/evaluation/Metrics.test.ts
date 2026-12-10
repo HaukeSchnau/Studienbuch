@@ -173,7 +173,7 @@ describe("Metrics.scoreExams", () => {
       [504, (date: string) => new Set(date < day ? ["DE/12"] : ["MA-E/12"])],
     ]);
 
-    const sitters = [{ ...truth[0]!, students: [501, 502, 504] }];
+    const sitters = truth.map((each) => ({ ...each, students: [501, 502, 504] }));
 
     assert.deepStrictEqual(Metrics.scoreExams(sitters, [exam], moved, teachers, subjects), {
       exams: Metrics.fraction(1, 1),

@@ -667,15 +667,18 @@ export const layer = Layer.effect(SchoolImport.Service)(
               exam.teachers.map(({ shortName }) => shortName),
             );
 
-            return [
-              {
-                id,
-                courseId: ImportIds.course(school, key),
-                date: exam.examStart.slice(0, 10),
-                start: start.value,
-                end: end.value,
-              },
-            ];
+            const row = {
+              id,
+              courseId: ImportIds.course(school, key),
+              date: exam.examStart.slice(0, 10),
+              start: start.value,
+              end: end.value,
+            };
+
+            // WebUntis pads some names, such as "Lernkontrolle ".
+            const kind = exam.examType.longName.trim();
+
+            return [kind === "" ? row : { ...row, kind }];
           });
 
           // An exam whose time didn't read would otherwise be deleted with nothing in its place.

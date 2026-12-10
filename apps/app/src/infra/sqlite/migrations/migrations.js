@@ -7,6 +7,7 @@ import m0003 from "./20261116114312_offering_choice_required/migration.sql";
 import m0004 from "./20261117213626_local_refusals/migration.sql";
 import m0005 from "./20261118185501_lessons/migration.sql";
 import m0006 from "./20261118231419_gifted_moonstone/migration.sql";
+import m0007 from "./20261210080643_exams/migration.sql";
 
 export default {
   migrations: {
@@ -17,5 +18,6 @@ export default {
     "20261117213626_local_refusals": m0004,
     "20261118185501_lessons": m0005,
     "20261118231419_gifted_moonstone": m0006,
+    "20261210080643_exams": m0007,
   },
 };

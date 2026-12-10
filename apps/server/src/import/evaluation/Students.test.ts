@@ -172,6 +172,7 @@ describe("Students.choose", () => {
 describe("Students.rechoices", () => {
   // A term of six captured weeks, W44 to W49, whose opening weeks are W44 and W45. W47 is short.
   const weeks = ["2026-W44", "2026-W45", "2026-W46", "2026-W47", "2026-W48", "2026-W49"];
+
   const mondays = [
     "2026-10-26",
     "2026-11-02",
