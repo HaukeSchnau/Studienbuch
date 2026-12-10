@@ -56,6 +56,7 @@ The domain. UI copy is German, code is English:
 | Fach, Kurs          | `Subject`, `Course`     | Mathematik; a lasting teaching group such as "MA23"                                              |
 | Kurswahl            | `Enrollment`            | The courses a student takes in one term                                                          |
 | Stunde (im Plan)    | `Lesson`                | One dated lesson with teacher, room and any change                                               |
+| Klausur             | `Exam`                  | One dated exam of a course, such as a Klausur or a Lernkontrolle, without who sits it            |
 | Vertretung, Entfall | `ChangeKind`            | What changed about a lesson                                                                      |
 | Stand               | `ImportStatus`          | When the school data was last imported                                                           |
 | Mein Studienbuch    | `Notebook`              | A student's personal space at one school                                                         |

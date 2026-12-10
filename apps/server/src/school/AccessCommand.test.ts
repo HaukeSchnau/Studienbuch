@@ -37,6 +37,7 @@ const publish = (id: string, timeZone: string) =>
       closures: {},
       weekLabels: {},
       lessons: {},
+      exams: {},
     },
     SchoolTesting.replacing,
   );

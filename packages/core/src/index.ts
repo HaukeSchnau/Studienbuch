@@ -20,6 +20,8 @@ export { Course } from "./school/Course.ts";
 
 export { CourseOffering } from "./school/CourseOffering.ts";
 
+export { Exam } from "./school/Exam.ts";
+
 export { ImportStatus } from "./school/ImportStatus.ts";
 
 export { Lesson } from "./school/Lesson.ts";

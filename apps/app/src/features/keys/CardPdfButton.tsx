@@ -1,0 +1,28 @@
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { Button } from "@stu/ui/Button";
+import * as Option from "effect/Option";
+import type * as Redacted from "effect/Redacted";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+
+import { download } from "../../infra/device/download.ts";
+import { AccountState } from "../account/AccountState.ts";
+import { KeysState } from "./KeysState.ts";
+
+/**
+ * Whether a new card can go out as a PDF: where the platform hands over a file (the web; phones get
+ * it with M3.6), and not on a public computer, whose downloads the next person finds.
+ */
+export function useCardPdf() {
+  const keepsNothing = AsyncResult.getOrElse(useAtomValue(AccountState.keepsNothing), () => true);
+
+  return Option.isSome(download) && !keepsNothing;
+}
+
+/** "Als PDF sichern" under a new card, where `useCardPdf` allows it. */
+export function CardPdfButton({ text }: { readonly text: Redacted.Redacted }) {
+  const save = useAtomSet(KeysState.cardPdf);
+
+  if (!useCardPdf()) return null;
+
+  return <Button kind="secondary" label="Als PDF sichern" block onPress={() => save(text)} />;
+}

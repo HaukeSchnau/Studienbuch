@@ -11,13 +11,12 @@ import { Linking, StyleSheet, View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
+import { Links } from "../../ui/Links.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 
-// The address on the landing page (apps/web, `Site.email`). Both move to one place with the first
-// shared contact screen.
-const support = `mailto:info@urbs.one?subject=${encodeURIComponent("Mein Notizbuch passt nicht zu meinem Konto")}`;
+const support = Links.mail("Mein Notizbuch passt nicht zu meinem Konto");
 
 /**
  * Wraps the signed-in tabs. It starts the account's engine and its notebook key, and above the tabs

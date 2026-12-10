@@ -121,7 +121,7 @@ export default defineConfig({
         rules: errors(effectNativeRules),
       },
       {
-        // Native Array, String and Object methods are correct and readable. Rewriting them into
+        // Native Array, String, Object and number code is correct and readable. Rewriting it into
         // Effect's modules catches no bug, so only effect-native's other rules apply.
         files: withFixtures("apps/server/**", "packages/{core,sync,e2ee,api}/**"),
         rules: {
@@ -131,6 +131,8 @@ export default defineConfig({
           "effecttsgo/prefer-effect-string": "off",
           // https://github.com/Effect-TS/tsgo/blob/main/docs/rules/prefer-effect-record.md
           "effecttsgo/prefer-effect-record": "off",
+          // https://github.com/Effect-TS/tsgo/blob/main/docs/rules/prefer-effect-number.md
+          "effecttsgo/prefer-effect-number": "off",
           // Plain functions use JSON on purpose: CanonicalJson defines the sync contract's bytes, and
           // map keys and conformance cases are JSON text. `global-json-in-effect` covers Effect code.
           // https://github.com/Effect-TS/tsgo/blob/main/docs/rules/global-json.md

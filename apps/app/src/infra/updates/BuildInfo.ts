@@ -1,4 +1,5 @@
 import * as Option from "effect/Option";
+import Constants from "expo-constants";
 import * as Updates from "expo-updates";
 import { Platform } from "react-native";
 
@@ -20,6 +21,32 @@ export const revision: Option.Option<string> = servedByServer
   : Option.fromNullishOr(process.env.EXPO_PUBLIC_REVISION).pipe(
       Option.filter((value) => value !== ""),
     );
+
+const config = Constants.expoConfig;
+
+/** The version people see in the stores, from package.json (app.config.ts). */
+export const version: string = config?.version ?? "unbekannt";
+
+/** The store build's number, which Calder stamps into each one. None in the browser. */
+export const build: Option.Option<string> = servedByServer
+  ? Option.none()
+  : Option.fromNullishOr(
+      Platform.OS === "ios" ? config?.ios?.buildNumber : config?.android?.versionCode?.toString(),
+    );
+
+/** "2.0.0 (12)" on the phones, "2.0.0" in the browser. */
+export const label: string = Option.match(build, {
+  onNone: () => version,
+  onSome: (number) => `${version} (${number})`,
+});
+
+/** The system the app runs on, such as "iOS 18.2" or "Android (API 35)", for a support mail. */
+export const system: string =
+  Platform.OS === "ios"
+    ? `iOS ${Platform.Version}`
+    : Platform.OS === "android"
+      ? `Android (API ${String(Platform.Version)})`
+      : "Browser";
 
 export interface Update {
   readonly id: string;

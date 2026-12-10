@@ -43,20 +43,20 @@
       "views": {
         "student": {
           "weeks": {
-            "right": 3738,
-            "of": 4196
+            "right": 3758,
+            "of": 4184
           },
           "recall": {
-            "right": 54711,
-            "of": 55666
+            "right": 54709,
+            "of": 55470
           },
           "precision": {
-            "right": 54711,
-            "of": 55433
+            "right": 54709,
+            "of": 55264
           },
           "attributes": {
-            "right": 54711,
-            "of": 54711
+            "right": 54709,
+            "of": 54709
           }
         },
         "teacher": {
@@ -612,17 +612,17 @@
         "of": 5095
       },
       "exams": {
-        "right": 37,
+        "right": 46,
         "of": 54
       },
       "examStudents": {
         "recall": {
-          "right": 822,
+          "right": 828,
           "of": 830
         },
         "precision": {
-          "right": 822,
-          "of": 834
+          "right": 828,
+          "of": 837
         }
       },
       "weekLabels": {
@@ -700,20 +700,20 @@
       "views": {
         "student": {
           "weeks": {
-            "right": 3738,
-            "of": 4196
+            "right": 3758,
+            "of": 4184
           },
           "recall": {
-            "right": 54711,
-            "of": 55666
+            "right": 54709,
+            "of": 55470
           },
           "precision": {
-            "right": 54711,
-            "of": 55433
+            "right": 54709,
+            "of": 55264
           },
           "attributes": {
-            "right": 54711,
-            "of": 54711
+            "right": 54709,
+            "of": 54709
           }
         },
         "teacher": {
@@ -1269,17 +1269,17 @@
         "of": 5095
       },
       "exams": {
-        "right": 37,
+        "right": 46,
         "of": 54
       },
       "examStudents": {
         "recall": {
-          "right": 822,
+          "right": 828,
           "of": 830
         },
         "precision": {
-          "right": 822,
-          "of": 834
+          "right": 828,
+          "of": 837
         }
       },
       "weekLabels": {

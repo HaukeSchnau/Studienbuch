@@ -29,6 +29,7 @@ const data: Schools.Data = {
   closures: {},
   weekLabels: {},
   lessons: {},
+  exams: {},
 };
 
 /**

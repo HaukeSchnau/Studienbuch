@@ -169,6 +169,53 @@ describe("Students.choose", () => {
   });
 });
 
+describe("Students.rechoices", () => {
+  // A term of six captured weeks, W44 to W49, whose opening weeks are W44 and W45. W47 is short.
+  const weeks = ["2026-W44", "2026-W45", "2026-W46", "2026-W47", "2026-W48", "2026-W49"];
+
+  const mondays = [
+    "2026-10-26",
+    "2026-11-02",
+    "2026-11-09",
+    "2026-11-16",
+    "2026-11-23",
+    "2026-11-30",
+  ];
+
+  const calendar = {
+    termOf: () => "winter",
+    opening: () => new Set(["2026-W44", "2026-W45"]),
+    fullWeeks: (_: string | undefined, from: string) =>
+      weeks.filter((week, index) => week !== "2026-W47" && from <= (mondays[index] ?? "")),
+  };
+
+  const assigned = (...starts: ReadonlyArray<string>) => ({
+    classes: starts.map((start) => ({ name: `12.${start}`, start, end: "2027-01-31" })),
+  });
+
+  it.each([
+    { name: "a class from the term's start", starts: ["2026-08-13"], again: [] },
+    { name: "a class from inside the opening weeks", starts: ["2026-11-04"], again: [] },
+    {
+      name: "a class from after them, from the next two full weeks",
+      starts: ["2026-08-13", "2026-11-11"],
+      again: [
+        { term: "winter", from: "2026-11-11", week: "2026-W46", weeks: ["2026-W48", "2026-W49"] },
+      ],
+    },
+    {
+      name: "a class from a Saturday after them",
+      starts: ["2026-11-14"],
+      again: [
+        { term: "winter", from: "2026-11-14", week: "2026-W46", weeks: ["2026-W48", "2026-W49"] },
+      ],
+    },
+    { name: "a class too late for two full weeks", starts: ["2026-11-24"], again: [] },
+  ])("chooses again for $name", ({ starts, again }) => {
+    assert.deepStrictEqual(Students.rechoices(assigned(...starts), calendar), again);
+  });
+});
+
 describe("Students.ghosts", () => {
   const always = (courses: ReadonlyArray<string>) => () => new Set(courses);
 

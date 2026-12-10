@@ -246,11 +246,10 @@ export const dispatch = Effect.fn("ImportRun.dispatch")(function* (
  * requests stop there.
  */
 export const endOfDay = (school: School.Row, instant: DateTime.Utc) =>
-  DateTime.toUtc(
-    DateTime.startOf(
-      DateTime.add(DateTime.makeZonedUnsafe(instant, { timeZone: school.timeZone }), { days: 1 }),
-      "day",
-    ),
+  DateTime.makeZonedUnsafe(instant, { timeZone: school.timeZone }).pipe(
+    DateTime.add({ days: 1 }),
+    DateTime.startOf("day"),
+    DateTime.toUtc,
   );
 
 /** Until when a run that started at `startedAt` may send: its lease's end, or its day's. */

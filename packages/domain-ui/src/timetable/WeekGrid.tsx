@@ -1,4 +1,5 @@
 import { Card } from "@stu/ui/Card";
+import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -302,9 +303,18 @@ function LessonCell({
       {floating === undefined || note === undefined ? null : (
         <Note text={note} style={[styles.note, floating]} />
       )}
+      {cell.exam === undefined ? null : (
+        <View style={[styles.exam, { backgroundColor: color.warning, borderColor: color.surface }]}>
+          <Icon name="edit" color={color.surface} size={11} />
+        </View>
+      )}
       {cell.homework === true ? (
         <View
-          style={[styles.homework, { backgroundColor: color.homework, borderColor: color.surface }]}
+          style={[
+            styles.homework,
+            cell.exam === undefined ? null : styles.besideExam,
+            { backgroundColor: color.homework, borderColor: color.surface },
+          ]}
         />
       ) : null}
     </>
@@ -493,6 +503,18 @@ const styles = StyleSheet.create({
   },
   noteLow: { right: -4, bottom: 6 },
   noteInLine: { alignSelf: "flex-start", marginTop: 1, marginLeft: -3 },
+  // The amber of the exam's pill on the Übersicht, with its pencil.
+  exam: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   homework: {
     position: "absolute",
     top: -3,
@@ -502,6 +524,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     borderWidth: 2,
   },
+  besideExam: { right: 12 },
   spanSlot: { position: "absolute", top: 0, bottom: 0, padding: 2 },
   span: {
     flex: 1,

@@ -126,9 +126,9 @@ function AccountSheet({
 
   const valid = HomeworkInput.decode(values, { today, offered, current });
 
-  const problem = Option.map(
-    Option.filter(AsyncResult.error(saved), Schema.is(HomeworkState.Unsaved)),
-    (unsaved) => RefusalText.sentence({ _tag: unsaved.reason }),
+  const problem = AsyncResult.error(saved).pipe(
+    Option.filter(Schema.is(HomeworkState.Unsaved)),
+    Option.map((unsaved) => RefusalText.sentence({ _tag: unsaved.reason })),
   );
 
   const submit = async (ready: HomeworkInput.Valid) => {

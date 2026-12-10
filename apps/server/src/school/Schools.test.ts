@@ -90,6 +90,7 @@ const schoolWith = (id: string, courses: ReadonlyArray<string>): Schools.Data =>
   closures: {},
   weekLabels: {},
   lessons: {},
+  exams: {},
 });
 
 /** 18 November 2026, a Wednesday. */
@@ -102,20 +103,36 @@ const decodeOffering = Schema.decodeEffect(CourseOffering.Row.codec);
 const ranges = (pairs: ReadonlyArray<ReadonlyArray<string>>) =>
   pairs.map(([start = "", end = ""]) => ({ start, end }));
 
-const keepAll: Schools.Removals = { today: wednesday, lesson: () => false, closureDates: () => [] };
+const keepAll: Schools.Removals = {
+  today: wednesday,
+  lesson: () => false,
+  exam: () => false,
+  closureDates: () => [],
+};
 
-const lessonsOf = (school: string, course: string) =>
+const rowsOf = (table: "Lesson" | "Exam") => (school: string, course: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const space = yield* Schools.courseSpace(School.Id.make(school), course);
 
     const rows = yield* sql<{ readonly id: string }>`
-      select id from sync_row where space_id = ${space} and tbl = 'Lesson' and data is not null
+      select id from sync_row where space_id = ${space} and tbl = ${table} and data is not null
       order by id
     `;
 
     return rows.map((row) => row.id);
   });
+
+const lessonsOf = rowsOf("Lesson");
+const examsOf = rowsOf("Exam");
+
+const exam = (courseId: string, date: string) => ({
+  courseId,
+  date,
+  start: 28_800_000,
+  end: 34_200_000,
+  kind: "Klausur Sek2",
+});
 
 /** The school's closures, as `<id> <start>..<end> ...`. */
 const closuresOf = (school: string) =>
@@ -252,7 +269,7 @@ const outcome = <A, E>(exit: Exit.Exit<A, E>) => (Exit.isSuccess(exit) ? "done" 
 describe.skipIf(Postgres18.socket === null)("Schools.publish on PostgreSQL 18", () => {
   layer(engine)((it) => {
     it.effect(
-      "removes only the lessons the caller names, also from a course that has none left",
+      "removes only the lessons and exams the caller names, also from a course that has none left",
       () =>
         Effect.gen(function* () {
           const school = schoolWith("am-see", ["ma-1", "de-1"]);
@@ -268,12 +285,21 @@ describe.skipIf(Postgres18.socket === null)("Schools.publish on PostgreSQL 18", 
                 },
                 "de-1": { "de-1-mon": lesson("de-1", "2026-11-16") },
               },
+              exams: {
+                "ma-1": {
+                  "ma-1-exam-mon": exam("ma-1", "2026-11-16"),
+                  "ma-1-exam-tue": exam("ma-1", "2026-11-17"),
+                  "ma-1-exam-wed": exam("ma-1", "2026-11-18"),
+                },
+                "de-1": { "de-1-exam": exam("de-1", "2026-11-16") },
+              },
             },
             keepAll,
           );
 
           // Tuesday's and German's are named, and so is Monday's, which `Data` still holds.
           const named = new Set(["ma-1-mon", "ma-1-tue", "de-1-mon"]);
+          const namedExams = new Set(["ma-1-exam-mon", "ma-1-exam-tue", "de-1-exam"]);
 
           // Lessons of courses with a space need no course row.
           yield* Schools.publish(
@@ -281,14 +307,26 @@ describe.skipIf(Postgres18.socket === null)("Schools.publish on PostgreSQL 18", 
               ...school,
               courses: {},
               lessons: { "ma-1": { "ma-1-mon": lesson("ma-1", "2026-11-16") } },
+              exams: { "ma-1": { "ma-1-exam-mon": exam("ma-1", "2026-11-16") } },
             },
-            { ...keepAll, lesson: ({ id }) => named.has(id) },
+            {
+              ...keepAll,
+              lesson: ({ id }) => named.has(id),
+              exam: ({ id }) => namedExams.has(id),
+            },
           );
 
           expect({
             math: yield* lessonsOf("am-see", "ma-1"),
             german: yield* lessonsOf("am-see", "de-1"),
-          }).toEqual({ math: ["ma-1-mon", "ma-1-wed"], german: [] });
+            mathExams: yield* examsOf("am-see", "ma-1"),
+            germanExams: yield* examsOf("am-see", "de-1"),
+          }).toEqual({
+            math: ["ma-1-mon", "ma-1-wed"],
+            german: [],
+            mathExams: ["ma-1-exam-mon", "ma-1-exam-wed"],
+            germanExams: [],
+          });
         }),
     );
 
