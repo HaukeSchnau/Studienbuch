@@ -12,6 +12,7 @@
     "index.ts",
     "app.config.ts",
     "app.config.test.ts",
+    "sw.test.ts",
     "precache.mts",
     "licenses.mts",
     ".expo/types/**/*.ts"
