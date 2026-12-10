@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Ports, SyncClient } from "@stu/sync/client";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -12,11 +13,14 @@ import { ApiProtocol } from "../../infra/api/ApiProtocol.ts";
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
+import { download } from "../../infra/device/download.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
 import { layer as authenticator } from "../../infra/passkeys/platform.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
+import { CardPdf } from "./CardPdf.ts";
+import { day } from "./KeysUi.tsx";
 import { KeyServer } from "./KeyServer.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { Offered } from "./Offered.ts";
@@ -293,6 +297,21 @@ export const createRecoveryCode = Atom.family((accountId: string) =>
 );
 
 /**
+ * The first start's "Notfallkarte erstellen": a new card's text, or `None` when the account holds a
+ * card by now, as one the student's other device made meanwhile, which a new card would retire.
+ */
+export const createFirstCard = Atom.family((accountId: string) =>
+  runtime(accountId).fn<void>()((_, get) =>
+    Effect.gen(function* () {
+      if (NotebookKeys.holdsCard(yield* NotebookKeys.summary))
+        return Option.none<Redacted.Redacted>();
+
+      return Option.some(yield* NotebookKeys.replaceCard);
+    }).pipe(Effect.ensuring(refresh(accountId, get))),
+  ),
+);
+
+/**
  * The Notfallkarte the device still has work for (`NotebookKeys.PendingCard`). The card step shows
  * it while the student hasn't saved it. It reads again after each key status, which may have taken
  * a card in or put one to work, and fails while a card waits that the device couldn't keep.
@@ -448,4 +467,22 @@ export const addPasskey = Atom.family((accountId: string) =>
       return Option.isSome(output) ? ("opens" as const) : ("signs-in-only" as const);
     }),
   ),
+);
+
+/**
+ * "Als PDF sichern", where the platform can hand over a file (`download`): the card's text as a PDF
+ * made on the device, dated today.
+ */
+export const cardPdf = Atom.fn((text: Redacted.Redacted) =>
+  Option.match(download, {
+    onNone: () => Effect.void,
+    onSome: (save) =>
+      Effect.flatMap(DateTime.now, (now) =>
+        save({
+          name: CardPdf.fileName,
+          type: "application/pdf",
+          bytes: CardPdf.make(text, day(now)),
+        }),
+      ),
+  }),
 );

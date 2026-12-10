@@ -14,7 +14,8 @@ import { LeaveWarning } from "../../infra/device/LeaveWarning.tsx";
 import { AuthShell } from "../../ui/AuthShell.tsx";
 import { Form, Lead, PasskeyLead, ProblemText, reasonOf } from "../account/AccountForm.tsx";
 import { AccountState } from "../account/AccountState.ts";
-import { CardCode, CardCodeField, KeyProblemBox, keyReasonOf } from "./KeysUi.tsx";
+import { CardPdfButton, useCardPdf } from "./CardPdfButton.tsx";
+import { CardCode, CardCodeField, KeyProblemBox, keyReasonOf, newCardLead } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { useTypedCode } from "./RecoveryCodeScreen.tsx";
@@ -99,6 +100,7 @@ function ShowCard({
 
   const [passkey, withPasskey] = useAtom(KeysState.withPasskey(accountId), { mode: "promiseExit" });
   const [left, leave] = useAtom(KeysState.leaveCard(accountId), { mode: "promiseExit" });
+  const pdf = useCardPdf();
   const notFresh = Option.contains(keyReasonOf(sent), "not-fresh");
   const replaced = Option.contains(keyReasonOf(sent), "no-match");
 
@@ -139,9 +141,11 @@ function ShowCard({
   return (
     <>
       <AuthHeading>Deine Notfallkarte</AuthHeading>
+      {/* A card-first sign-up's card is its account; any other opens the notebook. */}
       <Lead>
-        Mit diesem Code kommst du in dein Konto und an dein Notizbuch, auch auf einem neuen Gerät.
-        Wer ihn hat, kommt auch hinein.
+        {card.endsAtSaved
+          ? newCardLead
+          : "Mit diesem Code kommst du in dein Konto und an dein Notizbuch, auch auf einem neuen Gerät. Wer ihn hat, kommt auch hinein."}
       </Lead>
       <Form>
         <CardCode text={card.text} />
@@ -183,9 +187,11 @@ function ShowCard({
           </>
         ) : null}
         <KeyProblemBox reason={keyReasonOf(released)} />
+        <CardPdfButton text={card.text} />
+        {/* The student says so either way: a download the browser asked about may not have happened. */}
         <Button
           kind="action"
-          label="Ich habe ihn aufgeschrieben"
+          label={pdf ? "Ich habe ihn gesichert" : "Ich habe ihn aufgeschrieben"}
           block
           busy={sent.waiting || released.waiting}
           onPress={() => void saved()}

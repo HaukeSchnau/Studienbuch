@@ -6,7 +6,6 @@ import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import * as DateTime from "effect/DateTime";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
@@ -17,17 +16,20 @@ import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { ProblemText, reasonOf, reasonOfExit } from "../account/AccountForm.tsx";
+import { CardPdfButton } from "./CardPdfButton.tsx";
 import { ConfirmSignIn } from "./ConfirmSignIn.tsx";
 import {
   CardCode,
+  day,
   KeyProblem,
   keyReasonOf,
   keyReasonOfExit,
   MethodRow,
+  newCardLead,
   type Glyph,
 } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
-import type { NotebookKeys } from "./NotebookKeys.ts";
+import { NotebookKeys } from "./NotebookKeys.ts";
 
 /** "Notizbuch-Schlüssel": what happens if this device is gone, and the methods that answer it. */
 export function KeysScreen() {
@@ -53,14 +55,6 @@ export function useKeysScreenState() {
 
   return { card, setCard, waiting, setWaiting, passkeyResult, setPasskeyResult };
 }
-
-const day = (since: DateTime.Utc) =>
-  DateTime.formatLocal(since, {
-    locale: "de-DE",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
 
 /** What a row says about one method. */
 interface MethodText {
@@ -111,6 +105,8 @@ function Overview({
   });
 
   const [added, addPasskey] = useAtom(KeysState.addPasskey(accountId), { mode: "promiseExit" });
+
+  const second = AsyncResult.isSuccess(summary) && NotebookKeys.opensWithPasskey(summary.value);
 
   const newCard = async () => {
     const exit = await createCard();
@@ -212,19 +208,25 @@ function Overview({
             busy={created.waiting}
             onPress={() => void newCard()}
           />
-          {AsyncResult.isSuccess(summary) &&
-          summary.value.methods.some((method) => method.kind === "code") ? (
+          {AsyncResult.isSuccess(summary) && NotebookKeys.holdsCard(summary.value) ? (
             <Text variant="subhead" style={{ color: color.inkSoft }}>
               Deine alte Notfallkarte gilt dann nicht mehr.
             </Text>
           ) : null}
           <Button
-            label="Passkey hinzufügen"
+            label={second ? "Weiteren Passkey hinzufügen" : "Passkey hinzufügen"}
             kind="quiet"
             block
             busy={added.waiting}
             onPress={() => void newPasskey()}
           />
+          {/* A second passkey in the same keychain would fall with the first (D59). */}
+          {second ? (
+            <Text variant="subhead" style={{ color: color.inkSoft }}>
+              Ein zweiter Passkey ist ein eigener Weg zurück, wenn er auf einem Sicherheitsschlüssel
+              liegt oder in einem anderen Apple- oder Google-Konto als der erste.
+            </Text>
+          ) : null}
           <KeyProblem
             reason={Option.filter(
               Option.orElse(keyReasonOf(created), () => keyReasonOf(added)),
@@ -267,10 +269,7 @@ function NewCard({
   const [released, release] = useAtom(KeysState.cardSaved(accountId), { mode: "promiseExit" });
 
   return (
-    <HeroScreen
-      title="Deine Notfallkarte"
-      subtitle="Damit öffnest du dein Notizbuch auf einem neuen Gerät. Hast du keine E-Mail-Adresse angegeben, meldest du dich damit auch an."
-    >
+    <HeroScreen title="Deine Notfallkarte" subtitle={newCardLead}>
       <Card padded>
         <CardCode text={text} />
       </Card>
@@ -280,6 +279,7 @@ function NewCard({
       </Text>
       <View style={styles.actions}>
         <KeyProblem reason={keyReasonOf(released)} />
+        <CardPdfButton text={text} />
         <Button
           label="Fertig"
           block
