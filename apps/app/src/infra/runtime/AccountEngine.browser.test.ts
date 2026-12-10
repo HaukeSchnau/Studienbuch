@@ -65,12 +65,9 @@ const tamperedEngines = (device: string) =>
 
           const set = (name: string, value: string) => {
             if (name.endsWith(".root-key")) {
-              return Effect.andThen(
-                Effect.andThen(
-                  Deferred.succeed(tamper.reached, undefined),
-                  Deferred.await(tamper.release),
-                ),
-                store.set(name, value),
+              return Deferred.succeed(tamper.reached, undefined).pipe(
+                Effect.andThen(Deferred.await(tamper.release)),
+                Effect.andThen(store.set(name, value)),
               );
             }
 
@@ -485,7 +482,12 @@ it.effect("fails a write that reaches the engine after sign-out stopped it", () 
 
     const late = yield* Effect.exit(nameLena(sync));
 
-    assert.isTrue(Result.getOrElse(Result.map(Exit.findDefect(late), isSignedOut), () => false));
+    assert.isTrue(
+      Exit.findDefect(late).pipe(
+        Result.map(isSignedOut),
+        Result.getOrElse(() => false),
+      ),
+    );
   }).pipe(Effect.provide(engines("engines-late-write"))),
 );
 
@@ -564,8 +566,8 @@ it.live("keeps a new session only after a sign-out that retries has ended", () =
     yield* sessions.signedIn(signedIn("lena"), false);
     yield* engines.context("lena");
 
-    const signedOut = Effect.andThen(
-      Effect.flatMap(Ref.getAndSet(first, false), (isFirst) =>
+    const signedOut = Ref.getAndSet(first, false).pipe(
+      Effect.flatMap((isFirst) =>
         isFirst
           ? Effect.andThen(
               Deferred.succeed(failedOnce, undefined),
@@ -573,7 +575,7 @@ it.live("keeps a new session only after a sign-out that retries has ended", () =
             )
           : Effect.void,
       ),
-      sessions.forget,
+      Effect.andThen(sessions.forget),
     );
 
     const leaving = yield* Effect.forkChild(

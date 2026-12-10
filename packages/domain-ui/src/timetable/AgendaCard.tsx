@@ -25,7 +25,8 @@ export interface AgendaCardProps {
 /**
  * Legacy's "Das steht heute an:" card: a row per lesson with its subject's marker, past lessons
  * dimmed with a tick, the running one green with the minutes left, a yellow note on a change,
- * Entfall struck through in red (D76), and a navy pill on a lesson with homework due.
+ * Entfall struck through in red (D76), an amber pill on a lesson with an exam, and a navy pill on
+ * one with homework due.
  */
 export function AgendaCard({ items, notice, stand, onOpen }: AgendaCardProps) {
   const { color } = Theme.useTheme();
@@ -134,14 +135,26 @@ function Lesson({
             ))}
           </Text>
         )}
-        {lesson.homework === true ? (
-          <View style={[styles.pill, { backgroundColor: color.homework }]}>
-            <Icon name="book" color={color.onHomework} size={14} />
-            <Text variant="caption" weight="bold" style={{ color: color.onHomework }}>
-              {Spoken.homeworkOpen}
-            </Text>
+        {lesson.exam === undefined && lesson.homework !== true ? null : (
+          <View style={styles.pills}>
+            {lesson.exam === undefined ? null : (
+              <View style={[styles.pill, { backgroundColor: color.warningTint }]}>
+                <Icon name="edit" color={color.warning} size={14} />
+                <Text variant="caption" weight="bold" style={{ color: color.warning }}>
+                  {lesson.exam}
+                </Text>
+              </View>
+            )}
+            {lesson.homework === true ? (
+              <View style={[styles.pill, { backgroundColor: color.homework }]}>
+                <Icon name="book" color={color.onHomework} size={14} />
+                <Text variant="caption" weight="bold" style={{ color: color.onHomework }}>
+                  {Spoken.homeworkOpen}
+                </Text>
+              </View>
+            ) : null}
           </View>
-        ) : null}
+        )}
       </View>
       {past ? (
         <Icon color={color.accent} name="check" />
@@ -207,12 +220,17 @@ const styles = StyleSheet.create({
     right: 46,
     transform: [{ rotate: "-3deg" }],
   },
+  pills: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Tokens.space.xs,
+    marginTop: Tokens.space.xs,
+  },
   pill: {
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
     gap: 5,
-    marginTop: Tokens.space.xs,
     paddingLeft: 7,
     paddingRight: 9,
     paddingVertical: 3,

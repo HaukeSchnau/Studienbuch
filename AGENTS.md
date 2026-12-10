@@ -56,11 +56,13 @@ The domain. UI copy is German, code is English:
 | Fach, Kurs          | `Subject`, `Course`     | Mathematik; a lasting teaching group such as "MA23"                                              |
 | Kurswahl            | `Enrollment`            | The courses a student takes in one term                                                          |
 | Stunde (im Plan)    | `Lesson`                | One dated lesson with teacher, room and any change                                               |
+| Klausur             | `Exam`                  | One dated exam of a course, such as a Klausur or a Lernkontrolle, without who sits it            |
 | Vertretung, Entfall | `ChangeKind`            | What changed about a lesson                                                                      |
 | Stand               | `ImportStatus`          | When the school data was last imported                                                           |
 | Mein Studienbuch    | `Notebook`              | A student's personal space at one school                                                         |
 | Hausaufgabe         | `Homework`              | A task for a course with a due date                                                              |
 | Note                | `Grade`                 | One grade: Klausur (`Written`), mündlich (`Oral`) or Gesamtnote (`Overall`)                      |
+| Kursstand, Schnitt  | `Standing`              | A course's Stand: its confirmed Gesamtnote, else an ≈ estimate. Schnitt: the mean over courses   |
 | Fehltag             | `Absence`               | One reported day of absence with its courses and reason                                          |
 | Unterschrift        | `Signature`             | A drawing captured on the student's device. It proves nothing about identity                     |
 | Konto, Zugangscode  | `Account`, `AccessCode` | A login, and the one-time code that grants it a school                                           |

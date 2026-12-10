@@ -1084,7 +1084,7 @@ describe("SyncClient.replicate review cases", () => {
       (driver) =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* Effect.scoped(Effect.provide(Effect.andThen(enrolled, choose("ma")), engine));
+          yield* enrolled.pipe(Effect.andThen(choose("ma")), Effect.provide(engine), Effect.scoped);
 
           // A crash between two pages: the Scripted.school dropped Mathe, and no replay followed.
           yield* sql`delete from base_row where tbl = 'Course' and id = 'ma'`;
