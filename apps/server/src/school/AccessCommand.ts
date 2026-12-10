@@ -40,12 +40,6 @@ export class NoChoice extends Schema.TaggedError<NoChoice, { readonly brand: uni
   { reason: Schema.String },
 ) {}
 
-/** The school doesn't exist. */
-export class UnknownSchool extends Schema.TaggedError<
-  UnknownSchool,
-  { readonly brand: unique symbol }
->()("AccessCommand.UnknownSchool", { school: Schema.String }) {}
-
 /** Before the school's AVV is on record, only `--owner` admits to it. */
 export class NoAdmissionYet extends Schema.TaggedError<
   NoAdmissionYet,
@@ -65,19 +59,6 @@ export class NoCodesYet extends Schema.TaggedError<NoCodesYet, { readonly brand:
     return `${this.school} has no signed AVV on record, so it gets no access codes. Once the school has signed the AVV and its Schulleitung has approved using Studienbuch, record it with: access avv record --school ${this.school} --signed-on <YYYY-MM-DD> --by <your name>`;
   }
 }
-
-const schoolOf = Effect.fn("AccessCommand.schoolOf")(function* (school: string) {
-  const sql = yield* SqlClient.SqlClient;
-  const id = School.Id.makeOption(school);
-
-  const found = Option.isNone(id)
-    ? []
-    : yield* sql`select 1 from space where id = ${id.value} and kind = ${School.Space.name}`;
-
-  if (Option.isNone(id) || found.length === 0) return yield* UnknownSchool.make({ school });
-
-  return id.value;
-});
 
 /** The school's time zone, which a school without a published row yet counts in by default. */
 const timeZoneOf = (school: School.Id) =>
@@ -115,7 +96,7 @@ const admit = Effect.fn("AccessCommand.admit")(
 
     if (found === undefined) return yield* UnknownAccount.make({ account: named });
 
-    const school = yield* schoolOf(options.school);
+    const school = yield* Schools.idOf(options.school);
 
     let choice = Option.none<Schools.Choice>();
 
@@ -229,7 +210,7 @@ const createCode = Effect.fn("AccessCommand.createCode")(function* (options: {
   readonly expires: Option.Option<string>;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const school = yield* schoolOf(options.school);
+  const school = yield* Schools.idOf(options.school);
   const kind = yield* decodeKind(options.kind);
   const maxUses = yield* decodeUses(options.uses);
 
@@ -262,7 +243,7 @@ const createCode = Effect.fn("AccessCommand.createCode")(function* (options: {
 const listCodes = Effect.fn("AccessCommand.listCodes")(function* (options: {
   readonly school: string;
 }) {
-  const codes = yield* AccessCodes.list(yield* schoolOf(options.school));
+  const codes = yield* AccessCodes.list(yield* Schools.idOf(options.school));
 
   for (const code of codes) {
     const uses = `${code.uses}/${code.maxUses}`;
@@ -323,7 +304,7 @@ const recordAgreement = Effect.fn("AccessCommand.recordAgreement")(function* (op
   readonly signedOn: string;
   readonly by: string;
 }) {
-  const school = yield* schoolOf(options.school);
+  const school = yield* Schools.idOf(options.school);
   const by = yield* operator(options.by);
   const signedOn = decodeDate(options.signedOn);
 
@@ -346,7 +327,7 @@ const clearAgreement = Effect.fn("AccessCommand.clearAgreement")(function* (opti
   readonly school: string;
   readonly by: string;
 }) {
-  const school = yield* schoolOf(options.school);
+  const school = yield* Schools.idOf(options.school);
 
   yield* ProcessingAgreement.set(school, Option.none(), yield* operator(options.by));
 
@@ -358,7 +339,7 @@ const clearAgreement = Effect.fn("AccessCommand.clearAgreement")(function* (opti
 const showAgreement = Effect.fn("AccessCommand.showAgreement")(function* (options: {
   readonly school: string;
 }) {
-  const school = yield* schoolOf(options.school);
+  const school = yield* Schools.idOf(options.school);
   const record = yield* ProcessingAgreement.recordOf(school);
 
   yield* Console.log(
