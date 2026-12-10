@@ -226,6 +226,53 @@ const deployChecks = [
   }),
 ];
 
+/**
+ * The E2E scenarios of apps/e2e against a pull request's preview, once it reports the pull request's
+ * revision. They make a school of their own, so they need no reset and run on every update. One
+ * headless Chromium at a time, from the CI shell like the browser tests. A pull request without a
+ * preview skips them with it. Beta has no `Dev` RPCs, so they can't make a school there.
+ *
+ * They hold the pull request's deploy lease, so no newer push's preview replaces the one under test
+ * while they run. A newer preview may have taken the lease first, though, so with the lease held
+ * they skip unless the preview still reports this run's revision; that preview's run tests it.
+ * Holding the lease also makes them a preview's trusted job on srv-2, whose network reaches the
+ * previews; a pull request's sandbox reaches no private address.
+ */
+const e2e = (
+  deployed: Step.Step<{ readonly url: string; readonly readiness: string }, any, any, any, any>,
+) => {
+  const output = (name: string, pick: (outputs: Step.Success<typeof deployed>) => string) =>
+    Action.make(name, { needs: { outputs: deployed } }, function* ({ outputs }) {
+      return pick(outputs);
+    });
+
+  const origin = output("preview-origin", (outputs) => outputs.url);
+  const readiness = output("preview-readiness", (outputs) => outputs.readiness);
+
+  return [
+    origin,
+    readiness,
+    Task.make("e2e", {
+      shell,
+      setup: install,
+      reuse: "never",
+      lease: true,
+      skipCode: 75,
+      run: cmd`bash -c ${[
+        "set -uo pipefail",
+        `revision=$(node -e 'fetch(process.argv[1]).then((r) => r.json()).then((b) => console.log(b.revision))' "$2") || exit 1`,
+        '[ "$revision" = "$CALDER_REVISION" ] || { echo "no e2e: the preview runs $revision, whose run tests it"; exit 75; }',
+        "cd apps/e2e",
+        'E2E_ORIGIN="$1" node_modules/.bin/playwright test && exit 0',
+        "status=$?",
+        // The run's excerpt is the log's last 40 lines: the screen each failed test ended on.
+        "find test-results -name error-context.md -exec sed -n '/^# Page snapshot/,$p' {} + | tail -n 40",
+        'exit "$status"',
+      ].join("\n")} e2e ${origin} ${readiness}`,
+    }).pipe(Step.timeout("15 minutes")),
+  ];
+};
+
 const checks = [
   ...[quickChecks, ...tests, ...deployChecks].map(Step.timeout("15 minutes")),
   ...flakeChecks,
@@ -390,7 +437,7 @@ export default Environments.project({
   artifacts: { CALDER_BUNDLE: bundle, CALDER_NODE: node },
   readiness: (outputs) => outputs.readiness,
   // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007).
-  previews: { url: (_pr, outputs) => outputs.url, after: [serverSmoke] },
+  previews: { url: (_pr, outputs) => outputs.url, after: [serverSmoke], then: e2e },
   environments: { beta: { on: { push: "main" }, after: checks, then: storeBuilds } },
   nightly,
   // The corpus gate runs on pushes to main and every night, not on pull requests, where it held a

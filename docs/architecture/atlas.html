@@ -684,7 +684,7 @@ svg .st { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
 
 <section id="tests">
   <h2><span class="n">14</span>How it's tested</h2>
-  <p>Most confidence comes from two places: tests next to each module that run against a real PostgreSQL 18, and a deterministic simulation that runs the real client and server engines with three devices, crashes, lost answers and forged commands. What's missing is anything that drives the real app end to end.</p>
+  <p>Most confidence comes from two places: tests next to each module that run against a real PostgreSQL 18, and a deterministic simulation that runs the real client and server engines with three devices, crashes, lost answers and forged commands. Three E2E scenarios drive the real web app against each pull request's preview; the other scenario contracts wait for theirs.</p>
   <div class="tbl"><table>
     <thead><tr><th>Layer</th><th>Where and how it runs</th><th>In CI</th><th>What it catches</th></tr></thead>
     <tbody>
@@ -697,7 +697,7 @@ svg .st { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
       <tr><th>serverSmoke, closureGuard</th><td>Nix checks on the release bundle</td><td><span class="cell yes">yes</span></td><td>a bundle that doesn't migrate, serve or shut down cleanly, or that drags in store paths</td></tr>
       <tr><th>Sync Lab</th><td>by hand at <code>/app/dev/sync-lab</code> on dev and previews: 3 devices, offline, latency, drop answer, duplicate push, crash, wipe, two forges</td><td><span class="cell meta">manual</span></td><td>what a person notices: a stuck outbox, a refusal without its reason, devices that disagree</td></tr>
       <tr><th>On-device self test</th><td><code>/app/selbsttest</code>: crypto vectors on the platform's WebCrypto, conformance replay on its SQLite</td><td><span class="cell meta">manual</span></td><td>Hermes, quick-crypto or SQLCipher behaving differently from Node</td></tr>
-      <tr class="is-planned"><th>E2E <span class="ms">M1</span></th><td>Playwright against every preview with two contexts and <code>setOffline</code>; a native runner still to choose (D4)</td><td><span class="cell no">not yet</span></td><td>the 74 accepted scenario contracts in <code>docs/product/scenarios/</code></td></tr>
+      <tr><th>E2E</th><td>Playwright in headless Chromium against each preview, after it reports the pull request's revision (<code>apps/e2e</code>, <code>docs/internals/e2e.md</code>): a school of its own per run, two browser contexts and <code>setOffline</code>; 3 of the 77 scenario contracts so far, and a native runner still to choose (D4)</td><td><span class="cell yes">previews</span></td><td>a broken core loop on a release build: sign-up with the Notfallkarte, homework offline and after a cold start, a second device converging</td></tr>
     </tbody>
   </table></div>
 </section>
