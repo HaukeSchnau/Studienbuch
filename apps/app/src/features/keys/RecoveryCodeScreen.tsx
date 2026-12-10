@@ -13,6 +13,7 @@ import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { useRunning } from "../account/AccountForm.tsx";
 import { CardCodeField, KeyProblem, keyReasonOf } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
+import { FetchFromPasswordManager } from "./PasswordManagerButtons.tsx";
 
 /** "Notfallkarte": the code typed in, which opens the notebook on this device. */
 export function RecoveryCodeScreen() {
@@ -62,6 +63,7 @@ function EnterCode({ accountId }: { readonly accountId: string }) {
         <Text variant="subhead" style={{ color: color.inkSoft }}>
           Groß- und Kleinschreibung, Leerzeichen und Bindestriche sind egal.
         </Text>
+        <FetchFromPasswordManager onCard={setCode} />
         <Button
           label="Öffnen"
           block

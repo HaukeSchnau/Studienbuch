@@ -1,6 +1,7 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
 import { withBackupExclusion } from "./modules/device-files/plugin.ts";
+import { withRecoveryCode } from "./modules/recovery-code/plugin.ts";
 import { withPasskeys } from "./src/infra/passkeys/plugin.ts";
 
 // The EAS project of `dev.schnau.studienbuch` on Hauke's Expo account, carried over from the old tree.
@@ -11,6 +12,10 @@ const identity = "dev.schnau.studienbuch";
 // The store builds (`@calder-ci/std/Expo` in .calder/ci.ts) stamp a build number into each one. The
 // version comes from package.json, which fingerprint.config.js hashes as well.
 const { IOS_BUILD_NUMBER, ANDROID_VERSION_CODE } = process.env;
+
+// The server host whose passkeys and saved passwords a store build may use. Its App ID needs the
+// Associated Domains capability, so only the store builds set it (.calder/ci.ts).
+const associatedDomain = process.env.STUDIENBUCH_ASSOCIATED_DOMAIN;
 
 const nunito = (weight: number, name: string) => ({
   weight,
@@ -25,7 +30,7 @@ const nunitoFaces = [
   nunito(700, "Bold"),
 ];
 
-export default ({ config }: ConfigContext): ExpoConfig =>
+const app = ({ config }: ConfigContext): ExpoConfig =>
   withPasskeys(
     withBackupExclusion({
       ...config,
@@ -84,5 +89,8 @@ export default ({ config }: ConfigContext): ExpoConfig =>
       experiments: { typedRoutes: true, reactCompiler: true, baseUrl: "/app" },
       extra: { eas: { projectId } },
     }),
-    { associatedDomain: process.env.STUDIENBUCH_ASSOCIATED_DOMAIN },
+    { associatedDomain },
   );
+
+export default (context: ConfigContext): ExpoConfig =>
+  withRecoveryCode(app(context), { associatedDomain });

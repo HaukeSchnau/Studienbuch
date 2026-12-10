@@ -30,6 +30,7 @@ import {
 } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
+import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
 
 /** "Notizbuch-Schlüssel": what happens if this device is gone, and the methods that answer it. */
 export function KeysScreen() {
@@ -279,6 +280,7 @@ function NewCard({
       </Text>
       <View style={styles.actions}>
         <KeyProblem reason={keyReasonOf(released)} />
+        <SaveToPasswordManager text={text} />
         <CardPdfButton text={text} />
         <Button
           label="Fertig"
