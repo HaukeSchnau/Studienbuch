@@ -267,6 +267,7 @@ function ReadBack({
           value={code}
           onChangeText={setCode}
           onSubmitEditing={submit}
+          readOnly={checked.waiting}
           invalid={Option.isSome(reason) || checked.pipe(reasonOf, Option.isSome)}
         />
         <KeyProblemBox reason={reason} />

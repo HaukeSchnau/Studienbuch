@@ -43,6 +43,7 @@ export function CardSignInScreen() {
           value={code}
           onChangeText={setCode}
           onSubmitEditing={submit}
+          readOnly={attempting}
           invalid={Option.isSome(keyReason) || Option.isSome(reason)}
         />
         <KeyProblemBox reason={keyReason} />

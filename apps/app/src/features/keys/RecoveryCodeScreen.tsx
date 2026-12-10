@@ -29,7 +29,8 @@ export function RecoveryCodeScreen() {
 
 /**
  * The code as typed so far, which lives in this screen's memory only. An edit forgets the last
- * answer of the form's `action`, so a refusal never stands under a code it wasn't about.
+ * answer of the form's `action`, so a refusal never stands under a code it wasn't about. The field
+ * is read-only while `action` runs, or its late answer would land under the edited code.
  */
 export function useTypedCode(
   action: Atom.Writable<AsyncResult.AsyncResult<unknown, unknown>, Atom.Reset>,
@@ -72,6 +73,7 @@ function EnterCode({ accountId }: { readonly accountId: string }) {
           value={code}
           onChangeText={setCode}
           onSubmitEditing={() => void submit()}
+          readOnly={opened.waiting}
           invalid={Option.isSome(reason)}
         />
         <KeyProblem reason={reason} />

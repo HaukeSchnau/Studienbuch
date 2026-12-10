@@ -1,6 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import { assert, expect, it } from "@effect/vitest";
 import { Access } from "@stu/api/Access";
+import { Accounts } from "@stu/api/Accounts";
 import { Notebook, NotebookProfile } from "@stu/core";
 import { RecoveryCode } from "@stu/e2ee";
 import { Ports, SyncClient } from "@stu/sync/client";
@@ -640,12 +641,21 @@ it.effect("a card sign-in that sign-out took over from leaves its screen ready f
 );
 
 // The card fields share `useTypedCode`: a refusal stood under the corrected code until the next
-// press, which read as though the corrected code was wrong too.
+// press, which read as though the corrected code was wrong too. The server's refusal of a code
+// can't land under an edited one either, since the field takes no edit while it is asked.
 it.effect("a card field forgets its refusal once the code is edited", () =>
   Effect.gen(function* () {
     const registry = AtomRegistry.make();
     yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-    yield* serverAnswers(registry, {});
+    const answer = yield* Deferred.make<void>();
+
+    yield* serverAnswers(registry, {
+      cardSignIn: () =>
+        Effect.andThen(
+          Deferred.await(answer),
+          Effect.fail(AuthApi.Refused.make({ status: 401, code: Accounts.unknownCard })),
+        ),
+    });
 
     const card = Redacted.make(new Uint8Array(16).fill(7)).pipe(RecoveryCode.text, Redacted.value);
     const typo = `${card.startsWith("Z") ? "Y" : "Z"}${card.slice(1)}`;
@@ -661,14 +671,27 @@ it.effect("a card field forgets its refusal once the code is edited", () =>
     );
 
     const field = view.getByPlaceholder("XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX");
-    const refusal = view.getByText(NotebookKeys.sentence.typo);
+    const press = () => view.getByRole("button", { name: "Anmelden", exact: true }).click();
+    const typoRefused = view.getByText(NotebookKeys.sentence.typo);
+    const unknown = view.getByText(Account.sentence["unknown-card"]);
 
     yield* Effect.promise(async () => {
       await field.fill(typo);
-      await view.getByRole("button", { name: "Anmelden", exact: true }).click();
-      await expect.element(refusal).toBeInTheDocument();
+      await press();
+      await expect.element(typoRefused).toBeInTheDocument();
       await field.fill(card);
-      await expect.element(refusal).not.toBeInTheDocument();
+      await expect.element(typoRefused).not.toBeInTheDocument();
+      await press();
+      await expect.element(field).toHaveAttribute("readonly");
+    });
+
+    yield* Deferred.succeed(answer, undefined);
+
+    yield* Effect.promise(async () => {
+      await expect.element(unknown).toBeInTheDocument();
+      await expect.element(field).not.toHaveAttribute("readonly");
+      await field.fill(typo);
+      await expect.element(unknown).not.toBeInTheDocument();
     });
   }).pipe(Effect.scoped),
 );

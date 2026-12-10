@@ -40,6 +40,7 @@ export function ConfirmByCard({
         value={code}
         onChangeText={setCode}
         onSubmitEditing={() => void submit()}
+        readOnly={result.waiting}
         invalid={Option.isSome(keyReason) || result.pipe(reasonOf, Option.isSome)}
       />
       <KeyProblem reason={keyReason} />
