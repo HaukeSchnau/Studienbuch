@@ -27,11 +27,21 @@ const releaseCaches = () =>
 const ownCache = () =>
   releaseCaches().then((names) => names.find((name) => name.endsWith(`-${release.version}`)));
 
+// `addAll` stores all of a release's files or none, so a cache an install opened and then failed
+// to fill, or was stopped filling, is empty. The next install drops it before it looks for its own,
+// so no install or activation counts on a release it never kept.
+const dropEmpty = async () => {
+  for (const name of await releaseCaches()) {
+    if ((await (await caches.open(name)).keys()).length === 0) await caches.delete(name);
+  }
+};
+
 self.addEventListener("install", (event) => {
   if (!built) return;
 
   event.waitUntil(
-    ownCache()
+    dropEmpty()
+      .then(ownCache)
       .then(async (existing) => {
         if (existing !== undefined) return;
 
