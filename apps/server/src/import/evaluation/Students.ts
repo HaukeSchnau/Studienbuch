@@ -239,6 +239,39 @@ export const choose = (
   };
 };
 
+/** A Kurswahl taken again within `term`, from `weeks`, which holds from `from` in `week` on. */
+export interface Rechoice {
+  readonly term: string | undefined;
+  readonly from: string;
+  readonly week: string;
+  readonly weeks: ReadonlyArray<string>;
+}
+
+/**
+ * The Kurswahl a student takes again within a term, as the app asks after a change of class: for
+ * each class of theirs that starts after the term's opening weeks, the term's first two full weeks
+ * from its start on (`fullWeeks`), where the capture has them.
+ */
+export const rechoices = (
+  student: Pick<Truth.View, "classes">,
+  calendar: {
+    readonly termOf: (day: string) => string | undefined;
+    readonly opening: (term: string | undefined) => ReadonlySet<string>;
+    readonly fullWeeks: (term: string | undefined, from: string) => ReadonlyArray<string>;
+  },
+): ReadonlyArray<Rechoice> =>
+  [...new Set(student.classes.map(({ start }) => start))].toSorted().flatMap((from) => {
+    const term = calendar.termOf(from);
+    const lastOpening = [...calendar.opening(term)].toSorted().at(-1);
+    const weeks = calendar.fullWeeks(term, from).slice(0, 2);
+    // A class can start on a day the capture lacks, such as a Saturday.
+    const week = Option.match(decodeDate(from), { onNone: () => "", onSome: CivilTime.isoWeek });
+
+    return lastOpening !== undefined && lastOpening < week && weeks.length === 2
+      ? [{ term, from, week, weeks }]
+      : [];
+  });
+
 /**
  * A student's week: their entries of it against the lessons of the courses they take on each
  * day, hidden days aside.

@@ -23,6 +23,7 @@ export const {
   WeekLabel,
   ImportStatus,
   Lesson,
+  Exam,
   Notebook,
   NotebookProfile,
   Enrollment,

@@ -91,7 +91,7 @@ const blocks = [
   { start: at(9, 50), end: at(11, 20) },
   { start: at(11, 40), end: at(13, 10) },
   { start: at(13, 50), end: at(14, 35) },
-];
+] as const;
 
 /**
  * Monday to Friday, the subjects of each block. Lena's and Tom's own courses share a block, so each
@@ -195,13 +195,23 @@ const week = Effect.fn("DemoSchool.week")(function* (around: CivilTime.PlainDate
   return lessons;
 }, Effect.orDie);
 
+/** Friday's Mathematik is a Klausur, in the first block. */
+const exams = Effect.fn("DemoSchool.exams")(function* (around: CivilTime.PlainDate) {
+  const date = yield* encodeDate(CivilTime.addDays(Timetable.schoolWeek(around), 4));
+  const courseId = course("ma");
+
+  return {
+    [courseId]: { [`${courseId}-${date}-exam`]: { courseId, date, ...blocks[0], kind: "Klausur" } },
+  };
+}, Effect.orDie);
+
 /** Today at the demo school, by the clock. */
 export const today = Schools.today(school);
 
 /**
  * The school's rows for the school year that holds `date`, with both terms offering every course,
- * the lessons of its school week with its A or B, a Stand read now that covers the week, and three
- * days off in the week after, which a seed in a later week moves along.
+ * the lessons of its school week with its A or B and a Klausur, a Stand read now that covers the
+ * week, and three days off in the week after, which a seed in a later week moves along.
  */
 export const data = Effect.fn("DemoSchool.data")(function* (date: CivilTime.PlainDate) {
   const simple = yield* Schools.simple({ id, school, today: date, gradeLevel, subjects });
@@ -234,6 +244,7 @@ export const data = Effect.fn("DemoSchool.data")(function* (date: CivilTime.Plai
         },
       },
       lessons: yield* week(date),
+      exams: yield* exams(date),
       importStatus: {
         observedAt: DateTime.formatIso(yield* DateTime.now),
         coveredUntil: yield* encodeDate(CivilTime.addDays(monday, 4)),

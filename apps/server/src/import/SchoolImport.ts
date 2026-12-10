@@ -114,7 +114,11 @@ export const ImportedExam = Schema.Struct({
   date: Day,
   start: CivilTime.TimeOfDay,
   end: CivilTime.TimeOfDay,
+  /** The school's name for its kind, such as "Klausur Sek2". Checkpoints before M2.7 lack it. */
+  kind: Schema.optional(Schema.String),
 });
+
+export type ImportedExam = typeof ImportedExam.Type;
 
 export const ImportedTeacher = Schema.Struct({
   id: Ids.Id,

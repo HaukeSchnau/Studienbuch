@@ -1296,6 +1296,7 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
               "Closure",
               "Course",
               "CourseOffering",
+              "Exam",
               "ImportStatus",
               "Lesson",
               "Room",
