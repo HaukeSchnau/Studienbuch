@@ -52,7 +52,7 @@ export class NoAdmissionYet extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("AccessCommand.NoAdmissionYet", { school: Schema.String }) {
   override get [CliError.userMessage]() {
-    return `${this.school} has no signed AVV on record, so nobody is admitted to it. Until then, --owner admits only the owner's own accounts.`;
+    return `${this.school} has no signed AVV on record, so only the owner's own accounts can be admitted to it, with --owner.`;
   }
 }
 
@@ -62,7 +62,7 @@ export class NoCodesYet extends Schema.TaggedError<NoCodesYet, { readonly brand:
   { school: Schema.String },
 ) {
   override get [CliError.userMessage]() {
-    return `${this.school} has no signed AVV on record, so it gets no access codes. Once the school has signed, record it with: access avv record --school ${this.school} --signed-on <YYYY-MM-DD> --by <your name>`;
+    return `${this.school} has no signed AVV on record, so it gets no access codes. Once the school has signed the AVV and its Schulleitung has approved using Studienbuch, record it with: access avv record --school ${this.school} --signed-on <YYYY-MM-DD> --by <your name>`;
   }
 }
 
@@ -338,7 +338,7 @@ const recordAgreement = Effect.fn("AccessCommand.recordAgreement")(function* (op
   yield* ProcessingAgreement.set(school, signedOn, by);
 
   yield* Console.log(
-    `Recorded ${school}'s AVV as signed on ${CivilTime.format(signedOn.value)}. The console now makes its access codes and admits its students.`,
+    `Recorded that ${school} signed the AVV and its Schulleitung approved Studienbuch on ${CivilTime.format(signedOn.value)}. The console now makes its access codes and admits its students.`,
   );
 });
 
@@ -389,7 +389,9 @@ const agreement = Command.make("avv").pipe(
       { school: Flag.String("school"), signedOn: Flag.String("signed-on"), by },
       recordAgreement,
     ).pipe(
-      Command.withDescription("Records the day the school signed its AVV, such as 2027-01-15"),
+      Command.withDescription(
+        "Records the day the school had signed its AVV and its Schulleitung had approved using Studienbuch, such as 2027-01-15",
+      ),
     ),
     Command.make("clear", { school: Flag.String("school"), by }, clearAgreement).pipe(
       Command.withDescription(
