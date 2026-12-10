@@ -124,6 +124,12 @@ export interface Options {
   readonly lifecycle: Ports.Lifecycle["Service"];
   /** Emits after each local write. */
   readonly writes: Stream.Stream<void>;
+  /**
+   * Pull to refresh. Each asks for a round at once, waking a waiting backoff, and completes when a
+   * round that started after it ends, when the attempt ends without one, or at once while the
+   * device may not connect.
+   */
+  readonly refreshes: Stream.Stream<Deferred.Deferred<void>>;
   /** The engine's offline latch: while true, the device stays disconnected. */
   readonly offline: SubscriptionRef.SubscriptionRef<boolean>;
   readonly report: (connection: Connection) => Effect.Effect<void>;
@@ -276,6 +282,43 @@ export const run = Effect.fnUntraced(function* (options: Options) {
     Effect.forkScoped,
   );
 
+  /** Refreshes that wait for a round to start. */
+  let asked: Array<Deferred.Deferred<void>> = [];
+  let stopped = false;
+
+  const answer = (refreshes: ReadonlyArray<Deferred.Deferred<void>>) =>
+    Effect.forEach(refreshes, (each) => Deferred.succeed(each, undefined), {
+      concurrency: "unbounded",
+      discard: true,
+    });
+
+  const answerAsked = Effect.suspend(() => {
+    const waiting = asked;
+    asked = [];
+
+    return answer(waiting);
+  });
+
+  // A refresh goes in before the check, so a change of conditions after it still answers it.
+  yield* options.refreshes.pipe(
+    Stream.runForEach((refresh) =>
+      Effect.gen(function* () {
+        asked.push(refresh);
+
+        if (stopped || !ready(yield* SubscriptionRef.get(conditions))) return yield* answerAsked;
+        yield* Queue.offer(wakeups, "reset");
+        yield* Queue.offer(rounds, undefined);
+      }),
+    ),
+    Effect.forkScoped,
+  );
+
+  yield* SubscriptionRef.changes(conditions).pipe(
+    Stream.filter((current) => !ready(current)),
+    Stream.runForEach(() => answerAsked),
+    Effect.forkScoped,
+  );
+
   /**
    * Rounds over one link until `stop` completes. Nothing interrupts a round: a page commits
    * together with its settled commands and their handles, and a round on a dead socket fails by
@@ -310,7 +353,10 @@ export const run = Effect.fnUntraced(function* (options: Options) {
 
       if (Option.isSome(stopped)) return stopped.value;
       yield* Queue.clear(rounds);
+      const answering = asked;
+      asked = [];
       const exit = yield* Effect.exit(options.replicate(link.remote));
+      yield* answer(answering);
 
       if (Exit.isSuccess(exit)) {
         switch (exit.value) {
@@ -483,6 +529,9 @@ export const run = Effect.fnUntraced(function* (options: Options) {
         return yield* attempt(stop, token);
       }),
     );
+
+    stopped = end._tag === "Stopped";
+    yield* answerAsked;
 
     switch (end._tag) {
       case "Stopped":

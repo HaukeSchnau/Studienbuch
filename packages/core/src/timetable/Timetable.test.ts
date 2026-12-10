@@ -659,15 +659,15 @@ describe("Timetable.staleSince", () => {
       stale: "fresh",
     },
     {
-      name: "is quiet until 06:30",
+      name: "is quiet until 06:00",
       read: berlin("2026-11-18", "21:50"),
-      now: berlin("2026-11-19", "06:29"),
+      now: berlin("2026-11-19", "05:59"),
       stale: "fresh",
     },
     {
-      name: "says yesterday's read from 06:30",
+      name: "says yesterday's read from 06:00, when the nightly run failed",
       read: berlin("2026-11-18", "21:50"),
-      now: berlin("2026-11-19", "06:30"),
+      now: berlin("2026-11-19", "06:00"),
       stale: "2026-11-18 21:50",
     },
   ])("$name", ({ read, now, stale }) => {

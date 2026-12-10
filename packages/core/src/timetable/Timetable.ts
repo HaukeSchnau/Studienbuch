@@ -473,8 +473,9 @@ export const week = <A extends Timed>(plan: Plan<A>, monday: CivilTime.PlainDate
 export const staleAfter = 60 * minute;
 
 // The import sleeps at night, so a Stand that ages then would be noise. Wall-clock times at the
-// school. M2.6 settles the exact thresholds.
-const awake = { from: (6 * 60 + 30) * minute, until: 22 * 60 * minute };
+// school. A healthy import at IGS keeps its Stand under an hour old from 05:31 to 22:20
+// (`IgsLilienthal.test.ts`), so the window leaves the nightly run half an hour and closes before.
+const awake = { from: 6 * 60 * minute, until: 22 * 60 * minute };
 
 /**
  * When the import last read the school's timetable, as the school's clock showed it, once that is

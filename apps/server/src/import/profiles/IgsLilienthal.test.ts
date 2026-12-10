@@ -1,4 +1,5 @@
 import { assert, describe, expect, it } from "@effect/vitest";
+import { School, Timetable } from "@stu/core";
 import * as Cron from "effect/Cron";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -210,6 +211,58 @@ describe("IgsLilienthal", () => {
         clashes: [],
         held: true,
       });
+    },
+  );
+
+  // A run publishes the Stand of its start once `statusStep` has passed since the last one, and the
+  // devices hold it within a minute. A run that starts a few seconds early misses the step by a
+  // hair, so here only the run after it publishes: a Stand every 40 minutes. On beta (27.11. to
+  // 10.12.) every run ended within 27 seconds. A normal day, and the two on which the clocks change.
+  it.each(["2026-11-02", "2026-03-29", "2026-10-25"])(
+    "shows no Stand on %s while every run publishes",
+    (date) => {
+      const { school } = IgsLilienthal.profile;
+      const noon = DateTime.makeUnsafe(`${date}T12:00:00Z`);
+      const start = ImportRun.endOfDay(school, DateTime.subtract(noon, { days: 1 }));
+      const end = ImportRun.endOfDay(school, noon);
+      const since = DateTime.subtract(start, { days: 1 });
+
+      const starts = Object.values(IgsLilienthal.schedule)
+        .flatMap(({ cron }) => {
+          const each: Array<number> = [];
+
+          for (const next of Cron.sequence(cron, since)) {
+            if (next.getTime() >= DateTime.toEpochMillis(end)) break;
+
+            each.push(next.getTime());
+          }
+
+          return each;
+        })
+        .toSorted((a, b) => a - b);
+
+      const published: Array<number> = [];
+
+      for (const at of starts) {
+        const last = published.at(-1);
+
+        if (last === undefined || at - last > Duration.toMillis(ImportRun.statusStep)) {
+          published.push(at);
+        }
+      }
+
+      const shown: Array<string> = [];
+
+      for (let at = DateTime.toEpochMillis(start); at < DateTime.toEpochMillis(end); at += 60_000) {
+        const observedAt = published.findLast((stand) => stand + 60_000 <= at);
+        const now = School.now(school, at);
+
+        if (observedAt !== undefined && Option.isSome(Timetable.staleSince(observedAt, now))) {
+          shown.push(DateTime.formatIso(DateTime.makeUnsafe(at)));
+        }
+      }
+
+      expect(shown).toEqual([]);
     },
   );
 });
