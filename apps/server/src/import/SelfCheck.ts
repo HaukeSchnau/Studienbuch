@@ -47,6 +47,11 @@ export const Measured = Schema.Struct({
   courseIdentity: Report.Identity,
   /** School days of the night's views that WebUntis hid from the account. */
   hiddenDays: Schema.Int,
+  /**
+   * The term's school days before the night's whose stored views the rule on entries shown
+   * beyond their group judged with, and the students they held. Older runs have none.
+   */
+  earlier: Schema.optional(Schema.Struct({ days: Schema.Int, students: Schema.Int })),
 });
 
 export type Measured = typeof Measured.Type;
@@ -70,6 +75,14 @@ export interface Input {
   readonly classify: SchoolProfile.SchoolProfile["classify"];
   /** Today to the last day the run read. */
   readonly days: CivilTime.DateRange;
+  /**
+   * The term's school days before `days` that the store holds views of, each with the views it
+   * holds. A day a student has no view of counts as hidden for them.
+   */
+  readonly earlier: ReadonlyArray<{
+    readonly day: string;
+    readonly students: ReadonlyArray<Truth.View>;
+  }>;
   readonly kept: ReadonlyArray<Kept>;
 }
 
@@ -110,6 +123,43 @@ const fullWeeks = (
 const keyOf = (student: number, term: string) => `${student} ${term}`;
 
 /**
+ * The night's views without the entries WebUntis shows beyond their group (`Students.attended`),
+ * judged with the earlier days too, as the harness judges a whole corpus. An earlier day a student
+ * has no view of counts as hidden for them, and only the night's entries stay.
+ */
+export const attended = (input: Pick<Input, "students" | "earlier" | "terms">) => {
+  const earlier = input.earlier.map(({ day, students }) => ({
+    day,
+    of: new Map(students.map((view) => [view.id, view])),
+  }));
+
+  const judged = Students.attended(
+    input.students.map((view) => {
+      const before = earlier.map(({ day, of }) => ({ day, view: of.get(view.id) }));
+
+      return {
+        ...view,
+        entries: [...before.flatMap((each) => each.view?.entries ?? []), ...view.entries],
+        weeks: new Set([...before.flatMap((each) => [...(each.view?.weeks ?? [])]), ...view.weeks]),
+        hidden: new Set([
+          ...before.flatMap((each) =>
+            each.view === undefined ? [each.day] : [...each.view.hidden],
+          ),
+          ...view.hidden,
+        ]),
+      };
+    }),
+    (date) => input.terms.find(({ start, end }) => start <= date && date <= end)?.id,
+  );
+
+  return input.students.map((view, n) => {
+    const own = new Set(view.entries);
+
+    return { ...view, entries: (judged[n]?.entries ?? []).filter((entry) => own.has(entry)) };
+  });
+};
+
+/**
  * The night's measures, and the Kurswahlen to keep: those of terms that haven't ended, with one
  * taken for every student the night shows on both of a term's opening weeks for the first time.
  */
@@ -117,10 +167,7 @@ export const score = (input: Input) => {
   const weeks = fullWeeks(input.days, input.terms);
   const today = CivilTime.format(input.days.start);
 
-  const students = Students.attended(
-    input.students,
-    (date) => input.terms.find(({ start, end }) => start <= date && date <= end)?.id,
-  );
+  const students = attended(input);
 
   const weekOf = new Map(
     weeks.flatMap(({ week, dates }) => [...dates].map((date) => [date, week])),
@@ -281,6 +328,11 @@ export const score = (input: Input) => {
         merged: identity.merged,
       },
       hiddenDays: students.reduce((count, { hidden }) => count + hidden.size, 0),
+      earlier: {
+        days: input.earlier.filter(({ students: held }) => held.length > 0).length,
+        students: new Set(input.earlier.flatMap(({ students: held }) => held.map(({ id }) => id)))
+          .size,
+      },
     },
     kept: [...kept.values()].toSorted(
       (a, b) => a.term.localeCompare(b.term) || a.student - b.student,
