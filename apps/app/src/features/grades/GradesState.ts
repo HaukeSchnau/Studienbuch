@@ -5,6 +5,7 @@ import {
   Exam,
   ExamSubjects,
   Grade,
+  type GradeRules,
   Notebook,
   School,
   Subject,
@@ -342,15 +343,15 @@ export const save = Atom.family((accountId: string) =>
   ),
 );
 
-/** Makes the course's subject P1 or P2, or neither with `null`, on this device at once. */
+/** Makes the course's subject one of P1 to P5, or none with `null`, on this device at once. */
 export const markExamSubject = Atom.family((accountId: string) =>
   runtime(accountId).fn<{
     readonly notebook: Notebook.Id;
     readonly subjectId: string;
-    readonly examSubject: ExamSubjects.Marked | null;
+    readonly examSubject: GradeRules.ExamSubject | null;
   }>()(({ notebook, subjectId, examSubject }) =>
     Effect.flatMap(SyncClient.Service, (sync) =>
-      sync.mutate(ExamSubjects.mark, {
+      sync.mutate(ExamSubjects.choose, {
         notebook,
         subjectId: Subject.Id.make(subjectId),
         examSubject,

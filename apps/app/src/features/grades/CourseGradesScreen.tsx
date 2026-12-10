@@ -1,5 +1,6 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import type { ExamSubjects, GradeRules } from "@stu/core";
+import type { GradeRules } from "@stu/core";
+import { GradeText } from "@stu/domain-ui/grade/GradeText";
 import { ExamList, GradeList, StandTiles } from "@stu/domain-ui/grade/CourseGrades";
 import { SubjectMarker } from "@stu/domain-ui/subject/SubjectMarker";
 import { Button } from "@stu/ui/Button";
@@ -66,7 +67,7 @@ function AccountCourse({
 
   const scale = Option.flatMap(term, Gradebook.scale);
 
-  // P1 and P2 are marked by subject, where Block I weighs the term's Schnitt.
+  // P1 to P5 are marked by subject, in the Qualifikationsphase.
   const marking = Option.all({ held: reading, book: term, chosen: course }).pipe(
     Option.flatMap(({ held, book, chosen }) =>
       book.examSubjects && chosen.chosen && chosen.subjectId !== undefined
@@ -156,7 +157,7 @@ function AccountCourse({
                   }
                 />
                 <Text variant="footnote" style={{ color: color.inkSoft }}>
-                  P1 und P2 zählen im Semesterschnitt doppelt.
+                  P1 und P2 zählen im Semesterschnitt und im Abitur doppelt.
                 </Text>
               </View>
             ),
@@ -168,16 +169,18 @@ function AccountCourse({
 }
 
 /** The choice's value for a course's mark: 0 for none. */
-const markOf = (examSubject: GradeRules.ExamSubject | undefined): ExamSubjects.Marked | 0 =>
-  examSubject === 1 || examSubject === 2 ? examSubject : 0;
+const markOf = (examSubject: GradeRules.ExamSubject | undefined): GradeRules.ExamSubject | 0 =>
+  examSubject ?? 0;
 
 const examSubjects: ReadonlyArray<{
-  readonly value: ExamSubjects.Marked | 0;
+  readonly value: GradeRules.ExamSubject | 0;
   readonly label: string;
 }> = [
   { value: 0, label: "Nein" },
-  { value: 1, label: "P1" },
-  { value: 2, label: "P2" },
+  ...([1, 2, 3, 4, 5] as const).map((each) => ({
+    value: each,
+    label: GradeText.examSubject(each),
+  })),
 ];
 
 const styles = StyleSheet.create({

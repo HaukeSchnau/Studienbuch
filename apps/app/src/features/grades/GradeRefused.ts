@@ -58,7 +58,9 @@ export const change = (
     value: undefined,
   }));
 
-  if (rejected.name === ExamSubjects.mark.name) return examSubject(args.subjectId, held);
+  if (rejected.name === ExamSubjects.choose.name || rejected.name === ExamSubjects.mark.name) {
+    return examSubject(args.subjectId, held);
+  }
 
   if (verb === undefined) return "Eine Änderung";
 

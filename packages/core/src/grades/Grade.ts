@@ -270,6 +270,7 @@ export const mutatorNames: ReadonlySet<string> = new Set([
   record.name,
   update.name,
   remove.name,
+  ExamSubjects.choose.name,
   ExamSubjects.mark.name,
 ]);
 

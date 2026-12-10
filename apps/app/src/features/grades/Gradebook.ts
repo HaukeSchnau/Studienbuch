@@ -1,4 +1,4 @@
-import { CivilTime, Grade, GradeRules, Standing, Subject, type Term } from "@stu/core";
+import { Abitur, CivilTime, Grade, GradeRules, Standing, Subject, type Term } from "@stu/core";
 import type { ExamLine } from "@stu/domain-ui/exam/ExamLine";
 import type { CourseLine } from "@stu/domain-ui/grade/GradeOverview";
 import type { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
@@ -75,7 +75,7 @@ export interface TermBook {
   /** The term's chosen courses, and a dropped one that still has grades, by subject. */
   readonly courses: ReadonlyArray<CourseBook>;
   readonly average: Option.Option<Standing.Average>;
-  /** Block I weighs the term's Schnitt, so the student may mark P1 and P2. */
+  /** A Halbjahr of the Qualifikationsphase: Block I weighs its Schnitt, and it counts for the Abitur. */
   readonly examSubjects: boolean;
 }
 
@@ -173,6 +173,40 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
     ),
     examSubjects: blockI,
   };
+};
+
+/**
+ * Where the Qualifikationsphase leads (`Abitur.project`): each of its terms' chosen courses with a
+ * Stand, by subject. None before the student chose courses for one.
+ */
+export const abitur = (
+  books: ReadonlyArray<TermBook>,
+  examSubjects: Source["examSubjects"],
+): Option.Option<Abitur.Projection> => {
+  const qualifying = books.filter((book) => book.examSubjects);
+
+  return qualifying.length === 0
+    ? Option.none()
+    : Option.some(
+        Abitur.project({
+          halbjahre: qualifying.map(
+            (book) =>
+              new Map(
+                book.courses.flatMap((course) =>
+                  course.chosen
+                    ? Option.toArray(
+                        Option.map(Standing.value(course.standing), (value) => [
+                          course.subjectId ?? course.id,
+                          { value, estimated: course.standing._tag === "Estimated" },
+                        ]),
+                      )
+                    : [],
+                ),
+              ),
+          ),
+          examSubjects,
+        }),
+      );
 };
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { CivilTime, type GradeRules, SchoolYear, Term } from "@stu/core";
+import { Abitur, CivilTime, type GradeRules, SchoolYear, Term } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
@@ -155,6 +155,41 @@ describe("Gradebook.terms", () => {
       "Mathematik None 2",
     ]);
     expect(book?.average).toEqual(Option.none());
+  });
+});
+
+describe("Gradebook.abitur", () => {
+  const books = (gradeLevel: number) =>
+    Gradebook.terms({
+      ...source,
+      enrollments: [{ termId: winter.id, gradeLevel, courseIds: ["ma-1", "de-1"] }],
+    });
+
+  const marks = new Map<string, GradeRules.ExamSubject>([
+    ["ma", 1],
+    ["de", 2],
+    ["en", 3],
+    ["bi", 4],
+    ["ge", 5],
+  ]);
+
+  it("projects nothing before the Qualifikationsphase", () => {
+    expect(Gradebook.abitur(books(11), marks)).toEqual(Option.none());
+  });
+
+  it("counts the chosen courses by subject, so a dropped one's Stand stays out", () => {
+    expect(Gradebook.abitur(books(12), marks)).toEqual(
+      Option.some(
+        Abitur.Projection.Waiting({
+          subjects: [
+            { examSubject: 3, subject: "en" },
+            { examSubject: 4, subject: "bi" },
+            { examSubject: 5, subject: "ge" },
+          ],
+          others: true,
+        }),
+      ),
+    );
   });
 });
 

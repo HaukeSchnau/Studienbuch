@@ -58,10 +58,10 @@ const recorded = Schema.encodeSync(Grade.record.args)({
   date,
 });
 
-const marked = Schema.encodeSync(ExamSubjects.mark.args)({
+const marked = Schema.encodeSync(ExamSubjects.choose.args)({
   notebook,
   subjectId: Subject.Id.make("ma"),
-  examSubject: 1,
+  examSubject: 4,
 });
 
 describe("GradeRefused.change", () => {
@@ -79,7 +79,13 @@ describe("GradeRefused.change", () => {
       { notebook, id: "c7e1d2f3-4a5b-4c6d-8e7f-9a0b1c2d3e4f" },
       "Gelöscht: eine Note",
     ],
-    ["a Prüfungsfach", ExamSubjects.mark.name, marked, "Prüfungsfach: Mathematik"],
+    ["a Prüfungsfach", ExamSubjects.choose.name, marked, "Prüfungsfach: Mathematik"],
+    [
+      "a Prüfungsfach the app before P3 marked",
+      ExamSubjects.mark.name,
+      marked,
+      "Prüfungsfach: Mathematik",
+    ],
     ["another mutator", Homework.delete.name, { notebook, id }, "Eine Änderung"],
   ])("names %s", (_, name, args, line) => {
     expect(GradeRefused.change({ name, args }, held)).toBe(line);
