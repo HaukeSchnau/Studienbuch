@@ -70,7 +70,14 @@ describe("Platform.spec", () => {
     );
     assert.deepStrictEqual(JSON.parse(spec.env.STUDIENBUCH_NATIVE_APPS ?? "null"), {
       ios: ["2243J9RD68.dev.schnau.studienbuch"],
-      android: [],
+      android: [
+        {
+          package: "dev.schnau.studienbuch",
+          sha256: [
+            "89:32:C3:C4:EC:3E:FA:61:76:8A:75:26:03:F2:77:40:9A:AD:E8:D6:AB:1E:4E:B8:47:98:65:89:F5:B0:47:B7",
+          ],
+        },
+      ],
     });
   });
 
