@@ -395,6 +395,7 @@ overrides:
 
 patchedDependencies:
   '@better-auth/passkey@1.7.14': 277b126eb46bab3ddca8199605a3b0d1d3341461d937324ccd7b97ad27f82f70
+  '@effect/sql-sqlite-wasm@4.0.7': 7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912
   expo-router@58.0.27: 2ed1bbc6401cc3c0aae70e03e5d001ed2e0c33a32fa01b0b4045268047d49483
 
 importers:
@@ -436,7 +437,7 @@ importers:
         version: 4.0.7(effect@4.0.7)(react@19.3.0)(scheduler@0.28.0)
       '@effect/sql-sqlite-wasm':
         specifier: 'catalog:'
-        version: 4.0.7(@effect/wa-sqlite@0.2.1)(effect@4.0.7)
+        version: 4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.2.1)(effect@4.0.7)
       '@effect/wa-sqlite':
         specifier: 'catalog:'
         version: 0.2.1
@@ -572,10 +573,10 @@ importers:
         version: 5.1.1(@types/node@26.6.5)(jiti@2.7.0)(playwright@1.64.1)(terser@5.51.2)(vitest@5.1.1)(yaml@2.9.1)
       drizzle-kit:
         specifier: 'catalog:'
-        version: 1.0.0-rc.5(drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.2.1)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7))
+        version: 1.0.0-rc.5(drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.2.1)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7))
       drizzle-orm:
         specifier: 'catalog:'
-        version: 1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.2.1)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)
+        version: 1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.2.1)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)
       playwright:
         specifier: 'catalog:'
         version: 1.64.1
@@ -590,7 +591,7 @@ importers:
         version: 1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5)
       '@better-auth/passkey':
         specifier: 'catalog:'
-        version: 1.7.14(patch_hash=277b126eb46bab3ddca8199605a3b0d1d3341461d937324ccd7b97ad27f82f70)(@better-auth/core@1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-auth@1.7.14(2a29b37d459ae216588287aac2e6b8e9))(better-call@1.4.4(zod@4.6.7))(nanostores@1.5.5)
+        version: 1.7.14(patch_hash=277b126eb46bab3ddca8199605a3b0d1d3341461d937324ccd7b97ad27f82f70)(@better-auth/core@1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-auth@1.7.14(d8d6f7261ecafbd2bda9b2e8064e60e4))(better-call@1.4.4(zod@4.6.7))(nanostores@1.5.5)
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.0.7(effect@4.0.7)(redis@6.3.0)
@@ -617,13 +618,13 @@ importers:
         version: 0.3.1
       better-auth:
         specifier: 'catalog:'
-        version: 1.7.14(2a29b37d459ae216588287aac2e6b8e9)
+        version: 1.7.14(d8d6f7261ecafbd2bda9b2e8064e60e4)
       better-call:
         specifier: 'catalog:'
         version: 1.4.4(zod@4.6.7)
       drizzle-orm:
         specifier: 'catalog:'
-        version: 1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)
+        version: 1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)
       effect:
         specifier: 'catalog:'
         version: 4.0.7
@@ -645,7 +646,7 @@ importers:
         version: 8.23.1
       drizzle-kit:
         specifier: 'catalog:'
-        version: 1.0.0-rc.5(drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7))
+        version: 1.0.0-rc.5(drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7))
       vite-plus:
         specifier: 'catalog:'
         version: 1.8.0(@types/node@26.6.5)(@vitest/browser-playwright@5.1.1)(@vitest/ui@5.1.1)(jiti@2.7.0)(playwright@1.64.1)(terser@5.51.2)(yaml@2.9.1)
@@ -799,7 +800,7 @@ importers:
         version: link:../e2ee
       drizzle-orm:
         specifier: 'catalog:'
-        version: 1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.2.1)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)
+        version: 1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.2.1)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)
       effect:
         specifier: 'catalog:'
         version: 4.0.7
@@ -818,7 +819,7 @@ importers:
         version: 4.0.7(effect@4.0.7)
       '@effect/sql-sqlite-wasm':
         specifier: 'catalog:'
-        version: 4.0.7(@effect/wa-sqlite@0.2.1)(effect@4.0.7)
+        version: 4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.2.1)(effect@4.0.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.0.7(effect@4.0.7)(vitest@5.1.1)
@@ -833,7 +834,7 @@ importers:
         version: 26.6.5
       drizzle-kit:
         specifier: 'catalog:'
-        version: 1.0.0-rc.5(drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.2.1)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7))
+        version: 1.0.0-rc.5(drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.2.1)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7))
       vite-plus:
         specifier: 'catalog:'
         version: 1.8.0(@types/node@26.6.5)(@vitest/browser-playwright@5.1.1)(@vitest/ui@5.1.1)(jiti@2.7.0)(playwright@1.64.1)(terser@5.51.2)(yaml@2.9.1)
@@ -6465,12 +6466,12 @@ snapshots:
       nanostores: 1.5.5
       zod: 4.6.7
 
-  '@better-auth/drizzle-adapter@1.7.14(@better-auth/core@1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.1)(drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7))':
+  '@better-auth/drizzle-adapter@1.7.14(@better-auth/core@1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.1)(drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7))':
     dependencies:
       '@better-auth/core': 1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5)
       '@better-auth/utils': 0.5.1
     optionalDependencies:
-      drizzle-orm: 1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)
+      drizzle-orm: 1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)
 
   '@better-auth/kysely-adapter@1.7.14(@better-auth/core@1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.1)(kysely@0.29.7)':
     dependencies:
@@ -6489,14 +6490,14 @@ snapshots:
       '@better-auth/core': 1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5)
       '@better-auth/utils': 0.5.1
 
-  '@better-auth/passkey@1.7.14(patch_hash=277b126eb46bab3ddca8199605a3b0d1d3341461d937324ccd7b97ad27f82f70)(@better-auth/core@1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-auth@1.7.14(2a29b37d459ae216588287aac2e6b8e9))(better-call@1.4.4(zod@4.6.7))(nanostores@1.5.5)':
+  '@better-auth/passkey@1.7.14(patch_hash=277b126eb46bab3ddca8199605a3b0d1d3341461d937324ccd7b97ad27f82f70)(@better-auth/core@1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-auth@1.7.14(d8d6f7261ecafbd2bda9b2e8064e60e4))(better-call@1.4.4(zod@4.6.7))(nanostores@1.5.5)':
     dependencies:
       '@better-auth/core': 1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5)
       '@better-auth/utils': 0.5.1
       '@better-fetch/fetch': 1.3.3
       '@simplewebauthn/browser': 13.3.0
       '@simplewebauthn/server': 13.3.3
-      better-auth: 1.7.14(2a29b37d459ae216588287aac2e6b8e9)
+      better-auth: 1.7.14(d8d6f7261ecafbd2bda9b2e8064e60e4)
       better-call: 1.4.4(zod@4.6.7)
       nanostores: 1.5.5
       zod: 4.6.7
@@ -6566,13 +6567,13 @@ snapshots:
     dependencies:
       effect: 4.0.7
 
-  '@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.1.2)(effect@4.0.7)':
+  '@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.1.2)(effect@4.0.7)':
     dependencies:
       '@effect/wa-sqlite': 0.1.2
       effect: 4.0.7
     optional: true
 
-  '@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.2.1)(effect@4.0.7)':
+  '@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.2.1)(effect@4.0.7)':
     dependencies:
       '@effect/wa-sqlite': 0.2.1
       effect: 4.0.7
@@ -8652,10 +8653,10 @@ snapshots:
 
   baseline-browser-mapping@2.11.33: {}
 
-  better-auth@1.7.14(2a29b37d459ae216588287aac2e6b8e9):
+  better-auth@1.7.14(d8d6f7261ecafbd2bda9b2e8064e60e4):
     dependencies:
       '@better-auth/core': 1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5)
-      '@better-auth/drizzle-adapter': 1.7.14(@better-auth/core@1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.1)(drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7))
+      '@better-auth/drizzle-adapter': 1.7.14(@better-auth/core@1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.1)(drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7))
       '@better-auth/kysely-adapter': 1.7.14(@better-auth/core@1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.1)(kysely@0.29.7)
       '@better-auth/memory-adapter': 1.7.14(@better-auth/core@1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.1)
       '@better-auth/mongo-adapter': 1.7.14(@better-auth/core@1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.4(zod@4.6.7))(jose@6.2.13)(kysely@0.29.7)(nanostores@1.5.5))(@better-auth/utils@0.5.1)
@@ -8673,8 +8674,8 @@ snapshots:
       zod: 4.6.7
     optionalDependencies:
       '@tanstack/react-start': 1.169.4(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.5)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)
-      drizzle-kit: 1.0.0-rc.5(drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7))
-      drizzle-orm: 1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)
+      drizzle-kit: 1.0.0-rc.5(drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7))
+      drizzle-orm: 1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)
       pg: 8.23.1
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
@@ -8955,20 +8956,20 @@ snapshots:
       domelementtype: 2.3.0
       domhandler: 5.0.3
 
-  drizzle-kit@1.0.0-rc.5(drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)):
+  drizzle-kit@1.0.0-rc.5(drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)):
     optionalDependencies:
-      drizzle-orm: 1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)
+      drizzle-orm: 1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)
 
-  drizzle-kit@1.0.0-rc.5(drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.2.1)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)):
+  drizzle-kit@1.0.0-rc.5(drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.2.1)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)):
     optionalDependencies:
-      drizzle-orm: 1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.2.1)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)
+      drizzle-orm: 1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.2.1)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7)
 
-  drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7):
+  drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.1.2)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7):
     optionalDependencies:
       '@effect/sql-pg': 4.0.7(effect@4.0.7)
       '@effect/sql-pglite': 4.0.7(effect@4.0.7)
       '@effect/sql-sqlite-node': 4.0.7(effect@4.0.7)
-      '@effect/sql-sqlite-wasm': 4.0.7(@effect/wa-sqlite@0.1.2)(effect@4.0.7)
+      '@effect/sql-sqlite-wasm': 4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.1.2)(effect@4.0.7)
       '@electric-sql/pglite': 0.5.13
       '@types/pg': 8.23.1
       effect: 4.0.7
@@ -8976,12 +8977,12 @@ snapshots:
       pg: 8.23.1
       zod: 4.6.7
 
-  drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(@effect/wa-sqlite@0.2.1)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7):
+  drizzle-orm@1.0.0-rc.5(@effect/sql-pg@4.0.7(effect@4.0.7))(@effect/sql-pglite@4.0.7(effect@4.0.7))(@effect/sql-sqlite-node@4.0.7(effect@4.0.7))(@effect/sql-sqlite-wasm@4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.2.1)(effect@4.0.7))(@electric-sql/pglite@0.5.13)(@types/pg@8.23.1)(effect@4.0.7)(expo-sqlite@58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(pg@8.23.1)(zod@4.6.7):
     optionalDependencies:
       '@effect/sql-pg': 4.0.7(effect@4.0.7)
       '@effect/sql-pglite': 4.0.7(effect@4.0.7)
       '@effect/sql-sqlite-node': 4.0.7(effect@4.0.7)
-      '@effect/sql-sqlite-wasm': 4.0.7(@effect/wa-sqlite@0.2.1)(effect@4.0.7)
+      '@effect/sql-sqlite-wasm': 4.0.7(patch_hash=7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912)(@effect/wa-sqlite@0.2.1)(effect@4.0.7)
       '@electric-sql/pglite': 0.5.13
       '@types/pg': 8.23.1
       effect: 4.0.7
