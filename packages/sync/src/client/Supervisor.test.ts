@@ -247,6 +247,31 @@ describe("Supervisor", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("a refresh answers when the device goes offline during its round", () =>
+    Effect.gen(function* () {
+      const held = yield* Deferred.make<void>();
+
+      const device = yield* harnessWith(["link"], (log) =>
+        Effect.gen(function* () {
+          log.push("round");
+
+          if (log.filter((entry) => entry === "round").length === 2) yield* Deferred.await(held);
+
+          return "idle" as const;
+        }),
+      );
+
+      yield* TestClock.adjust(Supervisor.debounce);
+      const refreshed = yield* device.refresh;
+      yield* TestClock.adjust(Supervisor.debounce);
+      yield* SubscriptionRef.set(device.offline, true);
+      yield* TestClock.adjust(0);
+
+      expect(yield* Deferred.isDone(refreshed)).toBe(true);
+      yield* Deferred.succeed(held, undefined);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("a refresh wakes a waiting backoff, and answers when that attempt fails", () =>
     Effect.gen(function* () {
       const device = yield* harness([]);

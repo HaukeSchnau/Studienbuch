@@ -282,8 +282,9 @@ export const run = Effect.fnUntraced(function* (options: Options) {
     Effect.forkScoped,
   );
 
-  /** Refreshes that wait for a round to start. */
+  /** Refreshes that wait for a round to start, and those the running round answers. */
   let asked: Array<Deferred.Deferred<void>> = [];
+  let answering: Array<Deferred.Deferred<void>> = [];
   let stopped = false;
 
   const answer = (refreshes: ReadonlyArray<Deferred.Deferred<void>>) =>
@@ -292,11 +293,19 @@ export const run = Effect.fnUntraced(function* (options: Options) {
       discard: true,
     });
 
-  const answerAsked = Effect.suspend(() => {
-    const waiting = asked;
+  const answerAll = Effect.suspend(() => {
+    const waiting = [...asked, ...answering];
     asked = [];
+    answering = [];
 
     return answer(waiting);
+  });
+
+  const answerRound = Effect.suspend(() => {
+    const done = answering;
+    answering = [];
+
+    return answer(done);
   });
 
   // A refresh goes in before the check, so a change of conditions after it still answers it.
@@ -305,7 +314,7 @@ export const run = Effect.fnUntraced(function* (options: Options) {
       Effect.gen(function* () {
         asked.push(refresh);
 
-        if (stopped || !ready(yield* SubscriptionRef.get(conditions))) return yield* answerAsked;
+        if (stopped || !ready(yield* SubscriptionRef.get(conditions))) return yield* answerAll;
         yield* Queue.offer(wakeups, "reset");
         yield* Queue.offer(rounds, undefined);
       }),
@@ -315,7 +324,7 @@ export const run = Effect.fnUntraced(function* (options: Options) {
 
   yield* SubscriptionRef.changes(conditions).pipe(
     Stream.filter((current) => !ready(current)),
-    Stream.runForEach(() => answerAsked),
+    Stream.runForEach(() => answerAll),
     Effect.forkScoped,
   );
 
@@ -353,10 +362,10 @@ export const run = Effect.fnUntraced(function* (options: Options) {
 
       if (Option.isSome(stopped)) return stopped.value;
       yield* Queue.clear(rounds);
-      const answering = asked;
+      answering = asked;
       asked = [];
       const exit = yield* Effect.exit(options.replicate(link.remote));
-      yield* answer(answering);
+      yield* answerRound;
 
       if (Exit.isSuccess(exit)) {
         switch (exit.value) {
@@ -531,7 +540,7 @@ export const run = Effect.fnUntraced(function* (options: Options) {
     );
 
     stopped = end._tag === "Stopped";
-    yield* answerAsked;
+    yield* answerAll;
 
     switch (end._tag) {
       case "Stopped":

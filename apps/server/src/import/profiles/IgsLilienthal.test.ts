@@ -216,11 +216,16 @@ describe("IgsLilienthal", () => {
 
   // A run publishes the Stand of its start once `statusStep` has passed since the last one, and the
   // devices hold it within a minute. A run that starts a few seconds early misses the step by a
-  // hair, so here only the run after it publishes: a Stand every 40 minutes. On beta (27.11. to
-  // 10.12.) every run ended within 27 seconds. A normal day, and the two on which the clocks change.
-  it.each(["2026-11-02", "2026-03-29", "2026-10-25"])(
-    "shows no Stand on %s while every run publishes",
-    (date) => {
+  // hair, so only the run after it publishes: a Stand every 40 minutes, from the nightly run or the
+  // 06:00 one. On beta (27.11. to 10.12.) every run ended within 27 seconds.
+  it.each(
+    ["2026-11-02", "2026-03-29", "2026-10-25"].flatMap((date) => [
+      { date, from: "05:30" },
+      { date, from: "06:00" },
+    ]),
+  )(
+    "shows no Stand on $date while every run publishes, every 40 minutes from $from",
+    ({ date, from }) => {
       const { school } = IgsLilienthal.profile;
       const noon = DateTime.makeUnsafe(`${date}T12:00:00Z`);
       const start = ImportRun.endOfDay(school, DateTime.subtract(noon, { days: 1 }));
@@ -241,12 +246,21 @@ describe("IgsLilienthal", () => {
         })
         .toSorted((a, b) => a - b);
 
+      const sixOClock = starts.find(
+        (at) =>
+          at >= DateTime.toEpochMillis(start) && School.now(school, at).time === 6 * 3_600_000,
+      );
+
       const published: Array<number> = [];
 
       for (const at of starts) {
         const last = published.at(-1);
 
-        if (last === undefined || at - last > Duration.toMillis(ImportRun.statusStep)) {
+        if (
+          last === undefined ||
+          at - last > Duration.toMillis(ImportRun.statusStep) ||
+          (from === "06:00" && at === sixOClock)
+        ) {
           published.push(at);
         }
       }
