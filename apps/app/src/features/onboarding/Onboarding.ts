@@ -1,13 +1,16 @@
 import {
+  type CivilTime,
   type Course,
   type CourseOffering,
   Enrollment,
   type Notebook,
+  type NotebookProfile,
   type School,
   type SchoolClass,
   type Subject,
-  type Term,
+  Term,
 } from "@stu/core";
+import type { Tx } from "@stu/sync";
 import * as Arr from "effect/Array";
 import * as Data from "effect/Data";
 import * as Option from "effect/Option";
@@ -20,18 +23,33 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 export * as Onboarding from "./Onboarding.ts";
 
-/** What the device holds of the student's notebook and school, read in one go. */
-export interface Snapshot {
+/** What the device holds of the student's notebook. */
+export interface Student {
   readonly id: Notebook.Id;
   readonly schoolName: string;
   readonly profile: {
     readonly displayName?: string | undefined;
     readonly adult?: boolean | undefined;
   };
-  /** Today's term, when today is in one, with everything that can be chosen in it. */
-  readonly term: Option.Option<TermChoices>;
   /** The server's latest refusal of a course choice, which the course step shows. */
   readonly refused: Option.Option<Refused>;
+}
+
+/** What the device holds of the student's notebook and school on one day. */
+export interface Snapshot extends Student {
+  /** The day's term, when the day is in one, with everything that can be chosen in it. */
+  readonly term: Option.Option<TermChoices>;
+}
+
+/** The school's rows of every term and the notebook's course choices, which {@link on} reads. */
+export interface SchoolRows {
+  readonly terms: ReadonlyArray<Tx.Entry<Term.Row>>;
+  readonly classes: TermChoices["classes"];
+  readonly offerings: ReadonlyArray<CourseOffering.Row>;
+  readonly courses: ReadonlyMap<string, Course.Row>;
+  readonly subjects: ReadonlyMap<string, Subject.Row>;
+  /** One per term at most. */
+  readonly enrollments: ReadonlyArray<Enrollment.Row>;
 }
 
 /** A refused `enrollment.set`, to show and then dismiss. */
@@ -53,6 +71,40 @@ export type Reading = Data.TaggedEnum<{
 
 export const Reading = Data.taggedEnum<Reading>();
 
+/** What the device holds, read in one go: a {@link Reading} for every day. */
+export type Held = Data.TaggedEnum<{
+  Waiting: {};
+  NoSchool: {};
+  Ready: { readonly student: Student; readonly school: SchoolRows };
+}>;
+
+export const Held = Data.taggedEnum<Held>();
+
+/**
+ * The reading on `today`, with the term that holds it. Today comes from the clock rather than the
+ * read, so a screen left open across a term's end shows the new term from the school's midnight.
+ */
+export const on = (held: Held, today: CivilTime.PlainDate): Reading =>
+  held._tag === "Ready"
+    ? Reading.Ready({ snapshot: { ...held.student, term: termOn(held.school, today) } })
+    : held;
+
+const termOn = (school: SchoolRows, today: CivilTime.PlainDate): Option.Option<TermChoices> =>
+  Option.map(Term.containing(school.terms, today), (term) => {
+    const choiceIn = (termId: string) =>
+      Arr.findFirst(school.enrollments, (each) => each.termId === termId);
+
+    return {
+      id: Term.Id.make(term.id),
+      classes: school.classes.filter((each) => each.schoolYearId === term.row.schoolYearId),
+      offerings: school.offerings.filter((each) => each.termId === term.id),
+      courses: school.courses,
+      subjects: school.subjects,
+      enrollment: choiceIn(term.id),
+      previous: Option.flatMap(Term.previous(school.terms, term), (before) => choiceIn(before.id)),
+    };
+  });
+
 /**
  * The name the home greets with: `None` only while the first reading loads. A reading that failed
  * greets without a name, as the onboarding gate lets the student in then.
@@ -69,6 +121,24 @@ export const greeting = (reading: AsyncResult.AsyncResult<Reading, unknown>) =>
         ),
         Option.some,
       );
+
+/**
+ * The name and "volljährig" to write, unless the notebook holds them already, as at a term's
+ * change: written again, they could undo a change made on another device meanwhile. A profile
+ * without "volljährig" reads as "Nein", as the first step shows it.
+ */
+export const profileChange = (
+  profile: Snapshot["profile"],
+  displayName: NotebookProfile.DisplayName,
+  adult: boolean,
+) =>
+  displayName === profile.displayName && adult === (profile.adult ?? false)
+    ? Option.none()
+    : Option.some({ displayName, adult });
+
+/** Whether the reading's day is in the term `termId`. */
+export const inTerm = (reading: Reading, termId: string) =>
+  reading._tag === "Ready" && Option.exists(reading.snapshot.term, (term) => term.id === termId);
 
 /** Where the first start stands: "done" lets the student into the app. */
 export type Step = "waiting" | "who" | "courses" | "done";
@@ -113,7 +183,20 @@ export interface TermChoices {
   readonly subjects: ReadonlyMap<string, Subject.Row>;
   /** The choice made for this term already, as admission with a code's grade level makes it. */
   readonly enrollment: Option.Option<Enrollment.Row>;
+  /** The choice of the term before it in its school year (`Term.previous`). */
+  readonly previous: Option.Option<Enrollment.Row>;
 }
+
+/**
+ * The choice the course step starts from: the term's own, or at a term's change last term's, whose
+ * grade level and class still hold within the school year.
+ */
+export const earlier = (term: TermChoices): Option.Option<Enrollment.Row> =>
+  Option.orElse(term.enrollment, () => term.previous);
+
+/** Whether the term has no choice yet but the one before it has: the step asks for the new term. */
+export const isChange = (term: TermChoices) =>
+  Option.isNone(term.enrollment) && Option.isSome(term.previous);
 
 /** The grade levels the term offers courses to or has classes in, lowest first. */
 export const gradeLevels = (term: TermChoices): ReadonlyArray<School.GradeLevel> =>
@@ -215,7 +298,10 @@ export const choose = (
   return group.required ? chosen : new Set(others);
 };
 
-/** The electives an earlier choice for this term holds, as the tiles start. */
+/**
+ * The electives of the {@link earlier} choice the term still offers, one per group as `set` keeps
+ * them, as the tiles start.
+ */
 export const startingChoice = (
   term: TermChoices,
   chooser: CourseOffering.Chooser,
@@ -225,9 +311,12 @@ export const startingChoice = (
   );
 
   return new Set(
-    Option.match(term.enrollment, {
+    Option.match(earlier(term), {
       onNone: () => [],
-      onSome: (enrollment) => enrollment.courseIds.filter((id) => open.has(id)),
+      onSome: (enrollment) =>
+        Enrollment.courses(term.offerings, chooser, new Set(enrollment.courseIds)).filter((id) =>
+          open.has(id),
+        ),
     }),
   );
 };
