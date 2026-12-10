@@ -253,6 +253,7 @@ export const observe = Effect.fn("Calibrate.observe")(function* (
     rosterChanges: { count: 0, people: new Set<number>() },
     lateJoins: { count: 0, people: new Set<number>() },
     events: { count: 0, people: new Set<number>() },
+    outings: { count: 0, people: new Set<number>() },
   };
 
   let measuredTerms = 0;
@@ -580,6 +581,17 @@ export const observe = Effect.fn("Calibrate.observe")(function* (
       pitfalls.events.count += 1;
 
       for (const view of attended) pitfalls.events.people.add(view.id);
+    }
+
+    // Outings, as the profile calls them: entries without a subject under one teacher.
+    for (const { entry, students: seen } of events.values()) {
+      const teachers = entry.plannedTeachers.map(String);
+
+      if (!profile.outing({ subject: Option.none(), teachers })) continue;
+
+      pitfalls.outings.count += 1;
+
+      for (const view of seen) pitfalls.outings.people.add(view);
     }
   }
 

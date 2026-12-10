@@ -59,6 +59,9 @@ export const profile: SchoolProfile.SchoolProfile = {
   // An entry without a subject is an event, such as grade 11's project week or a day for the
   // whole school, which every student of its classes sees.
   joinedByClass: ({ subject, teachers }) => Option.isNone(subject) && teachers.length !== 1,
+  // In corpus v1 every entry without a subject under one teacher was one course of that teacher's
+  // on an outing, seen by exactly that course's students.
+  outing: ({ subject, teachers }) => Option.isNone(subject) && teachers.length === 1,
   // Go 2 (m2-import-path.md, "What needs Hauke") turns it on, in a reviewed pull request.
   publish: false,
   // What a student needs before seeing the import: about one wrong lesson in two weeks of 30, no

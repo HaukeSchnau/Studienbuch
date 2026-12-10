@@ -214,6 +214,15 @@ const decodeCheckpointDays = Schema.decodeUnknownEffect(
   ),
 );
 
+const decodeCheckpointCourses = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      courses: Schema.Array(Schema.Struct({ id: Schema.String })),
+      offerings: Schema.Array(Schema.Struct({ courseId: Schema.String })),
+    }),
+  ),
+);
+
 /** The days of the checkpoint's lessons, in order, and its revision. */
 const checkpointDays = (school: string) =>
   Effect.gen(function* () {
@@ -285,6 +294,18 @@ const throughJanuary = (corpus: Corpus.Corpus): Corpus.Corpus => ({
       },
     ]),
   ),
+});
+
+/** `11.1`'s outing on 11 November under `LZ`, who teaches the class nothing else. */
+const withOuting = planted(TinySchool.corpus, entriesOf(111), (body) => {
+  const day = dayOf(body, "2026-11-11");
+  const outing = object(structuredClone(firstEntryOn(body, "2026-11-11")));
+
+  outing.ids = [9002];
+  outing.position2 = null;
+  outing.position4 = [];
+  object(object(list(outing.position1)[0]).current).shortName = "LZ";
+  day.gridEntries = [...list(day.gridEntries), outing];
 });
 
 const bridgeDay = {
@@ -1171,6 +1192,51 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           "Published",
           ["2026-12-08"],
         ]);
+      }),
+    );
+
+    // An outing's course is over with its day, and so is a course an older rule made for one,
+    // such as beta's grade-12 event of September: neither reaches a first publish.
+    it.effect("a checkpoint keeps an outing's own course only while its day is ahead", () =>
+      Effect.gen(function* () {
+        const school = "tiny-outing";
+        const outing = ImportIds.course(School.Id.make(school), "?/11.1/LZ");
+        const source = recorded(throughJanuary(withOuting));
+        const dark = options(school, { profile: { ...options(school).profile, publish: false } });
+
+        const held = Effect.gen(function* () {
+          const { courses, offerings } = yield* decodeCheckpointCourses(
+            (yield* checkpoint(school))?.previous ?? "",
+          );
+
+          return {
+            course: courses.some(({ id }) => id === outing),
+            offering: offerings.some(({ courseId }) => courseId === outing),
+          };
+        });
+
+        yield* runAt(morning, { ...dark, source });
+        const before = yield* held;
+        const thursday = DateTime.add(morning, { days: 10 });
+        yield* runAt(thursday, { ...dark, source });
+        const after = yield* held;
+
+        const live = yield* runAt(DateTime.add(thursday, { minutes: 10 }), {
+          ...options(school),
+          source,
+        });
+
+        expect({
+          before,
+          after,
+          live: live.outcome,
+          published: (yield* published(school)).some((line) => line.includes(outing)),
+        }).toEqual({
+          before: { course: true, offering: true },
+          after: { course: false, offering: false },
+          live: "Published",
+          published: false,
+        });
       }),
     );
 
