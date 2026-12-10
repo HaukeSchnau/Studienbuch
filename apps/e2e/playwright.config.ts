@@ -10,7 +10,9 @@ export default defineConfig({
   forbidOnly: process.env["CI"] !== undefined,
   // No retries: a scenario that passes only on a second try is a failure to look at.
   retries: 0,
-  timeout: 90_000,
+  // A whole scenario, which signs up through the app. On a busy srv-2 the two-device one took over
+  // 90 s with every step in time; each step still fails on its own after `expect.timeout`.
+  timeout: 180_000,
   expect: { timeout: 15_000 },
   reporter: [["list"]],
   outputDir: "test-results",
