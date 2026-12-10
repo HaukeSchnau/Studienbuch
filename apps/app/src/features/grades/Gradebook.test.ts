@@ -130,6 +130,22 @@ describe("Gradebook.terms", () => {
     expect(average(12)).toEqual({ marks: [undefined, undefined, 1], average: Option.some(11.25) });
   });
 
+  it("leaves the mark off a dropped course of the same subject", () => {
+    const [book] = Gradebook.terms({
+      ...source,
+      enrollments: [{ termId: winter.id, gradeLevel: 12, courseIds: ["ma-1", "de-1"] }],
+      courses: new Map([...source.courses, ["ma-2", course("ma-2", "Mathematik", "MA")]]),
+      grades: [...source.grades, grade("e", "ma-2", "Written", 3, "2026-09-01")],
+    });
+
+    expect(book?.courses.map((each) => [each.id, each.examSubject])).toEqual([
+      ["de-1", undefined],
+      ["ku-1", undefined],
+      ["ma-1", 1],
+      ["ma-2", undefined],
+    ]);
+  });
+
   it("shows grades without a Stand at a school whose state core doesn't know", () => {
     const [book] = Gradebook.terms({ ...source, settings: { state: "DE-BY" } });
 

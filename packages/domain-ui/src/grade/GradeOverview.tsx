@@ -213,7 +213,7 @@ function CourseRow({
 
   const exam = Option.map(
     ExamLine.next(course.exams, today),
-    (next) => `Klausur ${DateText.short(next.date, today)}`,
+    (next) => `${ExamLine.name(next)} ${DateText.short(next.date, today)}`,
   );
 
   const detail = [
@@ -232,7 +232,7 @@ function CourseRow({
     ...(course.examSubject === undefined
       ? []
       : [`Prüfungsfach ${GradeText.examSubject(course.examSubject)}`]),
-    ...Option.toArray(Option.map(exam, (text) => `nächste ${text}`)),
+    ...Option.toArray(Option.map(exam, (text) => `als Nächstes ${text}`)),
     Option.match(stand, {
       onNone: () => "noch kein Stand",
       onSome: (shown) => `${shown.label} ${GradeText.spoken(shown)}`,

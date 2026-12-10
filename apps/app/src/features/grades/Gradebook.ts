@@ -147,7 +147,8 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
         chosen,
         exams,
         subjectId: course.subjectId,
-        examSubject: blockI ? source.examSubjects.get(course.subjectId ?? "") : undefined,
+        // A course dropped mid-term may share the chosen one's subject, and keeps its weight.
+        examSubject: blockI && chosen ? source.examSubjects.get(course.subjectId ?? "") : undefined,
         parts: Standing.parts(counted),
         standing: Option.match(rules, {
           onNone: () => Standing.Result.None(),
