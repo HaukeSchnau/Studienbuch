@@ -157,26 +157,68 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
   const termOf = (day: string) =>
     (corpus.cases.terms.find(inTerm(day)) ?? truth.halves.find(inTerm(day)))?.id;
 
+  // The term's full captured weeks, from `from` on.
+  const fullWeeks = (term: string | undefined, from = "") =>
+    captured.filter((week) => {
+      const weekDays = truth.days.filter(inWeek(week));
+
+      return (
+        weekDays.length === 5 &&
+        from <= (weekDays[0] ?? "") &&
+        weekDays.every((day) => termOf(day) === term)
+      );
+    });
+
   const openingWeeks = new Map(
     [...new Set(truth.days.map(termOf))].map((term) => [
       term,
-      new Set(
-        captured
-          .filter((week) => {
-            const weekDays = truth.days.filter(inWeek(week));
-
-            return weekDays.length === 5 && weekDays.every((day) => termOf(day) === term);
-          })
-          .slice(0, 2),
-      ),
+      new Set(fullWeeks(term).slice(0, 2)),
     ]),
   );
 
-  const opening = (term: string | undefined) => openingWeeks.get(term) ?? new Set<string>();
+  // A student who changes class after the opening weeks chooses again, and that choice's weeks
+  // measure nothing of them.
+  const rechoices = new Map(
+    truth.views.flatMap((view) => {
+      if (view.type !== "STUDENT") return [];
+
+      const again = Students.rechoices(view, {
+        termOf,
+        opening: (term) => openingWeeks.get(term) ?? new Set(),
+        fullWeeks,
+      }).map((each) => ({ ...each, key: `${each.term} from ${each.from}` }));
+
+      return again.length === 0 ? [] : [[view.id, again] as const];
+    }),
+  );
+
+  // What a student chose from: each term's opening weeks, and the weeks of each choice again.
+  const choiceWeeks = new Map<string | undefined, ReadonlySet<string>>([
+    ...openingWeeks,
+    ...[...rechoices.values()].flat().map(({ key, weeks }) => [key, new Set(weeks)] as const),
+  ]);
+
+  const opening = (choice: string | undefined) => choiceWeeks.get(choice) ?? new Set<string>();
 
   const lastOpening = new Map(
-    [...openingWeeks].map(([term, weeksOfTerm]) => [term, [...weeksOfTerm].toSorted().at(-1)]),
+    [...choiceWeeks].map(([choice, weeksOf]) => [choice, [...weeksOf].toSorted().at(-1)]),
   );
+
+  // The choice a student's courses on `day` come from: their term's, or their last one again.
+  const choiceOf = (student: number, day: string) => {
+    const term = termOf(day);
+
+    return (
+      (rechoices.get(student) ?? []).findLast((each) => each.term === term && each.from <= day)
+        ?.key ?? term
+    );
+  };
+
+  // The weeks from a change through the weeks its choice came from.
+  const rechoosing = (student: number, week: string) =>
+    (rechoices.get(student) ?? []).some(
+      (each) => each.week <= week && week <= (each.weeks.at(-1) ?? ""),
+    );
 
   const measuredEntries = truth.entries.filter((entry) => measuredDays.has(entry.date));
 
@@ -230,9 +272,9 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
 
     if (measuredDays.has(day)) ahead.push(yield* lookaheadOf(now, store));
 
-    // What a student chose from: the store after the last run of the term's opening weeks.
-    for (const [term, week] of lastOpening) {
-      if (week !== undefined && weekOf(day) <= week) openingStates.set(term, state);
+    // What a student chose from: the store after the last run of the choice's weeks.
+    for (const [choice, week] of lastOpening) {
+      if (week !== undefined && weekOf(day) <= week) openingStates.set(choice, state);
     }
 
     runs.push({ day, failed, log });
@@ -281,35 +323,36 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
     }
   >();
 
-  const openingStore = (term: string | undefined) => {
-    const cached = openings.get(term);
+  const openingStore = (choice: string | undefined) => {
+    const cached = openings.get(choice);
 
     if (cached !== undefined) return cached;
 
-    const lessons = Metrics.lessonsOf(openingStates.get(term) ?? SchoolImport.empty);
+    const lessons = Metrics.lessonsOf(openingStates.get(choice) ?? SchoolImport.empty);
     const store = { lessons, index: Metrics.byEntry(lessons) };
 
-    openings.set(term, store);
+    openings.set(choice, store);
 
     return store;
   };
 
-  const inOpening = (term: string | undefined) => (date: string) => opening(term).has(weekOf(date));
+  const inOpening = (choice: string | undefined) => (date: string) =>
+    opening(choice).has(weekOf(date));
 
-  const chooseIn = (student: Truth.View, term: string | undefined) => {
-    const state = openingStates.get(term) ?? SchoolImport.empty;
+  const chooseIn = (student: Truth.View, choice: string | undefined) => {
+    const state = openingStates.get(choice) ?? SchoolImport.empty;
 
-    return Students.choose(student, inOpening(term), openingStore(term), {
-      required: Students.required(state, truth.days.find(inOpening(term)) ?? ""),
+    return Students.choose(student, inOpening(choice), openingStore(choice), {
+      required: Students.required(state, truth.days.find(inOpening(choice)) ?? ""),
       joinedOn: (date) => Students.joined(state, options.profile.classify, student, date),
     });
   };
 
   const enrollments = new Map<string, ReadonlySet<string>>();
 
-  const enrollmentOf = (student: Truth.View, term: string | undefined) => {
-    const key = `${student.id} ${term}`;
-    const courses = enrollments.get(key) ?? chooseIn(student, term).courses;
+  const enrollmentOf = (student: Truth.View, choice: string | undefined) => {
+    const key = `${student.id} ${choice}`;
+    const courses = enrollments.get(key) ?? chooseIn(student, choice).courses;
 
     enrollments.set(key, courses);
 
@@ -318,7 +361,8 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
 
   const byDay = new Map<string, ReadonlySet<string>>();
 
-  // A student's courses on `day`: their Kurswahl, held from the term's opening weeks, and those
+  // A student's courses on `day`: their Kurswahl, held from the term's opening weeks or chosen
+  // again after a change of class, and those
   // their classes join them to in the last store, so an event course created later still counts.
   const coursesOn = (student: Truth.View, day: string) => {
     const key = `${student.id} ${day}`;
@@ -326,7 +370,7 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
     const known =
       byDay.get(key) ??
       new Set([
-        ...enrollmentOf(student, termOf(day)),
+        ...enrollmentOf(student, choiceOf(student.id, day)),
         ...Students.joined(final, options.profile.classify, student, day),
       ]);
 
@@ -370,7 +414,9 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
         weeks
           .filter(
             (week) =>
-              view.weeks.has(week) && shownIn(view, week) && (type !== "STUDENT" || held(week)),
+              view.weeks.has(week) &&
+              shownIn(view, week) &&
+              (type !== "STUDENT" || (held(week) && !rechoosing(view.id, week))),
           )
           .flatMap((week) => {
             const lessons = lessonsIn.get(week) ?? [];
@@ -534,28 +580,21 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
     return view !== undefined && view.weeks.has(weekOf(date)) && !view.hidden.has(date);
   };
 
-  const examsByTerm = [...new Set(days.map(termOf))].map((term) =>
-    Metrics.scoreExams(
-      truth.exams
-        .filter((exam) => measuredDays.has(exam.date) && termOf(exam.date) === term)
-        .map((exam) => ({
-          ...exam,
-          students: exam.students.filter((student) => sees(student, exam.date)),
-        }))
-        .filter((exam) => exam.students.length > 0),
-      final.exams
-        .filter((exam) => measuredDays.has(exam.date) && termOf(exam.date) === term)
-        .map((exam) => ({ ...exam, examIds: examRefs.get(exam.id) ?? [] })),
-      new Map(
-        students.map((student) => [
-          student.id,
-          coursesOn(student, truth.days.find((day) => termOf(day) === term) ?? ""),
-        ]),
-      ),
-      courseTeachers,
-      courseSubjects,
-      sees,
-    ),
+  const exams = Metrics.scoreExams(
+    truth.exams
+      .filter((exam) => measuredDays.has(exam.date))
+      .map((exam) => ({
+        ...exam,
+        students: exam.students.filter((student) => sees(student, exam.date)),
+      }))
+      .filter((exam) => exam.students.length > 0),
+    final.exams
+      .filter((exam) => measuredDays.has(exam.date))
+      .map((exam) => ({ ...exam, examIds: examRefs.get(exam.id) ?? [] })),
+    new Map(students.map((student) => [student.id, (date: string) => coursesOn(student, date)])),
+    courseTeachers,
+    courseSubjects,
+    sees,
   );
 
   return {
@@ -575,11 +614,8 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
     courses: courses.score,
     closures: Metrics.scoreClosures(days, closedIn(truth.closures), closedIn(final.closures)),
     links: Metrics.scoreLinks(ours, truth.entries, (date) => measuredDays.has(date)),
-    exams: Metrics.sum(examsByTerm.map((each) => each.exams)),
-    examStudents: {
-      recall: Metrics.sum(examsByTerm.map((each) => each.students.recall)),
-      precision: Metrics.sum(examsByTerm.map((each) => each.students.precision)),
-    },
+    exams: exams.exams,
+    examStudents: exams.students,
     weekLabels: Metrics.fraction(labelsRight.length, labelled.length),
     courseIdsKept: Metrics.sum(kept),
     lookahead: Metrics.sum(ahead),
