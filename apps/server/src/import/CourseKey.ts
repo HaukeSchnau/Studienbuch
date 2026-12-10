@@ -91,3 +91,43 @@ export const resolver =
 
     return parallels.has(familyKey) || known(ofGroup) ? ofGroup : familyKey;
   };
+
+/** A lesson of a course with a subject, as an outing looks for its own course among them. */
+export interface Taught {
+  readonly key: string;
+  readonly date: string;
+  /** The planned teachers' short names. */
+  readonly teachers: ReadonlyArray<string>;
+  /** The classes it is taught to. */
+  readonly taughtTo: ReadonlyArray<string>;
+}
+
+/**
+ * The course of an outing among those `taught` shows: the one course its teachers teach to all of
+ * its classes, or else the one of those that meets on its day. None when that leaves several, as
+ * for a teacher with two courses in a grade who meets both that day.
+ */
+export const outingCourse = (
+  outing: Omit<Taught, "key">,
+  taught: Iterable<Taught>,
+): Option.Option<string> => {
+  const days = new Map<string, Set<string>>();
+
+  for (const lesson of taught) {
+    if (
+      outing.teachers.every((teacher) => lesson.teachers.includes(teacher)) &&
+      outing.taughtTo.every((name) => lesson.taughtTo.includes(name))
+    ) {
+      days.set(lesson.key, (days.get(lesson.key) ?? new Set()).add(lesson.date));
+    }
+  }
+
+  const only = (keys: ReadonlyArray<string>) =>
+    keys.length === 1 ? Option.fromUndefinedOr(keys[0]) : Option.none();
+
+  const keys = [...days.keys()];
+
+  return keys.length === 1
+    ? only(keys)
+    : only(keys.filter((key) => days.get(key)?.has(outing.date) === true));
+};

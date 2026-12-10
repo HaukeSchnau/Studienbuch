@@ -60,6 +60,15 @@ export interface Event {
   readonly teachers: ReadonlyArray<Resource>;
 }
 
+/**
+ * A course's day out with its teacher, on a day the course meets: one entry without a subject,
+ * which the course's students see.
+ */
+export interface Outing {
+  readonly course: Course;
+  readonly date: string;
+}
+
 /** A student in a course from `from` to `until`, both inclusive. */
 export interface Membership {
   readonly course: string;
@@ -81,6 +90,7 @@ export interface School {
   readonly courses: ReadonlyArray<Course>;
   readonly memberships: ReadonlyArray<Membership>;
   readonly events: ReadonlyArray<Event>;
+  readonly outings: ReadonlyArray<Outing>;
   readonly students: ReadonlyArray<Student>;
   /** Students who switch or join a course, and from which day. */
   readonly moves: ReadonlyArray<Move>;
@@ -277,6 +287,10 @@ const fullWeeks = [...labels.keys()].filter(
 
 /** The two weeks the harness takes each student's Kurswahl from. */
 const opening = new Set(fullWeeks.slice(0, 2));
+
+const meets = (day: Day, meeting: Meeting) =>
+  meeting.weekday === day.weekday &&
+  (meeting.only === undefined || meeting.only === labels.get(day.week));
 
 const slotKeys = (meeting: Meeting) =>
   (meeting.only === undefined ? (["A", "B"] as const) : [meeting.only]).map(
@@ -941,6 +955,27 @@ const build = Effect.fnUntraced(function* (calibration: Calibration.Calibration,
     };
   });
 
+  // Outings in the upper grades, where corpus v1 had them, each on the first later day its course
+  // meets after a point spread over the term. They draw nothing at random either.
+  const outingCount = perTerm(pitfalls.outings?.count ?? 0, terms);
+
+  const outgoing = courses.filter(
+    (course) =>
+      course.grade >= 12 &&
+      !course.lower &&
+      course.teachers.length === 1 &&
+      !shared.some((each) => each.id === course.id),
+  );
+
+  const outings: ReadonlyArray<Outing> = Array.from({ length: outingCount }, (_, n) => {
+    const step = (n + 1) / (outingCount + 1);
+    const course = outgoing[Math.floor(step * outgoing.length)];
+    const from = later.slice(Math.floor(step * later.length));
+    const day = from.find((each) => course?.meetings.some((meeting) => meets(each, meeting)));
+
+    return course === undefined || day === undefined ? [] : [{ course, date: day.date }];
+  }).flat();
+
   const everyone = students.map((student) => ({
     ...student,
     hiddenFrom: hiddenFrom.get(student.id),
@@ -952,6 +987,7 @@ const build = Effect.fnUntraced(function* (calibration: Calibration.Calibration,
     courses,
     memberships,
     events,
+    outings,
     students: everyone,
     classes,
     teachers,
@@ -966,6 +1002,7 @@ const build = Effect.fnUntraced(function* (calibration: Calibration.Calibration,
     courses,
     memberships,
     events,
+    outings,
     students: everyone,
     moves,
     courseOf,
@@ -993,8 +1030,10 @@ interface Occurrence {
   readonly course: Course;
   readonly change: Change | undefined;
   readonly added: boolean;
-  /** An event's, which lasts the school day and names no subject. */
+  /** An event's or an outing's, which lasts the school day and names no subject. */
   readonly event: boolean;
+  /** An outing's, which starts before the first block, as corpus v1's did. */
+  readonly outing: boolean;
 }
 
 /** The school's corpus: every view, the directories, exams and labelled cases. */
@@ -1004,6 +1043,7 @@ const encode = Effect.fnUntraced(function* (school: {
   readonly courses: ReadonlyArray<Course>;
   readonly memberships: ReadonlyArray<Membership>;
   readonly events: ReadonlyArray<Event>;
+  readonly outings: ReadonlyArray<Outing>;
   readonly students: ReadonlyArray<Student>;
   readonly classes: ReadonlyArray<Resource>;
   readonly teachers: ReadonlyArray<Resource>;
@@ -1026,10 +1066,6 @@ const encode = Effect.fnUntraced(function* (school: {
 
     return known;
   };
-
-  const meets = (day: Day, meeting: Meeting) =>
-    meeting.weekday === day.weekday &&
-    (meeting.only === undefined || meeting.only === labels.get(day.week));
 
   for (const day of schoolDays) {
     for (const course of courses) {
@@ -1104,6 +1140,7 @@ const encode = Effect.fnUntraced(function* (school: {
             change,
             added: false,
             event: false,
+            outing: false,
           };
 
           occurrences.push(occurrence);
@@ -1151,9 +1188,24 @@ const encode = Effect.fnUntraced(function* (school: {
       change: undefined,
       added: false,
       event: true,
+      outing: false,
     });
 
     return course;
+  });
+
+  // After the events, so the rolls stay as they were without outings too.
+  school.outings.forEach(({ course, date }, n) => {
+    occurrences.push({
+      ids: [4_500_000 + 3 * n],
+      date,
+      block: 0,
+      course,
+      change: undefined,
+      added: false,
+      event: true,
+      outing: true,
+    });
   });
 
   const membersOf = new Map<string, Array<Membership>>();
@@ -1189,8 +1241,14 @@ const encode = Effect.fnUntraced(function* (school: {
   }
 
   const entry = (view: View) => (occurrence: Occurrence) => {
-    const { ids, date, block, course, change, added, event } = occurrence;
-    const [start, end] = event ? (["08:00", "16:35"] as const) : timesOf(block);
+    const { ids, date, block, course, change, added, event, outing } = occurrence;
+
+    const [start, end] = outing
+      ? (["07:40", "16:30"] as const)
+      : event
+        ? (["08:00", "16:35"] as const)
+        : timesOf(block);
+
     const ownTeacher = view.type === "TEACHER" && change?.teachers === undefined;
     const ownRoom = view.type === "ROOM" && change?.room === undefined;
     const planned = course.teachers.filter((each) => !(ownTeacher && each === view.resource));
@@ -1318,6 +1376,7 @@ const encode = Effect.fnUntraced(function* (school: {
       (each) =>
         each.course === course &&
         !each.added &&
+        !each.event &&
         each.change?.status !== "CANCELLED" &&
         !opening.has(labelWeek(each.date)),
     );

@@ -50,6 +50,13 @@ export interface SchoolProfile {
    */
   readonly joinedByClass: (entry: Entry) => boolean;
   /**
+   * Whether an entry its classes don't join is an outing of one of its teachers' courses, such as
+   * an excursion, which the course's students get through their Kurswahl. The import files it
+   * under that course when it can tell which (`CourseKey.outingCourse`), and otherwise under a
+   * course of its own.
+   */
+  readonly outing: (entry: Entry) => boolean;
+  /**
    * Whether a run writes the school's rows. Without it a run reads, stores and imports, and keeps
    * its checkpoint, so the first publish starts from ids and removals that have held for weeks.
    */

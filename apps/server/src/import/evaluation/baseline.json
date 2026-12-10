@@ -43,20 +43,20 @@
       "views": {
         "student": {
           "weeks": {
-            "right": 3672,
+            "right": 3738,
             "of": 4196
           },
           "recall": {
-            "right": 54633,
+            "right": 54711,
             "of": 55666
           },
           "precision": {
-            "right": 54633,
-            "of": 55355
+            "right": 54711,
+            "of": 55433
           },
           "attributes": {
-            "right": 54633,
-            "of": 54633
+            "right": 54711,
+            "of": 54711
           }
         },
         "teacher": {
@@ -100,7 +100,7 @@
         "right": 434,
         "of": 473
       },
-      "ghostCourses": 7,
+      "ghostCourses": 2,
       "courseIdentity": {
         "realCourses": 376,
         "split": 0,
@@ -700,20 +700,20 @@
       "views": {
         "student": {
           "weeks": {
-            "right": 3672,
+            "right": 3738,
             "of": 4196
           },
           "recall": {
-            "right": 54633,
+            "right": 54711,
             "of": 55666
           },
           "precision": {
-            "right": 54633,
-            "of": 55355
+            "right": 54711,
+            "of": 55433
           },
           "attributes": {
-            "right": 54633,
-            "of": 54633
+            "right": 54711,
+            "of": 54711
           }
         },
         "teacher": {
@@ -757,7 +757,7 @@
         "right": 434,
         "of": 473
       },
-      "ghostCourses": 7,
+      "ghostCourses": 2,
       "courseIdentity": {
         "realCourses": 376,
         "split": 0,
@@ -1344,16 +1344,16 @@
             "of": 1567
           },
           "recall": {
-            "right": 16968,
-            "of": 17040
+            "right": 16983,
+            "of": 17055
           },
           "precision": {
-            "right": 16968,
-            "of": 17032
+            "right": 16983,
+            "of": 17047
           },
           "attributes": {
-            "right": 16968,
-            "of": 16968
+            "right": 16983,
+            "of": 16983
           }
         },
         "teacher": {
@@ -1362,16 +1362,16 @@
             "of": 668
           },
           "recall": {
-            "right": 1894,
-            "of": 1894
+            "right": 1896,
+            "of": 1896
           },
           "precision": {
-            "right": 1893,
-            "of": 1893
+            "right": 1895,
+            "of": 1895
           },
           "attributes": {
-            "right": 1894,
-            "of": 1894
+            "right": 1896,
+            "of": 1896
           }
         },
         "room": {
@@ -1380,16 +1380,16 @@
             "of": 263
           },
           "recall": {
-            "right": 1861,
-            "of": 1861
+            "right": 1863,
+            "of": 1863
           },
           "precision": {
-            "right": 1860,
-            "of": 1860
+            "right": 1862,
+            "of": 1862
           },
           "attributes": {
-            "right": 1861,
-            "of": 1861
+            "right": 1863,
+            "of": 1863
           }
         }
       },
@@ -1851,8 +1851,8 @@
         }
       },
       "changes": {
-        "right": 424,
-        "of": 424
+        "right": 426,
+        "of": 426
       },
       "courses": {
         "right": 12,
@@ -1869,8 +1869,8 @@
         }
       },
       "links": {
-        "right": 1890,
-        "of": 1890
+        "right": 1892,
+        "of": 1892
       },
       "exams": {
         "right": 18,
@@ -1891,12 +1891,12 @@
         "of": 11
       },
       "courseIdsKept": {
-        "right": 16967,
-        "of": 16967
+        "right": 16984,
+        "of": 16984
       },
       "lookahead": {
-        "right": 1956,
-        "of": 1956
+        "right": 1958,
+        "of": 1958
       },
       "runs": {
         "total": 13,
@@ -1969,16 +1969,16 @@
             "of": 1567
           },
           "recall": {
-            "right": 16968,
-            "of": 17040
+            "right": 16983,
+            "of": 17055
           },
           "precision": {
-            "right": 16968,
-            "of": 17032
+            "right": 16983,
+            "of": 17047
           },
           "attributes": {
-            "right": 16968,
-            "of": 16968
+            "right": 16983,
+            "of": 16983
           }
         },
         "teacher": {
@@ -1987,16 +1987,16 @@
             "of": 668
           },
           "recall": {
-            "right": 1894,
-            "of": 1894
+            "right": 1896,
+            "of": 1896
           },
           "precision": {
-            "right": 1893,
-            "of": 1893
+            "right": 1895,
+            "of": 1895
           },
           "attributes": {
-            "right": 1894,
-            "of": 1894
+            "right": 1896,
+            "of": 1896
           }
         },
         "room": {
@@ -2005,16 +2005,16 @@
             "of": 263
           },
           "recall": {
-            "right": 1861,
-            "of": 1861
+            "right": 1863,
+            "of": 1863
           },
           "precision": {
-            "right": 1860,
-            "of": 1860
+            "right": 1862,
+            "of": 1862
           },
           "attributes": {
-            "right": 1861,
-            "of": 1861
+            "right": 1863,
+            "of": 1863
           }
         }
       },
@@ -2476,8 +2476,8 @@
         }
       },
       "changes": {
-        "right": 424,
-        "of": 424
+        "right": 426,
+        "of": 426
       },
       "courses": {
         "right": 12,
@@ -2494,8 +2494,8 @@
         }
       },
       "links": {
-        "right": 1890,
-        "of": 1890
+        "right": 1892,
+        "of": 1892
       },
       "exams": {
         "right": 18,
@@ -2516,12 +2516,12 @@
         "of": 11
       },
       "courseIdsKept": {
-        "right": 186756,
-        "of": 186756
+        "right": 186950,
+        "of": 186950
       },
       "lookahead": {
-        "right": 17836,
-        "of": 17836
+        "right": 17856,
+        "of": 17856
       },
       "runs": {
         "total": 124,
