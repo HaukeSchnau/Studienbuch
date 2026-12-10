@@ -27,7 +27,7 @@ RunSchool.test(
     const b = await other.newPage();
     await Student.signInWithCard(b, card, "Jonas");
 
-    await a.context().setOffline(true);
+    await Device.goOffline(a);
     await expect(offline(a)).toBeVisible();
     await Homework.add(a, entry);
     await expect(a.getByText("Offline, 1 Änderung wartet")).toBeVisible();

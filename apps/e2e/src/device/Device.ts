@@ -4,25 +4,31 @@ import { expect, type Page } from "playwright/test";
 export * as Device from "./Device.ts";
 
 /**
- * Takes the device offline, ends the app and starts it again without network, from the copy of the
- * release its service worker keeps. Answers the new start. A dev instance serves the app from Metro
- * without a service worker, so this fails there at once.
+ * Takes the device offline once its service worker is active, which means it has kept the release
+ * for an offline start. A dev instance serves the app from Metro without one, so this fails there.
  */
-export const restartOffline = async (page: Page): Promise<Page> => {
+export const goOffline = async (page: Page) => {
   await expect
     .poll(
       () =>
-        page.evaluate(async () => (await navigator.serviceWorker.getRegistration()) !== undefined),
+        page.evaluate(
+          async () =>
+            (await navigator.serviceWorker.getRegistration())?.active?.state === "activated",
+        ),
       {
-        message: "no service worker: an offline start needs a release build, such as a preview",
-        timeout: 10_000,
+        message:
+          "no active service worker: an offline start needs a release build, such as a preview",
+        timeout: 30_000,
       },
     )
     .toBe(true);
-  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.context().setOffline(true);
+};
 
+/** Ends the app and starts it again without network. Answers the new start. */
+export const restartOffline = async (page: Page): Promise<Page> => {
+  await goOffline(page);
   const context = page.context();
-  await context.setOffline(true);
   await page.close();
   const started = await context.newPage();
   await started.goto("/app/");

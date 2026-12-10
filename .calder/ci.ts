@@ -233,10 +233,10 @@ const deployChecks = [
  * preview skips them with it. Beta has no `Dev` RPCs, so they can't make a school there.
  *
  * They hold the pull request's deploy lease, so no newer push's preview replaces the one under test
- * while they run. A newer preview may have taken the lease first, though, so with the lease held
- * they skip unless the preview still reports this run's revision; that preview's run tests it.
- * Holding the lease also makes them a preview's trusted job on srv-2, whose network reaches the
- * previews; a pull request's sandbox reaches no private address.
+ * while they run; Calder grants it only to the pull request's current head. With it held, the
+ * preview must report this run's revision, or the step fails. Holding the lease also makes them a
+ * preview's trusted job on srv-2, whose network reaches the previews; a pull request's sandbox
+ * reaches no private address.
  */
 const e2e = (
   deployed: Step.Step<{ readonly url: string; readonly readiness: string }, any, any, any, any>,
@@ -257,12 +257,11 @@ const e2e = (
       setup: install,
       reuse: "never",
       lease: true,
-      skipCode: 75,
       run: cmd`bash -c ${[
         "set -uo pipefail",
         // Only a ready preview's well-formed revision answers; anything else fails the step.
-        `revision=$(node -e 'fetch(process.argv[1]).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status + " from " + r.url)))).then((b) => { if (!/^[0-9a-f]{40}$/.test(b.revision)) throw new Error("no revision in " + JSON.stringify(b)); console.log(b.revision) })' "$2") || exit 1`,
-        '[ "$revision" = "$CALDER_REVISION" ] || { echo "no e2e: the preview runs $revision, whose run tests it"; exit 75; }',
+        `revision=$(node -e 'fetch(process.argv[1]).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status + " from " + r.url)))).then((b) => { if (typeof b.revision !== "string" || !/^[0-9a-f]{40}$/.test(b.revision)) throw new Error("no revision in " + JSON.stringify(b)); console.log(b.revision) })' "$2") || exit 1`,
+        '[ "$revision" = "$CALDER_REVISION" ] || { echo "the preview runs $revision, not $CALDER_REVISION"; exit 1; }',
         "cd apps/e2e",
         'E2E_ORIGIN="$1" node_modules/.bin/playwright test && exit 0',
         "status=$?",
