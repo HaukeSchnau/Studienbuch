@@ -1,0 +1,159 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "bca40ef3-fd3b-4616-b57a-1429ee7ea372",
+  "prevIds": ["25b3a7c4-1cc9-4909-be48-55406482546d"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "pending_card"],
+      "writes": [
+        "s|tbl|public.pending_card",
+        "n|tbl|public.pending_card",
+        "e|tbl|public.pending_card",
+        "n|rel|public.pending_card",
+        "n|type|public.pending_card",
+        "n|rel|public.pending_card_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "pending_card"],
+      "writes": [
+        "s|fk|public.pending_card.pending_card_session_id_auth_session_id_fkey",
+        "n|fk|public.pending_card.pending_card_session_id_auth_session_id_fkey",
+        "e|fk|public.pending_card.pending_card_session_id_auth_session_id_fkey",
+        "n|con|public.pending_card.pending_card_session_id_auth_session_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.pending_card",
+        "n|sch|public",
+        "n|tbl|public.auth_session",
+        "n|sch|public",
+        "n|col|public.pending_card.session_id",
+        "n|col|public.auth_session.id",
+        "e|uniqueness|public.auth_session.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "pending_card",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pending_card",
+        "name": "session_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pending_card",
+        "name": "login",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pending_card",
+        "name": "statement",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pending_card",
+        "name": "seal",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pending_card",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pending_card",
+        "name": "pending_card_session_id_auth_session_id_fkey",
+        "nameExplicit": false,
+        "columns": ["session_id"],
+        "schemaTo": "public",
+        "tableTo": "auth_session",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pending_card",
+        "name": "pending_card_pkey",
+        "columns": ["session_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

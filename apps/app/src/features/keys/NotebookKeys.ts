@@ -83,6 +83,7 @@ export const Reason = Schema.Literals([
   "signed-out",
   "not-this-card",
   "not-stored",
+  "not-staged",
 ]);
 
 export type Reason = typeof Reason.Type;
@@ -113,6 +114,8 @@ export const sentence: Record<Reason, string> = {
     "Das ist nicht der Code von dieser Karte. Vergleich ihn noch einmal mit deiner Notfallkarte.",
   "not-stored":
     "Dieses Gerät konnte das gerade nicht speichern oder lesen. Versuch es noch einmal.",
+  "not-staged":
+    "Diese Notfallkarte gilt noch nicht. Erstell sie noch einmal, deine alte gilt so lange weiter.",
 };
 
 const problem = (reason: Reason) => Problem.make({ reason });
@@ -747,35 +750,114 @@ const keepUnseen = Effect.fn("NotebookKeys.keepUnseen")(function* (ids: Readonly
   yield* secrets.set("unseen-cards", textEncoder.encode(text));
 });
 
+/** A new card's text, and whether it counts only once the student typed it back (`confirmCard`). */
+export interface NewCard {
+  readonly text: Redacted.Redacted;
+  readonly readBack: boolean;
+}
+
 /**
- * "Notfallkarte erstellen": a new card, which retires the old one once the server holds it. It
- * waits as `pending-card` before it goes out, so after a lost answer, even after a restart, the
- * card the server holds is one the device can still show; a retry sends the same card. It stays
- * until the student saved it (`cardSaved`). Answers its text.
+ * A new card, which retires the old one once the server holds it. It waits as `pending-card`
+ * before it goes out, so after a lost answer, even after a restart, the card the server holds is
+ * one the device can still show; a retry sends the same card. `send` answers whether the server
+ * only staged it for its read-back; a card the server holds stays until the student saved it.
  */
-export const replaceCard = guarded(
-  Effect.gen(function* () {
-    const { keys, state } = yield* current;
-    const waiting = Option.filter(yield* pendingCard, (held) => held.replacing);
-    const code = Option.isSome(waiting) ? waiting.value.code : (yield* RecoveryCode.generate).bytes;
-    const card = { code, endsAtSaved: true, unsaved: true };
-    const id = yield* cardId(code, keys);
+const makeCard = <R>(
+  send: (wrapper: Keys.Sealed, login: Redacted.Redacted) => Effect.Effect<boolean, Problem, R>,
+) =>
+  guarded(
+    Effect.gen(function* () {
+      const { keys, state } = yield* current;
+      const waiting = Option.filter(yield* pendingCard, (held) => held.replacing);
 
-    yield* writeCard(card, true);
-    yield* keepUnseen([...new Set([...(yield* unseenCards), id])]);
+      const code = Option.isSome(waiting)
+        ? waiting.value.code
+        : (yield* RecoveryCode.generate).bytes;
 
-    yield* sendCard(code, keys, state).pipe(
-      Effect.tapError((refused) =>
-        // A newer card from another device retired this one since its answer was lost.
-        refused.reason === "no-match" ? dropCard(code) : Effect.void,
-      ),
-    );
+      const card = { code, endsAtSaved: true, unsaved: true };
+      const id = yield* cardId(code, keys);
 
-    yield* replaced(card, id);
+      yield* writeCard(card, true);
+      yield* keepUnseen([...new Set([...(yield* unseenCards), id])]);
 
-    return RecoveryCode.text(code);
-  }),
+      const readBack = (yield* listed(code, keys, state))
+        ? false
+        : yield* send(
+            yield* wrap("code", code, keys, { place: "card", id }),
+            yield* cardLogin(code),
+          ).pipe(
+            Effect.tapError((refused) =>
+              // A newer card from another device retired this one since its answer was lost.
+              refused.reason === "no-match" ? dropCard(code) : Effect.void,
+            ),
+          );
+
+      if (!readBack) yield* replaced(card, id);
+
+      return { text: RecoveryCode.text(code), readBack } satisfies NewCard;
+    }),
+  );
+
+/**
+ * "Notfallkarte erstellen" on "Notizbuch-Schlüssel". An email account's card counts at once (D60).
+ * An account without an address signs in with its card, so the server only stages the new one, and
+ * the old card works everywhere until the student typed the new one back (`confirmCard`).
+ */
+export const replaceCard = makeCard((wrapper, login) =>
+  Effect.flatMap(KeyServer.Service, (server) => server.newCard(wrapper, login)).pipe(
+    Effect.map((made) => made === "staged"),
+    Effect.catchTags({
+      ...fromServer,
+      "Keys.NotFresh": () => Effect.fail(problem("not-fresh")),
+      "Keys.Stale": () => Effect.fail(problem("stale")),
+      "Keys.Invalid": () => Effect.fail(problem("no-match")),
+    }),
+  ),
 );
+
+/**
+ * The first start's card, for an account that holds none: it counts at once, as the card of a new
+ * account does.
+ */
+export const firstCard = makeCard((wrapper, login) => Effect.as(addCard(wrapper, login), false));
+
+/**
+ * The read-back of a card from `replaceCard`: the server makes it the account's card, retires the
+ * old one and signs out the other devices. A failure, offline too, changes nothing there. After a
+ * lost answer the device may have settled the card already, and the typed one confirms unchanged.
+ */
+export const confirmCard = (typed: string) =>
+  guarded(
+    Effect.gen(function* () {
+      const server = yield* KeyServer.Service;
+      const code = yield* typedCard(typed);
+      const held = yield* pendingCard;
+
+      if (Option.isSome(held) && !sameCard(held.value.code, code)) {
+        return yield* problem("not-this-card");
+      }
+
+      const { keys } = yield* current;
+      const id = yield* cardId(code, keys);
+
+      // The student typed it back, so after a lost answer no step shows it again.
+      if (Option.isSome(held)) {
+        yield* writeCard({ ...held.value, unsaved: false }, held.value.replacing);
+      }
+
+      yield* server.confirmCard(yield* cardLogin(code)).pipe(
+        Effect.catchTags({
+          ...fromServer,
+          "Keys.Stale": () => Effect.fail(problem("stale")),
+          "Keys.Invalid": ({ reason }) =>
+            Effect.fail(problem(reason === "unstaged" ? "not-staged" : "no-match")),
+        }),
+      );
+
+      yield* keepUnseen((yield* unseenCards).filter((each) => each !== id));
+      yield* dropCard(code);
+    }),
+  );
 
 /** The server holds a new card: the card step may show it now. */
 const replaced = Effect.fn("NotebookKeys.replaced")(function* (card: CardIn, id: string) {
@@ -838,7 +920,10 @@ export interface PendingCard {
    */
   readonly endsAtSaved: boolean;
   readonly unsaved: boolean;
-  /** A new card from "Notfallkarte erstellen" the server may not hold yet. No step shows it. */
+  /**
+   * A new card from "Notfallkarte erstellen" the server may not hold yet, or holds only staged for
+   * its read-back. No step shows it.
+   */
   readonly replacing: boolean;
 }
 
@@ -883,12 +968,22 @@ const writeCard = (card: CardIn, replacing = false) =>
   );
 
 /**
- * Takes a card into the device's key state. The same card again stays unsaved if it was, so
- * signing in with it, as the read-back does, doesn't end the card step. A sign-up writes it before
- * the device keeps the session, before any other key step can run for the new account.
+ * Takes a card into the device's key state. The same card again stays unsaved if it was, so the
+ * read-back's sign-in doesn't end the card step. A sign-up writes it before the device keeps the
+ * session. A new card that waits for its read-back stays when the old one signs in for "Kurz
+ * bestätigen" on a device with the key, so the student gets the code they wrote down again.
  */
 export const holdCard = Effect.fn("NotebookKeys.holdCard")(function* (card: CardIn) {
-  const same = Option.filter(yield* pendingCard, (held) => sameCard(held.code, card.code));
+  const held = yield* pendingCard;
+
+  if (
+    Option.exists(held, (each) => each.replacing && !sameCard(each.code, card.code)) &&
+    Option.isSome(yield* heldRootKey)
+  ) {
+    return;
+  }
+
+  const same = Option.filter(held, (each) => sameCard(each.code, card.code));
 
   yield* writeCard({
     code: card.code,
@@ -936,9 +1031,9 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
 
   const refusal = (refused: Problem) => Effect.succeedSome(refused.reason);
 
-  // A new card waits for "Notfallkarte erstellen" to send it. The server holding it means its
-  // answer was lost: then the card step shows it. Offline the notebook stays open, and the check
-  // runs again once the device is back.
+  // A new card waits for "Notfallkarte erstellen" to send it, or for its read-back to confirm it.
+  // The server holding it means an answer was lost: then the card step shows it. Offline the
+  // notebook stays open, and the check runs again once the device is back.
   if (card.replacing) {
     if (now._tag !== "Unlocked") return settled(now);
 

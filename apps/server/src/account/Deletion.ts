@@ -99,8 +99,8 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
       `;
   // Only development and preview keep mail.
   yield* sql`delete from captured_mail where lower("to") = ${email.toLowerCase()}`;
-  // Cascades to its passwords, passkeys, key records, wrappers with their seals, retired cards,
-  // recovery events, sign-ups and demo row.
+  // Cascades to its sessions with their staged cards, passwords, passkeys, key records, wrappers
+  // with their seals, retired cards, recovery events, sign-ups and demo row.
   yield* sql`delete from auth_user where id = ${account}`;
 
   return sessions.map((row) => row.id);

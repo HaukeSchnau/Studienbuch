@@ -288,8 +288,8 @@ export const waysIn = Atom.family((accountId: string) =>
 
 /**
  * "Notfallkarte erstellen" (`NotebookKeys.replaceCard`): the new code's text, which the screen
- * shows until the student saved it (`cardSaved`). Fails with "not-fresh" when the sign-in is older
- * than `Keys.freshSignInMinutes`.
+ * shows until the student saved it (`cardSaved`) or typed it back (`confirmCard`). Fails with
+ * "not-fresh" when the sign-in is older than `Keys.freshSignInMinutes`.
  */
 export const createRecoveryCode = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()((_, get) =>
@@ -307,7 +307,7 @@ export const createFirstCard = Atom.family((accountId: string) =>
       if (NotebookKeys.holdsCard(yield* NotebookKeys.summary))
         return Option.none<Redacted.Redacted>();
 
-      return Option.some(yield* NotebookKeys.replaceCard);
+      return Option.some((yield* NotebookKeys.firstCard).text);
     }).pipe(Effect.ensuring(refresh(accountId, get))),
   ),
 );
@@ -432,6 +432,17 @@ export const readBack = Atom.family((accountId: string) =>
         yield* Account.attempt(Account.signInWithCard(typed, yield* Device.PublicComputer, kept));
         yield* NotebookKeys.cardSaved;
       }).pipe(Effect.ensuring(refresh(accountId, get))),
+    oneAttempt,
+  ),
+);
+
+/**
+ * The read-back of a new card on "Notizbuch-Schlüssel" for an account without an address: only now
+ * does it count (`NotebookKeys.confirmCard`).
+ */
+export const confirmCard = Atom.family((accountId: string) =>
+  runtime(accountId).fn<string>()(
+    (typed, get) => NotebookKeys.confirmCard(typed).pipe(Effect.ensuring(refresh(accountId, get))),
     oneAttempt,
   ),
 );
