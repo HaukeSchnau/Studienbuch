@@ -24,24 +24,32 @@ const isOurs = (url) => {
 const releaseCaches = () =>
   caches.keys().then((names) => names.filter((name) => name.startsWith(prefix)).sort());
 
-const ownCache = () =>
-  releaseCaches().then((names) => names.find((name) => name.endsWith(`-${release.version}`)));
+const installedAt = (name) => Number(name.slice(prefix.length).split("-")[0]);
 
-// `addAll` stores all of a release's files or none, so a cache an install opened and then failed
-// to fill, or was stopped filling, is empty. The next install drops it before it looks for its own,
-// so no install or activation counts on a release it never kept.
-const dropEmpty = async () => {
-  for (const name of await releaseCaches()) {
-    if ((await (await caches.open(name)).keys()).length === 0) await caches.delete(name);
+// `addAll` stores all of a release's files or none, so a cache that has the shell holds its whole
+// release. One without it belongs to an install that failed, was stopped, or is still filling it
+// under the other scope (ServiceWorker.ts), so nothing deletes it while it is young.
+const isComplete = (name) =>
+  caches.match(shell, { cacheName: name }).then((copy) => copy !== undefined);
+
+// Far longer than an install takes.
+const unfinishedFor = 60 * 60 * 1000;
+
+const ownCache = async () => {
+  const names = (await releaseCaches()).filter((name) => name.endsWith(`-${release.version}`));
+
+  for (const name of names.reverse()) {
+    if (await isComplete(name)) return name;
   }
+
+  return undefined;
 };
 
 self.addEventListener("install", (event) => {
   if (!built) return;
 
   event.waitUntil(
-    dropEmpty()
-      .then(ownCache)
+    ownCache()
       .then(async (existing) => {
         if (existing !== undefined) return;
 
@@ -53,16 +61,31 @@ self.addEventListener("install", (event) => {
   );
 });
 
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    Promise.all([releaseCaches(), ownCache()])
-      .then(([names, own]) => {
-        const others = names.filter((name) => name !== own);
+// Keeps this release's copy and the newest complete one of another release, and drops older
+// complete copies and unfinished ones no install can still be filling.
+const prune = async () => {
+  const names = await releaseCaches();
+  const own = await ownCache();
+  const complete = [];
 
-        return Promise.all(others.slice(0, -1).map((name) => caches.delete(name)));
-      })
-      .then(() => self.clients.claim()),
+  for (const name of names) {
+    if (await isComplete(name)) complete.push(name);
+  }
+
+  const previous = complete.findLast((name) => !name.endsWith(`-${release.version}`));
+
+  const outdated = (name) =>
+    complete.includes(name) || installedAt(name) < Date.now() - unfinishedFor;
+
+  await Promise.all(
+    names
+      .filter((name) => name !== own && name !== previous && outdated(name))
+      .map((name) => caches.delete(name)),
   );
+};
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(prune().then(() => self.clients.claim()));
 });
 
 const fromCopies = async (request) => {
