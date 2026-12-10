@@ -52,9 +52,20 @@ export interface NativeApps {
 
 /**
  * TestFlight, Play internal and the stores all ship `dev.schnau.studienbuch` (apps/app/app.config.ts).
- * Android stays empty until the Play app exists and its signing certificates' SHA-256 are known.
+ * Play signs every build it installs with its app signing key (`gplay generated-apks list`). A build
+ * installed outside Play carries the upload key, which passkeys would need listed too.
  */
-const studienbuchApps: NativeApps = { ios: ["2243J9RD68.dev.schnau.studienbuch"], android: [] };
+const studienbuchApps: NativeApps = {
+  ios: ["2243J9RD68.dev.schnau.studienbuch"],
+  android: [
+    {
+      package: "dev.schnau.studienbuch",
+      sha256: [
+        "89:32:C3:C4:EC:3E:FA:61:76:8A:75:26:03:F2:77:40:9A:AD:E8:D6:AB:1E:4E:B8:47:98:65:89:F5:B0:47:B7",
+      ],
+    },
+  ],
+};
 
 const preview = (pr: number): Environment => ({
   stage: `pr-${pr}`,

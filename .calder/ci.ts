@@ -21,9 +21,20 @@ const install = Pnpm.install({ shell });
 
 /**
  * What every step of the native app evaluates its config with, the same for each (std's Expo). Store
- * builds talk to beta; the web export never sees this, so one web build serves every deployment.
+ * builds talk to beta and offer its passkeys, which needs the App ID's Associated Domains capability.
+ * The web export never sees this, so one web build serves every deployment.
  */
-const app = { dir: "apps/app", env: { EXPO_PUBLIC_API_URL: "https://beta.studienbuch.app" } };
+const betaHost = "beta.studienbuch.app";
+
+const app = {
+  dir: "apps/app",
+  env: { EXPO_PUBLIC_API_URL: `https://${betaHost}`, STUDIENBUCH_ASSOCIATED_DOMAIN: betaHost },
+};
+
+/** `app.env` as shell assignments, for a command that evaluates the app config outside std's Expo. */
+const appEnv = Object.entries(app.env)
+  .map(([name, value]) => `${name}=${value}`)
+  .join(" ");
 
 /**
  * The checks that take seconds each, in one task: as eight tasks, each queued for an agent's slot for
@@ -58,7 +69,7 @@ const quickChecks = Task.make("quick-checks", {
     "  return $status",
     "}",
     // As std's runtime-ios and runtime-android compute it for the store builds (Expo.runtimeVersion).
-    `runtime() { (cd ${app.dir} && EXPO_PUBLIC_API_URL=${app.env.EXPO_PUBLIC_API_URL} node_modules/.bin/expo-updates runtimeversion:resolve --platform "$1") | node -e 'const { runtimeVersion } = JSON.parse(require("fs").readFileSync(0, "utf8")); if (typeof runtimeVersion !== "string") { console.error("the app has no " + process.argv[1] + " runtime version: set runtimeVersion in its Expo config"); process.exit(1) } console.log(runtimeVersion)' "$1"; }`,
+    `runtime() { (cd ${app.dir} && ${appEnv} node_modules/.bin/expo-updates runtimeversion:resolve --platform "$1") | node -e 'const { runtimeVersion } = JSON.parse(require("fs").readFileSync(0, "utf8")); if (typeof runtimeVersion !== "string") { console.error("the app has no " + process.argv[1] + " runtime version: set runtimeVersion in its Expo config"); process.exit(1) } console.log(runtimeVersion)' "$1"; }`,
     "check fmt vp fmt --check",
     "check lint vp lint",
     "check knip knip",
