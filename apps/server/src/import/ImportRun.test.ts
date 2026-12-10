@@ -1,6 +1,6 @@
 import { TransportError, WebUntisClient } from "@schnau/webuntis-api";
 import { assert, describe, expect, it, layer } from "@effect/vitest";
-import { CivilTime, Enrollment, School, Studienbuch } from "@stu/core";
+import { CivilTime, Course, Enrollment, School, Studienbuch } from "@stu/core";
 import { Pull, SyncWriter } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Clock from "effect/Clock";
@@ -1144,7 +1144,7 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
       }),
     );
 
-    // Beta's import is dark, so its checkpoint is the only copy of the lessons it read.
+    // A dark import's checkpoint is the only copy of the lessons it read.
     it.effect(
       "a sweep during a pause leaves no lesson more than 28 days past in the checkpoint",
       () =>
@@ -1240,11 +1240,14 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
       }),
     );
 
+    // The live run is a daytime one, which creates no course, two days after the dark nightly run,
+    // as beta's first publish is.
     it.effect(
       "a dark run keeps its checkpoint and writes no row, and a live run builds on it",
       () =>
         Effect.gen(function* () {
           const school = "tiny-dark";
+          const sql = yield* SqlClient.SqlClient;
           const dark = { ...options(school).profile, publish: false };
           const first = yield* runAt(morning, options(school, { profile: dark }));
 
@@ -1253,21 +1256,35 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
             checkpoint: yield* checkpoint(school),
           };
 
+          const { courses: held } = yield* decodeCheckpointCourses(
+            afterDark.checkpoint?.previous ?? "",
+          );
+
           // WebUntis leaves out 9 November for `11.1`, so the live run doesn't cover that week.
           const withoutMonday = planted(TinySchool.corpus, entriesOf(111), (body) => {
             body.days = list(body.days).filter((day) => object(day).date !== "2026-11-09");
           });
 
           const live = yield* runAt(
-            minutesAfter(10),
-            options(school, { source: recorded(withoutMonday) }),
+            DateTime.add(morning, { days: 2 }),
+            options(school, { nightly: false, source: recorded(throughJanuary(withoutMonday)) }),
           );
+
+          const [spaces] = yield* sql<{ readonly school: number; readonly courses: number }>`
+            select count(*) filter (where id = ${school})::int as school,
+              count(*) filter (where parent_id = ${school} and kind = ${Course.Space.name})::int
+                as courses
+            from space where id = ${school} or parent_id = ${school}
+          `;
 
           expect({
             first: first.outcome,
             rows: afterDark.rows,
             revision: afterDark.checkpoint?.revision,
             live: [live.outcome, (yield* checkpoint(school))?.revision],
+            tables: Object.keys(changed(live)).toSorted(),
+            // The School space, and a Course space for each course of the checkpoint.
+            spaces: [spaces?.school, spaces?.courses],
             // Only the dark run saw the lesson, and nothing published says it is there.
             monday: (yield* idsOf(school, "Lesson")).has(mondayDe(school)),
           }).toEqual({
@@ -1275,6 +1292,22 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
             rows: [],
             revision: 1,
             live: ["Published", 2],
+            tables: [
+              "Closure",
+              "Course",
+              "CourseOffering",
+              "ImportStatus",
+              "Lesson",
+              "Room",
+              "School",
+              "SchoolClass",
+              "SchoolYear",
+              "Subject",
+              "Teacher",
+              "Term",
+              "WeekLabel",
+            ],
+            spaces: [1, held.length],
             monday: false,
           });
         }),

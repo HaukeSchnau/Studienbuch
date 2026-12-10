@@ -49,7 +49,7 @@ const selfCheckLines = (startedAt: string, result: SelfCheck.Result) => {
   const { courseIdentity: identity } = result;
 
   return [
-    `self-check  of the run at ${startedAt}: ${result.students} students, ${result.chosen} Kurswahlen taken, ${result.hiddenDays} days hidden; thresholds gate nothing until go 2`,
+    `self-check  of the run at ${startedAt}: ${result.students} students, ${result.chosen} Kurswahlen taken, ${result.hiddenDays} days hidden; thresholds gate nothing`,
     ...measures.map(
       ({ label, value, threshold, clears }) =>
         `  ${label.padEnd(width)}  ${value}, ${threshold}${clears ? "" : ", below"}`,
