@@ -65,6 +65,26 @@ const withoutMondayDe = planted(TinySchool.corpus, classView, (body) => {
   day.gridEntries = list(day.gridEntries).slice(1);
 });
 
+/**
+ * `12`'s view with a second `MA-E` group under `LB` beside `LC`'s on 9 November, so the import
+ * makes a course of each group. With `CANCELLED`, no snapshot shows the two groups meet at once.
+ */
+const withParallelMaE = (status: "REGULAR" | "CANCELLED") =>
+  planted(TinySchool.corpus, RecordedWebUntis.paths.entries(10, "CLASS", 112), (body) => {
+    const day = dayOf(body, "2026-11-09");
+    const entries = list(day.gridEntries);
+
+    const subjectOf = (entry: (typeof entries)[number]) =>
+      object(object(list(object(entry).position2)[0]).current).shortName;
+
+    const group = object(structuredClone(entries.find((entry) => subjectOf(entry) === "MA-E")));
+
+    group.ids = [9101];
+    group.status = status;
+    object(object(list(group.position1)[0]).current).shortName = "LB";
+    day.gridEntries = [...entries, group];
+  });
+
 /** The school's run `minutes` after 06:00 on 2 November, publishing what `corpus` recorded. */
 const runOn = (school: string, corpus: Corpus.Corpus, minutes = 0, nightly = true) =>
   ImportRun.run({
@@ -177,11 +197,16 @@ const checkpoint = (school: string) =>
     SqlClient.SqlClient,
     (sql) => sql<{
       readonly revision: number;
-      readonly previous: boolean;
+      readonly kept: ReadonlyArray<string>;
       readonly pending: string;
       readonly kurswahl: string;
     }>`
-      select revision, previous is not null as previous, pending::text as pending,
+      select revision, pending::text as pending,
+        array(
+          select key from jsonb_each(previous)
+          where jsonb_typeof(value) <> 'array' or jsonb_array_length(value) > 0
+          order by key
+        ) as kept,
         kurswahl::text as kurswahl
       from import_school where school_id = ${school}
     `,
@@ -257,7 +282,8 @@ describe.skipIf(Postgres18.socket === null)("SchoolWipe on PostgreSQL 18", () =>
             wiped: [],
             wipedNotebook: ofSpace(before, notebook),
             left: {},
-            reset: { revision: 1, previous: false, pending: "[]", kurswahl: "[]" },
+            // The checkpoint keeps only its courses, which publish with a fresh offering alone.
+            reset: { revision: 1, kept: ["courses"], pending: "[]", kurswahl: "[]" },
             daytime: ["Published", { written: 0, removed: 0 }, { written: 0, removed: 0 }],
             fresh: "Published",
             after: { lesson: false, outing: false },
@@ -279,6 +305,34 @@ describe.skipIf(Postgres18.socket === null)("SchoolWipe on PostgreSQL 18", () =>
             (yield* SchoolWipe.count(School.Id.make("tiny-wipe-control"))).rows,
           );
         }),
+    );
+
+    it.effect("keeps each group's course when the fresh snapshot can't tell the groups apart", () =>
+      Effect.gen(function* () {
+        const school = School.Id.make("tiny-wipe-groups");
+        const account = "tom-wipe";
+        yield* runOn(school, withParallelMaE("REGULAR"));
+
+        yield* SchoolTesting.account(account);
+        const { notebook } = yield* Access.admit(account, school, Option.none());
+        const offered = yield* ImportTesting.at(morning)(Schools.offered(school, 12));
+        yield* Access.enroll(notebook, Option.getOrThrow(offered));
+        const memberships = yield* SchoolTesting.memberships(account);
+        const before = yield* pull(account, { rows: new Map(), cursors: new Map() });
+        const courses = yield* coursesOf(before, notebook);
+
+        yield* wipe(school, "--confirm");
+        yield* runOn(school, withParallelMaE("CANCELLED"), 10);
+        const after = yield* pull(account, before);
+
+        expect({
+          groups: ["MA-E/12/LB", "MA-E/12/LC"].map((key) =>
+            courses.includes(ImportIds.course(school, key)),
+          ),
+          courses: yield* coursesOf(after, notebook),
+          memberships: yield* SchoolTesting.memberships(account),
+        }).toEqual({ groups: [true, true], courses, memberships });
+      }),
     );
 
     it.effect("deletes nothing without --confirm, or while a run reads", () =>

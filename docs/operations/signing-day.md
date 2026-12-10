@@ -17,9 +17,10 @@ devices apply at their next sync. Accounts, notebooks with their enrollments, me
 codes and the AVV record stay. A student keeps each chosen course that the fresh rows bring back.
 Nothing restores the old rows except a backup.
 
-The wipe also starts the import over, as before its first run. Only the nightly run at 05:30
-creates courses, so the school shows no timetable from the wipe until then. Run the wipe in the
-evening after the last daytime run at 21:50.
+The wipe also starts the import over. Its checkpoint keeps only the list of courses, so each
+course keeps its id, and the next nightly run publishes from a fresh snapshot. Only the nightly
+run at 05:30 creates offerings, so the school shows no timetable from the wipe until then. Run
+the wipe in the evening after the last daytime run at 21:50.
 
 1. See what goes. Without `--confirm` the wipe deletes nothing, prints the rows by table, and exits
    with an error:

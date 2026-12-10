@@ -120,9 +120,6 @@ export const wipe = Effect.fn("SchoolWipe.wipe")(function* (school: School.Id) {
       yield* Schools.holdSpaces(school, "update");
 
       const spaces = yield* spacesOf(school);
-
-      yield* sql`select 1 from space where id = any(${spaces}) order by id for no key update`;
-
       const rows = yield* liveRows(spaces);
 
       for (const [space, ofSpace] of Object.entries(Arr.groupBy(rows, (row) => row.space))) {
