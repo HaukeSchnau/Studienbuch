@@ -62,15 +62,18 @@ step() {
 ci() { nix develop "$root#ci" --command "$@"; }
 
 step install ci pnpm --dir "$root" install --frozen-lockfile
-# Also writes the debug keystore that --swap-js signs with.
-step prebuild ci pnpm --dir "$app" exec expo prebuild --platform android --no-install
+# Prebuild recreates android/, and with it the debug keystore that --swap-js signs with.
+keystore=$app/android/app/debug.keystore
+if [ -z "$base" ] || [ ! -f "$keystore" ]; then
+  step prebuild ci pnpm --dir "$app" exec expo prebuild --platform android --no-install
+fi
 
 if [ -n "$base" ]; then
   apk=$out/$(basename "$base" .apk)-swapped.apk
   tools=$(printf '%s\n' "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
   rm -rf "$out/embed" && mkdir -p "$out/embed"
   step bundle ci pnpm --dir "$app" exec expo export:embed --platform android --dev false \
-    --bytecode --bundle-output "$out/embed/index.android.bundle" --assets-dest "$out/embed/res"
+    --bytecode --bundle-output "$out/embed/index.android.bundle"
   # Rewrites the APK with the bundle replaced, keeping every other entry and its compression.
   replace() {
     python3 - "$base" "$out/embed/unaligned.apk" assets/index.android.bundle \
@@ -86,7 +89,7 @@ PY
   # Hermes maps the bundle in place and Android maps native libraries in place, so stored entries
   # need 4-byte alignment and libraries 16 KiB pages; apksigner must keep what zipalign laid out.
   step align "$tools/zipalign" -f -P 16 4 "$out/embed/unaligned.apk" "$out/embed/aligned.apk"
-  step sign "$tools/apksigner" sign --ks "$app/android/app/debug.keystore" --ks-pass pass:android \
+  step sign "$tools/apksigner" sign --ks "$keystore" --ks-pass pass:android \
     --alignment-preserved true --out "$apk" "$out/embed/aligned.apk"
   echo "$apk"
   exit 0
@@ -105,8 +108,6 @@ allprojects {
   }
 }
 GRADLE
-# Gradle doesn't track EXPO_PUBLIC_API_URL, so it would keep a bundle built for another server.
-rm -rf "$app/android/app/build/generated/assets/react" "$app/android/app/build/generated/res/react"
 cd "$app/android"
 # No daemon, Gradle's or Kotlin's, outlives the build on a shared host. Compiling Kotlin inside
 # Gradle's JVM needs more metaspace than the template's 512 MB.
