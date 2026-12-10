@@ -83,15 +83,12 @@ const webBuilds = Config.all({
 // own is kept: the whole API, its errors and unknown paths among them. The web builds name theirs.
 const noStore = HttpRouter.middleware(
   (app) =>
-    Effect.andThen(
-      HttpEffect.appendPreResponseHandler((_, response) =>
-        Effect.succeed(
-          response.headers["cache-control"] === undefined
-            ? HttpServerResponse.setHeader(response, "cache-control", "no-store")
-            : response,
-        ),
+    HttpEffect.withPreResponseHandler(app, (_, response) =>
+      Effect.succeed(
+        response.headers["cache-control"] === undefined
+          ? HttpServerResponse.setHeader(response, "cache-control", "no-store")
+          : response,
       ),
-      app,
     ),
   { global: true },
 );
