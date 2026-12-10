@@ -1,4 +1,4 @@
-import { Grade } from "@stu/core";
+import { ExamSubjects, Grade } from "@stu/core";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
 import type { Outbox } from "@stu/sync/client";
 import * as Option from "effect/Option";
@@ -19,6 +19,7 @@ const decodeArgs = Schema.decodeUnknownOption(
     Schema.Struct({
       id: Schema.optional(Schema.String),
       courseId: Schema.optional(Schema.String),
+      subjectId: Schema.optional(Schema.String),
       value: Schema.optional(Schema.Finite),
     }),
   ),
@@ -30,20 +31,36 @@ const verbs: ReadonlyMap<string, string> = new Map([
   [Grade.delete.name, "Gelöscht"],
 ]);
 
-/** "Neue Note: Mathematik, 12", "Gelöscht: eine Note in Deutsch", "Eine Änderung". */
+/** "Prüfungsfach: Mathematik", "Prüfungsfach: ein Fach". */
+const examSubject = (
+  subjectId: string | undefined,
+  held: Pick<Gradebook.Source, "courses">,
+): string => {
+  const course = [...held.courses.values()].find((each) => each.subjectId === subjectId);
+
+  return `Prüfungsfach: ${course?.subject ?? "ein Fach"}`;
+};
+
+/**
+ * "Neue Note: Mathematik, 12", "Gelöscht: eine Note in Deutsch", "Prüfungsfach: Mathematik",
+ * "Eine Änderung".
+ */
 export const change = (
   rejected: Pick<Outbox.Rejected, "name" | "args">,
   held: Pick<Gradebook.Source, "courses" | "grades">,
 ): string => {
   const verb = verbs.get(rejected.name);
 
-  if (verb === undefined) return "Eine Änderung";
-
   const args = Option.getOrElse(decodeArgs(rejected.args), () => ({
     id: undefined,
     courseId: undefined,
+    subjectId: undefined,
     value: undefined,
   }));
+
+  if (rejected.name === ExamSubjects.mark.name) return examSubject(args.subjectId, held);
+
+  if (verb === undefined) return "Eine Änderung";
 
   const grade = held.grades.find((each) => each.id === args.id);
   const courseId = args.courseId ?? grade?.courseId;

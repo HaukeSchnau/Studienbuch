@@ -6,6 +6,7 @@
   "exports": {
     "./calendar/DateText": "./src/calendar/DateText.ts",
     "./calendar/Pickable": "./src/calendar/Pickable.ts",
+    "./exam/ExamLine": "./src/exam/ExamLine.ts",
     "./grade/CourseGrades": "./src/grade/CourseGrades.tsx",
     "./grade/GradeForm": "./src/grade/GradeForm.tsx",
     "./grade/GradeMarker": "./src/grade/GradeMarker.tsx",

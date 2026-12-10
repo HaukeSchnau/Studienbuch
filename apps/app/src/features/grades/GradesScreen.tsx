@@ -99,6 +99,9 @@ function Term({
   const scale = Gradebook.scale(term);
   const estimated = term.courses.some((course) => course.standing._tag === "Estimated");
 
+  const unmarked =
+    term.examSubjects && term.courses.every((course) => course.examSubject === undefined);
+
   return (
     <>
       {Option.match(scale, {
@@ -120,6 +123,12 @@ function Term({
       {estimated ? (
         <Text variant="footnote" style={{ color: color.inkSoft }}>
           ≈ heißt geschätzt: aus Klausuren und Mitarbeit, bis du eine Gesamtnote einträgst.
+        </Text>
+      ) : null}
+      {unmarked ? (
+        <Text variant="footnote" style={{ color: color.inkSoft }}>
+          Im Semesterschnitt zählt jeder Kurs einfach. Markiere auf der Seite eines Kurses, ob er
+          dein P1 oder P2 ist, dann zählen die beiden doppelt.
         </Text>
       ) : null}
     </>

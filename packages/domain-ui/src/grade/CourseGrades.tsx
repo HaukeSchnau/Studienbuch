@@ -1,4 +1,4 @@
-import type { CivilTime, GradeRules, Standing } from "@stu/core";
+import { CivilTime, type GradeRules, type Standing } from "@stu/core";
 import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { DateText } from "../calendar/DateText.ts";
+import { ExamLine } from "../exam/ExamLine.ts";
 import { GradeMarker } from "./GradeMarker.tsx";
 import { GradeText } from "./GradeText.ts";
 
@@ -209,6 +210,62 @@ function GradeRow({
   );
 }
 
+export interface ExamListProps {
+  /** In order of time. */
+  readonly exams: ReadonlyArray<ExamLine>;
+  readonly today: CivilTime.PlainDate;
+}
+
+/** "Klausuren": the course's exams in the term, the next one with the days until it. */
+export function ExamList({ exams, today }: ExamListProps) {
+  const { color } = Theme.useTheme();
+  const next = ExamLine.next(exams, today);
+
+  return (
+    <Card title="Klausuren">
+      {exams.map((exam, index) => {
+        const when = DateText.medium(exam.date);
+        const what = `${ExamLine.name(exam)} · ${DateText.range(exam.start, exam.end)}`;
+
+        const until = Option.filter(next, (each) => each.id === exam.id).pipe(
+          Option.map((each) => ExamLine.until(each.date, today)),
+        );
+
+        const past = CivilTime.order(exam.date, today) < 0;
+
+        return (
+          <View
+            key={exam.id}
+            accessible
+            accessibilityLabel={[when, what, ...Option.toArray(until)].join(", ")}
+            style={[
+              styles.exam,
+              index > 0 ? { borderTopWidth: 1, borderColor: color.hairline } : null,
+            ]}
+          >
+            <View style={styles.text}>
+              <Text variant="headline" style={{ color: past ? color.inkSoft : color.ink }}>
+                {when}
+              </Text>
+              <Text variant="subhead" style={{ color: color.inkSoft }}>
+                {what}
+              </Text>
+            </View>
+            {Option.match(until, {
+              onNone: () => null,
+              onSome: (text) => (
+                <Text variant="footnote" weight="semibold" style={{ color: color.accent }}>
+                  {text}
+                </Text>
+              ),
+            })}
+          </View>
+        );
+      })}
+    </Card>
+  );
+}
+
 const styles = StyleSheet.create({
   tiles: { gap: Tokens.space.sm },
   row: { flexDirection: "row", gap: Tokens.space.sm },
@@ -229,6 +286,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: Tokens.space.lg,
     paddingVertical: Tokens.space.md,
     minHeight: Tokens.layout.minTarget + Tokens.space.lg,
+  },
+  exam: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Tokens.space.md,
+    paddingHorizontal: Tokens.space.lg,
+    paddingVertical: Tokens.space.md,
   },
   pressable: { cursor: "pointer" },
   pressed: { opacity: 0.7 },

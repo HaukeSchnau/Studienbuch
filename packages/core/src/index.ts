@@ -1,5 +1,7 @@
 export { CivilTime } from "./civil-time/CivilTime.ts";
 
+export { ExamSubjects } from "./grades/ExamSubjects.ts";
+
 export { Grade } from "./grades/Grade.ts";
 
 export { GradeRules } from "./grades/GradeRules.ts";

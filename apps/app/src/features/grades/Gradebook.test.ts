@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { CivilTime, type GradeRules, SchoolYear, Term } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -45,6 +46,15 @@ const grade = (
   waiting: false,
 });
 
+const exam = (id: string, courseId: string, on: string, start: number) => ({
+  id,
+  courseId,
+  date: date(on),
+  start: CivilTime.TimeOfDay.make(start * 3_600_000),
+  end: CivilTime.TimeOfDay.make((start + 1.5) * 3_600_000),
+  kind: undefined,
+});
+
 /** Lena in Jahrgang 11 at a school under Niedersachsen's rules, winter term only. */
 const source: Gradebook.Source = {
   settings: { state: "DE-NI", firstGradedLevel: 8 },
@@ -62,6 +72,13 @@ const source: Gradebook.Source = {
     // Kunst left the course choice after its Klausur.
     grade("d", "ku-1", "Written", 13, "2026-10-09"),
   ],
+  exams: [
+    exam("ma-later", "ma-1", "2026-12-01", 8),
+    exam("ma-sooner", "ma-1", "2026-11-19", 10),
+    exam("ma-summer", "ma-1", "2027-03-02", 8),
+    exam("ku-dropped", "ku-1", "2026-12-03", 8),
+  ],
+  examSubjects: new Map([["ma", 1]]),
 };
 
 const lines = (book: Gradebook.TermBook) =>
@@ -78,6 +95,39 @@ describe("Gradebook.terms", () => {
     expect(
       Option.map(books[0]?.average ?? Option.none(), ({ counted, of }) => [counted, of]),
     ).toEqual(Option.some([3, 3]));
+  });
+
+  it("gives each chosen course its exams in the term, in order of time", () => {
+    const [book] = Gradebook.terms(source);
+
+    expect(book?.courses.map((each) => [each.subject, each.exams.map(({ id }) => id)])).toEqual([
+      ["Deutsch", []],
+      ["Kunst", []],
+      ["Mathematik", ["ma-sooner", "ma-later"]],
+    ]);
+  });
+
+  it("counts P1 and P2 twice in Jahrgang 12 and 13, and every course once below", () => {
+    const average = (gradeLevel: number) => {
+      const [book] = Gradebook.terms({
+        ...source,
+        enrollments: [{ termId: winter.id, gradeLevel, courseIds: ["ma-1", "de-1"] }],
+      });
+
+      return {
+        marks: book?.courses.map((each) => each.examSubject),
+        average: Option.map(book?.average ?? Option.none(), (each) =>
+          BigDecimal.toNumberUnsafe(each.value),
+        ),
+      };
+    };
+
+    // Mathematik ≈ 10.5 from 12 and 9, Deutsch 11, Kunst ≈ 13.
+    expect(average(11)).toEqual({
+      marks: [undefined, undefined, undefined],
+      average: Option.some(11.5),
+    });
+    expect(average(12)).toEqual({ marks: [undefined, undefined, 1], average: Option.some(11.25) });
   });
 
   it("shows grades without a Stand at a school whose state core doesn't know", () => {

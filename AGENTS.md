@@ -62,6 +62,7 @@ The domain. UI copy is German, code is English:
 | Mein Studienbuch    | `Notebook`              | A student's personal space at one school                                                         |
 | Hausaufgabe         | `Homework`              | A task for a course with a due date                                                              |
 | Note                | `Grade`                 | One grade: Klausur (`Written`), mündlich (`Oral`) or Gesamtnote (`Overall`)                      |
+| Prüfungsfach        | `ExamSubjects`          | The subjects a student takes as P1 and P2, which a Schnitt in Jg. 12 and 13 counts twice         |
 | Kursstand, Schnitt  | `Standing`              | A course's Stand: its confirmed Gesamtnote, else an ≈ estimate. Schnitt: the mean over courses   |
 | Fehltag             | `Absence`               | One reported day of absence with its courses and reason                                          |
 | Unterschrift        | `Signature`             | A drawing captured on the student's device. It proves nothing about identity                     |
