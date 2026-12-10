@@ -11,6 +11,8 @@ import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { SettingsGroup, SettingsRow, type SettingsRowProps } from "../../ui/SettingsRow.tsx";
+import { Account } from "../account/Account.ts";
+import { AccountState } from "../account/AccountState.ts";
 import { DeleteAccountButton } from "../account/DeleteAccountButton.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { KeysState } from "../keys/KeysState.ts";
@@ -31,7 +33,6 @@ export function ProfileScreen() {
 }
 
 function AccountProfile({ accountId }: { readonly accountId: string }) {
-  const router = useRouter();
   const { color } = Theme.useTheme();
   const reading = useAtomValue(OnboardingState.reading(accountId));
 
@@ -54,14 +55,7 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
         <NotebookKeyRow accountId={accountId} />
       </SettingsGroup>
       <SettingsGroup title="App">
-        <SettingsRow
-          icon="pulse"
-          tint="violet"
-          seed={2}
-          title="Diagnose"
-          detail="App, Server, Verschlüsselung und Speicher"
-          onPress={() => router.push("/diagnose")}
-        />
+        <DiagnosticsRow accountId={accountId} />
       </SettingsGroup>
       <View style={styles.actions}>
         <SignOutButton />
@@ -116,6 +110,26 @@ function FactsCard({ facts }: { readonly facts: Profile.Facts }) {
         </View>
       ))}
     </Card>
+  );
+}
+
+/** The way to Diagnose. It names the changes this device hasn't sent yet, right above "Abmelden". */
+function DiagnosticsRow({ accountId }: { readonly accountId: string }) {
+  const router = useRouter();
+  const unsent = useAtomValue(AccountState.unsent(accountId));
+
+  return (
+    <SettingsRow
+      icon="pulse"
+      tint="violet"
+      seed={2}
+      title="Diagnose"
+      detail={AsyncResult.value(unsent).pipe(
+        Option.flatMap(({ count }) => Account.unsentSummary(count)),
+        Option.getOrElse(() => "App, Server, Verschlüsselung und Speicher"),
+      )}
+      onPress={() => router.push("/diagnose")}
+    />
   );
 }
 
