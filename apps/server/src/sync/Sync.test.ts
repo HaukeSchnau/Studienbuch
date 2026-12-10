@@ -251,7 +251,8 @@ describe.skipIf(Postgres18.socket === null)("Sync with Studienbuch's definition"
 
           expect({ answers, enrolled, left, afterwards, after: yield* courses }).toEqual({
             answers: ["1 Enrollment.UnknownTerm", "2 Enrollment.CourseNotOffered", "3 Applied"],
-            enrolled: ["here-ma"],
+            // Both courses there are required, so choosing one takes both.
+            enrolled: ["here-de", "here-ma"],
             left: [],
             afterwards: ["4 Enrollment.UnknownTerm"],
             after: [],
