@@ -62,11 +62,11 @@ export const profile: SchoolProfile.SchoolProfile = {
   // In corpus v1 every entry without a subject under one teacher was one course of that teacher's
   // on an outing, seen by exactly that course's students.
   outing: ({ subject, teachers }) => Option.isNone(subject) && teachers.length === 1,
-  // Go 2 (m2-import-path.md, "What needs Hauke") turns it on, in a reviewed pull request.
-  publish: false,
+  // Since go 2 (D114). Until the school signs the AVV, only Hauke's own accounts are admitted.
+  publish: true,
   // What a student needs before seeing the import: about one wrong lesson in two weeks of 30, no
   // course that shows them another group's lessons, and a Kurswahl that just works for nine in
-  // ten. Go 2 approves or changes them.
+  // ten. The nightly self-check warns below them; nothing gates on them.
   thresholds: {
     studentWeeks: 0.9,
     recall: 0.98,

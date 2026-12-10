@@ -591,7 +591,7 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
         const start = lines.findIndex((line) => line.startsWith("self-check"));
 
         expect(lines.slice(start, start + 9).map((line) => line.replaceAll(/\s+/gu, " "))).toEqual([
-          "self-check of the run at 2026-11-02T04:30:00.000Z: 181 students, 181 Kurswahlen taken, 0 days hidden; thresholds gate nothing until go 2",
+          "self-check of the run at 2026-11-02T04:30:00.000Z: 181 students, 181 Kurswahlen taken, 0 days hidden; thresholds gate nothing",
           " Student-weeks exactly right 82.9% (300 of 362), at least 90%, below",
           " Student lesson recall 99.0% (9900 of 10000), at least 98%",
           " Student lesson precision 95.0% (9500 of 10000), at least 98%, below",

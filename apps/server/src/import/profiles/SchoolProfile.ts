@@ -66,7 +66,7 @@ export interface SchoolProfile {
 
 /**
  * The bar each measure of the nightly self-check has to clear before students see the import
- * (m2-import-path.md, section 7, and go 2). Nothing gates on it yet.
+ * (m2-import-path.md, section 7). The self-check warns below it; nothing gates on it.
  */
 export interface Thresholds {
   /** Student-weeks exactly right, of those scored: a share from 0 to 1. */

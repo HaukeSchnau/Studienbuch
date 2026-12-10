@@ -40,7 +40,7 @@ Places:
 
 - **dev instance**: `devenv up` in one worktree, on localhost.
 - **preview**: a PR's release build at `pr-<n>.studienbuch.schnau.dev` (Tailnet), with its own database and the demo school.
-- **beta**: `beta.studienbuch.app`, deployed from every green push to `main`, with the demo school. Its import reads IGS's WebUntis on schedule and publishes nothing yet (go 1, D107). TestFlight and Play internal builds point at it.
+- **beta**: `beta.studienbuch.app`, deployed from every green push to `main`, with the demo school. Its import reads IGS's WebUntis on schedule (go 1, D107) and publishes IGS's school data (go 2, D114), which only Hauke's own accounts are admitted to until the school signs the AVV. TestFlight and Play internal builds point at it.
 - **device**: one installation's local database. In a browser, `?device=a` and `?device=b` are two virtual devices, each with its own storage.
 
 The domain. UI copy is German, code is English:
