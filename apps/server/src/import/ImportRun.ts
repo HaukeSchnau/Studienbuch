@@ -644,6 +644,36 @@ export const trimCheckpoint = Effect.fn("ImportRun.trimCheckpoint")(
 );
 
 /**
+ * Starts the school's import over as before its first run, one revision up so that no run built on
+ * the old checkpoint commits. It refuses while a run holds the lease, which may still publish or keep
+ * Kurswahlen, and locks the row until the caller's transaction ends. Answers whether there was one.
+ */
+export const startOver = Effect.fn("ImportRun.startOver")(
+  function* (school: School.Id) {
+    const sql = yield* SqlClient.SqlClient;
+
+    const [row] = yield* sql<{ readonly leaseUntil: Date | null }>`
+      select lease_until as "leaseUntil" from import_school where school_id = ${school}
+      for update
+    `;
+
+    if (row === undefined) return false;
+
+    if (!Lease.passed(row.leaseUntil, yield* DateTime.now)) return yield* Lease.Busy.make();
+
+    yield* sql`
+      update import_school
+      set revision = revision + 1, observed_at = null, previous = null, pending = default,
+        kurswahl = default
+      where school_id = ${school}
+    `;
+
+    return true;
+  },
+  Effect.catchTags({ SqlError: Effect.die }),
+);
+
+/**
  * The Stand to publish, if it changes: `coveredUntil` never moves back while what a run published
  * still stands, so a daytime run can't take back days a nightly one covered, and `observedAt` moves
  * in steps.
