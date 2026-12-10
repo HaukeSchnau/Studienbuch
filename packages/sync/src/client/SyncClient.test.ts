@@ -1,8 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import { TestCrypto } from "@stu/e2ee/testing";
 import { eq } from "drizzle-orm";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -11,7 +13,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type * as Scope from "effect/Scope";
+import * as Scope from "effect/Scope";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -333,6 +335,25 @@ describe("SyncClient restarts", () => {
         }).pipe(Effect.provide(Devices.database(driver)), Effect.scoped),
       { concurrency: 1, discard: true },
     ),
+  );
+});
+
+describe("SyncClient.refresh", () => {
+  it.effect("ends once the engine has closed", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const sync = Context.get(yield* Layer.buildWithScope(engine, scope), SyncClient.Service);
+      yield* Scope.close(scope, Exit.void);
+
+      const refreshed = yield* sync.refresh.pipe(
+        Effect.timeoutOption("1 second"),
+        Effect.forkChild,
+      );
+
+      yield* TestClock.adjust("1 second");
+
+      expect(Option.isSome(yield* Fiber.join(refreshed))).toBe(true);
+    }).pipe(Effect.provide(Devices.database(Devices.drivers[0])), Effect.scoped),
   );
 });
 

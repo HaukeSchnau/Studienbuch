@@ -26,6 +26,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { Sync } from "../definition/Sync.ts";
@@ -134,6 +135,11 @@ export interface Interface {
    * stays disconnected and keeps working on its own data.
    */
   readonly setOffline: (offline: boolean) => Effect.Effect<void>;
+  /**
+   * Pull to refresh: a round with the server now, which wakes a connection waiting out its
+   * backoff. Returns once that round has ended, or at once while the device can't connect.
+   */
+  readonly refresh: Effect.Effect<void>;
   /**
    * Keeps the account's keys (`AccountKey.derive` of its root key), as after unlocking with a
    * passkey or the Notfallkarte, a demo sign-in or publishing the account's record (`Keys.init`).
@@ -298,6 +304,10 @@ export const make = Effect.fnUntraced(function* (
 
   /** Tells the supervisor that a command waits. */
   const writes = yield* PubSub.sliding<void>(1);
+  const refreshes = yield* Queue.unbounded<Deferred.Deferred<void>>();
+  // A closed engine answers no refresh, so a refresh ends when it closes.
+  const closed = yield* Deferred.make<void>();
+  yield* Effect.addFinalizer(() => Deferred.succeed(closed, undefined));
   const offline = yield* SubscriptionRef.make(false);
   const secrets = yield* Ports.DeviceSecrets;
   const suite = yield* CryptoSuite.Service;
@@ -761,6 +771,7 @@ export const make = Effect.fnUntraced(function* (
     session,
     lifecycle,
     writes: Stream.fromPubSub(writes),
+    refreshes: Stream.fromQueue(refreshes),
     offline,
     report: (connection) =>
       SubscriptionRef.update(status, (current) => ({ ...current, connection })),
@@ -779,6 +790,12 @@ export const make = Effect.fnUntraced(function* (
     replicate,
     unlock,
     setOffline: (latched) => SubscriptionRef.set(offline, latched),
+    refresh: Effect.flatMap(Deferred.make<void>(), (done) =>
+      Effect.andThen(
+        Queue.offer(refreshes, done),
+        Effect.raceFirst(Deferred.await(done), Deferred.await(closed)),
+      ),
+    ),
     status: { get: SubscriptionRef.get(status), changes: SubscriptionRef.changes(status) },
   });
 });
