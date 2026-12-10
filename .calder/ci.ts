@@ -260,7 +260,8 @@ const e2e = (
       skipCode: 75,
       run: cmd`bash -c ${[
         "set -uo pipefail",
-        `revision=$(node -e 'fetch(process.argv[1]).then((r) => r.json()).then((b) => console.log(b.revision))' "$2") || exit 1`,
+        // Only a ready preview's well-formed revision answers; anything else fails the step.
+        `revision=$(node -e 'fetch(process.argv[1]).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status + " from " + r.url)))).then((b) => { if (!/^[0-9a-f]{40}$/.test(b.revision)) throw new Error("no revision in " + JSON.stringify(b)); console.log(b.revision) })' "$2") || exit 1`,
         '[ "$revision" = "$CALDER_REVISION" ] || { echo "no e2e: the preview runs $revision, whose run tests it"; exit 75; }',
         "cd apps/e2e",
         'E2E_ORIGIN="$1" node_modules/.bin/playwright test && exit 0',
