@@ -305,6 +305,9 @@ export const make = Effect.fnUntraced(function* (
   /** Tells the supervisor that a command waits. */
   const writes = yield* PubSub.sliding<void>(1);
   const refreshes = yield* Queue.unbounded<Deferred.Deferred<void>>();
+  // A closed engine answers no refresh, so a refresh ends when it closes.
+  const closed = yield* Deferred.make<void>();
+  yield* Effect.addFinalizer(() => Deferred.succeed(closed, undefined));
   const offline = yield* SubscriptionRef.make(false);
   const secrets = yield* Ports.DeviceSecrets;
   const suite = yield* CryptoSuite.Service;
@@ -788,7 +791,10 @@ export const make = Effect.fnUntraced(function* (
     unlock,
     setOffline: (latched) => SubscriptionRef.set(offline, latched),
     refresh: Effect.flatMap(Deferred.make<void>(), (done) =>
-      Effect.andThen(Queue.offer(refreshes, done), Deferred.await(done)),
+      Effect.andThen(
+        Queue.offer(refreshes, done),
+        Effect.raceFirst(Deferred.await(done), Deferred.await(closed)),
+      ),
     ),
     status: { get: SubscriptionRef.get(status), changes: SubscriptionRef.changes(status) },
   });
