@@ -644,6 +644,44 @@ export const trimCheckpoint = Effect.fn("ImportRun.trimCheckpoint")(
 );
 
 /**
+ * Starts the school's import over, one revision up so that no run built on the old checkpoint
+ * commits. It refuses while a run holds the lease, which may still publish or keep Kurswahlen, and
+ * locks the row until the caller's transaction ends. Answers whether the school had an import.
+ */
+export const startOver = Effect.fn("ImportRun.startOver")(
+  function* (school: School.Id) {
+    const sql = yield* SqlClient.SqlClient;
+
+    const [row] = yield* sql<{ readonly leaseUntil: Date | null; readonly previous: unknown }>`
+      select lease_until as "leaseUntil", previous from import_school where school_id = ${school}
+      for update
+    `;
+
+    if (row === undefined) return false;
+
+    if (!Lease.passed(row.leaseUntil, yield* DateTime.now)) return yield* Lease.Busy.make();
+
+    // Only the courses stay, so a group the next snapshot can't tell apart keeps its id. A course
+    // publishes only with an offering, which the next nightly run makes afresh.
+    const courses = row.previous === null ? [] : (yield* decodePrevious(row.previous)).courses;
+
+    const previous =
+      courses.length === 0 ? null : yield* encodePrevious({ ...SchoolImport.empty, courses });
+
+    yield* sql`
+      update import_school
+      set revision = revision + 1, observed_at = null, previous = ${previous}::jsonb,
+        pending = default, kurswahl = default, lease_until = null, lease_owner = null
+      where school_id = ${school}
+    `;
+
+    return true;
+  },
+  // The checkpoint is a run's own encoding, so a failure to read it back is a defect.
+  Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
+);
+
+/**
  * The Stand to publish, if it changes: `coveredUntil` never moves back while what a run published
  * still stands, so a daytime run can't take back days a nightly one covered, and `observedAt` moves
  * in steps.
