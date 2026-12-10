@@ -223,8 +223,11 @@ export const score = (input: Input) => {
         continue;
       }
 
+      const day = [...(openingWeeks[0]?.dates ?? [])][0] ?? "";
+
       const { courses, exact } = Students.choose(student, within(openingWeeks), store, {
-        required: Students.required(input.offered, [...(openingWeeks[0]?.dates ?? [])][0] ?? ""),
+        required: Students.required(input.offered, day),
+        accepts: Students.accepts(input.offered, input.classify, student, day),
         joinedOn: joinedOn(student),
       });
 

@@ -43,20 +43,20 @@
       "views": {
         "student": {
           "weeks": {
-            "right": 3758,
+            "right": 3757,
             "of": 4184
           },
           "recall": {
-            "right": 54709,
+            "right": 54645,
             "of": 55470
           },
           "precision": {
-            "right": 54709,
-            "of": 55264
+            "right": 54645,
+            "of": 55178
           },
           "attributes": {
-            "right": 54709,
-            "of": 54709
+            "right": 54645,
+            "of": 54645
           }
         },
         "teacher": {
@@ -700,20 +700,20 @@
       "views": {
         "student": {
           "weeks": {
-            "right": 3758,
+            "right": 3757,
             "of": 4184
           },
           "recall": {
-            "right": 54709,
+            "right": 54645,
             "of": 55470
           },
           "precision": {
-            "right": 54709,
-            "of": 55264
+            "right": 54645,
+            "of": 55178
           },
           "attributes": {
-            "right": 54709,
-            "of": 54709
+            "right": 54645,
+            "of": 54645
           }
         },
         "teacher": {
