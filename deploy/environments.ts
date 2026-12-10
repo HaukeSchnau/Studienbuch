@@ -13,12 +13,6 @@ export interface Environment {
   readonly hostName: string;
   /** Previews stay on the Tailnet. */
   readonly visibility: "public" | "tailnet";
-  /**
-   * The R2 bucket, by its name in infra's tokens stack, which also keeps its S3 key in SOPS under
-   * `projects/studienbuch/r2/<storage>/`. Previews share one bucket, each under its own prefix.
-   */
-  readonly storage: "previews" | "beta" | "prod";
-  readonly blobPrefix: string;
   /** The service's memory limit. At most six previews run at a time. */
   readonly memory: string;
   /** Only a preview's database goes with it; the host dumps it first. */
@@ -68,8 +62,6 @@ const preview = (pr: number): Environment => ({
   service: `studienbuch-pr-${pr}`,
   hostName: `pr-${pr}.studienbuch.schnau.dev`,
   visibility: "tailnet",
-  storage: "previews",
-  blobPrefix: `pr-${pr}/`,
   memory: "512M",
   dropDatabase: true,
   databaseConnections: 10,
@@ -83,8 +75,6 @@ const beta: Environment = {
   service: "studienbuch-beta",
   hostName: "beta.studienbuch.app",
   visibility: "public",
-  storage: "beta",
-  blobPrefix: "",
   memory: "1G",
   dropDatabase: false,
   databaseConnections: 40,
@@ -101,8 +91,6 @@ const prod: Environment = {
   service: "studienbuch",
   hostName: "studienbuch.app",
   visibility: "public",
-  storage: "prod",
-  blobPrefix: "",
   memory: "1G",
   dropDatabase: false,
   databaseConnections: 40,

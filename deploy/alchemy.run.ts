@@ -10,14 +10,6 @@ import * as Option from "effect/Option";
 import { Environments } from "./environments.ts";
 import * as Platform from "./platform/fleet.ts";
 
-/** What infra's tokens stack (`stacks/tokens.ts`) made for Studienbuch. */
-interface Tokens {
-  readonly studienbuch: {
-    readonly s3Endpoint: string;
-    readonly buckets: { readonly previews: string; readonly beta: string };
-  };
-}
-
 /** infra's Domains stack (`stacks/domains.ts`), which holds the studienbuch.app zone. */
 interface Domains {
   readonly studienbuchApp: { readonly zoneId: string };
@@ -65,21 +57,15 @@ const previewSecrets = Effect.gen(function* () {
 
 /** The server of one environment, with its DNS record when it is public. */
 const deploy = Effect.fn(function* (environment: Environments.Environment) {
-  if (environment.storage === "prod") {
+  if (environment.kind === "production") {
     // A second A record for studienbuch.app would send half of the legacy apps' traffic here.
     return yield* Effect.die("prod waits for the legacy apps to leave studienbuch.app (D10)");
   }
   if (environment.kind === "preview") yield* roomForPreview(environment.stage);
 
-  const tokens = yield* Alchemy.stackRef<Tokens>("Tokens", { stage: "prod" });
-  const storage = environment.storage;
   const server = yield* Platform.service(
     environment,
     release,
-    {
-      endpoint: Output.map(tokens, (tokens) => tokens.studienbuch.s3Endpoint),
-      bucket: Output.map(tokens, (tokens) => tokens.studienbuch.buckets[storage]),
-    },
     environment.kind === "preview" ? yield* previewSecrets : Platform.sopsSecrets(environment),
   );
 
