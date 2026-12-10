@@ -406,23 +406,12 @@ export const layer = Layer.effect(SchoolImport.Service)(
 
       /** Adds the row of an entry `seen` holds to the lesson of its course in its slot. */
       const addRow = (
-        { entry, date, ids, start, end, subject, taughtTo, family, teachers, kind }: Seen,
-        courseKey: (family: string, teachers: ReadonlyArray<string>, date?: string) => string,
+        seenEntry: Seen,
+        keyOf: (each: Seen, date?: string) => string,
         ownCourse: (outing: Omit<CourseKey.Taught, "key">) => Option.Option<Seen & { key: string }>,
       ) => {
-        // An outing whose course the import can't tell is its teachers' group's.
-        const apart = () =>
-          courseOf(
-            date,
-            subject,
-            kind === "Own"
-              ? courseKey(family, teachers, date)
-              : kind === "Joined"
-                ? family
-                : CourseKey.group(family, teachers),
-            taughtTo,
-            kind,
-          );
+        const { entry, date, ids, start, end, subject, taughtTo, teachers, kind } = seenEntry;
+        const apart = () => courseOf(date, subject, keyOf(seenEntry, date), taughtTo, kind);
 
         // An outing is a lesson of its teacher's course when the import can tell which one, and
         // stays where a run filed it once that course's own lessons have left the window.
@@ -558,15 +547,26 @@ export const layer = Layer.effect(SchoolImport.Service)(
         knownCourses.has(ImportIds.course(school, key)),
       );
 
+      /**
+       * The key of an entry's course, on `date` if it has one: a group of an `Own` entry's family,
+       * the family its classes join, or for an outing whose course the import can't tell, its
+       * teachers' group.
+       */
+      const keyOf = ({ kind, family, teachers }: Seen, date?: string) => {
+        if (kind === "Own") return courseKey(family, teachers, date);
+
+        return kind === "Joined" ? family : CourseKey.group(family, teachers);
+      };
+
       // The lessons of courses with a subject, by term, among which an outing finds its course. A
       // course of one day takes no outing.
       const taught = Arr.groupBy(
         seen.flatMap((each) => {
-          const key = courseKey(each.family, each.teachers, each.date);
+          const key = keyOf(each, each.date);
 
-          return each.kind === "Own" &&
+          return each.kind !== "Outing" &&
             Option.exists(each.subject, (name) => subjectIds.has(name)) &&
-            key === courseKey(each.family, each.teachers)
+            key === keyOf(each)
             ? [{ ...each, key }]
             : [];
         }),
@@ -581,7 +581,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
         );
       };
 
-      for (const each of seen) addRow(each, courseKey, ownCourse);
+      for (const each of seen) addRow(each, keyOf, ownCourse);
 
       const lessons = [...slots.values()].map(merge);
 
