@@ -37,7 +37,7 @@ describe("Environments.of", () => {
     assert.deepStrictEqual(
       Environments.noRoomFor("pr-12", stages),
       Option.some(
-        "6 previews are running (pr-3, pr-4, pr-5, pr-6, pr-7, pr-9); close a PR or wait",
+        '6 previews are running (pr-3, pr-4, pr-5, pr-6, pr-7, pr-9); close a PR or wait. A closed PR\'s stage goes nightly, or now with calder trigger studienbuch --inputs \'{"reconcile":"previews"}\'',
       ),
     );
     assert.isTrue(Option.isNone(Environments.noRoomFor("pr-7", stages)));

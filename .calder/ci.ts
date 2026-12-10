@@ -345,25 +345,70 @@ const storeBuilds = (ready: Step.Any) => [
   }).pipe(Step.timeout("90 minutes")),
 ];
 
-export default Environments.project({
-  stack: {
-    shell,
-    dir: "deploy",
-    setup: deployInstall,
-    env: "cloudflare",
-    secrets: { FLEET_TOKEN_FILE: "placement-token" },
-    outputs: {
-      name: "Studienbuch",
-      schema: Schema.Struct({ url: Schema.String, readiness: Schema.String }),
-    },
+const stack = {
+  shell,
+  dir: "deploy",
+  setup: deployInstall,
+  env: "cloudflare",
+  secrets: { FLEET_TOKEN_FILE: "placement-token" },
+  outputs: {
+    name: "Studienbuch",
+    schema: Schema.Struct({ url: Schema.String, readiness: Schema.String }),
   },
+};
+
+/**
+ * Destroys the preview stage of every closed pull request, as `destroy-preview` does on the close.
+ * Calder can miss a close (F54), and the stage then holds one of the six preview slots
+ * (`Environments.noRoomFor`). Remove it once Calder retries and catches up every closing.
+ */
+const reconcilePreviews = Task.make("reconcile-previews", {
+  shell,
+  setup: deployInstall,
+  secrets: {
+    FLEET_TOKEN_FILE: Secret.file(stack.secrets.FLEET_TOKEN_FILE),
+    ALCHEMY_ENV_FILE: Secret.file(stack.env),
+  },
+  // One at a time, with a fence newer than the closed pull request's last deploy.
+  lease: "reconcile-previews",
+  reuse: "never",
+  run: cmd`bash -c ${[
+    "set -euo pipefail",
+    "cd deploy",
+    "export DO_NOT_TRACK=1",
+    'listing=$(node_modules/.bin/alchemy state list Studienbuch --env-file "$ALCHEMY_ENV_FILE")',
+    // A listing without beta read the wrong store, so it can't tell which stages are left over.
+    `grep -qx 'Studienbuch/beta/' <<<"$listing" || { echo "No beta stage in the listing:" >&2; echo "$listing" >&2; exit 1; }`,
+    // A stage that fails keeps its state, and the step fails once every other stage had its turn.
+    "failed=0",
+    `for stage in $(sed -n 's|^Studienbuch/\\(pr-[1-9][0-9]*\\)/$|\\1|p' <<<"$listing"); do`,
+    `  if ! state=$(node --input-type=module -e 'const response = await fetch("https://git.schnau.dev/api/v1/repos/schnau/Studienbuch/pulls/" + process.argv[1]); if (!response.ok) { console.error("Gitea answered " + response.status); process.exit(1); } console.log((await response.json()).state);' "\${stage#pr-}"); then`,
+    '    echo "$stage: no state for pull request ${stage#pr-}, keeping its stage" >&2',
+    "    failed=1",
+    '  elif [ "$state" = closed ]; then',
+    '    echo "$stage: pull request ${stage#pr-} is closed, destroying its stage"',
+    // The command std's Alchemy.destroy runs when a pull request closes.
+    '    node_modules/.bin/alchemy destroy --stage "$stage" --yes --env-file "$ALCHEMY_ENV_FILE" || failed=1',
+    "  else",
+    '    echo "$stage: pull request ${stage#pr-} is $state, keeping its stage"',
+    "  fi",
+    "done",
+    'exit "$failed"',
+  ].join("\n")}`,
+});
+
+/** Every check on main, and the reconcile of previews, run nightly. */
+const nightly = "0 3 * * *";
+
+export default Environments.project({
+  stack,
   checks,
   artifacts: { CALDER_BUNDLE: bundle, CALDER_NODE: node },
   readiness: (outputs) => outputs.readiness,
   // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007).
   previews: { url: (_pr, outputs) => outputs.url, after: [serverSmoke] },
   environments: { beta: { on: { push: "main" }, after: checks, then: storeBuilds } },
-  nightly: "0 3 * * *",
+  nightly,
   // A pull request shows its fingerprints, so a change to the native layer is visible before merging.
   // The corpus gate runs where secrets reach: same-repo pull requests and pushes to main. The
   // synthetic school's needs none.
@@ -384,5 +429,7 @@ export default Environments.project({
       importEvalSynthetic,
       importEvalSyntheticGate,
     ]),
+    On.schedule(nightly, [reconcilePreviews]),
+    On.manual({ inputs: { reconcile: Schema.Literal("previews") } }, [reconcilePreviews]),
   ],
 });
