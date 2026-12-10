@@ -152,7 +152,19 @@ describe.skipIf(Postgres18.socket === null)("AccessCommand on PostgreSQL 18", ()
             { concurrency: 1 },
           );
 
-          expect({ outcomes, stored: yield* codesOf(school) }).toEqual({
+          // Berlin's clocks skip 02:00 to 03:00 on 28 March 2027 and show it twice on 31 October.
+          const berlin = "am-rhein";
+          yield* publish(berlin, "Europe/Berlin");
+          yield* record(berlin, "1970-01-01");
+
+          const changes = yield* Effect.forEach(
+            ["2027-03-28T02:30", "2027-10-31T02:30", "2027-03-28T03:30"],
+            (expires) =>
+              Effect.map(create(berlin, "--expires", expires), (result) => `${expires} ${result}`),
+            { concurrency: 1 },
+          );
+
+          expect({ outcomes, stored: yield* codesOf(school), changes }).toEqual({
             outcomes: [
               "1970-01-01 ok",
               "1970-01-01T18:30 ok",
@@ -167,6 +179,11 @@ describe.skipIf(Postgres18.socket === null)("AccessCommand on PostgreSQL 18", ()
               "31.01.2027 AccessCommand.BadExpiry",
             ],
             stored: ["1970-01-01T15:00:00Z", "1970-01-01T09:30:00Z", "1970-01-01T00:00:01Z"],
+            changes: [
+              "2027-03-28T02:30 AccessCommand.BadExpiry",
+              "2027-10-31T02:30 AccessCommand.BadExpiry",
+              "2027-03-28T03:30 ok",
+            ],
           });
         }),
     );

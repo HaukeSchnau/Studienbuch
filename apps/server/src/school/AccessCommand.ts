@@ -166,7 +166,7 @@ export class BadExpiry extends Schema.TaggedError<BadExpiry, { readonly brand: u
   { expires: Schema.String },
 ) {
   override get [CliError.userMessage]() {
-    return "--expires takes a date such as 2027-01-31, which the code works through, or a date and time such as 2027-01-31T18:00, both at the school";
+    return "--expires takes a date such as 2027-01-31, which the code works through, or a date and time such as 2027-01-31T18:00 that the school's clock shows once";
   }
 }
 
@@ -187,7 +187,7 @@ const decodeDate = Schema.decodeUnknownOption(CivilTime.PlainDate);
 
 /**
  * When a code made with `--expires <text>` stops working: the midnight after the date it names, or
- * the time it names, at the school. A time without an offset is the school's wall clock.
+ * the time it names, on the school's clock. A time the clock skips or shows twice is refused.
  */
 const expiryOf = Effect.fn("AccessCommand.expiryOf")(function* (text: string, school: School.Id) {
   const parts = expiryText.exec(text)?.groups;
@@ -196,7 +196,7 @@ const expiryOf = Effect.fn("AccessCommand.expiryOf")(function* (text: string, sc
     return yield* BadExpiry.make({ expires: text });
   }
 
-  const wallClock = DateTime.makeZonedUnsafe(
+  const wallClock = DateTime.makeZoned(
     {
       year: Number(parts.year),
       month: Number(parts.month),
@@ -205,10 +205,13 @@ const expiryOf = Effect.fn("AccessCommand.expiryOf")(function* (text: string, sc
       minute: Number(parts.minute ?? 0),
       second: Number(parts.second ?? 0),
     },
-    { timeZone: yield* timeZoneOf(school), adjustForTimeZone: true },
+    { timeZone: yield* timeZoneOf(school), adjustForTimeZone: true, disambiguation: "reject" },
   );
 
-  const expiresAt = parts.hour === undefined ? DateTime.add(wallClock, { days: 1 }) : wallClock;
+  if (Option.isNone(wallClock)) return yield* BadExpiry.make({ expires: text });
+
+  const expiresAt =
+    parts.hour === undefined ? DateTime.add(wallClock.value, { days: 1 }) : wallClock.value;
 
   if (!DateTime.isGreaterThan(expiresAt, yield* DateTime.now)) {
     return yield* ExpiryPassed.make({ expires: text, school });
