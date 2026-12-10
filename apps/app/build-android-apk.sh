@@ -64,7 +64,7 @@ ci() { nix develop "$root#ci" --command "$@"; }
 step install ci pnpm --dir "$root" install --frozen-lockfile
 # Prebuild recreates android/, and with it the debug keystore that --swap-js signs with.
 keystore=$app/android/app/debug.keystore
-if [ -z "$base" ] || [ ! -f "$keystore" ]; then
+if [ -z "$base" ] || [ ! -d "$app/android" ]; then
   step prebuild ci pnpm --dir "$app" exec expo prebuild --platform android --no-install
 fi
 
