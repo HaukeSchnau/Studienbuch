@@ -132,7 +132,7 @@ Agents work through pull requests ([ADR 0008](docs/adr/0008-agents-work-through-
 - Work in your own jj workspace. Pull `main` with `jj-pull main` before you start and again during long tasks. Your brief names the files you own; when parallel packages run, ownership is exclusive.
 - Commit with conventional titles in plain language: `fix(app): a refused homework entry keeps its reason`. The body says the problem in a sentence or two, then how you fixed it.
 - Push a bookmark to Gitea (`origin`, git.schnau.dev) and open the PR there with `tea`. GitHub is a mirror for outside contributors.
-- A PR that changes what a user sees links its preview and shows before and after screenshots.
+- A PR that changes what a user sees links its preview and shows before and after screenshots. At most six previews run. When they are all taken, `preview` passes as skipped with the PRs that hold them, and the PR can merge without one; to get one, rerun `preview` once one of them closes (`calder rerun`). A PR that changes no file the bundle or the stack in `deploy/` reads, such as docs, tests or agent files only, gets no preview.
 - A new or redesigned screen starts from its counterpart in the legacy Flutter app or the old web (`legacy-2026-10`), and its PR shows the two side by side. Departing from the legacy look needs Hauke's OK on that comparison first.
 - The orchestrator merges once checks pass and the preview looks right. Hauke can open any preview and never has to review code.
 - A revert that puts the app back to a tree built before reaches TestFlight and Play only if it also raises the version in `apps/app/package.json`, because Calder reuses the earlier store builds (`.calder/ci.ts`).

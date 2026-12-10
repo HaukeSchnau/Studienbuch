@@ -389,8 +389,10 @@ export default Environments.project({
   checks,
   artifacts: { CALDER_BUNDLE: bundle, CALDER_NODE: node },
   readiness: (outputs) => outputs.readiness,
-  // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007).
-  previews: { url: (_pr, outputs) => outputs.url, after: [serverSmoke] },
+  // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
+  // stack exits with the skip code (`noPreviewCode` in deploy/alchemy.run.ts) when six previews run
+  // or the pull request changes nothing a preview deploys, and the run passes without it (ADR 0033).
+  previews: { url: (_pr, outputs) => outputs.url, after: [serverSmoke], skipCode: 75 },
   environments: { beta: { on: { push: "main" }, after: checks, then: storeBuilds } },
   nightly,
   // The corpus gate runs on pushes to main and every night, not on pull requests, where it held a
