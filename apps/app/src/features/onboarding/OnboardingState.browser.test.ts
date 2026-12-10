@@ -79,21 +79,30 @@ const seed = Effect.gen(function* () {
   );
 });
 
-it("drops a draft's course answers given for another term, and keeps the name", () => {
+it("drops a draft given for another term, keeping name and age only for an unfinished first start", () => {
   const winter: OnboardingState.Draft = {
     ...OnboardingState.emptyDraft,
-    name: "Lena",
+    name: "Lena B.",
+    adult: true,
     step: "courses",
     gradeLevel: 9,
     chosen: ["mu"],
     termId: "2026-1",
   };
 
+  const on = (term: string, displayName?: string) =>
+    OnboardingState.draftFor(winter, {
+      term: Option.some({ id: term }),
+      profile: displayName === undefined ? {} : { displayName, adult: false },
+    });
+
   assert.deepStrictEqual(
-    [Option.some("2026-1"), Option.some("2026-2")].map((term) =>
-      OnboardingState.draftFor(winter, term),
-    ),
-    [winter, { ...OnboardingState.emptyDraft, name: "Lena", termId: "2026-2" }],
+    [on("2026-1", "Lena"), on("2026-2", "Lena"), on("2026-2")],
+    [
+      winter,
+      { ...OnboardingState.emptyDraft, termId: "2026-2" },
+      { ...OnboardingState.emptyDraft, name: "Lena B.", adult: true, termId: "2026-2" },
+    ],
   );
 });
 
@@ -165,6 +174,20 @@ it.effect(
       assert.deepStrictEqual([earlier.gradeLevel, chooser.classId], [9, SchoolClass.Id.make("9b")]);
       assert.deepStrictEqual([...chosen], [Course.Id.make("ku")]);
 
+      // A winter draft another device's finish left behind. The summer step shows without it, and
+      // "Fertig" without an edit doesn't save, so its tag stays winter.
+      const draft = OnboardingState.draft(accountId);
+      registry.mount(draft);
+      yield* AtomRegistry.getResult(registry, draft);
+
+      registry.set(draft, {
+        ...OnboardingState.emptyDraft,
+        name: "Lena B.",
+        adult: true,
+        step: "courses",
+        termId: "2026-1",
+      });
+
       // "Fertig", still offline: the choice waits for the server beside the first start's name, which
       // isn't written a second time.
       registry.set(OnboardingState.finish(accountId), {
@@ -178,7 +201,16 @@ it.effect(
         refused: Option.none(),
       });
 
-      yield* until((now) => Onboarding.next(now) === "done");
+      yield* AtomRegistry.getResult(registry, OnboardingState.finish(accountId), {
+        suspendOnWaiting: true,
+      });
+
+      assert.strictEqual(Onboarding.next(yield* AtomRegistry.getResult(registry, reading)), "done");
+      assert.deepStrictEqual(
+        yield* AtomRegistry.getResult(registry, draft),
+        OnboardingState.emptyDraft,
+        "an earlier term's draft goes",
+      );
 
       const waiting = yield* onEngine(SyncClient.pending.run());
 

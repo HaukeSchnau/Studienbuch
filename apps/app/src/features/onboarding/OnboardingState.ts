@@ -187,16 +187,25 @@ export const emptyDraft: Draft = {
 };
 
 /**
- * The draft for the term `termId`, which saves name it: course answers given for another term go,
- * because another device may have finished that term, and the next one starts from its choice.
+ * The draft for the snapshot's term, which saves name it. A draft given for another term is stale,
+ * as another device may have finished that term: its course answers go, and once the notebook holds
+ * a profile, its name and age go too. An unfinished first start keeps those.
  */
-export const draftFor = (draft: Draft, termId: Option.Option<string>): Draft =>
-  Option.match(termId, {
+export const draftFor = (
+  draft: Draft,
+  snapshot: Pick<Onboarding.Snapshot, "profile"> & {
+    readonly term: Option.Option<{ readonly id: string }>;
+  },
+): Draft =>
+  Option.match(snapshot.term, {
     onNone: () => draft,
-    onSome: (id) =>
-      draft.termId === undefined || draft.termId === id
-        ? { ...draft, termId: id }
-        : { ...draft, step: null, gradeLevel: null, classId: null, chosen: null, termId: id },
+    onSome: ({ id }) => {
+      if (draft.termId === undefined || draft.termId === id) return { ...draft, termId: id };
+
+      return snapshot.profile.displayName === undefined
+        ? { ...draft, step: null, gradeLevel: null, classId: null, chosen: null, termId: id }
+        : { ...emptyDraft, termId: id };
+    },
   });
 
 /** The draft of the first start, kept across a reload or a restart until it finishes. */
@@ -247,15 +256,20 @@ export const finish = Atom.family((accountId: string) =>
         Onboarding.next(now) === "done" ||
         Option.exists(answers.choice, (choice) => !Onboarding.inTerm(now, choice.termId));
 
-      yield* get.streamResult(reading(accountId)).pipe(Stream.filter(answered), Stream.runHead);
+      const ended = yield* get
+        .streamResult(reading(accountId))
+        .pipe(Stream.filter(answered), Stream.runHead);
 
-      // A draft that the next term's step began meanwhile stays.
-      const left = AsyncResult.value(get.registry.get(draft(accountId)));
-
-      const begun = Option.exists(
-        Option.all([left, answers.choice]),
-        ([now, choice]) => now.termId !== undefined && now.termId !== choice.termId,
+      // Only a draft for the term the app moved on to while the choice waited stays: the next
+      // term's step began it. One for this term or an earlier one goes.
+      const movedOn = Option.flatMap(ended, (now) =>
+        Option.filter(Onboarding.termOf(now), (id) =>
+          Option.exists(answers.choice, (choice) => choice.termId !== id),
+        ),
       );
+
+      const left = AsyncResult.value(get.registry.get(draft(accountId)));
+      const begun = Option.exists(Option.all([left, movedOn]), ([now, id]) => now.termId === id);
 
       if (!begun) get.set(draft(accountId), emptyDraft);
     }),

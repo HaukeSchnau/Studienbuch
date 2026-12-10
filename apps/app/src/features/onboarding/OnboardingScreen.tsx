@@ -52,10 +52,7 @@ export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) 
           accountId={accountId}
           snapshot={reading.snapshot}
           start={Onboarding.next(reading)}
-          draft={OnboardingState.draftFor(
-            draft.value,
-            Option.map(reading.snapshot.term, (term) => term.id),
-          )}
+          draft={OnboardingState.draftFor(draft.value, reading.snapshot)}
         />
       )}
       <View style={styles.signOut}>

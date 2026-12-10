@@ -136,9 +136,13 @@ export const profileChange = (
     ? Option.none()
     : Option.some({ displayName, adult });
 
+/** The id of the term the reading's day is in. */
+export const termOf = (reading: Reading): Option.Option<Term.Id> =>
+  reading._tag === "Ready" ? Option.map(reading.snapshot.term, (term) => term.id) : Option.none();
+
 /** Whether the reading's day is in the term `termId`. */
 export const inTerm = (reading: Reading, termId: string) =>
-  reading._tag === "Ready" && Option.exists(reading.snapshot.term, (term) => term.id === termId);
+  Option.contains(termOf(reading), termId);
 
 /** Where the first start stands: "done" lets the student into the app. */
 export type Step = "waiting" | "who" | "courses" | "done";
