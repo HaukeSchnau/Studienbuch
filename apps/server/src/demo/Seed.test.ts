@@ -193,7 +193,7 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
     );
 
     it.effect(
-      "seals each notebook's profile, homework and grades so the persona's own key opens them",
+      "seals each notebook's profile, homework, grades and absences so the persona's own key opens them",
       () =>
         Effect.gen(function* () {
           yield* seedWith({});
@@ -210,6 +210,10 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
             ),
             lenasKlausur: lena.filter((row) => row.includes("Stochastik")),
             grades: [lena, tom].map((rows) => rows.filter((row) => row.startsWith("Grade")).length),
+            tomsAbsence: tom.filter((row) => row.startsWith("Absence")),
+            absences: [lena, tom].map(
+              (rows) => rows.filter((row) => row.startsWith("Absence")).length,
+            ),
           }).toEqual({
             lena: ['NotebookProfile {"displayName":"Lena"}'],
             tom: ['NotebookProfile {"displayName":"Tom"}'],
@@ -222,6 +226,11 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
               'Grade {"courseId":"ma-1","date":"1969-11-02","kind":"Written","note":"Stochastik","termId":"1969-1","value":12}',
             ],
             grades: [14, 7],
+            // The Wednesday of the school week before the seed's Thursday.
+            tomsAbsence: [
+              'Absence {"courses":[{"courseId":"de-1","lessons":["1969-12-24"]},{"courseId":"ma-1","lessons":["1969-12-24"]}],"days":{"end":"1969-12-24","start":"1969-12-24"},"reason":"Arzttermin","termId":"1969-1"}',
+            ],
+            absences: [2, 1],
           });
         }),
     );

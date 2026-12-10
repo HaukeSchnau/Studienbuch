@@ -92,7 +92,7 @@ export function Features({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.
             preview={<AbsenceCard days={1} entries={Demo.absences} unexcused={2} />}
             title="Fehlzeiten"
           >
-            Fehltage eintragen, Grund dazuschreiben und sehen, welche Entschuldigung noch fehlt.
+            Fehlzeiten eintragen, Grund dazuschreiben und sehen, welche Entschuldigung noch fehlt.
             Ohne lose Zettel und Stempel im Papierheft.
           </Feature>
 

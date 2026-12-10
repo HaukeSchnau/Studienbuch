@@ -1,10 +1,11 @@
 /**
- * The demo notebooks' profile, homework and grades, sealed as the persona's first device would
- * (D55, ADR 0027) and sent as one `Seal` through the engine's own push, so the server stores them
- * after every check a device's command passes. Only a notebook without a key epoch gets them.
+ * The demo notebooks' profile, homework, grades and absences, sealed as the persona's first device
+ * would (D55, ADR 0027) and sent as one `Seal` through the engine's own push, so the server stores
+ * them after every check a device's command passes. Only a notebook without a key epoch gets them.
  */
 import type { Demo } from "@stu/api/Demo";
 import {
+  Absence,
   CivilTime,
   Grade,
   type GradeRules,
@@ -14,10 +15,12 @@ import {
   SchoolYear,
   Studienbuch,
   type Term,
+  Timetable,
 } from "@stu/core";
 import { SealedRow, SpaceKey } from "@stu/e2ee";
 import { Command, type Sync, Tx } from "@stu/sync";
 import { Push, SyncServer } from "@stu/sync/server";
+import * as Arr from "effect/Array";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -109,6 +112,65 @@ const grades: Readonly<Record<Demo.Persona, ReadonlyArray<Mark>>> = {
   ],
 };
 
+/**
+ * An absence in a past school week of the demo timetable, from `weekday` (1 for Monday) for
+ * `length` days, with the day of each lesson it missed as an offset from its first day.
+ */
+interface Missed {
+  readonly weeksAgo: number;
+  readonly weekday: number;
+  readonly length?: number;
+  readonly reason: string;
+  /** Sorted by course, as `absence.record` keeps them. */
+  readonly courses: Arr.NonEmptyReadonlyArray<{
+    readonly courseId: string;
+    readonly on: Arr.NonEmptyReadonlyArray<number>;
+  }>;
+}
+
+/**
+ * Invented absences on the persona's lessons of the demo timetable's weekdays, dropped when they
+ * fall before the term.
+ */
+const absences: Readonly<Record<Demo.Persona, ReadonlyArray<Missed>>> = {
+  lena: [
+    {
+      weeksAgo: 1,
+      weekday: 2,
+      reason: "Erkältung",
+      courses: [
+        { courseId: "de-1", on: [0] },
+        { courseId: "en-1", on: [0] },
+        { courseId: "ge-1", on: [0] },
+        { courseId: "sp-1", on: [0] },
+      ],
+    },
+    {
+      weeksAgo: 2,
+      weekday: 4,
+      length: 2,
+      reason: "Magen-Darm",
+      courses: [
+        { courseId: "bi-1", on: [0] },
+        { courseId: "ge-1", on: [0] },
+        { courseId: "ku-1", on: [1] },
+        { courseId: "ma-1", on: [1] },
+      ],
+    },
+  ],
+  tom: [
+    {
+      weeksAgo: 1,
+      weekday: 3,
+      reason: "Arzttermin",
+      courses: [
+        { courseId: "de-1", on: [0] },
+        { courseId: "ma-1", on: [0] },
+      ],
+    },
+  ],
+};
+
 const displayNames: Readonly<Record<Demo.Persona, string>> = { lena: "Lena", tom: "Tom" };
 
 /**
@@ -147,12 +209,17 @@ type GradeFields = Schema.Struct.Encoded<(typeof Grade.Row)["fields"]>;
 /** A grade row's fields as JSON, built one optional field at a time. */
 type GradeJson = { -readonly [Field in keyof GradeFields]: GradeFields[Field] };
 
+type AbsenceFields = Schema.Struct.Encoded<(typeof Absence.Row)["fields"]>;
+
 type HomeworkFields = Schema.Struct.Encoded<(typeof Homework.Row)["fields"]>;
 
 /** A homework row's fields as JSON, built one optional field at a time. */
 type HomeworkJson = { -readonly [Field in keyof HomeworkFields]: HomeworkFields[Field] };
 
-/** The persona's profile, homework and grades in `term`, as rows a device's run would write. */
+/**
+ * The persona's profile, homework, grades and absences in `term`, as rows a device's run would
+ * write.
+ */
 const rows = Effect.fn("DemoNotebooks.rows")(function* (
   persona: Demo.Persona,
   today: CivilTime.PlainDate,
@@ -218,7 +285,39 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
     { concurrency: 1 },
   );
 
-  return [profile, ...entries, ...marks];
+  const monday = Timetable.schoolWeek(today);
+
+  const missed = yield* Effect.forEach(
+    absences[persona].flatMap((absence, index) => {
+      const first = CivilTime.addDays(monday, absence.weekday - 1 - 7 * absence.weeksAgo);
+
+      return CivilTime.order(first, start) < 0 ? [] : [{ absence, index, first }];
+    }),
+    ({ absence, index, first }) =>
+      Effect.gen(function* () {
+        const fields: AbsenceFields = {
+          termId: term,
+          days: {
+            start: yield* encodeDate(first),
+            end: yield* encodeDate(CivilTime.addDays(first, (absence.length ?? 1) - 1)),
+          },
+          reason: absence.reason,
+          courses: Arr.map(absence.courses, ({ courseId, on }) => ({
+            courseId,
+            lessons: Arr.map(on, (offset) => CivilTime.format(CivilTime.addDays(first, offset))),
+          })),
+        };
+
+        return {
+          table: Absence.Row.name,
+          id: yield* entryId(notebook, `absence-${String(index)}`),
+          json: yield* json(Absence.Row, fields),
+        };
+      }),
+    { concurrency: 1 },
+  );
+
+  return [profile, ...entries, ...marks, ...missed];
 }, Effect.orDie);
 
 /** The seed's own client, which only ever sends one command per notebook. */

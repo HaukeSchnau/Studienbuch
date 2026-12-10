@@ -7,8 +7,8 @@ import { StackOptions } from "../../../ui/navigation/StackOptions.ts";
 export const unstable_settings = { uebersicht: { anchor: "index" }, woche: { anchor: "woche" } };
 
 /**
- * The stacks of the Übersicht and Meine Woche. The lesson sheet and homework's pages open in the
- * tab they were opened from, and back returns there: a link without a group resolves to the
+ * The stacks of the Übersicht and Meine Woche. The lesson sheet, homework's and Fehlzeiten's pages
+ * open in the tab they were opened from, and back returns there: a link without a group resolves to the
  * current tab's copy. `segment` names the tab, as `(uebersicht)`.
  */
 export default function PlannerLayout({ segment }: { readonly segment: string }) {
@@ -33,9 +33,14 @@ export default function PlannerLayout({ segment }: { readonly segment: string })
         name="hausaufgaben/[id]/index"
         options={{ title: "Hausaufgabe", headerShown: false }}
       />
+      <Stack.Screen
+        name="fehlzeiten/index"
+        options={{ title: "Fehlzeiten", ...StackOptions.overHero }}
+      />
       <Stack.Screen name="stunden/[id]" options={sheet("Stunde")} />
       <Stack.Screen name="hausaufgaben/neu" options={sheet("Hausaufgabe hinzufügen")} />
       <Stack.Screen name="hausaufgaben/[id]/bearbeiten" options={sheet("Hausaufgabe bearbeiten")} />
+      <Stack.Screen name="fehlzeiten/neu" options={sheet("Fehlzeit eintragen")} />
     </Stack>
   );
 }

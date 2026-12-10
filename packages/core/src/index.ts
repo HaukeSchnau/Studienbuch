@@ -1,3 +1,5 @@
+export { Absence } from "./absences/Absence.ts";
+
 export { CivilTime } from "./civil-time/CivilTime.ts";
 
 export { Grade } from "./grades/Grade.ts";

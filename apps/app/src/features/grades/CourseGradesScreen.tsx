@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { Term } from "@stu/core";
 import { GradeList, StandTiles } from "@stu/domain-ui/grade/CourseGrades";
 import { SubjectMarker } from "@stu/domain-ui/subject/SubjectMarker";
 import { Button } from "@stu/ui/Button";
@@ -9,11 +10,11 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { locked, Notice } from "../../ui/Notice.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { Gradebook } from "./Gradebook.ts";
-import { GradeNotice, locked } from "./GradeNotice.tsx";
 import { GradeRefusals } from "./GradeRefusals.tsx";
 import { GradesRoutes } from "./GradesRoutes.ts";
 import { GradesState } from "./GradesState.ts";
@@ -54,7 +55,7 @@ function AccountCourse({
 
   const { today, offline, reading } = status.value;
   const books = Option.match(reading, { onNone: () => [], onSome: Gradebook.terms });
-  const term = Gradebook.shown(books, today, termId);
+  const term = Term.shown(books, today, termId);
 
   const course = Option.flatMap(term, (each) =>
     Option.fromNullishOr(each.courses.find((one) => one.id === courseId)),
@@ -79,9 +80,9 @@ function AccountCourse({
         onSome: (value) => <GradeRefusals accountId={accountId} reading={value} />,
       })}
       {status.value.locked ? (
-        <GradeNotice title={locked.title} text={locked.text} />
+        <Notice {...locked("Deine Noten")} />
       ) : !status.value.readable ? null : Option.isNone(term) || Option.isNone(course) ? (
-        <GradeNotice
+        <Notice
           title="Diesen Kurs gibt es hier nicht"
           text="Er ist nicht in deiner Kurswahl für dieses Halbjahr."
           action={
