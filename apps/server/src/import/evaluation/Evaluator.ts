@@ -345,8 +345,11 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
   const chooseIn = (student: Truth.View, choice: string | undefined) => {
     const state = openingStates.get(choice) ?? SchoolImport.empty;
 
+    const day = truth.days.find(inOpening(choice)) ?? "";
+
     return Students.choose(student, inOpening(choice), openingStore(choice), {
-      required: Students.required(state, truth.days.find(inOpening(choice)) ?? ""),
+      required: Students.required(state, day),
+      accepts: Students.accepts(state, options.profile.classify, student, day),
       joinedOn: (date) => Students.joined(state, options.profile.classify, student, date),
     });
   };

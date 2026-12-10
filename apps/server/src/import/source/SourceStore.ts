@@ -1,8 +1,8 @@
 /**
  * The source store (m2-import-path.md, section 3): every read a run made, through the storage
  * policy, as one version per day of a timetable and one per read without a range, written only
- * when it changed and kept 35 days. It is a log for exports and for the history of a change,
- * never an import's input: each run imports its own snapshot.
+ * when it changed and kept 35 days. It is a log for exports, the history of a change and the
+ * self-check's earlier days, never an import's input: each run imports its own snapshot.
  */
 import { CivilTime, type School } from "@stu/core";
 import * as DateTime from "effect/DateTime";
@@ -267,6 +267,28 @@ export const recording = Effect.fn("SourceStore.recording")(function* (school: S
   `;
 
   return recordingOfRows(rows);
+}, Effect.orDie);
+
+/** The newest version the store holds of each of `paths` on each day from `start` to `end`. */
+export const latest = Effect.fn("SourceStore.latest")(function* (
+  school: School.Id,
+  paths: ReadonlyArray<string>,
+  range: { readonly start: string; readonly end: string },
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<Omit<Row, "day"> & { readonly day: string }>`
+    select distinct on (path, day) path, day::text as day, observed_at as "observedAt", body
+    from source_version
+    where school_id = ${school} and path = any(${paths})
+      and day between ${range.start}::date and ${range.end}::date
+    order by path, day, observed_at desc
+  `;
+
+  return rows.map(({ observedAt, ...version }) => ({
+    ...version,
+    observedAt: DateTime.fromDateUnsafe(observedAt),
+  }));
 }, Effect.orDie);
 
 /** The paths of every read without a range the store holds for the school. */
