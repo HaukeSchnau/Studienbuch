@@ -238,7 +238,10 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
     store: ReadonlyMap<string, ReadonlyArray<Metrics.Lesson>>,
   ) {
     const dayIn = (days: number) =>
-      DateTime.formatIsoDate(DateTime.setZoneNamedUnsafe(DateTime.add(now, { days }), timeZone));
+      DateTime.add(now, { days }).pipe(
+        DateTime.setZoneNamedUnsafe(timeZone),
+        DateTime.formatIsoDate,
+      );
 
     return Metrics.held(
       (yield* Truth.entriesAt(corpus, now, { start: dayIn(1), end: dayIn(7) })).filter(upperSchool),

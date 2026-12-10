@@ -91,9 +91,10 @@ export const socketProtocol = Effect.fnUntraced(function* (socket: Socket.Socket
       SocketServer.SocketServer.of({
         address: NetAddress.unixPathAddress(Connection.socketPath),
         run: (handler) =>
-          Effect.andThen(
-            Effect.ensuring(Effect.orDie(handler(socket)), Deferred.succeed(ended, undefined)),
-            Effect.never,
+          handler(socket).pipe(
+            Effect.orDie,
+            Effect.ensuring(Deferred.succeed(ended, undefined)),
+            Effect.andThen(Effect.never),
           ),
       }),
     ),

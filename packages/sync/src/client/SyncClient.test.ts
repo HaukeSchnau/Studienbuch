@@ -321,8 +321,10 @@ describe("SyncClient restarts", () => {
         Effect.gen(function* () {
           yield* Devices.space("nb-lena", "notebook", "owner");
 
-          const before = yield* Effect.scoped(
-            Effect.provide(Effect.andThen(create("n1", "Mathe"), Outbox.meta), engine),
+          const before = yield* create("n1", "Mathe").pipe(
+            Effect.andThen(Outbox.meta),
+            Effect.provide(engine),
+            Effect.scoped,
           );
 
           const { mutationId } = yield* Effect.scoped(

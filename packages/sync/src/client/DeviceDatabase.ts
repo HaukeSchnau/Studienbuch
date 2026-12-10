@@ -47,5 +47,10 @@ export type Database = Effect.Success<typeof make>;
  */
 export const migrate = (migrations: Readonly<Record<string, string>>) =>
   Effect.flatMap(make, (db) =>
-    drizzleMigrate(db as Parameters<typeof drizzleMigrate>[0], { migrations: { ...migrations } }),
+    drizzleMigrate(
+      // The migrator reads only `db.session`, the wasm session `make` built.
+      // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- see above
+      db as Parameters<typeof drizzleMigrate>[0],
+      { migrations: { ...migrations } },
+    ),
   );

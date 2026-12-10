@@ -343,9 +343,9 @@ export const run = Effect.fnUntraced(function* (options: Options) {
     const retryLater = Effect.gen(function* () {
       retries += 1;
       const wait = yield* backoff(retries);
-      yield* FiberHandle.run(
-        timer,
-        Effect.andThen(Effect.sleep(wait), Queue.offer(rounds, undefined)),
+      yield* Effect.sleep(wait).pipe(
+        Effect.andThen(Queue.offer(rounds, undefined)),
+        FiberHandle.run(timer),
       );
     });
 
@@ -574,7 +574,7 @@ export const run = Effect.fnUntraced(function* (options: Options) {
         yield* options.report("offline");
 
         const woken = yield* Effect.raceFirst(
-          Effect.as(Effect.flatMap(backoff(failures), Effect.sleep), false),
+          backoff(failures).pipe(Effect.flatMap(Effect.sleep), Effect.as(false)),
           Effect.as(Queue.take(wakeups), true),
         );
 
