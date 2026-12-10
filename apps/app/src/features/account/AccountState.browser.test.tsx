@@ -34,6 +34,7 @@ import { Forgetting } from "../../infra/runtime/Forgetting.ts";
 import { Layers } from "../../infra/runtime/Layers.ts";
 import { render } from "../../infra/testing/render.tsx";
 import { KeysState } from "../keys/KeysState.ts";
+import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Offered } from "../keys/Offered.ts";
 import { Onboarding } from "../onboarding/Onboarding.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
@@ -635,6 +636,40 @@ it.effect("a card sign-in that sign-out took over from leaves its screen ready f
     yield* signOut(registry);
 
     assert.deepStrictEqual(held, Option.some("second"));
+  }).pipe(Effect.scoped),
+);
+
+// The card fields share `useTypedCode`: a refusal stood under the corrected code until the next
+// press, which read as though the corrected code was wrong too.
+it.effect("a card field forgets its refusal once the code is edited", () =>
+  Effect.gen(function* () {
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    yield* serverAnswers(registry, {});
+
+    const card = Redacted.make(new Uint8Array(16).fill(7)).pipe(RecoveryCode.text, Redacted.value);
+    const typo = `${card.startsWith("Z") ? "Y" : "Z"}${card.slice(1)}`;
+
+    const view = yield* Effect.acquireDisposable(
+      Effect.promise(() =>
+        render(
+          <RegistryContext.Provider value={registry}>
+            <CardSignInScreen />
+          </RegistryContext.Provider>,
+        ),
+      ),
+    );
+
+    const field = view.getByPlaceholder("XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX");
+    const refusal = view.getByText(NotebookKeys.sentence.typo);
+
+    yield* Effect.promise(async () => {
+      await field.fill(typo);
+      await view.getByRole("button", { name: "Anmelden", exact: true }).click();
+      await expect.element(refusal).toBeInTheDocument();
+      await field.fill(card);
+      await expect.element(refusal).not.toBeInTheDocument();
+    });
   }).pipe(Effect.scoped),
 );
 

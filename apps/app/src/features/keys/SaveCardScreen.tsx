@@ -242,7 +242,7 @@ function ReadBack({
   readonly accountId: string;
   readonly onShowAgain: () => void;
 }) {
-  const [code, setCode] = useTypedCode();
+  const [code, setCode] = useTypedCode(KeysState.readBack(accountId));
   const [checked, check] = useAtom(KeysState.readBack(accountId), { mode: "promiseExit" });
   const reason = keyReasonOf(checked);
 

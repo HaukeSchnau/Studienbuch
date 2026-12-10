@@ -5,12 +5,15 @@ import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
 import { Redirect, useRouter } from "expo-router";
 import { useState } from "react";
 import { Keyboard } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { useRunning } from "../account/AccountForm.tsx";
+import { useForgetAnswer } from "../account/CodeField.tsx";
 import { CardCodeField, KeyProblem, keyReasonOf } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
 
@@ -24,15 +27,28 @@ export function RecoveryCodeScreen() {
   });
 }
 
-/** The code as typed so far. It lives in this screen's memory only. */
-export function useTypedCode() {
-  return useState("");
+/**
+ * The code as typed so far, which lives in this screen's memory only. An edit forgets the last
+ * answer of the form's `action`, so a refusal never stands under a code it wasn't about.
+ */
+export function useTypedCode(
+  action: Atom.Writable<AsyncResult.AsyncResult<unknown, unknown>, Atom.Reset>,
+) {
+  const [code, setCode] = useState("");
+  const forgetAnswer = useForgetAnswer(action);
+
+  const edit = (text: string) => {
+    if (text !== code) forgetAnswer();
+    setCode(text);
+  };
+
+  return [code, edit] as const;
 }
 
 function EnterCode({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
   const { color } = Theme.useTheme();
-  const [code, setCode] = useTypedCode();
+  const [code, setCode] = useTypedCode(KeysState.unlockWithCode(accountId));
   const [opened, open] = useAtom(KeysState.unlockWithCode(accountId), { mode: "promiseExit" });
   const opening = useRunning(KeysState.unlockWithCode(accountId));
   const reason = keyReasonOf(opened);

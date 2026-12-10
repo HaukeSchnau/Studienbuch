@@ -22,7 +22,7 @@ export function ConfirmByCard({
   readonly kind?: "filled" | "quiet";
   readonly onConfirmed: () => void;
 }) {
-  const [code, setCode] = useTypedCode();
+  const [code, setCode] = useTypedCode(KeysState.withCard(accountId));
   const [result, confirm] = useAtom(KeysState.withCard(accountId), { mode: "promiseExit" });
   const keyReason = keyReasonOf(result);
 
