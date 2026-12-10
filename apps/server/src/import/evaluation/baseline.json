@@ -43,7 +43,7 @@
       "views": {
         "student": {
           "weeks": {
-            "right": 3757,
+            "right": 3781,
             "of": 4184
           },
           "recall": {
@@ -52,7 +52,7 @@
           },
           "precision": {
             "right": 54645,
-            "of": 55178
+            "of": 55118
           },
           "attributes": {
             "right": 54645,
@@ -61,7 +61,7 @@
         },
         "teacher": {
           "weeks": {
-            "right": 1562,
+            "right": 1564,
             "of": 1566
           },
           "recall": {
@@ -73,13 +73,13 @@
             "of": 5089
           },
           "attributes": {
-            "right": 5085,
+            "right": 5087,
             "of": 5089
           }
         },
         "room": {
           "weeks": {
-            "right": 626,
+            "right": 627,
             "of": 628
           },
           "recall": {
@@ -87,25 +87,25 @@
             "of": 4849
           },
           "precision": {
-            "right": 4847,
-            "of": 4847
+            "right": 4848,
+            "of": 4848
           },
           "attributes": {
-            "right": 4845,
+            "right": 4847,
             "of": 4849
           }
         }
       },
       "kurswahl": {
-        "right": 434,
+        "right": 446,
         "of": 473
       },
       "ghostCourses": 2,
       "courseIdentity": {
         "realCourses": 376,
         "split": 0,
-        "ourCourses": 357,
-        "merged": 8,
+        "ourCourses": 358,
+        "merged": 7,
         "subjects": {
           "Biologie": {
             "realCourses": 8,
@@ -266,8 +266,8 @@
           "PW1": {
             "realCourses": 5,
             "split": 0,
-            "ourCourses": 3,
-            "merged": 2
+            "ourCourses": 4,
+            "merged": 1
           },
           "PW23": {
             "realCourses": 6,
@@ -590,7 +590,7 @@
         }
       },
       "changes": {
-        "right": 975,
+        "right": 976,
         "of": 978
       },
       "courses": {
@@ -700,7 +700,7 @@
       "views": {
         "student": {
           "weeks": {
-            "right": 3757,
+            "right": 3781,
             "of": 4184
           },
           "recall": {
@@ -709,7 +709,7 @@
           },
           "precision": {
             "right": 54645,
-            "of": 55178
+            "of": 55118
           },
           "attributes": {
             "right": 54645,
@@ -718,7 +718,7 @@
         },
         "teacher": {
           "weeks": {
-            "right": 1562,
+            "right": 1564,
             "of": 1566
           },
           "recall": {
@@ -730,13 +730,13 @@
             "of": 5089
           },
           "attributes": {
-            "right": 5085,
+            "right": 5087,
             "of": 5089
           }
         },
         "room": {
           "weeks": {
-            "right": 626,
+            "right": 627,
             "of": 628
           },
           "recall": {
@@ -744,25 +744,25 @@
             "of": 4849
           },
           "precision": {
-            "right": 4847,
-            "of": 4847
+            "right": 4848,
+            "of": 4848
           },
           "attributes": {
-            "right": 4845,
+            "right": 4847,
             "of": 4849
           }
         }
       },
       "kurswahl": {
-        "right": 434,
+        "right": 446,
         "of": 473
       },
       "ghostCourses": 2,
       "courseIdentity": {
         "realCourses": 376,
         "split": 0,
-        "ourCourses": 357,
-        "merged": 8,
+        "ourCourses": 358,
+        "merged": 7,
         "subjects": {
           "Biologie": {
             "realCourses": 8,
@@ -923,8 +923,8 @@
           "PW1": {
             "realCourses": 5,
             "split": 0,
-            "ourCourses": 3,
-            "merged": 2
+            "ourCourses": 4,
+            "merged": 1
           },
           "PW23": {
             "realCourses": 6,
@@ -1247,7 +1247,7 @@
         }
       },
       "changes": {
-        "right": 975,
+        "right": 976,
         "of": 978
       },
       "courses": {

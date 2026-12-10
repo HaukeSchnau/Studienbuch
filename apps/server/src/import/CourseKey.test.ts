@@ -56,3 +56,82 @@ describe("CourseKey", () => {
     assert.deepStrictEqual(CourseKey.outingCourse(outing(to), taught), course);
   });
 });
+
+describe("CourseKey.resolver", () => {
+  // A daytime run reads no meetings, so it knows a course of one day only by its key.
+  const resolve = CourseKey.resolver(
+    { parallels: new Set(), once: new Set() },
+    (key) => key === "PW1/12/LB@2026-02-10",
+  );
+
+  it.each([
+    {
+      name: "keeps a known course of one day on that day",
+      date: "2026-02-10",
+      key: "PW1/12/LB@2026-02-10",
+    },
+    {
+      name: "files the group's rows of other days under the family",
+      date: "2026-02-12",
+      key: "PW1/12",
+    },
+    {
+      name: "files a row without a date, such as an exam's, under the family",
+      date: undefined,
+      key: "PW1/12",
+    },
+  ])("$name", ({ date, key }) => {
+    assert.strictEqual(resolve("PW1/12", ["LB"], date), key);
+  });
+});
+
+describe("CourseKey.grouping", () => {
+  const meeting = (date: string, teacher: string, status: "Regular" | "Cancelled") => ({
+    family: "PW1/12",
+    date,
+    start: 35_100_000,
+    teachers: [teacher],
+    status,
+  });
+
+  it.each([
+    {
+      // corpus v1: LA's PW1 cancelled all week, and LB's PW1 for other students in one slot.
+      name: "makes a group planned once, beside a cancelled lesson of a recurring group, a course of its day",
+      meetings: [
+        meeting("2026-02-04", "LA", "Cancelled"),
+        meeting("2026-02-10", "LA", "Cancelled"),
+        meeting("2026-02-10", "LB", "Regular"),
+      ],
+      once: ["PW1/12/LB@2026-02-10"],
+    },
+    {
+      // At the window's end a weekly group can show once, as can a lesson planned beside it once.
+      name: "keeps both apart from courses of a day when neither recurs",
+      meetings: [meeting("2026-02-10", "LA", "Cancelled"), meeting("2026-02-10", "LB", "Regular")],
+      once: [],
+    },
+    {
+      name: "keeps a group with a cancelled row of its own in the slot in its course",
+      meetings: [
+        meeting("2026-02-04", "LA", "Cancelled"),
+        meeting("2026-02-10", "LA", "Cancelled"),
+        meeting("2026-02-10", "LB", "Cancelled"),
+        meeting("2026-02-10", "LB", "Regular"),
+      ],
+      once: [],
+    },
+    {
+      name: "keeps a recurring group in its course",
+      meetings: [
+        meeting("2026-02-04", "LA", "Cancelled"),
+        meeting("2026-02-10", "LA", "Cancelled"),
+        meeting("2026-02-03", "LB", "Regular"),
+        meeting("2026-02-10", "LB", "Regular"),
+      ],
+      once: [],
+    },
+  ])("$name", ({ meetings, once }) => {
+    assert.deepStrictEqual([...CourseKey.grouping(meetings).once], once);
+  });
+});
