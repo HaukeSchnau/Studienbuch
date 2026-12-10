@@ -14,6 +14,10 @@ const base = new URL(self.registration.scope).pathname.replace(/\/$/u, "");
 const root = new URL(`${base}/`, self.location.origin);
 const shell = new URL("index.html", root).href;
 
+// Builds before that registered `/app/`, which ServiceWorker.ts unregisters. Until it has, a worker
+// of that registration keeps no copies and unregisters it, so only one registration writes them.
+const retired = self.registration.scope.endsWith("/");
+
 const isOurs = (url) => {
   const { origin, pathname } = new URL(url);
 
@@ -29,8 +33,7 @@ const installedAt = (name) => Number(name.slice(prefix.length).split("-")[0]);
 const isOwn = (name) => name.endsWith(`-${release.version}`);
 
 // `addAll` stores all of a release's files or none, so a cache that has the shell holds its whole
-// release. One without it belongs to an install that failed, was stopped, or is still filling it
-// under the other scope (ServiceWorker.ts).
+// release. One without it belongs to an install that failed, was stopped, or is still filling it.
 const shellOf = (name) => caches.match(shell, { cacheName: name });
 
 // Unfinished caches older than this are taken for abandoned. Should one still be filling, its
@@ -63,12 +66,12 @@ const install = async () => {
 self.addEventListener("install", (event) => {
   if (!built) return;
 
-  event.waitUntil(install().then(() => self.skipWaiting()));
+  event.waitUntil((retired ? Promise.resolve() : install()).then(() => self.skipWaiting()));
 });
 
 // Keeps every copy of this release, the newest complete copy of an older release, and whatever is
-// newer than that, since the worker under the other scope may activate late with an older release.
-// Drops older complete copies and abandoned unfinished ones.
+// newer than that, which a later install may have filled before this worker activates. Drops older
+// complete copies and abandoned unfinished ones.
 const prune = async () => {
   const names = await releaseCaches();
   const complete = [];
@@ -89,7 +92,9 @@ const prune = async () => {
 };
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(prune().then(() => self.clients.claim()));
+  event.waitUntil(
+    retired ? self.registration.unregister() : prune().then(() => self.clients.claim()),
+  );
 });
 
 const fromCopies = async (request) => {

@@ -4,17 +4,16 @@ import * as NodePath from "node:path";
 import * as NodeVM from "node:vm";
 
 // public/sw.js in Node: one VM context per worker, over one in-memory CacheStorage that the workers
-// share, as a browser's two registrations (`/app` and the legacy `/app/`) do. The fake follows the
-// spec where the worker leans on it: `addAll` stores all of its files or none, and a deleted
-// cache's object still takes writes that no one sees.
+// share, as in a browser. The fake follows the spec where the worker leans on it: `addAll` stores
+// all of its files or none, and a deleted cache's object still takes writes that no one sees. Each
+// release has the shell and a chunk of its own, `<version>.js`.
 
 const source = NodeFS.readFileSync(NodePath.join(import.meta.dirname, "public/sw.js"), "utf8");
 const origin = "https://studienbuch.test";
-const files = ["index.html", "a.js", "b.js"];
+const shell = `${origin}/app/index.html`;
 const hour = 60 * 60 * 1000;
 
 interface Copy {
-  readonly ok: boolean;
   readonly url: string;
 }
 
@@ -50,7 +49,7 @@ const browser = () => {
 
     if (failures.delete(url)) return networkError();
 
-    return { ok: true, url };
+    return { url };
   };
 
   const cache = (entries: Entries) => ({
@@ -59,6 +58,8 @@ const browser = () => {
 
       for (const copy of copies) entries.set(copy.url, copy);
     },
+    match: async (request: string | { readonly url: string }) =>
+      entries.get(request instanceof Object ? request.url : request),
   });
 
   const caches = {
@@ -76,11 +77,15 @@ const browser = () => {
   };
 
   /** Starts a worker of release `version` under `scope`, as the browser does after its download. */
-  const worker = (version: string, scope: "/app" | "/app/") => {
+  const worker = (version: string, scope: "/app" | "/app/" = "/app") => {
     const handlers = new Map<string, (event: WorkerEvent) => void>();
+    const registration = { scope: `${origin}${scope}`, unregistered: false };
 
     const self = {
-      registration: { scope: `${origin}${scope}` },
+      registration: {
+        scope: registration.scope,
+        unregister: async () => (registration.unregistered = true),
+      },
       location: { origin },
       addEventListener: (type: string, handler: (event: WorkerEvent) => void) =>
         handlers.set(type, handler),
@@ -88,7 +93,9 @@ const browser = () => {
       clients: { claim: async () => undefined },
     };
 
-    NodeVM.runInNewContext(source.replace('"__PRECACHE__"', JSON.stringify({ version, files })), {
+    const release = { version, files: ["index.html", `${version}.js`] };
+
+    NodeVM.runInNewContext(source.replace('"__PRECACHE__"', JSON.stringify(release)), {
       self,
       caches,
       fetch: (request: { readonly url: string }) => fetch(request.url),
@@ -107,24 +114,32 @@ const browser = () => {
       return done;
     };
 
+    const respond = (url: string, mode: string) => {
+      let answer: Promise<Copy | undefined> = Promise.resolve(undefined);
+
+      handlers.get("fetch")?.({
+        request: { method: "GET", url, mode },
+        respondWith: (response: Promise<Copy | undefined>) => (answer = response),
+      });
+
+      return answer.then(
+        (copy) => copy?.url,
+        () => undefined,
+      );
+    };
+
     return {
+      registration,
       install: () =>
         lifecycle("install").then(
           () => "installed" as const,
           () => "failed" as const,
         ),
       activate: () => lifecycle("activate"),
-      /** The page a start at `/app/` gets, or undefined for the browser's error page. */
-      start: () => {
-        let page: Promise<Copy | undefined> = Promise.resolve(undefined);
-
-        handlers.get("fetch")?.({
-          request: { method: "GET", url: `${origin}/app/`, mode: "navigate" },
-          respondWith: (answer: Promise<Copy | undefined>) => (page = answer),
-        });
-
-        return page;
-      },
+      /** What a start at `/app/` shows: the shell's address, or undefined for an error page. */
+      start: () => respond(`${origin}/app/`, "navigate"),
+      /** What a page this worker controls gets for `file`, or undefined when it fails to load. */
+      load: (file: string) => respond(`${origin}/app/${file}`, "cors"),
     };
   };
 
@@ -155,122 +170,102 @@ const browser = () => {
   };
 };
 
-const shell = `${origin}/app/index.html`;
-
 it("starts offline after its first install lost a file", async () => {
   const b = browser();
 
-  b.fail("a.js");
-  assert.strictEqual(await b.worker("A", "/app").install(), "failed");
+  b.fail("A.js");
+  assert.strictEqual(await b.worker("A").install(), "failed");
 
-  const retry = b.worker("A", "/app");
+  const retry = b.worker("A");
 
   assert.strictEqual(await retry.install(), "installed");
   await retry.activate();
   b.offline();
 
-  assert.strictEqual((await retry.start())?.url, shell);
+  assert.strictEqual(await retry.start(), shell);
+  assert.strictEqual(await retry.load("A.js"), `${origin}/app/A.js`);
 });
 
-it("keeps the last complete release while installs under both scopes overlap", async () => {
+it("keeps loading the release before for a tab still running it", async () => {
   const b = browser();
-  const a = b.worker("A", "/app");
+  const before = b.worker("A");
 
-  await a.install();
-  await a.activate();
-
+  await before.install();
+  await before.activate();
   b.clock.now += 1000;
-  const held = b.hold("b.js");
+  const after = b.worker("B");
+
+  await after.install();
+  await after.activate();
+  b.offline();
+
+  assert.deepStrictEqual(b.copies(), ["A:2", "B:2"]);
+  assert.strictEqual(await after.load("A.js"), `${origin}/app/A.js`);
+  assert.strictEqual(await after.start(), shell);
+});
+
+it("lets a worker of the legacy /app/ scope write no copies and unregister", async () => {
+  const b = browser();
+  const current = b.worker("A");
+
+  await current.install();
+  await current.activate();
+  b.clock.now += 1000;
   const legacy = b.worker("B", "/app/");
-  const filling = legacy.install();
 
-  await held.requested;
-  b.clock.now += 1000;
-  b.fail("a.js");
-  assert.strictEqual(await b.worker("C", "/app").install(), "failed");
-
-  held.free();
-  assert.strictEqual(await filling, "installed");
+  assert.strictEqual(await legacy.install(), "installed");
   await legacy.activate();
   b.offline();
 
-  assert.deepStrictEqual(b.copies(), ["A:3", "B:3", "C:0"]);
-  assert.strictEqual((await legacy.start())?.url, shell);
-  assert.strictEqual((await a.start())?.url, shell);
-});
-
-it("keeps both copies of one release installed under both scopes", async () => {
-  const b = browser();
-  const held = b.hold("b.js");
-  const first = b.worker("A", "/app/");
-  const filling = first.install();
-
-  await held.requested;
-  b.clock.now += 1000;
-  const second = b.worker("A", "/app");
-
-  assert.strictEqual(await second.install(), "installed");
-  held.free();
-  assert.strictEqual(await filling, "installed");
-  await Promise.all([first.activate(), second.activate()]);
-
-  assert.deepStrictEqual(b.copies(), ["A:3", "A:3"]);
-});
-
-it("keeps the release before when an older one activates late under the other scope", async () => {
-  const b = browser();
-
-  await b.worker("B", "/app").install();
-  b.clock.now += 1000;
-  const held = b.hold("b.js");
-  const late = b.worker("A", "/app/");
-  const filling = late.install();
-
-  await held.requested;
-  b.clock.now += 1000;
-  const newest = b.worker("C", "/app");
-
-  await newest.install();
-  await newest.activate();
-  held.free();
-  await filling;
-  await late.activate();
-
-  assert.deepStrictEqual(b.copies(), ["B:3", "A:3", "C:3"]);
+  assert.deepStrictEqual(b.copies(), ["A:2"]);
+  assert.isTrue(legacy.registration.unregistered);
+  assert.strictEqual(await current.start(), shell);
 });
 
 it("drops older releases and abandoned unfinished copies, and keeps young unfinished ones", async () => {
   const b = browser();
 
-  await b.worker("X", "/app").install();
+  await b.worker("X").install();
   b.clock.now += 1000;
-  await b.worker("B", "/app").install();
+  await b.worker("B").install();
   b.clock.now += 1000;
-  b.fail("a.js");
-  await b.worker("E", "/app").install();
+  b.fail("E.js");
+  await b.worker("E").install();
   b.clock.now += 2 * hour;
-  b.fail("a.js");
-  await b.worker("F", "/app").install();
+  b.fail("F.js");
+  await b.worker("F").install();
   b.clock.now += 1000;
-  const newest = b.worker("N", "/app");
+  const newest = b.worker("N");
 
   await newest.install();
   await newest.activate();
+  b.offline();
 
-  assert.deepStrictEqual(b.copies(), ["B:3", "F:0", "N:3"]);
+  assert.deepStrictEqual(b.copies(), ["B:2", "F:0", "N:2"]);
+  assert.strictEqual(await newest.load("B.js"), `${origin}/app/B.js`);
 });
 
 it("fills another copy when its own was deleted while it was being filled", async () => {
   const b = browser();
-  const held = b.hold("b.js");
-  const slow = b.worker("A", "/app");
+  const before = b.worker("Z");
+
+  await before.install();
+  b.clock.now += 1000;
+  const held = b.hold("A.js");
+  const slow = b.worker("A");
   const filling = slow.install();
 
   await held.requested;
+  // The device's clock jumps, so the copy A is filling looks abandoned when Z activates.
   b.clock.now += 2 * hour;
-  await b.worker("Z", "/app").activate();
+  await before.activate();
   held.free();
 
   assert.strictEqual(await filling, "installed");
-  assert.deepStrictEqual(b.copies(), ["A:3"]);
+  await slow.activate();
+  b.offline();
+
+  assert.deepStrictEqual(b.copies(), ["Z:2", "A:2"]);
+  assert.strictEqual(await slow.load("A.js"), `${origin}/app/A.js`);
+  assert.strictEqual(await slow.load("Z.js"), `${origin}/app/Z.js`);
 });
