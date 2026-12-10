@@ -226,9 +226,9 @@ function Overview({
             onPress={() => void newPasskey()}
           />
           <KeyProblem
-            reason={Option.filter(
-              Option.orElse(keyReasonOf(created), () => keyReasonOf(added)),
-              (reason) => reason !== "not-fresh",
+            reason={keyReasonOf(created).pipe(
+              Option.orElse(() => keyReasonOf(added)),
+              Option.filter((reason) => reason !== "not-fresh"),
             )}
           />
           <ProblemText

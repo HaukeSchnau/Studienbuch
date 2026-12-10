@@ -131,9 +131,14 @@ export const make = Effect.gen(function* () {
           !sameKey(each.statement.publicKey, statement.publicKey),
       );
 
+      const retire = Ref.update(retired, (all) => [
+        ...all,
+        ...others.map((each) => each.statement.publicKey),
+      ]);
+
       return yield* answer(
         Effect.andThen(
-          Ref.update(retired, (all) => [...all, ...others.map((each) => each.statement.publicKey)]),
+          retire,
           Ref.set(stored, {
             records,
             wrappers: withWrapper(

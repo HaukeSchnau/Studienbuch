@@ -756,8 +756,9 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         const clock = yield* TestClock.make();
 
         const source = () =>
-          Layer.effect(WebUntisClient)(
-            Effect.andThen(Ref.set(connected, true), Effect.die("a connection")),
+          Ref.set(connected, true).pipe(
+            Effect.andThen(Effect.die("a connection")),
+            Layer.effect(WebUntisClient),
           );
 
         const run = yield* Effect.forkChild(
