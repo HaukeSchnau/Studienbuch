@@ -257,6 +257,19 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           yield* visit(`/nirgends/${email}?code=${code}`, `${code.toLowerCase()}.example.test`),
         ];
 
+        yield* Effect.exit(cli(["access", "admit", "--email", email, "--school", school]));
+        yield* cli([
+          "access",
+          "avv",
+          "record",
+          "--school",
+          school,
+          "--signed-on",
+          "2026-12-01",
+          "--by",
+          "operator",
+        ]);
+        yield* cli(["access", "avv", "show", "--school", school]);
         yield* cli(["access", "admit", "--email", email, "--school", school]);
         yield* Effect.exit(cli(["access", "admit", "--email", `x${email}`, "--school", school]));
         yield* cli(["access", "code", "list", "--school", school]);
@@ -350,6 +363,7 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
             "span AccessCodes.reserve",
             `attribute http.route="/api/auth/*"`,
             "span AccessCommand.admit",
+            "span AccessCommand.recordAgreement",
             "span Push.process",
           ].filter((part) => !lines.some((line) => line.includes(part))),
         ).toEqual([]);
