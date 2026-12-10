@@ -1,8 +1,8 @@
 /**
  * The import M2.2 improves against the corpus (m2-import-corpus.md, section 8): lessons from the
  * class views of the profile's grade levels, a course per Kopplung and per parallel group
- * (`CourseKey`), no rosters, A and B by ISO week parity. It reads the window a week at a time and
- * deletes only what it read completely.
+ * (`CourseKey`), no rosters, and week labels, events and outings as the profile tells them. It reads
+ * the window a week at a time and deletes only what it read completely.
  */
 import { WebUntisClient } from "@schnau/webuntis-api";
 import type { TimetableEntry, TimetableEntryDay } from "@schnau/webuntis-api/schemas";
@@ -113,12 +113,8 @@ interface Seen {
   /** The classes it is taught to, its view's own included. */
   readonly taughtTo: ReadonlyArray<string>;
   readonly family: string;
-  /** Whether its family may have parallel groups, which an entry without a subject hasn't. */
-  readonly grouped: boolean;
-  /** Whether its students take its course by their class, as the profile says. */
-  readonly joined: boolean;
-  /** Whether it is an outing of one of its teachers' courses, as the profile says. */
-  readonly outing: boolean;
+  /** How its students come to it, as the profile says. Only an `Own` entry's family is split. */
+  readonly kind: SchoolProfile.EntryKind;
   readonly teachers: ReadonlyArray<string>;
 }
 
@@ -286,7 +282,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
         subject: Option.Option<string>,
         key: string,
         taughtTo: ReadonlyArray<string>,
-        joined: boolean,
+        kind: SchoolProfile.EntryKind,
       ) => {
         const subjectId = Option.isSome(subject) ? subjectIds.get(subject.value) : undefined;
 
@@ -341,7 +337,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
               offeringId,
               SchoolImport.widen(
                 offerings.get(offeringId),
-                joined ? offering : { ...offering, groupKey: SchoolImport.ownGroup(id) },
+                kind === "Joined" ? offering : { ...offering, groupKey: SchoolImport.ownGroup(id) },
               ),
             );
           }
@@ -400,8 +396,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
               subject,
               ...ofFamily,
               teachers,
-              joined: profile.joinedByClass({ subject, teachers }),
-              outing: profile.outing({ subject, teachers }),
+              kind: profile.entryKind({ subject, teachers }),
             });
           }
         }
@@ -411,49 +406,37 @@ export const layer = Layer.effect(SchoolImport.Service)(
 
       /** Adds the row of an entry `seen` holds to the lesson of its course in its slot. */
       const addRow = (
-        {
-          entry,
-          date,
-          ids,
-          start,
-          end,
-          subject,
-          taughtTo,
-          family,
-          grouped,
-          teachers,
-          joined,
-          outing,
-        }: Seen,
+        { entry, date, ids, start, end, subject, taughtTo, family, teachers, kind }: Seen,
         courseKey: (family: string, teachers: ReadonlyArray<string>, date?: string) => string,
         ownCourse: (outing: Omit<CourseKey.Taught, "key">) => Option.Option<Seen & { key: string }>,
       ) => {
-        // An entry without a subject that its classes don't join is its teachers' group's.
+        // An outing whose course the import can't tell is its teachers' group's.
         const apart = () =>
           courseOf(
             date,
             subject,
-            grouped
+            kind === "Own"
               ? courseKey(family, teachers, date)
-              : joined
+              : kind === "Joined"
                 ? family
                 : CourseKey.group(family, teachers),
             taughtTo,
-            joined,
+            kind,
           );
 
         // An outing is a lesson of its teacher's course when the import can tell which one, and
         // stays where a run filed it once that course's own lessons have left the window.
-        const course = outing
-          ? Option.match(ownCourse({ date, teachers, taughtTo }), {
-              onSome: (of) => courseOf(date, of.subject, of.key, of.taughtTo, of.joined),
-              onNone: () =>
-                Option.orElse(
-                  Option.fromUndefinedOr(filedUnder.get(`${date} ${ids.join("+")}`)),
-                  apart,
-                ),
-            })
-          : apart();
+        const course =
+          kind === "Outing"
+            ? Option.match(ownCourse({ date, teachers, taughtTo }), {
+                onSome: (of) => courseOf(date, of.subject, of.key, of.taughtTo, of.kind),
+                onNone: () =>
+                  Option.orElse(
+                    Option.fromUndefinedOr(filedUnder.get(`${date} ${ids.join("+")}`)),
+                    apart,
+                  ),
+              })
+            : apart();
 
         if (Option.isNone(course)) return unattributedEntry(date, ids);
 
@@ -565,8 +548,8 @@ export const layer = Layer.effect(SchoolImport.Service)(
 
       // Which families meet in parallel groups shows only across the whole window. Only the nightly
       // run, which alone creates courses, splits a family; a daytime run keeps the courses it knows.
-      const meetings = seen.flatMap(({ family, grouped, date, start, teachers, entry }) =>
-        nightly && grouped
+      const meetings = seen.flatMap(({ family, kind, date, start, teachers, entry }) =>
+        nightly && kind === "Own"
           ? [{ family, date, start, teachers, status: WebUntisEntry.status(entry) }]
           : [],
       );
@@ -581,7 +564,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
         seen.flatMap((each) => {
           const key = courseKey(each.family, each.teachers, each.date);
 
-          return each.grouped &&
+          return each.kind === "Own" &&
             Option.exists(each.subject, (name) => subjectIds.has(name)) &&
             key === courseKey(each.family, each.teachers)
             ? [{ ...each, key }]
@@ -733,10 +716,9 @@ export const layer = Layer.effect(SchoolImport.Service)(
             : { ...teacher, displayName };
         }),
         rooms: rooms.map(({ id, shortName }) => ({ id: roomId(id), name: shortName })),
-        weeks: weeks.map(({ week }) => ({
-          week,
-          label: Number(week.slice(-2)) % 2 === 1 ? "A" : "B",
-        })),
+        weeks: weeks.flatMap(({ week }) =>
+          Option.toArray(profile.weekLabel(week)).map((label) => ({ week, label })),
+        ),
         links: [
           ...[...links].map(([id, refs]) => ({ id, refs })),
           ...[...courseClasses].map(([id, ids]) => ({
