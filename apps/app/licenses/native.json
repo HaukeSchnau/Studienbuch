@@ -93,12 +93,21 @@
       ]
     },
     {
+      "name": "Rust core and alloc",
+      "version": "nightly-2026-04-10",
+      "license": "MIT OR Apache-2.0",
+      "author": "The Rust Project Contributors",
+      "platforms": ["web"],
+      "from": "PowerSync SQLite Core's libpowersync-wasm.a, built with -Z build-std=panic_abort,core,alloc (tool/build_wasm.sh, rust-toolchain.toml)",
+      "texts": ["https://raw.githubusercontent.com/rust-lang/rust/1.95.0/LICENSE-MIT"]
+    },
+    {
       "name": "bytes",
       "version": "1.12.1",
       "license": "MIT",
       "author": null,
       "platforms": ["web"],
-      "from": "PowerSync SQLite Core: cargo tree --locked -p powersync_static -e normal,no-proc-macro --target wasm32-unknown-emscripten",
+      "from": "PowerSync SQLite Core: cargo tree --locked -p powersync_loadable --no-default-features --features 'static nightly' -e normal,no-proc-macro --target wasm32-unknown-unknown, as tool/build_wasm.sh builds it",
       "texts": ["https://raw.githubusercontent.com/tokio-rs/bytes/v1.12.1/LICENSE"]
     },
     {
@@ -558,7 +567,8 @@
       "from": "Gradle com.squareup.okhttp3:*; its publicsuffixes.gz is the Public Suffix List (MPL-2.0)",
       "texts": [
         "https://raw.githubusercontent.com/square/okhttp/parent-4.9.2/LICENSE.txt",
-        "https://raw.githubusercontent.com/square/okhttp/parent-4.9.2/okhttp/src/main/resources/okhttp3/internal/publicsuffix/NOTICE"
+        "https://raw.githubusercontent.com/square/okhttp/parent-4.9.2/okhttp/src/main/resources/okhttp3/internal/publicsuffix/NOTICE",
+        "https://www.mozilla.org/media/MPL/2.0/index.txt"
       ]
     },
     {

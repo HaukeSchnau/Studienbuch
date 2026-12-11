@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 export * as NativeLicenses from "./NativeLicenses.ts";
 
 const app = NodePath.resolve(import.meta.dirname, "..");
+const root = NodePath.resolve(app, "../..");
 
 export const Platform = Schema.Literals(["ios", "android", "web"]);
 
@@ -42,6 +43,46 @@ export const list = Schema.decodeUnknownSync(Schema.fromJsonString(List))(
 /** The packages among `names` that bring native code or wasm nobody has looked into yet. */
 export const unreviewed = (names: Iterable<string>) =>
   [...new Set(names)].filter((name) => !list.reviewed.includes(name)).sort();
+
+/** What to do about the packages `unreviewed` found. */
+export const unreviewedMessage = (names: ReadonlyArray<string>) =>
+  `Not in licenses/native.json's "reviewed": ${names.join(", ")}. Add what each compiles in, as docs/internals/licenses.md describes.`;
+
+// "…/node_modules/.pnpm/x@1/node_modules/@scope/name/lib/a.js" is in "…/node_modules/@scope/name".
+export const packageDir = (path: string) => {
+  const at = path.lastIndexOf("node_modules/");
+
+  if (at === -1) return undefined;
+
+  const parts = path.slice(at + "node_modules/".length).split("/");
+  const length = parts[0]?.startsWith("@") ? 2 : 1;
+
+  return NodePath.join(path.slice(0, at), "node_modules", ...parts.slice(0, length));
+};
+
+const Named = Schema.fromJsonString(Schema.Struct({ name: Schema.String }));
+
+/**
+ * Who brings each wasm file of a web export: its package, which Metro names in the asset's path
+ * ("assets/__node_modules/.pnpm/…/node_modules/@journeyapps/wa-sqlite/dist/…"), or for a file of
+ * our own, such as one in public/, its path in the export.
+ */
+export const wasmOwners = (exported: string) =>
+  NodeFS.readdirSync(exported, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".wasm"))
+    .map((entry) => {
+      const asset = NodePath.relative(exported, NodePath.join(entry.parentPath, entry.name));
+
+      const dir = asset.startsWith("assets/__node_modules/")
+        ? packageDir(NodePath.join(root, asset.slice("assets/__".length)))
+        : undefined;
+
+      return dir === undefined
+        ? asset
+        : Schema.decodeUnknownSync(Named)(
+            NodeFS.readFileSync(NodePath.join(dir, "package.json"), "utf8"),
+          ).name;
+    });
 
 const ExpoModules = Schema.fromJsonString(
   Schema.Record(Schema.String, Schema.Struct({ path: Schema.String })),

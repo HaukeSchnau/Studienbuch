@@ -6,7 +6,7 @@
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
-    "build:web": "expo export --platform web --output-dir dist && node precache.mts",
+    "build:web": "expo export --platform web --output-dir dist && node licenses/check-wasm.mts && node precache.mts",
     "db:generate": "drizzle-kit generate",
     "licenses": "node licenses.mts"
   },

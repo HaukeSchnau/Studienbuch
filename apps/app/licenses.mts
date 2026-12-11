@@ -37,17 +37,7 @@ const run = (command: string, args: ReadonlyArray<string>) => {
   return result.stdout;
 };
 
-// "…/node_modules/.pnpm/x@1/node_modules/@scope/name/lib/a.js" is in "…/node_modules/@scope/name".
-const packageDir = (path: string) => {
-  const at = path.lastIndexOf("node_modules/");
-
-  if (at === -1) return undefined;
-
-  const parts = path.slice(at + "node_modules/".length).split("/");
-  const length = parts[0]?.startsWith("@") ? 2 : 1;
-
-  return NodePath.join(path.slice(0, at), "node_modules", ...parts.slice(0, length));
-};
+const { packageDir } = NativeLicenses;
 
 const paths: Array<{ readonly path: string; readonly platform: NativeLicenses.Platform }> = [];
 
@@ -72,19 +62,12 @@ const platformOf = (path: string) =>
     NodePath.relative(out, path).split(NodePath.sep).at(-2),
   );
 
-// The web build's wasm files, which Metro puts at their place in the repository, as in
-// "assets/__node_modules/.pnpm/…/node_modules/@journeyapps/wa-sqlite/dist/mc-wa-sqlite.….wasm".
-const wasm: Array<string> = [];
+const wasm = NativeLicenses.wasmOwners(out);
 
 for (const entry of NodeFS.readdirSync(out, { recursive: true, withFileTypes: true })) {
-  if (!entry.isFile()) continue;
+  if (!entry.isFile() || !entry.name.endsWith(".map")) continue;
 
   const file = NodePath.join(entry.parentPath, entry.name);
-
-  if (entry.name.endsWith(".wasm")) wasm.push(NodePath.relative(out, file));
-
-  if (!entry.name.endsWith(".map")) continue;
-
   const platform = platformOf(file);
   const map = JSON.parse(NodeFS.readFileSync(file, "utf8"));
 
@@ -124,22 +107,10 @@ const readManifest = (dir: string) =>
 
 // A package that compiles native code or wasm in must be reviewed first, so no library it carries
 // goes unlisted. docs/internals/licenses.md says how to find what it compiles in.
-const unreviewed = NativeLicenses.unreviewed([
-  ...modules.map((each) => each.name),
-  ...wasm.map((asset) => {
-    const dir = asset.startsWith("assets/__node_modules/")
-      ? packageDir(NodePath.join(root, asset.slice("assets/__".length)))
-      : undefined;
-
-    // A wasm file of our own, from public/ or a workspace package, is reviewed by its path.
-    return dir === undefined ? asset : readManifest(dir).name;
-  }),
-]);
+const unreviewed = NativeLicenses.unreviewed([...modules.map((each) => each.name), ...wasm]);
 
 if (unreviewed.length > 0) {
-  console.error(
-    `Not in licenses/native.json's "reviewed": ${unreviewed.join(", ")}. Add what each compiles in, as docs/internals/licenses.md describes.`,
-  );
+  console.error(NativeLicenses.unreviewedMessage(unreviewed));
   process.exit(1);
 }
 
