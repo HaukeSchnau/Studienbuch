@@ -146,7 +146,7 @@ Agents work through pull requests ([ADR 0008](docs/adr/0008-agents-work-through-
 Most code changes need no documentation change, because agents can read the code. A change to the architecture updates the atlas.
 
 - `docs/architecture/` holds the atlas, the map of modules and data flows. [Architecture](#architecture) says when it changes.
-- `docs/adr/` holds one decision per file: the context, the decision and why, in a few sentences. Write one when a decision is hard to reverse, surprising without context, and the result of a real trade-off. A changed decision gets a new ADR that supersedes the old one. A new ADR is named `XXXX-<slug>.md` while its PR is open and takes the next free number in its last commit before merge; `vp run check:atlas` fails when two ADRs share a number.
+- `docs/adr/` holds one decision per file: the context, the decision and why, in a few sentences. Write one when a decision is hard to reverse, surprising without context, and the result of a real trade-off. A changed decision gets a new ADR that supersedes the old one. `vp run check:atlas` fails when two ADRs share a number.
 - `docs/product/` holds the legacy behavior catalogue and the scenario contracts. A scenario states a user-visible rule independent of any test runner; the E2E test implements it.
 - `docs/operations/` holds procedures for running, releasing and debugging, such as the service worker's kill switch.
 - `docs/internals/` holds guides for agents working on the code, such as the review guide.
