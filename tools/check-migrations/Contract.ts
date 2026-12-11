@@ -35,6 +35,13 @@ const targets = [
 const definition = String.raw`(?:\((?:[^()]|\([^()]*\))*\)|[^(),;])*`;
 const nullDefault = String.raw`[\s(]*NULL[\s)]*(?:NOT\b|CONSTRAINT\b|$)`;
 
+/** A column added as `NOT NULL` without a default: rows an older release inserts leave it empty. */
+export const requiredColumn = new RegExp(
+  String.raw`\bADD\s+(?:COLUMN\s+)?(?!${definition}\b(?:DEFAULT\b(?!${nullDefault})|GENERATED\b))` +
+    String.raw`${definition}\bNOT\s+NULL\b`,
+  "iu",
+);
+
 /** Each change the release before may depend on, tried in order; the first match names it. */
 const changes: ReadonlyArray<readonly [RegExp, string]> = [
   [
@@ -54,11 +61,7 @@ const changes: ReadonlyArray<readonly [RegExp, string]> = [
     "adds a constraint that writes of the release before may break",
   ],
   [
-    new RegExp(
-      String.raw`\bADD\s+(?:COLUMN\s+)?(?!${definition}\b(?:DEFAULT\b(?!${nullDefault})|GENERATED\b))` +
-        String.raw`${definition}\bNOT\s+NULL\b`,
-      "iu",
-    ),
+    requiredColumn,
     "adds a required column without a default, which inserts of the release before leave empty",
   ],
 ];
@@ -109,9 +112,6 @@ function reachedByDeletes(keys: ReadonlyArray<ForeignKey>, isNew: (it: string) =
 
 const unquote = (it: string) => (it.startsWith('"') ? it.slice(1, -1) : it.toLowerCase());
 
-/** A string literal's text could read as a keyword, so the patterns see it emptied. */
-const withoutLiterals = (code: string) => code.replaceAll(/'(?:[^']|'')*'/gu, "''");
-
 const contractOf = (comments: ReadonlyArray<string>) => {
   for (const comment of comments) {
     const match = /^contract:\s*#(\d+)\b/iu.exec(comment);
@@ -131,7 +131,7 @@ export function findings(added: ReadonlyArray<{ readonly name: string; readonly 
   const chunks = added.flatMap(({ name: migration, sql }) =>
     MigrationSql.chunks(sql).map((chunk) => ({
       migration,
-      bare: withoutLiterals(chunk.code),
+      bare: MigrationSql.withoutLiterals(chunk.code),
       ...chunk,
     })),
   );

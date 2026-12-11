@@ -42,7 +42,9 @@ const engine = Effect.fnUntraced(function* (
     Effect.provide(effect, context);
 
   yield* sql(
-    side === "device" ? DeviceDatabase.migrate(ProbeMigrations.migrations) : ServerDatabase.create,
+    side === "device"
+      ? DeviceDatabase.migrate(ProbeMigrations.migrations, [Probe.table])
+      : ServerDatabase.create,
   ).pipe(Effect.orDie);
   const txLayer = side === "device" ? SqliteTx.layer(Probe.runner) : PostgresTx.layer(Probe.runner);
 
