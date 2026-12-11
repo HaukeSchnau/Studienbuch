@@ -211,12 +211,15 @@ plaintext, which go with it (checked 10.12.2026):
    (`Pin.ts`, `corpus:fetch --pinned`, `import:eval --corpus pinned`), and the
    `capture-20261118-1946` entry of `baseline.json`. What fetching any other corpus needs stays,
    and so does the synthetic gate (D112).
-2. Merge the fleet pull request that removes Calder's corpus secrets from `hosts/srv-2/calder.nix`
-   and the SOPS files: `ci/studienbuch/import-corpus-deploy-key`,
-   `ci/studienbuch/import-corpus-age-identity`, and `import-corpus-key` (5.6).
+2. Merge the fleet pull request that removes Calder's corpus secrets from `hosts/srv-2/calder.nix`:
+   `import-corpus-deploy-key` and `import-corpus-age-identity` with their SOPS entries
+   (`ci/studienbuch/import-corpus-deploy-key`, `ci/studienbuch/import-corpus-age-identity`), and
+   `import-corpus-key`, which reads the corpus key from its host file (5.6). Studienbuch's CI has
+   used no `import-corpus-age-identity` since #222.
 3. Once the runs that started before step 1 merged have ended (`calder runs studienbuch`), delete
-   CI's decrypted caches. Calder's homes are closed to other users, so the pattern has to expand
-   as root:
+   CI's decrypted caches. Since #222, `import-eval` decrypts into a temporary cache it deletes when
+   the step ends, so only a run from before #222, or one that was killed, leaves one behind.
+   Calder's homes are closed to other users, so the pattern has to expand as root:
 
    ```sh
    ssh srv-2 'sudo -n sh -c "rm -rf /var/lib/calder/home/*/.cache/studienbuch/import-corpus"'
@@ -302,12 +305,12 @@ section 6 has rewritten those two repositories.
 
 ### 5.6 Destroy the corpus key
 
-This step holds once schnau/fleet#285 (the key's place), schnau/studienbuch-import-corpus#2 (corpus
-v1 encrypted again to the key) and the Studienbuch pull request after them (every archive sealed to
-the key) have landed. Fleet's `services/studienbuch-corpus-key/README.md` has the same steps.
+schnau/fleet#285 placed the key on its hosts, schnau/studienbuch-import-corpus#2 encrypted corpus v1
+again to it (5bbc77f, 10.12.2026), and Studienbuch #222 seals every archive to it alone (on main and
+beta since 11.12.2026). Fleet's `services/studienbuch-corpus-key/README.md` has the same steps.
 
 Every corpus archive sealed from 10.12.2026 on opens with the corpus key alone: corpus v1 at the
-pin, and beta's weekly exports and captures after that Studienbuch change deploys. Its recipient is
+pin, and every weekly export and capture beta seals from 11.12.2026 on. Its recipient is
 `age10fg3cfluzcgq625myfz4jxdj22lue3y89v063fsfll547h4m4sxsrtm334`. The key is in no SOPS file and no
 git repository. It lives only in `/etc/studienbuch-corpus/age-key.txt` on srv-2, dev-hauke and the
 tower, which no backup takes.
@@ -411,8 +414,8 @@ the code's history (10.12.2026):
 | d3034d7, 28.11.2026; c66392a, 30.11.2026 | the exports of 28.11. and 30.11.            | Hauke's user SSH key, CI's old identity                                               |
 | d4e9177, 2.12.2026                       | corpus v1, the exports of 28.11. and 30.11. | the agents' key (`age1f54r04…`), Hauke's admin key (`age1mw4drj…`), CI's old identity |
 | ac8d808, 7.12.2026                       | the export of 7.12.                         | the agents' key, Hauke's admin key, CI's old identity                                 |
-| studienbuch-import-corpus#2              | corpus v1                                   | the corpus key (5.6)                                                                  |
-| after the Studienbuch change of 5.6      | every archive sealed from then on           | the corpus key                                                                        |
+| 5bbc77f, 10.12.2026 (#2)                 | corpus v1                                   | the corpus key (5.6)                                                                  |
+| from 11.12.2026 (Studienbuch #222)       | every archive sealed from then on           | the corpus key                                                                        |
 
 Outside the repository, the raw capture and the copy of corpus v1's first archive in
 `~/import-captures` (5.5) open with Hauke's user SSH key alone.
