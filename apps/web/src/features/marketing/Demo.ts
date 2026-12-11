@@ -27,6 +27,15 @@ export interface Course {
   readonly exams: ReadonlyArray<Exam>;
 }
 
+const essay: Exam = {
+  id: "de-1",
+  points: 13,
+  title: "Erörterung",
+  date: "22.10.",
+  teacher: true,
+  parents: false,
+};
+
 export const courses: Readonly<Record<CourseId, Course>> = {
   de: {
     name: "Deutsch",
@@ -35,14 +44,7 @@ export const courses: Readonly<Record<CourseId, Course>> = {
     term: "Winter 2026/27",
     oral: { points: 12, date: "19.10.", confirmed: true },
     exams: [
-      {
-        id: "de-1",
-        points: 13,
-        title: "Erörterung",
-        date: "22.10.",
-        teacher: true,
-        parents: false,
-      },
+      essay,
       { id: "de-2", points: 11, title: "Lyrik", date: "24.09.", teacher: true, parents: true },
     ],
   },
@@ -162,16 +164,18 @@ export const today: ReadonlyArray<AgendaItem.Item> = [
 
 export const isCourse = (id: string): id is CourseId => id in courses;
 
+const exercises: Homework = {
+  id: "hw-ma",
+  subject: "Mathe",
+  slot: "blue",
+  title: "S. 84, Nr. 3 bis 7",
+  due: "bis morgen",
+  done: true,
+  pending: false,
+};
+
 export const homework: ReadonlyArray<Homework> = [
-  {
-    id: "hw-ma",
-    subject: "Mathe",
-    slot: "blue",
-    title: "S. 84, Nr. 3 bis 7",
-    due: "bis morgen",
-    done: true,
-    pending: false,
-  },
+  exercises,
   {
     id: "hw-en",
     subject: "Englisch",
@@ -192,12 +196,30 @@ export const homework: ReadonlyArray<Homework> = [
   },
 ];
 
+const sick = {
+  id: "ab-14",
+  weekday: "Mi",
+  date: "14.10.",
+  hours: 2,
+  reason: "krank",
+  excused: true,
+} as const satisfies AbsenceEntry;
+
 /** The October absences: one day still waits for its excuse, two hours on Thursday the 15th. */
 export const absences: ReadonlyArray<AbsenceEntry> = [
-  { id: "ab-12", date: "Mo, 12.10.", hours: 1, reason: "Arzttermin", excused: true },
-  { id: "ab-14", date: "Mi, 14.10.", hours: 2, reason: "krank", excused: true },
-  { id: "ab-15", date: "Do, 15.10.", hours: 2, reason: undefined, excused: false },
+  { id: "ab-12", weekday: "Mo", date: "12.10.", hours: 1, reason: "Arzttermin", excused: true },
+  sick,
+  { id: "ab-15", weekday: "Do", date: "15.10.", hours: 2, reason: undefined, excused: false },
 ];
+
+/** What the encryption card seals: records the other cards show. */
+export const sealed = {
+  course: courses.de,
+  exam: essay,
+  absence: sick,
+  homework: exercises,
+  signature: { by: "Mama", date: "23.10." },
+};
 
 const at = (hour: number, minute: number) => (hour * 60 + minute) * 60_000;
 
@@ -398,6 +420,10 @@ export interface State {
   readonly signed: Readonly<Record<Signing, ReadonlySet<string>>>;
   /** The offline card's homework. Its phone sits in a dead spot until a tick has waited a moment. */
   readonly homework: ReadonlyArray<Homework>;
+  /** One homework id per tick still waiting for the network, as a device's outbox holds commands. */
+  readonly outbox: ReadonlyArray<string>;
+  /** Ticks whose "abgeglichen" moment hasn't ended yet. */
+  readonly unsettled: number;
   readonly signal: "none" | "waiting" | "synced";
   readonly vaultView: "device" | "server";
   /** Index into `weeks` of the week the closing phone shows. */
@@ -409,21 +435,23 @@ export type Action =
   | { readonly kind: "back" }
   | { readonly kind: "sign"; readonly place: Signing; readonly exam: string }
   | { readonly kind: "tick"; readonly homework: string }
-  | { readonly kind: "synced" }
+  | { readonly kind: "synced"; readonly homework: string }
   | { readonly kind: "settled" }
   | { readonly kind: "view"; readonly view: State["vaultView"] }
   | { readonly kind: "week"; readonly week: number };
 
-const initial: State = {
+export const initial: State = {
   todayScreen: "today",
   signed: { today: new Set(), grades: new Set(), features: new Set() },
   homework,
+  outbox: [],
+  unsettled: 0,
   signal: "none",
   vaultView: "device",
   week: currentWeek,
 };
 
-const reduce = (state: State, action: Action): State => {
+export const reduce = (state: State, action: Action): State => {
   switch (action.kind) {
     case "open":
       return { ...state, todayScreen: action.course };
@@ -441,18 +469,35 @@ const reduce = (state: State, action: Action): State => {
       return {
         ...state,
         signal: "waiting",
+        outbox: [...state.outbox, action.homework],
+        unsettled: state.unsettled + 1,
         homework: state.homework.map((item) =>
           item.id === action.homework ? { ...item, done: !item.done, pending: true } : item,
         ),
       };
-    case "synced":
+
+    case "synced": {
+      const sent = state.outbox.indexOf(action.homework);
+      const outbox = state.outbox.filter((_, index) => index !== sent);
+
       return {
         ...state,
-        signal: "synced",
-        homework: state.homework.map((item) => ({ ...item, pending: false })),
+        signal: outbox.length === 0 ? "synced" : "waiting",
+        outbox,
+        homework: state.homework.map((item) => ({ ...item, pending: outbox.includes(item.id) })),
       };
-    case "settled":
-      return state.signal === "synced" ? { ...state, signal: "none" } : state;
+    }
+
+    case "settled": {
+      const unsettled = state.unsettled - 1;
+
+      return {
+        ...state,
+        unsettled,
+        signal: unsettled === 0 && state.signal === "synced" ? "none" : state.signal,
+      };
+    }
+
     case "view":
       return { ...state, vaultView: action.view };
     case "week":

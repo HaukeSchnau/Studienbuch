@@ -1,5 +1,13 @@
 import { AbsenceCard } from "#/domain-ui/app/AbsenceCard.tsx";
 
+import { Demo } from "./Demo.ts";
+
+/** What the booklet did to some of the days, by absence id. */
+const wear = new Map([
+  ["ab-14", { className: "paper-struck", trail: "" }],
+  ["ab-15", { className: "paper-smudge", trail: " ent…" }],
+]);
+
 /**
  * Why the product exists, shown rather than said: the same record, a day of absences, in the paper
  * booklet and in the app. The paper is drawn, not photographed: ruled lines, a coffee ring, a
@@ -15,9 +23,15 @@ export function PaperContrast() {
             <div aria-hidden className="paper-page">
               <span className="paper-coffee" />
               <p className="paper-heading">Fehlzeiten</p>
-              <p className="paper-line">12.10. 1 Std.</p>
-              <p className="paper-line paper-struck">14.10. 2 Std.</p>
-              <p className="paper-line paper-smudge">15.10. 3 Std. ent…</p>
+              {Demo.absences.map((entry) => {
+                const worn = wear.get(entry.id);
+
+                return (
+                  <p className={`paper-line ${worn?.className ?? ""}`} key={entry.id}>
+                    {`${entry.date} ${String(entry.hours)} Std.${worn?.trail ?? ""}`}
+                  </p>
+                );
+              })}
               <p className="paper-signature">Unterschrift</p>
               <span className="paper-signature-line" />
             </div>
@@ -30,7 +44,7 @@ export function PaperContrast() {
           <div className="paper-side reveal app-settle">
             <p className="paper-label paper-label-app">Nachher</p>
             <div className="paper-app">
-              <AbsenceCard days={1} unexcused={2} />
+              <AbsenceCard entries={Demo.absences} />
             </div>
           </div>
         </div>
