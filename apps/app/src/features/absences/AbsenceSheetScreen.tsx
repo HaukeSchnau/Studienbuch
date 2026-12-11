@@ -38,8 +38,31 @@ export function AbsenceSheetScreen() {
   });
 }
 
+// One sheet stays mounted while its contents change, so the web's fade-in and focus trap run once.
 function AccountSheet({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
+  const reset = useAtomSet(AbsencesState.save(accountId));
+
+  // The sheet ends on the list, also when it was opened by its address.
+  const close = () => {
+    reset(Atom.Reset);
+    Navigate.back(router, AbsencesRoutes.list);
+  };
+
+  return (
+    <Sheet label={heading} onClose={close}>
+      <SheetContent accountId={accountId} close={close} />
+    </Sheet>
+  );
+}
+
+function SheetContent({
+  accountId,
+  close,
+}: {
+  readonly accountId: string;
+  readonly close: () => void;
+}) {
   const { halbjahr } = useLocalSearchParams<{ halbjahr?: string }>();
   const status = useAtomValue(AbsencesState.screen(accountId));
 
@@ -49,44 +72,27 @@ function AccountSheet({ accountId }: { readonly accountId: string }) {
 
   const books = Option.match(reading, { onNone: () => [], onSome: AbsenceBook.terms });
   const term = Option.flatMap(status, ({ today }) => Term.shown(books, today, halbjahr));
-  const reset = useAtomSet(AbsencesState.save(accountId));
   const lessons = AbsencesState.useLessons(accountId, books);
-
-  // The sheet ends on the list, also when it was opened by its address.
-  const close = () => {
-    reset(Atom.Reset);
-    Navigate.back(router, AbsencesRoutes.list);
-  };
 
   const closeButton = <Button small kind="secondary" label="Schließen" onPress={close} />;
 
   if (Option.exists(status, (current) => current.locked)) {
-    return (
-      <Sheet label={heading} onClose={close}>
-        <Notice {...locked("Deine Fehlzeiten")} action={closeButton} />
-      </Sheet>
-    );
+    return <Notice {...locked("Deine Fehlzeiten")} action={closeButton} />;
   }
 
   // Until the notebook and its lessons are read, a way out only: an empty sheet would trap the
   // focus on nothing.
   if (Option.isNone(status) || Option.isNone(reading) || Option.isNone(lessons)) {
-    return (
-      <Sheet label={heading} onClose={close}>
-        {closeButton}
-      </Sheet>
-    );
+    return closeButton;
   }
 
   if (Option.isNone(term)) {
     return (
-      <Sheet label={heading} onClose={close}>
-        <Notice
-          title="Noch keine Kurse"
-          text="Sobald du deine Kurse gewählt hast, kannst du hier Fehlzeiten eintragen."
-          action={closeButton}
-        />
-      </Sheet>
+      <Notice
+        title="Noch keine Kurse"
+        text="Sobald du deine Kurse gewählt hast, kannst du hier Fehlzeiten eintragen."
+        action={closeButton}
+      />
     );
   }
 
@@ -95,18 +101,16 @@ function AccountSheet({ accountId }: { readonly accountId: string }) {
   // The list offers the sheet only for a term it can take a day of; an address can name another.
   if (reach._tag !== "Open") {
     return (
-      <Sheet label={heading} onClose={close}>
-        <Notice
-          title={AbsenceClosed.title[reach._tag]}
-          text={AbsenceClosed.text[reach._tag]}
-          action={closeButton}
-        />
-      </Sheet>
+      <Notice
+        title={AbsenceClosed.title[reach._tag]}
+        text={AbsenceClosed.text[reach._tag]}
+        action={closeButton}
+      />
     );
   }
 
   return (
-    <TermSheet
+    <TermForm
       accountId={accountId}
       term={term.value}
       days={reach.days}
@@ -119,7 +123,7 @@ function AccountSheet({ accountId }: { readonly accountId: string }) {
 }
 
 /** The form for a term the sheet can take a day of, with the term's draft. */
-function TermSheet({
+function TermForm({
   accountId,
   term,
   days,
@@ -143,11 +147,7 @@ function TermSheet({
   const discard = useAtomSet(AbsencesState.discard(accountId), { mode: "promise" });
 
   if (!AsyncResult.isSuccess(draft)) {
-    return (
-      <Sheet label={heading} onClose={close}>
-        <Button small kind="secondary" label="Schließen" onPress={close} />
-      </Sheet>
-    );
+    return <Button small kind="secondary" label="Schließen" onPress={close} />;
   }
 
   const touched = draft.value;
@@ -185,41 +185,39 @@ function TermSheet({
   const skipped = touched.skipped ?? [];
 
   return (
-    <Sheet label={heading} onClose={close}>
-      <AbsenceForm
-        values={values}
-        // Other days have other lessons, so every course starts picked again, as in legacy.
-        onChange={(changes) =>
-          setDraft(
-            changes.reason === undefined
-              ? { ...Struct.omit(edited, ["skipped"]), ...changes }
-              : { ...edited, ...changes },
-          )
-        }
-        term={term.name}
-        // A draft's day outside them still shows, so the student sees what to change.
-        startDays={{ ...days, kept: values.start }}
-        oldest={
-          CivilTime.order(oldest, term.dates.start) > 0 ? DateText.short(oldest, today) : undefined
-        }
-        endDays={AbsenceInput.endDays(values.start, days)}
-        today={today}
-        courses={courses}
-        onPick={(id, picked) =>
-          setDraft({
-            ...edited,
-            skipped: picked ? skipped.filter((each) => each !== id) : [...skipped, id],
-          })
-        }
-        canSave={Option.isSome(valid)}
-        problem={Option.getOrUndefined(problem)}
-        // A second press while the first save runs would note the absence twice. Not `canSave`:
-        // a disabled button loses the focus.
-        onSave={() => {
-          if (!saved.waiting) Option.map(valid, (ready) => void submit(ready));
-        }}
-        onCancel={() => void discard(term.id).then(close)}
-      />
-    </Sheet>
+    <AbsenceForm
+      values={values}
+      // Other days have other lessons, so every course starts picked again, as in legacy.
+      onChange={(changes) =>
+        setDraft(
+          changes.reason === undefined
+            ? { ...Struct.omit(edited, ["skipped"]), ...changes }
+            : { ...edited, ...changes },
+        )
+      }
+      term={term.name}
+      // A draft's day outside them still shows, so the student sees what to change.
+      startDays={{ ...days, kept: values.start }}
+      oldest={
+        CivilTime.order(oldest, term.dates.start) > 0 ? DateText.short(oldest, today) : undefined
+      }
+      endDays={AbsenceInput.endDays(values.start, days)}
+      today={today}
+      courses={courses}
+      onPick={(id, picked) =>
+        setDraft({
+          ...edited,
+          skipped: picked ? skipped.filter((each) => each !== id) : [...skipped, id],
+        })
+      }
+      canSave={Option.isSome(valid)}
+      problem={Option.getOrUndefined(problem)}
+      // A second press while the first save runs would note the absence twice. Not `canSave`:
+      // a disabled button loses the focus.
+      onSave={() => {
+        if (!saved.waiting) Option.map(valid, (ready) => void submit(ready));
+      }}
+      onCancel={() => void discard(term.id).then(close)}
+    />
   );
 }
