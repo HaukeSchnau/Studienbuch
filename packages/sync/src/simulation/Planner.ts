@@ -52,6 +52,7 @@ export const Profile = Sync.table("Profile", {
  */
 export const Pin = Sync.table("Pin", {
   class: "encrypted",
+  ids: "perKey",
   fields: { course: Schema.String, label: Schema.String },
   writableBy: { notebook: ["owner"] },
 });
@@ -73,7 +74,7 @@ export const Topic = Sync.table("Topic", { class: "readable", fields: { title: S
 export const choiceId = "choice";
 
 /** The id of `course`'s pin. */
-export const pinId = (course: string) => `pin-${course}`;
+export const pinId = (course: string) => Sync.idFor(Pin, course);
 
 /** A course holds at most this many notes per notebook. */
 export const limit = 3;
@@ -204,7 +205,9 @@ export const misplace = Sync.mutator("pin.misplace", {
   writes: [Pin],
   spaces: (args) => [args.notebook],
   run: Effect.fn("Planner.misplace")(function* (args) {
-    yield* (yield* Tx.Service).put(Pin, args.notebook, args.notebook, {
+    // The clash this step stands for: the id comes from no scheme, as an old or broken client's might.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
+    yield* (yield* Tx.Service).put(Pin, args.notebook, args.notebook as Sync.IdOf<typeof Pin>, {
       course: args.course,
       label: args.label,
     });
