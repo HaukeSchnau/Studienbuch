@@ -45,6 +45,7 @@ import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { Mail } from "../infra/mail/Mail.ts";
 import { Rpc } from "../routes/Rpc.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
+import { KeyStore } from "../keys/KeyStore.ts";
 
 const publicUrl = "http://localhost:3000";
 
@@ -98,7 +99,7 @@ const serving = (env: Readonly<Record<string, string>>) =>
     disableListenLog: true,
   }).pipe(
     Layer.provideMerge(NodeHttpServer.layerTest),
-    Layer.provideMerge(Auth.layer({ password: AuthTesting.password })),
+    Layer.provideMerge(Auth.layer({ password: AuthTesting.password, keys: KeyStore.authSteps })),
     Layer.provideMerge(watchedMail),
     Layer.provideMerge(Database.layer),
     Layer.provideMerge(Deployment.layer),

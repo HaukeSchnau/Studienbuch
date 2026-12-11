@@ -243,21 +243,35 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               ),
             );
 
-            const a = yield* cardFrom(`${account}-card-a`, fill + 1, first.keys);
-            const b = yield* cardFrom(`${account}-card-b`, fill + 2, first.keys);
-            const c = yield* cardFrom(`${account}-card-c`, fill + 3, first.keys);
+            const card = (id: string, cardFill: number, keys = first.keys) =>
+              cardFrom(`${account}-card-${id}`, cardFill, keys);
+
             const loginA = Option.some(loginOf(fill + 1));
             const loginB = Option.some(loginOf(fill + 2));
 
-            yield* KeyStore.addWrapper(account, one, a, loginA);
-            yield* KeyStore.addWrapper(account, two, b, loginB);
+            yield* KeyStore.addWrapper(account, one, yield* card("a", fill + 1), loginA);
+            yield* KeyStore.addWrapper(account, two, yield* card("b", fill + 2), loginB);
+
+            // Device 2 renews the key at once, as B's retirement of A made that due.
+            const { wrappers } = yield* KeyStore.state(account);
+            const renewed = yield* renewal(first.keys, first.record, wrappers, []);
+            yield* KeyStore.rotate(account, two, renewed.rotation);
 
             // B signed out device 1 of an account without an address; it signs in again, as with
             // its passkey, and still holds A.
             const again = yield* signedIn(account, 3);
-            const replayed = yield* Effect.flip(KeyStore.addWrapper(account, again, a, loginA));
+
+            const replayed = yield* Effect.flip(
+              KeyStore.addWrapper(account, again, yield* card("a", fill + 1, renewed.next), loginA),
+            );
+
             // Device 2 resends its own card after a lost answer: nothing changes.
-            yield* KeyStore.addWrapper(account, two, b, loginB);
+            yield* KeyStore.addWrapper(
+              account,
+              two,
+              yield* card("b", fill + 2, renewed.next),
+              loginB,
+            );
             const afterReplay = yield* ids(account);
 
             const logins = [
@@ -266,7 +280,12 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             ];
 
             // A genuinely new card still replaces B.
-            yield* KeyStore.addWrapper(account, two, c, Option.some(loginOf(fill + 3)));
+            yield* KeyStore.addWrapper(
+              account,
+              two,
+              yield* card("c", fill + 3, renewed.next),
+              Option.some(loginOf(fill + 3)),
+            );
 
             return {
               replayed: replayed._tag === "Keys.Invalid" ? replayed.reason : replayed._tag,
@@ -609,6 +628,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               sessions: (yield* sql<{ readonly id: string }>`
                 select id from auth_session where "userId" = 'pia' order by id
               `).map(({ id }) => id),
+              due: yield* KeyStore.renewalDue("pia"),
             };
           });
 
@@ -654,6 +674,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             Option.some(loginOf(211)),
           );
 
+          const firstDue = yield* KeyStore.renewalDue("juno");
+
           const email = yield* KeyStore.newCard(
             "juno",
             junoSession,
@@ -677,6 +699,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               (wrapper) => wrapper.statement.id,
             ),
             emailSessions: (yield* sql`select 1 from auth_session where "userId" = 'juno'`).length,
+            emailDue: [firstDue, yield* KeyStore.renewalDue("juno")],
           }).toEqual({
             stale: "Keys.NotFresh",
             staged: "staged",
@@ -684,17 +707,25 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               signsIn: [true, false],
               opens: ["pia-card-1"],
               sessions: [laptop, session].toSorted(),
+              due: false,
             },
             replaced: "unstaged",
             elsewhere: "unstaged",
             ended: [laptop],
-            confirmed: { signsIn: [false, true], opens: ["pia-card-3"], sessions: [session] },
+            // Whoever held the old card or the laptop's session may hold the root key.
+            confirmed: {
+              signsIn: [false, true],
+              opens: ["pia-card-3"],
+              sessions: [session],
+              due: true,
+            },
             again: [],
             left: 0,
             approvedSeal: approved?.seal ?? "missing",
             email: "added",
             emailWrappers: ["juno-device", "juno-card-2"],
             emailSessions: 2,
+            emailDue: [false, true],
           });
         }),
     );
@@ -1636,59 +1667,45 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
     // Rio replaces his card on his phone (a), then again on his laptop (b), which waits for (a).
     // While (b) replaces, a seal fetch comes in, after (a)'s new login was in place.
-    it.effect("a replacement queued behind another, and a seal fetch after it, all finish", () =>
-      Effect.gen(function* () {
-        const pause = yield* Pause;
-        const rio = yield* cardAccount("rio", 150);
-        yield* Ref.set(pause.armed, 2);
+    // PR 3 of ways-in: a card that retires another makes a renewal due, so a second replacement
+    // queued behind it waits for that renewal.
+    it.effect(
+      "a second replacement and a seal fetch queued behind a replacement all finish, the second refused until the renewal",
+      () =>
+        Effect.gen(function* () {
+          const pause = yield* Pause;
+          const rio = yield* cardAccount("rio", 150);
+          yield* Ref.set(pause.armed, 1);
 
-        const a = yield* Effect.forkChild(rio.replace("rio-card-2", 152, loginOf(52)));
-        yield* Queue.take(pause.held);
-        const b = yield* Effect.forkChild(rio.replace("rio-card-3", 153, loginOf(53)));
-        yield* DatabaseTesting.waiting(1);
-        yield* Queue.offer(pause.release, undefined);
-        yield* Queue.take(pause.held);
+          const a = yield* Effect.forkChild(rio.replace("rio-card-2", 152, loginOf(52)));
+          yield* Queue.take(pause.held);
+          const b = yield* Effect.forkChild(rio.replace("rio-card-3", 153, loginOf(53)));
+          yield* DatabaseTesting.waiting(1);
 
-        const fetching = yield* Effect.forkChild(
-          KeyStore.fetchSeals("rio", Keys.RecoveryCode.make({})),
-        );
+          const fetching = yield* Effect.forkChild(
+            KeyStore.fetchSeals("rio", Keys.RecoveryCode.make({})),
+          );
 
-        yield* DatabaseTesting.waiting(1);
-        yield* Queue.offer(pause.release, undefined);
+          yield* DatabaseTesting.waiting(2);
+          yield* Queue.offer(pause.release, undefined);
 
-        expect({
-          a: Exit.isSuccess(yield* Fiber.await(a)),
-          b: Exit.isSuccess(yield* Fiber.await(b)),
-          fetching: Exit.isSuccess(yield* Fiber.await(fetching)),
-          card: Option.isSome(yield* CardLogins.owner(loginOf(53))),
-        }).toEqual({ a: true, b: true, fetching: true, card: true });
-      }),
-    );
-
-    it.effect("replacements queued one behind the other all finish", () =>
-      Effect.gen(function* () {
-        const pause = yield* Pause;
-        const ria = yield* cardAccount("ria", 160);
-        yield* Ref.set(pause.armed, 2);
-
-        const a = yield* Effect.forkChild(ria.replace("ria-card-2", 162, loginOf(62)));
-        yield* Queue.take(pause.held);
-        const b = yield* Effect.forkChild(ria.replace("ria-card-3", 163, loginOf(63)));
-        yield* DatabaseTesting.waiting(1);
-        yield* Queue.offer(pause.release, undefined);
-        yield* Queue.take(pause.held);
-        const c = yield* Effect.forkChild(ria.replace("ria-card-4", 164, loginOf(64)));
-        yield* DatabaseTesting.waiting(1);
-        yield* Queue.offer(pause.release, undefined);
-
-        expect({
-          a: Exit.isSuccess(yield* Fiber.await(a)),
-          b: Exit.isSuccess(yield* Fiber.await(b)),
-          c: Exit.isSuccess(yield* Fiber.await(c)),
-          last: Option.isSome(yield* CardLogins.owner(loginOf(64))),
-          retired: Option.isNone(yield* CardLogins.owner(loginOf(62))),
-        }).toEqual({ a: true, b: true, c: true, last: true, retired: true });
-      }),
+          expect({
+            a: Exit.isSuccess(yield* Fiber.await(a)),
+            b: Exit.match(yield* Fiber.await(b), {
+              onSuccess: () => "replaced",
+              onFailure: (cause) => Option.map(Cause.findErrorOption(cause), reason),
+            }),
+            fetching: Exit.isSuccess(yield* Fiber.await(fetching)),
+            card: Option.isSome(yield* CardLogins.owner(loginOf(52))),
+            due: yield* KeyStore.renewalDue("rio"),
+          }).toEqual({
+            a: true,
+            b: Option.some("Keys.Stale"),
+            fetching: true,
+            card: true,
+            due: true,
+          });
+        }),
     );
 
     // Someone signed in with Noor's old card asks to delete her account while she replaces the
