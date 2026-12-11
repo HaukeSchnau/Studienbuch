@@ -1,11 +1,11 @@
 import { RegistryContext } from "@effect/atom-react";
+import { Alert } from "@stu/ui/Alert";
 import { Arrive } from "@stu/ui/Arrive";
 import { Icon } from "@stu/ui/Icon";
 import { SuccessTick } from "@stu/ui/SuccessTick";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { useAnnounce } from "@stu/ui/useAnnounce";
 import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import { useFocusWhenLost } from "@stu/ui/useFocusWhenLost";
 import * as Cause from "effect/Cause";
@@ -97,8 +97,6 @@ function Problem({ children }: { readonly children: string }) {
   const { color } = Theme.useTheme();
   const focus = useFocusWhenLost();
 
-  useAnnounce(children);
-
   return (
     <Arrive from="above" duration={320}>
       <View
@@ -106,9 +104,11 @@ function Problem({ children }: { readonly children: string }) {
         tabIndex={-1}
         style={[styles.problem, styles.focusable, { backgroundColor: color.dangerTint }]}
       >
-        <Text variant="subhead" role="alert" style={[styles.problemText, { color: color.danger }]}>
-          {children}
-        </Text>
+        <Alert announcement={children}>
+          <Text variant="subhead" style={[styles.problemText, { color: color.danger }]}>
+            {children}
+          </Text>
+        </Alert>
       </View>
     </Arrive>
   );
