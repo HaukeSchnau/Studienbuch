@@ -162,7 +162,12 @@ export const make = Effect.gen(function* () {
         const tx = yield* Tx.Service;
         const writes = yield* changed(space, table, rows);
 
-        for (const entry of writes) yield* tx.put(table, space, entry.id, entry.row);
+        for (const { id, row } of writes) {
+          // The server writes readable tables only, whose ids are any string. Its Tx dies on an
+          // encrypted one.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
+          yield* tx.put(table, space, id as Sync.IdOf<T>, row);
+        }
 
         const covers = options?.covers;
         const wanted = new Set(rows.map((entry) => entry.id));

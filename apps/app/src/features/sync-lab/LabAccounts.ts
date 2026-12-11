@@ -20,8 +20,6 @@ export const Persona = Demo.Persona;
 
 export type Persona = Demo.Persona;
 
-export const names: Record<Persona, string> = { lena: "Lena", tom: "Tom" };
-
 export interface Account {
   readonly accountId: string;
   readonly token: Redacted.Redacted;

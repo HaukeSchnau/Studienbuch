@@ -11,6 +11,7 @@ import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { AbsenceOverview } from "../absences/AbsenceOverview.tsx";
 import { HomeworkRefusals } from "../homework/HomeworkRefusals.tsx";
 import { HomeworkRoutes } from "../homework/HomeworkRoutes.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
@@ -22,9 +23,9 @@ import { OverviewState } from "./OverviewState.ts";
 
 /**
  * "Übersicht", the Flutter app's home: "Moin, Lena!" and "Das steht heute an:" in the green hero,
- * the day's lessons on its band, each opening its lesson sheet, and the blue homework panel below.
- * Without a timetable the hero names today's date and the card stays away. A refused change waits
- * as a card on the band until the student picks what happens to it.
+ * the day's lessons on its band, each opening its lesson sheet, the Fehlzeiten card, and the blue
+ * homework panel below. Without a timetable the hero names today's date and the card stays away. A
+ * refused change waits as a card on the band until the student picks what happens to it.
  */
 export function OverviewScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -101,6 +102,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
             />
           ),
         })}
+        <AbsenceOverview accountId={accountId} />
       </Arrive>
     </HeroScreen>
   );

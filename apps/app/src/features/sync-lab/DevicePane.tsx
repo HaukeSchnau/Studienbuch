@@ -1,3 +1,4 @@
+import { Demo } from "@stu/api/Demo";
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Due } from "@stu/domain-ui/homework/Due";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
@@ -15,7 +16,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 
 import { Lab } from "./Lab.ts";
-import { LabAccounts } from "./LabAccounts.ts";
+import type { LabAccounts } from "./LabAccounts.ts";
 import { Chip, Line, mono, OnlineSwitch, Section } from "./LabControls.tsx";
 import { LabDevice } from "./LabDevice.ts";
 
@@ -56,8 +57,7 @@ const cursors = (spaces: ReadonlyArray<Space>, persona: LabAccounts.Persona) => 
         : [
             {
               key: space.id,
-              text:
-                space.kind === "notebook" ? `Notizbuch ${LabAccounts.names[persona]}` : "Schule",
+              text: space.kind === "notebook" ? `Notizbuch ${Demo.names[persona]}` : "Schule",
               right: versionOf(space),
             },
           ],

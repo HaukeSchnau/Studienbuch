@@ -152,23 +152,63 @@ describe("HomeworkInput.changes", () => {
   });
 });
 
-describe("HomeworkInput.unchangedSince", () => {
+describe("HomeworkInput.typedSince", () => {
   const submitted = { title: "Versuchsprotokoll", dueOn: date("2026-11-20") };
 
-  it("lets the draft go when it still holds what was saved, the same date read again included", () => {
-    assert.isTrue(
-      HomeworkInput.unchangedSince(submitted, {
+  it("keeps nothing when the draft still holds what was saved, the same date read again included", () => {
+    assert.deepStrictEqual(
+      HomeworkInput.typedSince(submitted, {
         title: "Versuchsprotokoll",
         dueOn: date("2026-11-20"),
       }),
+      {},
     );
   });
 
+  // A saved field that stayed touched would overwrite another device's newer value at the next save.
   it.each([
-    ["typed on after the press", { ...submitted, title: "Versuchsprotokoll, mit Skizze" }],
-    ["touched another field after the press", { ...submitted, description: "Skizze" }],
-    ["picked another date", { ...submitted, dueOn: date("2026-11-21") }],
-  ])("keeps the draft when the student %s", (_, now) => {
-    assert.isFalse(HomeworkInput.unchangedSince(submitted, now));
+    [
+      "typed on after the press",
+      { ...submitted, title: "Versuchsprotokoll, mit Skizze" },
+      { title: "Versuchsprotokoll, mit Skizze" },
+    ],
+    [
+      "touched another field after the press",
+      { ...submitted, description: "Skizze" },
+      { description: "Skizze" },
+    ],
+    [
+      "picked another date",
+      { ...submitted, dueOn: date("2026-11-21") },
+      { dueOn: date("2026-11-21") },
+    ],
+  ])("keeps only what the student %s", (_, now, typed) => {
+    assert.deepStrictEqual(HomeworkInput.typedSince(submitted, now), typed);
+  });
+});
+
+describe("HomeworkInput.problem", () => {
+  // A draft kept across a restart, from before the course left the choice or the day passed.
+  it.each([
+    [
+      "a course no longer chosen",
+      { ...filled, courseId: "course-ph" },
+      "Dieser Kurs ist nicht mehr in deiner Kurswahl. Wähl einen anderen.",
+    ],
+    [
+      "a day that has passed",
+      { ...filled, dueOn: date("2026-11-15") },
+      "Diesen Abgabetermin kannst du nicht mehr wählen. Wähl einen neuen.",
+    ],
+  ])("says why Speichern stays disabled for %s", (_, values, problem) => {
+    assert.strictEqual(HomeworkInput.problem(values, context), problem);
+  });
+
+  it.each([
+    ["a filled sheet", filled],
+    ["a sheet still empty", { courseId: null, title: "", description: "", dueOn: null }],
+    ["an edit's own dropped course and passed date", HomeworkInput.fromCurrent(current)],
+  ])("says nothing for %s", (_, values) => {
+    assert.isUndefined(HomeworkInput.problem(values, { ...context, current }));
   });
 });

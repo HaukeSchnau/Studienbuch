@@ -229,11 +229,19 @@ const Began = Context.Reference<Option.Option<number>>("Account.Began", {
   defaultValue: () => Option.none(),
 });
 
+/** The account's session that `signedIn` replaces on this device, as a sign-in to confirm does. */
+const replacedBy = (held: Option.Option<SessionStore.Signed>, signedIn: AuthApi.SignedIn) =>
+  held.pipe(
+    Option.filter((signed) => signed.accountId === signedIn.accountId),
+    Option.flatMap((signed) => signed.token),
+    Option.filter((token) => Redacted.value(token) !== Redacted.value(signedIn.token)),
+  );
+
 /**
  * Keeps a new session in the turn that installs sessions (`Forgetting.Service`), after any sign-out
- * under way or left unfinished. That turn refuses another account, and an attempt a sign-out
- * superseded; it fixes where the session goes (`SessionStore.publicComputerFor`). It ends no
- * session: a caller that holds none for a retry ends it when this fails (`endUnkept`).
+ * under way or left unfinished, and ends the one it replaced, so "Geräte" lists a device once. That
+ * turn refuses another account, and an attempt a sign-out superseded; it fixes where the session
+ * goes (`SessionStore.publicComputerFor`). A caller ends the new one when this fails (`endUnkept`).
  */
 const keep = Effect.fn("Account.keep")(function* <R = never>(
   signedIn: AuthApi.SignedIn,
@@ -243,6 +251,7 @@ const keep = Effect.fn("Account.keep")(function* <R = never>(
 ) {
   const store = yield* SessionStore.Service;
   const forgetting = yield* Forgetting.Service;
+  const api = yield* AuthApi.Service;
   const failed = () => Effect.fail(Problem.make({ reason: "failed" }));
 
   const install = Effect.gen(function* () {
@@ -263,11 +272,16 @@ const keep = Effect.fn("Account.keep")(function* <R = never>(
     ).pipe(
       Effect.onError(() => (Option.isNone(held) ? holding.drop(publicComputer) : Effect.void)),
     );
+
+    return replacedBy(held, signedIn);
   });
 
-  yield* forgetting
+  const replaced = yield* forgetting
     .keep(install)
     .pipe(Effect.catchTags({ "Forgetting.Unfinished": failed, "Keychain.Unavailable": failed }));
+
+  // The device forgot its token, so a failed sign-out leaves the session to expire.
+  if (Option.isSome(replaced)) yield* Effect.ignore(api.signOut(replaced.value));
 });
 
 export const signIn = Effect.fn("Account.signIn")(function* (
@@ -1152,6 +1166,19 @@ const changes = (count: number) => (count === 1 ? "1 Änderung" : `${count} Änd
 /** The changes this device hasn't sent, as Profil names them before "Abmelden". None for none. */
 export const unsentSummary = (count: number): Option.Option<string> =>
   count === 0 ? Option.none() : Option.some(`${changes(count)} noch nicht übertragen`);
+
+/**
+ * Why a tab that keeps its account in memory only stays when another tab asks for "Hier verwenden":
+ * leaving would sign the account out there, with the `unsent` changes it holds.
+ */
+export const heldInAnotherTab = (unsent: number) =>
+  [
+    "Im anderen Tab ist jemand angemeldet, ohne etwas auf diesem Computer zu speichern.",
+    ...(unsent === 0
+      ? []
+      : [`Dort ${unsent === 1 ? "ist" : "sind"} noch ${changes(unsent)} nicht übertragen.`]),
+    "Melde dich dort ab oder schließe den Tab, dann geht es hier weiter.",
+  ].join(" ");
 
 const unsentLoss = (unsent: AsyncResult.AsyncResult<number, unknown>): Option.Option<string> => {
   if (!AsyncResult.isSuccess(unsent)) {

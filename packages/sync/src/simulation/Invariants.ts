@@ -5,7 +5,9 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { SealedRow } from "@stu/e2ee";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -29,7 +31,9 @@ export type Name =
   | "convergence"
   | "nothing-lost"
   | "exactly-once"
+  | "ran-once"
   | "overwrite"
+  | "id-clash"
   | "liveness";
 
 export interface Violation {
@@ -66,9 +70,9 @@ class Replayed extends Schema.TaggedError<Replayed, { readonly brand: unique sym
 
 /**
  * The device's rows as its base rows and its outbox give them: the overlay emptied, then every
- * waiting command run again in order, each in a savepoint so a command that fails now leaves
- * nothing, as the engine's rebase does (m1-plan, choice 5). A sealed command not yet sent fails
- * where the rebase refuses it (`Sealing.drafts`).
+ * waiting command run again in order, each in a savepoint, as the engine's rebase does (m1-plan,
+ * choice 5). A sealed command not yet sent fails where the rebase refuses it (`Sealing.drafts`),
+ * and one the push sent without rows, as its drafts show, has no effect.
  */
 const replayed = Effect.fn("Invariants.replayed")(function* (
   definition: Sync.Definition,
@@ -78,8 +82,9 @@ const replayed = Effect.fn("Invariants.replayed")(function* (
 
   const rerun = Effect.fn("Invariants.rerun")(function* (command: Outbox.Command) {
     const mutator = definition.byName.mutators[command.mode].get(command.name);
+    const drafts = command.failure === null ? (command.writes ?? []) : [];
 
-    if (mutator === undefined) return;
+    if (mutator === undefined || (command.sealed !== null && drafts.length === 0)) return;
     const invocation = yield* Sync.invoke(mutator, command.version, command.args);
     const { tx, written } = yield* SqliteTx.tracked({ actor, writes: mutator.writes });
 
@@ -92,6 +97,9 @@ const replayed = Effect.fn("Invariants.replayed")(function* (
   // One transaction, so the engine running beside the check commits nothing between the reads.
   const replay = Effect.gen(function* () {
     const shown = yield* views;
+
+    // A pull replays the outbox on its last page, so between pages it shows the overlay it had.
+    if ((yield* Outbox.meta).replayDue) return { shown, expected: shown };
     const commands = yield* Outbox.pending;
 
     yield* sql`delete from pending_row`;
@@ -161,6 +169,32 @@ export const gapless = Effect.fn("Invariants.gapless")(function* (place: string)
   };
 
   return waiting === expected ? [] : [violation];
+}, Effect.orDie);
+
+/**
+ * A device shows each id of a space under one of the `encrypted` tables at most. The server keeps
+ * one row per id for all of them, so a second table's row would replace the first's there.
+ */
+export const oneTablePerId = Effect.fn("Invariants.oneTablePerId")(function* (
+  place: string,
+  encrypted: ReadonlyArray<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const shared = yield* sql<{
+    readonly space: string;
+    readonly id: string;
+    readonly tables: string;
+  }>`
+    select space, id, group_concat(tbl, ', ') as tables from sync_row_view
+    where tbl in ${sql.in(encrypted)} group by space, id having count(*) > 1 order by space, id
+  `;
+
+  return shared.map((row): Violation => ({
+    invariant: "id-clash",
+    place,
+    detail: `${row.space} ${row.id}: rows of ${row.tables}`,
+  }));
 }, Effect.orDie);
 
 /** Whether a statement of this database waits for a lock on `sync_row`. */
@@ -447,14 +481,20 @@ const contentOf = (name: string | null, version: number | null, args: Schema.Jso
 
 const decodeArgs = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
 
-/** What a `Seal` says, as far as the server can tell: its rows travel as ciphertext. */
-const sealed = "a Seal";
+/** When the device made a command, which every resend and every new client id keep. */
+const madeAt = (at: number) => `made at ${DateTime.formatIso(DateTime.makeUnsafe(at))}`;
 
 /**
- * A `Seal` without rows or keys. Every Planner mutator writes a row, so only a device's own refusal
- * sends one.
+ * What a `Seal` says, as far as the server can tell: its rows travel as ciphertext, so the time the
+ * device made it tells two commands under one id apart.
  */
-const emptySeal = "an empty Seal";
+const sealed = (at: number) => `a Seal ${madeAt(at)}`;
+
+/**
+ * A `Seal` without rows or keys: a device's own refusal, or a replay that found nothing left to
+ * write, such as a delete of a row another device deleted first.
+ */
+const emptySeal = (at: number) => `an empty Seal ${madeAt(at)}`;
 
 /**
  * A device's state at quiescence: its counters, its waiting commands, its refusals' reasons and
@@ -483,19 +523,22 @@ export const settledState = Effect.gen(function* () {
     readonly name: string;
     readonly version: number;
     readonly args: string;
+    readonly at: number;
     readonly mode: string;
   }>`
-    select mutation_id, name, version, args, mode from sync_settled_command order by mutation_id
+    select mutation_id, name, version, args, at, mode from sync_settled_command
+    order by mutation_id
   `;
 
   const applied = yield* Effect.forEach(
     settledRows,
     (row) =>
       row.mode === "Seal"
-        ? Effect.succeed({ mutationId: row.mutation_id, content: sealed })
+        ? Effect.succeed({ mutationId: row.mutation_id, name: row.name, content: sealed(row.at) })
         : Effect.flatMap(decodeArgs(row.args), (args) =>
             Effect.map(contentOf(row.name, row.version, args), (content) => ({
               mutationId: row.mutation_id,
+              name: row.name,
               content,
             })),
           ),
@@ -520,9 +563,12 @@ export interface Processed {
   readonly content: string;
   /**
    * A `Seal` with no rows and no keys: what a device sends to use up the id of a command its own
-   * replay refused, which the server can't judge.
+   * replay refused, which the server can't judge, or of one whose replay wrote nothing. The device
+   * shows the first as a refusal and counts the second as applied.
    */
   readonly empty: boolean;
+  /** `Compaction` deleted the entry, and this is the copy `Forget` kept. */
+  readonly forgotten: boolean;
 }
 
 /** The arguments the command log kept, when it could read them. */
@@ -546,6 +592,15 @@ export interface Entry {
   readonly version: number | null;
   readonly detail: string;
   readonly reason: string | null;
+  /** When the device made the command, in epoch milliseconds. */
+  readonly at: number;
+  /** When the server answered it, in epoch milliseconds. */
+  readonly processed_at: number;
+}
+
+/** A copy of an entry `Compaction` deleted, and when, in epoch milliseconds. */
+export interface Forgotten extends Entry {
+  readonly forgotten_at: number;
 }
 
 /** Every entry of the command log, by client and mutation id. */
@@ -554,10 +609,47 @@ export const entries = Effect.gen(function* () {
 
   return yield* sql<Entry>`
     select client_id, mutation_id::float8 as mutation_id, kind, name, version,
-      detail::text as detail, reason::text as reason
+      detail::text as detail, reason::text as reason,
+      (extract(epoch from at) * 1000)::float8 as at,
+      (extract(epoch from processed_at) * 1000)::float8 as processed_at
     from command_log order by client_id, mutation_id
   `;
 }).pipe(Effect.orDie);
+
+/** What the server can tell of one entry: its refusal, and what the command said. */
+const processed = Effect.fnUntraced(function* (row: Entry, forgotten: boolean) {
+  const refused = row.reason === null ? undefined : yield* reasonOf(row.reason);
+
+  if (row.kind === "Seal") {
+    const detail = yield* Effect.option(decodeSealDetail(row.detail));
+
+    const empty =
+      detail._tag === "Some" && detail.value.writes.length === 0 && detail.value.keys.length === 0;
+
+    return {
+      mutationId: row.mutation_id,
+      refused,
+      content: empty ? emptySeal(row.at) : sealed(row.at),
+      empty,
+      forgotten,
+    } satisfies Processed;
+  }
+
+  const detail = yield* Effect.option(decodeDetail(row.detail));
+
+  const content =
+    detail._tag === "Some"
+      ? yield* contentOf(row.name, row.version, detail.value.args)
+      : `${row.name}@${row.version} unreadable ${row.detail}`;
+
+  return {
+    mutationId: row.mutation_id,
+    refused,
+    content,
+    empty: false,
+    forgotten,
+  } satisfies Processed;
+});
 
 /**
  * The server's record of one client: each command it processed, what it said and any refusal. The
@@ -565,58 +657,33 @@ export const entries = Effect.gen(function* () {
  */
 export const serverLog = Effect.fn("Invariants.serverLog")(function* (
   clientId: string,
-  forgotten: ReadonlyArray<Entry>,
+  forgotten: ReadonlyArray<Forgotten>,
 ) {
-  const rows = [...forgotten, ...(yield* entries)]
+  const rows = [
+    ...forgotten.map((row) => ({ ...row, forgotten: true })),
+    ...(yield* entries).map((row) => ({ ...row, forgotten: false })),
+  ]
     .filter((row) => row.client_id === clientId)
     .sort((left, right) => left.mutation_id - right.mutation_id);
 
-  return yield* Effect.forEach(
-    rows,
-    (row) =>
-      Effect.gen(function* () {
-        const refused = row.reason === null ? undefined : yield* reasonOf(row.reason);
-
-        if (row.kind === "Seal") {
-          const detail = yield* Effect.option(decodeSealDetail(row.detail));
-
-          const empty =
-            detail._tag === "Some" &&
-            detail.value.writes.length === 0 &&
-            detail.value.keys.length === 0;
-
-          return {
-            mutationId: row.mutation_id,
-            refused,
-            content: empty ? emptySeal : sealed,
-            empty,
-          } satisfies Processed;
-        }
-
-        const detail = yield* Effect.option(decodeDetail(row.detail));
-
-        const content =
-          detail._tag === "Some"
-            ? yield* contentOf(row.name, row.version, detail.value.args)
-            : `${row.name}@${row.version} unreadable ${row.detail}`;
-
-        return { mutationId: row.mutation_id, refused, content, empty: false } satisfies Processed;
-      }),
-    { concurrency: 1 },
-  );
+  return yield* Effect.forEach(rows, (row) => processed(row, row.forgotten), { concurrency: 1 });
 }, Effect.orDie);
 
+const decodeOutcomeUnknown = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Refusal.OutcomeUnknown),
+);
+
 /**
- * Nothing is lost: the outbox is empty, the server processed each of the client's commands once and
- * in order, applied every one the device counts as applied, and recorded every refusal the device
- * shows, with its reason, but the user's dismissed ones and the device's own verdicts on sealed
- * commands, which went out as empty `Seal`s.
+ * Nothing is lost: an empty outbox, each command processed once and in order, applied as the device
+ * counts it (only `deletes` may go out empty), and every refusal shown with its reason, but dismissed
+ * ones, the device's own verdicts that went out as empty `Seal`s, and forgotten ids it can't know.
  */
 export const nothingLost = (
   place: string,
   device: Effect.Success<typeof settledState>,
   log: ReadonlyArray<Processed>,
   dismissed: ReadonlySet<number>,
+  deletes: ReadonlySet<string>,
 ): ReadonlyArray<Violation> => {
   const found: Array<Violation> = [];
 
@@ -628,6 +695,8 @@ export const nothingLost = (
     violation(`commands ${device.waiting.map((command) => command.mutationId).join(",")} wait`);
   }
 
+  if (device.meta.replayDue) violation("a replay of the outbox is still due");
+
   const processed = log.map((entry) => entry.mutationId).join(",");
   const count = device.meta.lastMutationId;
   const expected = Array.from({ length: count }, (_, index) => index + 1).join(",");
@@ -636,10 +705,25 @@ export const nothingLost = (
 
   const byId = new Map(log.map((entry) => [entry.mutationId, entry]));
 
-  for (const { mutationId, content } of device.applied) {
-    const logged = byId.get(mutationId);
+  // Whatever the server did with a command whose record it forgot, the device may show it as not
+  // taken. On any other id that verdict is a bug, and the comparison below shows it.
+  const unknown = new Set(
+    device.refused.flatMap(({ mutationId, reason }) =>
+      Option.isSome(decodeOutcomeUnknown(reason)) && byId.get(mutationId)?.forgotten === true
+        ? [mutationId]
+        : [],
+    ),
+  );
 
-    if (logged === undefined || logged.refused !== undefined || logged.content !== content) {
+  for (const { mutationId, name, content } of device.applied) {
+    const logged = byId.get(mutationId);
+    const wroteNothing = logged?.empty === true && deletes.has(name);
+
+    if (
+      logged === undefined ||
+      logged.refused !== undefined ||
+      (logged.content !== content && !wroteNothing)
+    ) {
       violation(
         `#${mutationId} applied as ${content}, server ${logged === undefined ? "has nothing" : logged.refused === undefined ? `applied ${logged.content}` : `refused ${logged.content}`}`,
       );
@@ -648,7 +732,9 @@ export const nothingLost = (
 
   const refusedOnServer = log
     .flatMap((entry) =>
-      entry.refused === undefined || dismissed.has(entry.mutationId)
+      entry.refused === undefined ||
+      dismissed.has(entry.mutationId) ||
+      unknown.has(entry.mutationId)
         ? []
         : [`${entry.mutationId} ${entry.refused}`],
     )
@@ -662,15 +748,20 @@ export const nothingLost = (
     [...device.applied, ...device.refused].map(({ mutationId }) => mutationId),
   );
 
+  // The device keeps an applied command a week, which `Forget` skips past.
   for (const mutationId of ownVerdicts) {
-    if (!accounted.has(mutationId) && !dismissed.has(mutationId)) {
-      violation(`#${mutationId} went out as ${emptySeal}, and the device shows no refusal of it`);
+    if (
+      !accounted.has(mutationId) &&
+      !dismissed.has(mutationId) &&
+      byId.get(mutationId)?.forgotten !== true
+    ) {
+      violation(`#${mutationId} went out as an empty Seal, and the device shows no refusal of it`);
     }
   }
 
   const refusedOnDevice = device.refused
     .flatMap(({ mutationId, reason }) =>
-      ownVerdicts.has(mutationId) ? [] : [`${mutationId} ${reason}`],
+      ownVerdicts.has(mutationId) || unknown.has(mutationId) ? [] : [`${mutationId} ${reason}`],
     )
     .join(", ");
 
@@ -680,6 +771,97 @@ export const nothingLost = (
 
   return found;
 };
+
+/** A command as the device and the server can both name it: what it says, and when it was made. */
+const keyOf = (kind: string, said: Effect.Effect<string>, at: number) =>
+  kind === "Seal"
+    ? Effect.succeed(`a Seal ${madeAt(at)}`)
+    : Effect.map(said, (each) => `${each} ${madeAt(at)}`);
+
+/** A log entry's key, as `keyOf` names it. */
+const entryKey = (row: Entry) =>
+  keyOf(
+    row.kind,
+    Effect.map(Effect.option(decodeDetail(row.detail)), (detail) =>
+      detail._tag === "Some"
+        ? contentOf(row.name, row.version, detail.value.args)
+        : Effect.succeed(`${row.name}@${row.version} unreadable ${row.detail}`),
+    ).pipe(Effect.flatten, Effect.orDie),
+    row.at,
+  );
+
+/** A device's command's key, as `keyOf` names it. */
+export const commandKey = (command: Outbox.Command) =>
+  keyOf(
+    command.mode,
+    Effect.orDie(contentOf(command.name, command.version, command.args)),
+    command.at,
+  );
+
+/**
+ * Every command a device confirmed as applied is on the server: an entry of one of its `clients`
+ * has its key, and was applied or forgotten, which the device decided by its rows. Renumbering drops
+ * the device's own history of a client id, so the run keeps the keys the handles confirmed.
+ */
+export const confirmedOnServer = Effect.fn("Invariants.confirmedOnServer")(function* (
+  place: string,
+  confirmed: ReadonlyArray<string>,
+  clients: ReadonlySet<string>,
+  forgotten: ReadonlyArray<Forgotten>,
+) {
+  const known = new Set<string>();
+  const applied = (yield* entries).filter((row) => row.reason === null);
+
+  for (const row of [...forgotten, ...applied]) {
+    if (clients.has(row.client_id)) known.add(yield* entryKey(row));
+  }
+
+  return confirmed.flatMap((key): Array<Violation> =>
+    known.has(key)
+      ? []
+      : [
+          {
+            invariant: "nothing-lost",
+            place,
+            detail: `confirmed as applied, but the server never applied ${key}`,
+          },
+        ],
+  );
+}, Effect.orDie);
+
+/**
+ * A command whose entry `Compaction` deleted never applies again under another of the device's
+ * `clients`: no entry answered after the deletion says the same, made at the same time. The device
+ * sends such a command again only when it was made after the server forgot, the rule that keeps an
+ * old edit from replacing a newer one (ADR 0040).
+ */
+export const ranOnce = Effect.fn("Invariants.ranOnce")(function* (
+  place: string,
+  clients: ReadonlySet<string>,
+  forgotten: ReadonlyArray<Forgotten>,
+) {
+  const mine = (row: Entry) => clients.has(row.client_id) && row.reason === null;
+  const found: Array<Violation> = [];
+  const applied = [...forgotten, ...(yield* entries)].filter(mine);
+
+  for (const gone of forgotten.filter(mine)) {
+    const what = yield* entryKey(gone);
+
+    for (const again of applied) {
+      if (again.client_id === gone.client_id || again.processed_at <= gone.forgotten_at) continue;
+
+      if ((yield* entryKey(again)) === what) {
+        found.push({
+          invariant: "ran-once",
+          place,
+          detail: `#${gone.mutation_id} of a forgotten client id applied again as #${again.mutation_id}: ${what}`,
+        });
+      }
+    }
+  }
+
+  return found;
+}, Effect.orDie);
 
 /**
  * A device keeps its client id, so the server applies each of its commands once. A new id has the

@@ -47,9 +47,12 @@ export const Course = Sync.spaceKind("course", {
 
 export const Homework = Sync.table("Homework", {
   class: "encrypted",
+  ids: "random",
   fields: { title: Schema.String },
   writableBy: { notebook: ["owner"] },
 });
+
+export const HomeworkId = Schema.String.pipe(Schema.brand("HomeworkId"));
 
 export const Enrollment = Sync.table("Enrollment", {
   class: "readable",
@@ -182,7 +185,7 @@ export const crash = Sync.mutator("enrollment.crash", {
 
 export const createHomework = Sync.mutator("homework.create", {
   version: 1,
-  args: Schema.Struct({ notebook: Schema.String, id: Schema.String, title: Schema.String }),
+  args: Schema.Struct({ notebook: Schema.String, id: HomeworkId, title: Schema.String }),
   writes: [Homework],
   spaces: (args) => [args.notebook],
   run: Effect.fn("Fixture.createHomework")(function* (args) {
@@ -224,6 +227,8 @@ export class Sessions extends Context.Service<
     readonly forget: (sessionId: string) => Effect.Effect<void>;
     /** Makes resolving die while `down`, as Better Auth's rejected promise does. */
     readonly outage: (down: boolean) => Effect.Effect<void>;
+    /** How often the resolver answered or died so far. */
+    readonly checks: Effect.Effect<number>;
   }
 >()("@stu/sync/testing/Fixture/Sessions") {}
 
@@ -232,6 +237,7 @@ export const sessions = Layer.effectContext(
     const known = new Map<string, Ports.ResolvedSession>();
     const revoked = yield* PubSub.unbounded<string>();
     let down = false;
+    let checks = 0;
 
     return Context.make(
       Sessions,
@@ -247,19 +253,24 @@ export const sessions = Layer.effectContext(
           Effect.sync(() => {
             down = now;
           }),
+        checks: Effect.sync(() => checks),
       }),
     ).pipe(
       Context.add(
         Ports.SessionResolver,
         Ports.SessionResolver.of({
           resolve: (headers) =>
-            down
-              ? Effect.die("The session store is down")
-              : Effect.succeed(
-                  Option.flatMapNullishOr(Option.fromNullishOr(headers.authorization), (value) =>
-                    known.get(value.replace(/^Bearer /, "")),
-                  ),
-                ),
+            Effect.suspend(() => {
+              checks += 1;
+
+              return down
+                ? Effect.die("The session store is down")
+                : Effect.succeed(
+                    Option.flatMapNullishOr(Option.fromNullishOr(headers.authorization), (value) =>
+                      known.get(value.replace(/^Bearer /, "")),
+                    ),
+                  );
+            }),
           revoked: Stream.fromPubSub(revoked),
         }),
       ),
@@ -280,15 +291,22 @@ export const crypto = TestCrypto.layer("fixture").pipe(
   ),
 );
 
-/** Account key records, which a test publishes as `apps/server`'s key store keeps them. */
+/**
+ * Account key records, which a test publishes as `apps/server`'s key store keeps them, and the
+ * accounts a removal made due for a renewal.
+ */
 export class Keys extends Context.Service<
   Keys,
-  { readonly publish: (record: AccountKey.Record) => Effect.Effect<void> }
+  {
+    readonly publish: (record: AccountKey.Record) => Effect.Effect<void>;
+    readonly renewing: (account: string, due: boolean) => Effect.Effect<void>;
+  }
 >()("@stu/sync/testing/Fixture/Keys") {}
 
 export const accountKeys = Layer.effectContext(
   Effect.sync(() => {
     const newest = new Map<string, AccountKey.Record>();
+    const due = new Set<string>();
 
     return Context.make(
       Keys,
@@ -299,12 +317,18 @@ export const accountKeys = Layer.effectContext(
               newest.set(record.accountId, record);
             }
           }),
+        renewing: (account, renewing) =>
+          Effect.sync(() => {
+            if (renewing) due.add(account);
+            else due.delete(account);
+          }),
       }),
     ).pipe(
       Context.add(
         Ports.AccountKeys,
         Ports.AccountKeys.of({
           newest: (account) => Effect.sync(() => Option.fromNullishOr(newest.get(account))),
+          renewing: (account) => Effect.sync(() => due.has(account)),
         }),
       ),
     );

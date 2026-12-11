@@ -30,12 +30,13 @@ const options = Auth.options(
     requestReset: () => {},
     signingUp: () => Promise.resolve(true),
     signedUp: () => Promise.resolve(),
-    confirmed: () => Promise.resolve(),
     signUpPassword: () => Promise.resolve("a password nobody knows"),
     signedUpAgain: () => Promise.resolve(),
     proving: () => Promise.resolve(),
     proven: () => Promise.resolve("proven"),
     sessionDeleted: () => {},
+    isDemo: () => Promise.resolve(false),
+    isDemoAddress: () => Promise.resolve(false),
     log: () => {},
     withoutAddress: {
       // Never settles: only requests call it, and this test makes none.

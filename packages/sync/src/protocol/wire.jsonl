@@ -42,3 +42,5 @@
 {"frame":"","text":"{\"_tag\":\"Pong\"}"}
 {"message":"Sync.push success","json":{"lastMutationId":0,"outcomes":[{"_tag":"NoKeyRecord","mutationId":1}]}}
 {"message":"Sync.push success","json":{"lastMutationId":3,"outcomes":[{"_tag":"Applied","mutationId":3},{"_tag":"KeysBehind","mutationId":4,"generation":1}]}}
+{"message":"Sync.push success","json":{"lastMutationId":4,"outcomes":[{"_tag":"Forgotten","mutationId":4}]}}
+{"message":"Sync.pull success","json":{"forgotten":{"before":"2026-09-13T00:00:00.000Z","through":4},"lastMutationId":5,"more":false,"patches":[],"refusals":[{"mutationId":5,"reason":{"_tag":"Enrollment.CourseNotOffered","courseId":"a1b2c3d4-e5f6-5a7b-8c9d-0e1f2a3b4c5d"}}],"removed":[],"spaces":[{"id":"019a2f6e-8c1d-7b3a-9e42-5d0c7f1a2b3c","keyEpoch":0,"kind":"notebook","role":"owner","version":6}],"syncEpoch":"e7c1f0a2-5b3d-4e6f-8a9b-0c1d2e3f4a5b"}}

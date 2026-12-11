@@ -4,11 +4,11 @@
  * may refuse. As on the device, the account's role decides on the rows it wrote. Then the
  * membership rules of the tables it wrote apply.
  */
-import * as Cause from "effect/Cause";
+import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import * as Result from "effect/Result";
+import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as SqlError from "effect/sql/SqlError";
 import { Sync } from "../definition/Sync.ts";
 import type { Command } from "../protocol/Command.ts";
 import { Refusal } from "../protocol/Refusal.ts";
@@ -22,23 +22,21 @@ export * as MutateCommand from "./MutateCommand.ts";
 
 const isTxRefusal = Schema.is(Tx.Refused);
 
-/**
- * A mutator's own refusal, or a `Tx` refusal from running it again. A failure outside its codecs
- * is the mutator's bug, like a defect, so the command waits for a fix.
- */
-const refusal = (mutator: Sync.AnyMutator, error: { readonly _tag: string }) =>
-  Sync.encodeRefusal(mutator, error).pipe(
-    Effect.map((reason) => Decision.Refused({ reason })),
-    Effect.catchTags({
-      SchemaError: () =>
-        Effect.as(
-          Effect.logError("A mutator refused with an error its codec doesn't encode").pipe(
-            Effect.annotateLogs({ mutator: mutator.name, refusal: error._tag }),
-          ),
-          Decision.Retry(),
-        ),
-    }),
+/** The decision on a failed invocation or run. Without a verdict the command waits for a fix. */
+const settle = Effect.fnUntraced(function* (
+  mutator: Sync.AnyMutator,
+  version: number,
+  cause: Cause.Cause<{ readonly _tag: string }>,
+) {
+  const refused = yield* Sync.verdict(mutator, version, cause);
+
+  if (Option.isSome(refused)) return Decision.Refused({ reason: refused.value });
+  yield* Effect.logError("A command gets no verdict on the server", cause).pipe(
+    Effect.annotateLogs({ mutator: mutator.name }),
   );
+
+  return Decision.Retry();
+});
 
 export const decide = Effect.fn("MutateCommand.decide")(function* (
   account: string,
@@ -51,19 +49,12 @@ export const decide = Effect.fn("MutateCommand.decide")(function* (
     return yield* Decision.refuse(Refusal.UnknownMutator.make({ mutator: command.name }));
   }
 
-  const invoked = yield* Effect.result(Sync.invoke(mutator, command.version, command.args));
+  // A newer app's command reached the server before its release did, or arguments it can't run.
+  const invoked = yield* Effect.exit(Sync.invoke(mutator, command.version, command.args));
 
-  if (Result.isFailure(invoked)) {
-    // A newer app reached the server before its release did. Older versions wait for upgrade
-    // chains, which arrive with the first version 2 mutator.
-    return invoked.failure._tag === "Sync.NewerVersion"
-      ? Decision.Retry()
-      : yield* Decision.refuse(
-          Refusal.InvalidArgs.make({ mutator: command.name, version: command.version }),
-        );
-  }
+  if (Exit.isFailure(invoked)) return yield* settle(mutator, command.version, invoked.cause);
 
-  const { spaces, run } = invoked.success;
+  const { spaces, run } = invoked.value;
   const locked = yield* Decision.lock(account, spaces);
 
   for (const space of [...new Set(spaces)].sort()) {
@@ -81,27 +72,9 @@ export const decide = Effect.fn("MutateCommand.decide")(function* (
     asMember: true,
   });
 
-  const ran = yield* run.pipe(
-    Effect.provideService(Tx.Service, tx),
-    Effect.result,
-    // A defect is the server's bug, not the command's, so the command waits for a fix.
-    Effect.catchDefect((defect) =>
-      Effect.as(
-        Effect.logError("A mutator died on the server", Cause.die(defect)).pipe(
-          Effect.annotateLogs({ mutator: command.name }),
-        ),
-        undefined,
-      ),
-    ),
-  );
+  const ran = yield* Effect.exit(Effect.provideService(run, Tx.Service, tx));
 
-  if (ran === undefined) return Decision.Retry();
-
-  if (Result.isFailure(ran)) {
-    return SqlError.isSqlError(ran.failure)
-      ? yield* ran.failure
-      : yield* refusal(mutator, ran.failure);
-  }
+  if (Exit.isFailure(ran)) return yield* settle(mutator, command.version, ran.cause);
 
   // `PostgresTx` dies on a write outside the declared spaces, so each row's space is locked.
   for (const row of written()) {

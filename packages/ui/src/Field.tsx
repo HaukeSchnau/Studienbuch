@@ -65,6 +65,9 @@ export function Field({
   const hintId = useId();
   const readOnly = input.readOnly === true || input.editable === false;
 
+  // A focused pill field is ringed solid, in red when invalid; an invalid one keeps a faint red ring.
+  const ring = invalid ? color.danger : color.fieldRing;
+
   // A read-only field takes no input, so it keeps the faint hairline rather than a field's edge.
   const edge = invalid
     ? color.danger
@@ -103,11 +106,12 @@ export function Field({
                   styles.pill,
                   {
                     backgroundColor: color.fieldFill,
-                    borderColor: color.fieldEdge,
+                    borderColor: focus.focused ? ring : color.fieldEdge,
                     color: color.ink,
-                    boxShadow:
-                      invalid || focus.focused
-                        ? `0 0 0 3px ${invalid ? color.fieldRingInvalid : color.fieldRing}`
+                    boxShadow: focus.focused
+                      ? `0 0 0 3px ${ring}`
+                      : invalid
+                        ? `0 0 0 3px ${color.fieldRingInvalid}`
                         : "none",
                   },
                   focus.focused ? styles.pillFocused : null,
@@ -125,6 +129,7 @@ export function Field({
                     color: readOnly ? color.inkSoft : color.ink,
                   },
                 ],
+            focus.focused ? focusOutline : null,
             inputStyle,
           ]}
         />
@@ -175,6 +180,16 @@ export function useFocused({ onFocus, onBlur }: Pick<TextInputProps, "onFocus" |
 // A thicker outline would shift the text, so the padding gives back the extra points.
 const padding = Tokens.space.lg;
 const border = { normal: 1, emphasised: 2, invalidFocused: 3 } as const;
+
+/**
+ * The focus mark for forced colours (Windows contrast themes): they drop a ring's shadow and paint
+ * every border alike, but paint a transparent outline. Elsewhere it shows nothing.
+ */
+export const focusOutline = {
+  outlineStyle: "solid",
+  outlineWidth: 3,
+  outlineColor: "transparent",
+} as const;
 
 const styles = StyleSheet.create({
   field: { gap: Tokens.space.xs },

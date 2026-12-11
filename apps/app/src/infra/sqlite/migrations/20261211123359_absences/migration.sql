@@ -1,0 +1,3 @@
+CREATE INDEX `base_row_Absence_termId` ON `base_row` (space,data ->> '$."termId"',id) WHERE tbl = 'Absence';--> statement-breakpoint
+CREATE INDEX `pending_row_Absence_termId` ON `pending_row` (space,data ->> '$."termId"',id) WHERE tbl = 'Absence';--> statement-breakpoint
+CREATE VIEW `Absence` AS select space, id, data ->> '$."termId"' as "termId", data -> '$."days"' as "days", data ->> '$."reason"' as "reason", data -> '$."courses"' as "courses" from sync_row_view where tbl = 'Absence';

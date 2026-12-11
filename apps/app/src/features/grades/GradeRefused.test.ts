@@ -40,6 +40,7 @@ const held = {
       date,
       note: undefined,
       endOfTerm: false,
+      scale: undefined,
       waiting: false,
     },
   ],
@@ -70,6 +71,8 @@ const markedBefore = Schema.encodeSync(ExamSubjects.mark.args)({
   examSubject: 1,
 });
 
+const encodeResult = Schema.encodeSync(ExamSubjects.enterResult.args);
+
 describe("GradeRefused.change", () => {
   it.each([
     ["a new grade", Grade.record.name, recorded, "Neue Note: Mathematik, 11,5"],
@@ -91,6 +94,18 @@ describe("GradeRefused.change", () => {
       ExamSubjects.mark.name,
       markedBefore,
       "Prüfungsfach: Mathematik",
+    ],
+    [
+      "an exam result",
+      ExamSubjects.enterResult.name,
+      encodeResult({ notebook, subjectId: Subject.Id.make("ma"), points: 11 }),
+      "Prüfungsergebnis: Mathematik, 11",
+    ],
+    [
+      "a removed exam result, stored as null",
+      ExamSubjects.enterResult.name,
+      encodeResult({ notebook, subjectId: Subject.Id.make("ma"), points: null }),
+      "Prüfungsergebnis gelöscht: Mathematik",
     ],
     ["another mutator", Homework.delete.name, { notebook, id }, "Eine Änderung"],
   ])("names %s", (_, name, args, line) => {

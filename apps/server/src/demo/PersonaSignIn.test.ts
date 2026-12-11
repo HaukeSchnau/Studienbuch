@@ -334,8 +334,29 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "Keys.fetchSeals": Effect.exit(
                 client["Keys.fetchSeals"]({ method: Keys.RecoveryCode.make({}) }, bearer(mia)),
               ),
+              "Keys.ownSeal": Effect.exit(client["Keys.ownSeal"](undefined, bearer(mia))),
+              "Keys.rotate": Effect.exit(
+                client["Keys.rotate"](
+                  {
+                    rotation: Keys.Rotation.make({
+                      record: miaKeys.record,
+                      wrappers: [],
+                      boxes: [],
+                      staged: [],
+                    }),
+                  },
+                  bearer(mia),
+                ),
+              ),
               "AccountDeletion.deleted": Effect.exit(
                 client["AccountDeletion.deleted"](undefined, bearer(mia)),
+              ),
+              "AccountDeletion.endedBy": Effect.exit(
+                client["AccountDeletion.endedBy"](undefined, bearer(mia)),
+              ),
+              "Devices.list": Effect.exit(client["Devices.list"](undefined, bearer(mia))),
+              "Devices.remove": Effect.exit(
+                client["Devices.remove"]({ id: "no-such-session" }, bearer(mia)),
               ),
               // Without a session, so Mia stays for the calls below.
               "AccountDeletion.delete": Effect.exit(client["AccountDeletion.delete"](undefined)),
@@ -400,14 +421,21 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "Keys.newCard": "Success",
               "Keys.confirmCard": "Success",
               "Keys.fetchSeals": "Success",
+              "Keys.ownSeal": "Success",
+              // Generation 0 is no renewal of generation 0.
+              "Keys.rotate": "Failure",
               "AccountDeletion.deleted": "Success",
+              "AccountDeletion.endedBy": "Success",
+              "Devices.list": "Success",
+              // No session of Mia's has this id.
+              "Devices.remove": "Failure",
               "AccountDeletion.delete": "Failure",
             },
             unstaged: "unstaged",
             miasKey: "Demo.NotDemo",
             lenasKey: handedOver,
             signInDemoCalls: 1,
-            demoAccounts: ["demo-lena", "demo-tom"],
+            demoAccounts: ["demo-lena", "demo-mia", "demo-tom"],
             lenas: ["demo-lena"],
             resolved: Option.some("demo-lena"),
             unsigned: true,

@@ -1,8 +1,8 @@
 /**
  * `Sync.push`: commands in mutation id order, each in its own transaction, whose first statements
- * hold the account (`Ports.Accounts`) and bump and lock the client's row (sync.md, section 2). A refusal still advances the last
- * mutation id, in a second transaction that records the reason. The batch stops at `Retry` or
- * `Stale`.
+ * hold the account (`Ports.Accounts`) and bump and lock the client's row (sync.md, section 2). A
+ * refusal still advances the last mutation id, in a second transaction that records the reason.
+ * The batch stops at the first outcome other than `Applied` and `Rejected`.
  */
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
@@ -317,7 +317,11 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
   });
 
   /** What the command log says about a command processed before. */
-  const earlier = Effect.fn("Push.earlier")(function* (client: string, command: Command.Any) {
+  const earlier = Effect.fn("Push.earlier")(function* (
+    contract: Protocol.Contract,
+    client: string,
+    command: Command.Any,
+  ) {
     const { mutationId } = command;
 
     const [row] = yield* sql<{ readonly reason: string | null; readonly sha256: string | null }>`
@@ -332,11 +336,16 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
       if (sent !== row.sha256) return yield* Protocol.ClientUnknown.make();
     }
 
-    // `Compaction` deleted the entry 90 days on. Applied is the outcome nearly every command had,
-    // and running it again could overwrite what another device wrote since.
-    if (row?.reason === undefined || row.reason === null) {
-      return Protocol.Applied.make({ mutationId });
+    // `Compaction` deleted the entry 90 days on, and running the command again could overwrite
+    // what another device wrote since. A client before `Forgotten` gets `Applied`, the outcome
+    // nearly every command had.
+    if (row === undefined) {
+      return Protocol.knows(contract, "Forgotten")
+        ? Protocol.Forgotten.make({ mutationId })
+        : Protocol.Applied.make({ mutationId });
     }
+
+    if (row.reason === null) return Protocol.Applied.make({ mutationId });
 
     const reason = yield* Effect.orDie(decodeReason(row.reason));
 
@@ -389,10 +398,10 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
 
   /** Answers a command whose mutation id the transaction couldn't take. */
   const unclaimed =
-    (client: string, command: Command.Any) =>
+    (contract: Protocol.Contract, client: string, command: Command.Any) =>
     ({ why }: Unclaimed) =>
       why === "duplicate"
-        ? earlier(client, command)
+        ? earlier(contract, client, command)
         : why === "client-unknown"
           ? Effect.fail(Protocol.ClientUnknown.make())
           : Effect.fail(Protocol.OutOfOrder.make({ expected: why.expected }));
@@ -414,7 +423,12 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
       ),
     );
 
-  const process = (client: string, account: string, command: Command.Any) => {
+  const process = (
+    contract: Protocol.Contract,
+    client: string,
+    account: string,
+    command: Command.Any,
+  ) => {
     const { mutationId } = command;
 
     const declined = ({ decision }: Declined) => {
@@ -422,7 +436,7 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
         case "Refused":
           return attempts(refuse(client, account, command, decision.reason), mutationId).pipe(
             // Another connection of the device may have recorded the command meanwhile.
-            Effect.catchTags({ "Push.Unclaimed": unclaimed(client, command) }),
+            Effect.catchTags({ "Push.Unclaimed": unclaimed(contract, client, command) }),
           );
         case "Retry":
           return Effect.succeed(Protocol.Retry.make({ mutationId }));
@@ -439,7 +453,7 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
 
     return attempts(apply(client, account, command), mutationId).pipe(
       Effect.catchTags({
-        "Push.Unclaimed": unclaimed(client, command),
+        "Push.Unclaimed": unclaimed(contract, client, command),
         "Push.Declined": declined,
       }),
       Effect.withSpan("Push.process", { attributes: { mutationId, kind: command._tag } }),
@@ -466,7 +480,7 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
       const outcomes: Array<Protocol.Outcome> = [];
 
       for (const command of request.commands) {
-        const outcome = yield* process(request.clientId, account, command);
+        const outcome = yield* process(request.contract, request.clientId, account, command);
         outcomes.push(outcome);
 
         if (outcome._tag !== "Applied" && outcome._tag !== "Rejected") break;

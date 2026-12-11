@@ -11,17 +11,27 @@ export const title = "Nicht übernommen";
 
 export const fallback = "Der Server hat die Änderung abgelehnt.";
 
+/** Under the sentence once "Nochmal versuchen" was refused again. */
+export const retryFailed = "Auch der neue Versuch wurde nicht übernommen.";
+
 // Every refusal a command can end with, so a new or renamed tag doesn't compile until it has its
 // sentence.
 const sentences = {
-  "Homework.CourseNotChosen":
-    "Dieser Kurs ist nicht mehr in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
   "Homework.NotFound": "Diese Hausaufgabe wurde auf einem anderen Gerät gelöscht.",
   "Grade.CourseNotChosen":
     "Dieser Kurs ist in diesem Halbjahr nicht in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
   "Grade.OffScale": "Diese Note gibt es in diesem Halbjahr nicht.",
   "Grade.NotFound": "Diese Note wurde auf einem anderen Gerät gelöscht.",
+  "Absence.CourseNotChosen":
+    "Dieser Kurs ist in diesem Halbjahr nicht in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
+  "Absence.AlreadyRecorded":
+    "Für diesen Kurs hast du an einem dieser Tage schon gefehlt. Vielleicht hast du die Fehlzeit auf einem anderen Gerät eingetragen.",
+  "ExamSubjects.NotExamSubject":
+    "Dieses Fach ist nicht mehr eins deiner Prüfungsfächer. Vielleicht hast du es auf einem anderen Gerät geändert.",
+  "ExamSubjects.OffScale": "Ein Prüfungsergebnis hat ganze Punkte von 0 bis 15.",
   "Enrollment.UnknownTerm": "Dieses Halbjahr gibt es an deiner Schule nicht.",
+  "Enrollment.TermEnded":
+    "Dieses Halbjahr ist vorbei. Seine Kurswahl lässt sich nicht mehr ändern.",
   "Enrollment.ClassRequired": "Wähl zuerst deine Klasse, dann deine Kurse.",
   "Enrollment.CourseNotOffered": "Dieser Kurs wird in diesem Halbjahr nicht angeboten.",
   "Enrollment.TwoInOneGroup": "Von diesen Kursen kannst du nur einen wählen.",
@@ -38,6 +48,9 @@ const sentences = {
   // The device refuses this itself when a mutator gives rows of two tables one id, which is a bug.
   "SyncClient.IdTaken":
     "Diese Änderung hätte einen anderen Eintrag überschrieben, weil die App beiden dieselbe ID gibt. Das ist ein Fehler in der App.",
+  // The device decides this itself for an old change whose record the server deleted after 90 days.
+  "SyncClient.OutcomeUnknown":
+    "Diese Änderung ist schon älter, und der Server weiß nicht mehr, ob er sie übernommen hat. Prüf den Eintrag und mach die Änderung noch einmal, wenn sie fehlt.",
   // On the sign-in screen, after the device wiped itself.
   "Sync.DeviceRevoked":
     "Dieses Gerät wurde auf einem anderen Gerät entfernt. Seine Daten wurden gelöscht.",
@@ -50,7 +63,13 @@ const sentences = {
     "Der Text enthält ein Zeichen, das sich nicht speichern lässt. Entfern es und versuch es noch einmal.",
 } as const satisfies Record<Studienbuch.RefusalTag, string>;
 
-const byTag: ReadonlyMap<string, string> = new Map(Object.entries(sentences));
+// Tags no command ends with any more, for the refusals a device still holds from before.
+const retired = {
+  "Homework.CourseNotChosen":
+    "Dieser Kurs ist nicht mehr in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
+};
+
+const byTag: ReadonlyMap<string, string> = new Map(Object.entries({ ...retired, ...sentences }));
 
 /** The sentence for a refusal's tag. */
 export const sentence = (reason: { readonly _tag: string }): string =>

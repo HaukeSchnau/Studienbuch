@@ -4,6 +4,7 @@
   "license": "BUSL-1.1",
   "type": "module",
   "exports": {
+    "./Alert": "./src/Alert.tsx",
     "./Arrive": {
       "react-native": "./src/Arrive.tsx",
       "default": "./src/Arrive.web.tsx"
@@ -28,6 +29,7 @@
     "./Pill": "./src/Pill.tsx",
     "./PillChoice": "./src/PillChoice.tsx",
     "./RevisionCard": "./src/RevisionCard.tsx",
+    "./StackingRow": "./src/StackingRow.tsx",
     "./Sticker": "./src/Sticker.ts",
     "./SubjectBlob": "./src/SubjectBlob.tsx",
     "./SuccessTick": "./src/SuccessTick.tsx",
@@ -48,6 +50,7 @@
       "react-native": "./src/useKeptFocus.ts",
       "default": "./src/useKeptFocus.web.ts"
     },
+    "./useLargeText": "./src/useLargeText.ts",
     "./useLayout": "./src/useLayout.ts",
     "./useLingeringOrder": "./src/useLingeringOrder.ts",
     "./useRefocus": {

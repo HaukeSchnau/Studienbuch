@@ -9,13 +9,33 @@ export * as VirtualDevice from "./VirtualDevice.ts";
 
 const valid = /^[a-z0-9-]{1,32}$/u;
 
-/** The device named by `?device=`, or none for the browser's own. */
+const key = "studienbuch:virtual-device";
+
+/**
+ * The device this tab plays. `?device=` decides when the address has it: a valid name picks that
+ * device, anything else, such as an empty `?device=`, the browser's own. Without it the tab keeps
+ * the device it had, which its storage remembers across reloads, because the router's addresses
+ * drop `?device=`. A duplicated tab copies that storage and plays the same device.
+ */
+export function inTab(search: string, tab: Pick<Storage, "getItem" | "setItem" | "removeItem">) {
+  const named = new URLSearchParams(search).get("device");
+
+  const device = Option.fromNullishOr(named ?? tab.getItem(key)).pipe(
+    Option.filter((value) => valid.test(value)),
+  );
+
+  if (named !== null)
+    Option.match(device, {
+      onNone: () => tab.removeItem(key),
+      onSome: (value) => tab.setItem(key, value),
+    });
+
+  return device;
+}
+
+/** The device this tab plays by name, or none for the browser's own. */
 export const name: Option.Option<string> =
-  Platform.OS === "web"
-    ? Option.fromNullishOr(new URLSearchParams(window.location.search).get("device")).pipe(
-        Option.filter((device) => valid.test(device)),
-      )
-    : Option.none();
+  Platform.OS === "web" ? inTab(window.location.search, sessionStorage) : Option.none();
 
 /** The device this tab plays, as `Device.Options.name` takes it. */
 export const current = Option.getOrElse(name, () => (Platform.OS === "web" ? "browser" : "phone"));

@@ -698,6 +698,14 @@ describe.skipIf(Postgres18.socket === null)("Push on PostgreSQL 18", () => {
 
           const newest = yield* opening(lena, "signatures-e", yield* renewed(1));
 
+          // A removal made her key due for renewal: her next write waits until a device renews it.
+          const keys = yield* Fixture.Keys;
+          const later = [seal(2, [write(lena.notebook, "y", lena.account)])];
+          yield* keys.renewing(lena.account, true);
+          const due = yield* answer(push(lena.account, "signatures-e", later));
+          yield* keys.renewing(lena.account, false);
+          const renewedSince = yield* answer(push(lena.account, "signatures-e", later));
+
           const cases = [
             ["a forged signature", forgedSignature],
             ["no key record yet", noRecord],
@@ -705,6 +713,8 @@ describe.skipIf(Postgres18.socket === null)("Push on PostgreSQL 18", () => {
             ["her own older sealing key", olderSealingKey],
             ["stored", stored?.rows],
             ["the newest generation", newest],
+            ["a renewal due", due],
+            ["the renewal done", renewedSince],
           ];
 
           expect(cases).toEqual([
@@ -720,6 +730,8 @@ describe.skipIf(Postgres18.socket === null)("Push on PostgreSQL 18", () => {
             ["her own older sealing key", { lastMutationId: 0, outcomes: ["1 KeysBehind"] }],
             ["stored", 0],
             ["the newest generation", { lastMutationId: 1, outcomes: ["1 Applied"] }],
+            ["a renewal due", { lastMutationId: 1, outcomes: ["2 Retry"] }],
+            ["the renewal done", { lastMutationId: 2, outcomes: ["2 Applied"] }],
           ]);
         }),
     );

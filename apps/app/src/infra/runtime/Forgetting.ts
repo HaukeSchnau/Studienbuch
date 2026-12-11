@@ -120,16 +120,25 @@ export const forget = Effect.fn("Forgetting.forget")(function* <E, R, E2, R2>(
   yield* end(accountId, removeDatabase, signedOut);
 }, Effect.uninterruptible);
 
-/** Finishes the sign-outs a previous run left unfinished. One that fails again waits for the next. */
-export const resume = Effect.fn("Forgetting.resume")(function* <E, R>(
-  removeDatabase: (accountId: string) => Effect.Effect<void, E, R>,
-) {
-  for (const accountId of yield* pending) {
-    yield* finishing(accountId, erase(accountId, removeDatabase)).pipe(
-      Effect.catchCause((cause) => Effect.logWarning("A sign-out stays unfinished", cause)),
-    );
-  }
-});
+/**
+ * Finishes the sign-outs a previous run left unfinished. One that fails again, or a keychain that
+ * can't say twice which are left, waits for the next start or the next session (`finish`): until
+ * then their notes keep the accounts' engines off.
+ */
+export const resume = Effect.fn("Forgetting.resume")(
+  function* <E, R>(removeDatabase: (accountId: string) => Effect.Effect<void, E, R>) {
+    // The device's sessions load next, so one failed read must not let a signed-out account in.
+    for (const accountId of yield* Effect.retry(pending, { times: 1 })) {
+      yield* finishing(accountId, erase(accountId, removeDatabase)).pipe(
+        Effect.catchCause((cause) => Effect.logWarning("A sign-out stays unfinished", cause)),
+      );
+    }
+  },
+  Effect.catchTags({
+    "Keychain.Unavailable": (error) =>
+      Effect.logWarning("Unfinished sign-outs wait for the next start", error),
+  }),
+);
 
 /** Finishes the sign-outs this device began and didn't finish, or fails as the first that fails. */
 export const finish = Effect.fn("Forgetting.finish")(function* <E, R>(

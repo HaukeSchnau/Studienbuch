@@ -1,0 +1,1 @@
+ALTER TABLE "deleted_session" ADD COLUMN "reason" text DEFAULT 'accountDeleted' NOT NULL;

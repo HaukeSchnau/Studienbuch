@@ -2,9 +2,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { Ports, SyncClient } from "@stu/sync/client";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Schedule from "effect/Schedule";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Stream from "effect/Stream";
@@ -19,10 +21,10 @@ import { passwordManager } from "../../infra/password-manager/platform.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
 import { layer as authenticator } from "../../infra/passkeys/platform.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { Dates } from "../../ui/Dates.ts";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { CardPdf } from "./CardPdf.ts";
-import { day } from "./KeysUi.tsx";
 import { KeyServer } from "./KeyServer.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { Offered } from "./Offered.ts";
@@ -60,6 +62,12 @@ export const useAccountId = (): Option.Option<string> =>
  * seals now would be refused. Only support can sort that out in M1.
  */
 export const mismatch = AccountState.memory(false);
+
+/**
+ * The device holds an older generation of the account's root key, and its own seal didn't bring
+ * the newest, as when its wrapper's session ended before a renewal: unlocking again brings it.
+ */
+const behind = AccountState.memory(false);
 
 /**
  * Why the passkey or the card of the last sign-in couldn't open the notebook, for "Notizbuch
@@ -120,18 +128,6 @@ export const status = Atom.family((accountId: string) =>
         now._tag === "Locked" ? Option.orElse(passkeyProblem, () => settled.card) : Option.none(),
       );
 
-      // The device's own wrapper and generation 0 reach the server after the screen moved on,
-      // in the engine's scope, so sign-out stops it.
-      if (now._tag === "Unlocked") {
-        const flag = (matches: boolean) => Effect.sync(() => get.set(mismatch, !matches));
-
-        yield* NotebookKeys.reconcile.pipe(
-          Effect.flatMap(flag),
-          Effect.ignore,
-          Effect.forkIn(yield* AccountEngine.EngineScope),
-        );
-      }
-
       // A passkey's wrapper that went offline waits on the device, and goes out from here too.
       const offline =
         now._tag === "Offline" ||
@@ -158,6 +154,49 @@ export const status = Atom.family((accountId: string) =>
   ),
 );
 
+/** While the server holds the device's entries, a renewal it waits for is tried again this often. */
+const again = Schedule.min([Schedule.exponential("5 seconds"), Schedule.spaced("2 minutes")]);
+
+/** Whether the device holds the notebook's key, as a value that changes only when that does. */
+const holdsKey = Atom.family((accountId: string) =>
+  Atom.make((get) => NotebookKeys.unlocked(get(status(accountId)))).pipe(
+    Atom.withEquality(Equal.equals),
+  ),
+);
+
+/**
+ * `NotebookKeys.reconcile` while the device holds the key, again whenever the engine reaches the
+ * server or the server holds its entries for later, as while a removal's renewal is due. It runs
+ * in the engine's scope, so sign-out stops it. The tabs mount it.
+ */
+export const reconciled = Atom.family((accountId: string) =>
+  runtime(accountId).atom((get) =>
+    Effect.gen(function* () {
+      const online = Option.contains(AsyncResult.value(get(connected(accountId))), true);
+
+      if (!online || !Option.contains(get(holdsKey(accountId)), true)) return;
+
+      const flag = (stands: NotebookKeys.Reconciled) =>
+        Effect.sync(() => {
+          get.set(mismatch, stands === "mismatch");
+          get.set(behind, stands === "behind");
+        });
+
+      // Each attempt runs in the engine's scope, so a refresh of this atom never cuts a renewal
+      // off between the server's commit and the device keeping the new key.
+      const once = AccountEngine.inEngineScope(
+        NotebookKeys.reconcile.pipe(Effect.flatMap(flag), Effect.ignore),
+      );
+
+      // Until the server takes the held entries: the hold ending runs this atom again, which
+      // stops the repeat.
+      if (get(retrying(accountId))) return yield* Effect.repeat(once, { schedule: again });
+
+      yield* once;
+    }),
+  ),
+);
+
 /**
  * Why the engine holds this account's encrypted changes back: the server has no key record for
  * it (`no-key-record`), or the account's key is newer than this device's (`keys-behind`).
@@ -166,6 +205,27 @@ export const held = Atom.family((accountId: string) =>
   runtime(accountId).atom(
     Stream.unwrap(Effect.map(SyncClient.Service, (sync) => sync.status.changes)).pipe(
       Stream.map((status) => status.held),
+      Stream.changes,
+    ),
+  ),
+);
+
+/** Whether the server holds this device's entries for later (`Replication.Held` `retry`). */
+const retrying = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    get(held(accountId)).pipe(
+      AsyncResult.value,
+      Option.flatten,
+      Option.exists((reason) => reason === "retry"),
+    ),
+  ),
+);
+
+/** The engine found a newer root key its own seal didn't bring (`SyncClient.Status.behind`). */
+const engineBehind = Atom.family((accountId: string) =>
+  runtime(accountId).atom(
+    Stream.unwrap(Effect.map(SyncClient.Service, (sync) => sync.status.changes)).pipe(
+      Stream.map((status) => status.behind),
       Stream.changes,
     ),
   ),
@@ -183,9 +243,19 @@ export const republish = Atom.family((accountId: string) =>
   ),
 );
 
-/** Why the engine holds this account's encrypted changes back, while it does. */
-export const useHeld = (accountId: string) =>
-  useAtomValue(held(accountId)).pipe(AsyncResult.value, Option.flatten);
+/**
+ * Why the engine holds this account's encrypted changes back, while it does, or `keys-behind` while
+ * the device's root key is an older one its own seal didn't renew.
+ */
+export const useHeld = (accountId: string) => {
+  const engine = useAtomValue(held(accountId)).pipe(AsyncResult.value, Option.flatten);
+
+  const reconciledBehind = useAtomValue(behind);
+  const engine2 = useAtomValue(engineBehind(accountId));
+  const renewedElsewhere = reconciledBehind || Option.contains(AsyncResult.value(engine2), true);
+
+  return renewedElsewhere ? Option.some("keys-behind" as const) : engine;
+};
 
 /** "Notizbuch-Schlüssel": the methods the server holds, and whether one survives this device. */
 export const summary = Atom.family((accountId: string) =>
@@ -208,10 +278,14 @@ export const checkSignOut = Atom.family((accountId: string) =>
   ),
 );
 
-// The summary reads the status, so refreshing the status alone runs both again, in order. Through
-// the registry, as a confirmation's run can outlive its atom's context (`oneAttempt`).
+// The summary reads the status, so refreshing the status runs both again, in order, and a device
+// that unlocked again reconciles. Through the registry, as a confirmation's run can outlive its
+// atom's context (`oneAttempt`).
 const refresh = (accountId: string, get: Atom.FnContext) =>
-  Effect.sync(() => get.registry.refresh(status(accountId)));
+  Effect.sync(() => {
+    get.registry.refresh(status(accountId));
+    get.registry.refresh(reconciled(accountId));
+  });
 
 // The confirmations that sign in again run as the device's one attempt (`Account.attempt`), with
 // the sign-in screens. A second call of the same one must meet that refusal rather than interrupt
@@ -496,7 +570,7 @@ export const cardPdf = Atom.fn((text: Redacted.Redacted) =>
         save({
           name: CardPdf.fileName,
           type: "application/pdf",
-          bytes: CardPdf.make(text, day(now)),
+          bytes: CardPdf.make(text, Dates.day(now)),
         }),
       ),
   }),
@@ -512,7 +586,7 @@ const store = Effect.fromOption(passwordManager, () => PasswordManager.Unavailab
 export const savePassword = Atom.fn((text: Redacted.Redacted) =>
   Effect.gen(function* () {
     const manager = yield* store;
-    const user = SavedCard.user(text, day(yield* DateTime.now));
+    const user = SavedCard.user(text, Dates.day(yield* DateTime.now));
 
     yield* manager.save({ user, password: text }, SavedCard.title);
 

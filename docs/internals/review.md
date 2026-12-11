@@ -72,10 +72,10 @@ AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/im
 
 ## Migrations
 
-- drizzle-kit generates the server's migrations from the Drizzle declarations (`vp run db:generate` in `apps/server`). A hand-written or hand-edited `migration.sql` is a finding.
+- drizzle-kit generates the server's migrations from the Drizzle declarations (`vp run db:generate` in `apps/server`). A hand-written or hand-edited statement is a finding; a comment, such as a backfill's reason or a contract marker, is not.
 - An applied migration never changes. The runner checks hashes and stops `prepare` on a mismatch (`apps/server/src/infra/database/Migrations.ts`). A preview starts over instead, because it holds only the demo school.
-- A new migration sorts after main's newest. CI's `quick-checks` task checks it against main on Gitea (its `migration-order` part) and names the rename.
-- Migrations expand, then contract. A release adds tables and columns and stops reading the old shape; a later release drops it. Dropping or renaming what the previous release reads breaks rollback.
+- A new migration sorts after main's newest and was generated on top of it. CI's `quick-checks` task checks both against main on Gitea (its `migrations` part). `vp run migrations:rebase` regenerates a branch's migrations after a rebase; a renamed folder keeps a forked snapshot chain.
+- Migrations expand, then contract ([migrations.md](migrations.md)), because a rollback runs the previous release on the new schema. The same check flags a statement that drops or tightens a table main already has, unless a `-- contract: #<n>` comment names a pull request deployed to beta. Check that pull request really stopped reading and writing what the statement removes.
 - Effect's `cluster_*` tables migrate themselves and stay out of drizzle-kit.
 - Device migrations come from drizzle-kit too. A phone may skip releases and sit offline for weeks, so its migrations run from any older schema and keep the outbox.
 
@@ -86,6 +86,7 @@ AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/im
 - Jobs run through `ClusterCron` on a `SingleRunner` (ADR 0011). Runs never overlap and missed runs catch up in order, so a job has to cope with several runs back to back after downtime.
 - On the web, one tab owns a device's database through a Web Lock taken before the SQLite worker starts (ADR 0014). Code that opens the device database without it leaves a second tab waiting forever.
 - On the server, a space's version is bumped under a row lock, so version order equals commit order. A pull reads in one `REPEATABLE READ` snapshot, and the last mutation id never leads the rows. A change to push or pull needs a concurrency test on real PostgreSQL 18, as in `packages/sync/src/server/PostgresTx.test.ts`.
+- `serve`'s and Better Auth's pools bound every lock wait, statement and idle gap in a transaction (`Database.limits`), so a push behind a held lock answers `Retry` instead of hanging. A transaction that waits for a publish, or for Better Auth's own pool, calls `Database.waitLonger` first, before it locks anything others wait for; the pool's limits stay.
 - A race fix comes with a test that fails without it. The test awaits a `Deferred` or a `Queue`, or drives the `TestClock`. When the race sits between two effects of one fiber, the test runs both sides under each small `Scheduler.MaxOpsBeforeYield` budget from 6 up, as in `packages/sync/src/server/Tickets.test.ts`. Budgets 1 and 2 livelock Effect's scheduler.
 
 ## Offline

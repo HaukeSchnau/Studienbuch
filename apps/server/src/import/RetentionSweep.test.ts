@@ -173,6 +173,34 @@ describe.skipIf(Postgres18.socket === null)("RetentionSweep on PostgreSQL 18", (
       }),
     );
 
+    it.effect("a sweep that failed tries again at the next slot of the same date", () =>
+      Effect.gen(function* () {
+        const school = School.Id.make("sweep-failed");
+        const sql = yield* SqlClient.SqlClient;
+        yield* publishNovember(school);
+
+        // 03:00 in Berlin met a publish's locks and recorded the failure.
+        yield* sql`
+          insert into retention_sweep (school_id, swept_on, swept_at, failure)
+          values (${school}, '2026-12-15', ${DateTime.toDateUtc(slot)}, 'SqlError')
+        `;
+
+        yield* sweepAt(DateTime.add(slot, { hours: 1 }));
+
+        const recorded = yield* sql<{
+          readonly lessons: number | null;
+          readonly failure: string | null;
+        }>`
+          select lessons, failure from retention_sweep where school_id = ${school}
+        `;
+
+        expect({ days: yield* lessonDays(school), recorded }).toEqual({
+          days: ["2026-11-17"],
+          recorded: [{ lessons: 4, failure: null }],
+        });
+      }),
+    );
+
     it.effect("after a restart across 03:00, the next slot sweeps, and only once that day", () =>
       Effect.gen(function* () {
         const school = School.Id.make("sweep-restart");

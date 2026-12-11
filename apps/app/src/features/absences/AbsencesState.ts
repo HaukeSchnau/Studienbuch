@@ -1,0 +1,319 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  Absence,
+  CivilTime,
+  Course,
+  CourseHistory,
+  Enrollment,
+  Notebook,
+  Studienbuch,
+  Subject,
+  Term,
+  type Timetable,
+} from "@stu/core";
+import type { Pickable } from "@stu/domain-ui/calendar/Pickable";
+import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
+import { DeviceDatabase, DeviceSchema, type Outbox, SyncClient, SyncQuery } from "@stu/sync/client";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Struct from "effect/Struct";
+
+import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { Schema as Device } from "../../infra/sqlite/Schema.ts";
+import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { TimetableState } from "../timetable/TimetableState.ts";
+import type { AbsenceBook } from "./AbsenceBook.ts";
+import { AbsenceInput } from "./AbsenceInput.ts";
+
+// The notebook's absences as atoms for the Fehlzeiten screens and the Übersicht's card, on the
+// account's engine: the absences with their terms and courses, which of them wait for the server,
+// the refused changes, the sheet's draft, and the writes.
+
+export * as AbsencesState from "./AbsencesState.ts";
+
+// The draft lives in the account's own database, as homework's and grades' do.
+const runtime = Atom.family((accountId: string) =>
+  Atom.runtime(KeyValueStore.layerSql().pipe(Layer.provideMerge(AccountEngine.app(accountId)))),
+);
+
+/** What the device holds of the notebook's absences. */
+export interface Reading extends AbsenceBook.Source {
+  readonly notebook: Notebook.Id;
+  /** The absence changes the server or this device refused, oldest first. */
+  readonly refusals: ReadonlyArray<Outbox.Rejected>;
+  /** The notebook's copies of its Kurswahlen, which `shown` falls back to. */
+  readonly kept: ReadonlyArray<CourseHistory.Kept>;
+}
+
+const decode = {
+  notebook: DeviceSchema.decodeView(Notebook.Row),
+  course: DeviceSchema.decodeView(Course.Row),
+  subject: DeviceSchema.decodeView(Subject.Row),
+  term: DeviceSchema.decodeView(Term.Row),
+  enrollment: DeviceSchema.decodeView(Enrollment.Row),
+  history: DeviceSchema.decodeView(CourseHistory.Row),
+  absence: DeviceSchema.decodeView(Absence.Row),
+  pending: Schema.decodeUnknownEffect(
+    Schema.Array(Schema.Struct({ tbl: Schema.String, id: Schema.String })),
+  ),
+};
+
+/** The device holds a handful of rows per table here, so each is read whole and picked in memory. */
+const read = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const db = yield* DeviceDatabase.make;
+  const [notebook] = yield* Effect.flatMap(db.select().from(Device.Notebook), decode.notebook);
+
+  if (notebook === undefined) return Option.none<Reading>();
+
+  const inSchool = <A extends { readonly space: string }>(rows: ReadonlyArray<A>) =>
+    rows.filter((row) => row.space === notebook.schoolId);
+
+  const subjects = new Map(
+    inSchool(yield* Effect.flatMap(db.select().from(Device.Subject), decode.subject)).map((row) => [
+      row.id,
+      row,
+    ]),
+  );
+
+  const courses = inSchool(yield* Effect.flatMap(db.select().from(Device.Course), decode.course));
+
+  const pending = yield* Effect.flatMap(
+    sql`select tbl, id from pending_row where space = ${notebook.id}`,
+    decode.pending,
+  );
+
+  const waiting = new Set(pending.flatMap((row) => (row.tbl === Absence.Row.name ? [row.id] : [])));
+
+  const absences = (yield* Effect.flatMap(db.select().from(Device.Absence), decode.absence))
+    .filter((row) => row.space === notebook.id)
+    .map((row) => ({ ...Struct.omit(row, ["space"]), waiting: waiting.has(row.id) }));
+
+  const terms = inSchool(yield* Effect.flatMap(db.select().from(Device.Term), decode.term)).map(
+    (row) => ({ id: row.id, row: Struct.omit(row, ["space", "id"]) }),
+  );
+
+  const enrollments = (yield* Effect.flatMap(
+    db.select().from(Device.Enrollment),
+    decode.enrollment,
+  )).filter((row) => row.space === notebook.id);
+
+  const kept = (yield* Effect.flatMap(db.select().from(Device.CourseHistory), decode.history))
+    .filter((row) => row.space === notebook.id)
+    .flatMap((row) => row.enrollments);
+
+  const refusals = (yield* SyncClient.refusals.run()).filter(Studienbuch.shownIn("absences"));
+
+  return Option.some<Reading>({
+    notebook: Notebook.Id.make(notebook.id),
+    terms,
+    enrollments,
+    kept,
+    absences,
+    refusals,
+    courses: new Map(
+      courses.map((course) => [
+        course.id,
+        SubjectMark.named(course.name, Option.fromNullishOr(subjects.get(course.subjectId ?? "")))
+          .subject,
+      ]),
+    ),
+  });
+});
+
+/**
+ * The notebook's absences, which `reading` keeps current. The engine invalidates a table whenever
+ * its rows in `pending_row` change, so `Absence` covers which of them wait.
+ */
+const query = SyncQuery.read({
+  tables: [
+    Notebook.Row,
+    Course.Row,
+    Subject.Row,
+    Term.Row,
+    Enrollment.Row,
+    CourseHistory.Row,
+    Absence.Row,
+  ],
+  queries: [SyncClient.refusals],
+  run: () => read.pipe(Effect.catchTags({ SchemaError: Effect.die })),
+});
+
+/** The notebook's absences, again whenever a table it reads changes. `None` without a notebook. */
+export const reading = Atom.family((accountId: string) =>
+  SyncQuery.family(runtime(accountId), query)(),
+);
+
+/** What every Fehlzeiten screen shows: the device's status, today and the notebook's absences. */
+export interface Screen extends DeviceStatus.Status {
+  readonly today: CivilTime.PlainDate;
+  /** `None` until the device has read the notebook, or when the account has none. */
+  readonly reading: Option.Option<Reading>;
+}
+
+/**
+ * What the screens show of `held`. Without the notebook's key, no absences or refused changes (the
+ * device may hold them decrypted from before it locked). With it, each term's Kurswahl or its copy
+ * (`CourseHistory.taken`), so a past term keeps its absences. A waiting marker shows only offline,
+ * as homework's does: online, a change settles within a second.
+ */
+const shown = (
+  held: Reading,
+  device: Pick<DeviceStatus.Status, "readable" | "disconnected">,
+): Reading =>
+  device.readable
+    ? {
+        ...held,
+        enrollments: CourseHistory.taken(held.enrollments, held.kept),
+        absences: held.absences.map((each) => ({
+          ...each,
+          waiting: each.waiting && device.disconnected,
+        })),
+      }
+    : { ...held, absences: [], refusals: [] };
+
+/** The device's status, today at the school and what the screens show of the notebook. */
+export const screen = Atom.family((accountId: string) =>
+  Atom.make((get): Option.Option<Screen> => {
+    const held = get(reading(accountId)).pipe(AsyncResult.value, Option.flatten);
+    const today = get(DeviceStatus.today(accountId));
+
+    if (Option.isNone(today)) return Option.none();
+
+    const device = get(DeviceStatus.status(accountId));
+
+    return Option.some({
+      ...device,
+      today: today.value,
+      reading: Option.map(held, (value) => shown(value, device)),
+    });
+  }),
+);
+
+/** "Nochmal versuchen": runs a refused change again from its stored arguments. */
+export const redo = Atom.family((accountId: string) =>
+  runtime(accountId).fn<Outbox.Rejected>()((rejected) =>
+    Effect.flatMap(SyncClient.Service, (sync) => sync.redo(rejected)),
+  ),
+);
+
+/** "Verwerfen": lets a refused change go. */
+export const dismiss = Atom.family((accountId: string) =>
+  runtime(accountId).fn<Outbox.Rejected>()((rejected) =>
+    Effect.flatMap(SyncClient.Service, (sync) => sync.dismiss(rejected)),
+  ),
+);
+
+/** What the student touched in a term's sheet, kept across a restart. */
+export const draft = Atom.family((accountId: string) =>
+  Atom.family((termId: string) =>
+    Atom.kvs({
+      runtime: runtime(accountId),
+      key: AbsenceInput.draftKey(termId),
+      schema: AbsenceInput.Draft,
+      defaultValue: () => ({}),
+      mode: "async",
+    }),
+  ),
+);
+
+/** The device's lessons of the terms with a course choice. */
+export interface Lessons {
+  readonly plan: Option.Option<Timetable.Plan<Timetable.Timed>>;
+  /** `AbsenceInput.startDays`. */
+  readonly days: Option.Option<Pickable.Days>;
+}
+
+/**
+ * The device's lessons from the first of `terms` on, which it holds a few weeks back, and the days
+ * an absence may start on. `None` until they are read.
+ */
+export const useLessons = (
+  accountId: string,
+  terms: ReadonlyArray<AbsenceBook.TermAbsences>,
+): Option.Option<Lessons> => {
+  const from = terms[0] === undefined ? "" : CivilTime.format(terms[0].dates.start);
+  const timetable = useAtomValue(TimetableState.reading(accountId)(from));
+
+  if (!AsyncResult.isSuccess(timetable)) return Option.none();
+
+  const plan = Option.map(timetable.value, (held) => held.plan);
+
+  return Option.some({
+    plan,
+    days: AbsenceInput.startDays(
+      terms,
+      Option.getOrElse(plan, () => ({ lessons: [], coveredUntil: undefined })),
+    ),
+  });
+};
+
+/**
+ * This device refused a save or a delete itself, as when another device noted the same day a
+ * moment before. `reason` is the refusal's tag.
+ */
+export class Unsaved extends Schema.TaggedError<Unsaved, { readonly brand: unique symbol }>()(
+  "AbsencesState.Unsaved",
+  { reason: Schema.String },
+) {}
+
+const unsaved = (refused: { readonly _tag: string }) => Unsaved.make({ reason: refused._tag });
+
+// From the store itself, not through the draft atom, which writes through an atom of its own that
+// the sheet closing right after would interrupt (as homework's sheet does).
+const dropDraft = (accountId: string, termId: string, get: Atom.FnContext) =>
+  Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
+    store.remove(AbsenceInput.draftKey(termId)),
+  ).pipe(Effect.ignore, Effect.andThen(Effect.sync(() => get.set(draft(accountId)(termId), {}))));
+
+/**
+ * Notes the absence on this device at once; the engine sends it later. The draft goes only if
+ * nothing changed since the press, so a change made meanwhile stays for the next sheet.
+ */
+export const save = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{
+    readonly notebook: Notebook.Id;
+    /** A random UUIDv4, which `Absence.Id` explains. */
+    readonly id: string;
+    readonly valid: AbsenceInput.Valid;
+    /** The draft as it was at the press. */
+    readonly touched: AbsenceInput.Draft;
+  }>()(({ notebook, id, valid, touched }, get) =>
+    Effect.gen(function* () {
+      const sync = yield* SyncClient.Service;
+
+      yield* sync
+        .mutate(Absence.record, { notebook, id: Absence.Id.make(id), ...valid })
+        .pipe(Effect.mapError(unsaved));
+
+      const registry = yield* AtomRegistry.AtomRegistry;
+      const now = AsyncResult.value(registry.get(draft(accountId)(valid.termId)));
+
+      if (!Option.exists(now, (each) => !AbsenceInput.unchangedSince(touched, each))) {
+        yield* dropDraft(accountId, valid.termId, get);
+      }
+    }),
+  ),
+);
+
+/** "Abbrechen": drops the term's draft. */
+export const discard = Atom.family((accountId: string) =>
+  runtime(accountId).fn<string>()((termId, get) => dropDraft(accountId, termId, get)),
+);
+
+/** Deletes an absence on this device at once; the engine sends it later. */
+export const remove = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{ readonly notebook: Notebook.Id; readonly id: string }>()(
+    ({ notebook, id }) =>
+      Effect.flatMap(SyncClient.Service, (sync) =>
+        sync.mutate(Absence.delete, { notebook, id: Absence.Id.make(id) }),
+      ).pipe(Effect.mapError(unsaved)),
+  ),
+);

@@ -10,6 +10,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import type * as RpcMessage from "effect/rpc/RpcMessage";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 // The fixtures are read once while the test file loads, before any Effect runs.
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- see above
 import * as NodeFS from "node:fs";
@@ -226,7 +227,27 @@ describe("wire.jsonl", () => {
   );
 });
 
+/** The pull's answer as protocol 2 decoded it, before `forgotten`. */
+const decodeV2Pull = Schema.decodeUnknownEffect(
+  Schema.toCodecJson(Protocol.PullResponse.mapFields(Struct.omit(["forgotten"]))),
+);
+
 describe("Protocol versions", () => {
+  // The server sends `forgotten` to every client, so an app one release back must drop it.
+  it.effect("an app on protocol 2 drops the forgotten ids, and reads the rest of the pull", () =>
+    Effect.gen(function* () {
+      const line = (yield* messageLines).find(
+        ({ message, json }) =>
+          message === "Sync.pull success" && Predicate.hasProperty(json, "forgotten"),
+      );
+
+      const decoded = yield* decodeV2Pull(line?.json);
+
+      expect(decoded).not.toHaveProperty("forgotten");
+      expect([decoded.lastMutationId, decoded.refusals.length]).toEqual([5, 1]);
+    }),
+  );
+
   it("never names a version newer than the protocol's", () => {
     expect(Math.max(...Object.values(Protocol.since))).toBeLessThanOrEqual(Protocol.version);
   });

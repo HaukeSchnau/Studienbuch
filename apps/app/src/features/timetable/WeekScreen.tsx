@@ -10,6 +10,7 @@ import { Pill } from "@stu/ui/Pill";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLargeText } from "@stu/ui/useLargeText";
 import * as Option from "effect/Option";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
@@ -39,7 +40,8 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
   const refresh = DeviceStatus.useRefresh(accountId);
   const { color } = Theme.useTheme();
-  const { width, fontScale } = useWindowDimensions();
+  const { width } = useWindowDimensions();
+  const list = useLargeText();
   // The shown week and the list's day live in the address: `?kw=2026-W48&tag=2026-11-26`.
   const { kw = "", tag } = useLocalSearchParams<{ kw?: string; tag?: string }>();
   const screen = useAtomValue(WeekState.screen(accountId)(kw));
@@ -57,10 +59,6 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
 
   const { week, current, heading, chips, offline, card } = screen.value;
   const wide = width >= Tokens.layout.wideBreakpoint;
-  const large = Tokens.layout.weekGridListAtFontScale;
-  // Large text switches the grid to a day list. The web has no font scale, but zooming narrows
-  // the window by the same factor, so a phone's browser at 135 % lists too.
-  const list = fontScale >= large || Math.round(width * large) <= Tokens.layout.phoneWidth;
 
   return (
     <HeroScreen

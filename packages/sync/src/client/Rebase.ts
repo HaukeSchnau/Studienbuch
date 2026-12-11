@@ -5,8 +5,6 @@
  * and returns the tables whose rows it changed, which the caller invalidates after the commit.
  */
 import type { SpaceKey } from "@stu/e2ee";
-import * as Arr from "effect/Array";
-import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -16,7 +14,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import { Sync } from "../definition/Sync.ts";
 import { Protocol } from "../protocol/Protocol.ts";
-import { Refusal } from "../protocol/Refusal.ts";
+import type { Refusal } from "../protocol/Refusal.ts";
 import { CanonicalJson } from "../transaction/CanonicalJson.ts";
 import { Tx } from "../transaction/Tx.ts";
 import { Keyring } from "./Keyring.ts";
@@ -310,52 +308,10 @@ export const applyPull = Effect.fnUntraced(function* (
 });
 
 /**
- * The database's failure in a savepoint's `cause`. When SQLite has rolled the whole transaction
- * back, as on SQLITE_IOERR, Effect's rollback to the savepoint fails and turns every failure into a
- * defect, so the `SqlError` can be either.
- */
-const databaseFailure = (cause: Cause.Cause<unknown>) =>
-  Arr.findFirst(cause.reasons, (reason) => {
-    if (Cause.isFailReason(reason) && SqlError.isSqlError(reason.error)) {
-      return Option.some(reason.error);
-    }
-
-    if (Cause.isDieReason(reason) && SqlError.isSqlError(reason.defect)) {
-      return Option.some(reason.defect);
-    }
-
-    return Option.none();
-  });
-
-/**
- * The refusal a sealed command's replay ended with, encoded as the server would send it. Anything
- * the mutator's codecs don't know counts as arguments this build can't run.
- */
-const refusalOf = Effect.fnUntraced(function* (
-  mutator: Sync.AnyMutator,
-  version: number,
-  cause: Cause.Cause<{ readonly _tag: string }>,
-) {
-  const invalid = encodeReason(Refusal.InvalidArgs.make({ mutator: mutator.name, version }));
-  const error = Cause.findErrorOption(cause);
-
-  if (Option.isNone(error)) return yield* Effect.orDie(invalid);
-
-  return yield* (
-    isDevice(error.value) ? encodeReason(error.value) : Sync.encodeRefusal(mutator, error.value)
-  ).pipe(Effect.catchTags({ SchemaError: () => Effect.orDie(invalid) }));
-});
-
-const isDevice = Schema.is(Refusal.Device);
-
-/** The device's own refusals, `Refusal.Engine`'s and `Refusal.Device`'s, as a refusal travels. */
-const encodeReason = Schema.encodeEffect(Schema.Union([Refusal.Engine, Refusal.Device]));
-
-/**
  * Clears the overlay and runs every waiting command again, one savepoint each, so one that fails
  * loses only its own effect and stays queued. A sealed one keeps its rows as drafts for the push,
- * or its refusal, which is the verdict the server can't give. A `SqlError` fails the whole replay
- * instead. Returns the tables touched.
+ * or its refusal, which is the verdict the server can't give, or neither when its run gave no
+ * verdict (`Sync.verdict`). A `SqlError` fails the whole replay instead. Returns the tables touched.
  */
 export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, actor: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -385,45 +341,47 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
       continue;
     }
 
+    if (Outbox.sentEmpty(command)) continue;
+
+    // Binding the arguments can fail or die like the run, so its exit counts as the run's.
+    const invoked = yield* Effect.exit(Sync.invoke(mutator, command.version, command.args));
+
     // A sealed command the push sent keeps what it sent until a pull shows the server didn't take
     // it, since the server may hold it already. One in a space whose rows come back whole waits for
     // them: its rows here may be the effect it had before a restore. Their overlay still follows.
-    const declared = yield* Effect.option(
-      Effect.map(Sync.invoke(mutator, command.version, command.args), (each) => each.spaces),
-    );
-
     const sent =
       command.mode === "Seal" &&
       (command.sealed !== null ||
-        Option.exists(declared, (spaces) => spaces.some((space) => awaiting.has(space))));
+        (Exit.isSuccess(invoked) && invoked.value.spaces.some((space) => awaiting.has(space))));
 
     // A sealed command's drafts belong to its savepoint, so a row it can't read takes back its
     // effect like any other refusal.
-    const exit = yield* Effect.exit(
-      sql.withTransaction(
-        Effect.gen(function* () {
-          const invocation = yield* Sync.invoke(mutator, command.version, command.args);
-          const { tx, written } = yield* SqliteTx.tracked({ actor, writes: mutator.writes });
-          yield* Effect.provideService(invocation.run, Tx.Service, tx);
-          const rows = written();
+    const exit = Exit.isFailure(invoked)
+      ? Exit.failCause(invoked.cause)
+      : yield* Effect.exit(
+          sql.withTransaction(
+            Effect.gen(function* () {
+              const { tx, written } = yield* SqliteTx.tracked({ actor, writes: mutator.writes });
+              yield* Effect.provideService(invoked.value.run, Tx.Service, tx);
+              const rows = written();
 
-          const drafts =
-            command.mode === "Seal" && !sent
-              ? yield* Sealing.drafts(definition, rows, (space, id) =>
-                  Effect.succeed(Option.fromNullishOr(writers.get(rowKey(space, id)))),
-                )
-              : [];
+              const drafts =
+                command.mode === "Seal" && !sent
+                  ? yield* Sealing.drafts(definition, rows, (space, id) =>
+                      Effect.succeed(Option.fromNullishOr(writers.get(rowKey(space, id)))),
+                    )
+                  : [];
 
-          return { rows, drafts };
-        }),
-      ),
-    );
+              return { rows, drafts };
+            }),
+          ),
+        );
 
-    // The database failing is no verdict on the command: the caller's transaction rolls back, and
-    // the round runs again.
-    const failure = Exit.isFailure(exit) ? databaseFailure(exit.cause) : Option.none();
-
-    if (Option.isSome(failure)) return yield* failure.value;
+    // The database failing fails the replay: the caller's transaction rolls back, and the round
+    // runs again.
+    const refused = Exit.isFailure(exit)
+      ? yield* Sync.verdict(mutator, command.version, exit.cause)
+      : Option.none<Refusal.Reason>();
 
     if (sent) {
       if (Exit.isSuccess(exit)) for (const row of exit.value.rows) tables.add(row.table);
@@ -440,20 +398,147 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
 
         for (const draft of drafts) writers.set(rowKey(draft.space, draft.id), command.mutationId);
       }
-    } else {
+    } else if (Option.isSome(refused)) {
       yield* Effect.logWarning("A waiting command fails on the newer rows", {
         mutationId: command.mutationId,
         mutator: command.name,
       });
 
-      if (command.mode === "Seal") {
-        const reason = yield* refusalOf(mutator, command.version, exit.cause);
-        yield* Outbox.materialize(command.mutationId, [], reason);
-      }
+      if (command.mode === "Seal") yield* Outbox.materialize(command.mutationId, [], refused.value);
+    } else {
+      // A bug in this build, say: the command waits unsent until a run gives a verdict, as the next
+      // start's does. Its failure may hold the rows' plaintext, so the log names the mutator only.
+      yield* Effect.logError("A waiting command gets no verdict on the newer rows", {
+        mutationId: command.mutationId,
+        mutator: command.name,
+      });
+
+      if (command.mode === "Seal") yield* Outbox.materialize(command.mutationId, null, null);
     }
   }
 
   return tables;
+});
+
+/** Carries `holds`' answer out of the savepoint that found it, which then rolls back. */
+class Verdict extends Schema.TaggedError<Verdict, { readonly brand: unique symbol }>()(
+  "Rebase.Verdict",
+  { held: Schema.Boolean },
+) {}
+
+/**
+ * Whether the base rows hold a forgotten command's effect. Yes when a row its last run created
+ * under a random id exists, which only it makes, or when the rows it writes come out as they are,
+ * run on them alone or followed by `after`, the device's later commands. A row it last wrote that
+ * the device holds unopened, or a missing mutator, is a no. The savepoint always rolls back.
+ */
+export const holds = Effect.fnUntraced(function* (
+  definition: Sync.Definition,
+  actor: string,
+  command: Outbox.Command,
+  after: ReadonlyArray<Outbox.Command>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  if (!definition.byName.mutators[command.mode].has(command.name)) return false;
+
+  const random = new Set(
+    definition.tables.flatMap((table) =>
+      table.class === "encrypted" && table.ids === "random" ? [table.name] : [],
+    ),
+  );
+
+  const drafts = command.writes ?? [];
+
+  const stored = yield* Effect.forEach(
+    drafts,
+    (draft) =>
+      Effect.map(
+        sql<{ readonly tbl: string | null }>`
+          select tbl from sync_sealed_row where space = ${draft.space} and id = ${draft.id}
+        `,
+        ([row]) => row?.tbl,
+      ),
+    { concurrency: 1 },
+  );
+
+  if (stored.some((tbl) => tbl === null)) return false;
+
+  // Only this command makes a random id, whatever its mutator checks before the insert, so a row
+  // it created exists because it ran. Edits to the row since are newer.
+  const created = drafts.some(
+    (draft, index) =>
+      draft.base._tag === "Absent" && random.has(draft.table) && stored[index] === draft.table,
+  );
+
+  if (created) return true;
+
+  /** Runs `each` on the rows so far. One whose mutator this build lacks has no effect. */
+  const run = Effect.fnUntraced(function* (each: Outbox.Command) {
+    const found = definition.byName.mutators[each.mode].get(each.name);
+
+    if (found === undefined) return;
+    const invocation = yield* Sync.invoke(found, each.version, each.args);
+    const tx = yield* SqliteTx.make({ actor, writes: found.writes });
+    yield* Effect.provideService(invocation.run, Tx.Service, tx);
+  });
+
+  const verdict = Effect.gen(function* () {
+    yield* sql`delete from pending_row`;
+    const exit = yield* Effect.exit(run(command));
+
+    if (Exit.isFailure(exit)) {
+      const failure = Sync.databaseFailure(exit.cause);
+
+      if (Option.isSome(failure)) return yield* failure.value;
+
+      return false;
+    }
+
+    // The rows this command writes. Another row a later command writes, which another device may
+    // have changed since, says nothing about this one.
+    const [written] = yield* sql<{ readonly own: string }>`
+      select json_group_array(json_array(space, tbl, id)) as own from pending_row
+    `;
+
+    // The overlay holds only these runs' rows, each stored canonical like the base rows.
+    const unchanged = Effect.map(
+      sql`
+        select 1 from pending_row as pending
+        join json_each(${written?.own ?? "[]"}) as own
+          on own.value ->> '$[0]' = pending.space and own.value ->> '$[1]' = pending.tbl
+            and own.value ->> '$[2]' = pending.id
+        left join base_row as base
+          on base.space = pending.space and base.tbl = pending.tbl and base.id = pending.id
+        where pending.data is not base.data
+        limit 1
+      `,
+      (changed) => changed.length === 0,
+    );
+
+    const alone = yield* unchanged;
+
+    if (alone || after.length === 0) return alone;
+
+    // A later command that fails after this one, as a rename of a note this one deleted, has no
+    // effect, as in the replay.
+    for (const later of after) {
+      const each = yield* Effect.exit(sql.withTransaction(run(later)));
+      const failure = Exit.isFailure(each) ? Sync.databaseFailure(each.cause) : Option.none();
+
+      if (Option.isSome(failure)) return yield* failure.value;
+    }
+
+    return yield* unchanged;
+  });
+
+  return yield* sql.withTransaction(Effect.flatMap(verdict, (held) => Verdict.make({ held }))).pipe(
+    Effect.catchTags({ "Rebase.Verdict": ({ held }) => Effect.succeed(held) }),
+    // When SQLite rolled the whole transaction back, the savepoint's rollback dies (`replay`).
+    Effect.catchDefect((defect) =>
+      SqlError.isSqlError(defect) ? Effect.fail(defect) : Effect.die(defect),
+    ),
+  );
 });
 
 /**

@@ -2,7 +2,7 @@
  * The sync tables' daily compaction (`Compaction` in the engine): the first hourly slot from `hour`
  * UTC on runs it, once per UTC date, so a restart across the hour moves that day's run but never
  * drops or doubles it. Each part fails alone, `sync_compaction` keeps the date's counts or what
- * failed, and the next date tries again.
+ * failed, and a failed run stays due, so the next slot tries again.
  */
 import { Compaction } from "@stu/sync/server";
 import * as ClusterCron from "effect/cluster/ClusterCron";
@@ -21,7 +21,7 @@ export * as CompactionJob from "./CompactionJob.ts";
 /** The hour, UTC, from which a date's run is due: night in Germany. */
 export const hour = 1;
 
-/** Whether the job is due at `now`: past `hour`, on a UTC date it hasn't run on. */
+/** Whether the job is due at `now`: past `hour`, on a UTC date it hasn't run on without failing. */
 export const due = (now: DateTime.Utc, ranOn: Option.Option<string>) =>
   DateTime.getPartUtc(now, "hour") >= hour &&
   !Option.contains(ranOn, DateTime.formatIsoDateUtc(now));
@@ -32,13 +32,30 @@ export const runDue = Effect.gen(function* () {
   const now = yield* DateTime.now;
 
   const [last] = yield* sql<{ readonly ranOn: string | null }>`
-    select max(ran_on)::text as "ranOn" from sync_compaction
+    select max(ran_on)::text as "ranOn" from sync_compaction where failure is null
   `;
 
   if (!due(now, Option.fromNullishOr(last?.ranOn))) return;
 
-  const forgotten = yield* Effect.exit(Compaction.forget(now));
-  const purged = yield* Effect.exit(Compaction.purge(now));
+  const date = DateTime.formatIsoDateUtc(now);
+
+  const [earlier] = yield* sql<{
+    readonly commands: number | null;
+    readonly clients: number | null;
+    readonly tombstones: number | null;
+  }>`select commands, clients, tombstones from sync_compaction where ran_on = ${date}::date`;
+
+  // A part that succeeded at an earlier slot of the date keeps its counts. Purging again would
+  // restart the resets devices began since.
+  const forgotten =
+    earlier !== undefined && earlier.commands !== null && earlier.clients !== null
+      ? Exit.succeed({ commands: earlier.commands, clients: earlier.clients })
+      : yield* Effect.exit(Compaction.forget(now));
+
+  const purged =
+    earlier !== undefined && earlier.tombstones !== null
+      ? Exit.succeed(earlier.tombstones)
+      : yield* Effect.exit(Compaction.purge(now));
 
   const outcome = {
     commands: Exit.isSuccess(forgotten) ? forgotten.value.commands : null,
@@ -54,16 +71,18 @@ export const runDue = Effect.gen(function* () {
   yield* sql`
     insert into sync_compaction (ran_on, ran_at, commands, clients, tombstones, failure)
     values (
-      ${DateTime.formatIsoDateUtc(now)}::date, ${DateTime.toDateUtc(now)}, ${outcome.commands},
+      ${date}::date, ${DateTime.toDateUtc(now)}, ${outcome.commands},
       ${outcome.clients}, ${outcome.tombstones}, ${outcome.failure}
     )
+    on conflict (ran_on) do update set ran_at = excluded.ran_at, commands = excluded.commands,
+      clients = excluded.clients, tombstones = excluded.tombstones, failure = excluded.failure
   `;
 
   yield* (
     outcome.failure === null
       ? Effect.logInfo("Compacted the sync tables")
       : Effect.logWarning(
-          "A part of the sync tables' compaction failed, and the next date tries again",
+          "A part of the sync tables' compaction failed, and the next slot tries again",
         )
   ).pipe(Effect.annotateLogs(outcome));
 }).pipe(

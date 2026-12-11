@@ -5,12 +5,14 @@
  */
 import { Sync, Tx } from "@stu/sync";
 import * as Arr from "effect/Array";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type { CivilTime } from "../civil-time/CivilTime.ts";
+import { CivilTime } from "../civil-time/CivilTime.ts";
 import { Course } from "../school/Course.ts";
 import { CourseOffering } from "../school/CourseOffering.ts";
+import { ImportStatus } from "../school/ImportStatus.ts";
 import { School } from "../school/School.ts";
 import { SchoolClass } from "../school/SchoolClass.ts";
 import { Term } from "../school/Term.ts";
@@ -20,7 +22,7 @@ export * as Enrollment from "./Enrollment.ts";
 
 /**
  * In the notebook space, one per term under the term's id, so two offline devices that choose
- * courses for one term write the same row.
+ * courses for one term write the same row, and a notebook reads one class's courses per term.
  */
 export const Row = Sync.table("Enrollment", {
   class: "readable",
@@ -44,6 +46,15 @@ export class UnknownTerm extends Schema.TaggedError<
 >()("Enrollment.UnknownTerm", { termId: Term.Id }) {}
 
 /**
+ * The term ended before the school's day at its import's last read, so its course choice stays as
+ * it was: last term's courses keep their lessons, and no class joins a past term after the fact.
+ */
+export class TermEnded extends Schema.TaggedError<TermEnded, { readonly brand: unique symbol }>()(
+  "Enrollment.TermEnded",
+  { termId: Term.Id },
+) {}
+
+/**
  * The grade level has classes in the term's school year and none of them was chosen, or the
  * chosen class isn't one of that grade level's.
  */
@@ -64,7 +75,13 @@ export class TwoInOneGroup extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Enrollment.TwoInOneGroup", { groupKey: Schema.String }) {}
 
-export const Refusal = Schema.Union([UnknownTerm, ClassRequired, CourseNotOffered, TwoInOneGroup]);
+export const Refusal = Schema.Union([
+  UnknownTerm,
+  TermEnded,
+  ClassRequired,
+  CourseNotOffered,
+  TwoInOneGroup,
+]);
 
 export type Refusal = typeof Refusal.Type;
 
@@ -167,83 +184,121 @@ export const unanswered = (
   );
 
 /**
+ * Whether `term` ended before the school's day at its import's last read. The school's rows are the
+ * one clock the device and the server read alike and no device sets: a date argument would be the
+ * device's own claim, which the server runs again unchanged. Before an import published a Stand,
+ * as at the dev shortcut's schools, every term stays open.
+ */
+const ended = Effect.fn("Enrollment.ended")(function* (school: School.Id, term: Term.Row) {
+  const tx = yield* Tx.Service;
+  const status = yield* tx.get(ImportStatus.Row, school, school);
+
+  if (Option.isNone(status)) return false;
+
+  const today = School.today(
+    Option.getOrUndefined(yield* tx.get(School.Row, school, school)),
+    DateTime.toEpochMillis(status.value.observedAt),
+  );
+
+  return CivilTime.order(term.dates.end, today) < 0;
+});
+
+const Args = Schema.Struct({
+  notebook: Notebook.Id,
+  termId: Term.Id,
+  gradeLevel: School.GradeLevel,
+  classId: Schema.optional(SchoolClass.Id),
+  courseIds: Schema.Array(Course.Id),
+});
+
+/**
+ * Which terms a choice may name: those that haven't ended, as on every device, or ended ones too,
+ * which only the server's own history writes, such as the demo personas' last school year.
+ */
+export type Terms = "open" | "ended too";
+
+/**
  * Chooses the courses of one term at the notebook's school, replacing the term's earlier choice.
  * The row adds the required courses of the class ({@link asOffered}), which a device that hasn't
  * pulled a new one yet leaves out, so an empty list leaves every elective of the term. The checks
- * run in this order: the term, the class, each course's offering, the elective groups.
+ * run in this order: the term, its end, the class, each course's offering, the elective groups.
  */
+export const choose = Effect.fn("Enrollment.choose")(function* (
+  args: typeof Args.Type,
+  terms: Terms,
+) {
+  const tx = yield* Tx.Service;
+
+  const notebook = yield* tx.get(Notebook.Row, args.notebook, args.notebook);
+
+  if (Option.isNone(notebook)) return yield* UnknownTerm.make({ termId: args.termId });
+
+  const school = notebook.value.schoolId;
+  const term = yield* tx.get(Term.Row, school, args.termId);
+
+  if (Option.isNone(term)) return yield* UnknownTerm.make({ termId: args.termId });
+
+  if (terms === "open" && (yield* ended(school, term.value))) {
+    return yield* TermEnded.make({ termId: args.termId });
+  }
+
+  const classes = yield* tx.list(SchoolClass.Row, school, {
+    index: "schoolYearId",
+    equals: term.value.schoolYearId,
+  });
+
+  const ofGradeLevel = classes.filter(({ row }) => row.gradeLevel === args.gradeLevel);
+
+  if (!classFits(ofGradeLevel, args.classId)) return yield* ClassRequired.make();
+
+  const offerings = yield* tx.list(CourseOffering.Row, school, {
+    index: "termId",
+    equals: args.termId,
+  });
+
+  const offered = new Map<string, CourseOffering.Row>(
+    offerings
+      .filter(({ row }) => CourseOffering.isFor(row, args))
+      .map(({ row }) => [row.courseId, row]),
+  );
+
+  const courseIds = Arr.dedupe(args.courseIds).sort();
+  const groups = new Set<string>();
+
+  for (const courseId of courseIds) {
+    const offering = offered.get(courseId);
+
+    if (offering === undefined) return yield* CourseNotOffered.make({ courseId });
+
+    const { groupKey } = offering;
+
+    if (groupKey !== undefined) {
+      if (groups.has(groupKey)) return yield* TwoInOneGroup.make({ groupKey });
+
+      groups.add(groupKey);
+    }
+  }
+
+  const row = asOffered(
+    { termId: args.termId, gradeLevel: args.gradeLevel, classId: args.classId, courseIds },
+    offerings.map((entry) => entry.row),
+  );
+
+  const existing = yield* tx.get(Row, args.notebook, args.termId);
+
+  yield* Option.isNone(existing)
+    ? tx.insert(Row, args.notebook, args.termId, row)
+    : tx.patch(Row, args.notebook, args.termId, row);
+});
+
+/** {@link choose} as a device's command, for a term that hasn't ended. */
 export const set = Sync.mutator("enrollment.set", {
   version: 1,
-  args: Schema.Struct({
-    notebook: Notebook.Id,
-    termId: Term.Id,
-    gradeLevel: School.GradeLevel,
-    classId: Schema.optional(SchoolClass.Id),
-    courseIds: Schema.Array(Course.Id),
-  }),
+  args: Args,
   error: Refusal,
   writes: [Row],
   spaces: (args) => [args.notebook],
-  run: Effect.fn("Enrollment.set")(function* (args) {
-    const tx = yield* Tx.Service;
-
-    const notebook = yield* tx.get(Notebook.Row, args.notebook, args.notebook);
-
-    if (Option.isNone(notebook)) return yield* UnknownTerm.make({ termId: args.termId });
-
-    const school = notebook.value.schoolId;
-    const term = yield* tx.get(Term.Row, school, args.termId);
-
-    if (Option.isNone(term)) return yield* UnknownTerm.make({ termId: args.termId });
-
-    const classes = yield* tx.list(SchoolClass.Row, school, {
-      index: "schoolYearId",
-      equals: term.value.schoolYearId,
-    });
-
-    const ofGradeLevel = classes.filter(({ row }) => row.gradeLevel === args.gradeLevel);
-
-    if (!classFits(ofGradeLevel, args.classId)) return yield* ClassRequired.make();
-
-    const offerings = yield* tx.list(CourseOffering.Row, school, {
-      index: "termId",
-      equals: args.termId,
-    });
-
-    const offered = new Map<string, CourseOffering.Row>(
-      offerings
-        .filter(({ row }) => CourseOffering.isFor(row, args))
-        .map(({ row }) => [row.courseId, row]),
-    );
-
-    const courseIds = Arr.dedupe(args.courseIds).sort();
-    const groups = new Set<string>();
-
-    for (const courseId of courseIds) {
-      const offering = offered.get(courseId);
-
-      if (offering === undefined) return yield* CourseNotOffered.make({ courseId });
-
-      const { groupKey } = offering;
-
-      if (groupKey !== undefined) {
-        if (groups.has(groupKey)) return yield* TwoInOneGroup.make({ groupKey });
-
-        groups.add(groupKey);
-      }
-    }
-
-    const row = asOffered(
-      { termId: args.termId, gradeLevel: args.gradeLevel, classId: args.classId, courseIds },
-      offerings.map((entry) => entry.row),
-    );
-
-    const existing = yield* tx.get(Row, args.notebook, args.termId);
-
-    yield* Option.isNone(existing)
-      ? tx.insert(Row, args.notebook, args.termId, row)
-      : tx.patch(Row, args.notebook, args.termId, row);
-  }),
+  run: (args) => choose(args, "open"),
 });
 
 /**
@@ -264,12 +319,6 @@ export const chosenOn = <C extends string>(
         { onNone: () => [], onSome: (enrollment) => enrollment.courseIds },
       ),
   });
-
-/** Whether any of the notebook's enrollments lists the course, in whichever term. */
-export const isChosen = (notebook: Notebook.Id, courseId: Course.Id) =>
-  Effect.flatMap(Tx.Service, (tx) => tx.list(Row, notebook)).pipe(
-    Effect.map((entries) => entries.some(({ row }) => row.courseIds.includes(courseId))),
-  );
 
 /**
  * The members of a notebook read the Course space of every course its enrollments list. The server

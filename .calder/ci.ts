@@ -41,12 +41,14 @@ const appEnv = Object.entries(app.env)
  * The checks that take seconds each, in one task: as eight tasks, each queued for an agent's slot for
  * minutes (agent-notes bottlenecks-1210, ci.md). They are the checks of `tools/check-changed` over the
  * whole repository (format, type-aware lint, knip, the atlas's paths, a typecheck of every project
- * that has a tsconfig.json), the migration order and the native fingerprints, so a pull request shows
+ * that has a tsconfig.json), the new migrations and the native fingerprints, so a pull request shows
  * a change to the native layer before merging. Each runs even after another failed, and the log ends
  * with the last lines of each that failed, which the run's excerpt and the pull request's comment show.
  *
- * A migration that sorts before main's newest fails, naming the rename. It reads main from Gitea,
- * because a sibling may have merged after this branch's base, so the task runs every time.
+ * A migration that doesn't follow main's newest fails, naming `vp run migrations:rebase`, and so
+ * does one that drops or tightens what the release before uses (docs/internals/migrations.md). It
+ * reads main from Gitea, because a sibling may have merged after this branch's base, so the task
+ * runs every time.
  */
 const quickChecks = Task.make("quick-checks", {
   shell,
@@ -76,7 +78,7 @@ const quickChecks = Task.make("quick-checks", {
     "check knip knip",
     "check atlas vp run check:atlas",
     "check typecheck typecheck",
-    "check migration-order vp run check:migrations",
+    "check migrations vp run check:migrations",
     "check runtime-ios runtime ios",
     "check runtime-android runtime android",
     '[ "${#failed[@]}" -eq 0 ] && exit 0',
@@ -92,12 +94,27 @@ const quickChecks = Task.make("quick-checks", {
  * The tests that need PostgreSQL start a throwaway PostgreSQL 18 of their own (`Postgres18.setup.ts`
  * in packages/sync) and skip without one. In CI they fail instead.
  */
-const postgres18 = [
-  "bash",
-  "-c",
-  `postgres --version | grep -q '(PostgreSQL) 18\\.' || { echo "The dev shell has no PostgreSQL 18" >&2; exit 1; }`,
-];
+const postgres18Check = `postgres --version | grep -q '(PostgreSQL) 18\\.' || { echo "The dev shell has no PostgreSQL 18" >&2; exit 1; }`;
+const postgres18 = ["bash", "-c", postgres18Check];
 const postgresSetup = "packages/sync/src/testing/Postgres18.setup.ts";
+
+/**
+ * The sync simulation every night: 500 random workloads on each database from the night's seed,
+ * where a pull request runs 10 from a fixed one. A failure prints its replay token and the shrunk
+ * workload's trace, and the log's first line names the night's seed.
+ */
+const simulationSoak = Task.make("simulation-soak", {
+  shell,
+  setup: install,
+  run: cmd`bash -c ${[
+    "set -euo pipefail",
+    postgres18Check,
+    "cd packages/sync",
+    "export SIMULATION_RUNS=500 SIMULATION_SEED=$(date -u +%Y%m%d)",
+    'echo "SIMULATION_RUNS=$SIMULATION_RUNS SIMULATION_SEED=$SIMULATION_SEED"',
+    "exec vp test run src/simulation/Simulation.test.ts",
+  ].join("\n")}`,
+});
 
 /** A package's tests, grouped as check:changed groups them: by the nearest vite.config.ts. */
 const tests = [
@@ -200,6 +217,8 @@ const serverSmoke = Nix.build(Flake.attr("checks.aarch64-linux.serverSmoke"), {
 const flakeChecks = [
   Nix.build(Flake.attr("checks.aarch64-linux.closureGuard"), { name: "closureGuard" }),
   serverSmoke,
+  // That packages/sqlite-wasm is what nix/sqlite-wasm.nix builds, on an x86_64 builder like the bundle.
+  Nix.build(Flake.attr("checks.x86_64-linux.sqliteWasm"), { name: "sqliteWasm" }),
 ];
 
 /**
@@ -235,11 +254,11 @@ const deployChecks = [
  * headless Chromium at a time, from the CI shell like the browser tests. A pull request without a
  * preview skips them with it. Beta has no `Dev` RPCs, so they can't make a school there.
  *
- * They hold the pull request's deploy lease, so no newer push's preview replaces the one under test
- * while they run; Calder grants it only to the pull request's current head. With it held, the
- * preview must report this run's revision, or the step fails. Holding the lease also makes them a
- * preview's trusted job on srv-2, whose network reaches the previews; a pull request's sandbox
- * reaches no private address.
+ * They reach the previews on the Tailnet through their agent's egress proxy (`reach`, which the
+ * project's reach in fleet covers), so they stay in the pull request's sandbox, without the deploy
+ * lease or secrets, and run on an agent rather than on srv-2 beside the orchestrators, where one
+ * scenario starved under load (#206). The preview must report this run's revision, or the step fails:
+ * a newer push's preview that replaced it is the newer run's to test.
  */
 const e2e = (
   deployed: Step.Step<{ readonly url: string; readonly readiness: string }, any, any, any, any>,
@@ -261,14 +280,18 @@ const e2e = (
       shell,
       setup: install,
       reuse: "never",
-      lease: true,
+      reach: ["*.studienbuch.schnau.dev"],
       run: cmd`bash -c ${[
         "set -uo pipefail",
+        'readiness="$2"',
         // Only a ready preview's well-formed revision answers; anything else fails the step.
-        `revision=$(node -e 'fetch(process.argv[1]).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status + " from " + r.url)))).then((b) => { if (typeof b.revision !== "string" || !/^[0-9a-f]{40}$/.test(b.revision)) throw new Error("no revision in " + JSON.stringify(b)); console.log(b.revision) })' "$2") || exit 1`,
-        '[ "$revision" = "$CALDER_REVISION" ] || { echo "the preview runs $revision, not $CALDER_REVISION"; exit 1; }',
+        `revision() { node -e 'fetch(process.argv[1]).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status + " from " + r.url)))).then((b) => { if (typeof b.revision !== "string" || !/^[0-9a-f]{40}$/.test(b.revision)) throw new Error("no revision in " + JSON.stringify(b)); console.log(b.revision) })' "$readiness"; }`,
+        // This run's revision before the scenarios and still after them: a retried older run could
+        // otherwise test a newer push's preview and pass for the wrong commit.
+        'same() { r=$(revision) || exit 1; [ "$r" = "$CALDER_REVISION" ] || { echo "the preview runs $r, not $CALDER_REVISION"; exit 1; }; }',
+        "same",
         "cd apps/e2e",
-        'E2E_ORIGIN="$1" node_modules/.bin/playwright test && exit 0',
+        'E2E_ORIGIN="$1" node_modules/.bin/playwright test && { same; exit 0; }',
         "status=$?",
         // The run's excerpt is the log's last 40 lines: the screen each failed test ended on.
         "find test-results -name error-context.md -exec sed -n '/^# Page snapshot/,$p' {} + | tail -n 40",
@@ -395,9 +418,9 @@ const runtimeAndroid = Expo.runtimeVersion("android", { ...app, shell, setup: in
 /**
  * The store builds are keyed by the fingerprint and, while there are no over-the-air updates (D94),
  * by everything the app bundles too: a new build is then the only way new JavaScript reaches testers.
- * Once M5.16's update server ships JavaScript, drop `inputs` so only a native change rebuilds. Calder
- * reuses a key it built before, even in `calder rerun --force`, so a revert to such a tree uploads
- * nothing unless it also raises the version in apps/app/package.json, which the fingerprint hashes.
+ * Once M5.16's update server ships JavaScript, drop `inputs` so only a native change rebuilds. A push
+ * that leaves the key as the last upload's takes that result and uploads nothing; any other key,
+ * a revert's included, builds and uploads.
  */
 const store = { ...app, shell, inputs: Files.workspace("apps/app") };
 
@@ -424,6 +447,10 @@ const storeBuilds = (ready: Step.Any) => [
     keystore: "play-upload-keystore",
     password: "play-upload-password",
     serviceAccount: "play-service-account",
+    // A Play build takes 16 to 40 minutes on the tower, longer than main stays still on a busy day, so
+    // a superseded run's build uploads and the newest waiting run builds next (11.12.: stopping them
+    // left Play without an upload from 13:21 to 16:00).
+    finishesWhenSuperseded: true,
     // Play requires `changesNotSentForReview: true` while the live "IGS Lilienthal" record has a
     // rejected change, and refuses it otherwise. Before setting it again, read the record's Publishing
     // overview and ask Hauke (D106).
@@ -499,7 +526,7 @@ export default Environments.project({
   // requests measure the synthetic school, which needs no secret.
   rules: [
     On.pullRequest([pnpmDeps, importEvalSynthetic, importEvalSyntheticGate]),
-    On.schedule(nightly, { reuse: "none" }, [importEval, importEvalGate]),
+    On.schedule(nightly, { reuse: "none" }, [importEval, importEvalGate, simulationSoak]),
     On.push("main", [
       pnpmDeps,
       importEval,

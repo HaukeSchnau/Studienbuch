@@ -5,7 +5,7 @@ import { Subject } from "../school/Subject.ts";
 import { Fixture } from "../testing/Fixture.ts";
 import type { MemoryTx } from "../testing/MemoryTx.ts";
 import { ExamSubjects } from "./ExamSubjects.ts";
-import type { GradeRules } from "./GradeRules.ts";
+import { GradeRules } from "./GradeRules.ts";
 
 const { notebook } = Fixture;
 
@@ -16,7 +16,7 @@ const german = Subject.Id.make("demo-de");
 const history = Subject.Id.make("demo-ge");
 
 const stored = (db: MemoryTx.Database) =>
-  Option.getOrUndefined(db.stored(notebook, ExamSubjects.Row.name, ExamSubjects.id));
+  Option.getOrUndefined(db.stored(notebook, ExamSubjects.Row.name, "exam-subjects"));
 
 const mark = (
   db: MemoryTx.Database,
@@ -75,6 +75,71 @@ describe("examSubjects.choose", () => {
   );
 });
 
+const enter = (db: MemoryTx.Database, subjectId: Subject.Id, points: number | null) =>
+  Fixture.run(db, ExamSubjects.enterResult, { notebook, subjectId, points });
+
+describe("examSubjects.enterResult", () => {
+  it.effect(
+    "keeps a result with its subject when the mark moves, and keeps every other result",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Fixture.make;
+
+        yield* mark(db, math, 1);
+        yield* mark(db, german, 2);
+        yield* enter(db, math, 11);
+        yield* enter(db, german, 0);
+        yield* mark(db, math, 3);
+        yield* enter(db, math, 12);
+
+        expect(stored(db)).toEqual({ p2: german, p3: math, results: { [math]: 12, [german]: 0 } });
+
+        yield* enter(db, german, null);
+
+        expect(stored(db)).toEqual({ p2: german, p3: math, results: { [math]: 12 } });
+      }),
+  );
+
+  it.effect("refuses a subject no mark names, as after another device unmarked it first", () =>
+    Effect.gen(function* () {
+      const db = yield* Fixture.make;
+
+      expect(yield* Effect.flip(enter(db, math, 11))).toEqual(
+        ExamSubjects.NotExamSubject.make({ subjectId: math }),
+      );
+
+      yield* mark(db, math, 1);
+      yield* enter(db, math, 11);
+      yield* mark(db, math, null);
+
+      expect(yield* Effect.flip(enter(db, math, 9))).toEqual(
+        ExamSubjects.NotExamSubject.make({ subjectId: math }),
+      );
+
+      // Removing it still works, so no result stays out of the student's reach.
+      yield* enter(db, math, null);
+
+      expect(stored(db)).toEqual({ results: {} });
+    }),
+  );
+
+  it.effect("refuses a value that isn't a whole number of points from 0 to 15", () =>
+    Effect.gen(function* () {
+      const db = yield* Fixture.make;
+
+      yield* mark(db, math, 1);
+
+      for (const points of [16, -1, 7.5]) {
+        expect(yield* Effect.flip(enter(db, math, points))).toEqual(
+          ExamSubjects.OffScale.make({ points }),
+        );
+      }
+
+      expect(stored(db)).toEqual({ p1: math });
+    }),
+  );
+});
+
 describe("ExamSubjects.bySubject", () => {
   it("gives a subject under two marks its lowest, and leaves the other open", () => {
     // The app before P3 keeps p3 when it marks the same subject P1.
@@ -84,5 +149,37 @@ describe("ExamSubjects.bySubject", () => {
         [history, 4],
       ]),
     );
+  });
+});
+
+describe("ExamSubjects.fixed", () => {
+  const biology = Subject.Id.make("demo-bi");
+  const marks = ExamSubjects.bySubject({ p1: math, p3: biology });
+  const lower = { state: "DE-NI" as const };
+
+  const courses = [
+    { id: "bi-1", subjectId: biology },
+    { id: "bi-2", subjectId: biology },
+    { id: "ch-1", subjectId: Subject.Id.make("demo-ch") },
+    { id: "ma-1", subjectId: math },
+    { id: "ag", subjectId: undefined },
+  ];
+
+  it("keeps every course of a Prüfungsfach in the Qualifikationsphase, through Jahrgang 13", () => {
+    for (const gradeLevel of [12, 13] as const) {
+      expect(ExamSubjects.fixed(marks, GradeRules.forTerm(lower, gradeLevel), courses)).toEqual(
+        new Map([
+          ["bi-1", 3],
+          ["bi-2", 3],
+          ["ma-1", 1],
+        ]),
+      );
+    }
+  });
+
+  it("keeps none where Prüfungsfächer don't count: before Jahrgang 12, unmarked, or unknown rules", () => {
+    expect(ExamSubjects.fixed(marks, GradeRules.forTerm(lower, 11), courses).size).toBe(0);
+    expect(ExamSubjects.fixed(new Map(), GradeRules.forTerm(lower, 13), courses).size).toBe(0);
+    expect(ExamSubjects.fixed(marks, GradeRules.forTerm({}, 13), courses).size).toBe(0);
   });
 });

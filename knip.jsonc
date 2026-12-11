@@ -26,15 +26,19 @@
       "ignoreDependencies": ["@expo-google-fonts/nunito"],
     },
     "apps/e2e": {
-      // Playwright runs the scenarios of playwright.config.ts, whose plugin knip enables only for
-      // `@playwright/test`.
-      "entry": ["playwright.config.ts", "src/scenarios/*.e2e.ts"],
+      // Playwright runs the scenarios and global setup of playwright.config.ts, whose plugin knip
+      // enables only for `@playwright/test`.
+      "entry": ["playwright.config.ts", "src/scenarios/*.e2e.ts", "src/server/AppServed.setup.ts"],
     },
     "packages/ui": {
       // Metro bundles `X.web.tsx` in place of the `X.tsx` a relative import names, for the web.
       "entry": ["src/*.web.{ts,tsx}"],
       // `fonts.css` imports the font, and `vp` runs the tests without a config file.
       "ignoreDependencies": ["@fontsource-variable/nunito", "vite-plus"],
+    },
+    "packages/sqlite-wasm": {
+      // `vp run update` builds the wasm with Nix and copies it with coreutils, which npm doesn't install.
+      "ignoreBinaries": ["nix", "install"],
     },
     "packages/domain-ui": {
       // `vp` runs the tests without a config file.

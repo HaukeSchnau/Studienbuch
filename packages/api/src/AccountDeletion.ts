@@ -3,9 +3,19 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
 
 // "Konto löschen": the signed-in account deletes itself (Art. 17 DSGVO), and a device whose
-// session ended learns whether that was the reason, so it wipes itself too.
+// session ended learns whether that or "Gerät entfernen" was the reason, so it wipes itself too.
 
 export * as AccountDeletion from "./AccountDeletion.ts";
+
+/** Why a session ended that leaves its device nothing to keep. */
+export const Ending = Schema.Literals([
+  // "Konto löschen", on this device or another.
+  "accountDeleted",
+  // "Gerät entfernen" on another device of the account (`Devices.remove`).
+  "deviceRemoved",
+]);
+
+export type Ending = typeof Ending.Type;
 
 /** The request carries no valid session. */
 export class SignedOut extends Schema.TaggedError<SignedOut, { readonly brand: unique symbol }>()(
@@ -38,8 +48,14 @@ export const Rpcs = RpcGroup.make(
    */
   Rpc.make("AccountDeletion.delete", { error: Schema.Union([SignedOut, NotFresh, DemoAccount]) }),
   /**
-   * Whether the request's bearer token belonged to an account that was deleted. A device asks once
-   * its session ended, with the token it still holds, and wipes itself on `true`.
+   * Whether the request's bearer token belonged to an account that was deleted or a device that
+   * was removed. The release before `endedBy` asks this once its session ended, with the token it
+   * still holds, and wipes itself on `true`.
    */
   Rpc.make("AccountDeletion.deleted", { success: Schema.Boolean, error: Unavailable }),
+  /**
+   * Why the request's bearer token's session ended, if the device should wipe itself: `null` for
+   * an expiry, a sign-out or any other end, after which the device keeps its data (D27).
+   */
+  Rpc.make("AccountDeletion.endedBy", { success: Schema.NullOr(Ending), error: Unavailable }),
 );

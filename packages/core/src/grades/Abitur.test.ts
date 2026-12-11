@@ -66,11 +66,23 @@ const project = (
   marked: ReadonlyArray<string>,
   estimated: ReadonlySet<string> = new Set(),
   levels: ReadonlyArray<number> = [12, 12, 13, 13],
+  results: Readonly<Record<string, number>> = {},
 ) =>
   Abitur.project({
     halbjahre: halbjahre(subjects, estimated, levels),
     examSubjects: marks(...marked),
+    results: new Map(Object.entries(results)),
   });
+
+/** The exams as the card lists them: an entered result, "≈" and the mean, or "–" without one. */
+const exams = (projection: Abitur.Projection) =>
+  projection.exams.map(
+    ({ subject, points, estimated }) =>
+      `${subject} ${estimated ? "≈ " : ""}${Option.match(points, {
+        onNone: () => "–",
+        onSome: (each) => BigDecimal.format(BigDecimal.round(each, { scale: 1 })),
+      })}`,
+  );
 
 const p = ["ma", "bi", "en", "ge", "de"] as const;
 
@@ -81,16 +93,61 @@ describe("Abitur.project", () => {
     // P1 and P2: 2 × (11 + 12 + 10 + 11) + 2 × (9 + 10 + 11 + 10) = 168. P3 to P5: 38 + 38/3,
     // 24 + 8 and 31 + 31/3 make 124. The other 11 results make 109, and 109/11 the twelfth.
     // Block I = 292 + 118,9 = 411. The exams: 11 + 10 + 12,67 + 8 + 10,33 = 52, so Block II 208.
-    expect(project(mathsAndScience, p)).toEqual(
-      Abitur.Projection.Projected({
-        blockI: { points: 411, estimated: true },
-        blockII: 208,
-        total: 619,
-        grade: Option.some(22),
-        shortfalls: [],
-        halbjahre: 3,
-      }),
-    );
+    const projection = project(mathsAndScience, p);
+
+    expect(projection).toMatchObject({
+      blockI: { points: 411, estimated: true },
+      blockII: { points: 208, estimated: true },
+      total: 619,
+      grade: Option.some(22),
+      shortfalls: [],
+      halbjahre: 3,
+    });
+
+    expect(exams(projection)).toEqual(["ma ≈ 11", "bi ≈ 10", "en ≈ 12.7", "ge ≈ 8", "de ≈ 10.3"]);
+  });
+
+  it("counts each entered exam result instead of its estimate, and Block II is exact once all five are in", () => {
+    // Mathematik's 14 replaces its ≈ 11: 52 + 3 = 55, so Block II 220.
+    expect(project(mathsAndScience, p, new Set(), undefined, { ma: 14 })).toMatchObject({
+      blockII: { points: 220, estimated: true },
+      total: 631,
+    });
+
+    // The research's 11, 10, 12, 8 and 10: Block II = 4 × 51 = 204, E = 615, so 2,2.
+    const entered = project(mathsAndScience, p, new Set(), undefined, {
+      ma: 11,
+      bi: 10,
+      en: 12,
+      ge: 8,
+      de: 10,
+      // Kunst is no Prüfungsfach, so its result counts nowhere.
+      ku: 15,
+    });
+
+    expect(entered).toMatchObject({
+      blockI: { points: 411, estimated: true },
+      blockII: { points: 204, estimated: false },
+      total: 615,
+      grade: Option.some(22),
+    });
+
+    expect(exams(entered)).toEqual(["ma 11", "bi 10", "en 12", "ge 8", "de 10"]);
+  });
+
+  it("fails § 15 Abs. 3 on the entered results when the estimates passed", () => {
+    const subjects = { ...Object.fromEntries(p.map((each) => [each, four(10)])), ku: four(10) };
+
+    expect(project(subjects, p)).toMatchObject({ shortfalls: [], grade: Option.some(23) });
+
+    // Two exams of five at 5 or more, though Block II = 4 × 31 = 124 still passes.
+    expect(
+      project(subjects, p, new Set(), undefined, { ma: 4, bi: 3, en: 4, ge: 10, de: 10 }),
+    ).toMatchObject({
+      blockII: { points: 124, estimated: false },
+      shortfalls: ["ExamsBelowFive"],
+      grade: Option.none(),
+    });
   });
 
   it("is exact in Block I once four Halbjahre hold Gesamtnoten, and counts only the twelve best others", () => {
@@ -104,16 +161,14 @@ describe("Abitur.project", () => {
     // 2 × 40 + 2 × 40 + 3 × 40 = 280, and twelve 12s are 144. The two 3s stay out.
     expect(
       project({ ...Object.fromEntries(p.map((each) => [each, four(10)])), ...others }, p),
-    ).toEqual(
-      Abitur.Projection.Projected({
-        blockI: { points: 424, estimated: false },
-        blockII: 200,
-        total: 624,
-        grade: Option.some(22),
-        shortfalls: [],
-        halbjahre: 4,
-      }),
-    );
+    ).toMatchObject({
+      blockI: { points: 424, estimated: false },
+      blockII: { points: 200, estimated: true },
+      total: 624,
+      grade: Option.some(22),
+      shortfalls: [],
+      halbjahre: 4,
+    });
   });
 
   it("marks Block I as estimated while one Halbjahr's Stand is", () => {
@@ -155,16 +210,14 @@ describe("Abitur.project", () => {
   it("names every rule of § 15 Abs. 2 and 3 a weak projection breaks, and gives no grade", () => {
     expect(
       project({ ...Object.fromEntries(p.map((each) => [each, four(4)])), ku: four(4) }, p),
-    ).toEqual(
-      Abitur.Projection.Projected({
-        blockI: { points: 160, estimated: true },
-        blockII: 80,
-        total: 240,
-        grade: Option.none(),
-        shortfalls: ["BelowFive", "FirstThreeBelowFive", "BlockI", "ExamsBelowFive", "BlockII"],
-        halbjahre: 4,
-      }),
-    );
+    ).toMatchObject({
+      blockI: { points: 160, estimated: true },
+      blockII: { points: 80, estimated: true },
+      total: 240,
+      grade: Option.none(),
+      shortfalls: ["BelowFive", "FirstThreeBelowFive", "BlockI", "ExamsBelowFive", "BlockII"],
+      halbjahre: 4,
+    });
 
     // Outside P1 to P5 a 0 stays out, as the student would leave it.
     expect(project({ ...mathsAndScience, ph: [7, 0, 8] }, p)).toMatchObject({
@@ -177,20 +230,35 @@ describe("Abitur.project", () => {
     });
   });
 
-  it("asks for the Prüfungsfächer still unmarked", () => {
+  it("asks for the Prüfungsfächer still unmarked, and keeps the marked ones' exams in reach", () => {
+    expect(exams(project(mathsAndScience, ["ma", "bi"], new Set(), undefined, { ma: 12 }))).toEqual(
+      ["ma 12", "bi ≈ 10"],
+    );
+
     expect(project(mathsAndScience, ["ma", "bi"])).toEqual(
-      Abitur.Projection.Unmarked({ missing: [3, 4, 5] }),
+      Abitur.Projection.Unmarked({ missing: [3, 4, 5], exams: expect.any(Array) }),
     );
   });
 
   it("waits for a Prüfungsfach without a result, and for a first other result", () => {
     expect(project({ ...mathsAndScience, ge: [] }, p)).toEqual(
-      Abitur.Projection.Waiting({ subjects: [{ examSubject: 4, subject: "ge" }], others: false }),
+      Abitur.Projection.Waiting({
+        subjects: [{ examSubject: 4, subject: "ge" }],
+        others: false,
+        exams: expect.any(Array),
+      }),
     );
 
     expect(project({ ma: [11], bi: [9], en: [13], ge: [8], de: [10] }, p)).toEqual(
-      Abitur.Projection.Waiting({ subjects: [], others: true }),
+      Abitur.Projection.Waiting({ subjects: [], others: true, exams: expect.any(Array) }),
     );
+  });
+
+  it("lists the exams while it waits, so their results can be entered before every Stand is", () => {
+    const waiting = project({ ma: [11, 12], ge: [] }, p, new Set(), undefined, { ma: 13, ge: 9 });
+
+    expect(waiting._tag).toBe("Waiting");
+    expect(exams(waiting)).toEqual(["ma 13", "bi ≈ –", "en ≈ –", "ge 9", "de ≈ –"]);
   });
 });
 

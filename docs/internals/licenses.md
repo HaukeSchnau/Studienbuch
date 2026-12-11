@@ -8,7 +8,7 @@ The npm packages come from the builds themselves: the three platforms' source ma
 
 `native.json`'s `reviewed` lists the packages with native code or wasm whose compiled-in libraries the entries account for. A package that links natively but isn't listed fails `licenses/NativeLicenses.test.ts` in CI, and both the generator and `build:web` (`licenses/check-wasm.mts`) refuse a wasm file from an unlisted package, or one of our own whose path isn't listed. Both catch a new package, not a new version. The same test fails when `Licenses.json` misses an entry of `native.json`, so the list gets written again after each edit.
 
-Look again after a bump of Expo's SDK, React Native, `react-native-quick-crypto`, `expo-sqlite`, `expo-updates`, `react-native-passkeys` or `@journeyapps/wa-sqlite`, and when adding a package to `reviewed`. Compare what the steps below find with the entries, and update versions and texts.
+Look again after a bump of Expo's SDK, React Native, `react-native-quick-crypto`, `expo-sqlite`, `expo-updates`, `react-native-passkeys` or `@journeyapps/wa-sqlite` (with `nix/sqlite-wasm.nix`), and when adding a package to `reviewed`. Compare what the steps below find with the entries, and update versions and texts.
 
 ## How to find them
 
@@ -34,4 +34,4 @@ Look again after a bump of Expo's SDK, React Native, `react-native-quick-crypto`
 
   The checked-in file has trailing spaces and repeated blank lines removed (`sed -e 's/[[:space:]]*$//' | cat -s`).
 
-- **Web.** The web export's `assets/__node_modules/…` holds each wasm file under its package. `mc-wa-sqlite.wasm` carries SQLite, SQLite3 Multiple Ciphers (its `MC_SQLITE_VERSION` and sources), PowerSync's core (its `powersync-version`) with Rust's `core` and `alloc` and its crates, which `cargo tree --locked -p powersync_loadable --no-default-features --features 'static nightly' -e normal,no-proc-macro --target wasm32-unknown-unknown` lists in PowerSync's repository (its `tool/build_wasm.sh` builds that), and Emscripten's runtime with musl.
+- **Web.** The web export's `assets/__node_modules/…` holds each wasm file under its package, and `assets/__packages/…` under a workspace package. `mc-wa-sqlite.wasm` from `packages/sqlite-wasm` carries what `nix/sqlite-wasm.nix` compiles in: SQLite and SQLite3 Multiple Ciphers (the amalgamation it fetches, with Multiple Ciphers' sources for its ciphers), SQLite's `extension-functions.c`, and Emscripten's runtime with musl, at nixpkgs' version.

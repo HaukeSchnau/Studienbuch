@@ -3,8 +3,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, layer } from "@effect/vitest";
 import { Access } from "@stu/api/Access";
 import { Accounts } from "@stu/api/Accounts";
-import { School } from "@stu/core";
-import { Ports } from "@stu/sync/server";
+import { School, Studienbuch } from "@stu/core";
+import { Ports, SyncServer } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
 import { desc, eq } from "drizzle-orm";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -13,9 +13,9 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Headers from "effect/http/Headers";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -32,6 +32,7 @@ import { AccountLock } from "../account/AccountLock.ts";
 import { Deletion } from "../account/Deletion.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { Database } from "../infra/database/Database.ts";
+import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { Migrations } from "../infra/database/Migrations.ts";
 import { Mail } from "../infra/mail/Mail.ts";
 import { MailTables } from "../infra/mail/MailTables.ts";
@@ -891,6 +892,12 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               ["POST", "/forget-password/email-otp"],
               ["POST", "/verify-password"],
               ["POST", "/delete-user"],
+              ["GET", "/error?error=state_mismatch"],
+              ["GET", "/callback/google?state=x&code=y"],
+              ["POST", "/callback/google"],
+              ["GET", "/reset-password/x?callbackURL="],
+              ["POST", "/sign-in/social"],
+              ["POST", "/link-social"],
             ] as const,
             ([method, path]) =>
               Effect.map(
@@ -900,21 +907,58 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             { concurrency: 1 },
           );
 
-          assert.deepStrictEqual(statuses, [404, 404, 404, 404, 404, 404, 404, 404]);
+          assert.deepStrictEqual(
+            statuses,
+            Array.from({ length: 14 }, () => 404),
+          );
         }),
       );
 
-      it.effect("sends its error page with a policy that loads nothing and runs no script", () =>
+      it.effect("answers with a policy that allows nothing", () =>
         Effect.gen(function* () {
           const client = yield* HttpClient.HttpClient;
-          // Better Auth redirects to `/` instead when NODE_ENV is "production".
-          const page = yield* client.get(`${Accounts.path}/error`);
+          const answer = yield* client.get(`${Accounts.path}/ok`);
 
           assert.strictEqual(
-            page.headers["content-security-policy"],
-            "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; style-src 'unsafe-inline'",
+            answer.headers["content-security-policy"],
+            "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
           );
-        }).pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" })),
+        }),
+      );
+
+      it.effect("a session check that doesn't answer dies at its deadline", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const resolver = yield* Ports.SessionResolver;
+          const token = yield* signUp("lena.deadline@example.org");
+          const held = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+
+          // Better Auth's read of the session waits behind this lock.
+          const holder = yield* Effect.forkChild(
+            sql.withTransaction(
+              Effect.gen(function* () {
+                yield* sql`lock table auth_session in access exclusive mode`;
+                yield* Deferred.succeed(held, undefined);
+                yield* Deferred.await(release);
+              }),
+            ),
+          );
+
+          yield* Deferred.await(held);
+          const checking = yield* Effect.forkChild(resolver.resolve(bearer(token)));
+          yield* DatabaseTesting.someoneWaits;
+          // Before the auth pool's own lock timeout ends the wait in real time.
+          yield* TestClock.adjust("10 seconds");
+          const exit = yield* Fiber.await(checking);
+          yield* Deferred.succeed(release, undefined);
+          yield* Fiber.join(holder);
+
+          assert.instanceOf(
+            Result.getOrUndefined(Exit.findDefect(exit)),
+            Auth.SessionCheckTimedOut,
+          );
+        }),
       );
 
       it.effect("tells the resolver when a session ends at sign-out", () =>
@@ -1034,6 +1078,89 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
             assert.deepStrictEqual([old.status, renewed.status], [401, 200]);
           }),
+      );
+
+      // Every tester and App Review share a persona, so none of them may lock out the others (D98).
+      it.effect("keeps a demo account's password and every other device's session", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const resolver = yield* Ports.SessionResolver;
+          const email = "lena.demo@example.org";
+          const first = yield* signUp(email);
+          const second = yield* call("POST", "/sign-in/email", { body: { email, password } });
+          const user = yield* userOf(email);
+          const other = yield* resolver.resolve(bearer(second.token ?? ""));
+
+          const [raw] = yield* sql<{ readonly token: string }>`
+            select token from auth_session
+            where id = ${Option.getOrElse(
+              Option.map(other, (found) => found.sessionId),
+              () => "",
+            )}
+          `;
+
+          // A code mailed before the account became one counts as little as any other.
+          yield* call("POST", "/email-otp/request-password-reset", { body: { email } });
+          const code = yield* resetCodeFor(email);
+
+          yield* sql`insert into demo_account (account_id, persona) values (${user?.id ?? ""}, 'auth-test')`;
+
+          const refused = yield* Effect.forEach(
+            [
+              call("POST", "/change-password", {
+                token: first,
+                body: { currentPassword: password, newPassword: "noch-laenger-456" },
+              }),
+              call("POST", "/revoke-session", { token: first, body: { token: raw?.token ?? "" } }),
+              call("POST", "/revoke-sessions", { token: first, body: {} }),
+              call("POST", "/revoke-other-sessions", { token: first, body: {} }),
+            ],
+            (answer) => Effect.map(answer, ({ status, json }) => ({ status, json })),
+            { concurrency: 1 },
+          );
+
+          const reset = yield* call("POST", "/email-otp/reset-password", {
+            body: { email, otp: code, password: "ganz-neu-4567" },
+          });
+
+          // A password too short gets the same answer for every address, the demo's too.
+          const tooShort = yield* Effect.forEach(
+            [email, "nobody.here@example.org"],
+            (address) =>
+              call("POST", "/email-otp/reset-password", {
+                body: { email: address, otp: code, password: "kurz" },
+              }),
+            { concurrency: 1 },
+          );
+
+          const signedOut = yield* call("POST", "/sign-out", { body: {}, token: first });
+
+          const again = yield* call("POST", "/sign-in/email", { body: { email, password } });
+
+          assert.deepStrictEqual(
+            refused,
+            refused.map(() => ({
+              status: 403,
+              json: {
+                code: "DEMO_ACCOUNT",
+                message:
+                  "Every tester shares this demo account, so it keeps its password and sessions",
+              },
+            })),
+          );
+          assert.strictEqual(
+            `${reset.status} ${reset.text}`,
+            `400 {"message":"Invalid OTP","code":"INVALID_OTP"}`,
+          );
+          assert.deepStrictEqual(
+            tooShort.map((answer) => `${answer.status} ${answer.text}`),
+            tooShort.map(() => `400 {"message":"Password too short","code":"PASSWORD_TOO_SHORT"}`),
+          );
+          assert.isTrue(Option.isSome(yield* resolver.resolve(bearer(second.token ?? ""))));
+          assert.strictEqual(signedOut.status, 200);
+          assert.isTrue(Option.isNone(yield* resolver.resolve(bearer(first))));
+          assert.strictEqual(again.status, 200);
+        }),
       );
 
       // The answer, and how long it takes, must not tell whether an address has an account.
@@ -2181,6 +2308,91 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             );
           }),
       );
+      it.effect(
+        "confirms nothing when a confirmation's admission fails, and the same code then admits the account",
+        () =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const email = "lena.admission@example.org";
+            const code = yield* freshCode;
+            const held = yield* code.reserve;
+
+            yield* call("POST", "/sign-up/email", {
+              body: { email, password, name: "" },
+              reservation: held,
+            });
+
+            const confirm = Effect.flatMap(codeFor(email), (otp) =>
+              call("POST", "/email-otp/verify-email", {
+                body: { email, otp, password },
+                reservation: held,
+              }),
+            );
+
+            const state = Effect.flatMap(
+              sql<{ readonly confirmed: boolean; readonly schools: number }>`
+                select u."emailVerified" as confirmed,
+                  (select count(*)::int from school_access a where a.account_id = u.id) as schools
+                from auth_user u where u.email = ${email}
+              `,
+              ([user]) => Effect.map(code.uses, (uses) => ({ ...user, uses })),
+            );
+
+            const failed = yield* admissionsFail(confirm);
+            const left = yield* state;
+
+            // The app asks after an error: only a confirmed address takes the sign-up's password.
+            const signedIn = yield* call("POST", "/sign-in/email", { body: { email, password } });
+            const retried = yield* confirm;
+
+            assert.deepStrictEqual(
+              {
+                failed: failed.status,
+                left,
+                signedIn: signedIn.status,
+                retried: retried.status,
+                admitted: yield* state,
+              },
+              {
+                failed: 500,
+                left: { confirmed: false, schools: 0, uses: 0 },
+                signedIn: 401,
+                retried: 200,
+                admitted: { confirmed: true, schools: 1, uses: 1 },
+              },
+            );
+          }),
+      );
+      it.effect(
+        "admits a passkey sign-up whose admission failed on the admissions job's next run",
+        () =>
+          Effect.gen(function* () {
+            const code = yield* freshCode;
+            const reservation = yield* code.reserve;
+            const { registered } = yield* admissionsFail(passkeySignUp(reservation));
+            const account = yield* accountOf(registered.token);
+            const left = { schools: (yield* kept(account)).schools, uses: yield* code.uses };
+
+            yield* Effect.provide(AccessCodes.admitPending, SyncServer.writers(Studienbuch.schema));
+
+            assert.deepStrictEqual(
+              {
+                registered: registered.status,
+                signedIn: Option.isSome(account),
+                left,
+                kept: yield* kept(account),
+                uses: yield* code.uses,
+              },
+              {
+                registered: 200,
+                signedIn: true,
+                left: { schools: 0, uses: 1 },
+                kept: { placeholder: true, name: "", schools: 1 },
+                uses: 1,
+              },
+            );
+          }),
+      );
       it.effect("makes one account of a code's last use, however many sign-ups race for it", () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -2509,10 +2721,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
     });
 
     // Giving a client's count back reads the access code after Better Auth answered, and failing
-    // to give it back mustn't turn that answer into an error the student tries again after.
+    // to give it back mustn't turn that answer into an error the student tries again after. A
+    // confirmation reads the code to admit the account, so without it nothing is confirmed.
     it.layer(server("development", {}, accessCodesGone))((it) => {
       it.effect(
-        "answers a sign-up and its confirmation that went through, though the database fails after the mail",
+        "answers a sign-up that went through though the database fails after the mail, and confirms no address it can't admit",
         () =>
           Effect.gen(function* () {
             const email = "lena.ausfall@example.org";
@@ -2534,7 +2747,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 confirmed: confirmed.status,
                 signedIn: confirmed.token !== undefined,
               },
-              { signedUp: 200, confirmed: 200, signedIn: true },
+              { signedUp: 200, confirmed: 500, signedIn: false },
             );
           }),
       );

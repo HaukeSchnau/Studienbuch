@@ -76,7 +76,7 @@ export interface Device {
   readonly fired: Effect.Effect<ReadonlyArray<Faults.Event>>;
   /** Every line the engine logged so far. Its spans stay unrecorded, as the app records none. */
   readonly lines: () => ReadonlyArray<string>;
-  /** Runs an effect on the device's database. */
+  /** Runs an effect on the device's database, outside the engine: no stop counts or stops it. */
   readonly sql: <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) => Effect.Effect<A, E>;
   /** The ids of the notes the device shows, in id order. */
   readonly notes: Effect.Effect<ReadonlyArray<string>, never, SqlClient.SqlClient>;
@@ -207,6 +207,12 @@ const devicePlatform = (before: DeviceSqlite.Before, seed: string) =>
     Layer.orDie,
   );
 
+/**
+ * Set on the run's own statements on a device's database. A stop counts only the engine's, as a
+ * crash ends only the engine: one of the run's that stopped would hold the database for good.
+ */
+const RunsOwn = Context.Reference<boolean>("World/RunsOwn", { defaultValue: () => false });
+
 /** A value SQLite stores. */
 type Cell = string | number | bigint | Uint8Array | null;
 
@@ -292,10 +298,11 @@ const makeDevice = Effect.fnUntraced(function* (
 
   // Counts statements, follows the transaction and stops where `stopBefore` asked.
   const before = (text: string) =>
-    Effect.suspend(() => {
-      statements += 1;
+    Effect.flatMap(Effect.service(RunsOwn), (own) => {
+      if (!own) statements += 1;
 
       const reached =
+        !own &&
         stop !== undefined &&
         (stop.at instanceof RegExp ? stop.at.test(text) : statements >= stop.at);
 
@@ -330,7 +337,7 @@ const makeDevice = Effect.fnUntraced(function* (
   const recorder = yield* Recorder.make;
 
   const sql = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
-    Effect.provide(effect, platform);
+    Effect.provide(effect, platform).pipe(Effect.provideService(RunsOwn, true));
 
   const transport = faults.transport(
     network.transport({

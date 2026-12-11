@@ -3,8 +3,8 @@ import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import type { ReactNode } from "react";
 
-/** Why a Noten screen shows no grades, or no way to enter one, in a card. */
-export function GradeNotice({
+/** Why a screen shows nothing, or no way to add something, in a card. */
+export function Notice({
   title,
   text,
   action,
@@ -28,8 +28,8 @@ export function GradeNotice({
   );
 }
 
-/** What the Noten screens say while the device has no key to the notebook. */
-export const locked = {
+/** What a screen of the notebook's encrypted `content`, such as "Deine Noten", says while locked. */
+export const locked = (content: string) => ({
   title: "Dein Notizbuch ist gesperrt",
-  text: "Deine Noten sind verschlüsselt. Entsperr dein Notizbuch, dann stehen sie hier.",
-} as const;
+  text: `${content} sind verschlüsselt. Entsperr dein Notizbuch, dann stehen sie hier.`,
+});

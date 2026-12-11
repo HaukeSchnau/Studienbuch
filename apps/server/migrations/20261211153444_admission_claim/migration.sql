@@ -1,0 +1,2 @@
+ALTER TABLE "access_reservation" ADD COLUMN "pending_account" text;--> statement-breakpoint
+CREATE INDEX "access_reservation_pending" ON "access_reservation" ("pending_account") WHERE pending_account is not null;

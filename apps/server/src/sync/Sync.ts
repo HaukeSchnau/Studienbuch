@@ -32,6 +32,8 @@ export const accountKeys = Layer.effect(
     Ports.AccountKeys.of({
       newest: (account) =>
         KeyStore.newest(account).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      renewing: (account) =>
+        KeyStore.renewalDue(account).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
     }),
   ),
 );

@@ -1,11 +1,12 @@
-// One tab owns a device's database in the browser (ADR 0014). The owner holds a Web Lock for its
-// document's lifetime, and the browser drops it with the document, its SQLite worker and their
-// OPFS handles. Other tabs of the device park. "Hier verwenden" asks the owner over a
-// BroadcastChannel to reload into the parked state, then waits for the lock.
+// One tab owns a device's database in the browser (ADR 0014), holding a Web Lock that the browser
+// drops with the document, its SQLite worker and their OPFS handles. Other tabs park. "Hier
+// verwenden" asks the owner over a BroadcastChannel to reload into the parked state, then waits for
+// the lock; an owner that holds what only its memory has (`useHold`) refuses with its reason.
 
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { use, useState } from "react";
+import { use, useEffect, useState } from "react";
 
 export * as TabOwner from "./TabOwner.ts";
 
@@ -21,12 +22,34 @@ const lockName = (device: string) => `studienbuch:${device}`;
 const parkedKey = (device: string) => `studienbuch:${device}:parked`;
 const release = "release";
 
+/** The owner's answer to `release` while it holds something (`useHold`). */
+const Refused = Schema.Struct({ refused: Schema.String });
+
+const refusal = Schema.decodeUnknownOption(Refused);
+
+const holds = new Map<string, string>();
+
 const holdUntilTheDocumentDies = () => new Promise<void>(() => {});
 
 const releaseWhenAsked = (device: string) => {
-  new BroadcastChannel(lockName(device)).addEventListener("message", (event) => {
+  const channel = new BroadcastChannel(lockName(device));
+
+  channel.addEventListener("message", (event) => {
     if (event.data !== release) return;
-    sessionStorage.setItem(parkedKey(device), "1");
+
+    const held = holds.get(device);
+
+    if (held !== undefined) {
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel takes no target origin
+      channel.postMessage(Refused.make({ refused: held }));
+
+      return;
+    }
+
+    // Parked only once the document goes: a reload the person cancels keeps this tab the owner.
+    window.addEventListener("pagehide", () => sessionStorage.setItem(parkedKey(device), "1"), {
+      once: true,
+    });
     window.location.reload();
   });
 };
@@ -72,38 +95,81 @@ export const own = (device: string) =>
     (ownership) => (ownership === "owner" ? Effect.void : Effect.fail(InUse.make({ device }))),
   );
 
-/** "Hier verwenden": the owner reloads into the parked state. Resolves once this tab owns the device. */
+/**
+ * "Hier verwenden": the owner reloads into the parked state, and this tab owns the device once it
+ * has gone. An owner that holds something stays and names it, and this tab stays parked.
+ */
 export const takeOver = (device: string) => {
   sessionStorage.removeItem(parkedKey(device));
 
-  return new Promise<void>((resolve) => {
-    void navigator.locks.request(lockName(device), () => {
-      releaseWhenAsked(device);
-      claims.set(device, Promise.resolve("owner"));
-      resolve();
+  const channel = new BroadcastChannel(lockName(device));
+  const asking = new AbortController();
 
-      return holdUntilTheDocumentDies();
+  return new Promise<Option.Option<string>>((resolve) => {
+    channel.addEventListener("message", (event) => {
+      const refused = refusal(event.data);
+
+      if (Option.isNone(refused)) return;
+
+      asking.abort();
+      channel.close();
+      resolve(Option.some(refused.value.refused));
     });
-    const channel = new BroadcastChannel(lockName(device));
+
+    navigator.locks
+      .request(lockName(device), { signal: asking.signal }, () => {
+        // The owner refused and let go before the abort reached the queue.
+        if (asking.signal.aborted) return undefined;
+
+        channel.close();
+        releaseWhenAsked(device);
+        claims.set(device, Promise.resolve("owner"));
+        resolve(Option.none());
+
+        return holdUntilTheDocumentDies();
+      })
+      .catch(() => {
+        // Aborted after a refusal, which resolved already.
+      });
+
     // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel takes no target origin
     channel.postMessage(release);
-    channel.close();
   });
 };
 
 /**
+ * Keeps this tab the owner of `device` while mounted, for what only this tab's memory holds:
+ * another tab's "Hier verwenden" shows `reason` instead of taking over.
+ */
+export function useHold(device: string, reason: string) {
+  useEffect(() => {
+    holds.set(device, reason);
+
+    return () => {
+      holds.delete(device);
+    };
+  }, [device, reason]);
+}
+
+/**
  * This tab's ownership of `device`, for the gate that renders the app only in the owner. Suspends
  * until the browser answers the first claim. `takeOver` is "Hier verwenden": the state reads
- * "taking over" until the other tab let go, then "owner".
+ * "taking over" until the other tab let go, then "owner", or "parked" again with the owner's reason
+ * in `refused`.
  */
 export function useOwnership(device: string) {
   const [state, setState] = useState<Ownership | "taking over">(use(claim(device)));
+  const [refused, setRefused] = useState(Option.none<string>());
 
   return {
     state,
+    refused,
     takeOver: () => {
       setState("taking over");
-      void takeOver(device).then(() => setState("owner"));
+      void takeOver(device).then((answer) => {
+        setRefused(answer);
+        setState(Option.isNone(answer) ? "owner" : "parked");
+      });
     },
   };
 }

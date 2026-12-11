@@ -21,6 +21,8 @@ const choices = (classId?: string): Onboarding.TermChoices => ({
   offerings: [],
   courses: new Map(),
   subjects: new Map(),
+  settings: {},
+  examSubjects: new Map(),
   enrollment: Option.some({
     termId: term,
     gradeLevel: 11,
@@ -41,6 +43,7 @@ const ready = (
         profile: { displayName: "Lena Beispiel" },
         term: Option.some(choices("c11")),
         refused: Option.none(),
+        examSubjects: new Map(),
         ...snapshot,
       },
     }),

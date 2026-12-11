@@ -23,13 +23,33 @@ export const Draft = Schema.Struct({
 
 export type Draft = typeof Draft.Type;
 
-const sameDraft = Schema.toEquivalence(Draft);
-
 /**
- * Whether the draft `now` still holds just what a save submitted. Only then may the save drop it:
- * a field typed after the press would otherwise go without being saved.
+ * What the student typed after a save's press: the fields of the draft `now` that differ from what
+ * the save submitted. The draft keeps only these, since a saved field that stayed touched would
+ * overwrite another device's newer value at the next save. Empty once the draft may go.
  */
-export const unchangedSince = (submitted: Draft, now: Draft): boolean => sameDraft(submitted, now);
+export const typedSince = (submitted: Draft, now: Draft): Draft => {
+  const typed: { -readonly [Field in keyof Draft]: Draft[Field] } = {};
+
+  if (now.courseId !== undefined && now.courseId !== submitted.courseId) {
+    typed.courseId = now.courseId;
+  }
+
+  if (now.title !== undefined && now.title !== submitted.title) typed.title = now.title;
+
+  if (now.description !== undefined && now.description !== submitted.description) {
+    typed.description = now.description;
+  }
+
+  if (
+    now.dueOn !== undefined &&
+    (submitted.dueOn === undefined || CivilTime.order(now.dueOn, submitted.dueOn) !== 0)
+  ) {
+    typed.dueOn = now.dueOn;
+  }
+
+  return typed;
+};
 
 const empty: Values = { courseId: null, title: "", description: "", dueOn: null };
 
@@ -137,6 +157,28 @@ export const dueDays = (
   kept: current?.dueOn,
 });
 
+const courseAllowed = (courseId: string, context: Context) =>
+  context.offered.includes(courseId) || context.current?.courseId === courseId;
+
+const dayAllowed = (dueOn: CivilTime.PlainDate, context: Context) =>
+  Pickable.contains(dueDays(context.today, context.current), dueOn);
+
+/**
+ * Why "Speichern" stays disabled when the sheet can't show it: a course or day picked before that
+ * the sheet no longer offers, as in a draft kept from an earlier day.
+ */
+export const problem = (values: Values, context: Context): string | undefined => {
+  if (values.courseId !== null && !courseAllowed(values.courseId, context)) {
+    return "Dieser Kurs ist nicht mehr in deiner Kurswahl. Wähl einen anderen.";
+  }
+
+  if (values.dueOn !== null && !dayAllowed(values.dueOn, context)) {
+    return "Diesen Abgabetermin kannst du nicht mehr wählen. Wähl einen neuen.";
+  }
+
+  return undefined;
+};
+
 const decodeTitle = Schema.decodeUnknownOption(Homework.Title);
 const decodeDescription = Schema.decodeUnknownOption(Homework.Description);
 const decodeCourse = Schema.decodeUnknownOption(Course.Id);
@@ -147,15 +189,10 @@ const decodeCourse = Schema.decodeUnknownOption(Course.Id);
  */
 export const decode = (values: Values, context: Context): Option.Option<Valid> => {
   const { courseId, dueOn } = values;
-  const { current } = context;
 
   if (courseId === null || dueOn === null) return Option.none();
 
-  const courseAllowed = context.offered.includes(courseId) || current?.courseId === courseId;
-
-  if (!courseAllowed || !Pickable.contains(dueDays(context.today, current), dueOn)) {
-    return Option.none();
-  }
+  if (!courseAllowed(courseId, context) || !dayAllowed(dueOn, context)) return Option.none();
 
   const description =
     values.description.trim() === ""

@@ -74,6 +74,12 @@ describe("WeekItem.week", () => {
       spans: ["closure 1-1 Brückentag bis Di, 17. November", "unpublished 3-4"],
     },
     {
+      name: "joins neighbouring days the server no longer keeps",
+      today: "2026-12-17",
+      plan: plan({ lessons: [lesson("2026-11-19 08:00-09:30")] }),
+      spans: ["expired 0-2"],
+    },
+    {
       name: "keeps two closures that meet apart",
       plan: plan({
         closures: [
@@ -86,9 +92,9 @@ describe("WeekItem.week", () => {
         "closure 3-4 Weihnachtsferien bis Sa, 9. Januar",
       ],
     },
-  ])("$name", ({ plan, spans }) => {
+  ])("$name", ({ plan, spans, today = "2026-11-16" }) => {
     const shown = WeekItem.week(
-      Timetable.week(plan, monday),
+      Timetable.week(plan, monday, date(today)),
       names,
       moment("2026-11-16", "10:00"),
       [],
@@ -98,7 +104,7 @@ describe("WeekItem.week", () => {
       shown.spans.map((span) =>
         span.kind === "closure"
           ? `closure ${String(span.from)}-${String(span.to)} ${span.name} ${span.until}`
-          : `unpublished ${String(span.from)}-${String(span.to)}`,
+          : `${span.kind} ${String(span.from)}-${String(span.to)}`,
       ),
     ).toEqual(spans);
   });
@@ -119,9 +125,9 @@ describe("WeekItem.week", () => {
       line: undefined,
     },
   ])("draws the line at now $name", ({ now, plan: given, line }) => {
-    expect(WeekItem.week(Timetable.week(given ?? plan(), monday), names, now, []).now).toEqual(
-      line,
-    );
+    expect(
+      WeekItem.week(Timetable.week(given ?? plan(), monday, now.date), names, now, []).now,
+    ).toEqual(line);
   });
 
   it("writes a cell's subject short, or the course's name without a subject", () => {
@@ -133,6 +139,7 @@ describe("WeekItem.week", () => {
             lesson("2026-11-17 08:00-09:30", { course: "AST-1", subject: Option.none() }),
           ],
         }),
+        monday,
         monday,
       ),
       names,
@@ -149,7 +156,7 @@ describe("WeekItem.week", () => {
   it("marks a lesson ahead whose course has homework due that day, in the grid and the day list", () => {
     const homework = [{ id: "h", courseId: "ma", dueOn: date("2026-11-18") }];
     const now = moment("2026-11-16", "10:00");
-    const shown = Timetable.week(plan(), monday);
+    const shown = Timetable.week(plan(), monday, now.date);
 
     expect(WeekItem.week(shown, names, now, homework).cells.map((cell) => cell.homework)).toEqual([
       false,

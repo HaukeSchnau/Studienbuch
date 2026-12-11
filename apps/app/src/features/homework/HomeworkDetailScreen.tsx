@@ -10,6 +10,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { PanelScreen } from "../../ui/PanelScreen.tsx";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
 import { KeysState } from "../keys/KeysState.ts";
@@ -46,7 +47,7 @@ function AccountDetail({ accountId, id }: { readonly accountId: string; readonly
   }
 
   const { today, locked, readable, offline, reading } = status.value;
-  const back = () => HomeworkRoutes.back(router, HomeworkRoutes.list);
+  const back = () => Navigate.back(router, HomeworkRoutes.list);
 
   return (
     <PanelScreen title="Hausaufgaben" onBack={back} status={<OfflineChip offline={offline} />}>

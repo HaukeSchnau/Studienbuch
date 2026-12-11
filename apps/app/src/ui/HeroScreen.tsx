@@ -19,6 +19,8 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Navigate } from "./navigation/Navigate.ts";
+
 export interface HeroScreenProps {
   readonly title: string;
   /** Draws the hand-drawn line under the title, as under "Moin, Lena!". */
@@ -91,11 +93,6 @@ export function HeroScreen({
 
   const firstInStack = navigation.getState()?.routes[0]?.key === route.key;
 
-  const goBack = (fallback: Href) => {
-    if (router.canGoBack()) router.back();
-    else router.replace(fallback);
-  };
-
   return (
     <View style={[styles.screen, { backgroundColor: color.canvas }]}>
       {/* iOS's header has a back button only above another screen of the same stack, so the
@@ -108,7 +105,7 @@ export function HeroScreen({
                 accessibilityRole="button"
                 accessibilityLabel="Zurück"
                 hitSlop={12}
-                onPress={() => goBack(back)}
+                onPress={() => Navigate.back(router, back)}
               >
                 <Icon name="back" color="#FFFFFF" size={28} />
               </Pressable>
@@ -157,7 +154,11 @@ export function HeroScreen({
               : {
                   start:
                     back === undefined || Platform.OS === "ios" ? undefined : (
-                      <Pill icon="back" label="Zurück" onPress={() => goBack(back)} />
+                      <Pill
+                        icon="back"
+                        label="Zurück"
+                        onPress={() => Navigate.back(router, back)}
+                      />
                     ),
                   end: beside ? undefined : actions,
                 }

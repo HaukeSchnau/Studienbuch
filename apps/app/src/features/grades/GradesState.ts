@@ -9,10 +9,12 @@ import {
   type GradeRules,
   Notebook,
   School,
+  Studienbuch,
   Subject,
   Term,
 } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
+import { Sync } from "@stu/sync";
 import { DeviceDatabase, DeviceSchema, type Outbox, SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
@@ -112,6 +114,7 @@ const read = Effect.gen(function* () {
               date: row.date,
               note: row.note,
               endOfTerm: row.endOfTerm === true,
+              scale: row.scale,
               waiting: waiting.has(row.id),
             },
           ]
@@ -137,11 +140,11 @@ const read = Effect.gen(function* () {
   const examSubjects = (yield* Effect.flatMap(
     db.select().from(Device.ExamSubjects),
     decode.examSubjects,
-  )).find((row) => row.space === notebook.id && row.id === ExamSubjects.id);
-
-  const refusals = (yield* SyncClient.refusals.run()).filter((refusal) =>
-    Grade.mutatorNames.has(refusal.name),
+  )).find(
+    (row) => row.space === notebook.id && row.id === Sync.idIn(ExamSubjects.Row, notebook.id),
   );
+
+  const refusals = (yield* SyncClient.refusals.run()).filter(Studienbuch.shownIn("grades"));
 
   return Option.some<Reading>({
     notebook: Notebook.Id.make(notebook.id),
@@ -152,6 +155,7 @@ const read = Effect.gen(function* () {
     grades,
     exams,
     examSubjects: ExamSubjects.bySubject(examSubjects),
+    examResults: ExamSubjects.results(examSubjects),
     refusals,
     courses: new Map(
       courses.map((course) => [
@@ -367,6 +371,23 @@ export const markExamSubject = Atom.family((accountId: string) =>
         notebook,
         subjectId: Subject.Id.make(subjectId),
         examSubject,
+      }),
+    ).pipe(Effect.mapError(unsaved)),
+  ),
+);
+
+/** Enters the Abitur exam result of a Prüfungsfach, or removes it with `null`, on this device at once. */
+export const enterExamResult = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{
+    readonly notebook: Notebook.Id;
+    readonly subjectId: string;
+    readonly points: number | null;
+  }>()(({ notebook, subjectId, points }) =>
+    Effect.flatMap(SyncClient.Service, (sync) =>
+      sync.mutate(ExamSubjects.enterResult, {
+        notebook,
+        subjectId: Subject.Id.make(subjectId),
+        points,
       }),
     ).pipe(Effect.mapError(unsaved)),
   ),
