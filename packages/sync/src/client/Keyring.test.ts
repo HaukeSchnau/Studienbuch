@@ -152,6 +152,25 @@ describe("a start that derives the keys while they change", () => {
     }).pipe(Effect.provide(services)),
   );
 
+  // The engine's own seal and a reconcile can each install a key; an older one must not win.
+  it.effect("an unlock with an older generation keeps the newer key", () =>
+    Effect.gen(function* () {
+      const { secrets, keyring } = yield* slowKeychain;
+      const key = (fill: number) => Redacted.make(new Uint8Array(32).fill(fill));
+      const newer = yield* AccountKey.derive(key(7), Devices.actor, 2);
+      yield* keyring.unlock(newer);
+      yield* keyring.unlock(yield* AccountKey.derive(key(6), Devices.actor, 1));
+
+      assert.deepStrictEqual(
+        {
+          held: Option.map(yield* keyring.account, (each) => each.keys.generation),
+          keychain: Option.map(yield* secrets.get("root-key"), (bytes) => bytes[0]),
+        },
+        { held: Option.some(2), keychain: Option.some(7) },
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
   it.effect("doesn't replace the newer keys an unlock kept", () =>
     Effect.gen(function* () {
       const { keyring, race } = yield* slowKeychain;

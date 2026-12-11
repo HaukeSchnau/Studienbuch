@@ -6,6 +6,7 @@ import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Schedule from "effect/Schedule";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Stream from "effect/Stream";
@@ -153,6 +154,9 @@ export const status = Atom.family((accountId: string) =>
   ),
 );
 
+/** While the server holds the device's entries, a renewal it waits for is tried again this often. */
+const again = Schedule.min([Schedule.exponential("5 seconds"), Schedule.spaced("2 minutes")]);
+
 /** Whether the device holds the notebook's key, as a value that changes only when that does. */
 const holdsKey = Atom.family((accountId: string) =>
   Atom.make((get) => NotebookKeys.unlocked(get(status(accountId)))).pipe(
@@ -171,8 +175,6 @@ export const reconciled = Atom.family((accountId: string) =>
       const online = Option.contains(AsyncResult.value(get(connected(accountId))), true);
 
       if (!online || !Option.contains(get(holdsKey(accountId)), true)) return;
-      // Read to run again whenever the server starts holding entries back.
-      get(retrying(accountId));
 
       const flag = (stands: NotebookKeys.Reconciled) =>
         Effect.sync(() => {
@@ -180,11 +182,13 @@ export const reconciled = Atom.family((accountId: string) =>
           get.set(behind, stands === "behind");
         });
 
-      yield* NotebookKeys.reconcile.pipe(
-        Effect.flatMap(flag),
-        Effect.ignore,
-        Effect.forkIn(yield* AccountEngine.EngineScope),
-      );
+      const once = NotebookKeys.reconcile.pipe(Effect.flatMap(flag), Effect.ignore);
+
+      // Until the server takes the held entries: the hold ending runs this atom again, which
+      // stops the repeat.
+      if (get(retrying(accountId))) return yield* Effect.repeat(once, { schedule: again });
+
+      yield* Effect.forkIn(once, yield* AccountEngine.EngineScope);
     }),
   ),
 );

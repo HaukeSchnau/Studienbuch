@@ -658,9 +658,12 @@ export const make = Effect.fnUntraced(function* (
     const generation = newest?.generation ?? null;
 
     if (generation !== null && generation > own.value.keys.generation) {
-      const renewed = yield* renewTo(generation);
+      yield* renewTo(generation);
+      // Against the key held now, which an unlock may have brought while the seal was asked for.
+      const now = yield* withSuite(keyring.account);
+      const behind = Option.exists(now, (held) => held.keys.generation < generation);
 
-      yield* SubscriptionRef.update(status, (current) => ({ ...current, behind: !renewed }));
+      yield* SubscriptionRef.update(status, (current) => ({ ...current, behind }));
     }
   }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 

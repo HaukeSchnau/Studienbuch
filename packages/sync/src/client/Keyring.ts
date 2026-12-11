@@ -205,8 +205,11 @@ export const make = Effect.fnUntraced(function* (actor: string) {
       }),
     );
 
+    // Outside the lock, which never waits for the database, so a slower older write can't win.
     if (installed) {
-      yield* sql`update sync_meta set key_generation = ${keys.generation} where id = 1`;
+      yield* sql`
+        update sync_meta set key_generation = max(key_generation, ${keys.generation}) where id = 1
+      `;
     }
   });
 
