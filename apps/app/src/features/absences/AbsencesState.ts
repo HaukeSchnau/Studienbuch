@@ -5,6 +5,7 @@ import {
   CourseHistory,
   Enrollment,
   Notebook,
+  Studienbuch,
   Subject,
   Term,
 } from "@stu/core";
@@ -104,9 +105,7 @@ const read = Effect.gen(function* () {
     .filter((row) => row.space === notebook.id)
     .flatMap((row) => row.enrollments);
 
-  const refusals = (yield* SyncClient.refusals.run()).filter((refusal) =>
-    Absence.mutatorNames.has(refusal.name),
-  );
+  const refusals = (yield* SyncClient.refusals.run()).filter(Studienbuch.shownIn("absences"));
 
   return Option.some<Reading>({
     notebook: Notebook.Id.make(notebook.id),

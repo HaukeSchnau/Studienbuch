@@ -11,7 +11,6 @@
  */
 import type { SpaceKey } from "@stu/e2ee";
 import { AccountKey, CryptoSuite, SealedRow } from "@stu/e2ee";
-import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -192,17 +191,6 @@ export const refusals: SyncQuery.SyncQuery<
 > = {
   keys: [keys.refusals],
   run: () => Outbox.rejected,
-};
-
-/** The newest refused command of the mutator named `mutator`, for a screen that shows one. */
-export const latestRefusal: SyncQuery.SyncQuery<
-  string,
-  Option.Option<Outbox.Rejected>,
-  SqlError.SqlError
-> = {
-  keys: [keys.refusals],
-  run: (mutator) =>
-    Effect.map(Outbox.rejected, (all) => Arr.findLast(all, (each) => each.name === mutator)),
 };
 
 /** The commands waiting for the server, oldest first, as the Sync Lab lists them. */

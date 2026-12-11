@@ -176,9 +176,6 @@ const remove = Sync.mutator("absence.delete", {
 
 export { remove as delete };
 
-/** The names of the absence mutators, whose refusals the Fehlzeiten screens show. */
-export const mutatorNames: ReadonlySet<string> = new Set([record.name, remove.name]);
-
 /**
  * What an absence on `days` misses of the lessons in `plan`: each course with a lesson that takes
  * place on them (`Timetable.takingPlace`), with the day of each, sorted by course.
