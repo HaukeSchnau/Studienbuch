@@ -12,8 +12,8 @@ import { Tokens } from "./Tokens.ts";
 import type { KeptFocus } from "./useKeptFocus.ts";
 
 export interface CheckableProps {
-  /** A checkbox toggles; a radio is one option of the `radiogroup` around it. */
-  readonly kind: "checkbox" | "radio";
+  /** A checkbox or a switch toggles; a radio is one option of the `radiogroup` around it. */
+  readonly kind: "checkbox" | "radio" | "switch";
   readonly checked: boolean;
   readonly onPress: () => void;
   /** What a screen reader says where the text inside doesn't, such as the homework's title. */
@@ -27,7 +27,7 @@ export interface CheckableProps {
 }
 
 /**
- * The pressable under every checkbox and choice. It states its role and checked state to
+ * The pressable under every checkbox, switch and choice. It states its role and checked state to
  * VoiceOver, TalkBack and the browser, answers Space and Enter on the web, and takes at least the
  * larger platform minimum as its touch target. Its look comes from `children` and `style`.
  */

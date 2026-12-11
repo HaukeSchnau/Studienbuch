@@ -21,10 +21,7 @@ import { Leaks } from "./Leaks.ts";
 import { Recorder } from "./Recorder.ts";
 import { Simulation } from "./Simulation.ts";
 
-/**
- * Every kind of step at least once but `Misplace`, which waits for fix/sealed-id-guard, in an order
- * where most of them do something.
- */
+/** Every kind of step at least once, in an order where most of them do something. */
 const tour: Simulation.Workload = {
   seed: 7,
   steps: [
@@ -50,6 +47,8 @@ const tour: Simulation.Workload = {
     // Lena's phone on the next build writes over the profile that a set. b holds it unopened, so
     // it can't set it.
     Simulation.Name.make({ device: "a" }),
+    // A pin under the profile's id, which a refuses itself.
+    Simulation.Misplace.make({ device: "a" }),
     Simulation.Sync.make({ device: "a" }),
     Simulation.NewerFormat.make({ account: "lena" }),
     Simulation.Sync.make({ device: "b" }),
@@ -276,23 +275,20 @@ const cases = {
     // a's pin comes back unrefused only if b's unpin deleted the row on the server.
     reaches: ["settled a idle", "settled b idle"],
   },
+  // A row under the id the profile holds, as a single-row table might write it. b refuses it itself,
+  // so nothing reaches the server.
+  "a pin under the profile's id is refused on the device": {
+    seed: 11,
+    steps: [
+      Simulation.Name.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Misplace.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+    reaches: ['3 {"_tag":"Misplace","device":"b"} failed SyncClient.IdTaken'],
+  },
 } satisfies Record<string, Case>;
-
-/**
- * A row under the id the profile holds, as a single-row table might write it. It clashes until the
- * device refuses such a write (fix/sealed-id-guard). Then this case joins `cases`, and `Misplace`
- * the random workloads.
- */
-const clash: Simulation.Workload = {
-  seed: 11,
-  steps: [
-    Simulation.Name.make({ device: "a" }),
-    Simulation.Sync.make({ device: "a" }),
-    Simulation.Sync.make({ device: "b" }),
-    Simulation.Misplace.make({ device: "b" }),
-    Simulation.Sync.make({ device: "b" }),
-  ],
-};
 
 const runCases = (database: "pglite" | "postgres") =>
   Effect.gen(function* () {
@@ -421,19 +417,6 @@ describe("Simulation", () => {
     );
 
     it.effect("each small case keeps every invariant", () => runCases("pglite"));
-
-    it.effect("a row under an id another encrypted table holds shows as a clash", () =>
-      Effect.gen(function* () {
-        expect((yield* Simulation.run(clash)).violations).toStrictEqual([
-          {
-            invariant: "id-clash",
-            place: "device b",
-            detail: "notebook-lena notebook-lena: rows of Pin, Profile",
-            step: 3,
-          },
-        ]);
-      }),
-    );
 
     it.effect("random workloads keep every invariant", () => random, randomTimeout);
 

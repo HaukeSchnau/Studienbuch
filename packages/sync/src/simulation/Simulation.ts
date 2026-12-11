@@ -200,8 +200,8 @@ export const Unpin = Schema.TaggedStruct("Unpin", {
 });
 
 /**
- * The device pins a course under the notebook's id, which the profile holds. Random workloads leave
- * it out until the device refuses that write, which fix/sealed-id-guard adds.
+ * The device pins a course under the notebook's id, which the profile holds. The device refuses the
+ * write once the profile is in its view (`Refusal.IdTaken`).
  */
 export const Misplace = Schema.TaggedStruct("Misplace", { device: Device });
 
@@ -213,6 +213,7 @@ const noteSteps = [
   Name,
   Pin,
   Unpin,
+  Misplace,
   NewerFormat,
   Lock,
   Unlock,
@@ -241,7 +242,7 @@ const readableSteps = [
 ] as const;
 
 /** One thing that happens. */
-export const Step = Schema.Union([...noteSteps, Misplace, ...readableSteps]);
+export const Step = Schema.Union([...noteSteps, ...readableSteps]);
 
 export type Step = typeof Step.Type;
 

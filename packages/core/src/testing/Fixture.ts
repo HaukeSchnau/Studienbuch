@@ -1,7 +1,7 @@
 /**
- * Two schools, each with its terms and courses, and Lena's notebook at the first, for core's tests.
- * Commands run the way an engine replays them: arguments encoded to JSON, decoded by
- * `Sync.invoke`, then run in one transaction.
+ * Two schools, each with its terms and courses, and Lena's notebook at the first with her profile,
+ * for core's tests. Commands run the way an engine replays them: arguments encoded to JSON, decoded
+ * by `Sync.invoke`, then run in one transaction.
  */
 import { Sync, Tx } from "@stu/sync";
 import * as Effect from "effect/Effect";
@@ -11,6 +11,7 @@ import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 import { CivilTime } from "../civil-time/CivilTime.ts";
 import { Enrollment } from "../notebook/Enrollment.ts";
 import { Notebook } from "../notebook/Notebook.ts";
+import { NotebookProfile } from "../notebook/NotebookProfile.ts";
 import { Course } from "../school/Course.ts";
 import { CourseOffering } from "../school/CourseOffering.ts";
 import { School } from "../school/School.ts";
@@ -119,10 +120,10 @@ const writeSchool = Effect.fn("Fixture.writeSchool")(function* (
 });
 
 /**
- * A database holding both schools and Lena's notebook at the first one, without an enrollment yet.
- * The demo school's year has a summer term in which nothing is offered.
+ * A database holding both schools and Lena's notebook at the first one, before her onboarding wrote
+ * her profile. The demo school's year has a summer term in which nothing is offered.
  */
-export const make = Effect.gen(function* () {
+export const withoutProfile = Effect.gen(function* () {
   const db = MemoryTx.make();
 
   yield* writeSchool(db, school, "Demo-Schule", term, [
@@ -170,3 +171,15 @@ export const run = Effect.fn("Fixture.run")(function* <
     invocation.run,
   );
 });
+
+/**
+ * {@link withoutProfile} after Lena's onboarding wrote her profile under the notebook's id, as
+ * every notebook past the onboarding holds it, without an enrollment yet.
+ */
+export const make = Effect.tap(withoutProfile, (db) =>
+  run(db, NotebookProfile.set, {
+    notebook,
+    displayName: NotebookProfile.DisplayName.make("Lena"),
+    adult: false,
+  }),
+);
