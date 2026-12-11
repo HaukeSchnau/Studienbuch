@@ -124,13 +124,15 @@ function AccountSheet({
     HomeworkInput.prefilled(params, { today, offered }),
   );
 
-  const valid = HomeworkInput.decode(values, { today, offered, current });
+  const context = { today, offered, current };
+  const valid = HomeworkInput.decode(values, context);
 
   // Gone while a save runs, so a save that fails again shows and reads its problem anew.
   const problem = AsyncResult.error(saved).pipe(
     Option.filter(() => !saved.waiting),
     Option.filter(Schema.is(HomeworkState.Unsaved)),
     Option.map((unsaved) => RefusalText.sentence({ _tag: unsaved.reason })),
+    Option.orElse(() => Option.fromNullishOr(HomeworkInput.problem(values, context))),
   );
 
   const submit = async (ready: HomeworkInput.Valid) => {

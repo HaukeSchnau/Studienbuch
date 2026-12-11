@@ -13,10 +13,12 @@ import { RefusalText } from "./RefusalText.ts";
 export interface RefusalCardProps {
   /** What the change was, such as "Abgehakt: Vocabulary Unit 4 lernen". */
   readonly change: string;
-  /** Why it was refused. Its tag picks the sentence. */
+  /** Why it was refused, or why a retry was refused again. Its tag picks the sentence. */
   readonly reason: { readonly _tag: string };
-  /** Runs the change again from its stored arguments. */
-  readonly onRetry: () => void;
+  /** Runs the change again from its stored arguments. Absent when a retry can't work. */
+  readonly onRetry?: (() => void) | undefined;
+  /** A retry was refused again, so `reason` is that retry's. */
+  readonly retryFailed?: boolean | undefined;
   readonly onDismiss: () => void;
   /** False while the card's screen is behind another one, which reads the same refusal out. */
   readonly announce: boolean;
@@ -26,12 +28,23 @@ export interface RefusalCardProps {
  * A change that was refused. Its effect has already left the screen, so this card keeps it, with
  * the reason, until the student tries again or lets it go (sync.md, "Refusals stay visible").
  */
-export function RefusalCard({ change, reason, onRetry, onDismiss, announce }: RefusalCardProps) {
+export function RefusalCard({
+  change,
+  reason,
+  onRetry,
+  retryFailed = false,
+  onDismiss,
+  announce,
+}: RefusalCardProps) {
   const { color } = Theme.useTheme();
   const sentence = RefusalText.sentence(reason);
+  const again = retryFailed ? ` ${RefusalText.retryFailed}` : "";
 
   return (
-    <Alert announcement={`${RefusalText.title}. ${change}. ${sentence}`} announce={announce}>
+    <Alert
+      announcement={`${RefusalText.title}. ${change}. ${sentence}${again}`}
+      announce={announce}
+    >
       <Card padded style={styles.card}>
         <View style={[styles.bar, { backgroundColor: color.danger }]} />
         <View style={styles.title}>
@@ -47,9 +60,16 @@ export function RefusalCard({ change, reason, onRetry, onDismiss, announce }: Re
           <Text variant="callout" style={{ color: color.inkSoft }}>
             {sentence}
           </Text>
+          {retryFailed ? (
+            <Text variant="callout" weight="semibold" style={{ color: color.danger }}>
+              {RefusalText.retryFailed}
+            </Text>
+          ) : null}
         </View>
         <View style={styles.actions}>
-          <Button small kind="outline" icon="retry" label="Nochmal versuchen" onPress={onRetry} />
+          {onRetry === undefined ? null : (
+            <Button small kind="outline" icon="retry" label="Nochmal versuchen" onPress={onRetry} />
+          )}
           <Link label="Verwerfen" onPress={onDismiss} />
         </View>
       </Card>

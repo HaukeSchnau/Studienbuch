@@ -11,6 +11,9 @@ export const title = "Nicht übernommen";
 
 export const fallback = "Der Server hat die Änderung abgelehnt.";
 
+/** Under the sentence once "Nochmal versuchen" was refused again. */
+export const retryFailed = "Auch der neue Versuch wurde nicht übernommen.";
+
 // Every refusal a command can end with, so a new or renamed tag doesn't compile until it has its
 // sentence.
 const sentences = {

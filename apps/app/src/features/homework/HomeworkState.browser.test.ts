@@ -1,7 +1,7 @@
 import { assert, it, vi } from "@effect/vitest";
 import { CivilTime, Course, Homework, Notebook } from "@stu/core";
 import { Refusal } from "@stu/sync";
-import { SyncClient } from "@stu/sync/client";
+import { type Outbox, SyncClient } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -111,7 +111,7 @@ it.layer(fullForCreated)((it) => {
   );
 });
 
-it("a refusal about homework another device deleted keeps its card, and none shows while locked", () => {
+it("a refusal about homework another device deleted keeps its card without a retry, and none shows while locked", () => {
   const titles = new Map([["vokabeln", "Vokabeln lernen"]]);
 
   const held = [
@@ -124,8 +124,11 @@ it("a refusal about homework another device deleted keeps its card, and none sho
   ];
 
   assert.deepStrictEqual(
-    Refused.local(held, titles, true).map(({ change }) => change),
-    ["Abgehakt: eine Hausaufgabe", "Gelöscht: Vokabeln lernen"],
+    Refused.local(held, titles, true).map(({ change, retryable }) => [change, retryable]),
+    [
+      ["Abgehakt: eine Hausaufgabe", false],
+      ["Gelöscht: Vokabeln lernen", true],
+    ],
   );
 
   assert.deepStrictEqual(Refused.local(held, titles, false), []);
@@ -155,6 +158,26 @@ const offlineAccount = (accountId: string) =>
     yield* result(engine.atom(Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true))));
 
     return { registry, result };
+  });
+
+/** Like `offlineAccount`, with Lena's notebook as a pull leaves it, so the device writes to it. */
+const notebookAccount = (accountId: string) =>
+  Effect.gen(function* () {
+    const account = yield* offlineAccount(accountId);
+    const engine = Atom.runtime(AccountEngine.app(accountId));
+
+    yield* account.result(
+      engine.atom(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql`insert into sync_space (id, kind, role, version) values (${notebook}, 'notebook', 'owner', 1)`;
+          yield* sql`insert into base_row (space, tbl, id, version, data) values (${notebook}, 'Notebook', ${notebook}, 1, '{"schoolId":"demo"}')`;
+        }),
+      ),
+    );
+
+    return account;
   });
 
 const isNotToggled = Schema.is(HomeworkState.NotToggled);
@@ -281,5 +304,133 @@ it.effect("today is the school's day from its first value, in the zone of its ro
     );
 
     assert.deepStrictEqual([...new Set(days)], ["2026-11-27"]);
+  }),
+);
+
+// A tick another device's delete made fail can't be retried, and the homework is gone for good.
+it.effect("a delete that works lets the homework's refused tick go too", () =>
+  Effect.gen(function* () {
+    const accountId = "delete-after-tick";
+    const { registry, result } = yield* notebookAccount(accountId);
+    const setDone = HomeworkState.setDone(accountId);
+    const remove = HomeworkState.remove(accountId);
+
+    registry.set(setDone, { notebook, id: homeworkA, doneOn: dueOn });
+    yield* Effect.flip(result(setDone));
+    registry.set(remove, { notebook, id: homeworkA });
+    yield* result(remove);
+
+    const refusals = HomeworkState.localRefusals(accountId);
+    const leave = registry.mount(refusals);
+
+    assert.deepStrictEqual(yield* AtomRegistry.getResult(registry, refusals), []);
+    leave();
+  }),
+);
+
+const strophe = Schema.decodeSync(Homework.Description)("Strophe 1");
+
+const valid: HomeworkInput.Valid = {
+  courseId: Course.Id.make("c-1"),
+  title: Schema.decodeSync(Homework.Title)("Gedicht lernen"),
+  description: undefined,
+  dueOn,
+};
+
+// The sheet stays editable while a save runs; what the student types meanwhile stays, alone.
+it.effect("a save keeps only what was typed after its press, in the add sheet and in an edit", () =>
+  Effect.gen(function* () {
+    const accountId = "save-typed-after";
+    const { registry, result } = yield* notebookAccount(accountId);
+    const save = HomeworkState.save(accountId);
+    const adding = HomeworkState.draft(accountId)("new");
+    const editing = HomeworkState.draft(accountId)(homeworkA);
+    const leave = [registry.mount(save), registry.mount(adding)];
+
+    yield* result(adding);
+
+    const typedAtAdd = { courseId: "c-1", title: "Gedicht lernen", dueOn };
+    registry.set(adding, typedAtAdd);
+    registry.set(save, {
+      draft: "new",
+      save: HomeworkState.Save.Create({ notebook, id: homeworkA, valid, touched: typedAtAdd }),
+    });
+    registry.set(adding, { ...typedAtAdd, description: "Strophe 1" });
+
+    assert.deepStrictEqual(yield* result(save), HomeworkState.Saved.Moved({ id: homeworkA }));
+    // The edit sheet opens after the move, and reads its draft then.
+    leave.push(registry.mount(editing));
+    assert.deepStrictEqual(yield* result(editing), { description: "Strophe 1" });
+
+    const typedAtEdit = { description: "Strophe 1" };
+    registry.set(save, {
+      draft: homeworkA,
+      save: HomeworkState.Save.Update({
+        notebook,
+        id: homeworkA,
+        valid: { ...valid, description: strophe },
+        current: { ...valid, description: undefined },
+        touched: typedAtEdit,
+      }),
+    });
+    registry.set(editing, { ...typedAtEdit, title: "Gedicht auswendig lernen" });
+
+    assert.deepStrictEqual(yield* result(save), HomeworkState.Saved.Kept());
+    assert.deepStrictEqual(yield* result(editing), { title: "Gedicht auswendig lernen" });
+
+    for (const each of leave) each();
+  }),
+);
+
+const encodeUpdate = Schema.encodeSync(Homework.update.args);
+const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const encodeBadEnvelope = Schema.encodeSync(Refusal.BadEnvelope);
+
+// The card's retry can still fail, as for a move to a course the student has since dropped.
+it.effect("a retry refused again fails with the new reason, and its card stays", () =>
+  Effect.gen(function* () {
+    const accountId = "retry-refused-again";
+    const { registry, result } = yield* notebookAccount(accountId);
+    const engine = Atom.runtime(AccountEngine.app(accountId));
+    const id = Homework.Id.make(homeworkA);
+
+    const rejected: Outbox.Rejected = {
+      clientId: "client-old",
+      mutationId: 7,
+      name: Homework.update.name,
+      version: 1,
+      args: encodeUpdate({ notebook, id, courseId: Course.Id.make("c-dropped") }),
+      at: 0,
+      reason: encodeBadEnvelope(Refusal.BadEnvelope.make({ space: notebook, id })),
+    };
+
+    yield* result(
+      engine.atom(
+        Effect.gen(function* () {
+          const sync = yield* SyncClient.Service;
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sync.mutate(Homework.create, { notebook, id, ...valid });
+          yield* sql`
+            insert into sync_rejected_command (client_id, mutation_id, name, version, args, at, reason)
+            values (${rejected.clientId}, ${rejected.mutationId}, ${rejected.name}, 1,
+              ${json(rejected.args)}, 0, ${json(rejected.reason)})
+          `;
+        }),
+      ),
+    );
+
+    const retry = HomeworkState.retry(accountId)("card");
+    const leave = registry.mount(retry);
+
+    registry.set(retry, HomeworkState.Retry.Rejected({ rejected }));
+    const failed = yield* Effect.flip(result(retry));
+
+    assert.deepStrictEqual(
+      failed,
+      HomeworkState.RetryFailed.make({ reason: "Homework.CourseNotChosen" }),
+    );
+    assert.lengthOf(yield* result(engine.atom(SyncClient.refusals.run())), 1);
+    leave();
   }),
 );

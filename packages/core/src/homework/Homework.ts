@@ -92,6 +92,10 @@ const requireExisting = (notebook: Notebook.Id, id: Id) =>
     ),
   );
 
+/**
+ * Takes any course. The sheet offers only chosen ones, and checking here again would refuse the
+ * homework with what the student typed once the server refuses a course choice it was based on.
+ */
 export const create = Sync.mutator("homework.create", {
   version: 1,
   args: Schema.Struct({
@@ -102,11 +106,9 @@ export const create = Sync.mutator("homework.create", {
     description: Schema.optional(Description),
     dueOn: CivilTime.PlainDate,
   }),
-  error: CourseNotChosen,
   writes: [Row],
   spaces: (args) => [args.notebook],
   run: Effect.fn("Homework.create")(function* ({ notebook, id, ...row }) {
-    yield* requireChosen(notebook, row.courseId);
     const tx = yield* Tx.Service;
 
     yield* tx.insert(Row, notebook, id, row);

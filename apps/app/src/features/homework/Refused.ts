@@ -33,16 +33,19 @@ export const tick = (done: boolean, title: string | undefined) =>
 /** "Gelöscht: Vocabulary Unit 4 lernen" */
 export const removal = (title: string | undefined) => about("Gelöscht", title);
 
+const argsOf = (rejected: Pick<Outbox.Rejected, "args">) =>
+  Option.getOrElse(decodeArgs(rejected.args), () => ({
+    id: undefined,
+    title: undefined,
+    doneOn: undefined,
+  }));
+
 /** "Neue Hausaufgabe: …", "Abgehakt: …", "Eine Änderung". */
 export const change = (
   rejected: Pick<Outbox.Rejected, "name" | "args">,
   titles: ReadonlyMap<string, string>,
 ): string => {
-  const args = Option.getOrElse(decodeArgs(rejected.args), () => ({
-    id: undefined,
-    title: undefined,
-    doneOn: undefined,
-  }));
+  const args = argsOf(rejected);
 
   const title = args.title ?? (args.id === undefined ? undefined : titles.get(args.id));
 
@@ -65,10 +68,30 @@ export const change = (
   }
 };
 
+const changesHomework: ReadonlySet<string> = new Set([
+  Homework.update.name,
+  Homework.setDone.name,
+  Homework.delete.name,
+]);
+
 /**
- * The lines for the ticks and deletes this device refused itself, each with its refusal. None
- * without the notebook's key, where the screens show nothing of the notebook. One about homework
- * another device deleted since keeps its card, about "eine Hausaufgabe".
+ * Whether "Nochmal versuchen" can work for a change the server refused. A change to a homework
+ * needs it still on the device (`titles`): one another device deleted never comes back.
+ */
+export const canRetry = (
+  rejected: Pick<Outbox.Rejected, "name" | "args">,
+  titles: ReadonlyMap<string, string>,
+): boolean => {
+  const { id } = argsOf(rejected);
+
+  return !changesHomework.has(rejected.name) || (id !== undefined && titles.has(id));
+};
+
+/**
+ * The lines for the ticks and deletes this device refused itself, each with its refusal and whether
+ * a retry can work. None without the notebook's key, where the screens show nothing of the
+ * notebook. One about homework another device deleted since keeps its card, about "eine
+ * Hausaufgabe", with nothing to retry.
  */
 export const local = (
   held: ReadonlyArray<HomeworkState.LocalRefusal>,
@@ -78,6 +101,7 @@ export const local = (
   readable
     ? held.map((refused) => ({
         refused,
+        retryable: titles.has(refused.id),
         change:
           refused._tag === "HomeworkState.NotToggled"
             ? tick(refused.done, titles.get(refused.id))
