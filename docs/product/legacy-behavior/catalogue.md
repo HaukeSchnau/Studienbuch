@@ -5,15 +5,18 @@ extended by the archived React Native app. The linked scenario is the canonical 
 accepted rule, its example, evidence, state boundary, and provenance. Behavior that is ambiguous or
 harmful is kept separately in [open-decisions.md](open-decisions.md).
 
-All contracts currently target Android and iOS. A pending contract is intentional: its E2E
-implementation waits until the rewrite has the named fixture and product surface.
+Contracts from the archaeology name Android and iOS, the legacy apps' platforms. The rewrite runs
+one app on iOS, Android and the web, and every contract holds on all three unless its feature's PR
+says why not. A rewritten contract names the platforms it holds on. A contract whose behavior isn't
+built yet says so on its Status line, with the roadmap item that builds it or the proposal that
+would, and its E2E test waits for that work.
 
-## Activation and setup
+## Access code and setup
 
-- [Route incomplete setup to activation](../scenarios/startup.md)
-- [Normalize licence-key entry](../scenarios/normalize-license-key-entry.md)
-- [Reject an invalid licence key](../scenarios/reject-invalid-license-key.md)
-- [Report a licence-check failure](../scenarios/report-license-check-failure.md)
+- [Route a device without an account to the access code](../scenarios/startup.md)
+- [Normalize access-code entry](../scenarios/normalize-access-code-entry.md)
+- [Reject an unusable access code](../scenarios/reject-unusable-access-code.md)
+- [Report an access code the server couldn't check](../scenarios/report-unchecked-access-code.md)
 - [Recover setup after reconnecting](../scenarios/recover-setup-after-reconnection.md)
 - [Order available school years](../scenarios/order-available-school-years.md)
 - [Collect a valid student profile](../scenarios/collect-valid-student-profile.md)
@@ -31,27 +34,23 @@ implementation waits until the rewrite has the named fixture and product surface
 - [Treat free periods and completed lessons appropriately](../scenarios/overview-non-actionable-periods.md)
 - [Show the relevant school holiday](../scenarios/overview-holiday.md)
 - [Explain timetable substitutions](../scenarios/overview-substitution.md)
-- [Refresh substitutions without losing the local schedule](../scenarios/overview-substitution-refresh-resilience.md)
+- [Keep the local schedule when substitutions are old](../scenarios/overview-substitution-refresh-resilience.md)
 
 ## Weekly schedule
 
 - [Browse calendar weeks](../scenarios/schedule-browse-weeks.md)
-- [Open a course from its schedule cell](../scenarios/schedule-open-course.md)
-- [Complete or skip the first-visit tutorial](../scenarios/schedule-first-visit-tutorial.md)
-- [Cycle both/A/B recurrence](../scenarios/schedule-cycle-recurrence.md)
-- [Move a scheduled course](../scenarios/schedule-move-course.md)
-- [Add a course to the timetable](../scenarios/schedule-add-course.md)
+- [Open a lesson from its schedule cell](../scenarios/schedule-open-course.md)
 - [Show current weekday and time context](../scenarios/schedule-current-time-context.md)
 - [Overlay a holiday on its covered days](../scenarios/schedule-holiday-overlay.md)
 
-Deletion and Save/Cancel semantics remain product decisions rather than inferred requirements.
+Hauke's decision D12 dropped timetable editing: the four contracts for the tutorial, A/B recurrence,
+moving and adding a course stay in `../scenarios/` marked rejected, and
+[open-decisions.md](open-decisions.md) lists them.
 
-## Profile, semesters, and course detail
+## Profile
 
 - [Review profile identity and settings](../scenarios/profile-identity-and-settings.md)
-- [Switch between semesters](../scenarios/profile-switch-semester.md)
 - [Choose courses from an empty current semester](../scenarios/profile-choose-courses.md)
-- [Open a historical course without current homework controls](../scenarios/profile-open-historical-course.md)
 - [Edit profile details and courses](../scenarios/profile-edit-details-and-courses.md)
 - [Review app identity, version, and legal notice](../scenarios/about-app-information.md)
 - [Compose a pre-addressed feedback email](../scenarios/feedback-compose-email.md)
@@ -94,6 +93,10 @@ Archival semantics and legacy attachment-storage defects remain quarantined.
 
 ## Grades, signatures, and local-first convergence
 
+Semesters and course pages live in Noten, not the profile (D83).
+
+- [Switch between semesters](../scenarios/grades-switch-semester.md)
+- [Open a historical course without current homework controls](../scenarios/grades-open-historical-course.md)
 - [Accept only values on the term's grade scale](../scenarios/grade-points-validation.md)
 - [Save a written grade within semester bounds](../scenarios/save-written-grade.md)
 - [Save an oral grade](../scenarios/save-oral-grade.md)
@@ -109,7 +112,7 @@ Archival semantics and legacy attachment-storage defects remain quarantined.
 - [Converge an offline grade across devices](../scenarios/reconnect-converges-grade-across-devices.md)
 - [Replay missed updates on foreground resume](../scenarios/resume-replays-missed-grade.md)
 - [Never replay an unauthorized grade action](../scenarios/unauthorized-grade-action-never-syncs.md)
-- [Recover a missing course projection during replay](../scenarios/replay-recovers-missing-course.md)
+- [Show a synced grade once its course arrives](../scenarios/grade-shows-once-its-course-arrives.md)
 
 ## Permissions
 
@@ -128,11 +131,13 @@ assertions. Preserve these in integration or domain tests when their implementat
 - Full versus incremental timetable refresh uses an explicit freshness policy.
 - Failed refresh never advances the last-success marker.
 - Server timetable replacement removes obsolete slots as well as inserting new ones.
-- Manual timetable overrides are not overwritten by server refresh.
-- Persisted stream offsets and event identities prevent duplicate replay.
-- Missing-reference recovery retries the original event once and does not hide unrelated failures.
+- Per-space version cursors and per-device mutation ids keep a pull or a resent command from
+  applying twice.
 - Authorization is checked before sensitive events enter the offline outbox.
 - Local writes, outbox append, projection updates, and acknowledgement boundaries are crash-safe.
+
+Manual timetable overrides went with timetable editing (D12). Missing-reference recovery went with
+legacy's event replay: rows arrive per space, so no change waits on a missing row.
 
 These rules should still have visible boundary coverage through the linked offline/restart/reconnect
 scenarios; lower-level tests provide the precise fault injection that mobile UI runners cannot.

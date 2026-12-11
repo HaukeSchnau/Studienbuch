@@ -1,3 +1,4 @@
+import { Wrapper } from "@stu/e2ee";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import type * as Effect from "effect/Effect";
@@ -78,13 +79,22 @@ export class Authenticator extends Context.Service<
   }
 >()("@stu/app/infra/passkeys/Passkeys/Authenticator") {}
 
+const isPrfOutput = (bytes: Uint8Array) => bytes.length === Wrapper.secretLength.prf;
+
+/**
+ * A sign-in's PRF output, if it has the length PRF gives. Any other, such as an empty one from a
+ * broken build, counts as no PRF, so it never becomes a wrapper's secret.
+ */
+export const assertedPrf = Option.filter(isPrfOutput);
+
 /** A registration's PRF answer, from its `enabled` flag and first output. */
 export const createdPrf = (
   enabled: boolean | undefined,
   output: Option.Option<Uint8Array>,
 ): CreatedPrf =>
   Option.match(output, {
-    onSome: (bytes) => CreatedPrf.Output({ output: bytes }),
+    onSome: (bytes) =>
+      isPrfOutput(bytes) ? CreatedPrf.Output({ output: bytes }) : CreatedPrf.Unsupported(),
     onNone: () => (enabled === true ? CreatedPrf.Enabled() : CreatedPrf.Unsupported()),
   });
 

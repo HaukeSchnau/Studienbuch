@@ -37,6 +37,7 @@ const entry = (id: number, start: number): Metrics.TruthEntry => ({
   rooms: [],
   previousTeachers: [],
   plannedTeachers: [],
+  plannedTeacherNames: [],
   previousRooms: [],
   subjects: ["MA"],
   classes: ["12"],

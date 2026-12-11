@@ -45,8 +45,9 @@ echo "export NODE_BINARY=$node" >"$app/ios/.xcode.env.local"
 # The Podfile resolves Expo and React Native from the directory it runs in.
 cd "$app/ios"
 step pods pod install
-# Simulators on Apple silicon run arm64 only, and a Release build would add x86_64.
-step xcodebuild queued xcodebuild build \
+# Simulators on Apple silicon run arm64 only, and a Release build would add x86_64. m1 has 8 cores and
+# builder-control admits two heavy jobs, so each compiles 4 wide.
+step xcodebuild queued xcodebuild build -jobs 4 \
   -workspace "$app/ios/Studienbuch.xcworkspace" -scheme Studienbuch -configuration Release \
   -sdk iphonesimulator -destination "generic/platform=iOS Simulator" ARCHS=arm64 \
   -derivedDataPath "$out/DerivedData"

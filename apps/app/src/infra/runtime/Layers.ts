@@ -26,8 +26,8 @@ export * as Layers from "./Layers.ts";
 const remove = (accountId: string) =>
   Effect.andThen(AccountDatabase.remove(accountId), clearUrlCache);
 
-// Before anyone signs in: finish the sign-outs an earlier run left, drop a sign-up's card that a
-// kept session replaced, delete what M0 builds kept, and empty the URL cache.
+// Before anyone signs in: finish the sign-outs an earlier run left, drop a sign-up's card an older
+// build staged, delete what M0 builds kept, and empty the URL cache.
 const start = Effect.all(
   [Forgetting.resume(remove), DeviceSessions.tidy, removeLeftovers, clearUrlCache],
   { concurrency: 1 },
