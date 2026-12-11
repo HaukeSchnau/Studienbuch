@@ -35,7 +35,7 @@ const lastUse = (at: DateTime.Utc, now: DateTime.Utc) =>
 
 /**
  * The account's devices as "Geräte" shows them: this one first under the name it gives itself
- * (`here`), the others by sign-in under the names they wrote, or `unnamed`.
+ * (`here`), the others by sign-in under the names they wrote (`names`, by row id), or `unnamed`.
  */
 export const shown = (
   devices: ReadonlyArray<Api.Device>,
@@ -51,7 +51,7 @@ export const shown = (
       return {
         id: device.id,
         current: device.current,
-        name: device.current ? here : (names.get(device.id) ?? unnamed),
+        name: device.current ? here : (names.get(DeviceName.idOf(device.id)) ?? unnamed),
         signedIn,
         detail: device.current
           ? `Dieses Gerät, angemeldet am ${signedIn}`
@@ -72,5 +72,5 @@ export const naming = (
   here: string,
 ): Option.Option<typeof DeviceName.set.args.Type> =>
   Option.all({ notebook, session, name: decodeName(here.slice(0, 80)) }).pipe(
-    Option.filter(({ session: id, name }) => names.get(id) !== name),
+    Option.filter(({ session: id, name }) => names.get(DeviceName.idOf(id)) !== name),
   );

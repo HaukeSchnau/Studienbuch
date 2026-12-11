@@ -11,7 +11,7 @@ export * as Devices from "./Devices.ts";
 export class Device extends Schema.Class<Device, { readonly brand: unique symbol }>(
   "Devices.Device",
 )({
-  /** The session's id, which the device's `DeviceName` row is filed under. */
+  /** The session's id, the key of the device's `DeviceName` row (`DeviceName.idOf`). */
   id: Schema.String,
   signedInAt: Schema.DateTimeUtc,
   /** When the session last renewed, which a device in use does at most once a day (D27). */

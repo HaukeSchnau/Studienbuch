@@ -16,17 +16,18 @@ export const Name = Text.NonBlank.check(Schema.isMaxLength(80));
 
 export type Name = typeof Name.Type;
 
-/**
- * One per session, under the session's id (`Devices.Device.id`), so it never shares an id with a
- * notebook row of another table. Each device writes only its own.
- */
+/** One per session (`Devices.Device.id`), under {@link idOf}. Each device writes only its own. */
 export const Row = Sync.table("DeviceName", {
   class: "encrypted",
+  ids: "perKey",
   fields: { name: Name },
   writableBy: { notebook: ["owner"] },
 });
 
 export type Row = Sync.Row<typeof Row>;
+
+/** The id of the name of `session`'s device: `device-name:<session>`. */
+export const idOf = (session: string) => Sync.idFor(Row, session);
 
 /** Names the device of `session`, or renames it. */
 export const set = Sync.mutator("deviceName.set", {
@@ -36,10 +37,11 @@ export const set = Sync.mutator("deviceName.set", {
   spaces: (args) => [args.notebook],
   run: Effect.fn("DeviceName.set")(function* ({ notebook, session, name }) {
     const tx = yield* Tx.Service;
-    const existing = yield* tx.get(Row, notebook, session);
+    const id = idOf(session);
+    const existing = yield* tx.get(Row, notebook, id);
 
     yield* Option.isNone(existing)
-      ? tx.insert(Row, notebook, session, { name })
-      : tx.patch(Row, notebook, session, { name });
+      ? tx.insert(Row, notebook, id, { name })
+      : tx.patch(Row, notebook, id, { name });
   }),
 });

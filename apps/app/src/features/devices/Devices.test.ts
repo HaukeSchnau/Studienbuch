@@ -1,12 +1,16 @@
 import { assert, it } from "@effect/vitest";
 import { Devices as Api } from "@stu/api/Devices";
-import { Notebook } from "@stu/core";
+import { DeviceName, Notebook } from "@stu/core";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
 import { Devices } from "./Devices.ts";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
+
+/** The names the notebook holds, by the session each device wrote its own under. */
+const names = (entries: ReadonlyArray<readonly [string, string]>) =>
+  new Map(entries.map(([session, name]) => [DeviceName.idOf(session), name]));
 
 const device = (id: string, current: boolean, signedIn: string, renewed: string) =>
   Api.Device.make({ id, current, signedInAt: at(signedIn), renewedAt: at(renewed) });
@@ -18,7 +22,7 @@ const tablet = device("tablet", false, "2026-10-20T08:00:00Z", "2026-11-28T12:00
 it("lists this device first under its own name, the others by what they wrote", () => {
   const shown = Devices.shown(
     [phone, laptop, tablet],
-    new Map([
+    names([
       ["phone", "iPhone"],
       ["laptop", "a name this device wrote before"],
     ]),
@@ -44,18 +48,18 @@ it("lists this device first under its own name, the others by what they wrote", 
 it("writes this device's name only where the notebook lacks it", () => {
   const notebook = Option.some(Notebook.Id.make("notebook"));
 
-  const named = (names: ReadonlyMap<string, string>, here: string) =>
+  const named = (held: ReadonlyMap<string, string>, here: string) =>
     Option.map(
-      Devices.naming(Option.some("laptop"), names, notebook, here),
+      Devices.naming(Option.some("laptop"), held, notebook, here),
       ({ session, name }) => `${session} ${name}`,
     );
 
   assert.deepStrictEqual(
     [
       named(new Map(), "Chrome auf macOS"),
-      named(new Map([["laptop", "Chrome auf macOS"]]), "Chrome auf macOS"),
-      named(new Map([["laptop", "Safari auf macOS"]]), "Chrome auf macOS"),
-      named(new Map([["phone", "Chrome auf macOS"]]), "Chrome auf macOS"),
+      named(names([["laptop", "Chrome auf macOS"]]), "Chrome auf macOS"),
+      named(names([["laptop", "Safari auf macOS"]]), "Chrome auf macOS"),
+      named(names([["phone", "Chrome auf macOS"]]), "Chrome auf macOS"),
       named(new Map(), "   "),
       Option.map(Devices.naming(Option.none(), new Map(), notebook, "iPhone"), () => "written"),
       Option.map(

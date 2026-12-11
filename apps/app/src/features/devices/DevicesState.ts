@@ -41,7 +41,7 @@ const decode = {
   name: DeviceSchema.decodeView(DeviceName.Row),
 };
 
-/** The names the devices wrote, by session, and the notebook this device writes its own into. */
+/** The names the devices wrote, by row id (`DeviceName.idOf`), and the notebook for this one's. */
 interface Stored {
   readonly names: ReadonlyMap<string, string>;
   readonly notebook: Option.Option<Notebook.Id>;
