@@ -55,7 +55,7 @@ const rename = (id: string, title: string) => forgotten(Notes.rename, { ...note(
 
 interface Case {
   readonly command: Outbox.Command;
-  /** The device's later forgotten commands that the rows hold. */
+  /** The device's later commands: forgotten ones the rows hold, then those the server ran. */
   readonly after?: ReadonlyArray<Outbox.Command>;
   readonly held: boolean;
 }
@@ -70,6 +70,19 @@ const cases = {
     command: rename("n1", "Alt"),
     after: [rename("n1", "Mathe")],
     held: true,
+  },
+  // Another device renamed n4 since the device's later rename of it, which says nothing about n1.
+  "a patch the device's later patch replaced, beside another row changed since": {
+    command: rename("n1", "Alt"),
+    after: [rename("n1", "Mathe"), rename("n4", "Werken")],
+    held: true,
+  },
+  // The device's later rename replaced this one, and another device renamed the note since. A later
+  // command runs on today's rows, not those it ran on, so only rows equal to the server's count.
+  "a patch the device's later patch replaced, changed since": {
+    command: rename("n2", "Alt"),
+    after: [rename("n2", "Chemie")],
+    held: false,
   },
   // The later rename fails once the delete ran, so the rows still lack the delete.
   "a delete a later held command can't follow": {

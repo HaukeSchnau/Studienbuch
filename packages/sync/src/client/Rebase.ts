@@ -466,9 +466,9 @@ class Verdict extends Schema.TaggedError<Verdict, { readonly brand: unique symbo
 
 /**
  * Whether the base rows hold a forgotten command's effect. Yes when a row its last run created
- * under a random id exists, which only it makes, or when it changes no row run on them, or on them
- * followed by `after`, the device's later commands they hold. A row it last wrote that the device
- * holds unopened, or a missing mutator, is a no. The savepoint always rolls back.
+ * under a random id exists, which only it makes, or when the rows it writes come out as they are,
+ * run on them alone or followed by `after`, the device's later commands. A row it last wrote that
+ * the device holds unopened, or a missing mutator, is a no. The savepoint always rolls back.
  */
 export const holds = Effect.fnUntraced(function* (
   definition: Sync.Definition,
@@ -521,18 +521,6 @@ export const holds = Effect.fnUntraced(function* (
     yield* Effect.provideService(invocation.run, Tx.Service, tx);
   });
 
-  // The overlay holds only these runs' rows, each stored canonical like the base rows.
-  const unchanged = Effect.map(
-    sql`
-      select 1 from pending_row as pending
-      left join base_row as base
-        on base.space = pending.space and base.tbl = pending.tbl and base.id = pending.id
-      where pending.data is not base.data
-      limit 1
-    `,
-    (changed) => changed.length === 0,
-  );
-
   const verdict = Effect.gen(function* () {
     yield* sql`delete from pending_row`;
     const exit = yield* Effect.exit(run(command));
@@ -544,6 +532,27 @@ export const holds = Effect.fnUntraced(function* (
 
       return false;
     }
+
+    // The rows this command writes. Another row a later command writes, which another device may
+    // have changed since, says nothing about this one.
+    const [written] = yield* sql<{ readonly own: string }>`
+      select json_group_array(json_array(space, tbl, id)) as own from pending_row
+    `;
+
+    // The overlay holds only these runs' rows, each stored canonical like the base rows.
+    const unchanged = Effect.map(
+      sql`
+        select 1 from pending_row as pending
+        join json_each(${written?.own ?? "[]"}) as own
+          on own.value ->> '$[0]' = pending.space and own.value ->> '$[1]' = pending.tbl
+            and own.value ->> '$[2]' = pending.id
+        left join base_row as base
+          on base.space = pending.space and base.tbl = pending.tbl and base.id = pending.id
+        where pending.data is not base.data
+        limit 1
+      `,
+      (changed) => changed.length === 0,
+    );
 
     const alone = yield* unchanged;
 

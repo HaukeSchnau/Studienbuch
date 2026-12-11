@@ -364,6 +364,8 @@ export const make = (device: Device) => {
     settledMutationId: number,
     through: number,
     before: DateTime.Utc,
+    last: number,
+    refusals: Protocol.PullResponse["refusals"],
   ) {
     const keep = new Set<number>();
     const refused: Array<Outbox.Refused> = [];
@@ -373,12 +375,28 @@ export const make = (device: Device) => {
     const held: Array<Outbox.Command> = [];
     const commands = yield* Outbox.after(settledMutationId, through - settledMutationId);
 
+    // The device's commands after the forgotten ids that the server holds records of and didn't
+    // refuse. When the rows hold a forgotten edit followed by these, one of them replaced it. They
+    // still go again, for the server to compare them with its records.
+    const refusedIds = new Set(refusals.map((each) => each.mutationId));
+
+    const ran = (yield* Outbox.after(through, last - through)).filter(
+      (command) =>
+        command.failure === null &&
+        !Outbox.sentEmpty(command) &&
+        !refusedIds.has(command.mutationId),
+    );
+
     for (const command of [...commands].reverse()) {
       if (command.failure !== null || Outbox.sentEmpty(command)) continue;
 
       if (command.at >= madeAfter) keep.add(command.mutationId);
-      else if (yield* Rebase.holds(definition, actor, command, held)) held.unshift(command);
-      else refused.unshift({ mutationId: command.mutationId, reason });
+      else if (
+        (yield* Rebase.holds(definition, actor, command, held)) ||
+        (ran.length > 0 && (yield* Rebase.holds(definition, actor, command, [...held, ...ran])))
+      ) {
+        held.unshift(command);
+      } else refused.unshift({ mutationId: command.mutationId, reason });
     }
 
     return { keep, refused };
@@ -411,9 +429,15 @@ export const make = (device: Device) => {
             : { ...response.forgotten, through: Math.min(last, response.forgotten.through) };
 
         const decided =
-          forgotten === undefined
+          last === null || forgotten === undefined
             ? { keep: new Set<number>(), refused: [] }
-            : yield* decide(meta.settledMutationId, forgotten.through, forgotten.before);
+            : yield* decide(
+                meta.settledMutationId,
+                forgotten.through,
+                forgotten.before,
+                last,
+                response.refusals,
+              );
 
         // Another copy used the ids too when the server counts more, or a command under a
         // forgotten id is newer than every forgotten answer: what waits moves to a new client id.
