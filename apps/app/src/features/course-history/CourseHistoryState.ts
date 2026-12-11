@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
@@ -25,17 +26,19 @@ const decode = {
   history: DeviceSchema.decodeView(CourseHistory.Row),
   // As the outbox stores a command's arguments: the mutator's JSON codec.
   refused: Schema.decodeUnknownOption(Schema.toCodecJson(CourseHistory.keep.args)),
+  waiting: Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String }))),
 };
 
 /** A `keep` the device owes the notebook. */
 export type Copy = typeof CourseHistory.keep.args.Type;
 
 /**
- * The copies the notebook lacks: each Kurswahl the device holds whose copy is missing or differs
- * (`CourseHistory.unkept`). A copy the server refused counts as kept until the student retries or
- * dismisses it, so it doesn't go out again on every round; a newer Kurswahl of its term does.
+ * The copies the notebook lacks: each Kurswahl the server confirmed whose copy is missing or
+ * differs (`CourseHistory.unkept`), so a choice it may still refuse isn't copied. A copy the server
+ * refused counts as kept until the student retries or dismisses it; a newer Kurswahl still goes.
  */
 const read = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
   const db = yield* DeviceDatabase.make;
   const [notebook] = yield* Effect.flatMap(db.select().from(Device.Notebook), decode.notebook);
 
@@ -44,9 +47,16 @@ const read = Effect.gen(function* () {
   const ofNotebook = <A extends { readonly space: string }>(rows: ReadonlyArray<A>) =>
     rows.filter((row) => row.space === notebook.id);
 
+  const waiting = new Set(
+    (yield* Effect.flatMap(
+      sql`select id from pending_row where space = ${notebook.id} and tbl = ${Enrollment.Row.name}`,
+      decode.waiting,
+    )).map(({ id }) => id),
+  );
+
   const enrollments = ofNotebook(
     yield* Effect.flatMap(db.select().from(Device.Enrollment), decode.enrollment),
-  );
+  ).filter(({ id }) => !waiting.has(id));
 
   const kept = ofNotebook(
     yield* Effect.flatMap(db.select().from(Device.CourseHistory), decode.history),
@@ -67,7 +77,7 @@ const read = Effect.gen(function* () {
   );
 });
 
-/** {@link read} as a live query, again whenever a Kurswahl, the copy or a refusal changes. */
+/** {@link read} as a live query, rerun when a Kurswahl, its wait, the copy or a refusal changes. */
 export const owed = SyncQuery.read({
   tables: [Notebook.Row, Enrollment.Row, CourseHistory.Row],
   queries: [SyncClient.refusals],

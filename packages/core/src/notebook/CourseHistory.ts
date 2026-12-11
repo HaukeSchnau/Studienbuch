@@ -56,9 +56,9 @@ const same = (a: Kept, b: Kept) => equivalence(copyOf(a), copyOf(b));
 const byTerm = Order.mapInput(Order.String, (kept: Kept) => kept.termId);
 
 /**
- * Keeps one term's Kurswahl beside the other terms' copies; an equal copy writes nothing. Keeps of
- * two terms from two devices both end in the row, as the second replays on the first's. Once the
- * term's Kurswahl is gone its copy stays, so a device offline since an older choice can't replay it.
+ * Copies one term's Kurswahl beside the other terms' copies, but only while it is the term's
+ * Kurswahl: a replay of an older or deleted choice writes nothing, nor does an equal copy. Copies
+ * of two terms from two devices both end in the row, as the second replays on the first's.
  */
 export const keep = Sync.mutator("courseHistory.keep", {
   version: 1,
@@ -69,12 +69,11 @@ export const keep = Sync.mutator("courseHistory.keep", {
     const tx = yield* Tx.Service;
     const existing = yield* tx.get(Row, notebook, id);
     const kept = Option.match(existing, { onNone: () => [], onSome: (row) => row.enrollments });
-
-    if (kept.some((each) => same(each, enrollment))) return;
-
     const current = yield* tx.get(Enrollment.Row, notebook, enrollment.termId);
 
-    if (Option.isNone(current) && kept.some(({ termId }) => termId === enrollment.termId)) return;
+    if (!Option.exists(current, (each) => same(each, enrollment))) return;
+
+    if (kept.some((each) => same(each, enrollment))) return;
 
     const enrollments = Arr.sort(
       [...kept.filter((each) => each.termId !== enrollment.termId), copyOf(enrollment)],

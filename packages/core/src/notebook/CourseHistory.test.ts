@@ -120,11 +120,13 @@ describe("courseHistory.keep", () => {
       yield* enrolled(db, lastChoice);
       const changed = yield* keep(db, lastChoice);
 
-      // After the year-end deletion, a device offline since the first choice replays its keep.
+      // A device offline since the first choice replays its keep, before and after the year-end
+      // deletion, and so does one that copied the last choice.
+      const stale = yield* keep(db, winter);
       yield* deleted(db, term);
-      const replayed = yield* keep(db, winter);
+      const afterDeletion = [yield* keep(db, winter), yield* keep(db, lastChoice)];
 
-      expect([again, changed, replayed]).toEqual([0, 1, 0]);
+      expect([again, changed, stale, ...afterDeletion]).toEqual([0, 1, 0, 0, 0]);
       expect(stored(db)).toEqual({
         enrollments: [
           { termId: "demo-2026-27-summer", gradeLevel: 11, courseIds: ["demo-ma-g"] },

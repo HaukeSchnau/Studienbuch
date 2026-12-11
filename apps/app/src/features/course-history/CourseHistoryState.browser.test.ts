@@ -15,7 +15,8 @@ import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { CourseHistoryState } from "./CourseHistoryState.ts";
 
 // A device that holds Lena's Kurswahlen, offline, writes the notebook's copy of each once, again
-// for a Kurswahl that changed, and not again for a copy the server refused.
+// for a Kurswahl that changed, none for one that waits for the server, and not again for a copy
+// the server refused.
 
 const accountId = "course-history-lena";
 
@@ -102,6 +103,18 @@ it.effect("writes each Kurswahl's copy once, and a refused copy not again", () =
     );
 
     assert.deepStrictEqual<unknown>(history?.enrollments, [winter, summer]);
+
+    // A summer choice that waits for the server isn't copied: the server may still refuse it.
+    yield* onEngine(
+      Effect.flatMap(
+        SqlClient.SqlClient,
+        (sql) => sql`
+          insert into pending_row (space, tbl, id, data)
+          values ('nb-lena', 'Enrollment', '2026-2', ${json({ ...summer, courseIds: ["ku"] })})
+        `,
+      ),
+    );
+    assert.deepStrictEqual(terms(yield* owed), []);
 
     // Lena changes the winter's courses (Profil & Kurse bearbeiten), and the server refuses that
     // copy: it doesn't go out again, but her next change does.
