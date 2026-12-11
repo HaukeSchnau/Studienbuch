@@ -14,6 +14,7 @@ import { DateChoice } from "../calendar/DateChoice.tsx";
 import type { Pickable } from "../calendar/Pickable.ts";
 import { FormProblem } from "../refusal/FormProblem.tsx";
 import type { Graded } from "./GradeOverview.tsx";
+import { GradeSteps } from "./GradeSteps.tsx";
 import { GradeText } from "./GradeText.ts";
 
 /** What the student has picked and typed so far. */
@@ -63,8 +64,8 @@ const kinds = GradeRules.Kind.literals.map((kind) => ({
 
 /**
  * The sheet that enters or corrects a grade: its kind, its date, its value on the term's scale and
- * a note. The value is one press on the scale, as profile round 2 drew it (D83), and a half where
- * D84 allows one: for the Mitarbeit and the Zwischenstand, not for the Zeugnisnote.
+ * a note. The value is one press on the scale (`GradeSteps`), and a half where D84 allows one: for
+ * the Mitarbeit and the Zwischenstand, not for the Zeugnisnote.
  */
 export function GradeForm({
   heading,
@@ -118,35 +119,11 @@ export function GradeForm({
         <Text variant="subhead" weight="bold" nativeID="grade-value">
           {scale === "Points" ? "Punkte" : "Note"}
         </Text>
-        <View style={styles.steps}>
-          {GradeText.steps(scale).map((step) => (
-            <Checkable
-              key={step}
-              kind="radio"
-              checked={step === whole}
-              label={
-                scale === "Marks"
-                  ? `Note ${String(step)}`
-                  : `${String(step)} ${step === 1 ? "Punkt" : "Punkte"}`
-              }
-              onPress={() => onChange({ value: half && step < 15 ? step + 0.5 : step })}
-              style={({ pressed }) => [
-                styles.step,
-                scale === "Points" ? styles.point : styles.mark,
-                { backgroundColor: step === whole ? color.accent : color.fieldFill },
-                pressed ? styles.pressed : null,
-              ]}
-            >
-              <Text
-                variant="callout"
-                weight="bold"
-                style={{ color: step === whole ? color.onAccent : color.ink }}
-              >
-                {String(step)}
-              </Text>
-            </Checkable>
-          ))}
-        </View>
+        <GradeSteps
+          scale={scale}
+          picked={whole}
+          onPick={(step) => onChange({ value: half && step < 15 ? step + 0.5 : step })}
+        />
         {halves || half ? (
           <Checkable
             kind="checkbox"
@@ -214,17 +191,6 @@ const styles = StyleSheet.create({
   form: { gap: Tokens.space.lg },
   head: { gap: Tokens.space.xxs },
   part: { gap: Tokens.space.sm },
-  steps: { flexDirection: "row", flexWrap: "wrap", gap: Tokens.space.xs },
-  step: {
-    height: 44,
-    borderRadius: Tokens.radius.cell,
-    alignItems: "center",
-    justifyContent: "center",
-    cursor: "pointer",
-  },
-  // Four to a row, since each keeps a 48-point target: 0 to 15 in four rows, the marks in one.
-  point: { flexBasis: "22%", flexGrow: 1 },
-  mark: { flexBasis: "14%", flexGrow: 1 },
   half: {
     alignSelf: "flex-start",
     minHeight: 40,

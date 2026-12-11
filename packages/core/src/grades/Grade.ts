@@ -303,8 +303,8 @@ const remove = Sync.mutator("grade.delete", {
 export { remove as delete };
 
 /**
- * The names of the grade mutators and the Prüfungsfach's, whose refusals the Noten screens show and
- * no other screen.
+ * The names of the grade mutators and the Prüfungsfächer's, whose refusals the Noten screens show
+ * and no other screen.
  */
 export const mutatorNames: ReadonlySet<string> = new Set([
   record.name,
@@ -312,6 +312,7 @@ export const mutatorNames: ReadonlySet<string> = new Set([
   remove.name,
   ExamSubjects.choose.name,
   ExamSubjects.mark.name,
+  ExamSubjects.enterResult.name,
 ]);
 
 /**
