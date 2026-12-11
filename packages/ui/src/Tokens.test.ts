@@ -2,8 +2,11 @@ import { describe, expect, it } from "@effect/vitest";
 
 import { Tokens } from "./Tokens.ts";
 
-// WCAG 2 contrast ratio of two `#RRGGBB` colours.
+// WCAG 2 contrast ratio of two `#RRGGBB` colours. Any other format, such as a named colour,
+// measures NaN and fails.
 const contrast = (foreground: string, background: string) => {
+  if (![foreground, background].every((hex) => /^#[\dA-F]{6}$/i.test(hex))) return Number.NaN;
+
   const luminance = (hex: string) => {
     const channel = (offset: number) => {
       const value = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
