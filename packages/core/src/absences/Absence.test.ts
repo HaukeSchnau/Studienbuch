@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { CivilTime } from "../civil-time/CivilTime.ts";
+import { CourseHistory } from "../notebook/CourseHistory.ts";
 import { Course } from "../school/Course.ts";
 import { Fixture } from "../testing/Fixture.ts";
 import type { MemoryTx } from "../testing/MemoryTx.ts";
@@ -95,6 +96,28 @@ describe("absence.record", () => {
       expect(notChosen).toMatchObject({ courseId: Fixture.mathG });
       expect(otherTerm).toBeInstanceOf(Absence.CourseNotChosen);
       expect(stored(db)).toBeUndefined();
+    }),
+  );
+
+  it.effect("finds a past term's courses in the notebook's copy once its Kurswahl is gone", () =>
+    Effect.gen(function* () {
+      const db = yield* Fixture.make;
+
+      yield* db.seed(notebook, CourseHistory.Row, CourseHistory.id, {
+        enrollments: [{ termId: term, gradeLevel: 11, courseIds: [mathE, german] }],
+      });
+
+      const notChosen = yield* Effect.flip(
+        Fixture.run(db, Absence.record, {
+          ...recorded,
+          courses: [missedIn(Fixture.mathG, "2026-11-16")],
+        }),
+      );
+
+      yield* Fixture.run(db, Absence.record, recorded);
+
+      expect(notChosen).toBeInstanceOf(Absence.CourseNotChosen);
+      expect(stored(db)).toMatchObject({ courses: [{ courseId: "demo-ma-e" }] });
     }),
   );
 

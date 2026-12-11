@@ -21,7 +21,7 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import { CivilTime } from "../civil-time/CivilTime.ts";
-import { Enrollment } from "../notebook/Enrollment.ts";
+import { CourseHistory } from "../notebook/CourseHistory.ts";
 import { Notebook } from "../notebook/Notebook.ts";
 import { Course } from "../school/Course.ts";
 import { Term } from "../school/Term.ts";
@@ -78,7 +78,10 @@ export const Row = Sync.table("Absence", {
 
 export type Row = Sync.Row<typeof Row>;
 
-/** The course isn't in the term's course choice. */
+/**
+ * The course isn't in the term's course choice, or in the notebook's copy of it once the server
+ * deleted the term's Kurswahl (`CourseHistory.takenIn`).
+ */
 export class CourseNotChosen extends Schema.TaggedError<
   CourseNotChosen,
   { readonly brand: unique symbol }
@@ -129,7 +132,7 @@ export const record = Sync.mutator("absence.record", {
   spaces: (args) => [args.notebook],
   run: Effect.fn("Absence.record")(function* ({ notebook, id, courses, ...row }) {
     const tx = yield* Tx.Service;
-    const enrollment = yield* tx.get(Enrollment.Row, notebook, row.termId);
+    const enrollment = yield* CourseHistory.takenIn(notebook, row.termId);
 
     const notChosen = courses.find(
       ({ courseId }) => !Option.exists(enrollment, (each) => each.courseIds.includes(courseId)),

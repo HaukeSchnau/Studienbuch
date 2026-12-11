@@ -1,4 +1,13 @@
-import { Absence, type CivilTime, Course, Enrollment, Notebook, Subject, Term } from "@stu/core";
+import {
+  Absence,
+  type CivilTime,
+  Course,
+  CourseHistory,
+  Enrollment,
+  Notebook,
+  Subject,
+  Term,
+} from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import { DeviceDatabase, DeviceSchema, type Outbox, SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
@@ -34,6 +43,8 @@ export interface Reading extends AbsenceBook.Source {
   readonly notebook: Notebook.Id;
   /** The absence changes the server or this device refused, oldest first. */
   readonly refusals: ReadonlyArray<Outbox.Rejected>;
+  /** The notebook's copies of its Kurswahlen, which `shown` falls back to. */
+  readonly kept: ReadonlyArray<CourseHistory.Kept>;
 }
 
 const decode = {
@@ -42,6 +53,7 @@ const decode = {
   subject: DeviceSchema.decodeView(Subject.Row),
   term: DeviceSchema.decodeView(Term.Row),
   enrollment: DeviceSchema.decodeView(Enrollment.Row),
+  history: DeviceSchema.decodeView(CourseHistory.Row),
   absence: DeviceSchema.decodeView(Absence.Row),
   pending: Schema.decodeUnknownEffect(
     Schema.Array(Schema.Struct({ tbl: Schema.String, id: Schema.String })),
@@ -88,6 +100,10 @@ const read = Effect.gen(function* () {
     decode.enrollment,
   )).filter((row) => row.space === notebook.id);
 
+  const kept = (yield* Effect.flatMap(db.select().from(Device.CourseHistory), decode.history))
+    .filter((row) => row.space === notebook.id)
+    .flatMap((row) => row.enrollments);
+
   const refusals = (yield* SyncClient.refusals.run()).filter((refusal) =>
     Absence.mutatorNames.has(refusal.name),
   );
@@ -96,6 +112,7 @@ const read = Effect.gen(function* () {
     notebook: Notebook.Id.make(notebook.id),
     terms,
     enrollments,
+    kept,
     absences,
     refusals,
     courses: new Map(
@@ -113,7 +130,15 @@ const read = Effect.gen(function* () {
  * its rows in `pending_row` change, so `Absence` covers which of them wait.
  */
 const query = SyncQuery.read({
-  tables: [Notebook.Row, Course.Row, Subject.Row, Term.Row, Enrollment.Row, Absence.Row],
+  tables: [
+    Notebook.Row,
+    Course.Row,
+    Subject.Row,
+    Term.Row,
+    Enrollment.Row,
+    CourseHistory.Row,
+    Absence.Row,
+  ],
   queries: [SyncClient.refusals],
   run: () => read.pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
@@ -131,9 +156,10 @@ export interface Screen extends DeviceStatus.Status {
 }
 
 /**
- * What the screens show of `held`. Without the notebook's key, none of its absences and refused
- * changes: the device may still hold them decrypted from before it locked. An absence's waiting
- * marker shows only offline, as homework's does: online, a change settles within a second.
+ * What the screens show of `held`. Without the notebook's key, no absences or refused changes (the
+ * device may hold them decrypted from before it locked). With it, each term's Kurswahl or its copy
+ * (`CourseHistory.taken`), so a past term keeps its absences. A waiting marker shows only offline,
+ * as homework's does: online, a change settles within a second.
  */
 const shown = (
   held: Reading,
@@ -142,6 +168,7 @@ const shown = (
   device.readable
     ? {
         ...held,
+        enrollments: CourseHistory.taken(held.enrollments, held.kept),
         absences: held.absences.map((each) => ({
           ...each,
           waiting: each.waiting && device.disconnected,
