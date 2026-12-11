@@ -913,11 +913,15 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
               AUTH_SECRET_PREVIOUS_UNTIL: "2999-01-01",
             }),
             undated: yield* starts(rotation),
+            unsigned: yield* starts({ AUTH_SECRET_PREVIOUS_UNTIL: "2999-01-01" }),
+            german: yield* starts({ ...rotation, AUTH_SECRET_PREVIOUS_UNTIL: "12.03.2999" }),
           }).toEqual({
             deleting: "AccountDeletion.SignedOut",
             account: 1,
             short: false,
             undated: false,
+            unsigned: false,
+            german: false,
           });
         }),
     );

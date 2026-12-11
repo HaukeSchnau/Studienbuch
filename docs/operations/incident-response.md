@@ -171,8 +171,10 @@ Each lever writes to production and needs the Geschäftsführer's go.
   <incident id>` once it is safe.
 - **Stop new sign-ups at a school:** `access code revoke --id <code id>` for each code that
   `access code list` shows.
-- **Rotate a leaked secret:** replace it in fleet's SOPS under `projects/studienbuch/<stage>/`, and
-  redeploy beta. A leaked WebUntis password is the school's to change.
+- **Rotate a leaked secret:** replace it in fleet's SOPS under `projects/studienbuch/<stage>/`,
+  run `just sync-secrets`, merge the fleet pull request, and redeploy beta. srv-2 reads a SOPS
+  change only once that pull request is merged. A leaked WebUntis password is the school's to
+  change.
 - **End sessions:** `sessions end --account <id>`, `--school <id>` or `--all`, exactly one of them
   (AVV § 7(2), GDPR Art. 32). Without `--confirm` it only counts and ends nothing; run it again with
   `--confirm` to end them. It prints ids and counts only, and it also counts accounts that can sign
@@ -193,18 +195,20 @@ Each lever writes to production and needs the Geschäftsführer's go.
   order, so that no deploy runs the new secret without the old one, and none names a SOPS key that
   doesn't exist yet:
   1. In fleet's SOPS under `projects/studienbuch/<stage>/`, add `auth-secret-previous` with the
-     current secret.
+     current secret. Run `just sync-secrets` and merge the fleet pull request.
   2. In a pull request, set the stage's `previousAuthSecretUntil` in `deploy/environments.ts` to
-     the day 90 days after the rotation, as `YYYY-MM-DD`, and merge it. By that day every session
-     the old secret signed has expired.
-  3. Put a new secret of at least 32 bytes in `auth-secret`, and redeploy beta.
+     the day 90 days after the rotation, as `YYYY-MM-DD`, and merge it. 90 days is how long an old
+     session stays listed in "Geräte", where a student can still remove it.
+  3. Put a new secret of at least 32 bytes in `auth-secret`, run `just sync-secrets`, merge the
+     fleet pull request, and redeploy beta.
   4. After that day, remove `previousAuthSecretUntil` in a pull request, then the SOPS key.
 
   Before rotating, weigh what it breaks:
   - A device whose account was deleted, or that a student removed before the rotation or in
     "Geräte" after it, wipes itself if it comes back before `previousAuthSecretUntil` begins
-    (UTC). After that it keeps its data. Rotating without steps 1 and 2 leaves every such device
-    that hasn't come back yet with its data.
+    (UTC). After that it keeps its data, even one removed long before. Rotating without steps 1
+    and 2 leaves every such device that hasn't come back yet with its data, and so does a second
+    rotation within the 90 days, which replaces `auth-secret-previous`.
   - Until that day, whoever holds the old secret and a copy of the database from before the
     rotation can learn which of those sessions a deletion or a removal ended. The old secret opens
     nothing else: no session and no sign-in.

@@ -8,6 +8,7 @@ import { AccountDeletion } from "@stu/api/AccountDeletion";
 import { Ports } from "@stu/sync/server";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
@@ -18,6 +19,7 @@ import * as PubSub from "effect/PubSub";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import { FreshSignIn } from "../auth/FreshSignIn.ts";
@@ -204,22 +206,31 @@ const encoder = new TextEncoder();
 const OldSecret = Schema.String.check(Schema.isMinLength(32));
 
 /**
- * `AUTH_SECRET` before its last rotation, and the time it stops counting
+ * A day as `YYYY-MM-DD`, at its start in UTC. `new Date` alone would read "12.03.2027" as
+ * 2 December.
+ */
+const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)).pipe(
+  Schema.decodeTo(Schema.Date, SchemaTransformation.dateFromString),
+);
+
+/**
+ * `AUTH_SECRET` before its last rotation, and the day it stops counting
  * (`AUTH_SECRET_PREVIOUS_UNTIL`). Only the question why a session ended reads it, so a device a
  * student removed still wipes itself when it comes back with a bearer the old secret signed. No
- * session resolves under it.
+ * session resolves under it. One without the other stops the server from starting.
  */
-const previousSecret = Config.option(
-  Config.schema(Schema.Redacted(OldSecret), "AUTH_SECRET_PREVIOUS"),
-).pipe(
-  Config.flatMap(
-    Option.match({
-      onNone: () => Config.succeed(Option.none()),
-      onSome: (secret) =>
-        Config.map(Config.Date("AUTH_SECRET_PREVIOUS_UNTIL"), (until) =>
-          Option.some({ secret, until }),
+const previousSecret = Config.all({
+  secret: Config.option(Config.schema(Schema.Redacted(OldSecret), "AUTH_SECRET_PREVIOUS")),
+  until: Config.option(Config.schema(Day, "AUTH_SECRET_PREVIOUS_UNTIL")),
+}).pipe(
+  Config.flatMap(({ secret, until }) =>
+    Option.isSome(secret) === Option.isSome(until)
+      ? Config.succeed(Option.all({ secret, until }))
+      : Config.fail(
+          new ConfigProvider.SourceError({
+            message: "Set AUTH_SECRET_PREVIOUS and AUTH_SECRET_PREVIOUS_UNTIL together, or neither",
+          }),
         ),
-    }),
   ),
 );
 
