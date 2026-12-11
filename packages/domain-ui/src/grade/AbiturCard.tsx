@@ -1,6 +1,7 @@
 import { Abitur } from "@stu/core";
 import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
+import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -18,6 +19,13 @@ export interface AbiturCardProps {
    * where the card lists the five exams.
    */
   readonly onExam?: ((subjectId: string) => void) | undefined;
+  /**
+   * The Halbjahre of the Qualifikationsphase without courses, by name, and the way to enter them.
+   * Given while one is missing, so the card says what Block I still lacks.
+   */
+  readonly missing?:
+    | { readonly names: ReadonlyArray<string>; readonly onEnter: () => void }
+    | undefined;
 }
 
 /** "Chemie (P4) und ein Kurs außer deinen Prüfungsfächern" */
@@ -70,7 +78,7 @@ const grade = (tenths: number) => `${String(Math.floor(tenths / 10))},${String(t
  * two blocks, the rules a weak result breaks, and what the projection leaves out. Before that, what
  * it still needs.
  */
-export function AbiturCard({ projection, subject, onExam }: AbiturCardProps) {
+export function AbiturCard({ projection, subject, onExam, missing: lacking }: AbiturCardProps) {
   const { color } = Theme.useTheme();
 
   return (
@@ -84,6 +92,7 @@ export function AbiturCard({ projection, subject, onExam }: AbiturCardProps) {
             <Text variant="callout" style={{ color: color.inkSoft }}>
               {`Markiere deine fünf Prüfungsfächer, dann rechnet Studienbuch hoch, zu welchem Abitur deine Noten führen. Das geht auf der Seite jedes Kurses. Noch offen: ${listed(missing.map(GradeText.examSubject))}.`}
             </Text>
+            <Missing missing={lacking} />
             <Exams exams={exams} subject={subject} onExam={onExam} />
           </>
         ),
@@ -104,11 +113,14 @@ export function AbiturCard({ projection, subject, onExam }: AbiturCardProps) {
               <Text variant="callout" style={{ color: color.inkSoft }}>
                 {`Sobald ${listed(items)} einen Stand ${items.length === 1 ? "hat" : "haben"}, rechnet Studienbuch hoch, zu welchem Abitur deine Noten führen.`}
               </Text>
+              <Missing missing={lacking} />
               <Exams exams={exams} subject={subject} onExam={onExam} />
             </>
           );
         },
-        Projected: (each) => <Projected {...each} subject={subject} onExam={onExam} />,
+        Projected: (each) => (
+          <Projected {...each} subject={subject} onExam={onExam} missing={lacking} />
+        ),
       })}
     </Card>
   );
@@ -184,7 +196,8 @@ function Projected({
   unchecked,
   subject,
   onExam,
-}: Projection & Pick<AbiturCardProps, "subject" | "onExam">) {
+  missing: lacking,
+}: Projection & Pick<AbiturCardProps, "subject" | "onExam" | "missing">) {
   const { color } = Theme.useTheme();
   const shown = Option.map(tenths, grade);
 
@@ -245,6 +258,7 @@ function Projected({
           detail={examsDetail(exams)}
         />
       </View>
+      <Missing missing={lacking} />
       <Exams exams={exams} subject={subject} onExam={onExam} />
       {failing.length > 0 ? (
         <View style={styles.broken}>
@@ -262,6 +276,20 @@ function Projected({
         {counting({ schwerpunkt, assumptions: taken, unchecked, subject })}
       </Text>
     </>
+  );
+}
+
+/** "1. Halbjahr 2025/26 fehlt.", with the way to enter its courses. */
+function Missing({ missing }: Pick<AbiturCardProps, "missing">) {
+  const { color } = Theme.useTheme();
+
+  return missing === undefined || missing.names.length === 0 ? null : (
+    <View style={[styles.missing, { backgroundColor: color.warningTint }]}>
+      <Text variant="callout">
+        {`${listed(missing.names)} ${missing.names.length === 1 ? "fehlt" : "fehlen"}.`}
+      </Text>
+      <Link variant="callout" label="Kurse eintragen" onPress={missing.onEnter} />
+    </View>
   );
 }
 
@@ -378,6 +406,12 @@ const styles = StyleSheet.create({
   points: { fontVariant: ["tabular-nums"] },
   broken: { gap: Tokens.space.xxs },
   exams: { gap: Tokens.space.xs },
+  missing: {
+    alignItems: "flex-start",
+    gap: Tokens.space.xxs,
+    borderRadius: Tokens.radius.cell,
+    padding: Tokens.space.sm,
+  },
   exam: {
     flexDirection: "row",
     alignItems: "center",

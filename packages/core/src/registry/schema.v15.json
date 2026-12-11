@@ -270,26 +270,6 @@
             "additionalProperties": true
           },
           "definitions": {}
-        },
-        "kind": {
-          "dialect": "draft-2020-12",
-          "schema": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "additionalProperties": true
-          },
-          "definitions": {}
         }
       },
       "required": ["name", "shortName"]
@@ -2293,6 +2273,73 @@
           }
         },
         "required": ["notebook", "termId", "gradeLevel", "courseIds"],
+        "additionalProperties": true
+      },
+      "definitions": {}
+    },
+    "courseHistory.record@1": {
+      "dialect": "draft-2020-12",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "notebook": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "termId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "gradeLevel": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 13
+          },
+          "classId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "courseIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        },
+        "required": ["notebook", "termId", "gradeLevel", "courseIds"],
+        "additionalProperties": true
+      },
+      "definitions": {}
+    },
+    "courseHistory.remove@1": {
+      "dialect": "draft-2020-12",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "notebook": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "termId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": ["notebook", "termId"],
         "additionalProperties": true
       },
       "definitions": {}

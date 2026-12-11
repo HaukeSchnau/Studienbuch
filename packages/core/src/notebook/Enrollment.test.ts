@@ -197,6 +197,29 @@ describe("enrollment.set after the term ended", () => {
       }),
   );
 
+  it.effect("still writes an ended term's choice from the server's own history, as the seed", () =>
+    Effect.gen(function* () {
+      const db = yield* Fixture.make;
+
+      yield* stand(db, "2027-02-01T05:00:00.000Z");
+
+      const refused = yield* Effect.flip(Fixture.run(db, Enrollment.set, choice, "server"));
+
+      yield* db.transaction(
+        { actor: "server", writes: [Enrollment.Row], location: "server" },
+        Enrollment.choose(choice, Enrollment.any),
+      );
+
+      expect(refused).toBeInstanceOf(Enrollment.TermEnded);
+      expect(stored(db)).toEqual({
+        termId: "demo-2026-27-winter",
+        gradeLevel: 11,
+        classId: "demo-11.2",
+        courseIds: ["demo-de-11.2", "demo-ma-e"],
+      });
+    }),
+  );
+
   it.effect("keeps a past term's choice and its Course spaces, and adds no class to it", () =>
     Effect.gen(function* () {
       const db = yield* Fixture.make;

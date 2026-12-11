@@ -32,6 +32,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import { AccountLock } from "../account/AccountLock.ts";
 import { Deletion } from "../account/Deletion.ts";
 import { InactiveAccounts } from "../account/InactiveAccounts.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
@@ -42,6 +43,7 @@ import { Limits } from "../limits/Limits.ts";
 import { ContentSecurityPolicy } from "../routes/ContentSecurityPolicy.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
 import { NativeApps } from "./NativeApps.ts";
+import { Sessions } from "./Sessions.ts";
 import { WithoutAddress } from "./WithoutAddress.ts";
 
 export * as Auth from "./Auth.ts";
@@ -60,6 +62,12 @@ export interface Settings {
   /** Better Auth's own scrypt when absent, which every stored password was hashed with. */
   readonly password?: Hasher | undefined;
 }
+
+/**
+ * What a confirmation's password step found: "gone" for an account deleted since Better Auth
+ * looked it up, such as a sign-up `Expiry` ended.
+ */
+export type Proven = "proven" | "other password" | "gone";
 
 /** How Better Auth hashes a password and checks one against a stored hash. */
 export type Hasher = Pick<AuthContext["password"], "hash" | "verify">;
@@ -97,11 +105,11 @@ export interface Callbacks {
   readonly proving: (request: Request, email: string, password: string) => Promise<void>;
   /**
    * The request's code was right: confirms the address with its password, ends the account's
-   * sessions and passkeys and admits it to the school of the device's reservation. Answers false,
-   * with the code back, for another password than the sign-up with that reservation chose. Rejects
-   * a request without one, and, with the code back, one that failed.
+   * sessions and passkeys and admits it to the school of the device's reservation. Gives the code
+   * back, with one try less, for another password than the sign-up with that reservation chose.
+   * Rejects a request without one, and, with the code back, one that failed.
    */
-  readonly proven: (account: string, request: Request | undefined) => Promise<boolean>;
+  readonly proven: (account: string, request: Request | undefined) => Promise<Proven>;
   readonly sessionDeleted: (sessionId: string) => void;
   /** Whether the request's session belongs to a demo account. */
   readonly isDemo: (headers: Headers | undefined) => Promise<boolean>;
@@ -208,11 +216,15 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
         user.emailVerified
           ? // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
             Promise.reject(APIError.from("BAD_REQUEST", alreadyConfirmed))
-          : callbacks.proven(user.id, request).then((named) =>
-              named
+          : callbacks.proven(user.id, request).then((outcome) =>
+              outcome === "proven"
                 ? undefined
                 : // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
-                  Promise.reject(APIError.from("UNAUTHORIZED", otherPassword)),
+                  Promise.reject(
+                    outcome === "gone"
+                      ? APIError.from("BAD_REQUEST", accountGone)
+                      : APIError.from("UNAUTHORIZED", otherPassword),
+                  ),
             ),
     },
     hooks: {
@@ -409,6 +421,10 @@ const passwordRequired = {
   code: "PASSWORD_REQUIRED",
   message: "Confirming an address sets the account's password",
 };
+
+// What Better Auth answers a code for an address without an account, which reaches the device as
+// a wrong code (`sameAnswerForBadCodes`).
+const accountGone = { code: "USER_NOT_FOUND", message: "User not found" };
 
 // Sign-in's code, which the app one release back already words as a wrong password.
 const otherPassword = {
@@ -986,7 +1002,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
     if (!matches) {
       yield* giveCodeBack(proof, 1);
 
-      return false;
+      return "other password" satisfies Proven;
     }
 
     // The address, its password and its school in one transaction: a failure leaves the address
@@ -997,6 +1013,12 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
         Effect.gen(function* () {
           // First, as it takes the account's lock before any of the account's rows.
           yield* AccessCodes.admitConfirmed(account, proof.reservation);
+
+          // Held already, so this only asks whether the account is still there. A sign-up's
+          // deletion that came first leaves nothing. One that waits for the lock finds the
+          // password just set, which keeps the account (`Expiry`).
+          if (!(yield* AccountLock.hold(account, "update"))) return Option.none();
+
           yield* sql`
             update auth_account set password = ${proof.hash}, "updatedAt" = now()
             where "userId" = ${account} and "providerId" = 'credential'
@@ -1006,17 +1028,21 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
           `;
           yield* sql`delete from auth_passkey where "userId" = ${account}`;
 
-          return yield* sql<{ readonly id: string }>`
-            delete from auth_session where "userId" = ${account} returning id
-          `;
+          return Option.some(
+            yield* sql<{ readonly id: string }>`
+              delete from auth_session where "userId" = ${account} returning id
+            `,
+          );
         }),
       )
       .pipe(Effect.orDie);
 
-    // Rows deleted here pass no Better Auth hook, so the resolver hears of them here.
-    for (const { id } of ended) PubSub.publishUnsafe(deleted, id);
+    if (Option.isNone(ended)) return "gone" satisfies Proven;
 
-    return true;
+    // Rows deleted here pass no Better Auth hook, so the resolver hears of them here.
+    for (const { id } of ended.value) PubSub.publishUnsafe(deleted, id);
+
+    return "proven" satisfies Proven;
   });
 
   const passkeysOf = (email: string) =>
@@ -1188,16 +1214,24 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
 
 /**
  * Better Auth, and the `SessionResolver` the sync server checks tickets and connections with. A
- * session ends for the resolver when Better Auth deletes its row (sign-out, revocation, expiry) or
- * its account is deleted (`Deletion.Ended`). The revocations stay in this process, so a second
- * process would need them through Postgres.
+ * session ends for the resolver when Better Auth deletes its row (sign-out, revocation, expiry), its
+ * account is deleted (`Deletion.Ended`), or an operator ends it from the console, whose process
+ * tells this one through Postgres (`Sessions.listen`). The other revocations stay in this process.
  */
 export const layer = (options: { readonly password?: Hasher } = {}) =>
   Layer.effect(Ports.SessionResolver)(
-    Effect.zipWith(Service, Deletion.Ended, (auth, ended) => ({
-      resolve: auth.sessions.resolve,
-      revoked: Stream.merge(auth.sessions.revoked, Stream.fromPubSub(ended)),
-    })),
+    Effect.gen(function* () {
+      const auth = yield* Service;
+      const ended = yield* Deletion.Ended;
+      const operator = yield* Sessions.listen;
+
+      return {
+        resolve: auth.sessions.resolve,
+        revoked: Stream.mergeAll([auth.sessions.revoked, Stream.fromPubSub(ended), operator], {
+          concurrency: "unbounded",
+        }),
+      };
+    }),
   ).pipe(
     Layer.provideMerge(Layer.effect(Service)(make(options.password))),
     Layer.provideMerge(Deletion.ended),

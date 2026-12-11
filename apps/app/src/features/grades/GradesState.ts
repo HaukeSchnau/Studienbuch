@@ -2,11 +2,13 @@ import {
   type CivilTime,
   Course,
   CourseHistory,
+  CourseOffering,
   Enrollment,
   Exam,
   ExamSubjects,
   Grade,
   type GradeRules,
+  ImportStatus,
   Notebook,
   School,
   Studienbuch,
@@ -16,6 +18,7 @@ import {
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import { Sync } from "@stu/sync";
 import { DeviceDatabase, DeviceSchema, type Outbox, SyncClient, SyncQuery } from "@stu/sync/client";
+import * as Arr from "effect/Array";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -48,8 +51,6 @@ const runtime = Atom.family((accountId: string) =>
 /** What the device holds of the notebook's grades. */
 export interface Reading extends Gradebook.Source {
   readonly notebook: Notebook.Id;
-  /** The notebook's copy of each Kurswahl, which `shown` adds for terms whose Kurswahl went. */
-  readonly kept: ReadonlyArray<CourseHistory.Kept>;
   /** The grade changes the server refused, oldest first. */
   readonly refusals: ReadonlyArray<Outbox.Rejected>;
 }
@@ -60,6 +61,8 @@ const decode = {
   course: DeviceSchema.decodeView(Course.Row),
   subject: DeviceSchema.decodeView(Subject.Row),
   term: DeviceSchema.decodeView(Term.Row),
+  offering: DeviceSchema.decodeView(CourseOffering.Row),
+  status: DeviceSchema.decodeView(ImportStatus.Row),
   enrollment: DeviceSchema.decodeView(Enrollment.Row),
   history: DeviceSchema.decodeView(CourseHistory.Row),
   grade: DeviceSchema.decodeView(Grade.Row),
@@ -134,6 +137,15 @@ const read = Effect.gen(function* () {
     .filter((row) => row.space === notebook.id)
     .flatMap((row) => row.enrollments);
 
+  const offerings = inSchool(
+    yield* Effect.flatMap(db.select().from(Device.CourseOffering), decode.offering),
+  );
+
+  const status = Arr.findFirst(
+    inSchool(yield* Effect.flatMap(db.select().from(Device.ImportStatus), decode.status)),
+    (row) => row.id === notebook.schoolId,
+  );
+
   // The device holds the Course spaces of every course the notebook ever chose, and no other.
   const exams = yield* Effect.flatMap(db.select().from(Device.Exam), decode.exam);
 
@@ -152,6 +164,8 @@ const read = Effect.gen(function* () {
     terms,
     enrollments,
     kept,
+    offerings,
+    lastRead: Enrollment.lastRead(school, status),
     grades,
     exams,
     examSubjects: ExamSubjects.bySubject(examSubjects),
@@ -186,6 +200,8 @@ const query = SyncQuery.read({
     Course.Row,
     Subject.Row,
     Term.Row,
+    CourseOffering.Row,
+    ImportStatus.Row,
     Enrollment.Row,
     CourseHistory.Row,
     Grade.Row,
@@ -210,9 +226,8 @@ export interface Screen extends DeviceStatus.Status {
 
 /**
  * What the screens show of `held`. Without the notebook's key, none of its grades, refused changes
- * and copied Kurswahlen: the device may still hold them decrypted from before it locked. With it,
- * each term's Kurswahl, or its copy once the server deleted it (`CourseHistory.taken`). A grade's
- * waiting marker shows only offline, as homework's does: online, a change settles within a second.
+ * and history: the device may still hold them decrypted from before it locked. A grade's waiting
+ * marker shows only offline, as homework's does: online, a change settles within a second.
  */
 const shown = (
   held: Reading,
@@ -221,13 +236,12 @@ const shown = (
   device.readable
     ? {
         ...held,
-        enrollments: CourseHistory.taken(held.enrollments, held.kept),
         grades: held.grades.map((each) => ({
           ...each,
           waiting: each.waiting && device.disconnected,
         })),
       }
-    : { ...held, grades: [], refusals: [] };
+    : { ...held, kept: [], grades: [], refusals: [] };
 
 /** The device's status, today at the school and what the screens show of the notebook. */
 export const screen = Atom.family((accountId: string) =>

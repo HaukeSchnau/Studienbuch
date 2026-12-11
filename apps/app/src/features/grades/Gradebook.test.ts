@@ -9,10 +9,10 @@ import { Gradebook } from "./Gradebook.ts";
 
 const date = Schema.decodeSync(CivilTime.PlainDate);
 
-const term = (id: string, start: string, end: string, name: string) => ({
+const term = (id: string, start: string, end: string, name: string, year = "2026") => ({
   id: Term.Id.make(id),
   row: {
-    schoolYearId: SchoolYear.Id.make("2026"),
+    schoolYearId: SchoolYear.Id.make(year),
     name,
     dates: { start: date(start), end: date(end) },
   },
@@ -21,6 +21,10 @@ const term = (id: string, start: string, end: string, name: string) => ({
 const winter = term("2026-1", "2026-08-01", "2027-01-31", "1. Halbjahr 2026/27");
 
 const summer = term("2026-2", "2027-02-01", "2027-07-31", "2. Halbjahr 2026/27");
+
+const q1 = term("2025-1", "2025-08-01", "2026-01-31", "1. Halbjahr 2025/26", "2025");
+
+const q2 = term("2025-2", "2026-02-01", "2026-07-31", "2. Halbjahr 2025/26", "2025");
 
 const course = (
   id: string,
@@ -40,10 +44,11 @@ const grade = (
   kind: GradeRules.Kind,
   value: number,
   on: string,
+  termId: string = winter.id,
 ): Gradebook.Stored => ({
   id,
   courseId,
-  termId: winter.id,
+  termId,
   kind,
   value,
   date: date(on),
@@ -67,6 +72,9 @@ const source: Gradebook.Source = {
   settings: { state: "DE-NI", firstGradedLevel: 8 },
   terms: [summer, winter],
   enrollments: [{ termId: winter.id, gradeLevel: 11, courseIds: ["ma-1", "de-1"] }],
+  kept: [],
+  offerings: [],
+  lastRead: Option.none(),
   courses: new Map([
     ["ma-1", course("ma-1", "Mathematik", "MA")],
     ["de-1", course("de-1", "Deutsch", "DE")],
@@ -186,6 +194,46 @@ describe("Gradebook.terms", () => {
     ]);
   });
 
+  it("takes a term's history entry without a Kurswahl, which the student may then change", () => {
+    const books = Gradebook.terms({
+      ...source,
+      terms: [q1, q2, winter],
+      kept: [
+        { termId: q1.id, gradeLevel: 10, courseIds: ["ku-1"] },
+        { termId: q2.id, gradeLevel: 10, courseIds: [] },
+        // A copy of the Kurswahl the notebook still holds: the Kurswahl wins.
+        { termId: winter.id, gradeLevel: 11, courseIds: ["ku-1"] },
+      ],
+      grades: [...source.grades, grade("q", "ku-1", "Written", 9, "2025-10-01", q1.id)],
+    });
+
+    // The removed 2. Halbjahr holds no grade, so it is missing again rather than empty.
+    expect(books.map(({ id, editable }) => [id, editable])).toEqual([
+      [q1.id, true],
+      [winter.id, false],
+    ]);
+    expect(books.map(lines)[1]).toEqual([
+      "Deutsch Entered 1",
+      "Kunst Estimated 1",
+      "Mathematik Estimated 2",
+    ]);
+  });
+
+  it("keeps a removed term with a grade, as a term whose courses all were dropped", () => {
+    const [book] = Gradebook.terms({
+      ...source,
+      terms: [q1, winter],
+      enrollments: [],
+      kept: [{ termId: q1.id, gradeLevel: 10, courseIds: [] }],
+      grades: [grade("q", "ku-1", "Written", 9, "2025-10-01", q1.id)],
+    });
+
+    expect(book?.courses.map(({ id, chosen, grades }) => [id, chosen, grades])).toEqual([
+      ["ku-1", false, 1],
+    ]);
+    expect(book?.average).toEqual(Option.none());
+  });
+
   it("shows grades without a Stand at a school whose state core doesn't know", () => {
     const [book] = Gradebook.terms({ ...source, settings: { state: "DE-BY" } });
 
@@ -195,6 +243,62 @@ describe("Gradebook.terms", () => {
       "Mathematik None 2",
     ]);
     expect(book?.average).toEqual(Option.none());
+  });
+});
+
+describe("Gradebook.missing", () => {
+  /** Jahrgang 13 since this school year, the import's last read in its 1. Halbjahr. */
+  const thirteenth: Gradebook.Source = {
+    ...source,
+    terms: [summer, winter, q2, q1],
+    enrollments: [{ termId: winter.id, gradeLevel: 13, courseIds: ["ma-1"] }],
+    offerings: [
+      { termId: q1.id, gradeLevels: [12] },
+      { termId: q2.id, gradeLevels: [11, 12] },
+      { termId: summer.id, gradeLevels: [13] },
+    ],
+    lastRead: Option.some(date("2026-11-16")),
+  };
+
+  const missing = (changes: Partial<Gradebook.Source>) => {
+    const changed = { ...thirteenth, ...changes };
+
+    return Gradebook.missing(changed, Gradebook.terms(changed)).map(
+      ({ id, gradeLevel, examSubjects }) => [id, gradeLevel, examSubjects],
+    );
+  };
+
+  it("lists the ended Halbjahre without courses in which the student's Jahrgang had some", () => {
+    // Last year in Jahrgang 12, which counts for the Abitur. The 2. Halbjahr hasn't ended.
+    expect(missing({})).toEqual([
+      [q1.id, 12, true],
+      [q2.id, 12, true],
+    ]);
+
+    // A student in Jahrgang 11 had Jahrgang 10 then, which had no courses.
+    expect(
+      missing({ enrollments: [{ termId: winter.id, gradeLevel: 11, courseIds: ["ma-1"] }] }),
+    ).toEqual([]);
+  });
+
+  it("leaves out a recorded Halbjahr, and lists a removed one again", () => {
+    expect(
+      missing({
+        kept: [
+          { termId: q1.id, gradeLevel: 12, courseIds: ["ku-1"] },
+          { termId: q2.id, gradeLevel: 12, courseIds: [] },
+        ],
+      }),
+    ).toEqual([[q2.id, 12, true]]);
+  });
+
+  it("lists none whose Kurswahl the notebook holds, and none before the import's first Stand", () => {
+    expect(
+      missing({
+        enrollments: [...thirteenth.enrollments, { termId: q1.id, gradeLevel: 12, courseIds: [] }],
+      }),
+    ).toEqual([[q2.id, 12, true]]);
+    expect(missing({ lastRead: Option.none() })).toEqual([]);
   });
 });
 
@@ -227,6 +331,56 @@ describe("Gradebook.abitur", () => {
         { examSubject: 5, subject: "ge" },
       ]),
     );
+  });
+
+  it("counts the Halbjahre a Jahrgang 13 student recorded in Block I", () => {
+    const subjects = ["ma", "de", "en", "bi", "ge", "ku"];
+    const ids = (year: string) => subjects.map((each) => `${each}-${year}`);
+
+    const courses = new Map(
+      ["25", "26"].flatMap((year) =>
+        subjects.map((each) => {
+          const id = `${each}-${year}`;
+
+          return [id, course(id, each, each.toUpperCase())] as const;
+        }),
+      ),
+    );
+
+    const zeugnisnoten = (termId: string, year: string, value: number) =>
+      ids(year).map((id) => ({
+        ...grade(`${termId}-${id}`, id, "Overall", value, "2026-01-20", termId),
+        endOfTerm: true,
+      }));
+
+    const projected = (kept: Gradebook.Source["kept"]) =>
+      Option.map(
+        Gradebook.abitur(
+          Gradebook.terms({
+            ...source,
+            terms: [q1, q2, winter],
+            enrollments: [{ termId: winter.id, gradeLevel: 13, courseIds: ids("26") }],
+            kept,
+            courses,
+            grades: [
+              ...zeugnisnoten(q1.id, "25", 15),
+              ...zeugnisnoten(q2.id, "25", 15),
+              ...zeugnisnoten(winter.id, "26", 6),
+            ],
+          }),
+          { courses, examSubjects: marks, examResults: new Map() },
+        ),
+        (each) => (each._tag === "Projected" ? [each.halbjahre, each.blockI.points] : each._tag),
+      );
+
+    // Each Prüfungsfach has 15, 15 and 6, which a fourth Halbjahr fills with their mean, 12.
+    expect(
+      projected([
+        { termId: q1.id, gradeLevel: 12, courseIds: ids("25") },
+        { termId: q2.id, gradeLevel: 12, courseIds: ids("25") },
+      ]),
+    ).toEqual(Option.some([3, 480]));
+    expect(projected([])).toEqual(Option.some([1, 240]));
   });
 
   it("gives the projection each subject's kind under the subject it counts by", () => {

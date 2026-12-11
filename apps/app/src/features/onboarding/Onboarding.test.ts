@@ -41,6 +41,7 @@ const offering = (
 
 const choices: Onboarding.TermChoices = {
   id: term,
+  name: "1. Halbjahr 2026/27",
   classes: [cls("c10", "9.10", 9), cls("c2", "9.2", 9), cls("c11", "11.1", 11)],
   offerings: [
     offering("ma"),
@@ -326,29 +327,58 @@ const school: Onboarding.SchoolRows = {
   courses: choices.courses,
   subjects: choices.subjects,
   enrollments: [winterChoice],
+  kept: [],
 };
+
+/** What Lena's device holds of `rows`. */
+const holding = (
+  rows: Onboarding.SchoolRows,
+  examSubjects: Onboarding.Student["examSubjects"] = new Map(),
+) =>
+  Onboarding.Held.Ready({
+    student: {
+      id: Notebook.Id.make("lena"),
+      schoolName: "Demoschule am Wiesengrund",
+      profile: { displayName: "Lena", adult: false },
+      refused: Option.none(),
+      examSubjects,
+    },
+    school: rows,
+  });
 
 /** The reading on the summer's first day. */
 const onFirstOfSummer = (
   rows: Onboarding.SchoolRows,
   examSubjects: Onboarding.Student["examSubjects"] = new Map(),
-) =>
-  Onboarding.on(
-    Onboarding.Held.Ready({
-      student: {
-        id: Notebook.Id.make("lena"),
-        schoolName: "Demoschule am Wiesengrund",
-        profile: { displayName: "Lena", adult: false },
-        refused: Option.none(),
-        examSubjects,
-      },
-      school: rows,
-    }),
-    date("2027-02-01"),
-  );
+) => Onboarding.on(holding(rows, examSubjects), date("2027-02-01"));
 
 const termOf = (reading: Onboarding.Reading) =>
   reading._tag === "Ready" ? Option.getOrUndefined(reading.snapshot.term) : undefined;
+
+it("starts a past term from its recorded courses, else from its school year's other term's", () => {
+  const past = (rows: Onboarding.SchoolRows, id: string) =>
+    Option.flatMap(Onboarding.past(holding(rows), id), (snapshot) => snapshot.term);
+
+  const fromWinter = Option.getOrUndefined(past(school, summer));
+
+  assert.isDefined(fromWinter);
+  assert.deepStrictEqual(fromWinter.name, "summer");
+  assert.deepStrictEqual(Onboarding.earlier(fromWinter), Option.some(winterChoice));
+
+  // Recorded for the summer, after the winter's Kurswahl went and its copy was emptied.
+  const recorded = { ...winterChoice, termId: summer, courseIds: [Course.Id.make("mu")] };
+
+  const own = Option.getOrUndefined(
+    past(
+      { ...school, enrollments: [], kept: [{ ...winterChoice, courseIds: [] }, recorded] },
+      summer,
+    ),
+  );
+
+  assert.deepStrictEqual(own?.enrollment, Option.some(recorded));
+  assert.deepStrictEqual(own?.previous, Option.none());
+  assert.deepStrictEqual(past(school, "spring"), Option.none());
+});
 
 it("starts the new term from last term's class and the electives it still offers", () => {
   const summerChoices = termOf(onFirstOfSummer(school));

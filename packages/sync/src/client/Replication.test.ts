@@ -615,6 +615,15 @@ const courseOf = (command: Command.Any) =>
     ? command.args.course
     : undefined;
 
+/** Applies every command as a server that counts 9 commands under the client id. */
+const ahead: Scripted.PushAnswer = (request) =>
+  Effect.succeed({
+    lastMutationId: 9,
+    outcomes: request.commands.map((command) =>
+      Protocol.Applied.make({ mutationId: command.mutationId }),
+    ),
+  });
+
 describe("SyncClient.replicate client ids", () => {
   it.effect(
     "a command among ids the server forgot goes again if it is newer, else its rows decide",
@@ -987,31 +996,26 @@ describe("SyncClient.replicate client ids", () => {
   );
 
   it.effect(
-    "a server that counts more commands than the device made gets them under a new id",
+    "a server that counts more commands than the device made settles what it answered, then a new id follows",
     () =>
       onEachDevice((driver) =>
         Effect.gen(function* () {
           const sync = yield* SyncClient.Service;
           yield* enrolled;
-          yield* choose("ma");
+          const waiting = yield* choose("ma");
           const { clientId } = yield* Outbox.meta;
 
-          const ahead: Scripted.PushAnswer = (request) =>
-            Effect.succeed({
-              lastMutationId: 9,
-              outcomes: request.commands.map((command) =>
-                Protocol.Applied.make({ mutationId: command.mutationId }),
-              ),
-            });
-
+          // A copy of the device sent the choice and more. The server answers it from its log.
           const server = Scripted.scripted({
-            push: [ahead, Scripted.applyAll],
-            pull: [Scripted.page({ lastMutationId: 1 })],
+            push: [ahead],
+            pull: [Scripted.page({ lastMutationId: 9 }), Scripted.page({ lastMutationId: 0 })],
           });
 
           expect(yield* sync.replicate(server.remote), driver).toBe("idle");
-          expect(server.pushes[1]?.clientId, driver).not.toBe(clientId);
+          expect(server.pushes.map(Scripted.ids), driver).toEqual([[1]]);
           expect(yield* Outbox.pending, driver).toEqual([]);
+          expect(yield* waiting.confirmed, driver).toBeUndefined();
+          expect((yield* Outbox.meta).clientId, driver).not.toBe(clientId);
         }),
       ),
   );
@@ -1250,7 +1254,7 @@ describe("SyncClient.replicate replays once per pull", () => {
   );
 
   it.effect(
-    "a last Scripted.page counting more commands than the device made moves it to a new id",
+    "a last Scripted.page counting more commands than the device made leaves the waiting ones to the push",
     () =>
       onEachDevice((driver) =>
         Effect.gen(function* () {
@@ -1260,17 +1264,26 @@ describe("SyncClient.replicate replays once per pull", () => {
           const { clientId } = yield* Outbox.meta;
 
           const server = Scripted.scripted({
-            push: [Scripted.retryFirst, Scripted.applyAll],
-            pull: [Scripted.page({ lastMutationId: 9 }), Scripted.page({ lastMutationId: 1 })],
+            push: [Scripted.retryFirst, ahead],
+            pull: [
+              Scripted.page({ lastMutationId: 9 }),
+              Scripted.page({ lastMutationId: 9 }),
+              Scripted.page({ lastMutationId: 0 }),
+            ],
           });
 
-          // The first round ends on the server's `Retry`; the second pushes under the new id.
+          // The first round ends on the server's `Retry`. The choice may be the one the server
+          // holds under its id, so it goes again under that id, and settles as answered.
           yield* sync.replicate(server.remote);
           yield* sync.replicate(server.remote);
 
-          expect(server.pushes[1]?.clientId, driver).not.toBe(clientId);
-          expect(server.pushes.map(Scripted.ids), driver).toEqual([[1], [1]]);
+          expect(
+            server.pushes.map((request) => request.clientId),
+            driver,
+          ).toEqual([clientId, clientId]);
           expect(yield* Outbox.pending, driver).toEqual([]);
+          expect(yield* Outbox.rejected, driver).toEqual([]);
+          expect((yield* Outbox.meta).clientId, driver).not.toBe(clientId);
         }),
       ),
   );

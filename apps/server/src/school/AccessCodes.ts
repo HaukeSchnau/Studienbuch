@@ -27,8 +27,11 @@ import { Schools } from "./Schools.ts";
 
 export * as AccessCodes from "./AccessCodes.ts";
 
-/** Long enough to sign up and confirm the address. A reservation holds no use meanwhile. */
-const reservationLifetime = Duration.hours(2);
+/**
+ * Long enough to sign up and confirm the address. A reservation holds no use meanwhile. A sign-up
+ * nobody confirms stays at least this long (`Expiry`).
+ */
+export const reservationLifetime = Duration.hours(2);
 
 /**
  * How many accounts one reservation may create. An email sign-up spends its use at confirmation,

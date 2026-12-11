@@ -30,6 +30,7 @@ import { Deletion } from "./account/Deletion.ts";
 import { InactiveAccounts } from "./account/InactiveAccounts.ts";
 import { Auth } from "./auth/Auth.ts";
 import { Expiry } from "./auth/Expiry.ts";
+import { SessionsCommand } from "./auth/SessionsCommand.ts";
 import { DemoAccounts } from "./demo/DemoAccounts.ts";
 import { Seed } from "./demo/Seed.ts";
 import { Worktree } from "./dev/Worktree.ts";
@@ -132,8 +133,9 @@ const http = (updates: Option.Option<string>) =>
     ),
   );
 
-// Every full hour, auth's expired sessions and codes and keys' seal fetches older than 12 months
-// go, as the privacy notice promises. The next run deletes whatever a failed one left.
+// Every full hour, sign-ups nobody can finish, auth's expired sessions and codes and keys' seal
+// fetches older than 12 months go, as the privacy notice promises. The next run deletes whatever a
+// failed one left.
 const expiry = ClusterCron.make({
   name: "expiry",
   cron: Cron.parseUnsafe("0 * * * *"),
@@ -152,9 +154,9 @@ const serve = Effect.fn("Server.serve")(
         Jobs.layer({
           import: ImportJob.layer,
           retention: RetentionSweep.layer,
-          expiry,
           compaction: CompactionJob.layer,
           // The same layers as Auth's, so a deletion ends sessions for the resolver serving them.
+          expiry: expiry.pipe(Layer.provide(Deletion.ended)),
           "inactive-accounts": InactiveAccounts.layer.pipe(
             Layer.provide([Mail.layer, Deletion.ended]),
           ),
@@ -239,6 +241,7 @@ const cli = Command.make("studienbuch-server", {}, () => serve(Option.none())).p
         ImportCommand.command.pipe(Command.provide(runtime)),
         KeysCommand.command.pipe(Command.provide(runtime)),
         SchoolWipe.command.pipe(Command.provide(runtime)),
+        SessionsCommand.command.pipe(Command.provide(runtime)),
         UpdatesCommand.command.pipe(Command.provide(runtime)),
         Seed.command.pipe(Command.provide(Layer.merge(runtime, DemoAccounts.seeding))),
       ]),

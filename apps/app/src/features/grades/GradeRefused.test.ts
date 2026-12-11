@@ -45,6 +45,7 @@ const held = {
       waiting: false,
     },
   ],
+  terms: [],
 };
 
 // The args as the outbox stores them: encoded by the mutator's own JSON codec.

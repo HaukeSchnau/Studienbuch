@@ -24,10 +24,10 @@ describe("Platform.spec", () => {
       console: ["{node}/bin/node", "{bundle}/server/main.mjs", "console"],
       endpoint: { hostName: "pr-7.studienbuch.schnau.dev", visibility: "tailnet" },
       health: { path: "/api/health/ready" },
-      database: { env: "DATABASE_URL", majorVersion: 18, dropOnDelete: true, connections: 10 },
+      database: { env: "DATABASE_URL", majorVersion: 18, dropOnDelete: true, connections: 11 },
       env: {
         STUDIENBUCH_ENVIRONMENT: "preview",
-        DATABASE_CONNECTIONS: "10",
+        DATABASE_CONNECTIONS: "11",
         STUDIENBUCH_REVISION: "8f3c2a1e",
         STUDIENBUCH_DEMO_SCHOOL: "seed",
         PUBLIC_URL: "https://pr-7.studienbuch.schnau.dev",

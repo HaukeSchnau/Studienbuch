@@ -35,6 +35,11 @@ const sentences = {
   "Enrollment.ClassRequired": "Wähl zuerst deine Klasse, dann deine Kurse.",
   "Enrollment.CourseNotOffered": "Dieser Kurs wird in diesem Halbjahr nicht angeboten.",
   "Enrollment.TwoInOneGroup": "Von diesen Kursen kannst du nur einen wählen.",
+  "CourseHistory.TermOpen":
+    "Dieses Halbjahr läuft noch. Seine Kurse änderst du im Profil unter „Profil & Kurse bearbeiten“.",
+  "CourseHistory.KurswahlHeld":
+    "Für dieses Halbjahr gilt deine Kurswahl. Vielleicht hast du sie auf einem anderen Gerät getroffen.",
+  "CourseHistory.NoCourses": "Wähl mindestens einen Kurs.",
   "Sync.NotMember": "Diese Änderung gehört in ein Notizbuch, in dem du nicht Mitglied bist.",
   "Sync.NotAllowed": "Hier darfst du nichts ändern.",
   "Sync.Locked": "Dieser Eintrag ist bestätigt und lässt sich nicht mehr ändern.",

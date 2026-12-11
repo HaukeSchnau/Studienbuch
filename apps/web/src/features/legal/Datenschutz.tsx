@@ -132,9 +132,10 @@ export function Datenschutz() {
           Kontodaten: Ihre Anmeldedaten. Das sind die öffentlichen Schlüsseldaten Ihres Passkeys und
           ein Prüfwert Ihrer Notfallkarte, aus dem sich die Karte nicht zurückrechnen lässt;
           biometrische Merkmale verlassen Ihr Gerät nicht. Eine E-Mail-Adresse und ein Passwort,
-          dieses nur als kryptografischer Hash, speichern wir nur, wenn Sie sich mit einer
-          E-Mail-Adresse angemeldet haben. Konten ohne E-Mail-Adresse erhalten eine zufällige
-          interne Kennung, an die nie eine E-Mail geht.
+          dieses nur als kryptografischer Hash, speichern wir nur, wenn sich jemand mit dieser
+          E-Mail-Adresse angemeldet hat. Bestätigt niemand die Adresse mit dem Code, den wir an sie
+          senden, löschen wir beides nach spätestens drei Stunden (Abschnitt 5). Konten ohne
+          E-Mail-Adresse erhalten eine zufällige interne Kennung, an die nie eine E-Mail geht.
         </li>
         <li>
           Sitzungs- und Gerätedaten wie Anmelde- und Ablaufzeit, die Kennung des Browsers oder der
@@ -173,7 +174,8 @@ export function Datenschutz() {
       </ul>
       <p>
         Nur verschlüsselt erreichen uns: Noten und Unterschriften, Fehlzeiten mit Gründen,
-        Hausaufgaben, Fotos und Ihr Profil im Studienbuch.
+        Hausaufgaben, Fotos, Ihr Profil im Studienbuch und die Kurse, die Sie für vergangene
+        Halbjahre nachtragen.
       </p>
 
       <h3>Konto und Schulzugang</h3>
@@ -287,26 +289,28 @@ export function Datenschutz() {
         Gesetzliche Aufbewahrungspflichten, etwa aus Handels- und Steuerrecht, bleiben unberührt.
       </p>
       <p>
-        Konten und die zugehörigen Zugangsdaten speichern wir, solange das Konto besteht.
-        Abgelaufene Sitzungen sowie Bestätigungs- und Wiederherstellungstoken löscht der Server
-        stündlich. Diese Einträge zu Abrufen der Schlüsselsicherung löschen wir nach
-        12&nbsp;Monaten; löschen Sie Ihr Konto, löschen wir sie mit ihm. Die Angaben zu übertragenen
-        Änderungen löschen wir 90&nbsp;Tage, nachdem der Server die Änderung beantwortet hat. Hat
-        sich ein Gerät 12&nbsp;Monate lang nicht gemeldet, löschen wir seine Kennung für den
-        Abgleich und alle Angaben, die noch für es bereitliegen. Von gelöschten Einträgen behalten
-        wir 180&nbsp;Tage lang nur einen Vermerk ohne Inhalt: wo der Eintrag lag, seine Kennung und
-        den Tag der Löschung. So löschen ihn auch Geräte, die so lange nicht abgeglichen haben. Ihr
-        Konto können Sie jederzeit in der App löschen. Ein Konto, mit dem sich 13&nbsp;Monate lang
-        kein Gerät angemeldet oder abgeglichen hat, löschen wir mit seinen Daten auf unseren
-        Servern; vorher weist die App auf den Geräten des Kontos darauf hin, und Konten mit
-        bestätigter E-Mail-Adresse erhalten eine E-Mail, sofern es die Adresse noch gibt. Dafür
-        speichern wir zu jedem Konto den Tag, an dem sich zuletzt eines seiner Geräte gemeldet hat,
-        solange das Konto besteht. Geräte, die bei der Löschung noch angemeldet sind, löschen ihre
-        Kopie, sobald sie sich wieder verbinden. Auf anderen Geräten bleiben Ihre Einträge, bis Sie
-        dort die App oder die Websitedaten löschen. Datensicherungen bewahren wir bis zu
-        35&nbsp;Tage auf, Server-Protokolle bis zu 10&nbsp;Tage. Mit einem Konto löschen wir auch
-        die Sicherungen seiner Schlüssel. In den Datensicherungen bleiben sie, solange wir diese
-        aufbewahren (bis zu 35&nbsp;Tage).
+        Konten und die zugehörigen Zugangsdaten speichern wir, solange das Konto besteht. Ein Konto,
+        dessen E-Mail-Adresse nie bestätigt wurde, löschen wir mit allen seinen Daten spätestens
+        drei Stunden nach der letzten Anmeldung mit dieser Adresse oder der letzten Anforderung
+        eines Bestätigungscodes für sie. Abgelaufene Sitzungen sowie Bestätigungs- und
+        Wiederherstellungstoken löscht der Server stündlich. Diese Einträge zu Abrufen der
+        Schlüsselsicherung löschen wir nach 12&nbsp;Monaten; löschen Sie Ihr Konto, löschen wir sie
+        mit ihm. Die Angaben zu übertragenen Änderungen löschen wir 90&nbsp;Tage, nachdem der Server
+        die Änderung beantwortet hat. Hat sich ein Gerät 12&nbsp;Monate lang nicht gemeldet, löschen
+        wir seine Kennung für den Abgleich und alle Angaben, die noch für es bereitliegen. Von
+        gelöschten Einträgen behalten wir 180&nbsp;Tage lang nur einen Vermerk ohne Inhalt: wo der
+        Eintrag lag, seine Kennung und den Tag der Löschung. So löschen ihn auch Geräte, die so
+        lange nicht abgeglichen haben. Ihr Konto können Sie jederzeit in der App löschen. Ein Konto,
+        mit dem sich 13&nbsp;Monate lang kein Gerät angemeldet oder abgeglichen hat, löschen wir mit
+        seinen Daten auf unseren Servern; vorher weist die App auf den Geräten des Kontos darauf
+        hin, und Konten mit bestätigter E-Mail-Adresse erhalten eine E-Mail, sofern es die Adresse
+        noch gibt. Dafür speichern wir zu jedem Konto den Tag, an dem sich zuletzt eines seiner
+        Geräte gemeldet hat, solange das Konto besteht. Geräte, die bei der Löschung noch angemeldet
+        sind, löschen ihre Kopie, sobald sie sich wieder verbinden. Auf anderen Geräten bleiben Ihre
+        Einträge, bis Sie dort die App oder die Websitedaten löschen. Datensicherungen bewahren wir
+        bis zu 35&nbsp;Tage auf, Server-Protokolle bis zu 10&nbsp;Tage. Mit einem Konto löschen wir
+        auch die Sicherungen seiner Schlüssel. In den Datensicherungen bleiben sie, solange wir
+        diese aufbewahren (bis zu 35&nbsp;Tage).
       </p>
 
       <h2>6. Ihre Rechte</h2>

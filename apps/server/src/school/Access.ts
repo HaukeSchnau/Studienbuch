@@ -46,7 +46,7 @@ export interface Admission {
 export const enroll = Effect.fn("Access.enroll")(function* (
   notebook: Notebook.Id,
   choice: Schools.Choice,
-  terms: Enrollment.Terms = "open",
+  terms: Enrollment.Terms<Enrollment.TermEnded> = Enrollment.open,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const writer = yield* SyncWriter.Service;
