@@ -201,8 +201,9 @@ export function Datenschutz() {
         nutzbar. Im Browser liegen diese Datenbank, Ihr Anmeldeschlüssel (Sitzungstoken) und ein
         Schlüssel, der Ihre Daten auf diesem Gerät schützt, im Speicher des Browsers. Das ist für
         den von Ihnen angeforderten Dienst unbedingt erforderlich (§&nbsp;25 Absatz&nbsp;2
-        Nummer&nbsp;2 TDDDG). Auf einem öffentlichen Computer können Sie bei der Anmeldung wählen,
-        dass beim Abmelden alles aus dem Browser gelöscht wird.
+        Nummer&nbsp;2 TDDDG). Auf einem öffentlichen Computer können Sie bei der Anmeldung
+        „Öffentlicher Computer“ wählen. Dann liegen Ihre Einträge und Schlüssel nur im
+        Arbeitsspeicher und sind weg, sobald Sie sich abmelden oder den Tab schließen.
       </p>
 
       <h3>Wiederherstellung</h3>
