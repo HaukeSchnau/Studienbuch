@@ -1,0 +1,34 @@
+# The lock order of sign-ups and admissions
+
+Signing up, confirming an address, admitting an account to a school and deleting an account lock
+some of the same things: a school, an account, access-code reservations, a code and sign-up rows.
+Two paths that take two of them in opposite orders can each wait for the other, and PostgreSQL then
+aborts one of them as a deadlock (40P01). So every such path takes these locks in one order, leaves
+out those it doesn't need, and takes none it doesn't hold yet after a later one:
+
+1. **The card**, in a sign-up without an address: an advisory lock on the card's login
+   (`CardLogins.holdSignUp`). A retry that overlaps the first sign-up with the card waits for it,
+   then finds the account it made.
+2. **The school**, shared (`Schools.holdSpaces`). A publish holds it exclusively for about 20 s,
+   which a path waits out before it holds anything others wait for.
+3. **The account** (`AccountLock`): its advisory lock, its logins and its user row. A sign-up
+   without an address makes its account after the reservation, which nobody else can wait for,
+   since nobody else knows the account yet.
+4. **Reservations** in id order, then the code of the one that spends a use
+   (`AccessCodes.lockHeld`).
+5. **Spaces**, as `Access.admit` and `Deletion` lock them.
+
+A sign-up row belongs to an account and to a reservation, and writes cross the two. Spending a use
+clears the passwords of every sign-up with its reservation. A confirmation, a password reset and a
+deletion write every sign-up of their account. So a sign-up row is written only under its
+reservation's lock, anywhere after it, and a path that writes an account's sign-ups first locks all
+the reservations they carry, not only the one it spends. Two writes take no reservation and still
+join no cycle. `rememberSignUp` is one statement. While its foreign-key check waits for the
+reservation, it holds its new row, which only another sign-up of the same address with the same
+reservation waits for, and a key-share lock on the account's user row, which only a deletion waits
+for. A deletion takes that row before any reservation. `reserve` clears lapsed passwords only in
+rows nobody else holds, so it never waits.
+
+To show a new cycle in a test, stop two transactions behind a third one's lock, so each takes its
+first locks before either takes the rest, as `behind` does in
+`apps/server/src/school/AccessCodes.test.ts`.

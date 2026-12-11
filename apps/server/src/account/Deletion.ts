@@ -88,6 +88,16 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
   yield* guard;
   const email = address.value;
 
+  // The reservations that name the account or carry its sign-ups, in id order and before its
+  // spaces (`docs/internals/sign-up-locks.md`).
+  yield* sql`
+        select 1 from access_reservation
+        where spent_by = ${account} or pending_account = ${account}
+          or id in (select reservation_id from access_sign_up where account_id = ${account})
+        order by id
+        for update
+      `;
+
   const notebooks = yield* sql<{ readonly id: string }>`
         select notebook_id as id from school_access where account_id = ${account}
       `;

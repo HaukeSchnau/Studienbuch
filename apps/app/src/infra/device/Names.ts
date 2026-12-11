@@ -18,6 +18,13 @@ export const device = (origin: URL, device: string) => digest("device", origin.o
 export const secrets = (origin: URL, device: string, accountId: string) =>
   digest("secrets", origin.origin, device, accountId);
 
+/**
+ * The key pin of one account on one device and server (`Ports.KeyPin`). Apart from `secrets`, so
+ * sign-out keeps it.
+ */
+export const pin = (origin: URL, device: string, accountId: string) =>
+  digest("pin", origin.origin, device, accountId);
+
 /** The database of one account on one device and server. */
 export const database = (origin: URL, device: string, accountId: string) =>
   `account-${digest("database", origin.origin, device, accountId)}`;

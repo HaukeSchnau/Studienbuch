@@ -5,6 +5,7 @@
  */
 import { SqliteClient as NodeSqliteClient } from "@effect/sql-sqlite-node";
 import { SqliteClient as WasmSqliteClient } from "@effect/sql-sqlite-wasm";
+import type { AccountKey } from "@stu/e2ee";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -56,16 +57,32 @@ export const session = Layer.succeed(Ports.Session, {
   ended: () => Effect.void,
 });
 
-/** Secrets in memory, as on a public computer. A test reads them through the same service. */
-export const secrets = Layer.sync(Ports.DeviceSecrets, () => {
-  const stored = new Map<Ports.SecretName, Uint8Array>();
+/** A key pin in memory, as on a public computer. */
+export const pin = Layer.sync(Ports.KeyPin, () => {
+  let stored = Option.none<AccountKey.Pin>();
 
   return {
-    get: (name) => Effect.sync(() => Option.fromNullishOr(stored.get(name))),
-    set: (name, value) => Effect.sync(() => void stored.set(name, value)),
-    remove: (name) => Effect.sync(() => void stored.delete(name)),
+    get: Effect.sync(() => stored),
+    set: (next) => Effect.sync(() => void (stored = Option.some(next))),
   };
 });
+
+/**
+ * Secrets and the key pin in memory, as on a public computer. A test reads them through the same
+ * services.
+ */
+export const secrets = Layer.merge(
+  Layer.sync(Ports.DeviceSecrets, () => {
+    const stored = new Map<Ports.SecretName, Uint8Array>();
+
+    return {
+      get: (name) => Effect.sync(() => Option.fromNullishOr(stored.get(name))),
+      set: (name, value) => Effect.sync(() => void stored.set(name, value)),
+      remove: (name) => Effect.sync(() => void stored.delete(name)),
+    };
+  }),
+  pin,
+);
 
 /** The account's root key, which every one of its devices holds. */
 export const rootKey = Uint8Array.from({ length: 32 }, (_, index) => index + 1);
@@ -79,7 +96,7 @@ export const unlocked = Layer.effect(
 
     return held;
   }),
-).pipe(Layer.provide(secrets));
+).pipe(Layer.provideMerge(secrets));
 
 /**
  * A device whose platform reports no network, so the supervisor never connects: for tests that

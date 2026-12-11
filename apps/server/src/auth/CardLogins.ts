@@ -29,6 +29,20 @@ export const digest = Effect.fn("CardLogins.digest")(function* (login: string) {
 });
 
 /**
+ * Holds the card a sign-up sends, by its login's `accountId`, until the caller's transaction ends,
+ * before its other locks (`docs/internals/sign-up-locks.md`), so a retry that overlaps the first
+ * sign-up with the card finds the account it made. A key collision only makes two cards wait.
+ */
+export const holdSignUp = Effect.fn("CardLogins.holdSignUp")(function* (accountId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const key = `studienbuch.card:${accountId}`;
+
+  // The first may wait for its school's publish, and the retry for all of the first.
+  yield* Database.waitLonger;
+  yield* sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+});
+
+/**
  * The account whose card the login is from. Holds the account and the login for share until the
  * caller's transaction ends (`AccountLock`), so `replace` can't retire it meanwhile.
  */

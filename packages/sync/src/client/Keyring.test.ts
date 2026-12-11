@@ -141,6 +141,83 @@ const slowKeychain = Effect.gen(function* () {
   return { secrets, keyring, race };
 });
 
+// A server that kept generation 0's root key from a lost phone forks the chain after the honest
+// renewal to generation 1 (recovery-freshness, ADR 0026). The engine installs from its own seal
+// and from a recovery the app checked, so the install itself must hold the device's floor.
+describe("the floor every install passes through", () => {
+  const chain = Effect.gen(function* () {
+    const key = (fill: number) => Redacted.make(new Uint8Array(32).fill(fill));
+    const keys0 = yield* AccountKey.derive(key(10), Devices.actor, 0);
+    const record0 = yield* AccountKey.record(keys0, "first");
+    const previous = { keys: keys0, record: record0 };
+    const keys1 = yield* AccountKey.derive(key(11), Devices.actor, 1);
+    const fork1 = yield* AccountKey.derive(key(66), Devices.actor, 1);
+
+    return {
+      keys0,
+      record0,
+      keys1,
+      record1: yield* AccountKey.record(keys1, previous),
+      fork1,
+      forkRecord1: yield* AccountKey.record(fork1, previous),
+    };
+  });
+
+  const held = (keyring: Keyring.Keyring) =>
+    Effect.map(
+      keyring.account,
+      Option.map((each) => [...Redacted.value(each.keys.rootKey)][0]),
+    );
+
+  it.effect(
+    "a recovery checked against the old pin can't replace the renewal the engine kept",
+    () =>
+      Effect.gen(function* () {
+        const { keys0, record0, keys1, record1, fork1, forkRecord1 } = yield* chain;
+        const keyring = yield* Keyring.make(Devices.actor);
+        yield* keyring.unlock(keys0, [record0]);
+        yield* keyring.pin(keys0);
+
+        // The engine's own seal brings generation 1, after a recovery passed `Wrapper.recover`
+        // against the pin at generation 0 and before it reaches the install.
+        yield* keyring.unlock(keys1, [record0, record1]);
+        const fork = yield* Effect.flip(keyring.unlock(fork1, [record0, forkRecord1]));
+
+        assert.deepStrictEqual(
+          { refused: fork._tag, held: yield* held(keyring) },
+          { refused: "E2ee.Untrusted", held: Option.some(11) },
+        );
+      }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("the pin outlives a wipe, so a new engine refuses a fork or an older generation", () =>
+    Effect.gen(function* () {
+      const { keys0, record0, keys1, record1, fork1, forkRecord1 } = yield* chain;
+      const before = yield* Keyring.make(Devices.actor);
+      yield* before.unlock(keys1, [record0, record1]);
+      yield* before.pin(keys1);
+      yield* (yield* Ports.DeviceSecrets).remove("root-key");
+      yield* before.forget;
+      // The removal signs the account out, which deletes its database with the generation.
+      yield* (yield* SqlClient.SqlClient)`update sync_meta set key_generation = 0 where id = 1`;
+
+      const after = yield* Keyring.make(Devices.actor);
+
+      const refused = [
+        yield* Effect.flip(after.unlock(fork1, [record0, forkRecord1])),
+        yield* Effect.flip(after.unlock(keys0, [record0])),
+      ].map((error) => error._tag);
+
+      yield* after.unlock(keys1, [record0, record1]);
+
+      assert.deepStrictEqual(
+        { refused, held: yield* held(after) },
+        { refused: ["E2ee.Untrusted", "E2ee.Untrusted"], held: Option.some(11) },
+      );
+    }).pipe(Effect.provide(services)),
+  );
+});
+
 describe("a start that derives the keys while they change", () => {
   it.effect("can't bring back the keys of an account the wipe removed", () =>
     Effect.gen(function* () {
@@ -158,8 +235,8 @@ describe("a start that derives the keys while they change", () => {
       const { secrets, keyring } = yield* slowKeychain;
       const key = (fill: number) => Redacted.make(new Uint8Array(32).fill(fill));
       const newer = yield* AccountKey.derive(key(7), Devices.actor, 2);
-      yield* keyring.unlock(newer);
-      yield* keyring.unlock(yield* AccountKey.derive(key(6), Devices.actor, 1));
+      yield* keyring.unlock(newer, []);
+      yield* keyring.unlock(yield* AccountKey.derive(key(6), Devices.actor, 1), []);
 
       assert.deepStrictEqual(
         {
@@ -177,7 +254,7 @@ describe("a start that derives the keys while they change", () => {
       const renewed = new Uint8Array(32).fill(7);
       const keys = yield* AccountKey.derive(Redacted.make(renewed), Devices.actor, 1);
 
-      yield* race(keyring.unlock(keys));
+      yield* race(keyring.unlock(keys, []));
       const account = yield* keyring.account;
 
       assert.deepStrictEqual(

@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { AccountKey } from "../accounts/AccountKey.ts";
@@ -335,6 +336,120 @@ describe("recover", () => {
           ],
           ["E2ee.WrongSecret", "E2ee.WrongSecret"],
         );
+      }).pipe(Effect.provide(TestCrypto.layer("Wrapper.test"))),
+  );
+});
+
+// A server that kept an old generation's root key, from a lost phone, serves a recovering device a
+// chain of its own from there (recovery-freshness, ADR 0026). The pin is a record the device
+// verified before; without one, as on a new device, each fork recovers the server's key.
+describe("recover with the device's pin", () => {
+  /** Generations `from + 1` to `to` with root keys from `fill`, linked from `previous`. */
+  const successors = (previous: AccountKey.Previous, to: number, fill: number) =>
+    Effect.gen(function* () {
+      const chain: Array<AccountKey.Previous> = [previous];
+
+      for (let generation = previous.keys.generation + 1; generation <= to; generation++) {
+        const keys = yield* AccountKey.derive(secret(fill + generation), "acc-lena", generation);
+        const before = chain.at(-1) ?? previous;
+        chain.push({ keys, record: yield* AccountKey.record(keys, before) });
+      }
+
+      return chain.slice(1);
+    });
+
+  /** The card's statement re-endorsed along `chain`, and the newest root key sealed to it. */
+  const kept = (statement: Wrapper.Statement, chain: ReadonlyArray<AccountKey.Previous>) =>
+    Effect.gen(function* () {
+      let current = statement;
+
+      for (const [index, link] of chain.entries()) {
+        const before = chain[index - 1];
+
+        if (before !== undefined)
+          current = yield* Wrapper.reendorse(current, before.record, link.keys);
+      }
+
+      const newest = chain.at(-1);
+
+      if (newest === undefined) return yield* Effect.die("An empty chain");
+
+      return { statement: current, seal: yield* Wrapper.seal(current, newest.keys) };
+    });
+
+  it.effect(
+    "refuses a fork at the pin, a chain cut below it and a newer anchor above a fork under it",
+    () =>
+      Effect.gen(function* () {
+        const code = secret(3, 16);
+        const keys0 = yield* AccountKey.derive(secret(10), "acc-lena", 0);
+        const first = { keys: keys0, record: yield* AccountKey.record(keys0, "first") };
+        const honest = [first, ...(yield* successors(first, 3, 10))];
+
+        const records = (chain: ReadonlyArray<AccountKey.Previous>) =>
+          chain.map((each) => each.record);
+
+        const pinOf = (index: number) => AccountKey.pinOf(records(honest)[index] ?? first.record);
+        const { statement } = yield* Wrapper.create(card, code, keys0);
+
+        const recover = (
+          chain: ReadonlyArray<AccountKey.Previous>,
+          found: { readonly statement: Wrapper.Statement; readonly seal: Wrapper.Seal },
+          pin?: AccountKey.Pin,
+        ) =>
+          Effect.map(
+            Effect.result(
+              Wrapper.recover(
+                "code",
+                code,
+                "acc-lena",
+                found.statement,
+                found.seal,
+                records(chain),
+                pin,
+              ),
+            ),
+            Result.match({
+              onSuccess: (keys) => `generation ${keys.generation}`,
+              onFailure: (error) => (isUntrusted(error) ? error.reason : error._tag),
+            }),
+          );
+
+        // Generation 2 forked from 1, the chain cut at 1, both against a pin at 2.
+        const forkOf2 = [...honest.slice(0, 2), ...(yield* successors(honest[1] ?? first, 2, 60))];
+        const cut = honest.slice(0, 2);
+
+        // A fork from 0 under a pin at 1, on which a new device made a card at generation 3.
+        const forkFrom0 = [first, ...(yield* successors(first, 3, 70))];
+        const newest = forkFrom0[3] ?? first;
+        const madeOnFork = yield* Wrapper.create(card, code, newest.keys);
+
+        const cases = [
+          [forkOf2, yield* kept(statement, forkOf2), 2],
+          [cut, yield* kept(statement, cut), 2],
+          [forkFrom0, madeOnFork, 1],
+          [honest, yield* kept(statement, honest), 1],
+        ] as const;
+
+        const results = yield* Effect.forEach(
+          cases,
+          ([chain, found, pinned]) =>
+            Effect.all(
+              [
+                recover(chain, found),
+                Effect.flatMap(pinOf(pinned), (pin) => recover(chain, found, pin)),
+              ],
+              { concurrency: 1 },
+            ),
+          { concurrency: 1 },
+        );
+
+        assert.deepStrictEqual(results, [
+          ["generation 2", "chain"],
+          ["generation 1", "chain"],
+          ["generation 3", "chain"],
+          ["generation 3", "generation 3"],
+        ]);
       }).pipe(Effect.provide(TestCrypto.layer("Wrapper.test"))),
   );
 });
