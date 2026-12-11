@@ -27,14 +27,16 @@ export interface Message {
 }
 
 /**
- * A mail didn't go out. It keeps only the kind of failure, the SMTP reply code and the command the
- * server answered, because the error itself may carry the recipient or the message.
+ * A mail didn't go out. It keeps only the kind of failure, the SMTP reply code, its enhanced status
+ * such as `5.1.1`, and the command the server answered, because the error itself and the rest of
+ * the reply may carry the recipient or the message.
  */
 export class SendFailed extends Schema.TaggedError<SendFailed, { readonly brand: unique symbol }>()(
   "Mail.SendFailed",
   {
     code: Schema.String,
     responseCode: Schema.optional(Schema.Int),
+    status: Schema.optional(Schema.String),
     command: Schema.optional(Schema.String),
   },
 ) {}
@@ -51,9 +53,14 @@ const decodeSmtpError = Schema.decodeUnknownOption(
   Schema.Struct({
     code: Schema.optional(Schema.String),
     responseCode: Schema.optional(Schema.Int),
+    response: Schema.optional(Schema.String),
     command: Schema.optional(Schema.String),
   }),
 );
+
+// RFC 3463's status after the reply code, as in "550 5.1.1 <address>: no such user".
+const enhancedStatus = (response: string | undefined) =>
+  response?.match(/^\d{3}[ -]([245]\.\d{1,3}\.\d{1,3})(?:\s|$)/)?.[1];
 
 export class Service extends Context.Service<
   Service,
@@ -123,10 +130,12 @@ const isTransient = (error: SendFailed) =>
     : error.responseCode >= 400 && error.responseCode < 500;
 
 /**
- * The server turned down the recipient (its reply to RCPT TO), for now or for good. After any other
- * failure the mail never left us.
+ * The recipient's address takes no mail: a permanent reply to RCPT TO with an addressing status
+ * (5.1.x), such as 5.1.1 for no such mailbox. A server that turns a recipient down for its own
+ * reasons, such as 5.7.1 for relaying denied or any 4xx, answers otherwise.
  */
-export const refusedRecipient = (error: SendFailed) => error.command === "RCPT TO";
+export const refusedRecipient = (error: SendFailed) =>
+  error.command === "RCPT TO" && error.status?.startsWith("5.1.") === true;
 
 /** Tries `attempt` up to three times while it fails transiently, and gives up after `sendTimeout`. */
 export const retried = (attempt: Effect.Effect<void, SendFailed>) =>
@@ -169,6 +178,7 @@ export const layerSmtp = (url: Redacted.Redacted, from: string) =>
                 return SendFailed.make({
                   code: read?.code ?? "unknown",
                   responseCode: read?.responseCode,
+                  status: enhancedStatus(read?.response),
                   command: read?.command,
                 });
               },

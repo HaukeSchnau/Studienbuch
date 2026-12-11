@@ -1,1 +1,0 @@
-ALTER TABLE "account_activity" ADD COLUMN "warning_refused" boolean DEFAULT false NOT NULL;

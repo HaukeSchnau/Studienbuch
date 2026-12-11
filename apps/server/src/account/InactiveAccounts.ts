@@ -46,8 +46,8 @@ export const Standing = Schema.Struct({
   /** Its last sign-in or sync, or the day it was created if it never had a session. */
   activeOn: CivilTime.PlainDate,
   warnedFor: Schema.OptionFromNullOr(CivilTime.PlainDate),
-  /** The mail server turned down the recipient of that mail. */
-  refused: Schema.Boolean,
+  /** The day a mail named whose address took no mail. It goes again until then. */
+  refusedFor: Schema.OptionFromNullOr(CivilTime.PlainDate),
   /** Its confirmed address. An account without one is warned on its devices only. */
   email: Schema.OptionFromNullOr(Schema.String),
 });
@@ -73,7 +73,7 @@ export interface Plan {
   readonly deletion: CivilTime.PlainDate;
   /**
    * `unsent` for a mail still to go out, whose day `deletion` is if it goes that date, and
-   * `refused` for one whose recipient was turned down, which goes again until `deletion`.
+   * `refused` for one whose address took no mail, which goes again until `deletion`.
    */
   readonly mail: "no address" | "sent" | "refused" | "unsent";
 }
@@ -88,11 +88,16 @@ export const plan = (standing: Standing, today: CivilTime.PlainDate): Plan => {
 
   if (Option.isNone(standing.email)) return { deletion: due, mail: "no address" };
 
-  const warned = Option.filter(standing.warnedFor, (day) => onOrAfter(day, due));
+  const current = (named: Option.Option<CivilTime.PlainDate>) =>
+    Option.filter(named, (day) => onOrAfter(day, due));
 
-  if (Option.isSome(warned)) {
-    return { deletion: warned.value, mail: standing.refused ? "refused" : "sent" };
-  }
+  const warned = current(standing.warnedFor);
+
+  if (Option.isSome(warned)) return { deletion: warned.value, mail: "sent" };
+
+  const refused = current(standing.refusedFor);
+
+  if (Option.isSome(refused)) return { deletion: refused.value, mail: "refused" };
 
   const earliest = CivilTime.addDays(today, Inactivity.warningDays);
 
@@ -127,7 +132,8 @@ const standings = Effect.fn("InactiveAccounts.standings")(function* (
   const sql = yield* SqlClient.SqlClient;
 
   const rows = yield* sql`
-    select account, active_on::text as "activeOn", warned_for::text as "warnedFor", refused, email
+    select account, active_on::text as "activeOn", warned_for::text as "warnedFor",
+      refused_for::text as "refusedFor", email
     from (
       select u.id as account,
         greatest(
@@ -138,7 +144,7 @@ const standings = Effect.fn("InactiveAccounts.standings")(function* (
           )
         ) as active_on,
         a.warned_for,
-        coalesce(a.warning_refused, false) as refused,
+        a.refused_for,
         case when u."emailVerified" then u.email end as email
       from auth_user u left join account_activity a on a.account_id = u.id
       where ${account === undefined ? sql`true` : sql`u.id = ${account}`}
@@ -232,27 +238,30 @@ const apply = Effect.fn("InactiveAccounts.apply")(function* (
   const mail = yield* Mail.Service;
 
   // The notice promises a confirmed address a mail. A mail the server took and that bounces later
-  // counts as sent, and so does one whose recipient it turned down: the account goes on the day
+  // counts as sent, and so does one to an address that takes no mail: the account goes on the day
   // that mail named, and it goes again daily until then. After any other failure no mail left us.
   const refused = yield* mail.send(warningMail(next.to, standing.activeOn, next.deletion)).pipe(
     Effect.as(false),
     Effect.catchIf(Mail.refusedRecipient, (error) =>
       Effect.as(
         Effect.logWarning(
-          "The mail server turned down an inactive account's address, and the day stays",
-        ).pipe(Effect.annotateLogs({ account, responseCode: error.responseCode })),
+          "An inactive account's address takes no mail, and the day its mail named stays",
+        ).pipe(Effect.annotateLogs({ account, status: error.status })),
         true,
       ),
     ),
   );
 
+  const named = CivilTime.format(next.deletion);
+
   // An account that never had a session gets its row here, dated as the sweep read it.
   yield* sql`
-    insert into account_activity (account_id, active_on, warned_for, warning_refused)
+    insert into account_activity (account_id, active_on, warned_for, refused_for)
     values (${account}, ${CivilTime.format(standing.activeOn)}::date,
-      ${CivilTime.format(next.deletion)}::date, ${refused})
+      ${refused ? null : named}::date, ${refused ? named : null}::date)
     on conflict (account_id) do update
-    set warned_for = excluded.warned_for, warning_refused = excluded.warning_refused
+    set warned_for = coalesce(excluded.warned_for, account_activity.warned_for),
+      refused_for = coalesce(excluded.refused_for, account_activity.refused_for)
   `;
 
   return refused ? ("failed" satisfies Outcome) : ("warned" satisfies Outcome);

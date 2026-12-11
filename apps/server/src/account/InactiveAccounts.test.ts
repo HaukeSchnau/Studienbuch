@@ -33,13 +33,13 @@ const day = (iso: string) => Inactivity.dateAt(Date.parse(`${iso}T12:00:00Z`));
 const standing = (fields: {
   readonly activeOn: string;
   readonly warnedFor?: string;
-  readonly refused?: boolean;
+  readonly refusedFor?: string;
   readonly email?: string;
 }): InactiveAccounts.Standing => ({
   account: "someone",
   activeOn: day(fields.activeOn),
   warnedFor: Option.map(Option.fromNullishOr(fields.warnedFor), day),
-  refused: fields.refused ?? false,
+  refusedFor: Option.map(Option.fromNullishOr(fields.refusedFor), day),
   email: Option.fromNullishOr(fields.email),
 });
 
@@ -62,7 +62,7 @@ describe("InactiveAccounts.step", () => {
   it("mails an address 30 days ahead, and deletes on the day the mail named", () => {
     const address = { activeOn: "2025-12-03", email: "tom@example.org" };
     const mailed = standing({ ...address, warnedFor: "2027-01-03" });
-    const refused = standing({ ...address, warnedFor: "2027-01-03", refused: true });
+    const refused = standing({ ...address, refusedFor: "2027-01-03" });
 
     expect({
       before: stepOn(standing(address), "2026-12-03"),
@@ -71,7 +71,7 @@ describe("InactiveAccounts.step", () => {
       late: stepOn(standing(address), "2027-01-10"),
       mailed: ["2026-12-05", "2027-01-02", "2027-01-03"].map((today) => stepOn(mailed, today)),
       mailedLate: stepOn(standing({ ...address, warnedFor: "2027-02-09" }), "2027-01-10"),
-      // Its recipient was turned down: the mail goes again daily, and the day stays.
+      // Its address took no mail: the mail goes again daily, and the day stays.
       refused: ["2026-12-05", "2027-01-02", "2027-01-03"].map((today) => stepOn(refused, today)),
     }).toEqual({
       before: "Wait",
@@ -352,13 +352,18 @@ describe.skipIf(Postgres18.socket === null)("A warning mail that fails every day
             on conflict (account_id) do update set active_on = excluded.active_on
           `;
 
-          // The server turns Tom's address down, and doesn't answer at all for Lena's.
+          // Tom's address takes no mail, and the server doesn't answer at all for Lena's.
           yield* Ref.set(
             failing,
             new Map([
               [
                 "tom@demo.studienbuch.app",
-                Mail.SendFailed.make({ code: "EENVELOPE", responseCode: 550, command: "RCPT TO" }),
+                Mail.SendFailed.make({
+                  code: "EENVELOPE",
+                  responseCode: 550,
+                  status: "5.1.1",
+                  command: "RCPT TO",
+                }),
               ],
               ["lena@demo.studienbuch.app", Mail.SendFailed.make({ code: "ECONNECTION" })],
             ]),

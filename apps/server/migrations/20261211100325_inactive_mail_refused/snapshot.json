@@ -2,16 +2,16 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "eecfe572-8ef0-4dd1-aae2-b74182a4d531",
+  "id": "3872d1fe-3163-46b5-9f7e-e7e1fc23329f",
   "prevIds": ["8f9b5f2d-36ac-4f7d-a1a4-30b228d1980b"],
   "footprints": [
     {
       "statementType": "add_column",
-      "statementTarget": ["column", "public", "account_activity", "warning_refused"],
+      "statementTarget": ["column", "public", "account_activity", "refused_for"],
       "writes": [
-        "s|col|public.account_activity.warning_refused",
-        "n|col|public.account_activity.warning_refused",
-        "e|col|public.account_activity.warning_refused"
+        "s|col|public.account_activity.refused_for",
+        "n|col|public.account_activity.refused_for",
+        "e|col|public.account_activity.refused_for"
       ],
       "reads": ["n|tbl|public.account_activity", "n|sch|public"]
     }
@@ -22,12 +22,12 @@
       "row": {
         "schema": "public",
         "table": "account_activity",
-        "name": "warning_refused",
-        "type": "boolean",
+        "name": "refused_for",
+        "type": "date",
         "typeSchema": null,
-        "notNull": true,
+        "notNull": false,
         "dimensions": 0,
-        "default": "false",
+        "default": null,
         "generated": null,
         "identity": null,
         "entityType": "columns"
