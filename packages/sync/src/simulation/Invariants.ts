@@ -5,6 +5,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { SealedRow } from "@stu/e2ee";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -478,14 +479,20 @@ const contentOf = (name: string | null, version: number | null, args: Schema.Jso
 
 const decodeArgs = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
 
-/** What a `Seal` says, as far as the server can tell: its rows travel as ciphertext. */
-const sealed = "a Seal";
+/** When the device made a command, which every resend and every new client id keep. */
+const madeAt = (at: number) => `made at ${DateTime.formatIso(DateTime.makeUnsafe(at))}`;
+
+/**
+ * What a `Seal` says, as far as the server can tell: its rows travel as ciphertext, so the time the
+ * device made it tells two commands under one id apart.
+ */
+const sealed = (at: number) => `a Seal ${madeAt(at)}`;
 
 /**
  * A `Seal` without rows or keys: a device's own refusal, or a replay that found nothing left to
  * write, such as a delete of a row another device deleted first.
  */
-const emptySeal = "an empty Seal";
+const emptySeal = (at: number) => `an empty Seal ${madeAt(at)}`;
 
 /**
  * A device's state at quiescence: its counters, its waiting commands, its refusals' reasons and
@@ -514,16 +521,18 @@ export const settledState = Effect.gen(function* () {
     readonly name: string;
     readonly version: number;
     readonly args: string;
+    readonly at: number;
     readonly mode: string;
   }>`
-    select mutation_id, name, version, args, mode from sync_settled_command order by mutation_id
+    select mutation_id, name, version, args, at, mode from sync_settled_command
+    order by mutation_id
   `;
 
   const applied = yield* Effect.forEach(
     settledRows,
     (row) =>
       row.mode === "Seal"
-        ? Effect.succeed({ mutationId: row.mutation_id, name: row.name, content: sealed })
+        ? Effect.succeed({ mutationId: row.mutation_id, name: row.name, content: sealed(row.at) })
         : Effect.flatMap(decodeArgs(row.args), (args) =>
             Effect.map(contentOf(row.name, row.version, args), (content) => ({
               mutationId: row.mutation_id,
@@ -579,6 +588,8 @@ export interface Entry {
   readonly version: number | null;
   readonly detail: string;
   readonly reason: string | null;
+  /** When the device made the command, in epoch milliseconds. */
+  readonly at: number;
 }
 
 /** Every entry of the command log, by client and mutation id. */
@@ -587,7 +598,8 @@ export const entries = Effect.gen(function* () {
 
   return yield* sql<Entry>`
     select client_id, mutation_id::float8 as mutation_id, kind, name, version,
-      detail::text as detail, reason::text as reason
+      detail::text as detail, reason::text as reason,
+      (extract(epoch from at) * 1000)::float8 as at
     from command_log order by client_id, mutation_id
   `;
 }).pipe(Effect.orDie);
@@ -621,7 +633,7 @@ export const serverLog = Effect.fn("Invariants.serverLog")(function* (
           return {
             mutationId: row.mutation_id,
             refused,
-            content: empty ? emptySeal : sealed,
+            content: empty ? emptySeal(row.at) : sealed(row.at),
             empty,
           } satisfies Processed;
         }
@@ -705,7 +717,7 @@ export const nothingLost = (
 
   for (const mutationId of ownVerdicts) {
     if (!accounted.has(mutationId) && !dismissed.has(mutationId)) {
-      violation(`#${mutationId} went out as ${emptySeal}, and the device shows no refusal of it`);
+      violation(`#${mutationId} went out as an empty Seal, and the device shows no refusal of it`);
     }
   }
 

@@ -325,31 +325,73 @@ const cases = {
     ],
     reaches: ['5 {"_tag":"Forget"} forgot 2 commands'],
   },
+  // A phone restored from a backup chooses again under the id of a choice the server applied and
+  // then forgot (outcome-unknown S16). The new choice was made after every forgotten answer, so it
+  // goes again under a new client id instead of counting as the old one.
+  "a restored phone's choice under a forgotten id goes again under a new client id": {
+    seed: 15,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Forget.make({}),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-bio"] }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: [
+      '5 {"_tag":"Forget"} forgot 2 commands',
+      '7 {"_tag":"Choose","device":"a","courses":["course-bio"]} queued #2',
+    ],
+  },
+  // The same with an encrypted edit, which the server reads only as a Seal: the restored phone's
+  // toggle reuses the id of the rename the old copy sent.
+  "a restored phone's sealed edit under a forgotten id goes again under a new client id": {
+    seed: 17,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Rename.make({ device: "a", pick: 0 }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Forget.make({}),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Toggle.make({ device: "a", pick: 0, done: true }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: [
+      '7 {"_tag":"Forget"} forgot 3 commands',
+      '9 {"_tag":"Toggle","device":"a","pick":0,"done":true} queued #3',
+    ],
+  },
+  // The school withdraws the course while a is offline with its choice. The server refuses it, the
+  // answer is lost, and a stays away until the log forgot the refusal. Back, a shows the choice as
+  // not taken rather than as applied.
+  "a refusal the device never picked up shows as not taken after the server forgot it": {
+    seed: 18,
+    steps: [
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Choose.make({ device: "a", courses: ["course-ma"] }),
+      Simulation.Offer.make({ course: "course-ma", offered: false }),
+      Simulation.Fault.make({ device: "a", fault: "dropNextResponse" }),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Wait.make({ millis: 1_000 }),
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Forget.make({}),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: [
+      "  a fired dropNextResponse: Sync.push",
+      '7 {"_tag":"Forget"} forgot 1 commands, a waits for #1',
+      "settled a idle, refused #1 SyncClient.OutcomeUnknown",
+    ],
+  },
 } satisfies Record<string, Case>;
-
-/** How the log and the device name a choice of `course` in Lena's notebook. */
-const choice = (course: string) =>
-  `choice.set@1 {"courses":["${course}"],"notebook":"notebook-lena","school":"school-1"}`;
-
-/**
- * A phone restored from a backup chooses again under the id of a choice the server applied and
- * then forgot (outcome-unknown S16). The server answers the reused id as applied without running
- * it, and the new choice is lost. It joins `cases` with fix/outcome-unknown.
- */
-const restoredUnderForgottenId: Simulation.Workload = {
-  seed: 15,
-  steps: [
-    Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
-    Simulation.Sync.make({ device: "a" }),
-    Simulation.Backup.make({ device: "a" }),
-    Simulation.Choose.make({ device: "a", courses: ["course-ma"] }),
-    Simulation.Sync.make({ device: "a" }),
-    Simulation.Forget.make({}),
-    Simulation.Restore.make({ device: "a" }),
-    Simulation.Choose.make({ device: "a", courses: ["course-bio"] }),
-    Simulation.Sync.make({ device: "a" }),
-  ],
-};
 
 const runCases = (database: "pglite" | "postgres") =>
   Effect.gen(function* () {
@@ -478,28 +520,6 @@ describe("Simulation", () => {
     );
 
     it.effect("each small case keeps every invariant", () => runCases("pglite"));
-
-    it.effect("a restored phone's choice under a forgotten id is lost", () =>
-      Effect.gen(function* () {
-        const { trace, violations } = yield* Simulation.run(restoredUnderForgottenId);
-
-        expect(trace).toEqual(
-          expect.arrayContaining([
-            '5 {"_tag":"Forget"} forgot 2 commands',
-            '7 {"_tag":"Choose","device":"a","courses":["course-bio"]} queued #2',
-          ]),
-        );
-
-        expect(violations).toStrictEqual([
-          {
-            invariant: "nothing-lost",
-            place: "device a",
-            detail: `#2 applied as ${choice("course-bio")}, server applied ${choice("course-ma")}`,
-            step: "settled",
-          },
-        ]);
-      }),
-    );
 
     it.effect("random workloads keep every invariant", () => random, randomTimeout);
 
