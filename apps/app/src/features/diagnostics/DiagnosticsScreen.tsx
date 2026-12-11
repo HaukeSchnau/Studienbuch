@@ -155,7 +155,11 @@ function serverRow(
     onSuccess: ({ value }) => ({
       label: "Server",
       title: revisionName(value.revision),
-      detail: joined(environmentName[value.environment], host),
+      detail: joined(
+        environmentName[value.environment],
+        Option.getOrUndefined(value.worktree),
+        host,
+      ),
       status: server.waiting ? "pending" : "ok",
       accent,
     }),

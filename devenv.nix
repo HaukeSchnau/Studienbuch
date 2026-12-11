@@ -1,7 +1,8 @@
-# One dev instance per worktree (ADR 0006). devenv allocates every port, starting from the base
-# below and counting up past ports in use, so worktrees side by side never collide. The server is the
-# one origin: it proxies `/` and `/console` to Vite and `/app` to Metro, as a release serves their
-# builds. It takes the same variables as a release (ADR 0004).
+# One dev instance per worktree (ADR 0006). Each worktree has its own block of ports, derived from
+# its path, and strictPorts in devenv.yaml makes `devenv up` fail rather than move to a port another
+# worktree may hold next. The server is the one origin: it proxies `/` and `/console` to Vite and
+# `/app` to Metro, as a release serves their builds. It takes the same variables as a release (ADR
+# 0004).
 {
   pkgs,
   lib,
@@ -15,6 +16,10 @@ let
     sdk = inputs.projectSdk;
   };
   root = config.devenv.root;
+  worktree = baseNameOf root;
+  # 1000 blocks of 10 below Linux's ephemeral ports (32768 and up).
+  pathHash = lib.fromHexString (builtins.substring 0 7 (builtins.hashString "sha256" root));
+  block = 20000 + 10 * lib.mod pathHash 1000;
   state = config.env.DEVENV_STATE;
   port = name: toString config.processes.${name}.ports.http.value;
   origin = name: "http://127.0.0.1:${port name}";
@@ -48,6 +53,8 @@ in
   services.garage = {
     enable = true;
     package = pkgs.garage_2;
+    s3Address = "127.0.0.1:${toString (block + 3)}";
+    adminAddress = "127.0.0.1:${toString (block + 4)}";
     buckets = [ bucket ];
     afterStart = ''
       $GARAGE key info ${key.id} >/dev/null 2>&1 \
@@ -55,6 +62,7 @@ in
       $GARAGE bucket allow --read --write --owner ${bucket} --key ${key.id}
     '';
   };
+  processes.garage.ports.rpc.allocate = lib.mkForce (block + 5);
   processes.garage.exec = lib.mkForce ''
     mkdir -p "$DEVENV_STATE/garage/meta" "$DEVENV_STATE/garage/data"
     exec ${config.services.garage.package}/bin/garage -c ${garageConfig} server
@@ -105,13 +113,14 @@ in
   };
 
   processes.server = {
-    ports.http.allocate = 3000;
+    ports.http.allocate = block;
     cwd = "${root}/apps/server";
     # Restarts when a file the server imports changes.
     exec = "exec node --watch src/main.ts serve";
     env = {
       HOST = "127.0.0.1";
       PORT = port "server";
+      STUDIENBUCH_DEV_WORKTREE = worktree;
       STUDIENBUCH_DEV_WEB_URL = origin "web";
       STUDIENBUCH_DEV_APP_URL = origin "app";
     };
@@ -123,13 +132,13 @@ in
   };
 
   processes.web = {
-    ports.http.allocate = 5173;
+    ports.http.allocate = block + 1;
     cwd = "${root}/apps/web";
     exec = "exec node_modules/.bin/vp dev --host 127.0.0.1 --port ${port "web"} --strictPort";
   };
 
   processes.app = {
-    ports.http.allocate = 8081;
+    ports.http.allocate = block + 2;
     cwd = "${root}/apps/app";
     exec = "exec node_modules/.bin/expo start --port ${port "app"}";
     env = {
@@ -141,5 +150,37 @@ in
   scripts.studienbuch-console = {
     description = "The operator CLI against this worktree's database";
     exec = ''exec node "$DEVENV_ROOT/apps/server/src/main.ts" console "$@"'';
+  };
+
+  scripts.dev-url = {
+    description = "This worktree's server URL, once the server there says it serves this worktree";
+    exec = ''
+      # A shell keeps the worktree it was entered in, so after a cd it would vouch for that one.
+      case "$PWD/" in
+        "$DEVENV_ROOT"/*) ;;
+        *)
+          echo "dev-url: this shell belongs to ${worktree}, not to $PWD. Enter this worktree's shell." >&2
+          exit 1
+          ;;
+      esac
+      cd "$DEVENV_ROOT"
+      port=$(devenv processes list 2>/dev/null | ${pkgs.gawk}/bin/awk '$1 == "server" { if (match($0, /http:[0-9]+/)) print substr($0, RSTART + 5, RLENGTH - 5) }')
+      if [ -z "$port" ]; then
+        echo "dev-url: no dev instance runs in ${worktree}. Start one with devenv up." >&2
+        exit 1
+      fi
+      url="http://localhost:$port"
+      if ! headers=$(${pkgs.curl}/bin/curl -sS --max-time 5 -o /dev/null -D - "$url/api/health/live"); then
+        echo "dev-url: nothing answers at $url, though devenv runs the server there." >&2
+        exit 1
+      fi
+      served=$(printf '%s' "$headers" | tr -d '\r' \
+        | ${pkgs.gawk}/bin/awk -F': ' 'tolower($1) == "x-studienbuch-worktree" { print $2 }')
+      if [ "$served" != "${worktree}" ]; then
+        echo "dev-url: $url serves ''${served:-no worktree}, not ${worktree}. Don't use it." >&2
+        exit 1
+      fi
+      echo "$url"
+    '';
   };
 }
