@@ -352,6 +352,12 @@ const decodeSettling = decodeRows(
 /** How long the device keeps an applied command, for a restore of the server's database. */
 export const keepSettledFor = 7 * 24 * 60 * 60 * 1000;
 
+/**
+ * How far the device's clock may run ahead of the server's when it tells a command made after the
+ * server forgot an id from one the server may have run under it (`Replication`).
+ */
+export const forgottenMargin = 30 * 24 * 60 * 60 * 1000;
+
 export interface Refused {
   readonly mutationId: number;
   readonly reason: Refusal.Reason;
@@ -365,14 +371,15 @@ export interface Settled {
 }
 
 /**
- * Takes every command up to `lastMutationId` out of the outbox: the refused ones into
- * `sync_rejected_command` with their reasons, the others into `sync_settled_command`, and forgets
- * settled commands older than {@link keepSettledFor}.
+ * Takes every command up to `lastMutationId` but those in `keep` out of the outbox: the refused
+ * ones into `sync_rejected_command` with their reasons, the others into `sync_settled_command`, and
+ * forgets settled commands older than {@link keepSettledFor}. Kept ones stay for a new client id.
  */
 export const settle = Effect.fnUntraced(function* (
   lastMutationId: number,
   refusals: ReadonlyArray<Refused>,
   now: number,
+  keep: ReadonlySet<number>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { clientId, settledMutationId } = yield* meta;
@@ -381,9 +388,13 @@ export const settle = Effect.fnUntraced(function* (
     return { clientId, applied: [], refused: [] } satisfies Settled;
   }
 
+  const kept = yield* CanonicalJson.encode([...keep]).pipe(Effect.fromResult, Effect.orDie);
+
   const ids = yield* decodeSettling(
     yield* sql`
-      select mutation_id, failure from sync_outbox where mutation_id <= ${lastMutationId}
+      select mutation_id, failure from sync_outbox
+      where mutation_id <= ${lastMutationId}
+        and mutation_id not in (select value from json_each(${kept}))
       order by mutation_id
     `,
   );
@@ -418,8 +429,13 @@ export const settle = Effect.fnUntraced(function* (
     insert into sync_settled_command (mutation_id, name, version, args, at, mode, settled_at)
     select mutation_id, name, version, args, at, mode, ${now} from sync_outbox
     where mutation_id <= ${lastMutationId}
+      and mutation_id not in (select value from json_each(${kept}))
   `;
-  yield* sql`delete from sync_outbox where mutation_id <= ${lastMutationId}`;
+  yield* sql`
+    delete from sync_outbox
+    where mutation_id <= ${lastMutationId}
+      and mutation_id not in (select value from json_each(${kept}))
+  `;
   yield* sql`delete from sync_settled_command where settled_at < ${now - keepSettledFor}`;
   yield* sql`update sync_meta set settled_mutation_id = ${lastMutationId} where id = 1`;
 
