@@ -17,7 +17,8 @@ export type State = "kept" | "may be deleted" | "memory only";
 
 const ask = () =>
   "storage" in navigator && "persist" in navigator.storage
-    ? navigator.storage.persist()
+    ? // A browser that refuses to answer keeps nothing for sure.
+      navigator.storage.persist().catch(() => false)
     : Promise.resolve(false);
 
 /**
