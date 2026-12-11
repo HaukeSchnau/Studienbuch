@@ -548,7 +548,7 @@ export const run = (workload: Workload) =>
     const world = yield* World.make;
 
     // The tables are those of the run's schema, which doesn't change during the run. The model's
-    // history holds only what the server stored, which the scan of its tables reads already.
+    // history, which grows with the run, stays out: `Model.refresh` scans each of its rows once.
     const tables = (yield* world.server(Leaks.tables).pipe(Effect.orDie)).filter(
       (table) => !Model.isHistory(table),
     );

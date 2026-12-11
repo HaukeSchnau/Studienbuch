@@ -13,6 +13,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Invariants } from "./Invariants.ts";
+import { Leaks } from "./Leaks.ts";
 
 export * as Model from "./Model.ts";
 
@@ -133,10 +134,22 @@ const decodeEnvelope = Schema.decodeUnknownOption(
 
 const at = (space: string, id: string, version: number) => `${space} ${id} v${version}`;
 
+/** A ciphertext where it is stored, since the row, its envelope and the bytes all go into opening it. */
+export interface Ciphertext {
+  readonly space: string;
+  readonly id: string;
+  /** As Postgres writes the `jsonb`. */
+  readonly envelope: string | null;
+  readonly ct: Uint8Array;
+}
+
+const sealedAt = (row: Ciphertext) =>
+  `${row.space} ${row.id} ${row.envelope ?? ""} ${hash(row.ct)}`;
+
 /** The sealed rows one run's server stored, and what each holds. */
 export const make = (kept: Seals) => {
   const read = new Set<number>();
-  /** What an opened ciphertext holds, by its hash. `None` for one the run can't open. */
+  /** What an opened ciphertext holds, by `sealedAt`. `None` for one the run can't open. */
   const opened = new Map<string, Option.Option<string>>();
   /** What the writes the server took at each version of a row hold, by `at`. */
   const contents = new Map<string, Set<string>>();
@@ -250,17 +263,29 @@ export const make = (kept: Seals) => {
     for (const row of rows) {
       read.add(row.seq);
 
-      if (row.ct !== null) {
-        const ct = hash(row.ct);
+      // The archive keeps writes the server overwrote or a restore took back since, which the scan
+      // of the server's tables never sees.
+      found.push(...Invariants.plaintextIn(`postgres ${archive}`, row.envelope ?? ""));
 
-        if (!opened.has(ct)) {
+      if (row.ct !== null && Leaks.inBytes(row.ct, Leaks.stored)) {
+        found.push({
+          invariant: "plaintext",
+          place: `postgres ${archive}`,
+          detail: `${at(row.space, row.id, row.version)}: a marker in its ciphertext`,
+        });
+      }
+
+      if (row.ct !== null) {
+        const where = sealedAt({ ...row, ct: row.ct });
+
+        if (!opened.has(where)) {
           const result = yield* open(row, row.ct);
 
-          opened.set(ct, result.found);
+          opened.set(where, result.found);
           found.push(...result.violations);
         }
 
-        const holds = opened.get(ct) ?? Option.none();
+        const holds = opened.get(where) ?? Option.none();
 
         if (Option.isSome(holds)) {
           const key = at(row.space, row.id, row.version);
@@ -280,7 +305,7 @@ export const make = (kept: Seals) => {
     explains: (space: string, id: string, version: number, shown: string) =>
       contents.get(at(space, id, version))?.has(shown) === true,
     /** What a ciphertext the server stored holds, once `refresh` read it. */
-    contentOf: (ct: Uint8Array) => Option.flatten(Option.fromNullishOr(opened.get(hash(ct)))),
+    contentOf: (row: Ciphertext) => Option.flatten(Option.fromNullishOr(opened.get(sealedAt(row)))),
   };
 };
 

@@ -288,11 +288,13 @@ export const deviceOpened = Effect.fn("Invariants.deviceOpened")(function* (
   const read = Effect.gen(function* () {
     const sealed = yield* sql<Opened["sealed"][number]>`
       select space, id, version, tbl from sync_sealed_row where tbl is not null
+      order by space, id
     `;
 
     const base = yield* decodeBaseRows(
       yield* sql`
         select space, tbl, id, version, data from base_row where tbl in ${sql.in(encrypted)}
+        order by space, tbl, id
       `,
     );
 
@@ -416,8 +418,6 @@ export interface Sealed extends StoredRow {
   readonly opened: string | null;
 }
 
-const decodeStored = Schema.decodeUnknownEffect(Schema.Array(Stored));
-
 /** A sealed row by its version and what it holds, or its ciphertext's SHA-256 where unopened. */
 const sealedValue = (row: Sealed) =>
   `v${row.version} ${row.opened ?? (row.ct === null ? "nothing" : `sha256 ${bytesToHex(sha256(row.ct)).slice(0, 16)}`)}`;
@@ -452,29 +452,38 @@ export const deviceSealed = Effect.gen(function* () {
   }));
 }).pipe(Effect.orDie);
 
+const ServerSealed = Schema.Struct({ ...Stored.fields, envelope: Schema.NullOr(Schema.String) });
+
+const decodeServerSealed = Schema.decodeUnknownEffect(Schema.Array(ServerSealed));
+
 /**
  * The server's live sealed rows in the spaces `account` reads, with their ciphertext and what it
- * holds, as `contentOf` opens it.
+ * holds, as `opens` opens it.
  */
 export const serverSealed = Effect.fn("Invariants.serverSealed")(function* (
   account: string,
-  contentOf: (ct: Uint8Array) => Option.Option<string>,
+  opens: (row: {
+    readonly space: string;
+    readonly id: string;
+    readonly envelope: string | null;
+    readonly ct: Uint8Array;
+  }) => Option.Option<string>,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const rows = yield* decodeStored(
+  const rows = yield* decodeServerSealed(
     yield* sql`
       select r.space_id as space, r.id, r.version::float8 as version,
-        (r.envelope ->> 'format')::float8 as format, r.ct
+        (r.envelope ->> 'format')::float8 as format, r.ct, r.envelope::text as envelope
       from sync_row r join space_member m on m.space_id = r.space_id
       where m.account_id = ${account} and r.tbl = '' and r.ct is not null
       order by r.space_id, r.id
     `,
   );
 
-  return rows.map((row): Sealed => ({
+  return rows.map(({ envelope, ...row }): Sealed => ({
     ...row,
-    opened: row.ct === null ? null : Option.getOrNull(contentOf(row.ct)),
+    opened: row.ct === null ? null : Option.getOrNull(opens({ ...row, envelope, ct: row.ct })),
   }));
 }, Effect.orDie);
 
