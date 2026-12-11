@@ -8,6 +8,8 @@ import { Tokens } from "@stu/ui/Tokens";
 import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Switch, View } from "react-native";
 
+import type { Links } from "./Links.ts";
+
 export interface SettingsGroupProps {
   /** The small heading on top, such as "Notizbuch". */
   readonly title: string;
@@ -33,7 +35,7 @@ export function SettingsGroup({ title, children }: SettingsGroupProps) {
   );
 }
 
-export interface SettingsRowProps {
+interface RowProps {
   readonly icon: IconName;
   /** The subject colour of the glyph's blob. */
   readonly tint: Tokens.SubjectSlot;
@@ -45,8 +47,10 @@ export interface SettingsRowProps {
   readonly attention?: boolean;
   /** The detail is still being read, as "Wird geprüft …". */
   readonly pending?: boolean;
-  readonly onPress: () => void;
 }
+
+/** A row opens a screen of the app with `onPress`, or leaves it as `Links.press` says. */
+export type SettingsRowProps = RowProps & ({ readonly onPress: () => void } | Links.Press);
 
 /** One row that opens a page: a glyph on its blob, the title with a line below, a chevron. */
 export function SettingsRow({
@@ -57,15 +61,15 @@ export function SettingsRow({
   detail,
   attention = false,
   pending = false,
-  onPress,
+  ...target
 }: SettingsRowProps) {
   const { color } = Theme.useTheme();
   const ink = attention ? color.warning : color.ink;
 
   return (
     <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
+      {...target}
+      accessibilityRole={"href" in target ? "link" : "button"}
       style={({ pressed }) => [
         styles.row,
         attention ? { backgroundColor: color.warningTint } : null,
@@ -185,11 +189,18 @@ function Label({
 
 const glyph = 38;
 
+// The pressed row's tint stays this far inside the card's edge.
+const inset = Tokens.space.xs;
+
+// The heading, glyphs and text start where a padded card's content does, so the cards on Profil
+// share one left edge.
+const indent = Tokens.layout.cardPadding - inset;
+
 const styles = StyleSheet.create({
-  group: { paddingHorizontal: Tokens.space.sm - 2, paddingVertical: Tokens.space.sm },
+  group: { paddingHorizontal: inset, paddingVertical: Tokens.space.sm },
   heading: {
-    marginHorizontal: Tokens.space.md,
-    marginTop: Tokens.space.xs + 2,
+    marginHorizontal: indent,
+    marginTop: Tokens.space.xs,
     marginBottom: Tokens.space.xxs,
   },
   row: {
@@ -198,8 +209,9 @@ const styles = StyleSheet.create({
     gap: Tokens.space.md,
     minHeight: 56,
     paddingVertical: Tokens.space.sm,
-    paddingHorizontal: Tokens.space.sm + 2,
-    borderRadius: Tokens.radius.tile - 2,
+    paddingHorizontal: indent,
+    // Nested shapes subtract the padding (Tokens.radius).
+    borderRadius: Tokens.radius.card - inset,
     cursor: "pointer",
   },
   pressed: { opacity: 0.85 },

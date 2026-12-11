@@ -13,7 +13,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
 import { CourseKey } from "./CourseKey.ts";
 import { ImportIds } from "./ImportIds.ts";
 import { Plan } from "./Plan.ts";
@@ -23,7 +22,8 @@ import { WebUntisEntry } from "./WebUntisEntry.ts";
 
 export * as NaiveImport from "./NaiveImport.ts";
 
-const decodeDate = Schema.decodeEffect(CivilTime.PlainDate);
+const later = Order.max(CivilTime.order);
+const earlier = Order.min(CivilTime.order);
 
 /** The window's days up to `last`, as reads of at most one ISO week each. */
 const weeksOf = (start: CivilTime.PlainDate, last: CivilTime.PlainDate) => {
@@ -175,39 +175,35 @@ export const layer = Layer.effect(SchoolImport.Service)(
     const failed = (reason: string) => () => SchoolImport.ImportFailed.make({ reason });
 
     const run = Effect.fn("NaiveImport.run")(function* (input: SchoolImport.ImportInput) {
-      const { profile, window, nightly } = input;
+      const { profile, today, nightly } = input;
       const school = profile.id;
       const previous = Option.getOrElse(input.previous, () => SchoolImport.empty);
-      const first = CivilTime.format(window.start);
       const years = yield* client.schoolyears.list.pipe(Effect.mapError(failed("school years")));
-      const held = Plan.schoolYear(years, window);
+      const chosen = Plan.schoolYear(years, today, profile.calendar);
 
-      if (Option.isNone(held)) return yield* failed(`no school year holds ${first}`)();
+      if (Result.isFailure(chosen)) return yield* failed("the profile's calendar")();
 
-      const { year } = held.value;
-      const yearRange = { start: held.value.start, end: held.value.end };
+      if (Option.isNone(chosen.success)) {
+        return yield* failed(`no school year holds or follows ${CivilTime.format(today)}`)();
+      }
 
-      const yearDates = yield* Effect.all(
-        {
-          start: decodeDate(yearRange.start),
-          end: decodeDate(yearRange.end),
-        },
-        { concurrency: 1 },
-      ).pipe(Effect.mapError(failed("school year dates")));
+      const { year, id: yearId, dates: yearDates, last } = chosen.success.value;
+      const first = CivilTime.format(chosen.success.value.first);
 
-      const calendar = SchoolYear.around(yearDates.start);
-      const yearId = ImportIds.schoolYear(yearDates.start);
+      const yearRange = {
+        start: CivilTime.format(yearDates.start),
+        end: CivilTime.format(yearDates.end),
+      };
 
-      // The window ends with the school year: the next one's days are its own runs' business.
-      const last = CivilTime.order(window.end, yearDates.end) <= 0 ? window.end : yearDates.end;
-      const weeks = weeksOf(window.start, last);
+      const weeks = weeksOf(chosen.success.value.first, last);
 
-      const terms = calendar.halves.map((half) => ({
+      // The calendar places the Halbjahre, and WebUntis's first and last school day bound them.
+      const terms = SchoolYear.around(yearDates.start, profile.calendar).halves.map((half) => ({
         id: ImportIds.term(yearId, half.number),
         schoolYearId: yearId,
         name: half.name,
-        start: CivilTime.format(half.dates.start),
-        end: CivilTime.format(half.dates.end),
+        start: CivilTime.format(later(half.dates.start, yearDates.start)),
+        end: CivilTime.format(earlier(half.dates.end, yearDates.end)),
       }));
 
       const directory = (resourceType: "CLASS" | "TEACHER" | "ROOM" | "SUBJECT") =>
@@ -289,7 +285,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
         if (Option.isSome(subject) && subjectId === undefined) return Option.none();
 
         const name = Option.getOrElse(subject, () => "?");
-        const id = ImportIds.course(school, key);
+        const id = ImportIds.course(school, yearId, key);
 
         if (!nightly && !knownCourses.has(id)) return Option.none();
 
@@ -544,7 +540,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
       );
 
       const courseKey = CourseKey.resolver(CourseKey.grouping(meetings), (key) =>
-        knownCourses.has(ImportIds.course(school, key)),
+        knownCourses.has(ImportIds.course(school, yearId, key)),
       );
 
       /**
@@ -648,7 +644,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
 
             const row = {
               id,
-              courseId: ImportIds.course(school, key),
+              courseId: ImportIds.course(school, yearId, key),
               date: exam.examStart.slice(0, 10),
               start: start.value,
               end: end.value,
@@ -716,8 +712,11 @@ export const layer = Layer.effect(SchoolImport.Service)(
             : { ...teacher, displayName };
         }),
         rooms: rooms.map(({ id, shortName }) => ({ id: roomId(id), name: shortName })),
-        weeks: weeks.flatMap(({ week }) =>
-          Option.toArray(profile.weekLabel(week)).map((label) => ({ week, label })),
+        weeks: weeks.map(({ week }) =>
+          Option.match(profile.weekLabel(week), {
+            onNone: () => ({ week }),
+            onSome: (label) => ({ week, label }),
+          }),
         ),
         links: [
           ...[...links].map(([id, refs]) => ({ id, refs })),

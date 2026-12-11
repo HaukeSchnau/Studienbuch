@@ -18,6 +18,7 @@ export const Name = Schema.Literals([
   "import",
   "retention",
   "expiry",
+  "compaction",
   "inactive-accounts",
 ]);
 
@@ -33,19 +34,6 @@ export const enabled = Config.Literal("none", "STUDIENBUCH_JOBS").pipe(
   Config.withDefault(Name.literals),
 );
 
-const decodeTagged = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }));
-
-/** What failed in a job's run, such as `SqlError`, or `Defect` for a failure without a tag. */
-export const failureTag = (cause: Cause.Cause<unknown>) =>
-  cause.pipe(
-    Cause.squash,
-    decodeTagged,
-    Option.match({
-      onNone: () => "Defect",
-      onSome: ({ _tag }) => _tag,
-    }),
-  );
-
 /** Notes that `name` ran now, for readiness. */
 export const recordRun = Effect.fn("Jobs.recordRun")(function* (name: Name) {
   const db = yield* Database.Drizzle;
@@ -55,6 +43,22 @@ export const recordRun = Effect.fn("Jobs.recordRun")(function* (name: Name) {
     .values({ name, lastRunAt })
     .onConflictDoUpdate({ target: Tables.jobRun.name, set: { lastRunAt } });
 });
+
+const decodeTagged = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }));
+
+/**
+ * What failed, such as `SqlError`, or `Defect` for a failure without a tag: what a job's log and
+ * status row keep of a failure, since logs carry no messages that could hold data.
+ */
+export const failureTag = (cause: Cause.Cause<unknown>) =>
+  cause.pipe(
+    Cause.squash,
+    decodeTagged,
+    Option.match({
+      onNone: () => "Defect",
+      onSome: ({ _tag }) => _tag,
+    }),
+  );
 
 /** When each job last ran, from any process. */
 export const lastRuns = Effect.gen(function* () {

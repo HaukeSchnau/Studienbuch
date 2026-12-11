@@ -5,6 +5,7 @@
  * and stores what came.
  */
 import { CryptoSuite, SealedRow, SpaceKey } from "@stu/e2ee";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -234,8 +235,9 @@ export const decide = Effect.fn("SealCommand.decide")(function* (
   }
 
   for (const write of writes) {
-    const envelope = yield* Effect.orDie(encodeEnvelope(write.envelope));
     const { space, id, ct } = write;
+    // A tombstone keeps only its id: the device needs nothing else to delete the row.
+    const envelope = ct === null ? null : yield* Effect.orDie(encodeEnvelope(write.envelope));
     puts.push({ space, tbl: sealedTable, id, data: null, envelope, ct });
   }
 
@@ -255,19 +257,24 @@ export const decide = Effect.fn("SealCommand.decide")(function* (
   }
 
   const versions = new Map(advanced.map(({ space, version }) => [space, version]));
+  const today = DateTime.formatIsoDateUtc(yield* DateTime.now);
 
   for (const put of puts) {
+    const deletedOn = put.data === null && put.ct === null ? today : null;
+
     yield* sql`
-      insert into sync_row
-        (space_id, tbl, id, version, data, envelope, ct, written_by_client, written_by_mutation)
+      insert into sync_row (
+        space_id, tbl, id, version, data, envelope, ct, written_by_client, written_by_mutation,
+        deleted_on
+      )
       values (
         ${put.space}, ${put.tbl}, ${put.id}, ${versions.get(put.space) ?? 0}, ${put.data}::jsonb,
-        ${put.envelope}::jsonb, ${put.ct}, ${client}, ${command.mutationId}
+        ${put.envelope}::jsonb, ${put.ct}, ${client}, ${command.mutationId}, ${deletedOn}::date
       )
       on conflict (space_id, tbl, id) do update set
         version = excluded.version, data = excluded.data, envelope = excluded.envelope,
         ct = excluded.ct, written_by_client = excluded.written_by_client,
-        written_by_mutation = excluded.written_by_mutation
+        written_by_mutation = excluded.written_by_mutation, deleted_on = excluded.deleted_on
     `;
   }
 

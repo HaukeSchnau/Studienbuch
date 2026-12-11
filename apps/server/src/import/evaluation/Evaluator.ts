@@ -95,7 +95,7 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
   const decodeDay = Schema.decodeEffect(CivilTime.PlainDate);
 
   /**
-   * One run over today to four weeks ahead. A run that fails leaves the store as it was, and says
+   * One run on `day`. A run that fails leaves the store as it was, and says
    * so.
    */
   const run = Effect.fn("Evaluator.run")(function* (
@@ -112,10 +112,9 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
     });
 
     const today = yield* Effect.orDie(decodeDay(day));
-    const window = { start: today, end: CivilTime.addDays(today, 27) };
 
     const exit = yield* SchoolImport.Service.use((service) =>
-      service.run({ profile: options.profile, now, window, previous, nightly }),
+      service.run({ profile: options.profile, now, today, previous, nightly }),
     ).pipe(
       Effect.provide(
         options.importLayer.pipe(Layer.provide(Layer.succeed(WebUntisClient)(client))),

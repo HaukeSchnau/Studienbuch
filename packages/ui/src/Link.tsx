@@ -9,6 +9,8 @@ declare module "react-native" {
   interface PressableProps {
     /** react-native-web renders a pressable with `href` as an anchor. Native ignores it. */
     readonly href?: string | undefined;
+    /** react-native-web's attributes for that anchor, such as `target`. Native ignores them. */
+    readonly hrefAttrs?: { readonly target?: string; readonly rel?: string } | undefined;
   }
 }
 

@@ -70,13 +70,8 @@ function HomeworkRow({ item, onToggle }: { item: Homework; onToggle: (id: string
     >
       <View style={[styles.bar, { backgroundColor: Tokens.subject[item.slot].fill }]} />
       <View style={styles.text}>
-        {/* Only the task dims when it is done; the waiting badge keeps its full contrast. */}
         <View style={styles.meta}>
-          <Text
-            variant="footnote"
-            weight="medium"
-            style={[{ color: color.inkSoft }, item.done && styles.done]}
-          >
+          <Text variant="footnote" weight="medium" style={{ color: color.inkSoft }}>
             {item.due}
           </Text>
           {item.pending ? (
@@ -88,13 +83,13 @@ function HomeworkRow({ item, onToggle }: { item: Homework; onToggle: (id: string
             </Text>
           ) : null}
         </View>
-        <Text variant="title3" style={[{ color: color.accent }, item.done && styles.done]}>
+        <Text variant="title3" style={{ color: item.done ? color.inkSoft : color.accent }}>
           {item.subject}
         </Text>
         <Text
           variant="subhead"
           weight="regular"
-          style={[{ color: color.inkSoft }, item.done && [styles.done, styles.struck]]}
+          style={[{ color: color.inkSoft }, item.done && styles.struck]}
         >
           {item.title}
         </Text>
@@ -140,7 +135,6 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   text: { flex: 1, gap: Tokens.space.xxs },
-  done: { opacity: 0.55 },
   meta: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm },
   pending: {
     overflow: "hidden",

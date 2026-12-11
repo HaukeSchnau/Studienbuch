@@ -166,7 +166,7 @@ const server = Layer.unwrap(
 
     return HttpRouter.serve(Auth.route, { disableLogger: true, disableListenLog: true }).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
-      Layer.provideMerge(Auth.layer),
+      Layer.provideMerge(Auth.layer()),
       Layer.provideMerge(outbox),
       Layer.provideMerge(Database.layer),
       Layer.provideMerge(Deployment.layer),
