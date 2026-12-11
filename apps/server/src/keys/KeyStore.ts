@@ -707,11 +707,20 @@ export const confirmCard = Effect.fn("KeyStore.confirmCard")(function* (
       }
 
       const stagedStatement = yield* decodeStatement(staged.statement);
-      const stagedSeal = yield* decodeSeal(staged.seal);
 
-      const wrapper = Option.getOrElse(sent, () =>
-        Keys.Sealed.make({ statement: stagedStatement, seal: stagedSeal }),
+      const approved = Keys.Sealed.make({
+        statement: stagedStatement,
+        seal: yield* decodeSeal(staged.seal),
+      });
+
+      // No one can check that a seal opens the root key, so the one the fresh sign-in approved
+      // stays, unless a renewal left it under an older generation than the newest.
+      const renewed = Option.exists(
+        yield* lockNewest(account),
+        (newest) => stagedStatement.endorsedGeneration < newest.generation,
       );
+
+      const wrapper = renewed ? Option.getOrElse(sent, () => approved) : approved;
 
       // The staging approved this card and no other.
       if (

@@ -713,7 +713,15 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           // Writing the code down took longer than a fresh sign-in lasts.
           yield* sql`update auth_session set "createdAt" = now() - interval '1 hour' where id = ${session}`;
-          const ended = yield* KeyStore.confirmCard("pia", session, loginOf(203));
+          const [approved] = yield* sql<{ readonly seal: unknown }>`select seal from pending_card`;
+          // A seal sent now, as a device without a fresh sign-in could, doesn't replace that one.
+          const resealed = Option.some(yield* cardFrom("pia-card-3", 203, pia.keys));
+          const ended = yield* KeyStore.confirmCard("pia", session, loginOf(203), resealed);
+
+          const [kept] = yield* sql<{ readonly seal: unknown }>`
+            select seal from key_wrapper_seal where account_id = 'pia' and wrapper_id = 'pia-card-3'
+          `;
+
           const confirmed = yield* now;
           // The answer was lost, and the device sends it again.
           const again = yield* KeyStore.confirmCard("pia", session, loginOf(203));
@@ -753,6 +761,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             confirmed,
             again,
             left: (yield* sql`select 1 from pending_card`).length,
+            approvedSeal: kept?.seal,
             email,
             emailWrappers: (yield* KeyStore.state("juno")).wrappers.map(
               (wrapper) => wrapper.statement.id,
@@ -772,6 +781,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             confirmed: { signsIn: [false, true], opens: ["pia-card-3"], sessions: [session] },
             again: [],
             left: 0,
+            approvedSeal: approved?.seal ?? "missing",
             email: "added",
             emailWrappers: ["juno-device", "juno-card-2"],
             emailSessions: 2,
