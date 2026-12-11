@@ -70,8 +70,8 @@ export const Refused = Schema.Union([
 
 export type Refused = typeof Refused.Type;
 
-export interface Entry<A> {
-  readonly id: string;
+export interface Entry<A, Id extends string = string> {
+  readonly id: Id;
   readonly row: A;
 }
 
@@ -98,7 +98,7 @@ export interface Interface {
   readonly get: <T extends Sync.Any>(
     table: T,
     space: string,
-    id: string,
+    id: NoInfer<Sync.IdOf<T>>,
   ) => Effect.Effect<Option.Option<Sync.Row<T>>, Error>;
   /**
    * Live rows ordered by id in UTF-8 byte order, optionally filtered by one declared index. A row
@@ -108,19 +108,19 @@ export interface Interface {
     table: T,
     space: string,
     where?: Where<T>,
-  ) => Effect.Effect<ReadonlyArray<Entry<Sync.Row<T>>>, Error>;
+  ) => Effect.Effect<ReadonlyArray<Entry<Sync.Row<T>, Sync.IdOf<T>>>, Error>;
   /** Creates a row, and fails if it exists. A field given as `undefined` is absent. */
   readonly insert: <T extends Sync.Any>(
     table: T,
     space: string,
-    id: string,
+    id: NoInfer<Sync.IdOf<T>>,
     row: Sync.Row<T>,
   ) => Effect.Effect<void, Error>;
   /** Creates or replaces a row. A field given as `undefined` is absent. */
   readonly put: <T extends Sync.Any>(
     table: T,
     space: string,
-    id: string,
+    id: NoInfer<Sync.IdOf<T>>,
     row: Sync.Row<T>,
   ) => Effect.Effect<void, Error>;
   /**
@@ -130,11 +130,15 @@ export interface Interface {
   readonly patch: <T extends Sync.Any>(
     table: T,
     space: string,
-    id: string,
+    id: NoInfer<Sync.IdOf<T>>,
     fields: Partial<Sync.Row<T>>,
   ) => Effect.Effect<void, Error>;
   /** Deletes a row. Deleting a missing row succeeds, so a replayed command is harmless. */
-  readonly remove: (table: Sync.Any, space: string, id: string) => Effect.Effect<void, Error>;
+  readonly remove: <T extends Sync.Any>(
+    table: T,
+    space: string,
+    id: NoInfer<Sync.IdOf<T>>,
+  ) => Effect.Effect<void, Error>;
 }
 
 export class Service extends Context.Service<Service, Interface>()(
@@ -262,7 +266,11 @@ export const make = (store: Store): Interface => {
     actor: store.actor,
     location: store.location,
 
-    get: Effect.fnUntraced(function* <T extends Sync.Any>(table: T, space: string, id: string) {
+    get: Effect.fnUntraced(function* <T extends Sync.Any>(
+      table: T,
+      space: string,
+      id: Sync.IdOf<T>,
+    ) {
       yield* readable(table);
       const stored = yield* store.read(space, table.name, id);
 
@@ -284,7 +292,10 @@ export const make = (store: Store): Interface => {
 
       return yield* Effect.forEach(
         rows,
-        ({ id, data }) => Effect.map(read(table, space, id, data), (row) => ({ id, row })),
+        ({ id, data }) =>
+          // The store keeps the row under the id the table's scheme made when it was written.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
+          Effect.map(read(table, space, id, data), (row) => ({ id: id as Sync.IdOf<T>, row })),
         { concurrency: 1 },
       );
     }),
@@ -292,7 +303,7 @@ export const make = (store: Store): Interface => {
     insert: Effect.fnUntraced(function* <T extends Sync.Any>(
       table: T,
       space: string,
-      id: string,
+      id: Sync.IdOf<T>,
       row: Sync.Row<T>,
     ) {
       yield* writing(table, space, id);
@@ -308,7 +319,7 @@ export const make = (store: Store): Interface => {
     patch: Effect.fnUntraced(function* <T extends Sync.Any>(
       table: T,
       space: string,
-      id: string,
+      id: Sync.IdOf<T>,
       fields: Partial<Sync.Row<T>>,
     ) {
       yield* writing(table, space, id);
@@ -326,7 +337,11 @@ export const make = (store: Store): Interface => {
       yield* store.write(space, table.name, id, text);
     }),
 
-    remove: Effect.fnUntraced(function* (table: Sync.Any, space: string, id: string) {
+    remove: Effect.fnUntraced(function* <T extends Sync.Any>(
+      table: T,
+      space: string,
+      id: Sync.IdOf<T>,
+    ) {
       yield* writing(table, space, id);
       const stored = yield* store.read(space, table.name, id);
 

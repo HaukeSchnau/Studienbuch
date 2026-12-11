@@ -18,7 +18,7 @@ import {
   type Term,
 } from "@stu/core";
 import { SealedRow, SpaceKey } from "@stu/e2ee";
-import { Command, type Sync, Tx } from "@stu/sync";
+import { Command, Sync, Tx } from "@stu/sync";
 import { Push, SyncServer } from "@stu/sync/server";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
@@ -225,7 +225,7 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
 
   const history = {
     table: CourseHistory.Row.name,
-    id: CourseHistory.id,
+    id: Sync.idIn(CourseHistory.Row, notebook),
     json: yield* json(CourseHistory.Row, {
       enrollments: [DemoSchool.choice(DemoSchool.personas[persona], term)],
     }),

@@ -4,7 +4,7 @@
  * import starts over. Accounts, notebooks, enrollments, memberships, codes and the AVV record stay.
  */
 import { Course, type School, Studienbuch } from "@stu/core";
-import { type Sync, Tx } from "@stu/sync";
+import { Sync, Tx } from "@stu/sync";
 import { SyncServer, SyncWriter } from "@stu/sync/server";
 import * as Arr from "effect/Array";
 import * as CliError from "effect/cli/CliError";
@@ -30,7 +30,10 @@ export interface Wiped extends Counted {
   readonly restarted: boolean;
 }
 
-const tables = new Map<string, Sync.Any>(Studienbuch.tables.map((table) => [table.name, table]));
+/** The school's spaces hold readable tables only, since only the server writes them. */
+const tables = new Map<string, Sync.Readable>(
+  Studienbuch.tables.flatMap((table) => (Sync.isReadable(table) ? [[table.name, table]] : [])),
+);
 
 /** The school's own space and its course spaces, in id order, as a publish locks them. */
 const spacesOf = Effect.fn("SchoolWipe.spacesOf")(function* (school: School.Id) {

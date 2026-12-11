@@ -47,9 +47,12 @@ export const Course = Sync.spaceKind("course", {
 
 export const Homework = Sync.table("Homework", {
   class: "encrypted",
+  ids: "random",
   fields: { title: Schema.String },
   writableBy: { notebook: ["owner"] },
 });
+
+export const HomeworkId = Schema.String.pipe(Schema.brand("HomeworkId"));
 
 export const Enrollment = Sync.table("Enrollment", {
   class: "readable",
@@ -182,7 +185,7 @@ export const crash = Sync.mutator("enrollment.crash", {
 
 export const createHomework = Sync.mutator("homework.create", {
   version: 1,
-  args: Schema.Struct({ notebook: Schema.String, id: Schema.String, title: Schema.String }),
+  args: Schema.Struct({ notebook: Schema.String, id: HomeworkId, title: Schema.String }),
   writes: [Homework],
   spaces: (args) => [args.notebook],
   run: Effect.fn("Fixture.createHomework")(function* (args) {

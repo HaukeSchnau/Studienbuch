@@ -20,6 +20,7 @@ export type DisplayName = typeof DisplayName.Type;
 /** One per notebook, under the notebook's id, so two offline devices write the same row. */
 export const Row = Sync.table("NotebookProfile", {
   class: "encrypted",
+  ids: "spaceId",
   fields: {
     displayName: Schema.optional(DisplayName),
     /** Volljährig, as the student states it. Absent in a profile written before it was asked. */
@@ -42,10 +43,11 @@ export const set = Sync.mutator("notebookProfile.set", {
   spaces: (args) => [args.notebook],
   run: Effect.fn("NotebookProfile.set")(function* ({ notebook, ...profile }) {
     const tx = yield* Tx.Service;
-    const existing = yield* tx.get(Row, notebook, notebook);
+    const id = Sync.idIn(Row, notebook);
+    const existing = yield* tx.get(Row, notebook, id);
 
     yield* Option.isNone(existing)
-      ? tx.insert(Row, notebook, notebook, profile)
-      : tx.patch(Row, notebook, notebook, profile);
+      ? tx.insert(Row, notebook, id, profile)
+      : tx.patch(Row, notebook, id, profile);
   }),
 });

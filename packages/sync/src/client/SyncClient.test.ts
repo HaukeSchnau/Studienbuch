@@ -61,7 +61,9 @@ const onEachDevice = <E>(body: (driver: Devices.Driver) => Effect.Effect<void, E
   );
 
 const create = (id: string, title: string, notebook = "nb-lena") =>
-  Effect.flatMap(SyncClient.Service, (sync) => sync.mutate(Notes.create, { notebook, id, title }));
+  Effect.flatMap(SyncClient.Service, (sync) =>
+    sync.mutate(Notes.create, { notebook, id: Notes.NoteId.make(id), title }),
+  );
 
 const notes = Effect.flatMap(DeviceDatabase.make, (db) =>
   db.select().from(NotesDevice.Note).orderBy(NotesDevice.Note.id),
@@ -187,7 +189,10 @@ describe("SyncClient.mutate", () => {
         const comment = (text: string) =>
           sync.mutate(Notes.comment, { notebook: "nb-lena", course: "ma", comment: text });
 
-        const ids = Array.from({ length: Bounds.maxSealedWrites + 1 }, (_, index) => `n${index}`);
+        const ids = Array.from({ length: Bounds.maxSealedWrites + 1 }, (_, index) =>
+          Notes.NoteId.make(`n${index}`),
+        );
+
         const invalidArgs = Refusal.InvalidArgs.make({ mutator: "choice.comment", version: 1 });
 
         expect(yield* Effect.flip(comment("x".repeat(Bounds.maxArgsBytes))), driver).toEqual(
@@ -200,7 +205,10 @@ describe("SyncClient.mutate", () => {
         ).toEqual(Refusal.TooLarge.make({ space: "nb-lena", id: "n0" }));
         expect(
           yield* Effect.flip(
-            sync.mutate(Notes.createMany, { notebook: "nb-lena", ids: ["n\u0000"] }),
+            sync.mutate(Notes.createMany, {
+              notebook: "nb-lena",
+              ids: [Notes.NoteId.make("n\u0000")],
+            }),
           ),
           driver,
         ).toEqual(Refusal.BadEnvelope.make({ space: "nb-lena", id: "?" }));
@@ -222,11 +230,14 @@ describe("SyncClient.mutate", () => {
         yield* create("n1", "Mathe");
 
         const leak = yield* Effect.exit(
-          sync.mutate(Notes.chooseByNote, { notebook: "nb-lena", id: "n1" }),
+          sync.mutate(Notes.chooseByNote, { notebook: "nb-lena", id: Notes.NoteId.make("n1") }),
         );
 
         const stranger = yield* Effect.exit(
-          sync.mutate({ ...Notes.create }, { notebook: "nb-lena", id: "n2", title: "Deutsch" }),
+          sync.mutate(
+            { ...Notes.create },
+            { notebook: "nb-lena", id: Notes.NoteId.make("n2"), title: "Deutsch" },
+          ),
         );
 
         expect(Exit.hasDies(leak), driver).toBe(true);
@@ -289,7 +300,11 @@ describe("SyncQuery.family", () => {
 
           const write = runtime.fn((title: string) =>
             Effect.flatMap(SyncClient.Service, (sync) =>
-              sync.mutate(Notes.create, { notebook: "nb-lena", id: "n1", title }),
+              sync.mutate(Notes.create, {
+                notebook: "nb-lena",
+                id: Notes.NoteId.make("n1"),
+                title,
+              }),
             ),
           );
 

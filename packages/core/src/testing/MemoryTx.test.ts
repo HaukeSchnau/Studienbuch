@@ -9,20 +9,37 @@ import { Fixture } from "./Fixture.ts";
 
 const { notebook } = Fixture;
 
-/** A single-row encrypted table, as `ExamSubjects` was before it got an id of its own. */
+/** A single-row table of the notebook, as `ExamSubjects` is. */
 const Marks = Sync.table("Marks", {
   class: "encrypted",
+  ids: "onePerSpace",
   fields: { p1: Schema.String },
   writableBy: { notebook: ["owner"] },
 });
 
+const Args = Schema.Struct({ notebook: Notebook.Id });
+
 const mark = Sync.mutator("marks.set", {
   version: 1,
-  args: Schema.Struct({ notebook: Notebook.Id, id: Schema.String }),
+  args: Args,
   writes: [Marks],
   spaces: (args) => [args.notebook],
-  run: Effect.fn("Marks.set")(function* (args) {
-    yield* (yield* Tx.Service).insert(Marks, args.notebook, args.id, { p1: "demo-ma" });
+  run: Effect.fn("Marks.set")(function* ({ notebook }) {
+    const id = Sync.idIn(Marks, notebook);
+
+    yield* (yield* Tx.Service).insert(Marks, notebook, id, { p1: "demo-ma" });
+  }),
+});
+
+/** The first `ExamSubjects`, under the notebook's id, which overwrote Tom's profile on the server. */
+const markUnderNotebook = Sync.mutator("marks.setUnderNotebook", {
+  version: 1,
+  args: Args,
+  writes: [Marks],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Marks.setUnderNotebook")(function* ({ notebook }) {
+    // @ts-expect-error only the table's scheme makes its ids, and the notebook's is the profile's
+    yield* (yield* Tx.Service).insert(Marks, notebook, notebook, { p1: "demo-ma" });
   }),
 });
 
@@ -31,7 +48,7 @@ describe("MemoryTx", () => {
     Effect.gen(function* () {
       const db = yield* Fixture.make;
 
-      const refused = yield* Effect.flip(Fixture.run(db, mark, { notebook, id: notebook }));
+      const refused = yield* Effect.flip(Fixture.run(db, markUnderNotebook, { notebook }));
 
       expect(refused).toEqual(
         Refusal.IdTaken.make({
@@ -46,7 +63,7 @@ describe("MemoryTx", () => {
         Option.some({ displayName: "Lena", adult: false }),
       );
 
-      yield* Fixture.run(db, mark, { notebook, id: "marks" });
+      yield* Fixture.run(db, mark, { notebook });
 
       expect(db.stored(notebook, Marks.name, "marks")).toEqual(Option.some({ p1: "demo-ma" }));
     }),

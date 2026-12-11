@@ -13,6 +13,7 @@ import {
   Term,
 } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
+import { Sync } from "@stu/sync";
 import { DeviceDatabase, DeviceSchema, type Outbox, SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
@@ -137,7 +138,9 @@ const read = Effect.gen(function* () {
   const examSubjects = (yield* Effect.flatMap(
     db.select().from(Device.ExamSubjects),
     decode.examSubjects,
-  )).find((row) => row.space === notebook.id && row.id === ExamSubjects.id);
+  )).find(
+    (row) => row.space === notebook.id && row.id === Sync.idIn(ExamSubjects.Row, notebook.id),
+  );
 
   const refusals = (yield* SyncClient.refusals.run()).filter((refusal) =>
     Grade.mutatorNames.has(refusal.name),
