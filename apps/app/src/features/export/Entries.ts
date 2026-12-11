@@ -1,0 +1,311 @@
+import { CivilTime, CourseHistory, type GradeRules, type Lesson, type School } from "@stu/core";
+import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
+import { DateText } from "@stu/domain-ui/calendar/DateText";
+import { GradeText } from "@stu/domain-ui/grade/GradeText";
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+import * as Order from "effect/Order";
+
+import { Pdf } from "../../infra/pdf/Pdf.ts";
+import { AbsenceBook } from "../absences/AbsenceBook.ts";
+import type { AbsencesState } from "../absences/AbsencesState.ts";
+import { Gradebook } from "../grades/Gradebook.ts";
+import type { HomeworkState } from "../homework/HomeworkState.ts";
+import { Profile } from "../profile/Profile.ts";
+
+// "Einträge sichern": the student's own entries as one PDF, made on the device from what the
+// screens read. School data such as course and teacher names is written out, because it goes with
+// the school when the school leaves Studienbuch (school-exit design, section 2).
+
+export * as Entries from "./Entries.ts";
+
+/** A course of the school as the PDF names it. */
+export interface Course {
+  /** The subject's name, as the screens show it, such as "Mathematik". */
+  readonly subject: string;
+  /** The timetable's name, such as "MA-E". */
+  readonly code: string;
+  /** Who teaches it, from the lessons the device holds. */
+  readonly teachers: ReadonlyArray<string>;
+}
+
+/**
+ * Who teaches each course, by name, from its lessons: for a substitution, whom it replaced. The
+ * device holds lessons a few weeks back, so a course of an earlier term may name nobody.
+ */
+export const teachers = (
+  lessons: ReadonlyArray<Pick<Lesson.Row, "courseId" | "teacherIds" | "change">>,
+  names: ReadonlyMap<string, string>,
+): ReadonlyMap<string, ReadonlyArray<string>> => {
+  const taught = new Map<string, Set<string>>();
+
+  for (const lesson of lessons) {
+    const replaced = lesson.change?.previousTeacherIds ?? [];
+    const regular = replaced.length > 0 ? replaced : lesson.teacherIds;
+    const named = taught.get(lesson.courseId) ?? new Set();
+
+    for (const id of regular) {
+      const name = names.get(id);
+
+      if (name !== undefined) named.add(name);
+    }
+
+    taught.set(lesson.courseId, named);
+  }
+
+  return new Map(
+    [...taught].map(([course, named]) => [
+      course,
+      [...named].sort((a, b) => a.localeCompare(b, "de")),
+    ]),
+  );
+};
+
+/** Everything the PDF holds, as the device reads it. */
+export interface Source {
+  readonly facts: Profile.Facts;
+  readonly grades: Gradebook.Source;
+  readonly homework: ReadonlyArray<HomeworkState.Stored>;
+  readonly absences: AbsencesState.Reading;
+  readonly courses: ReadonlyMap<string, Course>;
+  /** Now at the school, when the file is made. */
+  readonly now: School.Now;
+  /** When the device last pulled from the server, in epoch milliseconds. */
+  readonly synced: Option.Option<number>;
+  /** The device is still fetching rows, so the file may lack some. */
+  readonly pulling: boolean;
+}
+
+const date = (day: CivilTime.PlainDate) => DateText.formal(day);
+
+const moment = ({ date: day, time }: CivilTime.Moment) =>
+  `${date(day)} um ${DateText.time(time)} Uhr`;
+
+/** "Mathematik (MA-E1)", or `known` for a course the device no longer holds. */
+const courseName = (courses: Source["courses"], id: string, known = "Ein früherer Kurs") =>
+  Option.match(Option.fromNullishOr(courses.get(id)), {
+    onNone: () => known,
+    onSome: ({ subject, code }) => (subject === code ? subject : `${subject} (${code})`),
+  });
+
+const taughtBy = (course: Course | undefined) =>
+  course === undefined || course.teachers.length === 0
+    ? ""
+    : ` · ${course.teachers.length === 1 ? "Lehrkraft" : "Lehrkräfte"}: ${course.teachers.join(", ")}`;
+
+const block = (style: Pdf.Style, text: string, indent = 0): Pdf.Block => ({ style, text, indent });
+
+/** A line that introduces the lines below it, such as a course over its grades. */
+const lead = (text: string): Pdf.Block => ({ style: "body", text, keep: true });
+
+/** "12 Punkte" or "Note 2", or the value alone where the scale isn't known. */
+const grade = (value: number, scale: Option.Option<GradeRules.Graded>) =>
+  Option.match(scale, {
+    onNone: () => GradeText.value(value),
+    onSome: (graded) =>
+      graded === "Points" ? `${GradeText.value(value)} Punkte` : `Note ${GradeText.value(value)}`,
+  });
+
+const stand = (course: Gradebook.CourseBook) =>
+  Option.match(GradeText.stand(course.standing), {
+    onNone: () => "Noch kein Stand",
+    onSome: ({ label, text, approx }) => `${label} ${approx ? "≈ " : ""}${text}`,
+  });
+
+const halbjahr = (term: Gradebook.TermBook, source: Source): ReadonlyArray<Pdf.Block> => {
+  const scale = Gradebook.scale(term);
+
+  return [
+    block(
+      "subheading",
+      [
+        term.name,
+        `Jahrgang ${String(term.gradeLevel)}`,
+        ...(term.editable ? ["nachgetragen"] : []),
+      ].join(" · "),
+    ),
+    ...term.courses.flatMap((course) => [
+      lead(
+        `${courseName(source.courses, course.id, course.subject)}${taughtBy(source.courses.get(course.id))}${course.chosen ? "" : " · nicht mehr gewählt"}`,
+      ),
+      block("note", course.entries.length === 0 ? "Noch keine Noten" : stand(course), 1),
+      ...course.entries.flatMap((entry) => [
+        block(
+          "body",
+          [
+            date(entry.date),
+            GradeText.title(entry),
+            grade(
+              entry.value,
+              Option.orElse(Option.fromNullishOr(entry.otherScale), () => scale),
+            ),
+          ].join(" · "),
+          1,
+        ),
+        ...(entry.note === undefined || entry.note.trim() === ""
+          ? []
+          : [block("note", entry.note, 2)]),
+        ...(entry.otherScale === undefined
+          ? []
+          : [block("note", GradeText.apart(entry.otherScale), 2)]),
+      ]),
+    ]),
+    ...Option.toArray(
+      Option.map(term.average, (average) =>
+        block(
+          "note",
+          `Schnitt ${average.estimated ? "≈ " : ""}${GradeText.decimal(average.value)} ${GradeText.counted(average)}`,
+        ),
+      ),
+    ),
+  ];
+};
+
+const examSubjects = (source: Source): ReadonlyArray<Pdf.Block> => {
+  const marked = Arr.sort(
+    [...source.grades.examSubjects],
+    Order.mapInput(Order.Number, ([, mark]: readonly [string, GradeRules.ExamSubject]) => mark),
+  );
+
+  if (marked.length === 0) return [];
+
+  const subjectName = (subjectId: string) =>
+    [...source.grades.courses.values()].find((course) => course.subjectId === subjectId)?.subject ??
+    "Ein früheres Fach";
+
+  return [
+    block("heading", "Prüfungsfächer"),
+    ...marked.map(([subjectId, mark]) =>
+      block(
+        "body",
+        [
+          `${GradeText.examSubject(mark)} ${subjectName(subjectId)}`,
+          ...Option.toArray(
+            Option.map(
+              Option.fromNullishOr(source.grades.examResults.get(subjectId)),
+              (result) => `Prüfung: ${grade(result, Option.some("Points"))}`,
+            ),
+          ),
+        ].join(" · "),
+      ),
+    ),
+  ];
+};
+
+const byDue = Order.mapInput(CivilTime.order, (item: HomeworkState.Stored) => item.dueOn);
+
+const homework = (source: Source): ReadonlyArray<Pdf.Block> => {
+  const open = Arr.sort(
+    source.homework.filter((item) => item.doneOn === undefined),
+    byDue,
+  );
+
+  const done = Arr.sort(
+    source.homework.filter((item) => item.doneOn !== undefined),
+    Order.flip(byDue),
+  );
+
+  const item = (each: HomeworkState.Stored) => [
+    lead(
+      [
+        `Bis ${date(each.dueOn)}`,
+        courseName(source.courses, each.courseId),
+        ...(each.doneOn === undefined ? [] : [`erledigt am ${date(each.doneOn)}`]),
+      ].join(" · "),
+    ),
+    block("body", each.title, 1),
+    ...(each.description === undefined || each.description.trim() === ""
+      ? []
+      : [block("body", each.description, 1)]),
+  ];
+
+  return [
+    block("heading", "Hausaufgaben"),
+    ...(source.homework.length === 0 ? [block("note", "Keine Hausaufgaben eingetragen")] : []),
+    ...(open.length === 0 ? [] : [block("subheading", `Offen (${String(open.length)})`)]),
+    ...open.flatMap(item),
+    ...(done.length === 0 ? [] : [block("subheading", `Erledigt (${String(done.length)})`)]),
+    ...done.flatMap(item),
+  ];
+};
+
+const absences = (source: Source): ReadonlyArray<Pdf.Block> => {
+  const held = source.absences;
+
+  const terms = AbsenceBook.terms({
+    ...held,
+    enrollments: CourseHistory.taken(held.enrollments, held.kept),
+  }).filter((term) => term.absences.length > 0);
+
+  return [
+    block("heading", "Fehlzeiten"),
+    ...(terms.length === 0 ? [block("note", "Keine Fehlzeiten eingetragen")] : []),
+    ...terms.flatMap((term) => [
+      block(
+        "subheading",
+        `${term.name} · ${AbsenceText.lessons(term.counted.lessons)} ${AbsenceText.onDays(term.counted.days)}`,
+      ),
+      ...term.absences.flatMap((absence) => [
+        lead(
+          `${
+            CivilTime.order(absence.days.start, absence.days.end) === 0
+              ? date(absence.days.start)
+              : `${date(absence.days.start)} bis ${date(absence.days.end)}`
+          } · ${absence.reason}`,
+        ),
+        block(
+          "note",
+          absence.courses
+            .map(
+              ({ courseId, lessons }) =>
+                `${courseName(source.courses, courseId)}: ${AbsenceText.lessons(lessons.length)}`,
+            )
+            .join(", "),
+          1,
+        ),
+      ]),
+    ]),
+  ];
+};
+
+/** The file's name, with the day it was made. */
+export const fileName = (now: School.Now) =>
+  `Studienbuch-Eintraege-${CivilTime.format(now.date)}.pdf`;
+
+/** The PDF of everything the device holds of the notebook. */
+export const document = (source: Source): Pdf.Document => {
+  const placement = [
+    ...Option.toArray(source.facts.name),
+    ...Option.toArray(Profile.placement(source.facts)),
+    ...Option.toArray(source.facts.school),
+  ];
+
+  const books = Gradebook.terms(source.grades);
+
+  const footer = [
+    `Erstellt am ${moment(source.now)} auf diesem Gerät; dabei wurde nichts gesendet.`,
+    Option.match(source.synced, {
+      onNone: () => "Dieses Gerät hat noch nie mit Studienbuch synchronisiert.",
+      onSome: (at) =>
+        `Zuletzt synchronisiert am ${moment(CivilTime.momentIn(at, source.now.timeZone))}.`,
+    }),
+    ...(source.pulling
+      ? ["Das Gerät holte gerade noch Einträge, es fehlt also vielleicht etwas."]
+      : []),
+  ].join(" ");
+
+  return Pdf.Document.Flow({
+    title: "Meine Einträge in Studienbuch",
+    footer,
+    blocks: [
+      block("title", "Meine Einträge in Studienbuch"),
+      ...(placement.length === 0 ? [] : [block("body", placement.join(" · "))]),
+      block("heading", "Kurse und Noten"),
+      ...(books.length === 0 ? [block("note", "Keine Kurse eingetragen")] : []),
+      ...books.flatMap((term) => halbjahr(term, source)),
+      ...examSubjects(source),
+      ...homework(source),
+      ...absences(source),
+    ],
+  });
+};
