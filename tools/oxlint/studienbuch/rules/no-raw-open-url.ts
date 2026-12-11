@@ -1,7 +1,7 @@
 import { defineRule, type ESTree } from "vite-plus/lint/plugins";
 
 import { importOf, isGlobalRead } from "../bindings.ts";
-import { memberKey, moduleExportName, unwrap } from "../syntax.ts";
+import { memberKey, moduleExportName, propertyKey, unwrap } from "../syntax.ts";
 import { withFixtures, type Scope } from "../scope.ts";
 
 // ui/Links.ts is the one place that opens an address outside the app.
@@ -52,9 +52,13 @@ export const rule = defineRule({
       return binding !== null && LINKING_MODULES.has(binding.module) && binding.name === "*";
     };
 
-    /** The browser's own `window`, not a local of that name. */
-    const isWindow = (node: ESTree.Node) => {
+    /** The browser's own `window`, also as `globalThis.window`, not a local of that name. */
+    const isWindow = (node: ESTree.Node): boolean => {
       const expression = unwrap(node);
+
+      if (expression.type === "MemberExpression") {
+        return WINDOWS.has(memberKey(expression) ?? "") && isWindow(expression.object);
+      }
 
       return (
         expression.type === "Identifier" &&
@@ -63,13 +67,18 @@ export const rule = defineRule({
       );
     };
 
+    /** `openURL` of a Linking or `open` of the window, the way out this rule closes. */
+    const opensUrl = (key: string | null, object: ESTree.Node) =>
+      (key === "openURL" && isLinking(object)) || (key === "open" && isWindow(object));
+
     return {
       ImportDeclaration(node) {
-        if (node.source.value !== "expo-linking") return;
+        if (node.source.value !== "expo-linking" || node.importKind === "type") return;
 
         for (const specifier of node.specifiers) {
           if (
             specifier.type === "ImportSpecifier" &&
+            specifier.importKind !== "type" &&
             moduleExportName(specifier.imported) === "openURL"
           ) {
             context.report({ node: specifier, messageId: "openUrl" });
@@ -77,13 +86,18 @@ export const rule = defineRule({
         }
       },
       MemberExpression(node) {
-        const key = memberKey(node);
-
-        if (
-          (key === "openURL" && isLinking(node.object)) ||
-          (key === "open" && isWindow(node.object))
-        ) {
+        if (opensUrl(memberKey(node), node.object)) {
           context.report({ node, messageId: "openUrl" });
+        }
+      },
+      VariableDeclarator(node) {
+        if (node.id.type !== "ObjectPattern" || node.init === null) return;
+
+        // `const { open } = window` takes the same way out.
+        for (const property of node.id.properties) {
+          if (property.type === "Property" && opensUrl(propertyKey(property), node.init)) {
+            context.report({ node: property, messageId: "openUrl" });
+          }
         }
       },
       CallExpression(node) {
