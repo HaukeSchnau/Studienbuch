@@ -200,7 +200,36 @@ export const NewerFormat = Schema.TaggedStruct("NewerFormat", {
   account: Schema.Literals(World.accountIds),
 });
 
-const noteSteps = [Add, Rename, Toggle, Remove, Name, NewerFormat, Lock, Unlock] as const;
+/** The device pins a course, under the one id every device pins that course under. */
+export const Pin = Schema.TaggedStruct("Pin", {
+  device: Device,
+  course: Schema.Literals(World.offered),
+});
+
+export const Unpin = Schema.TaggedStruct("Unpin", {
+  device: Device,
+  course: Schema.Literals(World.offered),
+});
+
+/**
+ * The device pins a course under the notebook's id, which the profile holds. The device refuses the
+ * write once the profile is in its view (`Refusal.IdTaken`).
+ */
+export const Misplace = Schema.TaggedStruct("Misplace", { device: Device });
+
+const noteSteps = [
+  Add,
+  Rename,
+  Toggle,
+  Remove,
+  Name,
+  Pin,
+  Unpin,
+  Misplace,
+  NewerFormat,
+  Lock,
+  Unlock,
+] as const;
 
 const readableSteps = [
   Choose,
@@ -463,6 +492,9 @@ const newerProfile = Effect.fnUntraced(function* (account: World.Account) {
 const encrypted = Planner.schema.tables.flatMap((table) =>
   table.class === "encrypted" ? [table.name] : [],
 );
+
+/** The mutators that only delete, whose replay writes nothing once another device deleted the row. */
+const deletes = new Set([Planner.remove.name, Planner.unpin.name]);
 
 /** Where the membership rule reads a notebook's chosen courses. */
 const choice = { table: Planner.Choice.name, id: Planner.choiceId, kind: Planner.Course.name };
@@ -734,6 +766,27 @@ export const run = (workload: Workload) =>
 
           return yield* mutate(on, (sync) =>
             sync.mutate(Planner.name, { notebook: on.notebook, name: marker() }),
+          );
+        }
+
+        case "Pin":
+        case "Unpin": {
+          const on = yield* device(step.device);
+          const notebook = on.notebook;
+
+          return yield* mutate(on, (sync) =>
+            step._tag === "Pin"
+              ? sync.mutate(Planner.pin, { notebook, course: step.course, label: marker() })
+              : sync.mutate(Planner.unpin, { notebook, course: step.course }),
+          );
+        }
+
+        case "Misplace": {
+          const on = yield* device(step.device);
+          const course = World.offered[0];
+
+          return yield* mutate(on, (sync) =>
+            sync.mutate(Planner.misplace, { notebook: on.notebook, course, label: marker() }),
           );
         }
 
@@ -1030,6 +1083,7 @@ export const run = (workload: Workload) =>
         found.push(...(yield* each.sql(Invariants.replay(place, Planner.schema, each.account))));
         found.push(...(yield* each.sql(Invariants.gapless(place))));
         found.push(...(yield* each.sql(Invariants.cursors(place))));
+        found.push(...(yield* each.sql(Invariants.oneTablePerId(place, encrypted))));
 
         const now = yield* clientOf(each);
         const known = clients.get(each.id) ?? now;
@@ -1145,7 +1199,7 @@ export const run = (workload: Workload) =>
           ),
         );
 
-        found.push(...Invariants.nothingLost(place, state, log, dismissedHere));
+        found.push(...Invariants.nothingLost(place, state, log, dismissedHere, deletes));
 
         found.push(
           ...Invariants.sameSpaces(

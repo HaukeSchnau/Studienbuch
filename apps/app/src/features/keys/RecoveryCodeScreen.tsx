@@ -1,8 +1,6 @@
 import { useAtom } from "@effect/atom-react";
 import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
-import { Text } from "@stu/ui/Text";
-import { Theme } from "@stu/ui/Theme";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -14,9 +12,9 @@ import { Keyboard } from "react-native";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { useRunning } from "../account/AccountForm.tsx";
 import { useForgetAnswer } from "../account/CodeField.tsx";
-import { CardCodeField, KeyProblem, keyReasonOf } from "./KeysUi.tsx";
+import { CardCodeField } from "./CardCodeField.tsx";
+import { KeyProblem, keyReasonOf } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
-import { FetchFromPasswordManager } from "./PasswordManagerButtons.tsx";
 
 /** "Notfallkarte": the code typed in, which opens the notebook on this device. */
 export function RecoveryCodeScreen() {
@@ -49,7 +47,6 @@ export function useTypedCode(
 
 function EnterCode({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
-  const { color } = Theme.useTheme();
   const [code, setCode] = useTypedCode(KeysState.unlockWithCode(accountId));
   const [opened, open] = useAtom(KeysState.unlockWithCode(accountId), { mode: "promiseExit" });
   const opening = useRunning(KeysState.unlockWithCode(accountId));
@@ -71,6 +68,7 @@ function EnterCode({ accountId }: { readonly accountId: string }) {
     >
       <Card padded>
         <CardCodeField
+          hint="Groß- und Kleinschreibung, Leerzeichen und Bindestriche sind egal."
           value={code}
           onChangeText={setCode}
           onSubmitEditing={() => void submit()}
@@ -78,10 +76,6 @@ function EnterCode({ accountId }: { readonly accountId: string }) {
           invalid={Option.isSome(reason)}
         />
         <KeyProblem reason={reason} />
-        <Text variant="subhead" style={{ color: color.inkSoft }}>
-          Groß- und Kleinschreibung, Leerzeichen und Bindestriche sind egal.
-        </Text>
-        <FetchFromPasswordManager onCard={setCode} />
         <Button
           label="Öffnen"
           block

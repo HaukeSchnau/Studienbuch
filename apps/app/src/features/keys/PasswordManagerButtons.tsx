@@ -212,23 +212,27 @@ const fetchProblem = (why: Why, tellsOutcome: boolean): Option.Option<string> =>
   }
 };
 
+interface FetchProps {
+  readonly onCard: (text: string) => void;
+  readonly disabled: boolean;
+}
+
 /**
- * "Aus dem Passwortmanager holen" beside a code field: fills it with the card from the entry the
- * student chooses. An entry that holds no card fills nothing, so a real password never shows.
+ * "Aus dem Passwortmanager holen" below a code field (`CardCodeField`): fills it with the card from
+ * the entry the student chooses. An entry that holds no card fills nothing, so a real password
+ * never shows.
  */
-export function FetchFromPasswordManager({ onCard }: { readonly onCard: (text: string) => void }) {
+export function FetchFromPasswordManager(props: FetchProps) {
   return Option.isSome(passwordManager) ? (
-    <Fetch onCard={onCard} tellsOutcome={passwordManager.value.tellsOutcome} />
+    <Fetch {...props} tellsOutcome={passwordManager.value.tellsOutcome} />
   ) : null;
 }
 
 function Fetch({
   onCard,
+  disabled,
   tellsOutcome,
-}: {
-  readonly onCard: (text: string) => void;
-  readonly tellsOutcome: boolean;
-}) {
+}: FetchProps & { readonly tellsOutcome: boolean }) {
   const [fetched, fetch] = useAtom(KeysState.fetchCard, { mode: "promiseExit" });
 
   const onPress = async () => {
@@ -248,6 +252,7 @@ function Fetch({
         label="Aus dem Passwortmanager holen"
         block
         busy={fetched.waiting}
+        disabled={disabled}
         onPress={() => void onPress()}
       />
       <Problem text={problem} />

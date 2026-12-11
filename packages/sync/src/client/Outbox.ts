@@ -53,6 +53,14 @@ export interface Command {
   readonly sealed: Wire.Seal | null;
 }
 
+/**
+ * Whether the push sent `command` without rows: the device's own refusal, or a run that found
+ * nothing to write. A replay shows no effect of it, even where the mutator would run now, as after
+ * an unlock opened a row.
+ */
+export const sentEmpty = (command: Command) =>
+  command.sealed !== null && command.sealed.writes.length === 0;
+
 export interface Meta {
   readonly clientId: string;
   /** The restore epoch of the last pull, `null` before the first. */

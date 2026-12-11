@@ -16,10 +16,11 @@ import { AuthShell } from "../../ui/AuthShell.tsx";
 import { Form, Lead, PasskeyLead, ProblemText, reasonOf } from "../account/AccountForm.tsx";
 import { AccountState } from "../account/AccountState.ts";
 import { CardPdfButton, useCardPdf } from "./CardPdfButton.tsx";
-import { CardCode, CardCodeField, KeyProblemBox, keyReasonOf, newCardLead } from "./KeysUi.tsx";
+import { CardCodeField } from "./CardCodeField.tsx";
+import { CardCode, KeyProblemBox, keyReasonOf, newCardLead } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
-import { FetchFromPasswordManager, SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
+import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
 import { useTypedCode } from "./RecoveryCodeScreen.tsx";
 
 type Step = "card" | "passkey" | "read-back";
@@ -301,7 +302,6 @@ export function ReadBackForm({
         readOnly={checked.waiting}
         invalid={Option.isSome(reason) || checked.pipe(reasonOf, Option.isSome)}
       />
-      <FetchFromPasswordManager onCard={setCode} />
       <KeyProblemBox reason={reason} />
       <ProblemText reason={reasonOf(checked)} />
       <Button
