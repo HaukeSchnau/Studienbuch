@@ -252,6 +252,8 @@ const e2e = (
   return [
     origin,
     readiness,
+    // Its limit sits above apps/e2e's for all scenarios together in CI (`Waits.suite`, 25 minutes),
+    // so a slow run ends with Playwright's report rather than being stopped mid-scenario.
     Task.make("e2e", {
       shell,
       setup: install,
@@ -269,7 +271,7 @@ const e2e = (
         "find test-results -name error-context.md -exec sed -n '/^# Page snapshot/,$p' {} + | tail -n 40",
         'exit "$status"',
       ].join("\n")} e2e ${origin} ${readiness}`,
-    }).pipe(Step.timeout("15 minutes")),
+    }).pipe(Step.timeout("30 minutes")),
   ];
 };
 
@@ -436,8 +438,10 @@ export default Environments.project({
   checks,
   artifacts: { CALDER_BUNDLE: bundle, CALDER_NODE: node },
   readiness: (outputs) => outputs.readiness,
-  // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007).
-  previews: { url: (_pr, outputs) => outputs.url, after: [serverSmoke], then: e2e },
+  // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
+  // stack exits with the skip code (`noPreviewCode` in deploy/alchemy.run.ts) when six previews run
+  // or the pull request changes nothing a preview deploys, and the run passes without it (ADR 0033).
+  previews: { url: (_pr, outputs) => outputs.url, after: [serverSmoke], skipCode: 75, then: e2e },
   environments: { beta: { on: { push: "main" }, after: checks, then: storeBuilds } },
   nightly,
   // The corpus gate runs on pushes to main and every night, not on pull requests, where it held a

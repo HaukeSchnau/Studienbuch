@@ -136,8 +136,27 @@ export const noRoomFor = (
   return previews.includes(preview) || previews.length < maxPreviews
     ? Option.none()
     : Option.some(
-        `${previews.length} previews are running (${previews.join(", ")}); close a PR or wait`,
+        `${previews.length} running (${previews.join(", ")}); rerun preview once one of them closes`,
       );
 };
+
+/** The root files nix/bundle.nix and its pnpm install read. */
+const bundleRootFiles = [
+  "flake.nix",
+  "flake.lock",
+  "package.json",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "tsconfig.base.json",
+];
+
+/**
+ * Whether a changed file can change what a preview runs: the bundle's sources, which nix/bundle.nix
+ * takes from apps/ and packages/ without their tests, the Nix that builds it, and this stack.
+ */
+export const deploys = (path: string): boolean =>
+  ![".test.ts", ".test.tsx", ".bench.ts"].some((suffix) => path.endsWith(suffix)) &&
+  (["apps/", "packages/", "nix/", "patches/", "deploy/"].some((dir) => path.startsWith(dir)) ||
+    bundleRootFiles.includes(path));
 
 export * as Environments from "./environments.ts";
