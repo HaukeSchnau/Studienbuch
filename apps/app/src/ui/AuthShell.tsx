@@ -66,7 +66,7 @@ export function AuthShell({ children }: AuthShellProps) {
 }
 
 /** The app's icon and name above the card, as the old web's Wordmark. */
-function Wordmark() {
+export function Wordmark() {
   const { color, elevation } = Theme.useTheme();
 
   return (
