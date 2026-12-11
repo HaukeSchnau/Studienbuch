@@ -121,8 +121,12 @@ export function Datenschutz() {
         verschlüsselt. Den Schlüssel dazu verwahrt aber der Browser selbst in Ihrem Browserprofil.
         Wer eine vollständige Kopie dieses Profils hat, kann Ihre Einträge deshalb lesen. Nutzen
         auch andere den Computer, wählen Sie bei der Anmeldung „Öffentlicher Computer“. Dann
-        speichert die App nichts auf diesem Computer. Die Apps für iPhone und Android verwahren den
-        Schlüssel im geschützten Schlüsselspeicher des Geräts.
+        speichert die App Ihre Einträge und Schlüssel nicht auf diesem Computer. Während einer
+        Registrierung oder einer Passwort-Zurücksetzung behält der Browser Ihre E-Mail-Adresse, bis
+        alle Browserfenster geschlossen sind, und länger, wenn er die letzte Sitzung
+        wiederherstellt. Schließen Sie auf einem öffentlichen Computer deshalb am Ende alle
+        Browserfenster. Die Programmdateien der App behält der Browser. Die Apps für iPhone und
+        Android verwahren den Schlüssel im geschützten Schlüsselspeicher des Geräts.
       </p>
 
       <h3>Verarbeitete Daten</h3>
