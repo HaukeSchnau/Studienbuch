@@ -249,7 +249,7 @@ function ReadBack({
   readonly accountId: string;
   readonly onShowAgain: () => void;
 }) {
-  const [code, setCode] = useTypedCode();
+  const [code, setCode] = useTypedCode(KeysState.readBack(accountId));
   const [checked, check] = useAtom(KeysState.readBack(accountId), { mode: "promiseExit" });
   const reason = keyReasonOf(checked);
 
@@ -274,6 +274,7 @@ function ReadBack({
           value={code}
           onChangeText={setCode}
           onSubmitEditing={submit}
+          readOnly={checked.waiting}
           invalid={Option.isSome(reason) || checked.pipe(reasonOf, Option.isSome)}
         />
         <KeyProblemBox reason={reason} />

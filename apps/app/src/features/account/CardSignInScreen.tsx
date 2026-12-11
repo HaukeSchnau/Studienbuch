@@ -16,7 +16,7 @@ import { AccountState } from "./AccountState.ts";
  * device, so it gets its answer offline.
  */
 export function CardSignInScreen() {
-  const [code, setCode] = useTypedCode();
+  const [code, setCode] = useTypedCode(AccountState.signInWithCard);
   const [result, signIn] = useAtom(AccountState.signInWithCard, { mode: "promiseExit" });
   const keyReason = keyReasonOf(result);
   const reason = reasonOf(result);
@@ -43,6 +43,7 @@ export function CardSignInScreen() {
           value={code}
           onChangeText={setCode}
           onSubmitEditing={submit}
+          readOnly={attempting}
           invalid={Option.isSome(keyReason) || Option.isSome(reason)}
         />
         <KeyProblemBox reason={keyReason} />
