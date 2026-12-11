@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "7fb03e2a-8e72-4a99-aca1-f030219581a4",
+  "id": "b9cc2b16-7523-494c-86b5-5dfa144b28af",
   "prevIds": ["979385a9-35bd-48b6-b704-5fa329829462"],
   "ddl": [
     {
@@ -1136,13 +1136,6 @@
       "entityType": "views"
     },
     {
-      "name": "DeviceName",
-      "definition": "select space, id, data ->> '$.\"name\"' as \"name\" from sync_row_view where tbl = 'DeviceName'",
-      "isExisting": false,
-      "error": null,
-      "entityType": "views"
-    },
-    {
       "name": "Enrollment",
       "definition": "select space, id, data ->> '$.\"termId\"' as \"termId\", data ->> '$.\"gradeLevel\"' as \"gradeLevel\", data ->> '$.\"classId\"' as \"classId\", data -> '$.\"courseIds\"' as \"courseIds\" from sync_row_view where tbl = 'Enrollment'",
       "isExisting": false,
@@ -1165,7 +1158,7 @@
     },
     {
       "name": "Grade",
-      "definition": "select space, id, data ->> '$.\"courseId\"' as \"courseId\", data ->> '$.\"termId\"' as \"termId\", data ->> '$.\"kind\"' as \"kind\", data ->> '$.\"value\"' as \"value\", data ->> '$.\"date\"' as \"date\", data ->> '$.\"note\"' as \"note\", data ->> '$.\"endOfTerm\"' as \"endOfTerm\" from sync_row_view where tbl = 'Grade'",
+      "definition": "select space, id, data ->> '$.\"courseId\"' as \"courseId\", data ->> '$.\"termId\"' as \"termId\", data ->> '$.\"kind\"' as \"kind\", data ->> '$.\"value\"' as \"value\", data ->> '$.\"date\"' as \"date\", data ->> '$.\"note\"' as \"note\", data ->> '$.\"endOfTerm\"' as \"endOfTerm\", data ->> '$.\"scale\"' as \"scale\" from sync_row_view where tbl = 'Grade'",
       "isExisting": false,
       "error": null,
       "entityType": "views"
