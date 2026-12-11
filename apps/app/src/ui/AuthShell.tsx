@@ -48,7 +48,7 @@ export function AuthShell({ children }: AuthShellProps) {
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.column}>
+        <View role="main" style={styles.column}>
           <Arrive style={styles.wordmark}>
             <Wordmark />
           </Arrive>

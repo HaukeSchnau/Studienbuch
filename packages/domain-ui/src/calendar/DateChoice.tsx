@@ -36,9 +36,8 @@ export function DateChoice({ label, value, onChange, days, today }: DateChoicePr
         <Pressable
           ref={dateButton}
           accessibilityRole="button"
-          accessibilityLabel={
-            value === null ? `${label} wählen` : `${label}: ${DateText.full(value, today)}`
-          }
+          // The name starts with what the button shows, so a voice command that reads it finds it.
+          accessibilityLabel={`${value === null ? "Datum wählen" : short(value)}, ${label}`}
           aria-expanded={calendar.open}
           onPress={calendar.toggle}
           style={({ pressed }) => [
