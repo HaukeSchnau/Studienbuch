@@ -20,6 +20,7 @@ import {
   PasskeyLead,
   ProblemText,
   reasonOf,
+  reasonOfExit,
   Strong,
   useCredentials,
   useRunning,
@@ -53,7 +54,9 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
   const [result, confirm] = useAtom(AccountState.confirmEmail, { mode: "promiseExit" });
   const confirming = useRunning(AccountState.confirmEmail);
   const forgetResult = useForgetAnswer(AccountState.confirmEmail);
-  const code = useCode(forgetResult);
+  const [checked, check] = useAtom(AccountState.confirmBySignIn, { mode: "promiseExit" });
+  const checking = useRunning(AccountState.confirmBySignIn);
+  const forgetCheck = useForgetAnswer(AccountState.confirmBySignIn);
   const { password, setPassword } = useCredentials();
   const [resent, sendCode] = useAtom(AccountState.sendCode, { mode: "promiseExit" });
   const cancel = useAtomSet(AccountState.cancelSignUp);
@@ -61,14 +64,33 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
   const keepEmail = useAtomSet(Steps.signUpEmail);
   const keepCode = useAtomSet(Steps.accessCode);
 
+  const forgetAnswers = () => {
+    forgetResult();
+    forgetCheck();
+  };
+
+  const code = useCode(forgetAnswers);
+
   // After a reload or a restart the device no longer holds the password it signed up with.
   const asksPassword = Option.isNone(waiting.password);
   const complete = code.complete && (!asksPassword || password.length > 0);
+
+  // The last confirmation got no answer, so its code may be spent on a confirmed address: signing
+  // in with the password tells, and works either way. A changed code or password asks again.
+  const unanswered = Option.contains(reasonOf(result), "confirm-unanswered");
+
+  const confirmed = () => {
+    keepReservation(Option.none());
+    keepEmail(Option.none());
+    keepCode(Option.none());
+    router.push("/geschafft");
+  };
 
   const submit = async () => {
     if (!complete || confirming()) return;
 
     Keyboard.dismiss();
+    forgetCheck();
 
     const exit = await confirm({
       email,
@@ -76,12 +98,19 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
       password: asksPassword ? password : undefined,
     });
 
-    if (Exit.isSuccess(exit)) {
-      keepReservation(Option.none());
-      keepEmail(Option.none());
-      keepCode(Option.none());
-      router.push("/geschafft");
-    }
+    if (Exit.isSuccess(exit)) confirmed();
+  };
+
+  const signIn = async () => {
+    if (checking()) return;
+
+    Keyboard.dismiss();
+
+    const exit = await check({ email, password: asksPassword ? password : undefined });
+
+    if (Exit.isSuccess(exit)) confirmed();
+    // Not confirmed yet: back to the code, which may still confirm the address.
+    else if (Option.contains(reasonOfExit(exit), "not-confirmed")) forgetResult();
   };
 
   // Another address, or this one with a typo fixed, takes the same code's reservation back to
@@ -110,7 +139,7 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
             value={password}
             onChangeText={(text) => {
               setPassword(text);
-              forgetResult();
+              forgetAnswers();
             }}
             autoComplete="current-password"
             textContentType="password"
@@ -118,24 +147,35 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="go"
-            onSubmitEditing={() => void submit()}
+            onSubmitEditing={() => void (unanswered ? signIn() : submit())}
           />
         ) : null}
-        <ProblemText reason={reasonOf(result)} />
-        <Button
-          kind="action"
-          label="Bestätigen"
-          block
-          disabled={!complete}
-          busy={result.waiting}
-          onPress={() => void submit()}
-        />
+        <ProblemText reason={Option.orElse(reasonOf(checked), () => reasonOf(result))} />
+        {unanswered ? (
+          <Button
+            kind="action"
+            label="Mit Passwort anmelden"
+            block
+            disabled={asksPassword && password.length === 0}
+            busy={checked.waiting}
+            onPress={() => void signIn()}
+          />
+        ) : (
+          <Button
+            kind="action"
+            label="Bestätigen"
+            block
+            disabled={!complete}
+            busy={result.waiting}
+            onPress={() => void submit()}
+          />
+        )}
         <ResendCode
           result={resent}
           send={() => sendCode(email).then(Exit.isSuccess)}
           onSent={() => {
             code.clear();
-            forgetResult();
+            forgetAnswers();
           }}
         />
         <Button

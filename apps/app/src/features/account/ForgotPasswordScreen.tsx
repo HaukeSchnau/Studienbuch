@@ -16,6 +16,7 @@ import {
   OtherWay,
   ProblemText,
   reasonOf,
+  reasonOfExit,
   Strong,
   useCredentials,
   useRunning,
@@ -96,29 +97,57 @@ function Address() {
 function NewPassword({ email }: { readonly email: string }) {
   const { color } = Theme.useTheme();
   const [result, reset] = useAtom(AccountState.resetPassword, { mode: "promiseExit" });
+  const [checked, check] = useAtom(AccountState.signInAfterReset, { mode: "promiseExit" });
   const keepSentTo = useAtomSet(Steps.resetSentTo);
   const keepTyped = useAtomSet(Steps.forgotten);
   const forgetResult = useForgetAnswer(AccountState.resetPassword);
-  const code = useCode(forgetResult);
+  const forgetCheck = useForgetAnswer(AccountState.signInAfterReset);
+
+  const forgetAnswers = () => {
+    forgetResult();
+    forgetCheck();
+  };
+
+  const code = useCode(forgetAnswers);
   const { password, setPassword } = useCredentials();
   const [resent, request] = useAtom(AccountState.requestPasswordReset, { mode: "promiseExit" });
   const short = password.length < Accounts.minPasswordLength;
   const complete = code.complete && !short;
   const attempting = AccountState.useAttempting();
   const saving = AccountState.useSigningIn(result);
+  const signingIn = AccountState.useSigningIn(checked);
+
+  // The last save got no answer, so its code may be spent on a new password: signing in with it
+  // tells, and works either way. A changed code or password asks again.
+  const unanswered = Option.contains(reasonOf(result), "reset-unanswered");
+
+  // Signed in: the address leaves memory.
+  const done = () => {
+    keepSentTo(Option.none());
+    keepTyped(Option.none());
+  };
 
   const submit = async () => {
     if (!complete || attempting) return;
 
     Keyboard.dismiss();
+    forgetCheck();
 
     const exit = await reset({ email, code: code.value, password });
 
-    // Signed in: the address leaves memory.
-    if (Exit.isSuccess(exit)) {
-      keepSentTo(Option.none());
-      keepTyped(Option.none());
-    }
+    if (Exit.isSuccess(exit)) done();
+  };
+
+  const signIn = async () => {
+    if (attempting) return;
+
+    Keyboard.dismiss();
+
+    const exit = await check({ email, password });
+
+    if (Exit.isSuccess(exit)) done();
+    // Not saved: back to the code, which may still set the password.
+    else if (Option.contains(reasonOfExit(exit), "not-reset")) forgetResult();
   };
 
   return (
@@ -140,7 +169,10 @@ function NewPassword({ email }: { readonly email: string }) {
               : undefined
           }
           value={password}
-          onChangeText={setPassword}
+          onChangeText={(text) => {
+            setPassword(text);
+            forgetAnswers();
+          }}
           autoComplete="new-password"
           textContentType="newPassword"
           passwordRules={`minlength: ${Accounts.minPasswordLength};`}
@@ -148,27 +180,38 @@ function NewPassword({ email }: { readonly email: string }) {
           autoCapitalize="none"
           autoCorrect={false}
           returnKeyType="go"
-          onSubmitEditing={() => void submit()}
+          onSubmitEditing={() => void (unanswered ? signIn() : submit())}
         />
         <Text variant="subhead" style={{ color: color.inkSoft }}>
           Ein neues Passwort öffnet dein Notizbuch nicht. Danach entsperrst du es auf diesem Gerät
           mit deinem Passkey oder deiner Notfallkarte.
         </Text>
-        <ProblemText reason={reasonOf(result)} />
-        <Button
-          kind="action"
-          label="Passwort speichern"
-          block
-          disabled={!complete || attempting}
-          busy={saving}
-          onPress={() => void submit()}
-        />
+        <ProblemText reason={Option.orElse(reasonOf(checked), () => reasonOf(result))} />
+        {unanswered ? (
+          <Button
+            kind="action"
+            label="Mit neuem Passwort anmelden"
+            block
+            disabled={attempting}
+            busy={signingIn}
+            onPress={() => void signIn()}
+          />
+        ) : (
+          <Button
+            kind="action"
+            label="Passwort speichern"
+            block
+            disabled={!complete || attempting}
+            busy={saving}
+            onPress={() => void submit()}
+          />
+        )}
         <ResendCode
           result={resent}
           send={() => request(email).then(Exit.isSuccess)}
           onSent={() => {
             code.clear();
-            forgetResult();
+            forgetAnswers();
           }}
         />
       </Form>

@@ -4,6 +4,7 @@ import { Accounts } from "@stu/api/Accounts";
 import { RecoveryCode } from "@stu/e2ee";
 import { TestCrypto } from "@stu/e2ee/testing";
 import { Ports } from "@stu/sync/client";
+import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -15,12 +16,15 @@ import * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
+import { AuthServerTesting } from "../../infra/auth/AuthServerTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { layer as signUpStore } from "../../infra/auth/sign-up-store.ts";
 import { Device } from "../../infra/device/Device.ts";
@@ -112,6 +116,18 @@ const kept = Account.Confirmations.use(({ signingUp }) =>
 /** Why an effect failed, as its screen says it. */
 const reason = <A, R>(effect: Effect.Effect<A, Account.Problem | NotebookKeys.Problem, R>) =>
   Effect.map(Effect.flip(effect), (problem) => problem.reason);
+
+/** "done", or why a step failed, as its screen says it. */
+const outcome = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.map(
+    Effect.result(effect),
+    Result.match({
+      onSuccess: () => "done",
+      onFailure: (error) => (isProblem(error) ? error.reason : String(error)),
+    }),
+  );
+
+const isProblem = Schema.is(Account.Problem);
 
 /** The account the device holds, and whether that account's secrets hold a card. */
 const held = Effect.flatMap(
@@ -1081,6 +1097,227 @@ describe("Account", () => {
         },
       );
     }).pipe(Effect.provide(TestCrypto.layer("Account.test card"))),
+  );
+
+  // A sign-up whose answer never came may have made the account and spent the code's use. Asking
+  // for a new code would make a second account with a second use.
+  it.effect("finds the account a passkey sign-up made when its answer was lost", () =>
+    Effect.gen(function* () {
+      const signUpLosing = (loss: AuthServerTesting.Loss) =>
+        Effect.gen(function* () {
+          const phone = yield* device;
+          const server = yield* AuthServerTesting.make([]);
+          const prompts = yield* Ref.make<ReadonlyArray<string>>([]);
+
+          const authenticator = {
+            available: Effect.succeed(true),
+            create: () =>
+              Effect.map(
+                Ref.updateAndGet(prompts, Arr.append("create")),
+                (all): Passkeys.Created => ({
+                  credential: { ...credential, id: `passkey-${all.length}` },
+                  prf: Passkeys.CreatedPrf.Unsupported(),
+                }),
+              ),
+            // As an authenticator answers when the options name the passkeys it may use.
+            get: (options: AuthApi.RequestOptions) => {
+              const allowed = (options.allowCredentials ?? []).map(({ id }) => id);
+
+              return Effect.as(Ref.update(prompts, Arr.append(`get ${allowed.join(" ")}`)), {
+                credential: { ...credential, id: allowed[0] ?? "any" },
+                prf: Option.none(),
+              });
+            },
+          };
+
+          const signUp = outcome(
+            Account.signUpWithPasskey(soon, noOffer).pipe(
+              Effect.provideService(Passkeys.Authenticator, authenticator),
+            ),
+          );
+
+          yield* server.lose("/passkey/verify-registration", loss);
+
+          const tries = yield* phone.run(
+            Effect.gen(function* () {
+              const all = [yield* signUp, yield* signUp];
+
+              return all.includes("done") ? all : [...all, yield* signUp];
+            }),
+            server.layer,
+          );
+
+          return {
+            tries,
+            prompts: yield* Ref.get(prompts),
+            accounts: (yield* Ref.get(server.accounts)).map((account) => account.passkeys),
+            uses: yield* Ref.get(server.uses),
+            held: (yield* phone.run(held, server.layer)).account,
+          };
+        });
+
+      assert.deepStrictEqual(
+        {
+          afterTheServerMadeIt: yield* signUpLosing("after"),
+          beforeTheServerHeardOfIt: yield* signUpLosing("before"),
+        },
+        {
+          afterTheServerMadeIt: {
+            tries: ["sign-up-unanswered", "done"],
+            prompts: ["create", "get passkey-1"],
+            accounts: [["passkey-1"]],
+            uses: 1,
+            held: Option.some("account-1"),
+          },
+          beforeTheServerHeardOfIt: {
+            tries: ["sign-up-unanswered", "sign-up-missing", "done"],
+            prompts: ["create", "get passkey-1", "create"],
+            accounts: [["passkey-3"]],
+            uses: 1,
+            held: Option.some("account-1"),
+          },
+        },
+      );
+    }).pipe(Effect.provide(TestCrypto.layer("Account.test card"))),
+  );
+
+  // A confirmation whose answer never came may have spent the code on a confirmed address, so the
+  // same code again only says it's wrong. The address and the password then sign in, and no code
+  // goes out by itself.
+  it.effect("signs in after a confirmation lost its answer, and mails nothing", () =>
+    Effect.gen(function* () {
+      const confirmLosing = (loss: AuthServerTesting.Loss) =>
+        Effect.gen(function* () {
+          const phone = yield* device;
+
+          const server = yield* AuthServerTesting.make([
+            {
+              id: "lena",
+              email: "lena@example.org",
+              password: "unknown-throwaway",
+              confirmed: false,
+              passkeys: [],
+            },
+          ]);
+
+          const confirm = outcome(Account.confirmEmail("lena@example.org", AuthServerTesting.code));
+          const signIn = outcome(Account.confirmBySignIn("lena@example.org"));
+
+          yield* server.lose("/email-otp/verify-email", loss);
+
+          const steps = yield* phone.run(
+            Effect.gen(function* () {
+              yield* Account.signUp("lena@example.org", "lenas-passwort-123", soon);
+
+              const unanswered = yield* confirm;
+              const checked = yield* signIn;
+              const again = checked === "done" ? [] : [yield* confirm];
+
+              yield* Account.finish("lena@example.org", false, false).pipe(
+                Effect.provideService(Passkeys.Authenticator, {
+                  available: Effect.succeed(true),
+                  create: () => Effect.die("no passkey was created"),
+                  get: () => Effect.die("no sign-in was asked for"),
+                }),
+              );
+
+              return [unanswered, checked, ...again];
+            }),
+            server.layer,
+          );
+
+          return {
+            steps,
+            held: (yield* phone.run(held, server.layer)).account,
+            mailed: yield* Ref.get(server.mailed),
+          };
+        });
+
+      assert.deepStrictEqual(
+        {
+          afterTheServerConfirmed: yield* confirmLosing("after"),
+          beforeTheServerHeardOfIt: yield* confirmLosing("before"),
+        },
+        {
+          afterTheServerConfirmed: {
+            steps: ["confirm-unanswered", "done"],
+            held: Option.some("lena"),
+            mailed: 0,
+          },
+          beforeTheServerHeardOfIt: {
+            steps: ["confirm-unanswered", "not-confirmed", "done"],
+            held: Option.some("lena"),
+            mailed: 0,
+          },
+        },
+      );
+    }),
+  );
+
+  // A reset whose answer never came may have spent the code on the new password, and the reset's
+  // own sign-in may lose its answer too. Signing in with the new password tells which.
+  it.effect("signs in with the new password after a reset lost its answer", () =>
+    Effect.gen(function* () {
+      const resetLosing = (path: string, loss: AuthServerTesting.Loss) =>
+        Effect.gen(function* () {
+          const phone = yield* device;
+
+          const server = yield* AuthServerTesting.make([
+            {
+              id: "lena",
+              email: "lena@example.org",
+              password: "das-alte-passwort",
+              confirmed: true,
+              passkeys: [],
+            },
+          ]);
+
+          const reset = outcome(
+            Account.resetPassword(
+              "lena@example.org",
+              AuthServerTesting.code,
+              "ganz-neu-4567",
+              false,
+            ),
+          );
+
+          const signIn = outcome(
+            Account.signInAfterReset("lena@example.org", "ganz-neu-4567", false),
+          );
+
+          yield* server.lose(path, loss);
+
+          const steps = yield* phone.run(
+            Effect.gen(function* () {
+              const unanswered = yield* reset;
+              const checked = yield* signIn;
+
+              return checked === "done"
+                ? [unanswered, checked]
+                : [unanswered, checked, yield* reset];
+            }),
+            server.layer,
+          );
+
+          return { steps, held: (yield* phone.run(held, server.layer)).account };
+        });
+
+      assert.deepStrictEqual(
+        {
+          afterTheServerSaved: yield* resetLosing("/email-otp/reset-password", "after"),
+          beforeTheServerHeardOfIt: yield* resetLosing("/email-otp/reset-password", "before"),
+          afterTheResetSignedIn: yield* resetLosing("/sign-in/email", "after"),
+        },
+        {
+          afterTheServerSaved: { steps: ["reset-unanswered", "done"], held: Option.some("lena") },
+          beforeTheServerHeardOfIt: {
+            steps: ["reset-unanswered", "not-reset", "done"],
+            held: Option.some("lena"),
+          },
+          afterTheResetSignedIn: { steps: ["reset-unanswered", "done"], held: Option.some("lena") },
+        },
+      );
+    }),
   );
 
   it.effect("forgets a kept sign-up when its reservation expires, and when it's cancelled", () =>
