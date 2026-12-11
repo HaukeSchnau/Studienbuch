@@ -1075,8 +1075,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
         }),
       );
 
-      // Better Auth counts wrong tries and expiry only where a code exists, so their error codes
-      // would tell an address with an account from one without.
       it.effect(
         "a confirmation that comes after its sign-up's deletion finds the account gone",
         () =>
@@ -1195,6 +1193,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
         }),
       );
 
+      // Better Auth counts wrong tries and expiry only where a code exists, so their error codes
+      // would tell an address with an account from one without.
       it.effect("answers a wrong, spent or expired code the same, account or not", () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;

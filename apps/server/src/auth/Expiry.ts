@@ -4,7 +4,6 @@
  * sessions and short-lived values past `expiresAt`. Better Auth refuses those from that moment but
  * deletes them only when a request reads them, so a session unused for 90 days would stay.
  */
-import { Accounts } from "@stu/api/Accounts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -17,9 +16,10 @@ import { AccessCodes } from "../school/AccessCodes.ts";
 export * as Expiry from "./Expiry.ts";
 
 /**
- * Unconfirmed accounts at `now`, or `account` if it is one, with a real address and no open
- * reservation, stored code, session or notebook, whose password is a reservation's lifetime old:
- * a confirmation sets it again just before its address counts (`Auth`'s `prove`). No demo account.
+ * Unconfirmed accounts at `now`, or `account` if it is one, with no open reservation, stored code,
+ * session or notebook, whose password is a reservation's lifetime old: a confirmation sets it again
+ * just before its address counts (`Auth`'s `prove`). An account without an address has no
+ * password. A demo account never counts (D98).
  */
 const unfinishable = Effect.fn("Expiry.unfinishable")(function* (
   now: DateTime.Utc,
@@ -31,8 +31,8 @@ const unfinishable = Effect.fn("Expiry.unfinishable")(function* (
     DateTime.subtractDuration(now, AccessCodes.reservationLifetime),
   );
 
-  const rows = yield* sql<{ readonly id: string; readonly email: string }>`
-    select u.id, u.email from auth_user u
+  const rows = yield* sql<{ readonly id: string }>`
+    select u.id from auth_user u
     where not u."emailVerified" and ${account === undefined ? sql`true` : sql`u.id = ${account}`}
       and exists (
         select 1 from auth_account a
@@ -51,10 +51,8 @@ const unfinishable = Effect.fn("Expiry.unfinishable")(function* (
     order by u.id
   `;
 
-  return yield* Effect.filter(rows, ({ id, email }) =>
-    Accounts.isPlaceholder(email)
-      ? Effect.succeed(false)
-      : Effect.map(DemoAccounts.isDemo(id), (demo) => !demo),
+  return yield* Effect.filter(rows, ({ id }) =>
+    Effect.map(DemoAccounts.isDemo(id), (demo) => !demo),
   );
 });
 

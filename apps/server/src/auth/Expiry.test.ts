@@ -152,6 +152,8 @@ describe.skipIf(Postgres18.socket === null)("Expiry on PostgreSQL 18", () => {
           created: old,
           email: "abc@konto.placeholder.invalid",
         });
+        // It signs in with a passkey or a card, never a password.
+        yield* sql`delete from auth_account where "userId" = 'without-address'`;
         yield* signUp("demo", { created: old });
         yield* sql`insert into demo_account (account_id, persona) values ('demo', 'expiry-demo')`;
         yield* signUp("signed-in", { created: old });
