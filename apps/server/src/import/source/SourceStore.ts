@@ -241,6 +241,29 @@ export const prune = Effect.fn("SourceStore.prune")(function* (
   return row?.deleted ?? 0;
 }, Effect.orDie);
 
+/** How many versions the store holds for the school. */
+export const count = Effect.fn("SourceStore.count")(function* (school: School.Id) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql<{ readonly versions: number }>`
+    select count(*)::int as versions from source_version where school_id = ${school}
+  `;
+
+  return row?.versions ?? 0;
+}, Effect.orDie);
+
+/** Deletes every version the store holds for the school, and returns how many it deleted. */
+export const removeAll = Effect.fn("SourceStore.removeAll")(function* (school: School.Id) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql<{ readonly deleted: number }>`
+    with deleted as (delete from source_version where school_id = ${school} returning 1)
+    select count(*)::int as deleted from deleted
+  `;
+
+  return row?.deleted ?? 0;
+}, Effect.orDie);
+
 interface Row {
   readonly path: string;
   readonly day: string | null;

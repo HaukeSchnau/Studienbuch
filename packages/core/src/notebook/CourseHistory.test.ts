@@ -37,7 +37,7 @@ const deleted = (db: MemoryTx.Database, termId: string) =>
   );
 
 const stored = (db: MemoryTx.Database) =>
-  Option.getOrUndefined(db.stored(notebook, CourseHistory.Row.name, CourseHistory.id));
+  Option.getOrUndefined(db.stored(notebook, CourseHistory.Row.name, "course-history"));
 
 const encodeArgs = Schema.encodeEffect(CourseHistory.keep.args);
 

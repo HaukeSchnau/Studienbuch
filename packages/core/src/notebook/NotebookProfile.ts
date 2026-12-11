@@ -20,6 +20,7 @@ export type DisplayName = typeof DisplayName.Type;
 /** One per notebook, under the notebook's id, so two offline devices write the same row. */
 export const Row = Sync.table("NotebookProfile", {
   class: "encrypted",
+  ids: "spaceId",
   fields: {
     displayName: Schema.optional(DisplayName),
     /** Volljährig, as the student states it. Absent in a profile written before it was asked. */
@@ -47,11 +48,12 @@ const write = Effect.fn("NotebookProfile.write")(function* ({
   ...given
 }: typeof Changes.Type) {
   const tx = yield* Tx.Service;
-  const existing = yield* tx.get(Row, notebook, notebook);
+  const id = Sync.idIn(Row, notebook);
+  const existing = yield* tx.get(Row, notebook, id);
 
   yield* Option.isNone(existing)
-    ? tx.insert(Row, notebook, notebook, given)
-    : tx.patch(Row, notebook, notebook, given);
+    ? tx.insert(Row, notebook, id, given)
+    : tx.patch(Row, notebook, id, given);
 });
 
 /** Sets the profile's answers the student changed: the first start's, or an edit's from Profil. */

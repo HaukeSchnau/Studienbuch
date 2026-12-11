@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { Sync } from "@stu/sync";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -112,7 +113,7 @@ describe("grade.record", () => {
 
       yield* graded(db, {});
       // Jahrgang 10, Sek I's marks: 12 points don't fit, a 2 does.
-      yield* db.seed(notebook, CourseHistory.Row, CourseHistory.id, {
+      yield* db.seed(notebook, CourseHistory.Row, Sync.idIn(CourseHistory.Row, notebook), {
         enrollments: [{ termId: term, gradeLevel: 10, courseIds: [Fixture.mathE, Fixture.german] }],
       });
 

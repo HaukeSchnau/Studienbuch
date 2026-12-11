@@ -22,11 +22,7 @@ import { SourceStore } from "./source/SourceStore.ts";
 
 export * as RetentionSweep from "./RetentionSweep.ts";
 
-/**
- * The school's hour of the sweep, before its nightly import. The first hourly slot from then on
- * sweeps, once per date of the school's, so a restart across the hour, or a clock change that skips
- * or repeats it, moves that day's sweep but never drops or doubles it.
- */
+/** The school's hour of the sweep, before its nightly import (`School.dailyDue`). */
 export const hour = 3;
 
 /** Whether the school is due at `now`: past `hour`, on a date of its own it wasn't swept on. */
@@ -34,13 +30,7 @@ export const due = (
   school: Option.Option<School.Row>,
   now: DateTime.Utc,
   sweptOn: Option.Option<CivilTime.PlainDate>,
-) => {
-  const { date, time } = School.now(Option.getOrUndefined(school), DateTime.toEpochMillis(now));
-
-  return (
-    time >= hour * 3_600_000 && !Option.exists(sweptOn, (last) => CivilTime.order(last, date) === 0)
-  );
-};
+) => School.dailyDue(Option.getOrUndefined(school), DateTime.toEpochMillis(now), hour, sweptOn);
 
 /**
  * Removes the school's lessons expired on `today`, its date, drops them from its import's

@@ -18,6 +18,10 @@ export const order: Order.Order<CivilTime.PlainDate> = Order.make((self, that) =
 export const addDays = (date: CivilTime.PlainDate, days: number): CivilTime.PlainDate =>
   PlainDateFns.addDays(date, days);
 
+/** Months later, or that month's last day if shorter: 31 January and a month is 28 February. */
+export const addMonths = (date: CivilTime.PlainDate, months: number): CivilTime.PlainDate =>
+  PlainDateFns.addMonths(date, months);
+
 /** 1 for Monday to 7 for Sunday. */
 export const dayOfWeek = (date: CivilTime.PlainDate): number => PlainDateFns.dayOfWeek(date);
 
