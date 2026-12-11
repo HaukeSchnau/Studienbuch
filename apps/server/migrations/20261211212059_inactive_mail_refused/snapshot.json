@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "25627dcb-612c-452b-9df7-6a5ea54fab95",
+  "prevIds": ["da249e20-b96e-4efa-8f20-ab7030461213"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "account_activity", "refused_for"],
+      "writes": [
+        "s|col|public.account_activity.refused_for",
+        "n|col|public.account_activity.refused_for",
+        "e|col|public.account_activity.refused_for"
+      ],
+      "reads": ["n|tbl|public.account_activity", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account_activity",
+        "name": "refused_for",
+        "type": "date",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

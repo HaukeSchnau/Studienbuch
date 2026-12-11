@@ -17,8 +17,8 @@ const newTab = () => {
 // The router's addresses drop `?device=`, so a tab opened as `?device=a` reloaded as the browser's
 // own device after its first redirect or tab switch.
 it("plays the device a tab was opened as, through reloads without ?device=", () => {
-  const tab = newTab();
-  const other = newTab();
+  const tab = Option.some(newTab());
+  const other = Option.some(newTab());
 
   assert.deepStrictEqual(
     {
@@ -43,5 +43,25 @@ it("plays the device a tab was opened as, through reloads without ?device=", () 
       anotherTab: Option.none(),
       invalid: Option.none(),
     },
+  );
+});
+
+// A full or blocked storage throws. The address still picks the device for this load, so a tab
+// opened as `?device=a` never opens the browser's own device and its account.
+it("plays the device of the address when its storage throws", () => {
+  const throwing = () => {
+    // oxlint-disable-next-line schnau/no-throwing-errors -- it plays a storage that is full
+    throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+  };
+
+  const full = Option.some({ getItem: () => null, setItem: throwing, removeItem: throwing });
+
+  assert.deepStrictEqual(
+    {
+      full: VirtualDevice.inTab("?device=a", full),
+      blocked: VirtualDevice.inTab("?device=a", Option.none()),
+      blockedWithout: VirtualDevice.inTab("", Option.none()),
+    },
+    { full: Option.some("a"), blocked: Option.some("a"), blockedWithout: Option.none() },
   );
 });
