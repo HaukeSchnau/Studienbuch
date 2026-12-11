@@ -1059,6 +1059,54 @@ describe("NotebookKeys", () => {
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
+  // ADR 0043: "Gerät entfernen" renews with the list the student confirmed, minus what they
+  // ticked and the passkey links no kept device made.
+  it.effect(
+    "a removal that renews seals to exactly the ways in the list kept, and this device keeps the new key",
+    () =>
+      Effect.gen(function* () {
+        const server = yield* fakeServer;
+        const phone = yield* device(server);
+        const laptop = yield* device(server);
+        yield* phone.run(NotebookKeys.status);
+        const code = Redacted.value(yield* phone.run(createCard));
+        yield* laptop.run(NotebookKeys.unlockWithCode(code));
+        yield* laptop.run(NotebookKeys.reconcile);
+        const state = yield* server.server.state;
+        const listed = state.wrappers.map(({ statement }) => statement.id);
+        // The laptop's own wrapper and the card, as ticked rows.
+        const dropped = new Set(listed.slice(1));
+        const sent = yield* Ref.make<ReadonlyArray<string>>([]);
+        yield* Ref.set(server.due, true);
+
+        // As `WaysIn.remove`, which deletes the removed ways in before it renews.
+        const send = (rotation: Keys.Rotation) =>
+          Effect.gen(function* () {
+            yield* Ref.set(
+              sent,
+              rotation.wrappers.map(({ statement }) => statement.id),
+            );
+            yield* Ref.set(server.unbound, [...dropped]);
+            yield* server.server.rotate(rotation);
+          });
+
+        yield* phone.run(NotebookKeys.removeRenewing(state, dropped, send));
+
+        const newest = (yield* Ref.get(server.stored)).records.at(-1);
+        const held = (yield* Ref.get(phone.unlocked)).at(-1);
+
+        assert.deepStrictEqual(
+          {
+            listed: listed.length,
+            sent: yield* Ref.get(sent),
+            holdsNew:
+              held !== undefined && newest !== undefined && AccountKey.matches(held, newest),
+          },
+          { listed: 3, sent: listed.slice(0, 1), holdsNew: true },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
   // The server opens a seal to such a wrapper. `KeyStore.listed` leaves it out, and a server that
   // lists it anyway gets no new key through it.
   it.effect("a renewal seals nothing to a passkey wrapper an empty PRF output made", () =>

@@ -1,0 +1,317 @@
+import type { WaysIn as Api } from "@stu/api/WaysIn";
+import { DeviceName, type Notebook } from "@stu/core";
+import { Wrapper } from "@stu/e2ee/schemas";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+import { Dates } from "../../ui/Dates.ts";
+
+// "Geräte und Schlüssel": every way into the account as rows, built from the wrappers a renewal
+// would seal to outward, so a wrapper no row explains still shows. Names are hints the devices
+// wrote into the notebook; marks and "Dieses Gerät" come from the server's ids (ADR 0043).
+
+export * as WaysIn from "./WaysIn.ts";
+
+/** A device that never wrote its name: one that never opened the notebook, or an older release. */
+export const unnamed = "Anderes Gerät";
+
+/** What names the rows: this device's own name, and what each session wrote into the notebook. */
+export interface Names {
+  readonly here: string;
+  readonly bySession: (session: string) => Option.Option<string>;
+}
+
+interface Base {
+  /** Unique among the rows, for ticks and React keys. */
+  readonly key: string;
+  readonly title: string;
+  readonly detail: string;
+  /** The wrappers of the account's key the row stands for. */
+  readonly wrappers: ReadonlyArray<string>;
+}
+
+export interface Device extends Base {
+  readonly kind: "device";
+  readonly session: string;
+  readonly current: boolean;
+  /** "11.12.2026 um 14:02", to the minute, so two phones of one day differ. */
+  readonly signedIn: string;
+}
+
+export interface Passkey extends Base {
+  readonly kind: "passkey";
+  readonly passkey: string;
+  /** When it was added and on which device, and when it last opened the notebook. */
+  readonly facts: string;
+}
+
+export interface Card extends Base {
+  readonly kind: "card";
+}
+
+/** A wrapper no row explains, such as a passkey link whose passkey is gone. */
+export interface Unknown extends Base {
+  readonly kind: "unknown";
+}
+
+export type Row = Device | Passkey | Card | Unknown;
+
+/** The rows of one list, by section. */
+export interface Rows {
+  readonly devices: ReadonlyArray<Device>;
+  readonly passkeys: ReadonlyArray<Passkey>;
+  readonly card: Option.Option<Card>;
+  readonly unknown: ReadonlyArray<Unknown>;
+}
+
+/** "heute", "gestern" or the date, by this device's calendar. */
+const lastUse = (at: DateTime.Utc, now: DateTime.Utc) =>
+  Dates.day(at) === Dates.day(now)
+    ? "heute"
+    : Dates.day(at) === Dates.day(DateTime.subtract(now, { days: 1 }))
+      ? "gestern"
+      : `am ${Dates.day(at)}`;
+
+const joined = (separator: string, ...all: ReadonlyArray<string | undefined>) =>
+  all.filter((part) => part !== undefined && part !== "").join(separator);
+
+const parts = (...all: ReadonlyArray<string | undefined>) => joined(" · ", ...all);
+
+/**
+ * What a passkey is called: the password manager Better Auth names by its AAGUID, else a security
+ * key for a credential bound to one device over USB, NFC or Bluetooth, else plain "Passkey", as
+ * Apple's read, which send no AAGUID.
+ */
+export const passkeyTitle = (passkey: Api.Passkey) =>
+  passkey.provider !== null
+    ? `Passkey · ${passkey.provider}`
+    : passkey.deviceType === "singleDevice" &&
+        passkey.transports.some((transport) => ["usb", "nfc", "ble"].includes(transport))
+      ? "Sicherheitsschlüssel"
+      : "Passkey";
+
+/** The account's ways in as rows: this device first, then the others by sign-in. */
+export const rows = (list: Api.List, names: Names, now: DateTime.Utc): Rows => {
+  const addedBy = new Map(list.added.map(({ wrapperId, session }) => [wrapperId, session]));
+  const listed = list.keys.wrappers;
+  const sessionOf = (wrapper: string) => Option.fromNullishOr(addedBy.get(wrapper));
+
+  const nameOf = (session: string) =>
+    list.devices.some((device) => device.current && device.id === session)
+      ? Option.some(names.here)
+      : names.bySession(session);
+
+  // The device that added the oldest of `wrappers`, as "auf iPhone".
+  const on = (wrappers: ReadonlyArray<Api.Added["wrapperId"]>) =>
+    Option.fromNullishOr(wrappers[0]).pipe(
+      Option.flatMap(sessionOf),
+      Option.flatMap(nameOf),
+      Option.map((name) => `auf ${name}`),
+      Option.getOrUndefined,
+    );
+
+  const ofKind = (kind: number) => listed.filter(({ statement }) => statement.kind === kind);
+
+  const devices = [...list.devices]
+    .sort((a, b) => Number(b.current) - Number(a.current))
+    .map((device): Device => {
+      const signedIn = `${Dates.day(device.signedInAt)} um ${Dates.time(device.signedInAt)}`;
+
+      const wrappers = ofKind(Wrapper.kindByte.device)
+        .filter(({ statement }) => Option.contains(sessionOf(statement.id), device.id))
+        .map(({ statement }) => statement.id);
+
+      const opens = wrappers.length > 0 ? "öffnet dein Notizbuch" : undefined;
+
+      return {
+        kind: "device",
+        key: `device:${device.id}`,
+        session: device.id,
+        current: device.current,
+        signedIn,
+        title: device.current ? names.here : Option.getOrElse(nameOf(device.id), () => unnamed),
+        detail: device.current
+          ? parts("Dieses Gerät", opens)
+          : parts(
+              `Angemeldet am ${signedIn}, zuletzt aktiv ${lastUse(device.renewedAt, now)}`,
+              opens,
+            ),
+        wrappers,
+      };
+    });
+
+  const links = ofKind(Wrapper.kindByte.prf);
+
+  const passkeys = list.passkeys.map((passkey): Passkey => {
+    const wrappers = links
+      .filter(({ statement }) => statement.credentialId === passkey.credentialId)
+      .map(({ statement }) => statement.id);
+
+    const facts = parts(
+      passkey.createdAt === null
+        ? undefined
+        : joined(" ", `Hinzugefügt am ${Dates.day(passkey.createdAt)}`, on(wrappers)),
+      passkey.lastUsed === null ? undefined : `zuletzt benutzt am ${Dates.day(passkey.lastUsed)}`,
+    );
+
+    return {
+      kind: "passkey",
+      key: `passkey:${passkey.id}`,
+      passkey: passkey.id,
+      title: passkeyTitle(passkey),
+      facts,
+      detail: parts(facts, wrappers.length > 0 ? "öffnet dein Notizbuch" : "meldet dich nur an"),
+      wrappers,
+    };
+  });
+
+  const codes = ofKind(Wrapper.kindByte.code);
+  const [oldestCode] = codes;
+
+  const card = Option.map(Option.fromNullishOr(list.card), (found): Card => ({
+    kind: "card",
+    key: "card",
+    title: "Notfallkarte",
+    detail: parts(
+      oldestCode === undefined
+        ? undefined
+        : joined(
+            " ",
+            `Erstellt am ${Dates.day(oldestCode.createdAt)}`,
+            on([oldestCode.statement.id]),
+          ),
+      found.lastUsed === null ? undefined : `zuletzt benutzt am ${Dates.day(found.lastUsed)}`,
+      found.signsIn ? "meldet dich an" : undefined,
+    ),
+    wrappers: codes.map(({ statement }) => statement.id),
+  }));
+
+  const explained = new Set(
+    [...devices, ...passkeys, ...Option.toArray(card)].flatMap((row) => row.wrappers),
+  );
+
+  const unknown = listed
+    .filter(({ statement }) => !explained.has(statement.id))
+    .map(({ statement, createdAt }): Unknown => ({
+      kind: "unknown",
+      key: `unknown:${statement.id}`,
+      title: "Unbekannter Zugang",
+      detail: `Hinzugefügt am ${Dates.day(createdAt)}`,
+      wrappers: [statement.id],
+    }));
+
+  return { devices, passkeys, card, unknown };
+};
+
+/** What a removal names: other devices' sessions, passkeys and the card. */
+export interface Chosen {
+  readonly sessions: ReadonlySet<string>;
+  readonly passkeys: ReadonlySet<string>;
+  readonly card: boolean;
+}
+
+/** The ways in that `rows` shows as ticks in `keys`, plus the devices `removing` names. */
+export const chosen = (
+  all: Rows,
+  keys: ReadonlySet<string>,
+  removing: ReadonlyArray<string> = [],
+): Chosen => ({
+  sessions: new Set([
+    ...removing,
+    ...all.devices.filter((row) => keys.has(row.key)).map((row) => row.session),
+  ]),
+  passkeys: new Set(all.passkeys.filter((row) => keys.has(row.key)).map((row) => row.passkey)),
+  card: Option.exists(all.card, (row) => keys.has(row.key)),
+});
+
+/**
+ * The wrappers the renewal leaves out, as the server deletes them (`KeyStore.dropRemoved`): the
+ * removed devices' own, the chosen passkeys' and card's, and every passkey link whose passkey is
+ * gone or that no session the student keeps made. The server can't tell whose such a link is, and
+ * the passkey links itself again on its next use here.
+ */
+export const dropped = (list: Api.List, all: Rows, choice: Chosen): ReadonlySet<string> => {
+  const kept = new Set(
+    list.devices.filter((device) => !choice.sessions.has(device.id)).map((device) => device.id),
+  );
+
+  const addedBy = new Map(list.added.map(({ wrapperId, session }) => [wrapperId, session]));
+  const passkeys = new Set(list.passkeys.map((passkey) => passkey.credentialId));
+
+  const chosenCredentials = new Set(
+    list.passkeys
+      .filter((passkey) => choice.passkeys.has(passkey.id))
+      .map((passkey) => passkey.credentialId),
+  );
+
+  const links = list.keys.wrappers
+    .map(({ statement }) => statement)
+    .filter(
+      (statement) =>
+        statement.kind === Wrapper.kindByte.prf &&
+        (chosenCredentials.has(statement.credentialId) ||
+          !passkeys.has(statement.credentialId) ||
+          !kept.has(addedBy.get(statement.id) ?? "")),
+    )
+    .map((statement) => statement.id);
+
+  return new Set([
+    ...all.devices.filter((row) => choice.sessions.has(row.session)).flatMap((row) => row.wrappers),
+    ...(choice.card ? Option.toArray(all.card).flatMap((row) => row.wrappers) : []),
+    ...links,
+  ]);
+};
+
+/**
+ * Whether the removed device, or a device no longer signed in, added any of the row's ways in: a
+ * hint, not a judgement, since the student's own passkey made on the lost phone carries it too.
+ */
+export const marked = (list: Api.List, row: Row, removing: ReadonlySet<string>) => {
+  if (row.kind === "unknown") return true;
+
+  if (row.kind === "device") return false;
+
+  const live = new Set(list.devices.map((device) => device.id));
+  const addedBy = new Map(list.added.map(({ wrapperId, session }) => [wrapperId, session]));
+
+  return row.wrappers.some((wrapper) => {
+    const session = addedBy.get(wrapper) ?? null;
+
+    return (
+      session === null || removing.has(session) || (row.kind === "passkey" && !live.has(session))
+    );
+  });
+};
+
+/**
+ * The passkeys that keep signing in but lose every link to the notebook in this removal, so they
+ * open it again only once used here ("Passkey jetzt verbinden").
+ */
+export const reconnecting = (all: Rows, choice: Chosen, drops: ReadonlySet<string>) =>
+  all.passkeys.filter(
+    (row) =>
+      !choice.passkeys.has(row.passkey) &&
+      row.wrappers.length > 0 &&
+      row.wrappers.every((wrapper) => drops.has(wrapper)),
+  );
+
+/** "iPhone entfernen", or "iPhone und 2 weitere entfernen". */
+export const removeLabel = (name: string, others: number) =>
+  others === 0 ? `${name} entfernen` : `${name} und ${others} weitere entfernen`;
+
+const decodeName = Schema.decodeUnknownOption(DeviceName.Name);
+
+/**
+ * What `deviceName.set` writes so the other devices can name this one, if anything: its name
+ * under its session in the notebook, when the notebook holds another or none.
+ */
+export const naming = (
+  session: Option.Option<string>,
+  names: ReadonlyMap<string, string>,
+  notebook: Option.Option<Notebook.Id>,
+  here: string,
+): Option.Option<typeof DeviceName.set.args.Type> =>
+  Option.all({ notebook, session, name: decodeName(here.slice(0, 80)) }).pipe(
+    Option.filter(({ session: id, name }) => names.get(DeviceName.idOf(id)) !== name),
+  );

@@ -63,14 +63,6 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
       ) : null}
       <SettingsGroup title="Notizbuch">
         <NotebookKeyRow accountId={accountId} />
-        <SettingsRow
-          icon="phone"
-          tint="teal"
-          seed={4}
-          title="Geräte"
-          detail="Wo du angemeldet bist, und ein verlorenes Gerät entfernen"
-          onPress={() => router.push("/geraete")}
-        />
       </SettingsGroup>
       <SettingsGroup title="App">
         <AppLockRow accountId={accountId} />
@@ -202,7 +194,7 @@ function DiagnosticsRow({ accountId }: { readonly accountId: string }) {
   );
 }
 
-/** Whether the notebook opens without this device, with the way to Notizbuch-Schlüssel. */
+/** Whether the notebook opens without this device, with the way to "Geräte und Schlüssel". */
 function NotebookKeyRow({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
   const summary = useAtomValue(KeysState.summary(accountId));
@@ -224,7 +216,7 @@ function NotebookKeyRow({ accountId }: { readonly accountId: string }) {
 type KeyRow = Pick<SettingsRowProps, "title" | "detail" | "attention" | "pending">;
 
 function keyRow(summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>): KeyRow {
-  const title = "Notizbuch-Schlüssel";
+  const title = "Geräte und Schlüssel";
 
   return AsyncResult.match(summary, {
     onInitial: () => ({ title, detail: "Wird geprüft …", pending: true }),

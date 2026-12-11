@@ -43,14 +43,22 @@ RunSchool.test(
     await third.setOffline(true);
     await Homework.add(c, meanwhile);
 
-    // Every device but this one is a button; this one is named "Dieses Gerät" below its name.
-    await a.goto("/app/geraete");
-    await expect(a.getByText(/^Dieses Gerät, angemeldet am /)).toBeVisible();
-    const others = a.getByRole("button", { name: /^(Chrome|Firefox|Safari|Anderes Gerät)/ });
+    // Every device but this one has "Entfernen"; this one says "Dieses Gerät" below its name.
+    await a.goto("/app/notizbuch-schluessel");
+    await expect(a.getByText(/^Dieses Gerät/)).toBeVisible();
+    const removeDevice = /^(Chrome|Firefox|Safari|Anderes Gerät).* entfernen$/;
+    const others = a.getByRole("button", { name: removeDevice });
+
     await expect(others).toHaveCount(2);
-    // B signed in before C, and the list keeps that order after this device.
+    // B signed in before C, and the list keeps that order after this device. The review step ticks
+    // nothing, so B goes alone, and the notebook gets a new key in the same call.
     await others.first().click();
-    await a.getByRole("button", { name: "Entfernen" }).click();
+    await expect(
+      a.getByText("Den bekommt nur, was du unten behältst.", { exact: false }),
+    ).toBeVisible();
+    await a.getByRole("button", { name: removeDevice }).click();
+    await expect(a.getByRole("heading", { name: "Erledigt" })).toBeVisible();
+    await a.getByRole("button", { name: "Fertig" }).click();
     await expect(others).toHaveCount(1);
 
     // The notebook got a new key, which the card opens along with the old one.

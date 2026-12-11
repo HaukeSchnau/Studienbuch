@@ -15,25 +15,20 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
-import { Dates } from "../../ui/Dates.ts";
 import { ProblemText, reasonOf, reasonOfExit } from "../account/AccountForm.tsx";
 import { CardPdfButton, useCardPdf } from "./CardPdfButton.tsx";
 import { ConfirmSignIn } from "./ConfirmSignIn.tsx";
-import {
-  CardCode,
-  KeyProblem,
-  keyReasonOf,
-  keyReasonOfExit,
-  MethodRow,
-  newCardLead,
-  type Glyph,
-} from "./KeysUi.tsx";
+import { CardCode, KeyProblem, keyReasonOf, keyReasonOfExit, newCardLead } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
 import { ReadBackForm } from "./SaveCardScreen.tsx";
+import { WaysInSections } from "../ways-in/WaysInSections.tsx";
 
-/** "Notizbuch-Schlüssel": what happens if this device is gone, and the methods that answer it. */
+/**
+ * "Geräte und Schlüssel": what happens if this device is gone, every way into the notebook by
+ * section (`WaysInSections`), and the methods to add.
+ */
 export function KeysScreen() {
   const account = KeysState.useAccountId();
 
@@ -57,28 +52,6 @@ export function useKeysScreenState() {
 
   return { card, setCard, waiting, setWaiting, passkeyResult, setPasskeyResult };
 }
-
-/** What a row says about one method. */
-interface MethodText {
-  readonly glyph: Glyph;
-  readonly title: string;
-  readonly detail: string;
-}
-
-const row = (method: NotebookKeys.Method): MethodText => {
-  const since = Dates.day(method.since);
-
-  switch (method.kind) {
-    case "device":
-      return method.thisDevice
-        ? { glyph: "device", title: "Dieses Gerät", detail: `seit ${since}` }
-        : { glyph: "device", title: "Weiteres Gerät", detail: `seit ${since}` };
-    case "prf":
-      return { glyph: "passkey", title: "Passkey", detail: `Öffnet dein Notizbuch, seit ${since}` };
-    case "code":
-      return { glyph: "code", title: "Notfallkarte", detail: `Erstellt am ${since}` };
-  }
-};
 
 function Keys({ accountId }: { readonly accountId: string }) {
   const screen = useKeysScreenState();
@@ -153,8 +126,8 @@ function Overview({
 
   return (
     <HeroScreen
-      title="Notizbuch-Schlüssel"
-      subtitle="Wenn du dieses Gerät verlierst"
+      title="Geräte und Schlüssel"
+      subtitle="Womit du in dein Notizbuch kommst"
       back="/profil"
     >
       {AsyncResult.match(summary, {
@@ -195,20 +168,11 @@ function Overview({
                 </View>
               </View>
             </Card>
-            {/* Without a method, "Nicht abgesichert" above already says so. */}
-            {value.methods.length === 0 ? null : (
-              <Card padded title="Damit kommst du rein">
-                <View>
-                  {value.methods.map((method, index) => (
-                    // oxlint-disable-next-line react/no-array-index-key -- methods have no id of their own here, and their order is the server's.
-                    <MethodRow key={index} {...row(method)} />
-                  ))}
-                </View>
-              </Card>
-            )}
           </>
         ),
       })}
+      {/* Also where the notebook is locked here, which removes devices only. */}
+      <WaysInSections accountId={accountId} />
       {/* The actions need the device's key, which the summary waits for. */}
       {!AsyncResult.isSuccess(summary) ? null : Option.isSome(screen.waiting) ? (
         <ConfirmSignIn

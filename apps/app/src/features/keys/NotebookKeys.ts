@@ -352,17 +352,19 @@ const ownWrapper = Effect.fn("NotebookKeys.ownWrapper")(function* (
 });
 
 /**
- * Renews the account's root key once a removal made that due (recovery.md, "Renewing R after a
- * lost phone"). It seals to every listed wrapper and staged card `keys` endorses, so no way in has
- * to be present, and a card typed back later opens the new key. Another device renewing first, or
- * older notebook keys that haven't arrived, leave it to that device or the next start.
+ * The next generation of `keys`, sealed to every wrapper and staged card `state` lists that the
+ * newest generation endorses, except the `dropped` wrappers, with a box for each sealed space's
+ * next key epoch (`SyncClient.rekey`). None when no way in would keep it, or while the notebook's
+ * older keys haven't arrived.
  */
-const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) {
-  const server = yield* KeyServer.Service;
-  const state = yield* server.state.pipe(Effect.catchTags({ ...fromServer }));
+const nextKey = Effect.fn("NotebookKeys.nextKey")(function* (
+  keys: AccountKey.Keys,
+  state: Keys.State,
+  dropped: ReadonlySet<string>,
+) {
   const newest = state.records.at(-1);
 
-  if (!state.renewal || newest === undefined || !AccountKey.matches(keys, newest)) return;
+  if (newest === undefined || !AccountKey.matches(keys, newest)) return yield* problem("stale");
   const next = yield* Effect.orDie(AccountKey.generate(keys.accountId, keys.generation + 1));
   const record = yield* Effect.orDie(AccountKey.record(next, { keys, record: newest }));
 
@@ -389,17 +391,69 @@ const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) 
   });
 
   // The wrappers are the server's list: a way in the thief added before the removal, or one a server
-  // endorsed with a stolen key of this generation, gets the new key too (ADR 0026).
-  const wrappers = yield* sealTo(state.wrappers.map(({ statement }) => statement));
+  // endorsed with a stolen key of this generation, gets the new key too unless `dropped` names it
+  // (ADR 0026, ADR 0043).
+  const wrappers = yield* sealTo(
+    state.wrappers.map(({ statement }) => statement).filter(({ id }) => !dropped.has(id)),
+  );
 
-  if (wrappers.length === 0) return yield* Effect.logWarning("No way in would keep a renewed key");
+  if (wrappers.length === 0) {
+    yield* Effect.logWarning("No way in would keep a renewed key");
+
+    return Option.none();
+  }
+
   const staged = yield* sealTo(state.staged);
   const boxes = yield* (yield* Keyring).rekey(next, record);
 
-  if (Option.isNone(boxes))
-    return yield* Effect.logWarning("The notebook's older keys are missing");
+  if (Option.isNone(boxes)) {
+    yield* Effect.logWarning("The notebook's older keys are missing");
 
-  yield* server.rotate(Keys.Rotation.make({ record, wrappers, boxes: boxes.value, staged })).pipe(
+    return Option.none();
+  }
+
+  return Option.some({
+    next,
+    records: [...state.records, record],
+    rotation: Keys.Rotation.make({ record, wrappers, boxes: boxes.value, staged }),
+  });
+});
+
+/** Keeps the key `nextKey` built, once the server took its rotation. */
+const install = Effect.fn("NotebookKeys.install")(function* ({
+  next,
+  records,
+  rotation,
+}: {
+  readonly next: AccountKey.Keys;
+  readonly records: ReadonlyArray<AccountKey.Record>;
+  readonly rotation: Keys.Rotation;
+}) {
+  const keyring = yield* Keyring;
+  yield* keyring.opened(rotation.boxes, next, rotation.record);
+
+  yield* keyring
+    .unlock(next, records)
+    .pipe(Effect.catchTags({ "E2ee.Untrusted": () => Effect.fail(problem("untrusted")) }));
+});
+
+/**
+ * Renews the account's root key once a removal made that due (recovery.md, "Renewing R after a
+ * lost phone"). It seals to every listed wrapper and staged card `keys` endorses, so no way in has
+ * to be present, and a card typed back later opens the new key. Another device renewing first, or
+ * older notebook keys that haven't arrived, leave it to that device or the next start.
+ */
+const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) {
+  const server = yield* KeyServer.Service;
+  const state = yield* server.state.pipe(Effect.catchTags({ ...fromServer }));
+  const newest = state.records.at(-1);
+
+  if (!state.renewal || newest === undefined || !AccountKey.matches(keys, newest)) return;
+  const built = yield* nextKey(keys, state, new Set());
+
+  if (Option.isNone(built)) return;
+
+  yield* server.rotate(built.value.rotation).pipe(
     Effect.catchTags({
       ...fromServer,
       "Keys.Stale": () => Effect.fail(problem("stale")),
@@ -407,13 +461,48 @@ const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) 
     }),
   );
 
-  const keyring = yield* Keyring;
-  yield* keyring.opened(boxes.value, next, record);
-
-  yield* keyring
-    .unlock(next, [...state.records, record])
-    .pipe(Effect.catchTags({ "E2ee.Untrusted": () => Effect.fail(problem("untrusted")) }));
+  yield* install(built.value);
 });
+
+/**
+ * Sends this device's own wrapper unless the server lists it, so a list read after it holds this
+ * device, as after "Kurz bestätigen" replaced its session. A locked device answers `locked`.
+ */
+export const ownWrapperNow = guarded(
+  Effect.gen(function* () {
+    const { keys, state } = yield* current;
+    const seed = yield* heldSeed;
+
+    if (Option.isSome(seed)) yield* ownWrapper(keys, seed.value, state);
+  }),
+);
+
+/**
+ * Removes ways in through `send`, which carries the renewal of this device's key built from
+ * `state` without the `dropped` wrappers (`WaysIn.remove`), and keeps the new key once that went
+ * through. After a lost answer, `reconcile` picks the new key up from this device's own seal.
+ */
+export const removeRenewing = <E, R>(
+  state: Keys.State,
+  dropped: ReadonlySet<string>,
+  send: (rotation: Keys.Rotation) => Effect.Effect<void, E, R>,
+) =>
+  guarded(
+    Effect.gen(function* () {
+      const rootKey = yield* heldRootKey;
+
+      if (Option.isNone(rootKey)) return yield* problem("locked");
+      const keys = yield* ownKeys(rootKey.value, state.records);
+
+      if (Option.isNone(keys)) return yield* problem("stale");
+      const built = yield* nextKey(keys.value, state, dropped);
+
+      if (Option.isNone(built)) return yield* problem("stale");
+
+      yield* send(built.value.rotation);
+      yield* install(built.value);
+    }),
+  );
 
 /**
  * How the device's root key stands with the account's chain: its newest generation (`current`), an

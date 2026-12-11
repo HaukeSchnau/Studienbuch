@@ -4,6 +4,7 @@
  * passkey or the card, so a sign-in without the key can't strip the account of its ways back to the
  * notebook, and the renewal seals to exactly the list the student confirmed.
  */
+import { getAuthenticatorName } from "@better-auth/passkey";
 import { Devices } from "@stu/api/Devices";
 import { Keys } from "@stu/api/Keys";
 import { WaysIn as Api } from "@stu/api/WaysIn";
@@ -79,6 +80,7 @@ const passkeys = Effect.fn("WaysIn.passkeys")(function* (account: string) {
       id: row.id,
       credentialId: row.credentialId,
       aaguid: row.aaguid,
+      provider: getAuthenticatorName(row.aaguid) ?? null,
       deviceType: row.deviceType,
       backedUp: row.backedUp,
       // Better Auth joins them with commas.
@@ -140,6 +142,7 @@ export const list = Effect.fn("WaysIn.list")(function* (account: string, current
           .filter(({ id }) => listed.has(id))
           .map(({ id, session }) => Api.Added.make({ wrapperId: id, session })),
         keys,
+        fresh: yield* FreshSignIn.isFresh(account, current),
       });
     }),
   );

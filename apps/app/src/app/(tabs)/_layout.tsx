@@ -1,5 +1,5 @@
 import { SignedIn } from "../../features/account/AccountGates.tsx";
-import { DeviceNaming } from "../../features/devices/DeviceNaming.tsx";
+import { DeviceNaming } from "../../features/ways-in/DeviceNaming.tsx";
 import { AccountNotice } from "../../features/keys/AccountNotice.tsx";
 import { OnboardingGate } from "../../features/onboarding/OnboardingGate.tsx";
 import { AppTabs } from "../../ui/navigation/AppTabs.tsx";
