@@ -38,7 +38,14 @@ export * as NotebookKeys from "./NotebookKeys.ts";
 export class Keyring extends Context.Service<
   Keyring,
   {
-    readonly unlock: (keys: AccountKey.Keys) => Effect.Effect<void, Ports.SecretsUnavailable>;
+    /**
+     * Keeps `keys`, if their record is the device's pin or `records` chain from the pin to it
+     * (`SyncClient.unlock`), and fails `Untrusted` otherwise.
+     */
+    readonly unlock: (
+      keys: AccountKey.Keys,
+      records: ReadonlyArray<AccountKey.Record>,
+    ) => Effect.Effect<void, Ports.SecretsUnavailable | E2ee.Untrusted>;
     /**
      * Unlocks with the renewed root key in the device's own seal, if it reaches `generation`
      * (`SyncClient.renewTo`), and answers whether it did.
@@ -64,7 +71,8 @@ export class Keyring extends Context.Service<
 export const keyring = Layer.effect(Keyring)(
   Effect.map(SyncClient.Service, (sync) =>
     Keyring.of({
-      unlock: (keys) => sync.unlock(keys).pipe(Effect.catchTags({ SqlError: Effect.die })),
+      unlock: (keys, records) =>
+        sync.unlock(keys, records).pipe(Effect.catchTags({ SqlError: Effect.die })),
       renewTo: (generation) =>
         sync.renewTo(generation).pipe(Effect.catchTags({ SqlError: Effect.die })),
       rekey: (keys, record) =>
@@ -380,6 +388,8 @@ const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) 
     return sealed;
   });
 
+  // The wrappers are the server's list: a way in the thief added before the removal, or one a server
+  // endorsed with a stolen key of this generation, gets the new key too (ADR 0026).
   const wrappers = yield* sealTo(state.wrappers.map(({ statement }) => statement));
 
   if (wrappers.length === 0) return yield* Effect.logWarning("No way in would keep a renewed key");
@@ -399,7 +409,10 @@ const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) 
 
   const keyring = yield* Keyring;
   yield* keyring.opened(boxes.value, next, record);
-  yield* keyring.unlock(next);
+
+  yield* keyring
+    .unlock(next, [...state.records, record])
+    .pipe(Effect.catchTags({ "E2ee.Untrusted": () => Effect.fail(problem("untrusted")) }));
 });
 
 /**
@@ -442,7 +455,11 @@ export const reconcile = guarded(
 
     // The engine keeps the key and its generation in two stores; a crash between the two writes
     // leaves it deriving another generation, which this puts right and is free otherwise.
-    yield* (yield* Keyring).unlock(keys.value);
+    const kept = yield* (yield* Keyring)
+      .unlock(keys.value, state.records)
+      .pipe(Effect.as(true), Effect.catchTags({ "E2ee.Untrusted": () => Effect.succeed(false) }));
+
+    if (!kept) return "mismatch" satisfies Reconciled;
 
     if (Option.isSome(seed)) yield* ownWrapper(keys.value, seed.value, state);
 
@@ -512,13 +529,23 @@ const newPending = Effect.gen(function* () {
 const start = Effect.gen(function* () {
   const secrets = yield* Ports.DeviceSecrets;
   const held = yield* heldPending;
+
+  // A device that pinned a key of this account makes no first one: the server lost the account's
+  // chain or hides it, and a new chain would lock out every device that has no pin yet.
+  if (Option.isNone(held) && Option.isSome(yield* (yield* Ports.KeyPin).get)) {
+    return Status.Locked();
+  }
+
   const pending = Option.isSome(held) ? held.value : yield* newPending;
   const keys = yield* Effect.orDie(AccountKey.derive(pending.rootKey, yield* accountId, 0));
   const published = yield* publish(keys, pending.seed, Option.some(pending.wrapperId));
 
   if (published) {
     yield* secrets.set("device-seed", Redacted.value(pending.seed));
-    yield* (yield* Keyring).unlock(keys);
+    // Its own record, which the server just took, so no pin refuses it.
+    yield* (yield* Keyring)
+      .unlock(keys, [yield* firstRecord(keys)])
+      .pipe(Effect.catchTags({ "E2ee.Untrusted": Effect.die }));
   }
 
   yield* secrets.remove("pending-key");
@@ -554,9 +581,13 @@ const demoUnlock = Effect.fn("NotebookKeys.demoUnlock")(function* (
     return Status.Locked();
   }
 
-  yield* (yield* Keyring).unlock(keys.value);
-
-  return Status.Unlocked();
+  return yield* (yield* Keyring).unlock(keys.value, records).pipe(
+    Effect.as(Status.Unlocked()),
+    Effect.catchTags({
+      "E2ee.Untrusted": () =>
+        Effect.as(Effect.logWarning("The demo key doesn't chain from the pin"), Status.Locked()),
+    }),
+  );
 });
 
 /**
@@ -610,13 +641,18 @@ export const status = Effect.flatMap(heldRootKey, (held) =>
  * Keeps a root key the device just recovered, with a seed for its own device wrapper unless it's a
  * public computer or has one already. `reconcile` publishes the wrapper after the unlock.
  */
-const adopt = Effect.fn("NotebookKeys.adopt")(function* (keys: AccountKey.Keys) {
+const adopt = Effect.fn("NotebookKeys.adopt")(function* (
+  keys: AccountKey.Keys,
+  records: ReadonlyArray<AccountKey.Record>,
+) {
   if (!(yield* Device.PublicComputer) && Option.isNone(yield* heldSeed)) {
     const seed = yield* (yield* CryptoSuite.Service).randomBytes(rootKeyLength);
     yield* (yield* Ports.DeviceSecrets).set("device-seed", seed);
   }
 
-  yield* (yield* Keyring).unlock(keys);
+  yield* (yield* Keyring)
+    .unlock(keys, records)
+    .pipe(Effect.catchTags({ "E2ee.Untrusted": () => Effect.fail(problem("untrusted")) }));
 });
 
 /** How bad a failed recovery is, so the worst one names the reason. */
@@ -633,13 +669,17 @@ const reasonFor = (kind: "prf" | "code", worst: Option.Option<E2ee.Failure>): Re
   return kind === "prf" ? "passkey-no-match" : "no-match";
 };
 
-/** Tries every wrapper the server sent for the method, and keeps the first key that checks out. */
+/**
+ * Tries every wrapper the server sent for the method, and keeps the first key that checks out. A
+ * chain that leaves the device's pin checks out for none (`Wrapper.recover`).
+ */
 const recoverWith = Effect.fn("NotebookKeys.recoverWith")(function* (
   kind: "prf" | "code",
   secret: Redacted.Redacted<Uint8Array>,
   fetchFor: Keys.Method,
 ) {
   const account = yield* accountId;
+  const pin = Option.getOrUndefined(yield* (yield* Ports.KeyPin).get);
 
   const seals = yield* (yield* KeyServer.Service).fetchSeals(fetchFor).pipe(
     Effect.catchTags({
@@ -652,10 +692,10 @@ const recoverWith = Effect.fn("NotebookKeys.recoverWith")(function* (
 
   for (const { statement, seal } of seals.wrappers) {
     const opened = yield* Effect.result(
-      Wrapper.recover(kind, secret, account, statement, seal, seals.records),
+      Wrapper.recover(kind, secret, account, statement, seal, seals.records, pin),
     );
 
-    if (Result.isSuccess(opened)) return yield* adopt(opened.success);
+    if (Result.isSuccess(opened)) return yield* adopt(opened.success, seals.records);
 
     if (Option.isNone(worst) || severity(opened.failure) > severity(worst.value)) {
       worst = Option.some(opened.failure);

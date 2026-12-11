@@ -278,7 +278,7 @@ export const make = Effect.fn("LabDevice.make")(function* (spec: Spec) {
         // holds it already, and a wipe signs in again.
         if (Option.isSome(rootKey)) {
           const keys = yield* AccountKey.derive(Redacted.make(rootKey.value), accountId, 0);
-          yield* Context.get(services, SyncClient.Service).unlock(keys);
+          yield* Context.get(services, SyncClient.Service).unlock(keys, []);
         }
 
         return { accountId, services: Context.merge(device, services) };

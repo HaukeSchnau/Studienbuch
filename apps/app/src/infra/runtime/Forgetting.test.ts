@@ -75,6 +75,12 @@ const rootKeyOf = (accountId: string) =>
     Keychain.secrets(Names.secrets(origin, "ipad", accountId)),
   );
 
+const pinOf = (accountId: string) =>
+  Effect.provide(
+    Effect.map(Ports.KeyPin, (pin) => pin),
+    Keychain.keyPin(Names.pin(origin, "ipad", accountId)),
+  );
+
 const signIn = Effect.fn("Test.signIn")(function* (accountId: string) {
   const secrets = yield* rootKeyOf(accountId);
   const sessions = yield* DeviceSessions.Service;
@@ -100,13 +106,15 @@ class Crash extends Schema.TaggedError<Crash, { readonly brand: unique symbol }>
   {},
 ) {}
 
-// Lena and Tom share an iPad. Tom signing out must leave Lena signed in, keys and all.
-it.effect("signing one account out leaves the other's secrets and session alone", () =>
+// Lena and Tom share an iPad. Tom signing out must leave Lena signed in, keys and all, and keep
+// Tom's key pin, so a server can't hand his next sign-in here an older key (ADR 0026).
+it.effect("signing one account out leaves the other's secrets and session alone, and its pin", () =>
   Effect.gen(function* () {
     const removed: Array<string> = [];
 
     yield* signIn("lena");
     yield* signIn("tom");
+    yield* (yield* pinOf("tom")).set({ generation: 1, hash: new Uint8Array(32) });
     yield* Forgetting.forget(
       "tom",
       (accountId) => Effect.sync(() => void removed.push(accountId)),
@@ -120,6 +128,7 @@ it.effect("signing one account out leaves the other's secrets and session alone"
       session: false,
     });
     assert.deepStrictEqual(yield* what("lena"), { rootKey: true, pendingKey: true, session: true });
+    assert.isTrue(Option.isSome(yield* (yield* pinOf("tom")).get));
   }).pipe(Effect.provide(platform)),
 );
 

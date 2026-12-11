@@ -1106,6 +1106,7 @@ describe("SyncClient wipe with a stuck secret", () => {
                 Layer.mergeAll(
                   Devices.session,
                   stuck,
+                  Devices.pin,
                   TestCrypto.layer("device"),
                   Devices.disconnected,
                 ),

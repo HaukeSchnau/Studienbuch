@@ -544,7 +544,7 @@ const makeDevice = Effect.fnUntraced(function* (
       Effect.andThen(restart),
       Effect.asVoid,
     ),
-    unlock: engine(Effect.flatMap(SyncClient.Service, (sync) => sync.unlock(keys))),
+    unlock: engine(Effect.flatMap(SyncClient.Service, (sync) => sync.unlock(keys, []))),
     unlocked: Effect.map(Effect.orDie(secrets.get("root-key")), Option.isSome),
   };
 

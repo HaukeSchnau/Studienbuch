@@ -2,7 +2,7 @@
 
 Status: accepted 2026-12-11
 
-Removing a device (ADR 0039) must leave the root key R it holds useless for anything written later (`recovery.md`, "Renewing R after a lost phone"). The device that removed it renews R: generation g+1, linked from g and sealed to every remaining wrapper, so no card, passkey or other device has to be present (ADR 0026).
+Removing a device (ADR 0039) must leave the root key R it holds useless for anything written later, except through a way in the thief added before the removal, or with the help of a server that attacks (ADR 0026 says what each can still do). The device that removed it renews R: generation g+1, linked from g and sealed to every remaining wrapper, so no card, passkey or other device has to be present (ADR 0026).
 
 The renewal opens the next key epoch of every sealed space of the account in the same server transaction (`Keys.rotate`). The plan was to let the notebook open its next epoch at its next write. That loses history: a device that recovers R g+1 with the Notfallkarte can't open epoch n's box, which is sealed to generation g, so it reads nothing until a device that holds the key of epoch n writes. So the renewal carries one box per space at epoch n+1, sealed to generation g+1. The box holds the new key and every older one, newest first, and a device that recovers only R g+1 reads the whole history from it. The design's history link (`_keychain`) is left out: no client reads it, and the box carries the same keys.
 
