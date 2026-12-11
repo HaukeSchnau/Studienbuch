@@ -1,6 +1,6 @@
 import * as WaSqlite from "@journeyapps/wa-sqlite";
-import SQLiteESMFactory from "@journeyapps/wa-sqlite/dist/mc-wa-sqlite.mjs";
-import wasmUrl from "@journeyapps/wa-sqlite/dist/mc-wa-sqlite.wasm";
+import SQLiteESMFactory from "@stu/sqlite-wasm/mc-wa-sqlite.mjs";
+import wasmUrl from "@stu/sqlite-wasm/mc-wa-sqlite.wasm";
 import { AccessHandlePoolVFS } from "@journeyapps/wa-sqlite/src/examples/AccessHandlePoolVFS.js";
 
 // For opfs.worker.browser.test.ts: runs the page's SQL on a database as builds before M5.9 left

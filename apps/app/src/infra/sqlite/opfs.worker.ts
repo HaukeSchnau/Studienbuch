@@ -1,8 +1,8 @@
 // oxlint-disable-next-line import/no-unassigned-import -- the shim has to run before wa-sqlite loads
 import "./import-meta-shim.ts";
 import * as WaSqlite from "@journeyapps/wa-sqlite";
-import SQLiteESMFactory from "@journeyapps/wa-sqlite/dist/mc-wa-sqlite.mjs";
-import wasmUrl from "@journeyapps/wa-sqlite/dist/mc-wa-sqlite.wasm";
+import SQLiteESMFactory from "@stu/sqlite-wasm/mc-wa-sqlite.mjs";
+import wasmUrl from "@stu/sqlite-wasm/mc-wa-sqlite.wasm";
 import { AccessHandlePoolVFS } from "@journeyapps/wa-sqlite/src/examples/AccessHandlePoolVFS.js";
 
 // Effect's `OpfsWorker.run` for Metro and SQLite3 Multiple Ciphers: the wasm is a Metro asset, the
