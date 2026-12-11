@@ -4,7 +4,6 @@ import { Checkable } from "@stu/ui/Checkable";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { StyleSheet, View } from "react-native";
 
@@ -13,6 +12,8 @@ import { Onboarding } from "./Onboarding.ts";
 export interface CourseTilesProps {
   readonly groups: ReadonlyArray<Onboarding.ElectiveGroup>;
   readonly chosen: ReadonlySet<string>;
+  /** The Prüfungsfächer the choice leaves out (`Onboarding.leftOut`), whose tiles say so in amber. */
+  readonly missing: ReadonlySet<number>;
   readonly onPress: (group: Onboarding.ElectiveGroup, elective: Onboarding.Elective) => void;
 }
 
@@ -22,7 +23,7 @@ export interface CourseTilesProps {
  * group of several, such as Kunst and Musik, is one choice under its name ("Kunst oder Musik").
  * A chosen Prüfungsfach stays, with its group, and one the choice leaves out says so in amber.
  */
-export function CourseTiles({ groups, chosen, onPress }: CourseTilesProps) {
+export function CourseTiles({ groups, chosen, missing, onPress }: CourseTilesProps) {
   const { color } = Theme.useTheme();
   const single = groups.filter((group) => group.electives.length === 1);
   const several = groups.filter((group) => group.electives.length > 1);
@@ -36,6 +37,7 @@ export function CourseTiles({ groups, chosen, onPress }: CourseTilesProps) {
         kind={group.electives.length === 1 ? "checkbox" : "radio"}
         elective={elective}
         on={chosen.has(elective.courseId)}
+        missing={Option.exists(elective.examSubject, (each) => missing.has(each))}
         state={Option.match(kept, {
           onNone: () => "free",
           onSome: (each) => (each.courseId === elective.courseId ? "kept" : "blocked"),
@@ -54,12 +56,8 @@ export function CourseTiles({ groups, chosen, onPress }: CourseTilesProps) {
           <View style={styles.tiles}>
             {single.flatMap((group) => group.electives.map((elective) => tile(group, elective)))}
           </View>
-          {singleNotes.map(({ text, warn }) => (
-            <Text
-              key={text}
-              variant="footnote"
-              style={{ color: warn ? color.warning : color.inkSoft }}
-            >
+          {singleNotes.map(({ text }) => (
+            <Text key={text} variant="footnote" style={{ color: color.inkSoft }}>
               {text}
             </Text>
           ))}
@@ -82,8 +80,8 @@ export function CourseTiles({ groups, chosen, onPress }: CourseTilesProps) {
                   {hint(group)}
                 </Text>
               ),
-              onSome: ({ text, warn }) => (
-                <Text variant="footnote" style={{ color: warn ? color.warning : color.inkSoft }}>
+              onSome: ({ text }) => (
+                <Text variant="footnote" style={{ color: color.inkSoft }}>
                   {text}
                 </Text>
               ),
@@ -101,20 +99,24 @@ export function CourseTiles({ groups, chosen, onPress }: CourseTilesProps) {
 const hint = (group: Onboarding.ElectiveGroup) =>
   `Wähle ${group.required ? "" : "höchstens "}eins ${group.electives.length === 2 ? "der beiden" : "dieser"} Fächer.`;
 
-/** Why a group holds still, or which of its Prüfungsfächer the choice leaves out. */
+/** Why a group holds still: its chosen course is a Prüfungsfach. */
 const note = (group: Onboarding.ElectiveGroup, chosen: ReadonlySet<string>) =>
-  Option.match(Onboarding.kept(chosen, group), {
-    onSome: (kept) =>
-      Option.some({
-        text: `${Onboarding.label(kept)} ist dein Prüfungsfach. Ändern kannst du das unter Noten.`,
-        warn: false,
-      }),
-    onNone: () =>
-      Option.map(Arr.head([...Onboarding.leftOut([group], chosen).values()]), (elective) => ({
-        text: `${Onboarding.label(elective)} ist dein Prüfungsfach, aber nicht belegt. Tippe darauf, um es zu wählen.`,
-        warn: true,
-      })),
-  });
+  Option.map(Onboarding.kept(chosen, group), (kept) => ({
+    text: `${Onboarding.label(kept)} ist dein Prüfungsfach. Ändern kannst du das unter Noten.`,
+  }));
+
+/** One amber line per Prüfungsfach the choice leaves out, saying how the student adds it back. */
+export function LeftOutNotes({ leftOut }: { readonly leftOut: ReadonlyArray<Onboarding.LeftOut> }) {
+  const { color } = Theme.useTheme();
+
+  return leftOut.map(({ examSubject, subject, addable }) => (
+    <Text key={examSubject} variant="footnote" style={{ color: color.warning }}>
+      {`${subject} ist dein Prüfungsfach (${GradeText.examSubject(examSubject)}), aber nicht belegt. ${
+        addable ? "Tippe darauf, um es zu wählen." : "Ändern kannst du das unter Noten."
+      }`}
+    </Text>
+  ));
+}
 
 /** A tile is free to press, a chosen Prüfungsfach that stays (`kept`), or held by one (`blocked`). */
 type TileState = "free" | "kept" | "blocked";
@@ -123,12 +125,15 @@ function CourseTile({
   kind,
   elective,
   on,
+  missing,
   state,
   onPress,
 }: {
   readonly kind: "checkbox" | "radio";
   readonly elective: Onboarding.Elective;
   readonly on: boolean;
+  /** A course of a Prüfungsfach the choice leaves out. */
+  readonly missing: boolean;
   readonly state: TileState;
   readonly onPress: () => void;
 }) {
@@ -151,7 +156,13 @@ function CourseTile({
         onNone: () => elective.course,
         onSome: (p) => `${elective.course} · ${p}`,
       })
-    : Option.match(mark, { onNone: () => "(nicht belegt)", onSome: (p) => `${p} · nicht belegt` });
+    : Option.match(
+        Option.filter(mark, () => missing),
+        {
+          onNone: () => "(nicht belegt)",
+          onSome: (p) => `${p} · nicht belegt`,
+        },
+      );
 
   return (
     <Checkable
@@ -188,7 +199,7 @@ function CourseTile({
           style={[
             styles.course,
             {
-              color: on ? color.onAccent : Option.isSome(mark) ? color.warning : color.inkSoft,
+              color: on ? color.onAccent : missing ? color.warning : color.inkSoft,
             },
           ]}
         >

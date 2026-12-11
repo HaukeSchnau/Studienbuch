@@ -26,7 +26,7 @@ import { SignOutButton } from "../account/SignOutButton.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { CardStep } from "./CardStep.tsx";
-import { CourseTiles } from "./Choices.tsx";
+import { CourseTiles, LeftOutNotes } from "./Choices.tsx";
 import { Onboarding } from "./Onboarding.ts";
 import { OnboardingState } from "./OnboardingState.ts";
 
@@ -282,6 +282,7 @@ function CoursesStep(props: StepsProps) {
       const chooser = Onboarding.chooser(term, gradeLevel, answers.classId);
       const groups = Onboarding.electiveGroups(term, chooser);
       const chosen = answers.chosen(term, chooser);
+      const leftOut = Onboarding.leftOut(term, chooser, chosen);
 
       const ready =
         Onboarding.classAnswered(term, chooser) &&
@@ -308,11 +309,13 @@ function CoursesStep(props: StepsProps) {
               <CourseTiles
                 groups={groups}
                 chosen={chosen}
+                missing={new Set(leftOut.map((each) => each.examSubject))}
                 onPress={(group, elective) =>
                   save({ ...draft, chosen: [...Onboarding.choose(chosen, group, elective)] })
                 }
               />
             )}
+            <LeftOutNotes leftOut={leftOut} />
             <Finish
               {...props}
               disabled={!ready}

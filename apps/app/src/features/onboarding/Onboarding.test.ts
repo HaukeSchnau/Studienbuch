@@ -380,12 +380,15 @@ it("keeps a Prüfungsfach's course chosen in Jahrgang 13, and shows one the choi
   // Mia's 13/2: Biologie is her P3, offered as "Biologie oder Chemie".
   const biology = Subject.Id.make("bi");
 
-  const offeredTo13 = (id: string) =>
+  const chemistry = Subject.Id.make("ch");
+
+  const offeredTo13 = (id: string, extra: Parameters<typeof offering>[1] = {}) =>
     offering(id, {
       termId: summer,
       gradeLevels: [13],
       groupKey: "bio-chemie",
       choiceRequired: true,
+      ...extra,
     });
 
   const rows: Onboarding.SchoolRows = {
@@ -394,16 +397,27 @@ it("keeps a Prüfungsfach's course chosen in Jahrgang 13, and shows one the choi
     offerings: [offeredTo13("bi-1"), offeredTo13("ch-1")],
     courses: new Map([
       ["bi-1", { name: "BI1", subjectId: biology }],
-      ["ch-1", { name: "CH1", subjectId: Subject.Id.make("ch") }],
+      ["bi-2", { name: "BI2", subjectId: biology }],
+      ["ch-1", { name: "CH1", subjectId: chemistry }],
     ]),
+    subjects: new Map([["bi", { name: "Biologie", shortName: "BI" }]]),
     enrollments: [],
   };
 
-  const thirteen = termOf(onFirstOfSummer(rows, new Map([[biology, 3]])));
+  const termWith = (
+    marks: ReadonlyArray<readonly [Subject.Id, 3 | 4]>,
+    offerings = rows.offerings,
+  ) => {
+    const choices = termOf(onFirstOfSummer({ ...rows, offerings }, new Map(marks)));
 
-  assert.isDefined(thirteen);
+    assert.isDefined(choices);
 
-  const [group] = Onboarding.electiveGroups(thirteen, { termId: summer, gradeLevel: 13 });
+    return choices;
+  };
+
+  const thirteen = termWith([[biology, 3]]);
+  const chooser = { termId: summer, gradeLevel: 13 };
+  const [group] = Onboarding.electiveGroups(thirteen, chooser);
 
   assert.isDefined(group);
 
@@ -418,14 +432,48 @@ it("keeps a Prüfungsfach's course chosen in Jahrgang 13, and shows one the choi
 
   const withChem = new Set([Course.Id.make("ch-1")]);
 
+  const biologyLeftOut = (addable: boolean): ReadonlyArray<Onboarding.LeftOut> => [
+    { examSubject: 3, subject: "Biologie", addable },
+  ];
+
   // Chosen, Biologie stays, and Chemie can't replace it.
   assert.deepStrictEqual(Onboarding.choose(withBio, group, chem), withBio);
   assert.deepStrictEqual(Onboarding.choose(withBio, group, bio), withBio);
-  assert.strictEqual(Onboarding.leftOut([group], withBio).size, 0);
+  assert.deepStrictEqual(Onboarding.leftOut(thirteen, chooser, withBio), []);
 
   // A choice without it shows Biologie left out, and pressing it brings it back.
-  assert.deepStrictEqual([...Onboarding.leftOut([group], withChem).keys()], [3]);
+  assert.deepStrictEqual(Onboarding.leftOut(thirteen, chooser, withChem), biologyLeftOut(true));
   assert.deepStrictEqual(ids(Onboarding.choose(withChem, group, bio)), ["bi-1"]);
+
+  // With Chemie a Prüfungsfach too, its group holds still, so Biologie changes only on Noten.
+  const both = termWith([
+    [biology, 3],
+    [chemistry, 4],
+  ]);
+
+  assert.deepStrictEqual(Onboarding.leftOut(both, chooser, withChem), biologyLeftOut(false));
+
+  // A class without a Biologie course leaves it out as well, though no tile shows it.
+  const otherClass = termWith(
+    [[biology, 3]],
+    [offeredTo13("bi-1", { classIds: [SchoolClass.Id.make("c13a")] }), offeredTo13("ch-1")],
+  );
+
+  assert.deepStrictEqual(
+    Onboarding.leftOut(otherClass, { ...chooser, classId: SchoolClass.Id.make("c13b") }, withChem),
+    biologyLeftOut(false),
+  );
+
+  // Biologie held by a course in another group counts, so a second one isn't asked for.
+  const twice = termWith(
+    [[biology, 3]],
+    [...rows.offerings, offeredTo13("bi-2", { groupKey: "seminar", choiceRequired: false })],
+  );
+
+  assert.deepStrictEqual(
+    Onboarding.leftOut(twice, chooser, new Set([Course.Id.make("bi-2"), Course.Id.make("ch-1")])),
+    [],
+  );
 
   // In the Einführungsphase, Prüfungsfächer don't count yet, so the choice stays free.
   const [eleventh] = Onboarding.electiveGroups(

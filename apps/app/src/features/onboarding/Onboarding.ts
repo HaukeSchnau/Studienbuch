@@ -9,7 +9,7 @@ import {
   type NotebookProfile,
   type School,
   type SchoolClass,
-  type Subject,
+  Subject,
   Term,
 } from "@stu/core";
 import type { Tx } from "@stu/sync";
@@ -373,31 +373,45 @@ export const kept = (chosen: ReadonlySet<string>, group: ElectiveGroup): Option.
     (each) => Option.isSome(each.examSubject) && chosen.has(each.courseId),
   );
 
+/** A Prüfungsfach the choice holds no course of, and whether a free tile can add one. */
+export interface LeftOut {
+  readonly examSubject: GradeRules.ExamSubject;
+  readonly subject: string;
+  readonly addable: boolean;
+}
+
 /**
- * The Prüfungsfächer whose courses the term offers to the chooser and the choice leaves out, as
- * after a Kurswahl made before they were marked, each with one of its courses. The step shows
- * them; adding one back is the student's to do.
+ * The Prüfungsfächer the whole choice, required courses included, holds no course of, in a term
+ * where they count, as after a Kurswahl made before they were marked or a change of class. The
+ * step shows them; adding one back is the student's to do.
  */
 export const leftOut = (
-  groups: ReadonlyArray<ElectiveGroup>,
-  chosen: ReadonlySet<string>,
-): ReadonlyMap<GradeRules.ExamSubject, Elective> => {
-  const electives = groups.flatMap((group) => group.electives);
+  term: TermChoices,
+  chooser: CourseOffering.Chooser,
+  chosen: ReadonlySet<Course.Id>,
+): ReadonlyArray<LeftOut> => {
+  if (!GradeRules.countsExamSubjects(GradeRules.forTerm(term.settings, chooser.gradeLevel))) {
+    return [];
+  }
 
   const held = new Set(
-    electives.flatMap((each) =>
-      chosen.has(each.courseId) ? Option.toArray(each.examSubject) : [],
+    Enrollment.courses(term.offerings, chooser, chosen).map(
+      (id) => term.courses.get(id)?.subjectId,
     ),
   );
 
-  return new Map(
-    electives.flatMap((each) =>
-      Option.match(each.examSubject, {
-        onNone: () => [],
-        onSome: (examSubject) => (held.has(examSubject) ? [] : [[examSubject, each] as const]),
-      }),
-    ),
-  );
+  const free = electiveGroups(term, chooser).filter((group) => Option.isNone(kept(chosen, group)));
+
+  return [...term.examSubjects]
+    .filter(([subjectId]) => !held.has(Subject.Id.make(subjectId)))
+    .sort(([, a], [, b]) => a - b)
+    .map(([subjectId, examSubject]) => ({
+      examSubject,
+      subject: term.subjects.get(subjectId)?.name ?? "Ein Fach",
+      addable: free.some((group) =>
+        group.electives.some((each) => Option.contains(each.examSubject, examSubject)),
+      ),
+    }));
 };
 
 /**
