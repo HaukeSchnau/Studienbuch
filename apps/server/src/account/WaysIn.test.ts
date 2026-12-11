@@ -258,7 +258,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
     // A passkey link's credential id is the device's word, so whoever holds the lost phone can add
     // one under Mia's own passkey. Only the links a device she keeps made stay; hers links again.
     it.effect(
-      "drops every passkey link the removed device or an ended session made, and keeps the passkey and the links a kept device made",
+      "drops every passkey link the removed device or an ended session made or whose passkey is gone, and keeps the passkey and the links a kept device made to it",
       () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -271,11 +271,14 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           yield* mia.add(replaced, yield* passkey("mia-prf-replaced", "cred", 22, mia.keys));
           yield* sql`delete from auth_session where id = ${replaced}`;
           yield* mia.add(phone, yield* passkey("mia-prf-planted", "cred", 23, mia.keys));
+          // Its passkey went, as confirming an address deletes them.
+          yield* mia.add(mia.browser, yield* passkey("mia-prf-gone", "cred-gone", 24, mia.keys));
           const listed = yield* WaysIn.list("mia", mia.browser);
 
           const renewed = yield* keeping(mia, listed.keys.wrappers, [
             "mia-prf-replaced",
             "mia-prf-planted",
+            "mia-prf-gone",
           ]);
 
           yield* removing("mia", mia.browser, {
@@ -289,7 +292,13 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
             passkeys: yield* passkeyIds("mia"),
             opens: yield* opens("mia", "cred", 21, renewed.record),
           }).toEqual({
-            listed: ["mia-device", "mia-prf", "mia-prf-replaced", "mia-prf-planted"],
+            listed: [
+              "mia-device",
+              "mia-prf",
+              "mia-prf-replaced",
+              "mia-prf-planted",
+              "mia-prf-gone",
+            ],
             wrappers: ["mia-device", "mia-prf"],
             passkeys: ["mia-pk"],
             opens: [true],

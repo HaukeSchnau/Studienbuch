@@ -554,14 +554,13 @@ export const removed = Effect.fn("KeyStore.removed")(function* (account: string)
 });
 
 /**
- * What a removal that renews deletes, in the caller's transaction once its sessions ended: the
- * `prf` wrappers of the removed passkeys' `credentials`, the card's wrappers when `card` goes, kept
- * as retired, and every other `prf` wrapper whose adding session no longer lives. The server can't
- * tell whose such a link is, and the passkey links itself again on its next use (ADR 0043).
+ * What a removal that renews deletes, in the caller's transaction once its sessions and passkeys
+ * went: every `prf` wrapper whose passkey is gone or whose adding session no longer lives, and the
+ * card's wrappers when `card` goes, kept as retired. The server can't tell whose such a link is,
+ * and the passkey links itself again on its next use (ADR 0043).
  */
 export const dropRemoved = Effect.fn("KeyStore.dropRemoved")(function* (
   account: string,
-  credentials: ReadonlyArray<string>,
   card: boolean,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -569,7 +568,10 @@ export const dropRemoved = Effect.fn("KeyStore.dropRemoved")(function* (
   yield* sql`
     delete from key_wrapper w
     where w.account_id = ${account} and w.kind = ${Wrapper.kindByte.prf} and (
-      w.credential_id = any(${credentials}::text[])
+      not exists (
+        select 1 from auth_passkey p
+        where p."userId" = ${account} and p."credentialID" = w.credential_id
+      )
       or not exists (
         select 1 from auth_session s
         where s.id = w.created_by_session and s."expiresAt" > now()

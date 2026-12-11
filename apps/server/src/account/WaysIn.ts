@@ -222,8 +222,8 @@ export const remove = Effect.fn("WaysIn.remove")(function* (
         for update
       `;
 
-      const found = yield* sql<{ readonly credentialId: string }>`
-        select "credentialID" as "credentialId" from auth_passkey
+      const found = yield* sql<{ readonly id: string }>`
+        select id from auth_passkey
         where "userId" = ${account} and id = any(${chosen}::text[])
         order by id
         for update
@@ -249,11 +249,7 @@ export const remove = Effect.fn("WaysIn.remove")(function* (
           `;
         }
 
-        yield* KeyStore.dropRemoved(
-          account,
-          found.map(({ credentialId }) => credentialId),
-          removal.card,
-        );
+        yield* KeyStore.dropRemoved(account, removal.card);
       }
 
       yield* KeyStore.removed(account);
