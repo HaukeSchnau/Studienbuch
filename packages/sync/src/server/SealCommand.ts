@@ -100,8 +100,34 @@ const signatures = Effect.fn("SealCommand.signatures")(function* (
   return Option.none<Decision.Decision>();
 });
 
+/**
+ * Whether `boxes`, the key boxes of `space`, open epoch `next` with one per member, and each of
+ * `opening` is for that epoch. Otherwise the epoch is open already, or a member joined or left
+ * since the device sealed them.
+ */
+export const opensNext = Effect.fn("SealCommand.opensNext")(function* (
+  space: string,
+  next: number,
+  boxes: ReadonlyArray<SpaceKey.KeyBox>,
+  opening: ReadonlyArray<{ readonly keyEpoch: number }>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const members = yield* sql<{ readonly account: string }>`
+    select account_id as account from space_member where space_id = ${space}
+    order by account_id
+  `;
+
+  const recipients = boxes.map((box) => box.recipient).sort();
+
+  return (
+    opening.every((item) => item.keyEpoch === next) &&
+    recipients.join("\n") === members.map((member) => member.account).join("\n")
+  );
+});
+
 /** The rows a command writes into a space. */
-interface Put {
+export interface Put {
   readonly space: string;
   readonly tbl: string;
   readonly id: string;
@@ -133,6 +159,9 @@ export const decide = Effect.fn("SealCommand.decide")(function* (
     return yield* Decision.refuse(Refusal.NotMember.make({ space: foreign.space }));
   }
 
+  // Nothing more is sealed under a root key a removed device may hold, until a device renews it.
+  if (yield* (yield* Ports.AccountKeys).renewing(account)) return Decision.Retry();
+
   const spaces = [...new Set(authored.map((item) => item.space))].sort();
   const locked = yield* Decision.lock(account, spaces);
   const epochs = new Map<string, number>();
@@ -159,21 +188,9 @@ export const decide = Effect.fn("SealCommand.decide")(function* (
     }
 
     const next = current === null ? 0 : current + 1;
+    const ofSpace = boxes.filter((box) => box.space === space);
 
-    const members = yield* sql<{ readonly account: string }>`
-      select account_id as account from space_member where space_id = ${space}
-      order by account_id
-    `;
-
-    const recipients = boxes.flatMap((box) => (box.space === space ? [box.recipient] : [])).sort();
-
-    // The epoch is open already, or a member joined or left since the device sealed the boxes.
-    if (
-      opening.some((item) => item.keyEpoch !== next) ||
-      recipients.join("\n") !== members.map((member) => member.account).join("\n")
-    ) {
-      return Decision.Stale();
-    }
+    if (!(yield* opensNext(space, next, ofSpace, opening))) return Decision.Stale();
 
     epochs.set(space, next);
   }
@@ -219,13 +236,7 @@ export const decide = Effect.fn("SealCommand.decide")(function* (
     return yield* Decision.refuse(Refusal.TooLarge.make({ space: large.space, id: large.id }));
   }
 
-  const puts: Array<Put> = [];
-
-  for (const box of boxes) {
-    const data = yield* Effect.orDie(encodeBox(box));
-    const id = Protocol.keyBoxId(box);
-    puts.push({ space: box.space, tbl: Protocol.keyBoxTable, id, data, envelope: null, ct: null });
-  }
+  const puts = [...(yield* boxPuts(boxes))];
 
   for (const link of links) {
     const data = yield* Effect.orDie(encodeLink(link));
@@ -241,11 +252,47 @@ export const decide = Effect.fn("SealCommand.decide")(function* (
     puts.push({ space, tbl: sealedTable, id, data: null, envelope, ct });
   }
 
+  const opened = (space: string) =>
+    boxes.some((box) => box.space === space) ? (epochs.get(space) ?? null) : null;
+
+  const advanced = yield* commit(
+    spaces.map((space) => ({ space, opened: opened(space) })),
+    puts,
+    { client, mutationId: command.mutationId },
+  );
+
+  return Decision.Applied({ spaces: advanced, accounts: [] });
+});
+
+/** Key boxes as the rows they are stored as. */
+export const boxPuts = Effect.fn("SealCommand.boxPuts")(function* (
+  boxes: ReadonlyArray<SpaceKey.KeyBox>,
+) {
+  const puts: Array<Put> = [];
+
+  for (const box of boxes) {
+    const data = yield* Effect.orDie(encodeBox(box));
+    const id = Protocol.keyBoxId(box);
+    puts.push({ space: box.space, tbl: Protocol.keyBoxTable, id, data, envelope: null, ct: null });
+  }
+
+  return puts;
+});
+
+/**
+ * Bumps each locked space's version, opening the key epoch `opened` names where it names one, and
+ * writes `puts` at their space's new version, by `writer`, or by the server for `null`. Answers the
+ * spaces' new versions.
+ */
+export const commit = Effect.fn("SealCommand.commit")(function* (
+  spaces: ReadonlyArray<{ readonly space: string; readonly opened: number | null }>,
+  puts: ReadonlyArray<Put>,
+  writer: { readonly client: string; readonly mutationId: number } | null,
+) {
+  const sql = yield* SqlClient.SqlClient;
   const advanced = [];
 
-  for (const space of spaces) {
-    const opened = boxes.some((box) => box.space === space) ? (epochs.get(space) ?? null) : null;
-
+  for (const { space, opened } of spaces) {
     const [row] = yield* sql<{ readonly version: number }>`
       update space set version = version + 1, key_epoch = coalesce(${opened}::int, key_epoch)
       where id = ${space}
@@ -269,7 +316,8 @@ export const decide = Effect.fn("SealCommand.decide")(function* (
       )
       values (
         ${put.space}, ${put.tbl}, ${put.id}, ${versions.get(put.space) ?? 0}, ${put.data}::jsonb,
-        ${put.envelope}::jsonb, ${put.ct}, ${client}, ${command.mutationId}, ${deletedOn}::date
+        ${put.envelope}::jsonb, ${put.ct}, ${writer?.client ?? null}, ${writer?.mutationId ?? null},
+        ${deletedOn}::date
       )
       on conflict (space_id, tbl, id) do update set
         version = excluded.version, data = excluded.data, envelope = excluded.envelope,
@@ -278,5 +326,5 @@ export const decide = Effect.fn("SealCommand.decide")(function* (
     `;
   }
 
-  return Decision.Applied({ spaces: advanced, accounts: [] });
+  return advanced;
 });

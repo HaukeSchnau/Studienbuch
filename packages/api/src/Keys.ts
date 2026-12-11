@@ -1,4 +1,5 @@
-import { AccountKey, Wrapper } from "@stu/e2ee/schemas";
+import { AccountKey, SpaceKey, Wrapper } from "@stu/e2ee/schemas";
+import * as Effect from "effect/Effect";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
@@ -31,10 +32,37 @@ export class Listed extends Schema.Class<Listed, { readonly brand: unique symbol
   createdAt: Schema.DateTimeUtc,
 }) {}
 
-/** The account's key chain, oldest generation first, and its wrappers, oldest first. */
+/**
+ * The account's key chain, oldest generation first, and its wrappers, oldest first: every one a
+ * renewal seals to. A device's wrapper counts only while the device's session lasts, and a
+ * removed device's not at all.
+ */
 export class State extends Schema.Class<State, { readonly brand: unique symbol }>("Keys.State")({
   records: Schema.Array(AccountKey.Record),
   wrappers: Schema.Array(Listed),
+  /** A removal made the root key due for renewal, which a device that holds it does (`rotate`). */
+  renewal: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+}) {}
+
+/**
+ * A new generation of the root key, linked from the newest (recovery.md, section 1); every wrapper
+ * `State` lists that the newest generation endorses, endorsed again and sealed to; and a key box
+ * opening the next key epoch of each sealed space, so the old root key opens nothing written later.
+ */
+export class Rotation extends Schema.Class<Rotation, { readonly brand: unique symbol }>(
+  "Keys.Rotation",
+)({
+  record: AccountKey.Record,
+  wrappers: Schema.Array(Sealed),
+  boxes: Schema.Array(SpaceKey.KeyBox),
+}) {}
+
+/** The newest seal of the asking device's own wrapper, with the chain to check it against. */
+export class OwnSeal extends Schema.Class<OwnSeal, { readonly brand: unique symbol }>(
+  "Keys.OwnSeal",
+)({
+  seal: Wrapper.Seal,
+  records: Schema.Array(AccountKey.Record),
 }) {}
 
 /** What a recovering device checks and opens: the whole chain and the method's sealed wrappers. */
@@ -80,7 +108,9 @@ export class Invalid extends Schema.TaggedError<Invalid, { readonly brand: uniqu
   "Keys.Invalid",
   {
     reason: Schema.Literals([
-      // The key record isn't a self-signed generation 0 of this account.
+      // The key record isn't a self-signed generation 0 of this account, or for a renewal, the
+      // next generation linked from the newest; or the account is a demo account, whose root key
+      // never changes (ADR 0027).
       "record",
       // The statement isn't endorsed by the newest generation, or its fields don't fit its kind.
       "statement",
@@ -92,11 +122,17 @@ export class Invalid extends Schema.TaggedError<Invalid, { readonly brand: uniqu
       "limit",
       // No new card of this session waits for its read-back (`Keys.confirmCard`).
       "unstaged",
+      // A renewal's key box isn't signed by its record, or seals another space's next epoch.
+      "box",
     ]),
   },
 ) {}
 
-/** The account has no key chain, or a newer generation than the wrapper was made for. */
+/**
+ * The account has no key chain, or a newer generation than the wrapper was made for. For a
+ * renewal: another one came first, or the wrappers, spaces or key epochs changed since the device
+ * read them.
+ */
 export class Stale extends Schema.TaggedError<Stale, { readonly brand: unique symbol }>()(
   "Keys.Stale",
   {},
@@ -147,10 +183,11 @@ export const Rpcs = RpcGroup.make(
   /**
    * The read-back of the card this session staged with `login`: it becomes the account's card, the
    * old one retires, and every other session ends. The same card once more succeeds and changes
-   * nothing, so a device can send it again after a lost answer.
+   * nothing, so a device can send it again after a lost answer. `wrapper` is that card under the
+   * device's current key, which replaces the staged one after a renewal of the root key.
    */
   Rpc.make("Keys.confirmCard", {
-    payload: { login: Accounts.Login },
+    payload: { login: Accounts.Login, wrapper: Schema.optional(Sealed) },
     error: Schema.Union([SignedOut, Invalid, Stale]),
   }),
   /**
@@ -162,4 +199,17 @@ export const Rpcs = RpcGroup.make(
     success: Seals,
     error: Schema.Union([SignedOut, TooManyAttempts]),
   }),
+  /**
+   * A device that holds the newest root key renews it after a removal. Every listed wrapper gets
+   * the new key, so no recovery method has to be present.
+   */
+  Rpc.make("Keys.rotate", {
+    payload: { rotation: Rotation },
+    error: Schema.Union([SignedOut, Invalid, Stale]),
+  }),
+  /**
+   * The asking device's own seal of the newest generation, which brings it the renewed root key;
+   * `null` when the device's wrapper isn't bound to this session.
+   */
+  Rpc.make("Keys.ownSeal", { success: Schema.NullOr(OwnSeal), error: SignedOut }),
 );

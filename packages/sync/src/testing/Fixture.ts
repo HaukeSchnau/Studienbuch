@@ -283,15 +283,22 @@ export const crypto = TestCrypto.layer("fixture").pipe(
   ),
 );
 
-/** Account key records, which a test publishes as `apps/server`'s key store keeps them. */
+/**
+ * Account key records, which a test publishes as `apps/server`'s key store keeps them, and the
+ * accounts a removal made due for a renewal.
+ */
 export class Keys extends Context.Service<
   Keys,
-  { readonly publish: (record: AccountKey.Record) => Effect.Effect<void> }
+  {
+    readonly publish: (record: AccountKey.Record) => Effect.Effect<void>;
+    readonly renewing: (account: string, due: boolean) => Effect.Effect<void>;
+  }
 >()("@stu/sync/testing/Fixture/Keys") {}
 
 export const accountKeys = Layer.effectContext(
   Effect.sync(() => {
     const newest = new Map<string, AccountKey.Record>();
+    const due = new Set<string>();
 
     return Context.make(
       Keys,
@@ -302,12 +309,18 @@ export const accountKeys = Layer.effectContext(
               newest.set(record.accountId, record);
             }
           }),
+        renewing: (account, renewing) =>
+          Effect.sync(() => {
+            if (renewing) due.add(account);
+            else due.delete(account);
+          }),
       }),
     ).pipe(
       Context.add(
         Ports.AccountKeys,
         Ports.AccountKeys.of({
           newest: (account) => Effect.sync(() => Option.fromNullishOr(newest.get(account))),
+          renewing: (account) => Effect.sync(() => due.has(account)),
         }),
       ),
     );

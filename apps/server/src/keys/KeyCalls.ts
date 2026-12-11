@@ -84,15 +84,32 @@ export const handlers = Keys.Rpcs.toLayer(
         Effect.catchTags({ SqlError: Effect.die }),
       ),
       "Keys.confirmCard": Effect.fn("KeyCalls.confirmCard")(
-        function* ({ login }, { headers }) {
+        function* ({ login, wrapper }, { headers }) {
           const session = yield* caller(headers);
-          yield* ending(KeyStore.confirmCard(session.accountId, session.sessionId, login));
+          const sent = Option.fromNullishOr(wrapper);
+          yield* ending(KeyStore.confirmCard(session.accountId, session.sessionId, login, sent));
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),
       "Keys.fetchSeals": Effect.fn("KeyCalls.fetchSeals")(
         function* ({ method }, { headers }) {
           return yield* KeyStore.fetchSeals((yield* caller(headers)).accountId, method);
+        },
+        Effect.catchTags({ SqlError: Effect.die }),
+      ),
+      "Keys.rotate": Effect.fn("KeyCalls.rotate")(
+        function* ({ rotation }, { headers }) {
+          const { accountId, sessionId } = yield* caller(headers);
+
+          yield* KeyStore.rotate(accountId, sessionId, rotation);
+        },
+        Effect.catchTags({ SqlError: Effect.die }),
+      ),
+      "Keys.ownSeal": Effect.fn("KeyCalls.ownSeal")(
+        function* (_, { headers }) {
+          const { accountId, sessionId } = yield* caller(headers);
+
+          return Option.getOrNull(yield* KeyStore.ownSeal(accountId, sessionId));
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),

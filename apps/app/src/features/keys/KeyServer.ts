@@ -49,13 +49,20 @@ export class Service extends Context.Service<
       "added" | "staged",
       Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale | Keys.NotFresh
     >;
-    /** The read-back of the card this session staged with `login` (`Keys.confirmCard`). */
+    /**
+     * The read-back of the card this session staged with `login`, sent as `wrapper` under the
+     * device's current key (`Keys.confirmCard`).
+     */
     readonly confirmCard: (
       login: Redacted.Redacted,
+      wrapper: Keys.Sealed,
     ) => Effect.Effect<void, Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale>;
     readonly fetchSeals: (
       method: Keys.Method,
     ) => Effect.Effect<Keys.Seals, Unreachable | Keys.SignedOut | Keys.TooManyAttempts>;
+    readonly rotate: (
+      rotation: Keys.Rotation,
+    ) => Effect.Effect<void, Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale>;
     /** The root key the server derives for a demo account (ADR 0027). None for any other account. */
     readonly demoRootKey: Effect.Effect<
       Option.Option<Redacted.Redacted<Uint8Array>>,
@@ -88,13 +95,15 @@ export const layer = Layer.effect(Service)(
           Effect.catchTags({ ...unreachable }),
           inTime,
         ),
-      confirmCard: (login) =>
-        client["Keys.confirmCard"]({ login: Redacted.value(login) }).pipe(
+      confirmCard: (login, wrapper) =>
+        client["Keys.confirmCard"]({ login: Redacted.value(login), wrapper }).pipe(
           Effect.catchTags({ ...unreachable }),
           inTime,
         ),
       fetchSeals: (method) =>
         client["Keys.fetchSeals"]({ method }).pipe(Effect.catchTags({ ...unreachable }), inTime),
+      rotate: (rotation) =>
+        client["Keys.rotate"]({ rotation }).pipe(Effect.catchTags({ ...unreachable }), inTime),
       demoRootKey: client["Demo.rootKey"]().pipe(
         Effect.map(({ rootKey }) => Option.some(Redacted.make(rootKey))),
         Effect.catchTags({
