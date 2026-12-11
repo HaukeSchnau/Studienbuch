@@ -659,11 +659,15 @@ export const make = Effect.fnUntraced(function* (
 
     if (generation !== null && generation > own.value.keys.generation) {
       yield* renewTo(generation);
-      // Against the key held now, which an unlock may have brought while the seal was asked for.
-      const now = yield* withSuite(keyring.account);
-      const behind = Option.exists(now, (held) => held.keys.generation < generation);
 
-      yield* SubscriptionRef.update(status, (current) => ({ ...current, behind }));
+      // Against the key held now, read inside the status's own update: an unlock that came while
+      // the seal was asked for clears `behind` through the same update, before or after this.
+      yield* SubscriptionRef.updateEffect(status, (current) =>
+        Effect.map(withSuite(keyring.account), (now) => ({
+          ...current,
+          behind: Option.exists(now, (held) => held.keys.generation < generation),
+        })),
+      );
     }
   }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 

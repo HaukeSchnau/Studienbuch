@@ -182,13 +182,17 @@ export const reconciled = Atom.family((accountId: string) =>
           get.set(behind, stands === "behind");
         });
 
-      const once = NotebookKeys.reconcile.pipe(Effect.flatMap(flag), Effect.ignore);
+      // Each attempt runs in the engine's scope, so a refresh of this atom never cuts a renewal
+      // off between the server's commit and the device keeping the new key.
+      const once = AccountEngine.inEngineScope(
+        NotebookKeys.reconcile.pipe(Effect.flatMap(flag), Effect.ignore),
+      );
 
       // Until the server takes the held entries: the hold ending runs this atom again, which
       // stops the repeat.
       if (get(retrying(accountId))) return yield* Effect.repeat(once, { schedule: again });
 
-      yield* Effect.forkIn(once, yield* AccountEngine.EngineScope);
+      yield* once;
     }),
   ),
 );
