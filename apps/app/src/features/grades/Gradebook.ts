@@ -218,23 +218,6 @@ const zeugnisnote = ({ standing, entries }: CourseBook) =>
   entries.some((entry) => entry.id === standing.grade.id && entry.endOfTerm);
 
 /**
- * The term a screen shows: `wanted` when the student chose courses for it, else the one that holds
- * `today`, else the latest that began before it, else the first.
- */
-export const shown = (
-  books: ReadonlyArray<TermBook>,
-  today: CivilTime.PlainDate,
-  wanted: string | undefined,
-): Option.Option<TermBook> =>
-  Arr.findFirst(books, (each) => each.id === wanted).pipe(
-    Option.orElse(() => Arr.findFirst(books, (each) => CivilTime.contains(each.dates, today))),
-    Option.orElse(() =>
-      Arr.findLast(books, (each) => CivilTime.order(each.dates.start, today) <= 0),
-    ),
-    Option.orElse(() => Arr.head(books)),
-  );
-
-/**
  * The scale grades are entered on in the term. None for a Lernentwicklungsbericht, and at a school
  * whose rules core doesn't know.
  */

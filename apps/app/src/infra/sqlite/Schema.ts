@@ -31,6 +31,7 @@ export const {
   Grade,
   ExamSubjects,
   CourseHistory,
+  Absence,
 } = DeviceSchema.make(Studienbuch.tables);
 
 /**

@@ -36,6 +36,22 @@ describe("Term.containing", () => {
   });
 });
 
+describe("Term.shown", () => {
+  const books = terms.map(({ id, row }) => ({ id, dates: row.dates }));
+
+  const shown = (today: string, wanted?: string) =>
+    Option.map(Term.shown(books, date(today), wanted), (each) => each.id);
+
+  it.each([
+    { rule: "the term the address names", today: "2026-11-16", wanted: "summer", is: "summer" },
+    { rule: "the term that holds today", today: "2027-03-01", wanted: "nope", is: "summer" },
+    { rule: "the latest that began, in the holidays", today: "2027-08-10", is: "summer" },
+    { rule: "the first, before any began", today: "2026-07-01", is: "winter" },
+  ])("$rule", ({ today, wanted, is }) => {
+    expect(shown(today, wanted)).toEqual(Option.some(is));
+  });
+});
+
 describe("Term.previous", () => {
   const nextYear = {
     id: "next-winter",
