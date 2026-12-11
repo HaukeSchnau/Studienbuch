@@ -483,6 +483,32 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
       }),
     );
 
+    it.effect("a loss the release before recorded only in the self-check counts too", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const school = "job-old-loss";
+        yield* runWith(school);
+
+        // As the release before wrote a nightly self-check's lost session.
+        yield* sql`
+          update import_run
+          set self_check = '{"_tag":"NotMeasured","reason":"SessionLost"}'::jsonb,
+            report = report - 'sessionLost'
+          where school_id = ${school}
+        `;
+
+        const lost = yield* runWith(school, {
+          answer: yield* firstAnswered("GET app/data", 401),
+          at: minutesAfter(10),
+        });
+
+        expect([lost.outcome, lost.pausedBy]).toEqual([
+          Option.some("SessionLost"),
+          ImportJob.pausedBy,
+        ]);
+      }),
+    );
+
     it.effect("a session the nightly self-check lost counts toward the pause", () =>
       Effect.gen(function* () {
         const lostIn = (name: string, minutes: number) =>

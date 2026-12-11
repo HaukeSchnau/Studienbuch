@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import { ImportIds } from "./ImportIds.ts";
 import { SchoolProfile } from "./profiles/SchoolProfile.ts";
 import type { SchoolImport } from "./SchoolImport.ts";
 
@@ -114,6 +115,63 @@ const later = Order.max(CivilTime.order);
 const earlier = Order.min(CivilTime.order);
 
 /**
+ * The listed years with their dates and ids, in order, unless every listed year doesn't fall into
+ * its own year of `calendar`.
+ */
+const datedYears = <
+  Year extends { readonly dateRange: { readonly start: string; readonly end: string } },
+>(
+  years: ReadonlyArray<Year>,
+  calendar: SchoolYear.Calendar,
+) => {
+  const dated = years.flatMap((year) => {
+    const start = decodeDate(year.dateRange.start.slice(0, 10));
+    const end = decodeDate(year.dateRange.end.slice(0, 10));
+
+    return Option.isSome(start) && Option.isSome(end)
+      ? [
+          {
+            year,
+            start: start.value,
+            end: end.value,
+            id: SchoolYear.around(start.value, calendar).id,
+          },
+        ]
+      : [];
+  });
+
+  const fits =
+    dated.length === years.length &&
+    new Set(dated.map(({ id }) => id)).size === dated.length &&
+    dated.every(({ id, end }) => SchoolYear.around(end, calendar).id === id);
+
+  return fits
+    ? Result.succeed(dated.toSorted((a, b) => CivilTime.order(a.start, b.start)))
+    : Result.fail(CalendarMismatch.make());
+};
+
+/** The days a run reads of a year: `windowDays` from `first`, within the year. */
+const windowOf = <Year>(
+  {
+    year,
+    id,
+    start,
+    end,
+  }: { year: Year; id: SchoolYear.Id; start: CivilTime.PlainDate; end: CivilTime.PlainDate },
+  from: CivilTime.PlainDate,
+) => {
+  const first = later(from, start);
+
+  return {
+    year,
+    id,
+    dates: { start, end },
+    first,
+    last: earlier(CivilTime.addDays(first, windowDays - 1), end),
+  };
+};
+
+/**
  * The WebUntis school year a run reads: the one that holds `today`, else the first that starts
  * after it, so the coming year is read as soon as WebUntis lists it. It reads `windowDays` from
  * the later of `today` and the year's first day, within the year. None between years when
@@ -125,40 +183,55 @@ export const schoolYear = <
   years: ReadonlyArray<Year>,
   today: CivilTime.PlainDate,
   calendar: SchoolYear.Calendar,
-) => {
-  const dated = years.flatMap((year) => {
-    const start = decodeDate(year.dateRange.start.slice(0, 10));
-    const end = decodeDate(year.dateRange.end.slice(0, 10));
-
-    return Option.isSome(start) && Option.isSome(end)
-      ? [{ year, start: start.value, end: end.value }]
-      : [];
-  });
-
-  const ids = dated.map(({ start }) => SchoolYear.around(start, calendar).id);
-
-  const fits =
-    dated.length === years.length &&
-    new Set(ids).size === ids.length &&
-    dated.every(({ end }, index) => SchoolYear.around(end, calendar).id === ids[index]);
-
-  if (!fits) return Result.fail(CalendarMismatch.make());
-
-  const coming = dated
-    .filter(({ end }) => CivilTime.order(today, end) <= 0)
-    .toSorted((a, b) => CivilTime.order(a.start, b.start));
-
-  return Result.succeed(
-    Option.map(Arr.head(coming), ({ year, start, end }) => {
-      const first = later(today, start);
-
-      return {
-        year,
-        id: SchoolYear.around(start, calendar).id,
-        dates: { start, end },
-        first,
-        last: earlier(CivilTime.addDays(first, windowDays - 1), end),
-      };
-    }),
+) =>
+  Result.map(datedYears(years, calendar), (dated) =>
+    Option.map(
+      Arr.findFirst(dated, ({ end }) => CivilTime.order(today, end) <= 0),
+      (year) => windowOf(year, today),
+    ),
   );
+
+/** Days before a year's second Halbjahr that the read of its Halbjahre starts. */
+export const pastLead = 14;
+
+/**
+ * The year whose Halbjahre a nightly run reads once (past-terms.md, section 1): the one it reads,
+ * else the one before, while a Halbjahr of it began without an offering and no run read it. Term
+ * rows prove nothing: an import writes both. The window straddles the second Halbjahr's start.
+ */
+export const pastYear = <
+  Year extends { readonly dateRange: { readonly start: string; readonly end: string } },
+>(
+  years: ReadonlyArray<Year>,
+  today: CivilTime.PlainDate,
+  calendar: SchoolYear.Calendar,
+  state: {
+    readonly offerings: ReadonlyArray<{ readonly termId: string }>;
+    readonly pastRead: ReadonlyArray<SchoolYear.Id>;
+  },
+) => {
+  const dated = Result.getOrElse(datedYears(years, calendar), () => []);
+  const read = dated.findIndex(({ end }) => CivilTime.order(today, end) <= 0);
+  const offered = new Set<string>(state.offerings.map(({ termId }) => termId));
+  const before = (date: CivilTime.PlainDate) => CivilTime.order(date, today) < 0;
+
+  return Arr.findFirst(read < 0 ? [] : [dated[read], dated[read - 1]], (year) => {
+    if (year === undefined || state.pastRead.includes(year.id)) return Option.none();
+
+    const { halves } = SchoolYear.around(year.start, calendar);
+    const window = windowOf(year, CivilTime.addDays(halves[1].dates.start, -pastLead));
+
+    // As the import dates the year's terms, which leaves out a half the year doesn't reach.
+    const missing = halves.some(({ number, dates }) => {
+      const start = later(dates.start, year.start);
+
+      return (
+        CivilTime.order(start, earlier(dates.end, year.end)) <= 0 &&
+        before(start) &&
+        !offered.has(ImportIds.term(year.id, number))
+      );
+    });
+
+    return missing && before(window.first) ? Option.some(window) : Option.none();
+  });
 };

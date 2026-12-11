@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { CivilTime, SchoolYear } from "@stu/core";
+import { CivilTime, SchoolYear, Term } from "@stu/core";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -117,6 +117,89 @@ describe("Plan.schoolYear", () => {
           "Plan.CalendarMismatch",
           { webUntisId: 10, id: "2026", first: "2026-11-18", last: "2026-12-15" },
         ],
+      );
+    }),
+  );
+});
+
+describe("Plan.pastYear", () => {
+  const offered = (...terms: ReadonlyArray<string>) =>
+    terms.map((termId) => ({ termId: Term.Id.make(termId) }));
+
+  it.effect.each([
+    {
+      when: "last year, which no run read, across its second Halbjahr's start",
+      today: "2026-11-18",
+      offerings: ["2026-1"],
+      read: [],
+      reads: { id: "2025", first: "2026-01-18", last: "2026-02-14" },
+    },
+    {
+      when: "last year again while one of its Halbjahre has no offering",
+      today: "2026-11-18",
+      offerings: ["2025-1", "2026-1"],
+      read: [],
+      reads: { id: "2025", first: "2026-01-18", last: "2026-02-14" },
+    },
+    {
+      when: "nothing once both of last year's Halbjahre have offerings",
+      today: "2026-11-18",
+      offerings: ["2025-1", "2025-2", "2026-1"],
+      read: [],
+      reads: "none",
+    },
+    {
+      when: "nothing once a run read last year, even if a Halbjahr found nothing",
+      today: "2026-11-18",
+      offerings: ["2025-1", "2026-1"],
+      read: ["2025"],
+      reads: "none",
+    },
+    {
+      when: "this year first, for a school first imported in its second Halbjahr",
+      today: "2027-03-01",
+      offerings: ["2026-2"],
+      read: [],
+      reads: { id: "2026", first: "2027-01-18", last: "2027-02-14" },
+    },
+    {
+      when: "then last year",
+      today: "2027-03-01",
+      offerings: ["2026-2"],
+      read: ["2026"],
+      reads: { id: "2025", first: "2026-01-18", last: "2026-02-14" },
+    },
+    {
+      when: "nothing two years back",
+      today: "2027-03-01",
+      offerings: ["2026-1", "2026-2"],
+      read: ["2025"],
+      reads: "none",
+    },
+    {
+      when: "nothing of a Halbjahr without offerings whose window lies ahead",
+      today: "2026-08-20",
+      offerings: ["2025-1", "2025-2"],
+      read: [],
+      reads: "none",
+    },
+  ])("reads $when", ({ today, offerings, read, reads }) =>
+    Effect.gen(function* () {
+      const past = Plan.pastYear(igs, yield* decodeDate(today), SchoolYear.usual, {
+        offerings: offered(...offerings),
+        pastRead: read.map((id) => SchoolYear.Id.make(id)),
+      });
+
+      assert.deepStrictEqual(
+        Option.match(past, {
+          onNone: () => "none",
+          onSome: ({ id, first, last }) => ({
+            id,
+            first: CivilTime.format(first),
+            last: CivilTime.format(last),
+          }),
+        }),
+        reads,
       );
     }),
   );
