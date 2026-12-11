@@ -193,7 +193,7 @@ describe("grade.update", () => {
     Effect.gen(function* () {
       const db = yield* school();
 
-      yield* db.seed(notebook, Grade.Row.name, id, {
+      yield* db.seed(notebook, Grade.Row, id, {
         courseId: "demo-ma-e",
         termId: "demo-2026-27-winter",
         kind: "Written",
