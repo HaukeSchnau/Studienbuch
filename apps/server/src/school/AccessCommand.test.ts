@@ -3,7 +3,10 @@ import { School } from "@stu/core";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Command from "effect/cli/Command";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as SqlClient from "effect/sql/SqlClient";
+import { AccountLock } from "../account/AccountLock.ts";
+import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { AccessCodes } from "./AccessCodes.ts";
 import { AccessCommand } from "./AccessCommand.ts";
 import { SchoolTesting } from "./SchoolTesting.ts";
@@ -121,6 +124,35 @@ describe.skipIf(Postgres18.socket === null)("AccessCommand on PostgreSQL 18", ()
             cleared: { create: "AccessCommand.NoCodesYet", codes: 2 },
           });
         }),
+    );
+
+    it.effect("an admission during a publish waits for it before it holds the account", () =>
+      Effect.gen(function* () {
+        const school = "am-teich";
+        yield* publish(school, "Europe/Berlin");
+        yield* record(school, "1970-01-01");
+        yield* SchoolTesting.account("ida");
+
+        const { release } = yield* DatabaseTesting.holding(publish(school, "Europe/Berlin"));
+        const admitting = yield* Effect.forkChild(admit("ida", school));
+        yield* DatabaseTesting.someoneWaits;
+
+        // A push holds its account as `Ports.Accounts` does, on `serve`'s pool with its lock
+        // timeout, and answers Retry when that runs out.
+        const pushed = yield* SqlClient.SqlClient.pipe(
+          Effect.flatMap((sql) => sql.withTransaction(AccountLock.hold("ida", "share"))),
+          Effect.provide(DatabaseTesting.serving),
+          Effect.exit,
+        );
+
+        yield* release;
+
+        expect({
+          pushed: pushed._tag,
+          admitted: yield* Fiber.join(admitting),
+          ida: (yield* SchoolTesting.memberships("ida")).length,
+        }).toEqual({ pushed: "Success", admitted: "ok", ida: 2 });
+      }),
     );
 
     it.effect(
