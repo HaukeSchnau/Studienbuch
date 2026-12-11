@@ -10,6 +10,7 @@ import { desc, eq } from "drizzle-orm";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Fiber from "effect/Fiber";
@@ -26,6 +27,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeURL from "node:url";
+import { AccountLock } from "../account/AccountLock.ts";
+import { Deletion } from "../account/Deletion.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { Database } from "../infra/database/Database.ts";
 import { Migrations } from "../infra/database/Migrations.ts";
@@ -36,6 +39,7 @@ import { AccessCodes } from "../school/AccessCodes.ts";
 import { Auth } from "./Auth.ts";
 import { CardLogins } from "./CardLogins.ts";
 import { AuthTables } from "./AuthTables.ts";
+import { Expiry } from "./Expiry.ts";
 
 const publicUrl = "http://localhost:3000";
 
@@ -322,6 +326,51 @@ const signUp = Effect.fnUntraced(function* (email: string) {
 
   return verified.token ?? "no signed token";
 });
+
+/**
+ * Signs `email` up and leaves it unconfirmed, aged like a sign-up nobody finished: its password set
+ * hours ago and its reservation lapsed. Only the code it was just mailed still works.
+ */
+const staleSignUp = Effect.fnUntraced(function* (email: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const held = yield* reservation;
+
+  const created = yield* call("POST", "/sign-up/email", {
+    body: { email, password, name: "" },
+    reservation: held,
+  });
+
+  assert.strictEqual(created.status, 200);
+  const account = (yield* userOf(email))?.id ?? "no account";
+
+  yield* sql`
+    update auth_account set "updatedAt" = now() - interval '3 hours' where "userId" = ${account}
+  `;
+  yield* sql`
+    update access_reservation set expires_at = now() - interval '1 minute'
+    where id in (select reservation_id from access_sign_up where account_id = ${account})
+  `;
+
+  return { account, held, code: yield* codeFor(email) };
+});
+
+/** The database's clock, which stamped the sign-ups. */
+const databaseNow = Effect.flatMap(SqlClient.SqlClient, (sql) =>
+  Effect.flatMap(sql<{ readonly now: Date }>`select now() as now`, ([row]) =>
+    row === undefined
+      ? Effect.die("now() answered no row")
+      : Effect.succeed(DateTime.fromDateUnsafe(row.now)),
+  ),
+);
+
+/** Returns once `count` connections to this database wait for a lock, of any kind. */
+const lockWaiters = (count: number) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    sql<{ readonly waiting: number }>`
+      select count(*)::int as waiting from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock'
+    `.pipe(Effect.repeat({ until: ([row]) => (row?.waiting ?? 0) >= count })),
+  );
 
 /** A card's login as the device sends it: 32 bytes, base64url. */
 const loginOf = (fill: number) => Base64Url.encode(new Uint8Array(32).fill(fill));
@@ -1028,6 +1077,124 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
       // Better Auth counts wrong tries and expiry only where a code exists, so their error codes
       // would tell an address with an account from one without.
+      it.effect(
+        "a confirmation that comes after its sign-up's deletion finds the account gone",
+        () =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const email = "lena.swept@example.org";
+            const { account, held, code } = yield* staleSignUp(email);
+            const now = yield* databaseNow;
+            const locked = yield* Deferred.make<void>();
+            const go = yield* Deferred.make<void>();
+
+            // The sweep's deletion holds the account's lock, and checks once the code was used.
+            const deletion = yield* Effect.forkChild(
+              Deletion.run(
+                account,
+                Deferred.succeed(locked, undefined).pipe(
+                  Effect.andThen(Deferred.await(go)),
+                  Effect.andThen(Expiry.unfinished(account, now)),
+                ),
+              ),
+              { startImmediately: true },
+            );
+
+            yield* Deferred.await(locked);
+
+            const confirming = yield* Effect.forkChild(
+              call("POST", "/email-otp/verify-email", {
+                body: { email, otp: code, password },
+                reservation: held,
+              }),
+              { startImmediately: true },
+            );
+
+            // Better Auth used the code up, and the password step waits for the account's lock.
+            yield* lockWaiters(1);
+            yield* Deferred.succeed(go, undefined);
+            yield* Fiber.join(deletion);
+            const answer = yield* Fiber.join(confirming);
+
+            assert.strictEqual(
+              `${answer.status} ${answer.text}`,
+              `400 {"message":"Invalid OTP","code":"INVALID_OTP"}`,
+            );
+
+            const [left] = yield* sql<{ readonly rows: number }>`
+            select (select count(*) from auth_user where id = ${account})::int
+              + (select count(*) from auth_account where "userId" = ${account})::int
+              + (select count(*) from access_sign_up where account_id = ${account})::int
+              + (select count(*) from auth_session where "userId" = ${account})::int
+              + (select count(*) from auth_verification where identifier like ${`%-otp-${email}`})::int
+              as rows
+          `;
+
+            assert.strictEqual(left?.rows, 0);
+          }),
+      );
+
+      it.effect("a confirmation past its password step keeps its sign-up from the sweep", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const email = "lena.kept@example.org";
+          const { account, held, code } = yield* staleSignUp(email);
+          const now = yield* databaseNow;
+
+          /** A transaction that holds `lock` until its `release`. */
+          const holding = Effect.fnUntraced(function* <E, R>(lock: Effect.Effect<unknown, E, R>) {
+            const taken = yield* Deferred.make<void>();
+            const release = yield* Deferred.make<void>();
+
+            const fiber = yield* Effect.forkChild(
+              sql.withTransaction(
+                lock.pipe(
+                  Effect.andThen(Deferred.succeed(taken, undefined)),
+                  Effect.andThen(Deferred.await(release)),
+                ),
+              ),
+              { startImmediately: true },
+            );
+
+            yield* Deferred.await(taken);
+
+            return {
+              release: Deferred.succeed(release, undefined).pipe(Effect.andThen(Fiber.join(fiber))),
+            };
+          });
+
+          // Another path holds the account, so the confirmation and then the sweep queue behind it.
+          const accountHeld = yield* holding(AccountLock.hold(account, "update"));
+
+          const confirming = yield* Effect.forkChild(
+            call("POST", "/email-otp/verify-email", {
+              body: { email, otp: code, password },
+              reservation: held,
+            }),
+            { startImmediately: true },
+          );
+
+          yield* lockWaiters(1);
+          // Better Auth's update of the address waits, and the sweep's row locks don't.
+          const usersHeld = yield* holding(sql`lock table auth_user in share mode`);
+          // The code is used up, so the sweep counts the sign-up as one nobody can finish.
+          const sweep = yield* Effect.forkChild(Expiry.sweep(now), { startImmediately: true });
+
+          yield* lockWaiters(2);
+          yield* accountHeld.release;
+          // The sweep reads the account between the password step and the confirmed address. A
+          // deletion would wait for the table, beside the confirmation.
+          yield* Effect.raceFirst(Fiber.join(sweep), lockWaiters(2));
+          yield* usersHeld.release;
+          const answer = yield* Fiber.join(confirming);
+          yield* Fiber.join(sweep);
+
+          assert.strictEqual(answer.status, 200);
+          assert.isTrue((yield* userOf(email))?.emailVerified);
+          assert.deepStrictEqual(yield* accountOf(answer.token), Option.some(account));
+        }),
+      );
+
       it.effect("answers a wrong, spent or expired code the same, account or not", () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;

@@ -32,6 +32,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import { AccountLock } from "../account/AccountLock.ts";
 import { Deletion } from "../account/Deletion.ts";
 import { InactiveAccounts } from "../account/InactiveAccounts.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
@@ -57,6 +58,12 @@ export interface Settings {
   readonly rpId: string;
   readonly nativeApps: NativeApps.Apps;
 }
+
+/**
+ * What a confirmation's password step found: "gone" for an account deleted since Better Auth
+ * looked it up, such as a sign-up `Expiry` ended.
+ */
+export type Proven = "proven" | "other password" | "gone";
 
 export interface Callbacks {
   readonly sendCode: (email: string, code: string) => Promise<void>;
@@ -91,11 +98,11 @@ export interface Callbacks {
   readonly proving: (request: Request, email: string, password: string) => Promise<void>;
   /**
    * The request's code was right: sets the password it carried and ends whatever the account
-   * picked up before, its sessions and passkeys. Answers false, and gives the code back, for
+   * picked up before, its sessions and passkeys. Gives the code back, with one try less, for
    * another password than the one the sign-up with the request's reservation chose. Rejects a
    * request that carried none.
    */
-  readonly proven: (account: string, request: Request | undefined) => Promise<boolean>;
+  readonly proven: (account: string, request: Request | undefined) => Promise<Proven>;
   /** Admits the account to the school of the reservation the confirming device carries. */
   readonly confirmed: (account: string, reservation: Option.Option<string>) => Promise<void>;
   readonly sessionDeleted: (sessionId: string) => void;
@@ -185,11 +192,15 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
         user.emailVerified
           ? // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
             Promise.reject(APIError.from("BAD_REQUEST", alreadyConfirmed))
-          : callbacks.proven(user.id, request).then((named) =>
-              named
+          : callbacks.proven(user.id, request).then((outcome) =>
+              outcome === "proven"
                 ? undefined
                 : // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
-                  Promise.reject(APIError.from("UNAUTHORIZED", otherPassword)),
+                  Promise.reject(
+                    outcome === "gone"
+                      ? APIError.from("BAD_REQUEST", accountGone)
+                      : APIError.from("UNAUTHORIZED", otherPassword),
+                  ),
             ),
       // The confirming device names its own reservation, so a later sign-up of the address by
       // someone else can't choose the school.
@@ -353,6 +364,10 @@ const passwordRequired = {
   code: "PASSWORD_REQUIRED",
   message: "Confirming an address sets the account's password",
 };
+
+// What Better Auth answers a code for an address without an account, which reaches the device as
+// a wrong code (`sameAnswerForBadCodes`).
+const accountGone = { code: "USER_NOT_FOUND", message: "User not found" };
 
 // Sign-in's code, which the app one release back already words as a wrong password.
 const otherPassword = {
@@ -910,29 +925,37 @@ const make = Effect.gen(function* () {
         },
       });
 
-      return false;
+      return "other password" satisfies Proven;
     }
 
     const ended = yield* sql
       .withTransaction(
         Effect.gen(function* () {
+          // A sign-up's deletion that came first leaves nothing. One that waits for this lock
+          // finds the password just set, which keeps the account (`Expiry`).
+          if (!(yield* AccountLock.hold(account, "update"))) return Option.none();
+
           yield* sql`
             update auth_account set password = ${proof.hash}, "updatedAt" = now()
             where "userId" = ${account} and "providerId" = 'credential'
           `;
           yield* sql`delete from auth_passkey where "userId" = ${account}`;
 
-          return yield* sql<{ readonly id: string }>`
-            delete from auth_session where "userId" = ${account} returning id
-          `;
+          return Option.some(
+            yield* sql<{ readonly id: string }>`
+              delete from auth_session where "userId" = ${account} returning id
+            `,
+          );
         }),
       )
       .pipe(Effect.orDie);
 
-    // Rows deleted here pass no Better Auth hook, so the resolver hears of them here.
-    for (const { id } of ended) PubSub.publishUnsafe(deleted, id);
+    if (Option.isNone(ended)) return "gone" satisfies Proven;
 
-    return true;
+    // Rows deleted here pass no Better Auth hook, so the resolver hears of them here.
+    for (const { id } of ended.value) PubSub.publishUnsafe(deleted, id);
+
+    return "proven" satisfies Proven;
   });
 
   const passkeysOf = (email: string) =>

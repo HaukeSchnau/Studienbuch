@@ -122,8 +122,9 @@ const http = HttpRouter.serve(
   ),
 );
 
-// Every full hour, auth's expired sessions and codes and keys' seal fetches older than 12 months
-// go, as the privacy notice promises. The next run deletes whatever a failed one left.
+// Every full hour, sign-ups nobody can finish, auth's expired sessions and codes and keys' seal
+// fetches older than 12 months go, as the privacy notice promises. The next run deletes whatever a
+// failed one left.
 const expiry = ClusterCron.make({
   name: "expiry",
   cron: Cron.parseUnsafe("0 * * * *"),
@@ -141,8 +142,8 @@ const serve = Effect.gen(function* () {
       Jobs.layer({
         import: ImportJob.layer,
         retention: RetentionSweep.layer,
-        expiry,
         // The same layers as Auth's, so a deletion ends sessions for the resolver serving them.
+        expiry: expiry.pipe(Layer.provide(Deletion.ended)),
         "inactive-accounts": InactiveAccounts.layer.pipe(
           Layer.provide([Mail.layer, Deletion.ended]),
         ),
