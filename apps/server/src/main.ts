@@ -3,6 +3,7 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Cause from "effect/Cause";
 import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 import * as ClusterCron from "effect/cluster/ClusterCron";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
@@ -55,6 +56,8 @@ import { WellKnown } from "./routes/WellKnown.ts";
 import { CompactionJob } from "./sync/CompactionJob.ts";
 import { Notebooks } from "./sync/Notebooks.ts";
 import { Sync } from "./sync/Sync.ts";
+import { Updates } from "./updates/Updates.ts";
+import { UpdatesCommand } from "./updates/UpdatesCommand.ts";
 
 // This file runs as `src/main.ts` in the workspace and as `server/main.mjs` in the release bundle,
 // which keeps `migrations/`, `web/` and `app/` beside `server/` (hosting.md, section 2).
@@ -103,29 +106,31 @@ const noStore = HttpRouter.middleware(
   { global: true },
 );
 
-const http = HttpRouter.serve(
-  Layer.mergeAll(
-    Health.layer,
-    Rpc.layer,
-    Sync.layer,
-    webBuilds,
-    Auth.route,
-    WellKnown.layer,
-    noStore,
-    Worktree.layer,
-  ),
-).pipe(
-  Layer.provide(Auth.layer().pipe(Layer.provide(Mail.layer))),
-  Layer.provide(
-    NodeHttpServer.layerConfig(NodeHttp.createServer, {
-      host: Config.String("HOST"),
-      port: Config.Port("PORT"),
-      // On SIGTERM the server stops accepting connections and lets running requests finish.
-      gracefulShutdownTimeout: Config.succeed(Duration.seconds(10)),
-      websocket: Config.succeed({ maxPayload: Connection.maxMessageBytes }),
-    }),
-  ),
-);
+const http = (updates: Option.Option<string>) =>
+  HttpRouter.serve(
+    Layer.mergeAll(
+      Health.layer,
+      Rpc.layer,
+      Sync.layer,
+      webBuilds,
+      Auth.route,
+      WellKnown.layer,
+      Updates.layer(updates),
+      noStore,
+      Worktree.layer,
+    ),
+  ).pipe(
+    Layer.provide(Auth.layer().pipe(Layer.provide(Mail.layer))),
+    Layer.provide(
+      NodeHttpServer.layerConfig(NodeHttp.createServer, {
+        host: Config.String("HOST"),
+        port: Config.Port("PORT"),
+        // On SIGTERM the server stops accepting connections and lets running requests finish.
+        gracefulShutdownTimeout: Config.succeed(Duration.seconds(10)),
+        websocket: Config.succeed({ maxPayload: Connection.maxMessageBytes }),
+      }),
+    ),
+  );
 
 // Every full hour, auth's expired sessions and codes and keys' seal fetches older than 12 months
 // go, as the privacy notice promises. The next run deletes whatever a failed one left.
@@ -137,26 +142,29 @@ const expiry = ClusterCron.make({
   ).pipe(Effect.andThen(Jobs.recordRun("expiry"))),
 });
 
-const serve = Effect.gen(function* () {
-  yield* Migrations.requireHead(yield* Migrations.Release);
+const serve = Effect.fn("Server.serve")(
+  function* (updates: Option.Option<string>) {
+    yield* Migrations.requireHead(yield* Migrations.Release);
 
-  return yield* Layer.launch(
-    Layer.mergeAll(
-      SyncServer.closeFirst.pipe(Layer.provide(http)),
-      Jobs.layer({
-        import: ImportJob.layer,
-        retention: RetentionSweep.layer,
-        expiry,
-        compaction: CompactionJob.layer,
-        // The same layers as Auth's, so a deletion ends sessions for the resolver serving them.
-        "inactive-accounts": InactiveAccounts.layer.pipe(
-          Layer.provide([Mail.layer, Deletion.ended]),
-        ),
-        admissions: AccessCodes.layer,
-      }),
-    ),
-  );
-}).pipe(Effect.provide(withDatabase(Database.layer)));
+    return yield* Layer.launch(
+      Layer.mergeAll(
+        SyncServer.closeFirst.pipe(Layer.provide(http(updates))),
+        Jobs.layer({
+          import: ImportJob.layer,
+          retention: RetentionSweep.layer,
+          expiry,
+          compaction: CompactionJob.layer,
+          // The same layers as Auth's, so a deletion ends sessions for the resolver serving them.
+          "inactive-accounts": InactiveAccounts.layer.pipe(
+            Layer.provide([Mail.layer, Deletion.ended]),
+          ),
+          admissions: AccessCodes.layer,
+        }),
+      ),
+    );
+  },
+  Effect.provide(withDatabase(Database.layer)),
+);
 
 const prepare = Effect.gen(function* () {
   const applied = yield* Migrations.prepare(yield* Migrations.Release);
@@ -202,12 +210,19 @@ const status = Effect.gen(function* () {
   yield* Console.log(json);
 }).pipe(Effect.provide(runtime));
 
-const cli = Command.make("studienbuch-server", {}, () => serve).pipe(
+const cli = Command.make("studienbuch-server", {}, () => serve(Option.none())).pipe(
   Command.withDescription("Serves Studienbuch. Without a command, it runs `serve`."),
   Command.withSubcommands([
-    Command.make("serve", {}, () => serve).pipe(
-      Command.withDescription("HTTP, RPC, the web builds and the jobs role"),
-    ),
+    Command.make(
+      "serve",
+      {
+        updates: Flag.Directory("updates", { mustExist: true }).pipe(
+          Flag.withDescription("The release's signed over-the-air updates (ADR 0040), beta's only"),
+          Flag.optional,
+        ),
+      },
+      ({ updates }) => serve(updates),
+    ).pipe(Command.withDescription("HTTP, RPC, the web builds and the jobs role")),
     Command.make("prepare", {}, () => prepare).pipe(
       Command.withDescription(
         "Applies pending migrations; the host runs it before switching traffic",
@@ -224,6 +239,7 @@ const cli = Command.make("studienbuch-server", {}, () => serve).pipe(
         ImportCommand.command.pipe(Command.provide(runtime)),
         KeysCommand.command.pipe(Command.provide(runtime)),
         SchoolWipe.command.pipe(Command.provide(runtime)),
+        UpdatesCommand.command.pipe(Command.provide(runtime)),
         Seed.command.pipe(Command.provide(Layer.merge(runtime, DemoAccounts.seeding))),
       ]),
     ),

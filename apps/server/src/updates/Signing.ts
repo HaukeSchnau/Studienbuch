@@ -1,0 +1,195 @@
+import * as Crypto from "effect/Crypto";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Base64 from "effect/encoding/Base64";
+import * as Base64Url from "effect/encoding/Base64Url";
+import * as Hex from "effect/encoding/Hex";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+import { Release } from "./Release.ts";
+
+export * as Signing from "./Signing.ts";
+
+/**
+ * Turns `expo export --platform ios --platform android`'s output into a signed release (ADR 0040).
+ * Only main's `sign-updates` step runs it, with the key no server holds.
+ */
+
+const PlatformFiles = Schema.Struct({
+  bundle: Schema.String,
+  assets: Schema.Array(Schema.Struct({ path: Schema.String, ext: Schema.String })),
+});
+
+/** The part of the export's `metadata.json` that lists each platform's files. */
+const ExportMetadata = Schema.Struct({
+  fileMetadata: Schema.Struct({ ios: PlatformFiles, android: PlatformFiles }),
+});
+
+const decodeMetadata = Schema.decodeEffect(Schema.fromJsonString(ExportMetadata));
+const encodeManifest = Schema.encodeEffect(Schema.fromJsonString(Release.Manifest));
+const encodeRollback = Schema.encodeEffect(Schema.fromJsonString(Release.RollBackToEmbedded));
+
+/** The asset types a native export holds, by extension. */
+const contentTypes = new Map([
+  ["png", "image/png"],
+  ["jpg", "image/jpeg"],
+  ["jpeg", "image/jpeg"],
+  ["gif", "image/gif"],
+  ["webp", "image/webp"],
+  ["svg", "image/svg+xml"],
+  ["ttf", "font/ttf"],
+  ["otf", "font/otf"],
+  // Android's vector drawables.
+  ["xml", "application/xml"],
+  ["json", "application/json"],
+]);
+
+export class KeyRefused extends Schema.TaggedError<KeyRefused, { readonly brand: unique symbol }>()(
+  "Signing.KeyRefused",
+  { reason: Schema.String },
+) {}
+
+/** The update signing key from its PKCS#8 PEM file, which only `sign-updates` reads. */
+export const privateKey = Effect.fn("Signing.privateKey")(function* (pem: string) {
+  const body = pem.match(/-----BEGIN PRIVATE KEY-----([\s\S]+?)-----END PRIVATE KEY-----/u)?.[1];
+
+  if (body === undefined) {
+    return yield* KeyRefused.make({
+      reason:
+        "expected a PKCS#8 PEM key (BEGIN PRIVATE KEY); convert with openssl pkcs8 -topk8 -nocrypt",
+    });
+  }
+
+  const der = Base64.decode(body.replace(/\s/gu, ""));
+
+  if (Result.isFailure(der)) return yield* KeyRefused.make({ reason: "the PEM body is no base64" });
+
+  return yield* Effect.tryPromise({
+    try: () =>
+      crypto.subtle.importKey(
+        "pkcs8",
+        new Uint8Array(der.success),
+        { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+        false,
+        ["sign"],
+      ),
+    catch: () => KeyRefused.make({ reason: "not an RSA key" }),
+  });
+});
+
+/** The `expo-signature` value for `body`: RSA PKCS#1 v1.5 over SHA-256, the app's `alg`. */
+export const sign = Effect.fn("Signing.sign")(function* (key: CryptoKey, body: Uint8Array) {
+  const signature = yield* Effect.promise(() =>
+    crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new Uint8Array(body)),
+  );
+
+  return `sig="${Base64.encode(new Uint8Array(signature))}", keyid="${Release.keyId}"`;
+});
+
+export interface Input {
+  /** The directory `expo export` wrote. */
+  readonly exportDir: string;
+  /** An empty directory for the release. */
+  readonly out: string;
+  /** Each platform's runtime version, as CI's `runtime-ios` and `runtime-android` computed it. */
+  readonly runtimes: Readonly<Record<Release.Platform, string>>;
+  /** The app's public Expo config, which `Constants.expoConfig` returns while the update runs. */
+  readonly expoConfig: unknown;
+  /** Newer than every earlier release's, so phones take it even after a revert. */
+  readonly createdAt: DateTime.Utc;
+  readonly ids: Readonly<Record<Release.Platform, string>>;
+  readonly key: CryptoKey;
+}
+
+/** Writes both platforms' updates, signed, into `input.out`. */
+export const write = Effect.fn("Signing.write")(function* (input: Input) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const crypto = yield* Crypto.Crypto;
+
+  const metadata = yield* decodeMetadata(
+    yield* fs.readFileString(path.join(input.exportDir, "metadata.json")),
+  );
+
+  yield* fs.makeDirectory(path.join(input.out, "assets"), { recursive: true });
+
+  /** Copies a file of the export into `assets/` and describes it as the protocol does. */
+  const asset = Effect.fnUntraced(function* (
+    file: string,
+    key: (sha256: Uint8Array) => string,
+    type: { readonly contentType: string; readonly fileExtension?: string },
+  ) {
+    const bytes = yield* fs.readFile(path.join(input.exportDir, file));
+    const sha256 = yield* crypto.digest("SHA-256", bytes);
+    const name = key(sha256);
+    yield* fs.writeFile(path.join(input.out, "assets", name), bytes);
+
+    return Release.Asset.make({
+      hash: Base64Url.encode(sha256),
+      key: name,
+      url: `assets/${name}`,
+      ...type,
+    });
+  });
+
+  const signed = Effect.fnUntraced(function* (
+    platform: Release.Platform,
+    document: "manifest" | "rollback",
+    json: string,
+  ) {
+    const body = new TextEncoder().encode(json);
+    const files = Release.files(platform, document);
+    yield* fs.writeFile(path.join(input.out, files.body), body);
+    yield* fs.writeFileString(path.join(input.out, files.signature), yield* sign(input.key, body));
+  });
+
+  for (const platform of Release.Platform.literals) {
+    const files = metadata.fileMetadata[platform];
+
+    yield* fs.makeDirectory(path.join(input.out, platform), { recursive: true });
+
+    // Metro names an asset by its MD5, which the binary's embedded manifest keys it by too, so a
+    // phone reuses the copy it was installed with. The bundle is keyed by its SHA-256.
+    const launchAsset = yield* asset(files.bundle, Hex.encode, {
+      contentType: "application/javascript",
+    });
+
+    const assets = yield* Effect.forEach(
+      files.assets,
+      (file) =>
+        asset(file.path, () => path.basename(file.path), {
+          contentType: contentTypes.get(file.ext) ?? "application/octet-stream",
+          fileExtension: `.${file.ext}`,
+        }),
+      { concurrency: 4 },
+    );
+
+    yield* signed(
+      platform,
+      "manifest",
+      yield* encodeManifest({
+        id: input.ids[platform],
+        createdAt: DateTime.formatIso(input.createdAt),
+        runtimeVersion: input.runtimes[platform],
+        launchAsset,
+        assets,
+        metadata: {},
+        extra: { expoClient: input.expoConfig },
+      }),
+    );
+
+    // Phones drop every update older than this, which is this release's update and all before it.
+    yield* signed(
+      platform,
+      "rollback",
+      yield* encodeRollback({
+        type: "rollBackToEmbedded",
+        parameters: {
+          commitTime: DateTime.formatIso(DateTime.add(input.createdAt, { milliseconds: 1 })),
+        },
+      }),
+    );
+  }
+});

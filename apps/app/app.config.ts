@@ -13,6 +13,10 @@ const identity = "dev.schnau.studienbuch";
 // version comes from package.json, which fingerprint.config.js hashes as well.
 const { IOS_BUILD_NUMBER, ANDROID_VERSION_CODE } = process.env;
 
+// A native build's server (AGENTS.md, "Baking in an origin"), which its JavaScript updates come
+// from too, signed by main's CI (ADR 0040). The web export has none.
+const server = process.env.EXPO_PUBLIC_API_URL;
+
 // The server host whose passkeys and saved passwords a store build may use. Its App ID needs the
 // Associated Domains capability, so only the store builds set it (.calder/ci.ts).
 const associatedDomain = process.env.STUDIENBUCH_ASSOCIATED_DOMAIN;
@@ -42,9 +46,19 @@ const app = ({ config }: ConfigContext): ExpoConfig =>
       userInterfaceStyle: "automatic",
       icon: "./assets/icon.png",
       runtimeVersion: { policy: "fingerprint" },
-      // No over-the-air updates until our own update server runs (D94, M5.16), so no build that
-      // reaches pupils asks Expo's servers for one. The fingerprint above still keys the store builds.
-      updates: { enabled: false },
+      // Only from the build's own server, never Expo's. A launch starts at once with what the phone
+      // has, and a newer update downloads meanwhile and runs from the next launch, so an offline
+      // phone never waits. The certificate must match the key main's sign-updates step holds.
+      updates:
+        server === undefined
+          ? { enabled: false }
+          : {
+              url: new URL("/api/updates/manifest", server).href,
+              checkAutomatically: "ON_LOAD",
+              fallbackToCacheTimeout: 0,
+              codeSigningCertificate: "./updates/certificate.pem",
+              codeSigningMetadata: { keyid: "main", alg: "rsa-v1_5-sha256" },
+            },
       ios: {
         bundleIdentifier: identity,
         // Urbs UG, which owns the App Store account.

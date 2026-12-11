@@ -9,6 +9,8 @@ export interface Release {
   readonly revision: Input<string>;
   readonly bundle: Input<string>;
   readonly node: Input<string>;
+  /** The signed over-the-air updates, which only main's beta deploy has (ADR 0040). */
+  readonly updates?: string;
 }
 
 /** A key of srv-2's SOPS file, or a value the host seals with its age key. */
@@ -51,6 +53,12 @@ export const controller = `http://${host}:18120`;
 /** `studienbuch-server <command>` from the bundle, on the release's own Node. */
 const server = (command: string) => ["{node}/bin/node", "{bundle}/server/main.mjs", command];
 
+/** The release's store paths by the names `command` uses, `{bundle}` and the others. */
+const pathsOf = (release: Release): Readonly<Record<string, Input<string>>> =>
+  release.updates === undefined
+    ? { bundle: release.bundle, node: release.node }
+    : { bundle: release.bundle, node: release.node, updates: release.updates };
+
 /**
  * The spec srv-2's service controller runs for an environment: the server and its database, with
  * the runtime contract's variables (hosting.md section 1). The host adds `HOST`, `PORT`,
@@ -59,8 +67,14 @@ const server = (command: string) => ["{node}/bin/node", "{bundle}/server/main.mj
 export const spec = (environment: Environment, release: Release, secrets: Secrets) => ({
   host,
   name: environment.service,
-  release: { revision: release.revision, paths: { bundle: release.bundle, node: release.node } },
-  command: server("serve"),
+  release: {
+    revision: release.revision,
+    paths: pathsOf(release),
+  },
+  command:
+    release.updates === undefined
+      ? server("serve")
+      : [...server("serve"), "--updates", "{updates}"],
   prepare: server("prepare"),
   console: server("console"),
   endpoint: { hostName: environment.hostName, visibility: environment.visibility },
