@@ -67,7 +67,11 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
     router.push(GradesRoutes.past(termId));
   };
 
-  const lacking = missing.filter((each) => each.examSubjects);
+  // A removed Q-Halbjahr that keeps a grade is a book, but counts nothing until it has courses.
+  const lacking = [
+    ...missing.filter((each) => each.examSubjects),
+    ...books.filter((each) => each.examSubjects && !each.courses.some(({ chosen }) => chosen)),
+  ].sort((a, b) => CivilTime.order(a.dates.start, b.dates.start));
 
   const abitur = Option.flatMap(reading, (held) =>
     Option.map(Gradebook.abitur(books, held), (projection) => ({

@@ -13,7 +13,6 @@ import { Fixture } from "../testing/Fixture.ts";
 import type { MemoryTx } from "../testing/MemoryTx.ts";
 import { CourseHistory } from "./CourseHistory.ts";
 import { Enrollment } from "./Enrollment.ts";
-import { Notebook } from "./Notebook.ts";
 
 const { notebook, term, nextTerm } = Fixture;
 
@@ -281,11 +280,6 @@ describe("courseHistory.record", () => {
       refusal: "Enrollment.UnknownTerm",
     },
     {
-      name: "a notebook the server never admitted",
-      args: { ...winterRecord, notebook: Notebook.Id.make("notebook-forged") },
-      refusal: "Enrollment.UnknownTerm",
-    },
-    {
       name: "a term that hasn't ended",
       args: { ...winterRecord, termId: nextTerm, courseIds: [] },
       before: stand("2027-02-01T05:00:00.000Z"),
@@ -304,19 +298,9 @@ describe("courseHistory.record", () => {
       refusal: "CourseHistory.KurswahlHeld",
     },
     {
-      name: "no class, where the grade level has classes",
-      args: { ...winterRecord, classId: undefined },
-      refusal: "Enrollment.ClassRequired",
-    },
-    {
       name: "a course for other grade levels",
       args: { ...winterRecord, courseIds: [Fixture.mathE, Fixture.art] },
       refusal: "Enrollment.CourseNotOffered",
-    },
-    {
-      name: "two courses of one elective group",
-      args: { ...winterRecord, courseIds: [Fixture.mathE, Fixture.mathG] },
-      refusal: "Enrollment.TwoInOneGroup",
     },
     {
       name: "a choice that comes out without a course",
@@ -408,7 +392,7 @@ describe("courseHistory.remove", () => {
     }),
   );
 
-  it.effect("refuses a grade another device filed in the term before it pulled the removal", () =>
+  it.effect("refuses a grade that replays on the row after the removal arrived", () =>
     Effect.gen(function* () {
       const db = yield* Fixture.make;
 

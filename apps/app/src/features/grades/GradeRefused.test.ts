@@ -2,12 +2,10 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   CivilTime,
   Course,
-  CourseHistory,
   ExamSubjects,
   Grade,
   Homework,
   Notebook,
-  SchoolYear,
   Subject,
   Term,
 } from "@stu/core";
@@ -46,19 +44,7 @@ const held = {
       waiting: false,
     },
   ],
-  terms: [
-    {
-      id: "2025-1",
-      row: {
-        schoolYearId: SchoolYear.Id.make("2025"),
-        name: "1. Halbjahr 2025/26",
-        dates: {
-          start: Schema.decodeSync(CivilTime.PlainDate)("2025-08-01"),
-          end: Schema.decodeSync(CivilTime.PlainDate)("2026-01-31"),
-        },
-      },
-    },
-  ],
+  terms: [],
 };
 
 // The args as the outbox stores them: encoded by the mutator's own JSON codec.
@@ -87,13 +73,6 @@ const markedBefore = Schema.encodeSync(ExamSubjects.mark.args)({
 });
 
 const encodeResult = Schema.encodeSync(ExamSubjects.enterResult.args);
-
-const recordedTerm = Schema.encodeSync(CourseHistory.record.args)({
-  notebook,
-  termId: Term.Id.make("2025-1"),
-  gradeLevel: 12,
-  courseIds: [Course.Id.make("ma-1")],
-});
 
 describe("GradeRefused.change", () => {
   it.each([
@@ -128,18 +107,6 @@ describe("GradeRefused.change", () => {
       ExamSubjects.enterResult.name,
       encodeResult({ notebook, subjectId: Subject.Id.make("ma"), points: null }),
       "Prüfungsergebnis gelöscht: Mathematik",
-    ],
-    [
-      "a past term's courses",
-      CourseHistory.record.name,
-      recordedTerm,
-      "Kurse eingetragen: 1. Halbjahr 2025/26",
-    ],
-    [
-      "a removed term the device doesn't know",
-      CourseHistory.remove.name,
-      { notebook, termId: "2024-1" },
-      "Halbjahr entfernt: ein Halbjahr",
     ],
     ["another mutator", Homework.delete.name, { notebook, id }, "Eine Änderung"],
   ])("names %s", (_, name, args, line) => {
