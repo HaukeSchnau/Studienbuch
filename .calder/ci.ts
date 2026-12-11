@@ -91,12 +91,27 @@ const quickChecks = Task.make("quick-checks", {
  * The tests that need PostgreSQL start a throwaway PostgreSQL 18 of their own (`Postgres18.setup.ts`
  * in packages/sync) and skip without one. In CI they fail instead.
  */
-const postgres18 = [
-  "bash",
-  "-c",
-  `postgres --version | grep -q '(PostgreSQL) 18\\.' || { echo "The dev shell has no PostgreSQL 18" >&2; exit 1; }`,
-];
+const postgres18Check = `postgres --version | grep -q '(PostgreSQL) 18\\.' || { echo "The dev shell has no PostgreSQL 18" >&2; exit 1; }`;
+const postgres18 = ["bash", "-c", postgres18Check];
 const postgresSetup = "packages/sync/src/testing/Postgres18.setup.ts";
+
+/**
+ * The sync simulation every night: 500 random workloads on each database from the night's seed,
+ * where a pull request runs 10 from a fixed one. A failure prints its replay token and the shrunk
+ * workload's trace, and the log's first line names the night's seed.
+ */
+const simulationSoak = Task.make("simulation-soak", {
+  shell,
+  setup: install,
+  run: cmd`bash -c ${[
+    "set -euo pipefail",
+    postgres18Check,
+    "cd packages/sync",
+    "export SIMULATION_RUNS=500 SIMULATION_SEED=$(date -u +%Y%m%d)",
+    'echo "SIMULATION_RUNS=$SIMULATION_RUNS SIMULATION_SEED=$SIMULATION_SEED"',
+    "exec vp test run src/simulation/Simulation.test.ts",
+  ].join("\n")}`,
+});
 
 /** A package's tests, grouped as check:changed groups them: by the nearest vite.config.ts. */
 const tests = [
@@ -445,7 +460,7 @@ export default Environments.project({
   // requests measure the synthetic school, which needs no secret.
   rules: [
     On.pullRequest([pnpmDeps, importEvalSynthetic, importEvalSyntheticGate]),
-    On.schedule(nightly, { reuse: "none" }, [importEval, importEvalGate]),
+    On.schedule(nightly, { reuse: "none" }, [importEval, importEvalGate, simulationSoak]),
     On.push("main", [
       pnpmDeps,
       importEval,

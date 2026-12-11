@@ -1823,7 +1823,7 @@ const INFO = {
 
   "c-ready": { t: "ready-beta", k: "wire", d: ["Waits until <code>/api/health/ready</code> on beta reports the new revision."], f: ["apps/server/src/routes/Health.ts"] },
 
-  "c-nightly": { t: "Nightly", d: ["At 03:00 the whole plan runs again without reuse. The simulation could run with more seeds here; it doesn't yet."], f: [".calder/ci.ts"] },
+  "c-nightly": { t: "Nightly", d: ["At 03:00 the whole plan runs again without reuse, and <code>simulation-soak</code> runs 500 random workloads of the simulation on each database, with the date as the seed."], f: [".calder/ci.ts"] },
 
   "c-builds": { i: "storebuilds" },
 

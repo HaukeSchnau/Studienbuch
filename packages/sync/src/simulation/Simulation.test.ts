@@ -1,7 +1,8 @@
 /**
  * The simulation as the gate for engine changes, on PGlite and PostgreSQL 18. Every run checks a
- * fixed number of workloads from a fixed seed. The nightly run raises `SIMULATION_RUNS` and
- * changes `SIMULATION_SEED`. A failure prints its `SIMULATION_REPLAY` token and its trace.
+ * fixed number of workloads from a fixed seed. The nightly `simulation-soak` in .calder/ci.ts raises
+ * `SIMULATION_RUNS` and takes the date as `SIMULATION_SEED`. A failure prints its
+ * `SIMULATION_REPLAY` token and its trace.
  */
 import { NodeFileSystem } from "@effect/platform-node";
 import { PgClient } from "@effect/sql-pg";
