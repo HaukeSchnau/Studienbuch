@@ -9,7 +9,8 @@ import type { PasskeyOptions } from "@better-auth/passkey";
 import { Access } from "@stu/api/Access";
 import { Accounts } from "@stu/api/Accounts";
 import type { Spaces, SyncWriter } from "@stu/sync/server";
-import type { BetterAuthPlugin } from "better-auth";
+import type { BetterAuthOptions, BetterAuthPlugin } from "better-auth";
+import { createAdapterFactory } from "better-auth/adapters";
 import {
   APIError,
   createAuthEndpoint,
@@ -161,6 +162,41 @@ const isLastWayIn = Effect.fn("WithoutAddress.isLastWayIn")(function* (passkey: 
   );
 });
 
+/**
+ * Better Auth's database in the transaction `run` runs in, so the rows it creates commit or roll
+ * back with Studienbuch's own. It only creates: the card sign-up makes its account here, and
+ * everything else runs on Better Auth's own pool.
+ */
+const creatingIn = (
+  run: <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) => Promise<A>,
+  options: BetterAuthOptions,
+) =>
+  createAdapterFactory({
+    config: { adapterId: "studienbuch-transaction" },
+    adapter: () => ({
+      create: <T extends Record<string, unknown>>({ model, data }: { model: string; data: T }) =>
+        run(
+          Effect.flatMap(SqlClient.SqlClient, (sql) =>
+            Effect.flatMap(
+              sql<T>`insert into ${sql(model)} ${sql.insert(data)} returning *`,
+              ([row]) => Effect.orDie(Effect.fromNullishOr(row)),
+            ),
+          ),
+        ),
+      findOne: elsewhere,
+      findMany: elsewhere,
+      update: elsewhere,
+      updateMany: elsewhere,
+      delete: elsewhere,
+      deleteMany: elsewhere,
+      count: elsewhere,
+    }),
+  })(options);
+
+const elsewhere = () =>
+  // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth's adapter refuses by rejecting.
+  Promise.reject(new Error("Only a card sign-up's rows are made in a transaction"));
+
 /** Admits a new account without an address, whose use is spent. A failure leaves it without a school. */
 const admit = (account: string, reservation: string) =>
   AccessCodes.admitSignedUp(account, reservation).pipe(
@@ -219,22 +255,26 @@ export const plugin = (callbacks: Callbacks) => {
     return { user: { id: account } };
   });
 
-  /** Creates the account, its card login and its first session in one transaction. */
-  const create = (ctx: Context, accountId: string) => {
-    const adapter = ctx.context.internalAdapter;
+  /** Creates the account, its card login and its first session in the caller's transaction. */
+  const create = Effect.fn("WithoutAddress.create")(function* (ctx: Context, accountId: string) {
+    const transaction = yield* Effect.context<SqlClient.SqlClient>();
+    const adapter = creatingIn(Effect.runPromiseWith(transaction), ctx.context.options);
+    const internal = ctx.context.internalAdapter;
 
-    return runWithTransaction(
-      ctx.context.adapter,
-      () =>
-        adapter.createUser(newUser(), { method: "recovery-code" }).then((user) =>
-          adapter
-            .createAccount({ userId: user.id, providerId: CardLogins.provider, accountId })
-            .then(() => adapter.createSession(user.id))
-            .then((session) => ({ user, session })),
-        ),
-      // Better Auth types the callback's promise as the result, which a promise unwraps.
-    ).then((created) => created);
-  };
+    return yield* Effect.promise(() =>
+      runWithTransaction(
+        adapter,
+        () =>
+          internal.createUser(newUser(), { method: "recovery-code" }).then((user) =>
+            internal
+              .createAccount({ userId: user.id, providerId: CardLogins.provider, accountId })
+              .then(() => internal.createSession(user.id))
+              .then((session) => ({ user, session })),
+          ),
+        // Better Auth types the callback's promise as the result, which a promise unwraps.
+      ).then((created) => created),
+    );
+  });
 
   const cardSignUp = createAuthEndpoint(
     Accounts.cardSignUpPath,
@@ -242,6 +282,7 @@ export const plugin = (callbacks: Callbacks) => {
     (ctx) =>
       run(
         Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
           const { login } = ctx.body;
           const reservation = Option.getOrNull(reservationOf(ctx));
 
@@ -259,18 +300,27 @@ export const plugin = (callbacks: Callbacks) => {
 
           if (Option.isSome(known)) return known.value;
 
-          if (reservation === null || !(yield* AccessCodes.takeUse(reservation))) {
-            return yield* refused("BAD_REQUEST", reservationRefused);
-          }
+          if (reservation === null) return yield* refused("BAD_REQUEST", reservationRefused);
 
           const accountId = yield* CardLogins.digest(login);
 
-          const created = yield* Effect.promise(() => create(ctx, accountId)).pipe(
-            Effect.onError(() => AccessCodes.returnUse(reservation).pipe(Effect.ignore)),
+          // The use, the account and its school commit together, so a sign-up that fails leaves
+          // the use to its retry and no account behind.
+          const created = yield* sql.withTransaction(
+            Effect.gen(function* () {
+              if (!(yield* AccessCodes.takeUse(reservation))) {
+                return yield* refused("BAD_REQUEST", reservationRefused);
+              }
+
+              const made = yield* create(ctx, accountId);
+
+              yield* AccessCodes.admitSignedUp(made.user.id, reservation);
+
+              return made;
+            }),
           );
 
           yield* Effect.promise(() => setSessionCookie(ctx, created));
-          yield* admit(created.user.id, reservation);
 
           return { user: { id: created.user.id } };
         }),
