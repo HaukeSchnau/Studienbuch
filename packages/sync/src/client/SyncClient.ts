@@ -582,6 +582,15 @@ export const make = Effect.fnUntraced(function* (
     }),
   );
 
+  // A keychain that refuses the pin leaves the install done: the engine's own floor guards it, and
+  // the next unlock of these keys, as the next reconcile does, pins them again.
+  const pin = (keys: AccountKey.Keys) =>
+    withSuite(keyring.pin(keys)).pipe(
+      Effect.catchTags({
+        "DeviceSecrets.SecretsUnavailable": () => Effect.logWarning("The key pin couldn't be kept"),
+      }),
+    );
+
   const unlock = Effect.fn("SyncClient.unlock")(function* (
     keys: AccountKey.Keys,
     records: ReadonlyArray<AccountKey.Record>,
@@ -598,7 +607,7 @@ export const make = Effect.fnUntraced(function* (
       Option.exists(held, (own) => AccountKey.matches(keys, own.record)) &&
       stored?.key_generation === keys.generation;
 
-    if (installed) return yield* withSuite(keyring.pin(keys));
+    if (installed) return yield* pin(keys);
 
     // A newer root key drops the epoch-0 keys this device made for spaces nobody opened yet: an
     // older generation boxed them, and a server that kept such a box opens it with that key. One
@@ -614,7 +623,7 @@ export const make = Effect.fnUntraced(function* (
     );
 
     // The generation is durable now, so the pin may name it.
-    if (kept) yield* withSuite(keyring.pin(keys));
+    if (kept) yield* pin(keys);
     yield* SubscriptionRef.update(status, (current) => ({ ...current, behind: false }));
     yield* reopenAll;
 
