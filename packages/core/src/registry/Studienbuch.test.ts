@@ -110,7 +110,7 @@ describe("Studienbuch.RefusalTag", () => {
       | Enrollment.Refusal["_tag"]
       | Tx.Refused["_tag"]
       | Refusal.Engine["_tag"]
-      | Refusal.Unreadable["_tag"]
+      | Refusal.Device["_tag"]
       | Protocol.DeviceRevoked["_tag"]
     >();
   });
