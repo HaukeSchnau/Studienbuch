@@ -1,5 +1,3 @@
-import type { ImperativeRouter } from "expo-router";
-
 // Where the Noten screens live in their tab's stack, so every link to one names it the same. The
 // term is a param, so a link names the Halbjahr it was opened from.
 
@@ -20,15 +18,3 @@ export const add = (courseId: string, termId: string) =>
 /** The sheet that corrects or deletes a grade. */
 export const edit = (courseId: string, id: string) =>
   ({ pathname: "/noten/[courseId]/[id]", params: { courseId, id } }) as const;
-
-/**
- * Back to the screen before, or to `fallback` when the page was opened by its address and nothing
- * lies behind it in the stack, as on the web after a reload.
- */
-export const back = (
-  router: ImperativeRouter,
-  fallback: typeof tab | ReturnType<typeof course>,
-) => {
-  if (router.canGoBack()) router.back();
-  else router.replace(fallback);
-};
