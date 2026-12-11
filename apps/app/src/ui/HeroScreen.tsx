@@ -15,6 +15,7 @@ import {
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -78,7 +79,15 @@ export function HeroScreen({
   const navigation = useNavigation();
   const route = useRoute();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const { overCanvas, onHeroEnd, onScroll } = useHeroCover(insets.top);
+
+  // A wide screen has room for the actions beside the title, so they need no row of their own.
+  const beside =
+    actions !== undefined &&
+    back === undefined &&
+    aside === undefined &&
+    width >= Tokens.layout.wideBreakpoint;
 
   const firstInStack = navigation.getState()?.routes[0]?.key === route.key;
 
@@ -140,17 +149,17 @@ export function HeroScreen({
           subtitle={subtitle}
           chips={chips}
           status={status}
-          aside={aside}
+          aside={beside ? <View style={styles.actions}>{actions}</View> : aside}
           leading={leading}
           toolbar={
-            (back === undefined || Platform.OS === "ios") && actions === undefined
+            (back === undefined || Platform.OS === "ios") && (actions === undefined || beside)
               ? undefined
               : {
                   start:
                     back === undefined || Platform.OS === "ios" ? undefined : (
                       <Pill icon="back" label="Zurück" onPress={() => goBack(back)} />
                     ),
-                  end: actions,
+                  end: beside ? undefined : actions,
                 }
           }
           top={heroTop(insets.top)}
@@ -196,9 +205,8 @@ export function useHeroCover(statusBar: number) {
 // iOS insets the scroll view below the status bar itself.
 const heroTop = (statusBar: number) =>
   Platform.select({
-    ios: Tokens.space.lg,
     android: statusBar + Tokens.space.lg,
-    default: Tokens.space.xl,
+    default: Tokens.space.lg,
   });
 
 const styles = StyleSheet.create({
@@ -209,4 +217,5 @@ const styles = StyleSheet.create({
   footer: { flexGrow: 1, marginTop: Tokens.space.lg },
   end: { height: Tokens.space.xxl },
   statusStrip: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0.94 },
+  actions: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm },
 });

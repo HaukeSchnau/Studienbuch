@@ -195,14 +195,14 @@ export const layer = Layer.effect(SchoolImport.Service)(
         { concurrency: 1 },
       ).pipe(Effect.mapError(failed("school year dates")));
 
-      const calendar = SchoolYear.around(yearDates.start);
-      const yearId = ImportIds.schoolYear(yearDates.start);
+      const schoolYear = SchoolYear.around(yearDates.start, profile.calendar);
+      const yearId = schoolYear.id;
 
       // The window ends with the school year: the next one's days are its own runs' business.
       const last = CivilTime.order(window.end, yearDates.end) <= 0 ? window.end : yearDates.end;
       const weeks = weeksOf(window.start, last);
 
-      const terms = calendar.halves.map((half) => ({
+      const terms = schoolYear.halves.map((half) => ({
         id: ImportIds.term(yearId, half.number),
         schoolYearId: yearId,
         name: half.name,
@@ -716,8 +716,11 @@ export const layer = Layer.effect(SchoolImport.Service)(
             : { ...teacher, displayName };
         }),
         rooms: rooms.map(({ id, shortName }) => ({ id: roomId(id), name: shortName })),
-        weeks: weeks.flatMap(({ week }) =>
-          Option.toArray(profile.weekLabel(week)).map((label) => ({ week, label })),
+        weeks: weeks.map(({ week }) =>
+          Option.match(profile.weekLabel(week), {
+            onNone: () => ({ week }),
+            onSome: (label) => ({ week, label }),
+          }),
         ),
         links: [
           ...[...links].map(([id, refs]) => ({ id, refs })),

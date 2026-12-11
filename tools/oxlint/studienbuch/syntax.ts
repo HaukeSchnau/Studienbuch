@@ -9,6 +9,11 @@ export function isStringLiteral(node: ESTree.Node): node is ESTree.StringLiteral
   return node.type === "Literal" && /^["']/u.test(node.raw ?? "");
 }
 
+/** Number literals are the `Literal` nodes written with a digit or a point, bigints aside. */
+export function isNumberLiteral(node: ESTree.Node): node is ESTree.NumericLiteral {
+  return node.type === "Literal" && /^[\d.][^n]*$/u.test(node.raw ?? "");
+}
+
 export function isFunction(node: ESTree.Node): node is FunctionNode {
   return FUNCTIONS.has(node.type);
 }

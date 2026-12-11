@@ -4,6 +4,7 @@ import { AuthHeading } from "@stu/ui/AuthHeading";
 import { Button } from "@stu/ui/Button";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
+import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Redirect } from "expo-router";
@@ -38,21 +39,37 @@ function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
   const [passkey, signUpWithPasskey] = useAtom(AccountState.signUpWithPasskey);
   const [card, signUpWithCard] = useAtom(AccountState.signUpWithCard);
 
+  // A passkey sign-up whose answer never came may have made the account and spent the code's use,
+  // so the passkey goes on with it, at that code's school. Another sign-up, which would need
+  // another use, waits.
+  const lost = AccountState.useUnansweredPasskey();
+  const unanswered = Option.isSome(lost);
+
+  const school = Option.getOrElse(
+    Option.map(lost, (each) => each.reservation),
+    () => reservation,
+  );
+
   // A device that can't say counts as one without passkeys: the card works everywhere.
-  const withPasskey = !offDevice && AsyncResult.getOrElse(here, () => false);
-  const asking = !offDevice && AsyncResult.isInitial(here);
+  const withPasskey = unanswered || (!offDevice && AsyncResult.getOrElse(here, () => false));
+  const asking = !unanswered && !offDevice && AsyncResult.isInitial(here);
 
   // A passkey that didn't work, or one the student closed, leaves the card as the way in.
-  const passkeyFailed = AsyncResult.isFailure(passkey);
-  const reason = Option.orElse(reasonOf(card), () => reasonOf(passkey));
+  const passkeyFailed = AsyncResult.isFailure(passkey) && !unanswered;
+
+  const reason = unanswered
+    ? reasonOf(passkey)
+    : Option.orElse(reasonOf(card), () => reasonOf(passkey));
+
   const busy = AccountState.useAttempting();
 
   return (
     <>
       <AuthHeading>Konto anlegen</AuthHeading>
-      <Lead>{AccessCode.describe(reservation)}</Lead>
+      <Lead>{AccessCode.describe(school)}</Lead>
       <Form>
-        <PublicComputerChoice />
+        {/* The passkey is on this device already, and its account goes where a passkey's goes. */}
+        {unanswered ? null : <PublicComputerChoice />}
         {asking ? null : withPasskey ? (
           <PasskeyLead>
             Für Studienbuch brauchst du keine E-Mail-Adresse. Du meldest dich mit Face ID, deinem
@@ -79,7 +96,13 @@ function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
         {withPasskey ? (
           <Button
             kind="action"
-            label={passkey.waiting ? "Konto wird angelegt …" : "Konto mit Passkey anlegen"}
+            label={
+              passkey.waiting
+                ? "Konto wird angelegt …"
+                : unanswered
+                  ? "Mit neuem Passkey weiter"
+                  : "Konto mit Passkey anlegen"
+            }
             block
             busy={passkey.waiting}
             disabled={busy}
@@ -97,9 +120,11 @@ function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
           />
         ) : null}
       </Form>
-      <View style={styles.email}>
-        <RouteLink label="Lieber mit E-Mail-Adresse" variant="subhead" href="/konto-erstellen" />
-      </View>
+      {unanswered ? null : (
+        <View style={styles.email}>
+          <RouteLink label="Lieber mit E-Mail-Adresse" variant="subhead" href="/konto-erstellen" />
+        </View>
+      )}
       <OtherWay question="Schon ein Konto?" label="Anmelden" href="/anmelden" />
     </>
   );
@@ -107,5 +132,5 @@ function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
 
 const styles = StyleSheet.create({
   center: { alignItems: "center", textAlign: "center" },
-  email: { alignItems: "center", marginTop: 20 },
+  email: { alignItems: "center", marginTop: Tokens.space.lg },
 });

@@ -142,8 +142,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: Tokens.space.sm,
     paddingHorizontal: Tokens.space.xl,
-    paddingTop: 28,
-    paddingBottom: 26,
+    paddingVertical: Tokens.space.xl,
   },
   centred: { textAlign: "center", maxWidth: 320 },
 });

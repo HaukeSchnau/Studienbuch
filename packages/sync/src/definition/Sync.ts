@@ -75,7 +75,8 @@ export const spaceKind = <const Name extends string, const Role extends string>(
 /**
  * `readable`: the server stores the row as JSON and runs the mutators that write it again.
  * `encrypted`: the row leaves the device as an envelope and ciphertext, and the device's result
- * is final.
+ * is final. The server keeps a space's encrypted rows under one set of ids, so two encrypted
+ * tables never write the same id in a space (`Refusal.IdTaken`).
  */
 export type Class = "readable" | "encrypted";
 
@@ -326,13 +327,13 @@ export const encodeRefusal = (
 
 /**
  * Every refusal tag a command of `Mutators` can end with, which a screen names: each mutator's
- * own, `Tx`'s, the server engine's, the device's `Unreadable` and the revocation that ends every
- * waiting command.
+ * own, `Tx`'s, the server engine's, the device's own (`Refusal.Device`) and the revocation that
+ * ends every waiting command.
  */
 export type RefusalTag<Mutators extends ReadonlyArray<AnyMutator>> =
   | Mutators[number]["refusal"]["Type"]["_tag"]
   | Refusal.Engine["_tag"]
-  | Refusal.Unreadable["_tag"]
+  | Refusal.Device["_tag"]
   | Protocol.DeviceRevoked["_tag"];
 
 // Who may write

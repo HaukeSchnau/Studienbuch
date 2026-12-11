@@ -13,7 +13,7 @@ import {
   Course,
   type School,
   SchoolClass,
-  SchoolYear,
+  type SchoolYear,
   Subject,
   Teacher,
   Room,
@@ -78,9 +78,6 @@ export const course = (school: School.Id, key: string) =>
  */
 export const lesson = (school: School.Id, courseId: Course.Id, date: string, start: number) =>
   keyed(school, "lesson", `${courseId}/${date}/${start}`);
-
-/** A school year by the calendar year it starts in, such as `2026` for 2026/27. */
-export const schoolYear = (start: CivilTime.PlainDate) => SchoolYear.around(start).id;
 
 /** A half of a school year, such as `2026-1`, as `Schools.simple` names them. */
 export const term = (year: SchoolYear.Id, half: SchoolYear.Half["number"]) =>

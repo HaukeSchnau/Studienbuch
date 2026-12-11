@@ -21,7 +21,7 @@
  *            (ss, enc)= X-Wing.Encaps(pub)
  *            ct       = nonce(12) || AES-256-GCM(HKDF-SHA256(ss, empty, info, 32), nonce, R_g, info)
  *
- * kind       1 device: 32 random bytes in the keychain     2 prf: the PRF output for prfSalt
+ * kind       1 device: 32 random bytes in the keychain     2 prf: 32 PRF output bytes for prfSalt
  *            3 code: the Notfallkarte's 16 bytes           4 shamir: later
  * ```
  */
@@ -46,6 +46,11 @@ export type Kind = WrapperWire.Kind;
 
 /** The byte each kind travels and is signed as. */
 export const kindByte = WrapperWire.kindByte;
+
+/** The length of each kind's secret, which `derive` holds it to. */
+export const secretLength = { device: 32, prf: 32, code: 16 } satisfies {
+  readonly [kind in Kind]: number;
+};
 
 const kindOf = (byte: number): Kind | undefined =>
   byte === kindByte.device
@@ -107,12 +112,20 @@ export const prfSalt = CryptoSuite.Service.use((suite) =>
   suite.sha256(Bytes.label("studienbuch.prf.v1")),
 );
 
-/** The seed, the anchor's key and the public key that a method's secret derives for one account. */
+/**
+ * The seed, the anchor's key and the public key that a method's secret derives for one account.
+ * A secret of another length than its kind's is `Malformed`: an empty PRF output would derive the
+ * key pair from the account id alone, which the server knows.
+ */
 export const derive = Effect.fn("Wrapper.derive")(function* (
   kind: Kind,
   secret: Redacted.Redacted<Uint8Array>,
   accountId: string,
 ) {
+  if (Redacted.value(secret).length !== secretLength[kind]) {
+    return yield* malformed("secret length");
+  }
+
   const suite = yield* CryptoSuite.Service;
   const account = yield* Effect.fromResult(Bytes.text(accountId, "wrapper"));
 

@@ -41,14 +41,17 @@ export function AuthShell({ children }: AuthShellProps) {
           // iOS insets the scroll view by the safe area itself.
           Platform.OS === "ios"
             ? null
-            : { paddingTop: insets.top + 48, paddingBottom: insets.bottom + 48 },
+            : {
+                paddingTop: insets.top + Tokens.space.xxl,
+                paddingBottom: insets.bottom + Tokens.space.xxl,
+              },
         ]}
         contentInsetAdjustmentBehavior="automatic"
         // Forms stay reachable above the keyboard, and a tap on a button doesn't only close it.
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.column}>
+        <View role="main" style={styles.column}>
           <Arrive style={styles.wordmark}>
             <Wordmark />
           </Arrive>
@@ -66,7 +69,7 @@ export function AuthShell({ children }: AuthShellProps) {
 }
 
 /** The app's icon and name above the card, as the old web's Wordmark. */
-function Wordmark() {
+export function Wordmark() {
   const { color, elevation } = Theme.useTheme();
 
   return (
@@ -143,17 +146,25 @@ declare module "react-native" {
 }
 
 const styles = StyleSheet.create({
-  // The old web's main: centred, px-5.
-  scroll: { flexGrow: 1, justifyContent: "center", paddingHorizontal: 20, paddingVertical: 48 },
+  scroll: {
+    flexGrow: 1,
+    justifyContent: "center",
+    paddingHorizontal: Tokens.layout.gutter,
+    paddingVertical: Tokens.space.xxl,
+  },
   // max-w-md
   column: { width: "100%", maxWidth: 448, alignSelf: "center" },
-  wordmark: { alignItems: "center", marginBottom: 28 },
-  wordmarkRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  wordmark: { alignItems: "center", marginBottom: Tokens.space.xl },
+  wordmarkRow: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm },
   icon: { width: 32, height: 32, borderRadius: 8 },
   // text-lg
   name: { fontSize: 18, lineHeight: 28 },
-  // mt-6 to the text, less what the touch target adds above it.
-  legal: { flexDirection: "row", justifyContent: "center", gap: 20, marginTop: 10 },
+  legal: {
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: Tokens.space.lg,
+    marginTop: Tokens.space.xs,
+  },
   legalLink: { minHeight: Tokens.layout.minTarget, justifyContent: "center", cursor: "pointer" },
   // text-sm
   legalText: { fontSize: 14, lineHeight: 20, fontWeight: "400" },

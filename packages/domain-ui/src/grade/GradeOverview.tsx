@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { DateText } from "../calendar/DateText.ts";
+import { ExamLine } from "../exam/ExamLine.ts";
 import { SubjectMarker } from "../subject/SubjectMarker.tsx";
 import type { SubjectMark } from "../subject/SubjectMark.ts";
 import { GradeMarker } from "./GradeMarker.tsx";
@@ -23,6 +24,10 @@ export interface CourseLine {
   readonly parts: Standing.Parts;
   /** How many grades the course has in the term. */
   readonly grades: number;
+  /** The course's exams in the term, in order of time. */
+  readonly exams: ReadonlyArray<ExamLine>;
+  /** P1 or P2 where the term's Schnitt weighs them (`GradeRules.weight`). */
+  readonly examSubject: GradeRules.ExamSubject | undefined;
 }
 
 /** A scale that has grades to enter. */
@@ -30,11 +35,28 @@ export type Graded = Exclude<GradeRules.Scale, "Report">;
 
 const blob = 30;
 
+// The width of a label under the axis, centred on its point.
+const tick = 24;
+
 /** Blobs closer than this share of the line stack upwards. */
 const crowded = 0.09;
 
+/** The courses with a Stand and its value. */
+const standing = (courses: ReadonlyArray<CourseLine>) =>
+  courses.flatMap((course) =>
+    Option.toArray(
+      Option.map(Standing.value(course.standing), (value) => ({
+        course,
+        value: BigDecimal.toNumberUnsafe(value),
+      })),
+    ),
+  );
+
 /** The courses with a Stand, left to right, each on the lowest level where no other blob is near. */
-const stacked = (axis: GradeText.Axis, courses: ReadonlyArray<CourseLine>) => {
+const stacked = (
+  axis: GradeText.Axis,
+  courses: ReadonlyArray<{ readonly course: CourseLine; readonly value: number }>,
+) => {
   const placed: Array<{
     readonly course: CourseLine;
     readonly at: number;
@@ -42,14 +64,7 @@ const stacked = (axis: GradeText.Axis, courses: ReadonlyArray<CourseLine>) => {
   }> = [];
 
   const dots = courses
-    .flatMap((course) =>
-      Option.toArray(
-        Option.map(Standing.value(course.standing), (value) => ({
-          course,
-          at: GradeText.position(axis, BigDecimal.toNumberUnsafe(value)),
-        })),
-      ),
-    )
+    .map(({ course, value }) => ({ course, at: GradeText.position(axis, value) }))
     .sort((a, b) => a.at - b.at);
 
   for (const dot of dots) {
@@ -73,13 +88,19 @@ export interface SchnittCardProps {
 
 /**
  * The Semesterschnitt over the term's courses, with ≈ while one of them counts with an estimate,
- * and each course with a Stand as its blob on the scale's line, the Schnitt marked on it (D83).
- * The line only draws what the rows below say, so screen readers skip it.
+ * and each course with a Stand as its blob on a line over the range the Stands span, the Schnitt
+ * marked on it (D83). The line only draws what the rows below say, so screen readers skip it.
  */
 export function SchnittCard({ scale, average, courses }: SchnittCardProps) {
   const { color } = Theme.useTheme();
-  const axis = GradeText.axis(scale);
-  const dots = stacked(axis, courses);
+  const values = standing(courses);
+
+  const axis = GradeText.axis(
+    scale,
+    values.map((each) => each.value),
+  );
+
+  const dots = stacked(axis, values);
   const levels = dots.reduce((top, dot) => Math.max(top, dot.level + 1), 1);
 
   return (
@@ -114,6 +135,14 @@ export function SchnittCard({ scale, average, courses }: SchnittCardProps) {
           })}
         </Text>
       </View>
+      {Option.match(GradeText.doubled(courses), {
+        onNone: () => null,
+        onSome: (line) => (
+          <Text variant="footnote" style={{ color: color.inkSoft }}>
+            {line}
+          </Text>
+        ),
+      })}
       <View
         style={[styles.line, { height: 30 + levels * (blob - 4) }]}
         accessibilityElementsHidden
@@ -198,15 +227,28 @@ function CourseRow({
   const oral = Option.map(course.parts.oral, (grade) => GradeText.value(grade.value));
   const written = Option.map(course.parts.written, GradeText.decimal);
 
-  const detail =
-    course.standing._tag === "Entered"
-      ? `Gesamtnote vom ${DateText.dayMonth(course.standing.grade.date, today)}`
-      : course.grades === 0
-        ? "Noch keine Noten"
-        : `${String(course.grades)} ${course.grades === 1 ? "Note" : "Noten"}`;
+  const exam = Option.map(
+    ExamLine.next(course.exams, today),
+    (next) => `${ExamLine.name(next)} ${DateText.short(next.date, today)}`,
+  );
+
+  const detail = [
+    ...(course.examSubject === undefined ? [] : [GradeText.examSubject(course.examSubject)]),
+    Option.getOrElse(exam, () =>
+      course.standing._tag === "Entered"
+        ? `Gesamtnote vom ${DateText.dayMonth(course.standing.grade.date, today)}`
+        : course.grades === 0
+          ? "Noch keine Noten"
+          : `${String(course.grades)} ${course.grades === 1 ? "Note" : "Noten"}`,
+    ),
+  ].join(" · ");
 
   const label = [
     course.subject,
+    ...(course.examSubject === undefined
+      ? []
+      : [`Prüfungsfach ${GradeText.examSubject(course.examSubject)}`]),
+    ...Option.toArray(Option.map(exam, (text) => `als Nächstes ${text}`)),
     Option.match(stand, {
       onNone: () => "noch kein Stand",
       onSome: (shown) => `${shown.label} ${GradeText.spoken(shown)}`,
@@ -297,7 +339,13 @@ const styles = StyleSheet.create({
   of: { textAlign: "right", maxWidth: 150 },
   line: { marginHorizontal: blob / 2 },
   axis: { position: "absolute", left: 0, right: 0, bottom: 20, height: 2, borderRadius: 1 },
-  tick: { position: "absolute", bottom: 0, width: 24, marginLeft: -12, textAlign: "center" },
+  tick: {
+    position: "absolute",
+    bottom: 0,
+    width: tick,
+    marginLeft: -tick / 2,
+    textAlign: "center",
+  },
   mean: { position: "absolute", bottom: 14, top: 0, width: 2, marginLeft: -1, opacity: 0.6 },
   dot: { position: "absolute", marginLeft: -blob / 2 },
   row: {
