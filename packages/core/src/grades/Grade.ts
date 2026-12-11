@@ -55,6 +55,7 @@ export type Note = typeof Note.Type;
  */
 export const Row = Sync.table("Grade", {
   class: "encrypted",
+  ids: "random",
   fields: {
     courseId: Course.Id,
     termId: Term.Id,

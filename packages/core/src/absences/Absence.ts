@@ -64,6 +64,7 @@ export type Missed = typeof Missed.Type;
  */
 export const Row = Sync.table("Absence", {
   class: "encrypted",
+  ids: "random",
   fields: {
     termId: Term.Id,
     /** The days the student picked; the lessons tell which of them had school. */

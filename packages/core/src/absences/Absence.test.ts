@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { Sync } from "@stu/sync";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -103,7 +104,7 @@ describe("absence.record", () => {
     Effect.gen(function* () {
       const db = yield* Fixture.make;
 
-      yield* db.seed(notebook, CourseHistory.Row, CourseHistory.id, {
+      yield* db.seed(notebook, CourseHistory.Row, Sync.idIn(CourseHistory.Row, notebook), {
         enrollments: [{ termId: term, gradeLevel: 11, courseIds: [mathE, german] }],
       });
 

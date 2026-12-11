@@ -1,5 +1,7 @@
 export { Absence } from "./absences/Absence.ts";
 
+export { Inactivity } from "./account/Inactivity.ts";
+
 export { CivilTime } from "./civil-time/CivilTime.ts";
 
 export { Abitur } from "./grades/Abitur.ts";
