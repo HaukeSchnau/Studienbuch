@@ -5,6 +5,7 @@ import { RunSchool } from "./src/school/RunSchool.ts";
 export default defineConfig({
   testDir: "src/scenarios",
   testMatch: "*.e2e.ts",
+  globalSetup: "./src/server/AppServed.setup.ts",
   // One browser at a time: CI runs beside the orchestrators on srv-2, and dev-hauke is shared.
   workers: 1,
   fullyParallel: false,
