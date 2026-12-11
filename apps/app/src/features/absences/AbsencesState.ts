@@ -1,6 +1,7 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   Absence,
-  type CivilTime,
+  CivilTime,
   Course,
   CourseHistory,
   Enrollment,
@@ -8,7 +9,9 @@ import {
   Studienbuch,
   Subject,
   Term,
+  type Timetable,
 } from "@stu/core";
+import type { Pickable } from "@stu/domain-ui/calendar/Pickable";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import { DeviceDatabase, DeviceSchema, type Outbox, SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
@@ -25,6 +28,7 @@ import * as Struct from "effect/Struct";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { TimetableState } from "../timetable/TimetableState.ts";
 import type { AbsenceBook } from "./AbsenceBook.ts";
 import { AbsenceInput } from "./AbsenceInput.ts";
 
@@ -207,16 +211,49 @@ export const dismiss = Atom.family((accountId: string) =>
   ),
 );
 
-/** What the student touched in the sheet, kept across a restart. */
+/** What the student touched in a term's sheet, kept across a restart. */
 export const draft = Atom.family((accountId: string) =>
-  Atom.kvs({
-    runtime: runtime(accountId),
-    key: AbsenceInput.draftKey,
-    schema: AbsenceInput.Draft,
-    defaultValue: () => ({}),
-    mode: "async",
-  }),
+  Atom.family((termId: string) =>
+    Atom.kvs({
+      runtime: runtime(accountId),
+      key: AbsenceInput.draftKey(termId),
+      schema: AbsenceInput.Draft,
+      defaultValue: () => ({}),
+      mode: "async",
+    }),
+  ),
 );
+
+/** The device's lessons of the terms with a course choice. */
+export interface Lessons {
+  readonly plan: Option.Option<Timetable.Plan<Timetable.Timed>>;
+  /** `AbsenceInput.startDays`. */
+  readonly days: Option.Option<Pickable.Days>;
+}
+
+/**
+ * The device's lessons from the first of `terms` on, which it holds a few weeks back, and the days
+ * an absence may start on. `None` until they are read.
+ */
+export const useLessons = (
+  accountId: string,
+  terms: ReadonlyArray<AbsenceBook.TermAbsences>,
+): Option.Option<Lessons> => {
+  const from = terms[0] === undefined ? "" : CivilTime.format(terms[0].dates.start);
+  const timetable = useAtomValue(TimetableState.reading(accountId)(from));
+
+  if (!AsyncResult.isSuccess(timetable)) return Option.none();
+
+  const plan = Option.map(timetable.value, (held) => held.plan);
+
+  return Option.some({
+    plan,
+    days: AbsenceInput.startDays(
+      terms,
+      Option.getOrElse(plan, () => ({ lessons: [], coveredUntil: undefined })),
+    ),
+  });
+};
 
 /**
  * This device refused a save or a delete itself, as when another device noted the same day a
@@ -231,11 +268,10 @@ const unsaved = (refused: { readonly _tag: string }) => Unsaved.make({ reason: r
 
 // From the store itself, not through the draft atom, which writes through an atom of its own that
 // the sheet closing right after would interrupt (as homework's sheet does).
-const dropDraft = (accountId: string, get: Atom.FnContext) =>
-  Effect.flatMap(KeyValueStore.KeyValueStore, (store) => store.remove(AbsenceInput.draftKey)).pipe(
-    Effect.ignore,
-    Effect.andThen(Effect.sync(() => get.set(draft(accountId), {}))),
-  );
+const dropDraft = (accountId: string, termId: string, get: Atom.FnContext) =>
+  Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
+    store.remove(AbsenceInput.draftKey(termId)),
+  ).pipe(Effect.ignore, Effect.andThen(Effect.sync(() => get.set(draft(accountId)(termId), {}))));
 
 /**
  * Notes the absence on this device at once; the engine sends it later. The draft goes only if
@@ -258,18 +294,18 @@ export const save = Atom.family((accountId: string) =>
         .pipe(Effect.mapError(unsaved));
 
       const registry = yield* AtomRegistry.AtomRegistry;
-      const now = AsyncResult.value(registry.get(draft(accountId)));
+      const now = AsyncResult.value(registry.get(draft(accountId)(valid.termId)));
 
       if (!Option.exists(now, (each) => !AbsenceInput.unchangedSince(touched, each))) {
-        yield* dropDraft(accountId, get);
+        yield* dropDraft(accountId, valid.termId, get);
       }
     }),
   ),
 );
 
-/** "Abbrechen": drops the sheet's draft. */
+/** "Abbrechen": drops the term's draft. */
 export const discard = Atom.family((accountId: string) =>
-  runtime(accountId).fn<void>()((_, get) => dropDraft(accountId, get)),
+  runtime(accountId).fn<string>()((termId, get) => dropDraft(accountId, termId, get)),
 );
 
 /** Deletes an absence on this device at once; the engine sends it later. */

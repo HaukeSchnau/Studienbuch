@@ -37,7 +37,7 @@ export function AbsenceOverview({ accountId }: { readonly accountId: string }) {
                   : undefined
               }
               any={reading.absences.length > 0}
-              onAdd={readable ? () => router.push(AbsencesRoutes.add) : undefined}
+              onAdd={readable ? () => router.push(AbsencesRoutes.add()) : undefined}
               onAll={() => router.push(AbsencesRoutes.list)}
             />
           </>

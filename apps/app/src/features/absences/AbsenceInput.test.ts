@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Absence, CivilTime, Course, SchoolYear, Term, type Timetable } from "@stu/core";
+import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -80,6 +81,13 @@ const names = new Map([
 
 const days = Option.getOrThrow(AbsenceInput.startDays(books, plan));
 
+const book = (id: string) => Option.getOrThrow(Arr.findFirst(books, (each) => each.id === id));
+
+const open = (reach: AbsenceInput.Reach) =>
+  Option.getOrThrow(
+    AbsenceInput.Reach.$is("Open")(reach) ? Option.some(reach.days) : Option.none(),
+  );
+
 describe("AbsenceInput.startDays", () => {
   it("runs from the device's oldest lesson to the last day the school published", () => {
     expect(days.range).toEqual({ start: date("2026-11-16"), end: date("2026-11-20") });
@@ -91,9 +99,44 @@ describe("AbsenceInput.startDays", () => {
   });
 });
 
+describe("AbsenceInput.reach", () => {
+  const past = { dates: { start: date("2026-02-01"), end: date("2026-07-31") } };
+
+  it("offers the term's days the device holds lessons of", () => {
+    expect(open(AbsenceInput.reach(book(winter.id), Option.some(days))).range).toEqual({
+      start: date("2026-11-16"),
+      end: date("2026-11-20"),
+    });
+  });
+
+  it("says why a term can take no day", () => {
+    expect(AbsenceInput.reach(past, Option.some(days))._tag).toBe("Forgotten");
+    expect(AbsenceInput.reach(book(summer.id), Option.some(days))._tag).toBe("Unpublished");
+    expect(AbsenceInput.reach(book(winter.id), Option.none())._tag).toBe("NoLessons");
+  });
+
+  it("opens a term that ended on its last weekday the device still holds", () => {
+    // Lessons from 25 January on, read on 3 February: the first Halbjahr ended on a Sunday.
+    const late = { ...plan, lessons: [lesson("2027-01-25", "ma-1")], coveredUntil: undefined };
+
+    const winterDays = open(
+      AbsenceInput.reach(book(winter.id), AbsenceInput.startDays(books, late)),
+    );
+
+    expect(winterDays.range).toEqual({ start: date("2027-01-25"), end: date("2027-01-31") });
+    expect(AbsenceInput.values({}, date("2027-02-03"), winterDays)).toEqual({
+      start: date("2027-01-29"),
+      end: date("2027-01-29"),
+      reason: "",
+    });
+  });
+});
+
 describe("AbsenceInput.values", () => {
+  const winterDays = open(AbsenceInput.reach(book(winter.id), Option.some(days)));
+
   const values = (today: string, touched: AbsenceInput.Draft = {}) => {
-    const { start, end } = AbsenceInput.values(touched, date(today), books, days);
+    const { start, end } = AbsenceInput.values(touched, date(today), winterDays);
 
     return `${CivilTime.format(start)} ${CivilTime.format(end)}`;
   };
@@ -125,16 +168,13 @@ describe("AbsenceInput.values", () => {
     expect(values(today, touched)).toEqual(is);
   });
 
-  it("ends a range in the first day's term", () => {
-    const summerDays = Option.getOrThrow(
-      AbsenceInput.startDays(books, { ...plan, coveredUntil: undefined }),
-    );
+  it("ends a range in the term", () => {
+    const allDays = AbsenceInput.startDays(books, { ...plan, coveredUntil: undefined });
 
     const { end } = AbsenceInput.values(
       { start: date("2027-01-29"), end: date("2027-02-02") },
       date("2027-01-29"),
-      books,
-      summerDays,
+      open(AbsenceInput.reach(book(winter.id), allDays)),
     );
 
     expect(CivilTime.format(end)).toBe("2027-01-29");
@@ -145,8 +185,8 @@ describe("AbsenceInput.offered and decode", () => {
   const sheet = (range: string, touched: AbsenceInput.Draft = {}) => {
     const [start = "", end = start] = range.split(" ");
     const values = { start: date(start), end: date(end), reason: touched.reason ?? "" };
-    const term = AbsenceInput.termOf(books, values);
-    const courses = AbsenceInput.offered(plan, Option.getOrThrow(term), values, touched, names);
+    const term = book(winter.id);
+    const courses = AbsenceInput.offered(plan, term, values, touched, names);
 
     return {
       courses: courses.map(
