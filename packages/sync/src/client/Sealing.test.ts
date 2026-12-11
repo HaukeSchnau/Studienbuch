@@ -83,17 +83,17 @@ const replicate = (remote: Parameters<SyncClient.Interface["replicate"]>[0]) =>
 
 const create = (id: string, title: string) =>
   Effect.flatMap(SyncClient.Service, (sync) =>
-    sync.mutate(Notes.create, { notebook: "nb-lena", id, title }),
+    sync.mutate(Notes.create, { notebook: "nb-lena", id: Notes.NoteId.make(id), title }),
   );
 
 const rename = (id: string, title: string) =>
   Effect.flatMap(SyncClient.Service, (sync) =>
-    sync.mutate(Notes.rename, { notebook: "nb-lena", id, title }),
+    sync.mutate(Notes.rename, { notebook: "nb-lena", id: Notes.NoteId.make(id), title }),
   );
 
 const pin = (id: string, title: string) =>
   Effect.flatMap(SyncClient.Service, (sync) =>
-    sync.mutate(Notes.pin, { notebook: "nb-lena", id, title }),
+    sync.mutate(Notes.pin, { notebook: "nb-lena", id: Notes.PinId.make(id), title }),
   );
 
 const pins = Effect.flatMap(DeviceDatabase.make, (db) => db.select().from(NotesDevice.Pin));

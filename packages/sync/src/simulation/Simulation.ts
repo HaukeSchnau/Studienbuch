@@ -327,12 +327,16 @@ const calmFor = Duration.seconds(5);
 const restLimit = Duration.minutes(10);
 
 /** A fresh note id: random, as encrypted rows' ids are, so the server can't date them. */
-const noteId = Effect.map(World.uuid, (id) => `note-${id}`);
+const noteId = Effect.map(World.uuid, (id) => Planner.NoteId.make(`note-${id}`));
 
 /** The id of the device's `pick`th note in id order, if it has any. */
 const picked = (device: World.Device, pick: number) =>
   device.sql(device.notes).pipe(
-    Effect.map((ids) => (ids.length === 0 ? undefined : ids[pick % ids.length])),
+    Effect.map((ids) => {
+      const id = ids[pick % ids.length];
+
+      return id === undefined ? undefined : Planner.NoteId.make(id);
+    }),
     Effect.orDie,
   );
 
