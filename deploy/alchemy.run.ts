@@ -124,9 +124,14 @@ const deploy = Effect.fn(function* (environment: Environments.Environment) {
   }
   if (environment.kind === "preview") yield* previewOrSkip(environment.stage);
 
+  // Only main's beta deploy gets the signed updates, as an artifact of its own (.calder/ci.ts).
+  const updates = yield* Config.option(Config.String("CALDER_UPDATES"));
   const server = yield* Platform.service(
     environment,
-    release,
+    Option.match(updates, {
+      onNone: () => release,
+      onSome: (path) => ({ ...release, updates: path }),
+    }),
     environment.kind === "preview" ? yield* previewSecrets : Platform.sopsSecrets(environment),
   );
 

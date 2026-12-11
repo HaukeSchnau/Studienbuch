@@ -13,6 +13,7 @@
     "import:eval": "node src/import/evaluation/main.ts",
     "synthetic:calibrate": "node src/import/synthetic/main.ts calibrate",
     "synthetic:generate": "node src/import/synthetic/main.ts generate",
+    "updates:sign": "node src/updates/main.ts sign",
     "start": "node src/main.ts"
   },
   "dependencies": {
