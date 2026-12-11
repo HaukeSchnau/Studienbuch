@@ -129,13 +129,21 @@ const isTransient = (error: SendFailed) =>
     ? error.code === "ECONNECTION" || error.code === "ESOCKET"
     : error.responseCode >= 400 && error.responseCode < 500;
 
+// RFC 3463's permanent statuses that say the destination doesn't exist: no such mailbox, no such
+// domain, moved without a forwarding address, and a domain that takes no mail (RFC 7505).
+const noSuchDestination = new Set(["5.1.1", "5.1.2", "5.1.6", "5.1.10"]);
+
 /**
- * The recipient's address takes no mail: a permanent reply to RCPT TO with an addressing status
- * (5.1.x), such as 5.1.1 for no such mailbox. A server that turns a recipient down for its own
- * reasons, such as 5.7.1 for relaying denied or any 4xx, answers otherwise.
+ * The recipient's address takes no mail: a permanent reply to RCPT TO whose status says the
+ * destination doesn't exist. Any other refusal, such as 5.7.1 for relaying denied, 5.1.8 for our
+ * sender's domain, or any 4xx, may be the relay's or ours.
  */
 export const refusedRecipient = (error: SendFailed) =>
-  error.command === "RCPT TO" && error.status?.startsWith("5.1.") === true;
+  error.command === "RCPT TO" &&
+  error.responseCode !== undefined &&
+  error.responseCode >= 500 &&
+  error.status !== undefined &&
+  noSuchDestination.has(error.status);
 
 /** Tries `attempt` up to three times while it fails transiently, and gives up after `sendTimeout`. */
 export const retried = (attempt: Effect.Effect<void, SendFailed>) =>

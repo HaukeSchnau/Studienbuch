@@ -71,7 +71,8 @@ describe("InactiveAccounts.step", () => {
       late: stepOn(standing(address), "2027-01-10"),
       mailed: ["2026-12-05", "2027-01-02", "2027-01-03"].map((today) => stepOn(mailed, today)),
       mailedLate: stepOn(standing({ ...address, warnedFor: "2027-02-09" }), "2027-01-10"),
-      // Its address took no mail: the mail goes again daily, and the day stays.
+      // Its address took no mail: the mail goes again daily and still gives 30 days if a server
+      // takes it, and otherwise the day stays.
       refused: ["2026-12-05", "2027-01-02", "2027-01-03"].map((today) => stepOn(refused, today)),
     }).toEqual({
       before: "Wait",
@@ -79,7 +80,7 @@ describe("InactiveAccounts.step", () => {
       late: "Warn for 2027-02-09",
       mailed: ["Wait", "Wait", "Delete"],
       mailedLate: "Wait",
-      refused: ["Warn for 2027-01-03", "Warn for 2027-01-03", "Delete"],
+      refused: ["Warn for 2027-01-04", "Warn for 2027-02-01", "Delete"],
     });
   });
 

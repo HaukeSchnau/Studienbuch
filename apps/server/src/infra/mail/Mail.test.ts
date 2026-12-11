@@ -118,6 +118,8 @@ describe("Mail", () => {
             "relaying denied",
             "backend unavailable",
             "no status",
+            "temporary",
+            "bad sender domain",
             "refuse sender",
           ] as const,
           (greeting) =>
@@ -130,6 +132,8 @@ describe("Mail", () => {
 
         assert.deepStrictEqual(refusals.map(Mail.refusedRecipient), [
           true,
+          false,
+          false,
           false,
           false,
           false,
@@ -164,7 +168,9 @@ type Greeting =
   | "no such mailbox"
   | "relaying denied"
   | "backend unavailable"
-  | "no status";
+  | "no status"
+  | "temporary"
+  | "bad sender domain";
 
 /** The reply to RCPT TO of a server that refuses the recipient. */
 const recipientReplies: Partial<Record<Greeting, string>> = {
@@ -172,6 +178,9 @@ const recipientReplies: Partial<Record<Greeting, string>> = {
   "relaying denied": "550 5.7.1 Relaying denied",
   "backend unavailable": "451 4.3.0 Relay backend unavailable",
   "no status": "550 No such mailbox",
+  temporary: "451 5.1.1 Try again later",
+  // Postfix may answer for the sender at RCPT TO (smtpd_delay_reject).
+  "bad sender domain": "501 5.1.8 Sender address rejected: Domain not found",
 };
 
 const decodeAddress = Schema.decodeUnknownEffect(Schema.Struct({ port: Schema.Int }));

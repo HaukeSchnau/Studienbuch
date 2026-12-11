@@ -59,7 +59,13 @@ const decodeStandings = Schema.decodeUnknownEffect(Schema.Array(Standing));
 /** What the sweep does with an account today. */
 export type Step = Data.TaggedEnum<{
   Wait: {};
-  Warn: { readonly to: string; readonly deletion: CivilTime.PlainDate };
+  Warn: {
+    readonly to: string;
+    /** The day the mail names, 30 days on at least, which holds once a server takes it. */
+    readonly deletion: CivilTime.PlainDate;
+    /** The day the account goes if the address takes no mail, which a first refusal fixes. */
+    readonly ifRefused: CivilTime.PlainDate;
+  };
   Delete: {};
 }>;
 
@@ -112,10 +118,15 @@ export const step = (standing: Standing, today: CivilTime.PlainDate): Step => {
 
   if (mail === "no address" || mail === "sent") return Step.Wait();
 
+  const earliest = CivilTime.addDays(today, Inactivity.warningDays);
+  const named = onOrAfter(deletion, earliest) ? deletion : earliest;
+
   return Option.match(standing.email, {
     onNone: () => Step.Wait(),
     onSome: (to) =>
-      onOrAfter(today, Inactivity.warningDay(deletion)) ? Step.Warn({ to, deletion }) : Step.Wait(),
+      onOrAfter(today, Inactivity.warningDay(deletion))
+        ? Step.Warn({ to, deletion: named, ifRefused: deletion })
+        : Step.Wait(),
   });
 };
 
@@ -252,13 +263,12 @@ const apply = Effect.fn("InactiveAccounts.apply")(function* (
     ),
   );
 
-  const named = CivilTime.format(next.deletion);
-
   // An account that never had a session gets its row here, dated as the sweep read it.
   yield* sql`
     insert into account_activity (account_id, active_on, warned_for, refused_for)
     values (${account}, ${CivilTime.format(standing.activeOn)}::date,
-      ${refused ? null : named}::date, ${refused ? named : null}::date)
+      ${refused ? null : CivilTime.format(next.deletion)}::date,
+      ${refused ? CivilTime.format(next.ifRefused) : null}::date)
     on conflict (account_id) do update
     set warned_for = coalesce(excluded.warned_for, account_activity.warned_for),
       refused_for = coalesce(excluded.refused_for, account_activity.refused_for)
