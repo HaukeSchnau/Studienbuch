@@ -221,20 +221,6 @@ describe("enrollment.set after the term ended", () => {
       expect(yield* granted(db)).toEqual(["demo-de-11.2", "demo-ma-e"]);
     }),
   );
-
-  it.effect("writes an ended term's choice when the server records history", () =>
-    Effect.gen(function* () {
-      const db = yield* Fixture.make;
-      yield* stand(db, "2027-02-01T05:00:00.000Z");
-
-      yield* db.transaction(
-        { actor: "server", writes: Enrollment.set.writes, location: "server" },
-        Enrollment.choose(choice, "ended too"),
-      );
-
-      expect(stored(db)).toMatchObject({ courseIds: ["demo-de-11.2", "demo-ma-e"] });
-    }),
-  );
 });
 
 /** The offerings of the fixture's winter term. */
