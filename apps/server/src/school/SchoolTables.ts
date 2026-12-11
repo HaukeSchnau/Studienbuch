@@ -1,4 +1,5 @@
 import { Tables } from "@stu/sync/server";
+import { sql } from "drizzle-orm";
 import {
   date,
   foreignKey,
@@ -78,9 +79,17 @@ export const accessReservation = pgTable(
     signUps: integer("sign_ups").notNull().default(0),
     spentAt: timestamp("spent_at", { withTimezone: true, mode: "date" }),
     spentBy: text("spent_by"),
+    /**
+     * The account a passkey sign-up made with the spent use, until its admission commits. Better
+     * Auth makes that account in its own transaction, so the admission can fail after it.
+     */
+    pendingAccount: text("pending_account"),
   },
   (table) => [
     index("access_reservation_code").on(table.codeId),
+    index("access_reservation_pending")
+      .on(table.pendingAccount)
+      .where(sql`pending_account is not null`),
     foreignKey({ columns: [table.codeId], foreignColumns: [accessCode.id] }).onDelete("cascade"),
   ],
 );

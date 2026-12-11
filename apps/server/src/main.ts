@@ -46,6 +46,7 @@ import { KeyStore } from "./keys/KeyStore.ts";
 import { Health } from "./routes/Health.ts";
 import { DevServers } from "./routes/DevServers.ts";
 import { Rpc } from "./routes/Rpc.ts";
+import { AccessCodes } from "./school/AccessCodes.ts";
 import { AccessCommand } from "./school/AccessCommand.ts";
 import { SchoolWipe } from "./school/SchoolWipe.ts";
 import { WebBuilds } from "./routes/WebBuilds.ts";
@@ -150,6 +151,7 @@ const serve = Effect.gen(function* () {
         "inactive-accounts": InactiveAccounts.layer.pipe(
           Layer.provide([Mail.layer, Deletion.ended]),
         ),
+        admissions: AccessCodes.layer,
       }),
     ),
   );
