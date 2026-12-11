@@ -994,6 +994,73 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           }),
       );
 
+      // Every tester and App Review share a persona, so none of them may lock out the others (D98).
+      it.effect("keeps a demo account's password and every other device's session", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const resolver = yield* Ports.SessionResolver;
+          const email = "lena.demo@example.org";
+          const first = yield* signUp(email);
+          const second = yield* call("POST", "/sign-in/email", { body: { email, password } });
+          const user = yield* userOf(email);
+          const other = yield* resolver.resolve(bearer(second.token ?? ""));
+
+          const [raw] = yield* sql<{ readonly token: string }>`
+            select token from auth_session
+            where id = ${Option.getOrElse(
+              Option.map(other, (found) => found.sessionId),
+              () => "",
+            )}
+          `;
+
+          yield* sql`insert into demo_account (account_id, persona) values (${user?.id ?? ""}, 'auth-test')`;
+
+          const refused = yield* Effect.forEach(
+            [
+              call("POST", "/change-password", {
+                token: first,
+                body: { currentPassword: password, newPassword: "noch-laenger-456" },
+              }),
+              call("POST", "/revoke-session", { token: first, body: { token: raw?.token ?? "" } }),
+              call("POST", "/revoke-sessions", { token: first, body: {} }),
+              call("POST", "/revoke-other-sessions", { token: first, body: {} }),
+            ],
+            (answer) => Effect.map(answer, ({ status, json }) => ({ status, json })),
+            { concurrency: 1 },
+          );
+
+          // The jobs run in order; once this one mailed, the demo account's is done.
+          yield* call("POST", "/email-otp/request-password-reset", { body: { email } });
+          yield* signUp("lena.notdemo@example.org");
+          yield* call("POST", "/email-otp/request-password-reset", {
+            body: { email: "lena.notdemo@example.org" },
+          });
+          yield* resetMailTo("lena.notdemo@example.org");
+
+          const signedOut = yield* call("POST", "/sign-out", { body: {}, token: first });
+
+          const again = yield* call("POST", "/sign-in/email", { body: { email, password } });
+
+          assert.deepStrictEqual(
+            refused,
+            refused.map(() => ({
+              status: 403,
+              json: {
+                code: "DEMO_ACCOUNT",
+                message:
+                  "Every tester shares this demo account, so it keeps its password and sessions",
+              },
+            })),
+          );
+          // Only the sign-up's code.
+          assert.strictEqual(yield* mailCount(email), 1);
+          assert.isTrue(Option.isSome(yield* resolver.resolve(bearer(second.token ?? ""))));
+          assert.strictEqual(signedOut.status, 200);
+          assert.isTrue(Option.isNone(yield* resolver.resolve(bearer(first))));
+          assert.strictEqual(again.status, 200);
+        }),
+      );
+
       // The answer, and how long it takes, must not tell whether an address has an account.
       it.effect("answers an unknown address as it answers a known one, and mails nobody", () =>
         Effect.gen(function* () {
