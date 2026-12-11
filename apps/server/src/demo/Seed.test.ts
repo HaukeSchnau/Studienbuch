@@ -833,6 +833,33 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
     }),
   );
 
+  it.effect("a term that begins within a school week writes every persona again", () =>
+    Effect.gen(function* () {
+      // Monday, January 31, 1972, the first Halbjahr's last day.
+      yield* TestClock.adjust("760 days");
+
+      const seeded = yield* Effect.gen(function* () {
+        yield* seedWith({});
+        // Tuesday, the second Halbjahr's first day.
+        yield* TestClock.adjust("1 day");
+        const tuesday = yield* seedWith({});
+        yield* TestClock.adjust("1 hour");
+        const again = yield* seedWith({});
+
+        return {
+          written: [tuesday.written, again.written],
+          terms: [tuesday.term, again.term],
+          mia: yield* notebookOf("mia"),
+          seed: yield* seedOf("mia"),
+        };
+      }).pipe(Effect.provide(following));
+
+      expect(seeded.written).toEqual([["lena", "tom", "mia"], []]);
+      expect(seeded.terms).toEqual(["1971-2", "1971-2"]);
+      expect(seeded.mia).toEqual(seeded.seed);
+    }),
+  );
+
   it.effect("never writes a notebook that isn't a persona's, at the demo school either", () =>
     Effect.gen(function* () {
       const seeded = yield* Effect.gen(function* () {

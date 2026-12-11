@@ -1,7 +1,7 @@
 /**
  * The demo notebooks' Kurswahlen and content, sealed as the persona's device would (D55, ADR 0027)
- * and checked by the engine's push as its commands. A new school week, or a seed that writes
- * otherwise than the one that wrote them, replaces them, testers' changes and all (M6.6).
+ * and checked by the engine's push as its commands. A new school week or term, or a seed that
+ * writes otherwise than the one that wrote them, replaces them, testers' changes and all (M6.6).
  */
 import { Demo } from "@stu/api/Demo";
 import {
@@ -482,6 +482,7 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
  * in the terms before it since last school year, which stay readable, and its notebook's rows.
  */
 export interface Content {
+  readonly term: Term.Id;
   readonly choices: ReadonlyArray<Schools.Choice>;
   readonly rows: ReadonlyArray<Row>;
 }
@@ -499,7 +500,7 @@ export const content = Effect.fn("DemoNotebooks.content")(function* (
     DemoSchool.choice(of, term),
   ];
 
-  return { choices, rows: yield* rows(persona, day, term, past, choices) } satisfies Content;
+  return { term, choices, rows: yield* rows(persona, day, term, past, choices) } satisfies Content;
 });
 
 /** The SHA-256 of the content as canonical JSON, in hex. */
@@ -680,12 +681,14 @@ const enroll = Effect.fn("DemoNotebooks.enroll")(function* (
 });
 
 /**
- * Whether the persona still holds what the seed wrote: written in `today`'s school week, by a seed
- * that writes the same content for that day as this one. Testers' changes don't count.
+ * Whether the persona still holds what the seed wrote: written in the school week and term of
+ * `now`'s day, by a seed that writes the same content for that day as this one. A term can begin
+ * within a week. Testers' changes don't count.
  */
 const current = Effect.fn("DemoNotebooks.current")(function* (
   persona: Demo.Persona,
   today: CivilTime.PlainDate,
+  now: Content,
 ) {
   const seeded = yield* DemoAccounts.seeded(persona);
 
@@ -693,8 +696,9 @@ const current = Effect.fn("DemoNotebooks.current")(function* (
   const { sha256, on } = seeded.value;
 
   if (CivilTime.order(Timetable.schoolWeek(on), Timetable.schoolWeek(today)) !== 0) return false;
+  const then = yield* content(persona, on);
 
-  return (yield* fingerprint(yield* content(persona, on))) === sha256;
+  return then.term === now.term && (yield* fingerprint(then)) === sha256;
 });
 
 /**
@@ -708,8 +712,9 @@ export const follow = Effect.fn("DemoNotebooks.follow")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  if (yield* current(persona, today)) return false;
   const now = yield* content(persona, today);
+
+  if (yield* current(persona, today, now)) return false;
   const sha256 = yield* fingerprint(now);
 
   // A command the server refuses takes everything back, so the next seed tries again whole.
