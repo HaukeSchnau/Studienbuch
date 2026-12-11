@@ -40,7 +40,7 @@ const dataOf = Effect.fn("RetentionSweepTest.dataOf")(function* (
     id: school,
     school: { name: "Retention", timeZone: School.defaultTimeZone },
     today,
-    gradeLevel: 11,
+    gradeLevels: [11],
     subjects,
   });
 
@@ -101,11 +101,13 @@ const keysOn = (ops: ReturnType<typeof lessonOps>, days: ReadonlyArray<string>, 
 /** A day's read of one class's timetable, as a run stores it. */
 const dayRead = (day: string) => ({ path: "10/entries/CLASS/111", day, body: { days: [] } });
 
+const database = Pull.layer(Studienbuch.schema.contract).pipe(
+  Layer.provideMerge(SchoolTesting.database),
+);
+
 describe.skipIf(Postgres18.socket === null)("RetentionSweep on PostgreSQL 18", () => {
   // The live clock, moved to each slot (`ImportTesting.at`).
-  layer(Pull.layer(Studienbuch.schema.contract).pipe(Layer.provideMerge(SchoolTesting.database)), {
-    excludeTestServices: true,
-  })((it) => {
+  layer(database, { excludeTestServices: true })((it) => {
     it.effect(
       "with the import paused for six weeks, deletes day 29, keeps day 28, and prunes reads past 35 days",
       () =>
@@ -278,7 +280,11 @@ describe.skipIf(Postgres18.socket === null)("RetentionSweep on PostgreSQL 18", (
         });
       }),
     );
+  });
 
+  // A database of its own, so each of its 43 slots sweeps its one school and not every school the
+  // tests above left.
+  layer(database, { excludeTestServices: true })((it) => {
     it.effect(
       "a device offline through six weeks of daily sweeps gets exactly their tombstones",
       () =>

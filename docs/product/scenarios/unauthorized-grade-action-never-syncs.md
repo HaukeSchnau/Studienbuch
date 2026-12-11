@@ -1,8 +1,16 @@
 # Reject an unauthorized grade action without replaying it
 
-Status: accepted
+Status: accepted; waits for roadmap item Later.1, which brings accounts that confirm a student's grades. Whether anyone else restores one is still open
 Platforms: Android, iOS
 Confidence: established
+
+## Until Later.1
+
+Only the student's own account writes their grades today, and no one approves or restores one. The
+guard this contract needs is in place: a device runs each change against its own rows and refuses it
+before the outbox when the account's role in that space may not write the rows it touched. The
+server checks again: membership and, for encrypted rows it can't read, whether the role may write
+encrypted rows in that space at all. A refused change never syncs, and the rows stay as they were.
 
 ## Rule
 
@@ -33,6 +41,9 @@ Side effects: Clear the fixture account session and authorization error
 
 ## Sources
 
+- `packages/sync/src/client/SyncClient.ts` (`queue`, with `Sync.mayWrite`): today's guard on the
+  device
+- `packages/sync/src/server/SealCommand.ts` (with `Sync.maySeal`): today's guard on the server
 - `react-native:Studienbuch-Legacy/packages/app-mobile/src/utils/sync-lifecycle.ts:50`
 - `react-native:Studienbuch-Legacy/packages/app-mobile/maestro/flows/sync-lifecycle-sensitive-auth-reconnect.yml:16`
 - `react-native:Studienbuch-Legacy/docs/adr/0001-standalone-api-mobile-priority.md:72`

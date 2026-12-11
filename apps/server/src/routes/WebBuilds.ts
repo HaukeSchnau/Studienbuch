@@ -1,5 +1,9 @@
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
+import * as Arr from "effect/Array";
+import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
+import * as Base64 from "effect/encoding/Base64";
+import * as FileSystem from "effect/FileSystem";
 import * as Hash from "effect/Hash";
 import * as Etag from "effect/http/Etag";
 import * as Headers from "effect/http/Headers";
@@ -10,6 +14,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpStaticServer from "effect/http/HttpStaticServer";
+import * as Order from "effect/Order";
 import * as Path from "effect/Path";
 import { Deployment } from "../infra/config/Deployment.ts";
 
@@ -23,25 +28,67 @@ export interface Roots {
 const immutable = "public, max-age=31536000, immutable";
 const revalidate = "no-cache";
 
-// The app's own files and its server only. RNW and Expo write inline styles, and the database's
-// wasm needs `wasm-unsafe-eval`. A script injected into the page could still use the browser's
-// keys (IndexedDbKeychain.ts), so this is what keeps the notebook's plaintext on the device.
-const appPolicy = [
-  "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self' data:",
-  "connect-src 'self'",
-  "worker-src 'self'",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'self'",
-  "frame-ancestors 'self'",
-].join("; ");
+// Each page may load only this origin's files and talk only to its server. RNW writes inline styles
+// and style attributes. A script injected into any page of this origin could use the browser's keys
+// (IndexedDbKeychain.ts) and database, which every page shares, so every page gets a policy.
+const policy = (sources: { readonly script: string; readonly img: string }) =>
+  [
+    "default-src 'self'",
+    `script-src ${sources.script}`,
+    "style-src 'self' 'unsafe-inline'",
+    `img-src ${sources.img}`,
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "worker-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'self'",
+  ].join("; ");
 
-const withAppPolicy = <E, R>(serve: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>
-  Effect.map(serve, HttpServerResponse.setHeader("content-security-policy", appPolicy));
+// The database's wasm needs `wasm-unsafe-eval`.
+const appPolicy = policy({ script: "'self' 'wasm-unsafe-eval'", img: "'self' data: blob:" });
+
+const inlineScript = /<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g;
+
+// TanStack Start writes its bootstrap and scroll restoration into each prerendered page as inline
+// scripts. The pages allow exactly those, by the hashes of the files this server serves.
+const webPolicy = Effect.fnUntraced(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const crypto = yield* Crypto.Crypto;
+  const files = yield* fs.readDirectory(root, { recursive: true });
+
+  const pages = yield* Effect.forEach(
+    files.filter((file) => file.endsWith(".html")),
+    (file) => fs.readFileString(path.join(root, file)),
+    { concurrency: "unbounded" },
+  );
+
+  const scripts = pages.flatMap((html) =>
+    Array.from(html.matchAll(inlineScript), ([, script = ""]) => script),
+  );
+
+  const hashes = yield* Effect.forEach(
+    Arr.dedupe(scripts),
+    (script) =>
+      Effect.map(
+        crypto.digest("SHA-256", new TextEncoder().encode(script)),
+        (digest) => `'sha256-${Base64.encode(digest)}'`,
+      ),
+    { concurrency: "unbounded" },
+  );
+
+  return policy({
+    script: ["'self'", ...Arr.sort(hashes, Order.String)].join(" "),
+    img: "'self' data:",
+  });
+});
+
+const withPolicy =
+  (csp: string) =>
+  <E, R>(serve: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>
+    Effect.map(serve, HttpServerResponse.setHeader("content-security-policy", csp));
 
 const isNotFound = (error: HttpServerError.HttpServerError) =>
   error.reason._tag === "RouteNotFound";
@@ -107,13 +154,12 @@ export const layer = (roots: Roots) =>
         );
 
       const app = router.prefixed("/app");
+      const withAppPolicy = withPolicy(appPolicy);
       const appAssets = withAppPolicy(yield* files({ root: roots.app, cacheControl: immutable }));
       yield* app.add("GET", "/_expo/static/*", appAssets);
       yield* app.add("GET", "/assets/*", appAssets);
 
-      const appPages = withAppPolicy(
-        yield* files({ root: roots.app, spa: true, cacheControl: revalidate }),
-      );
+      const appPages = yield* files({ root: roots.app, spa: true, cacheControl: revalidate });
 
       // A link to /app moves to /app/ for good, query and all. The service worker may also answer
       // /app itself, so it starts offline from there too, which its file under /app/ alone can't.
@@ -138,7 +184,7 @@ export const layer = (roots: Roots) =>
             status: 308,
             headers: { "cache-control": "public, max-age=31536000" },
           });
-        }),
+        }).pipe(withAppPolicy),
       );
 
       const consoleShell = {
@@ -148,11 +194,12 @@ export const layer = (roots: Roots) =>
         cacheControl: revalidate,
       };
 
-      yield* router.add("GET", "/console/*", yield* files(consoleShell));
+      const withWebPolicy = withPolicy(yield* webPolicy(roots.web));
+      yield* router.add("GET", "/console/*", withWebPolicy(yield* files(consoleShell)));
       yield* router.add(
         "GET",
         "/assets/*",
-        yield* files({ root: roots.web, cacheControl: immutable }),
+        withWebPolicy(yield* files({ root: roots.web, cacheControl: immutable })),
       );
 
       const page = yield* handler({ root: roots.web, cacheControl: revalidate });
@@ -182,7 +229,7 @@ export const layer = (roots: Roots) =>
             (previous, candidate) => Effect.catchIf(previous, isNotFound, () => serve(candidate)),
             serve(first),
           );
-        }).pipe(Effect.catch(HttpServerRespondable.toResponse)),
+        }).pipe(Effect.catch(HttpServerRespondable.toResponse), withWebPolicy),
       );
     }),
   );

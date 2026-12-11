@@ -32,7 +32,9 @@ const committed = <T>(
   request: (store: IDBObjectStore) => IDBRequest<T>,
 ) =>
   Effect.callback<T, DOMException | null>((resume) => {
-    const transaction = database.transaction(entries, mode);
+    // A committed write survives a crash of the system: the plaintext database goes only once its
+    // new key is stored (database.web.ts).
+    const transaction = database.transaction(entries, mode, { durability: "strict" });
     const pending = request(transaction.objectStore(entries));
 
     transaction.addEventListener("complete", () => resume(Effect.succeed(pending.result)));
