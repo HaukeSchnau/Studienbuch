@@ -2,10 +2,12 @@ import * as PgClient from "@effect/sql-pg/PgClient";
 import * as PgDrizzle from "drizzle-orm/effect-postgres";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import { Pool } from "pg";
 
 /**
@@ -44,25 +46,67 @@ export const connections = Config.schema(
  */
 export const startupOptions = "-c datestyle=ISO,YMD";
 
-const make = (process: "serve" | "command") =>
-  Layer.effect(Drizzle)(PgDrizzle.makeWithDefaults()).pipe(
-    Layer.provideMerge(
-      PgClient.layerConfig({
-        url: Config.Redacted("DATABASE_URL"),
-        maxConnections: Config.map(connections, (pools) => pools[process]),
-        startupOptions: Config.succeed(startupOptions),
-      }),
-    ),
-  );
+/**
+ * How long a `serve` or Better Auth session waits, in ms, so a held lock ends in a `Retry` instead
+ * of a push that never answers. A transaction that needs longer raises them (`waitLonger`). The
+ * command pool has none: an operator watches its runs.
+ */
+export const limits = {
+  /** A push holds its locks for about 1 s at most in a school-sized stress case. */
+  lock: 5_000,
+  /** Counts a lock wait too, so it stays above `lock`. The longest statement takes about 2 s. */
+  statement: 15_000,
+  /** Frees the locks of a transaction whose fiber stopped between statements. */
+  idleInTransaction: 15_000,
+  /** Twice `lock`, so a pool full of lock waiters drains before a checkout gives up. */
+  serveCheckout: 10_000,
+  /**
+   * Card sign-in makes two Better Auth calls inside a `serve` transaction
+   * (`CardLogins.signingIn`), so two of these fit in `idleInTransaction`.
+   */
+  authCheckout: 5_000,
+};
+
+/**
+ * Raises the limits for the rest of the caller's transaction, which waits longer than a push may:
+ * for a publish, which holds its school's lock and rows for about 20 s at school size, or for
+ * Better Auth's calls on its own pool.
+ */
+export const waitLonger = Effect.flatMap(
+  SqlClient.SqlClient,
+  (sql) => sql`
+    select set_config('lock_timeout', '1min', true), set_config('statement_timeout', '2min', true),
+      set_config('idle_in_transaction_session_timeout', '1min', true)
+  `,
+);
+
+const pool = (process: "serve" | "command") => ({
+  url: Config.Redacted("DATABASE_URL"),
+  maxConnections: Config.map(connections, (pools) => pools[process]),
+  startupOptions: Config.succeed(startupOptions),
+});
+
+const withDrizzle = <E, R>(client: Layer.Layer<PgClient.PgClient | SqlClient.SqlClient, E, R>) =>
+  Layer.effect(Drizzle)(PgDrizzle.makeWithDefaults()).pipe(Layer.provideMerge(client));
 
 /**
  * Postgres from `DATABASE_URL`: `SqlClient`, `PgClient` and `Drizzle`, for `serve`. The URL must
  * reach a session, not a transaction pooler, because advisory locks and `LISTEN` need one.
  */
-export const layer = make("serve");
+export const layer = withDrizzle(
+  PgClient.layerConfig({
+    ...pool("serve"),
+    startupParameters: Config.succeed({
+      lock_timeout: `${limits.lock}`,
+      statement_timeout: `${limits.statement}`,
+      idle_in_transaction_session_timeout: `${limits.idleInTransaction}`,
+    }),
+    acquireTimeout: Config.succeed(Duration.millis(limits.serveCheckout)),
+  }),
+);
 
 /** The same for `prepare`, `verify` and the console, which run one statement after another. */
-export const commandLayer = make("command");
+export const commandLayer = withDrizzle(PgClient.layerConfig(pool("command")));
 
 /** Better Auth's own pool, beside Effect's client: auth queries are rare (stack.md). */
 export const authPool = Effect.gen(function* () {
@@ -71,7 +115,16 @@ export const authPool = Effect.gen(function* () {
 
   return yield* Effect.acquireRelease(
     Effect.sync(
-      () => new Pool({ connectionString: Redacted.value(url), max: auth, options: startupOptions }),
+      () =>
+        new Pool({
+          connectionString: Redacted.value(url),
+          max: auth,
+          options: startupOptions,
+          lock_timeout: limits.lock,
+          statement_timeout: limits.statement,
+          idle_in_transaction_session_timeout: limits.idleInTransaction,
+          connectionTimeoutMillis: limits.authCheckout,
+        }),
     ),
     (pool) => Effect.promise(() => pool.end()),
   );

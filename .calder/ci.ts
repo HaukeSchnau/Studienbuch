@@ -418,9 +418,9 @@ const runtimeAndroid = Expo.runtimeVersion("android", { ...app, shell, setup: in
 /**
  * The store builds are keyed by the fingerprint and, while there are no over-the-air updates (D94),
  * by everything the app bundles too: a new build is then the only way new JavaScript reaches testers.
- * Once M5.16's update server ships JavaScript, drop `inputs` so only a native change rebuilds. Calder
- * reuses a key it built before, even in `calder rerun --force`, so a revert to such a tree uploads
- * nothing unless it also raises the version in apps/app/package.json, which the fingerprint hashes.
+ * Once M5.16's update server ships JavaScript, drop `inputs` so only a native change rebuilds. A push
+ * that leaves the key as the last upload's takes that result and uploads nothing; any other key,
+ * a revert's included, builds and uploads.
  */
 const store = { ...app, shell, inputs: Files.workspace("apps/app") };
 
@@ -447,6 +447,10 @@ const storeBuilds = (ready: Step.Any) => [
     keystore: "play-upload-keystore",
     password: "play-upload-password",
     serviceAccount: "play-service-account",
+    // A Play build takes 16 to 40 minutes on the tower, longer than main stays still on a busy day, so
+    // a superseded run's build uploads and the newest waiting run builds next (11.12.: stopping them
+    // left Play without an upload from 13:21 to 16:00).
+    finishesWhenSuperseded: true,
     // Play requires `changesNotSentForReview: true` while the live "IGS Lilienthal" record has a
     // rejected change, and refuses it otherwise. Before setting it again, read the record's Publishing
     // overview and ask Hauke (D106).

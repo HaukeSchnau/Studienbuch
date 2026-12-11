@@ -41,15 +41,21 @@ export class NotFound extends Schema.TaggedError<NotFound, { readonly brand: uni
   {},
 ) {}
 
+/** A demo persona that every tester shares, so nobody signs out another tester's device (D98). */
+export class DemoAccount extends Schema.TaggedError<
+  DemoAccount,
+  { readonly brand: unique symbol }
+>()("Devices.DemoAccount", {}) {}
+
 export const Rpcs = RpcGroup.make(
   /** The account's sessions that haven't expired, the oldest sign-in first. */
   Rpc.make("Devices.list", { success: Schema.Array(Device), error: SignedOut }),
   /**
    * Ends another device's session. The device wipes itself when it next reaches the server
-   * (`AccountDeletion.endedBy`).
+   * (`AccountDeletion.endedBy`). A demo persona's refuses (`DemoAccount`).
    */
   Rpc.make("Devices.remove", {
     payload: { id: Schema.String },
-    error: Schema.Union([SignedOut, NotFresh, NotFound]),
+    error: Schema.Union([SignedOut, NotFresh, NotFound, DemoAccount]),
   }),
 );

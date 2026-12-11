@@ -15,7 +15,7 @@ describe.skipIf(Postgres18.socket === null)("CompactionJob on PostgreSQL 18", ()
   layer(Layer.provideMerge(Deletion.accounts, SchoolTesting.database), {
     excludeTestServices: true,
   })((it) => {
-    it.effect("runs once per UTC date from its hour, and records what it deleted", () =>
+    it.effect("runs once per UTC date from its hour and retries only a part that failed", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* SchoolTesting.account("ida");
@@ -51,9 +51,20 @@ describe.skipIf(Postgres18.socket === null)("CompactionJob on PostgreSQL 18", ()
         yield* runAt("2027-02-01T23:00:00Z");
         yield* runAt("2027-02-02T03:00:00Z");
 
+        // The run at 01:00 on 3 February purged 5 tombstones, then met a publish's locks in its
+        // other part. The next slot runs only that part.
+        yield* sql`
+          insert into sync_compaction (ran_on, ran_at, tombstones, failure)
+          values ('2027-02-03', '2027-02-03T01:00:00Z', 5, 'SqlError')
+        `;
+
+        yield* runAt("2027-02-03T02:00:00Z");
+        yield* runAt("2027-02-03T03:00:00Z");
+
         expect(yield* runs).toEqual([
           { ranOn: "2027-02-01", clients: 1, tombstones: 1, failure: null },
           { ranOn: "2027-02-02", clients: 0, tombstones: 0, failure: null },
+          { ranOn: "2027-02-03", clients: 0, tombstones: 5, failure: null },
         ]);
       }),
     );

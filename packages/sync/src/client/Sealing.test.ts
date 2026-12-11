@@ -12,10 +12,12 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import { Sync } from "../definition/Sync.ts";
 import { Command } from "../protocol/Command.ts";
 import { Protocol } from "../protocol/Protocol.ts";
 import { Refusal } from "../protocol/Refusal.ts";
 import { DeviceSqlite } from "../simulation/DeviceSqlite.ts";
+import { Tx } from "../transaction/Tx.ts";
 import { DeviceDatabase } from "./DeviceDatabase.ts";
 import { Devices } from "./fixture/Devices.ts";
 import { Notes } from "./fixture/Notes.ts";
@@ -45,6 +47,60 @@ const engine = (seed: string, holdsKey = true, options?: SyncClient.Options) =>
 const device = (driver: Devices.Driver, seed: string, holdsKey = true) =>
   engine(seed, holdsKey).pipe(Layer.provideMerge(Devices.database(driver)));
 
+const renameArgs = Schema.Struct({
+  notebook: Schema.String,
+  id: Notes.NoteId,
+  title: Schema.String,
+});
+
+/** `note.rename` as builds with a bug shipped it, by where the bug sits. */
+const buggyRenames = {
+  // The run dies on a note that is done.
+  run: Sync.mutator("note.rename", {
+    version: 1,
+    args: renameArgs,
+    writes: [Notes.Note],
+    spaces: (args) => [args.notebook],
+    run: Effect.fn("Notes.rename")(function* (args) {
+      const tx = yield* Tx.Service;
+      const note = yield* tx.get(Notes.Note, args.notebook, args.id);
+
+      if (Option.exists(note, (each) => each.done === true)) return yield* Effect.die("done");
+      yield* tx.patch(Notes.Note, args.notebook, args.id, { title: args.title });
+    }),
+  }),
+  // Binding the arguments dies, before the run.
+  binding: Sync.mutator("note.rename", {
+    version: 1,
+    args: renameArgs,
+    writes: [Notes.Note],
+    spaces: () => {
+      // oxlint-disable-next-line schnau/no-throwing-errors -- the bug this build ships
+      throw new Error("bug");
+    },
+    run: () => Effect.void,
+  }),
+};
+
+/** The engine of device A on a build with `rename` as its `note.rename`. */
+const buggyEngine = (rename: Sync.AnyMutator) =>
+  SyncClient.layer(
+    Sync.schema({
+      ...Notes.schema,
+      version: Notes.schema.contract.schema,
+      mutators: Notes.schema.mutators.map((each) => (each.name === rename.name ? rename : each)),
+    }),
+  ).pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        Devices.session,
+        Devices.unlocked,
+        TestCrypto.layer("a"),
+        Devices.disconnected,
+      ),
+    ),
+  );
+
 /**
  * A database on a client built as expo-sqlite's and the web worker's are: without `isTransaction`.
  * After SQLite rolls a transaction back itself, Effect's rollback to a savepoint then fails, which
@@ -56,6 +112,12 @@ const appDatabase: Layer.Layer<SqlClient.SqlClient | Reactivity.Reactivity> = De
     DeviceSqlite.make(() => Effect.void),
   ),
 );
+
+/** Each test client, and the app's. */
+const databases = [
+  ...Devices.drivers.map((driver) => [driver, Devices.database(driver)] as const),
+  ["app client", appDatabase] as const,
+];
 
 const bytes = (fill: number) => new Uint8Array(32).fill(fill);
 
@@ -557,6 +619,124 @@ describe("Seal", () => {
     ),
   );
 
+  it.effect("a sealed command whose mutator dies in a replay waits for a build that runs it", () =>
+    Effect.forEach(
+      databases.flatMap((each) => Object.entries(buggyRenames).map((bug) => [each, bug] as const)),
+      ([[driver, database], [bug, buggy]]) =>
+        Effect.gen(function* () {
+          const rename1 = { notebook: "nb-lena", id: "n1", title: "Mathe neu" };
+          const at = `${driver}, ${bug}`;
+
+          yield* Effect.scoped(
+            Effect.provide(
+              established.pipe(Effect.andThen(rename("n1", "Mathe neu"))),
+              engine("a"),
+            ),
+          );
+
+          // The build with the bug arrives.
+          const key = yield* Effect.scoped(
+            Effect.provide(
+              Effect.gen(function* () {
+                const key = yield* Keyring.spaceKey("nb-lena", 0);
+
+                if (Option.isNone(key)) return yield* Effect.die("No space key");
+
+                // Lena's other device ticked n1 off, which this build's rename dies on. The server
+                // didn't take the rename the first time, as the pull's last mutation id shows.
+                const done = yield* SealedRow.seal(
+                  {
+                    space: "nb-lena",
+                    id: "n1",
+                    table: "Note",
+                    json: '{"done":true,"title":"Geheimnis 4711"}',
+                  },
+                  Devices.actor,
+                  0,
+                  key.value,
+                );
+
+                const server = Scripted.scripted({
+                  push: [Scripted.retryFirst, Scripted.applyAll],
+                  pull: [
+                    Scripted.page({
+                      spaces: notebook(2, 0),
+                      patches: [
+                        {
+                          space: "nb-lena",
+                          reset: false,
+                          to: 2,
+                          ops: [yield* rowOp("n1", done, 2)],
+                        },
+                      ],
+                      lastMutationId: 1,
+                    }),
+                    Scripted.page({ spaces: notebook(2, 0), lastMutationId: 1 }),
+                  ],
+                });
+
+                yield* replicate(server.remote);
+                yield* replicate(server.remote);
+
+                // The rename waits, unsent: its rows are gone until a run gives them, and the
+                // other device's tick shows.
+                expect(
+                  server.pushes.map((request) =>
+                    Option.map(sealOf(request), (seal) => seal.writes.length),
+                  ),
+                  at,
+                ).toEqual([Option.some(1)]);
+                expect(yield* Outbox.rejected, at).toEqual([]);
+                expect(
+                  (yield* Outbox.pending).map((each) => [each.args, each.writes, each.failure]),
+                  at,
+                ).toEqual([[rename1, null, null]]);
+                expect(
+                  (yield* notes).map((note) => [note.id, note.title, note.done]),
+                  at,
+                ).toEqual([["n1", "Geheimnis 4711", true]]);
+
+                return key.value;
+              }),
+              buggyEngine(buggy),
+            ),
+          );
+
+          // The same build after a restart still waits.
+          const again = Scripted.scripted({
+            pull: [Scripted.page({ spaces: notebook(2, 0), lastMutationId: 1 })],
+          });
+
+          yield* Effect.scoped(Effect.provide(replicate(again.remote), buggyEngine(buggy)));
+          expect(again.pushes, at).toEqual([]);
+
+          // A build whose rename runs replays it at start, on the other device's row.
+          const fixed = Scripted.scripted({
+            push: [Scripted.applyAll],
+            pull: [Scripted.page({ spaces: notebook(3, 0), lastMutationId: 2 })],
+          });
+
+          const renamed = yield* Effect.scoped(
+            Effect.provide(
+              replicate(fixed.remote).pipe(
+                Effect.andThen(() => openPushed(fixed.pushes[0]?.commands ?? [], "n1", key)),
+              ),
+              engine("a"),
+            ),
+          );
+
+          expect(
+            Option.map(sealOf(fixed.pushes[0]), (each) =>
+              each.writes.map((write) => [write.id, write.base]),
+            ),
+            at,
+          ).toEqual(Option.some([["n1", Command.AtVersion.make({ version: 2 })]]));
+          expect(renamed, at).toEqual(Option.some('{"done":true,"title":"Mathe neu"}'));
+        }).pipe(Effect.provide(database)),
+      { concurrency: 1, discard: true },
+    ),
+  );
+
   it.effect("pins whose ids another device's rows took go out without rows, refused", () =>
     onEachDriver((driver) =>
       Effect.gen(function* () {
@@ -635,10 +815,7 @@ describe("Seal", () => {
 
   it.effect("a database error in a replay rolls the page back instead of refusing the entry", () =>
     Effect.forEach(
-      [
-        ...Devices.drivers.map((driver) => [driver, Devices.database(driver)] as const),
-        ["app client", appDatabase] as const,
-      ],
+      databases,
       ([driver, database]) =>
         Effect.gen(function* () {
           const a = yield* Layer.build(engine("a").pipe(Layer.provideMerge(database)));

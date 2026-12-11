@@ -40,6 +40,9 @@ const normalClosure = 1000;
 
 const serviceRestart = 1012;
 
+/** Closes a connection whose session can't be checked, never with 4401: that would sign out. */
+const internalError = 1011;
+
 const policyViolation = 1008;
 
 /** Open connections per session at most. A new one closes the oldest, which its device dropped. */
@@ -50,6 +53,9 @@ export const perSession = 4;
  * minutes, because the revocation stream misses deletes in SQL and other server processes.
  */
 const recheck = { least: Duration.minutes(4), most: Duration.minutes(6) };
+
+/** Checks that fail in a row before a connection closes: 12 to 18 minutes of a session store down. */
+const failedChecks = 3;
 
 /** How long a shutdown waits for its connections to close before the server drains. */
 const shutdownGrace = Duration.seconds(2);
@@ -142,9 +148,17 @@ export const make = Effect.fn("Connections.make")(function* (minimum: Contract.M
 
   yield* Effect.addFinalizer(() => shutdown);
 
-  /** Completes once `headers` no longer resolve to the session. */
-  const lapsed = Effect.fn("Connections.lapsed")(
-    function* (session: Ports.ResolvedSession, headers: Headers.Headers) {
+  /**
+   * Completes with the close code once `headers` no longer resolve to the session, or once the
+   * session couldn't be checked `failedChecks` times in a row.
+   */
+  const lapsed = Effect.fn("Connections.lapsed")(function* (
+    session: Ports.ResolvedSession,
+    headers: Headers.Headers,
+  ) {
+    let failed = 0;
+
+    while (failed < failedChecks) {
       const delay = yield* Random.nextBetween(
         Duration.toMillis(recheck.least),
         Duration.toMillis(recheck.most),
@@ -152,24 +166,31 @@ export const make = Effect.fn("Connections.make")(function* (minimum: Contract.M
 
       yield* Effect.sleep(Duration.millis(delay));
 
-      // A resolver that fails, such as Better Auth's rejected promise, leaves the question to
-      // the next check rather than ending this one unseen.
+      // A resolver that fails, such as Better Auth's rejected promise or its deadline, leaves
+      // the question to the next check rather than ending this one unseen.
       const current = yield* resolver.resolve(headers).pipe(
+        Effect.asSome,
         Effect.catchCauseIf(
           (cause) => !Cause.hasInterruptsOnly(cause),
           (cause) =>
             Effect.as(
               Effect.logWarning("A connection couldn't check its session again", cause),
-              Option.some(session),
+              Option.none(),
             ),
         ),
       );
 
-      return Option.isSome(current) && current.value.sessionId === session.sessionId;
-    },
-    Effect.repeat({ while: (holds) => holds }),
-    Effect.asVoid,
-  );
+      if (Option.isNone(current)) {
+        failed += 1;
+      } else if (Option.exists(current.value, ({ sessionId }) => sessionId === session.sessionId)) {
+        failed = 0;
+      } else {
+        return Connection.CloseCode.sessionEnded;
+      }
+    }
+
+    return internalError;
+  });
 
   const serve = Effect.fn("Connections.serve")(function* (
     session: Ports.ResolvedSession,
@@ -280,10 +301,7 @@ export const make = Effect.fn("Connections.make")(function* (minimum: Contract.M
         revocations.revocation(session.sessionId),
         close(Connection.CloseCode.sessionEnded),
       ),
-      Effect.andThen(
-        headers === undefined ? Effect.never : lapsed(session, headers),
-        close(Connection.CloseCode.sessionEnded),
-      ),
+      Effect.flatMap(headers === undefined ? Effect.never : lapsed(session, headers), close),
       Effect.flatMap(Deferred.await(closing), close),
       Effect.andThen(Effect.sleep(term), close(normalClosure)),
       shuttingDown ? close(serviceRestart) : Effect.never,

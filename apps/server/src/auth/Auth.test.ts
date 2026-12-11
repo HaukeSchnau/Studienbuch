@@ -10,8 +10,10 @@ import { desc, eq } from "drizzle-orm";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Headers from "effect/http/Headers";
 import * as HttpClient from "effect/http/HttpClient";
@@ -28,6 +30,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as NodeURL from "node:url";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { Database } from "../infra/database/Database.ts";
+import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { Migrations } from "../infra/database/Migrations.ts";
 import { Mail } from "../infra/mail/Mail.ts";
 import { MailTables } from "../infra/mail/MailTables.ts";
@@ -875,6 +878,41 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
         }),
       );
 
+      it.effect("a session check that doesn't answer dies at its deadline", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const resolver = yield* Ports.SessionResolver;
+          const token = yield* signUp("lena.deadline@example.org");
+          const held = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+
+          // Better Auth's read of the session waits behind this lock.
+          const holder = yield* Effect.forkChild(
+            sql.withTransaction(
+              Effect.gen(function* () {
+                yield* sql`lock table auth_session in access exclusive mode`;
+                yield* Deferred.succeed(held, undefined);
+                yield* Deferred.await(release);
+              }),
+            ),
+          );
+
+          yield* Deferred.await(held);
+          const checking = yield* Effect.forkChild(resolver.resolve(bearer(token)));
+          yield* DatabaseTesting.someoneWaits;
+          // Before the auth pool's own lock timeout ends the wait in real time.
+          yield* TestClock.adjust("10 seconds");
+          const exit = yield* Fiber.await(checking);
+          yield* Deferred.succeed(release, undefined);
+          yield* Fiber.join(holder);
+
+          assert.instanceOf(
+            Result.getOrUndefined(Exit.findDefect(exit)),
+            Auth.SessionCheckTimedOut,
+          );
+        }),
+      );
+
       it.effect("tells the resolver when a session ends at sign-out", () =>
         Effect.gen(function* () {
           const resolver = yield* Ports.SessionResolver;
@@ -992,6 +1030,89 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
             assert.deepStrictEqual([old.status, renewed.status], [401, 200]);
           }),
+      );
+
+      // Every tester and App Review share a persona, so none of them may lock out the others (D98).
+      it.effect("keeps a demo account's password and every other device's session", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const resolver = yield* Ports.SessionResolver;
+          const email = "lena.demo@example.org";
+          const first = yield* signUp(email);
+          const second = yield* call("POST", "/sign-in/email", { body: { email, password } });
+          const user = yield* userOf(email);
+          const other = yield* resolver.resolve(bearer(second.token ?? ""));
+
+          const [raw] = yield* sql<{ readonly token: string }>`
+            select token from auth_session
+            where id = ${Option.getOrElse(
+              Option.map(other, (found) => found.sessionId),
+              () => "",
+            )}
+          `;
+
+          // A code mailed before the account became one counts as little as any other.
+          yield* call("POST", "/email-otp/request-password-reset", { body: { email } });
+          const code = yield* resetCodeFor(email);
+
+          yield* sql`insert into demo_account (account_id, persona) values (${user?.id ?? ""}, 'auth-test')`;
+
+          const refused = yield* Effect.forEach(
+            [
+              call("POST", "/change-password", {
+                token: first,
+                body: { currentPassword: password, newPassword: "noch-laenger-456" },
+              }),
+              call("POST", "/revoke-session", { token: first, body: { token: raw?.token ?? "" } }),
+              call("POST", "/revoke-sessions", { token: first, body: {} }),
+              call("POST", "/revoke-other-sessions", { token: first, body: {} }),
+            ],
+            (answer) => Effect.map(answer, ({ status, json }) => ({ status, json })),
+            { concurrency: 1 },
+          );
+
+          const reset = yield* call("POST", "/email-otp/reset-password", {
+            body: { email, otp: code, password: "ganz-neu-4567" },
+          });
+
+          // A password too short gets the same answer for every address, the demo's too.
+          const tooShort = yield* Effect.forEach(
+            [email, "nobody.here@example.org"],
+            (address) =>
+              call("POST", "/email-otp/reset-password", {
+                body: { email: address, otp: code, password: "kurz" },
+              }),
+            { concurrency: 1 },
+          );
+
+          const signedOut = yield* call("POST", "/sign-out", { body: {}, token: first });
+
+          const again = yield* call("POST", "/sign-in/email", { body: { email, password } });
+
+          assert.deepStrictEqual(
+            refused,
+            refused.map(() => ({
+              status: 403,
+              json: {
+                code: "DEMO_ACCOUNT",
+                message:
+                  "Every tester shares this demo account, so it keeps its password and sessions",
+              },
+            })),
+          );
+          assert.strictEqual(
+            `${reset.status} ${reset.text}`,
+            `400 {"message":"Invalid OTP","code":"INVALID_OTP"}`,
+          );
+          assert.deepStrictEqual(
+            tooShort.map((answer) => `${answer.status} ${answer.text}`),
+            tooShort.map(() => `400 {"message":"Password too short","code":"PASSWORD_TOO_SHORT"}`),
+          );
+          assert.isTrue(Option.isSome(yield* resolver.resolve(bearer(second.token ?? ""))));
+          assert.strictEqual(signedOut.status, 200);
+          assert.isTrue(Option.isNone(yield* resolver.resolve(bearer(first))));
+          assert.strictEqual(again.status, 200);
+        }),
       );
 
       // The answer, and how long it takes, must not tell whether an address has an account.

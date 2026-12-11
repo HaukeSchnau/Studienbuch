@@ -103,6 +103,9 @@ export interface Callbacks {
    */
   readonly proven: (account: string, request: Request | undefined) => Promise<boolean>;
   readonly sessionDeleted: (sessionId: string) => void;
+  /** Whether the request's session belongs to a demo account. */
+  readonly isDemo: (headers: Headers | undefined) => Promise<boolean>;
+  readonly isDemoAddress: (email: string) => Promise<boolean>;
   readonly log: (level: "debug" | "info" | "success" | "warn" | "error") => void;
   readonly withoutAddress: WithoutAddress.Callbacks;
 }
@@ -129,6 +132,15 @@ const reservedRoutes = new Set([
 ]);
 
 const passwordRoutes = new Set(["/sign-in/email", "/change-password"]);
+
+// Every tester and App Review share a demo account, so none of them may change its password or end
+// another device's session (D98). Signing out ends only the caller's own.
+const sharedRoutes = new Set([
+  "/change-password",
+  "/revoke-session",
+  "/revoke-sessions",
+  "/revoke-other-sessions",
+]);
 
 // Routes with a parameter, which `disabledPaths` can't name because it compares the request's path.
 // The `before` hook sees the declared route. Both only ever end on Better Auth's `/error` page.
@@ -213,6 +225,32 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
           return Promise.reject(new APIError("NOT_FOUND"));
         }
 
+        if (sharedRoutes.has(context.path)) {
+          return callbacks.isDemo(context.headers).then((demo) =>
+            demo
+              ? // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+                Promise.reject(APIError.from("FORBIDDEN", demoRefused))
+              : context.path === "/change-password"
+                ? { context: { body: { ...context.body, revokeOtherSessions: true } } }
+                : undefined,
+          );
+        }
+
+        // A reset ends every session too. Its code answers as a wrong one, whenever it was mailed,
+        // and only after the password's length, which Better Auth checks alike for every address.
+        if (
+          context.path === "/email-otp/reset-password" &&
+          lengthProblem(textOf(context.body?.password), context.context.password.config) ===
+            undefined
+        ) {
+          return callbacks.isDemoAddress(emailIn(context.body)).then((demo) =>
+            demo
+              ? // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+                Promise.reject(APIError.from("BAD_REQUEST", wrongCode))
+              : undefined,
+          );
+        }
+
         if (context.path === "/sign-up/email") {
           const reservation = context.headers?.get(Access.reservationHeader) ?? null;
 
@@ -254,19 +292,17 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
         }
 
         return Promise.resolve(
-          context.path === "/change-password"
-            ? { context: { body: { ...context.body, revokeOtherSessions: true } } }
-            : context.path === "/email-otp/request-password-reset"
-              ? Option.match(decodeAddress(context.body), {
-                  // Not an address: the same answer, and nothing starts.
-                  onNone: () => context.json({ success: true }),
-                  onSome: ({ email }) => {
-                    callbacks.requestReset(email);
+          context.path === "/email-otp/request-password-reset"
+            ? Option.match(decodeAddress(context.body), {
+                // Not an address: the same answer, and nothing starts.
+                onNone: () => context.json({ success: true }),
+                onSome: ({ email }) => {
+                  callbacks.requestReset(email);
 
-                    return context.json({ success: true });
-                  },
-                })
-              : undefined,
+                  return context.json({ success: true });
+                },
+              })
+            : undefined,
         );
       }),
       // After-hooks run for refused calls too, with the error as `returned`. Better Auth answers a
@@ -353,6 +389,13 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
 
 const alreadyConfirmed = { code: "EMAIL_ALREADY_VERIFIED", message: "Email already verified" };
 
+const wrongCode = { code: "INVALID_OTP", message: "Invalid OTP" };
+
+const demoRefused = {
+  code: "DEMO_ACCOUNT",
+  message: "Every tester shares this demo account, so it keeps its password and sessions",
+};
+
 const reservationRefused = {
   code: Access.reservationRefused,
   message: "A sign-up needs a school's access code",
@@ -410,6 +453,15 @@ export class ForeignRpId extends Schema.TaggedError<
   ForeignRpId,
   { readonly brand: unique symbol }
 >()("Auth.ForeignRpId", { rpId: Schema.String, host: Schema.String }) {}
+
+/**
+ * A session check got no answer from Better Auth within its deadline, such as behind a lock on the
+ * session table. A defect, as Better Auth's rejected promise is.
+ */
+export class SessionCheckTimedOut extends Schema.TaggedError<
+  SessionCheckTimedOut,
+  { readonly brand: unique symbol }
+>()("Auth.SessionCheckTimedOut", {}) {}
 
 /** The server is no development or preview server, or the seed didn't make the account. */
 export class NotDemo extends Schema.TaggedError<NotDemo, { readonly brand: unique symbol }>()(
@@ -676,6 +728,12 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
 
   // Resets run after the answer; the layer's scope waits for them or ends them.
   const background = yield* FiberSet.makeRuntime();
+
+  const isDemo = (account: string) =>
+    DemoAccounts.isDemo(account).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.orDie,
+    );
 
   // Kept in this process like the revocations below.
   const clients = Limits.make(Limits.clientWindow);
@@ -974,6 +1032,16 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
   const sessionOf: WithoutAddress.Callbacks["session"] = (headers) =>
     auth.api.getSession({ headers });
 
+  // Reads the session without renewing it, which only the device's own requests may.
+  const demoSession: Callbacks["isDemo"] = (headers) =>
+    headers === undefined
+      ? Promise.resolve(false)
+      : auth.api
+          .getSession({ headers, query: { disableRefresh: true } })
+          .then((found) =>
+            found === null ? false : Effect.runPromiseWith(services)(isDemo(found.user.id)),
+          );
+
   const pool = yield* Database.authPool;
 
   const auth = betterAuth({
@@ -1029,6 +1097,8 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
       sessionDeleted: (sessionId) => {
         PubSub.publishUnsafe(deleted, sessionId);
       },
+      isDemo: demoSession,
+      isDemoAddress: (email) => run(DemoAccounts.isDemoAddress(email).pipe(Effect.orDie)),
       withoutAddress: { run, session: sessionOf },
       // Better Auth formats its messages itself, and they can quote a request's values, such as a
       // callback URL with an address in it. Only that it logged reaches the logs.
@@ -1051,32 +1121,35 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
   } = yield* Effect.promise(() => auth.$context);
 
   // `disableRefresh` reads a session without renewing it, which only the device's requests may.
-  const lookUp = Effect.fn("Auth.resolve")(function* (
-    headers: Headers.Headers,
-    query?: { readonly disableRefresh: true },
-  ) {
-    const found = Option.fromNullishOr(
-      yield* Effect.promise(() =>
-        auth.api.getSession({ headers: new globalThis.Headers(headers), query }),
-      ),
-    );
+  const lookUp = Effect.fn("Auth.resolve")(
+    function* (headers: Headers.Headers, query?: { readonly disableRefresh: true }) {
+      const found = Option.fromNullishOr(
+        yield* Effect.promise(() =>
+          auth.api.getSession({ headers: new globalThis.Headers(headers), query }),
+        ),
+      );
 
-    if (Option.isNone(found)) return Option.none();
+      if (Option.isNone(found)) return Option.none();
 
-    const { session } = found.value;
+      const { session } = found.value;
 
-    // Every request with a session, a sync connection's checks among them, keeps the account.
-    yield* InactiveAccounts.seen(session.userId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.orDie,
-    );
+      // Every request with a session, a sync connection's checks among them, keeps the account.
+      yield* InactiveAccounts.seen(session.userId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.orDie,
+      );
 
-    return Option.some({
-      accountId: session.userId,
-      sessionId: session.id,
-      expiresAt: DateTime.fromDateUnsafe(session.expiresAt),
-    });
-  });
+      return Option.some({
+        accountId: session.userId,
+        sessionId: session.id,
+        expiresAt: DateTime.fromDateUnsafe(session.expiresAt),
+      });
+    },
+    Effect.timeoutOrElse({
+      duration: "10 seconds",
+      orElse: () => Effect.die(SessionCheckTimedOut.make({})),
+    }),
+  );
 
   const resolve = (headers: Headers.Headers) => lookUp(headers);
 
@@ -1086,12 +1159,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
     );
 
   const signInDemo = Effect.fn("Auth.signInDemo")(function* (accountId: string) {
-    const demo =
-      System.isDevelopmentOrPreview(environment) &&
-      (yield* DemoAccounts.isDemo(accountId).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.orDie,
-      ));
+    const demo = System.isDevelopmentOrPreview(environment) && (yield* isDemo(accountId));
 
     if (!demo) return yield* NotDemo.make({ accountId });
 

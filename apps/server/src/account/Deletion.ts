@@ -21,6 +21,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import { FreshSignIn } from "../auth/FreshSignIn.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
+import { Database } from "../infra/database/Database.ts";
 import { AccountLock } from "./AccountLock.ts";
 
 export * as Deletion from "./Deletion.ts";
@@ -76,6 +77,8 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
   guard: Effect.Effect<void, E, R>,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  // It locks the account's spaces, the school's among them, which a publish holds for its run.
+  yield* Database.waitLonger;
 
   const address = yield* AccountLock.take(account);
 
@@ -93,16 +96,16 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
   // go. A publish that grants a notebook's courses holds the notebook, then its memberships.
   yield* sql`
         select 1 from space
-        where id in (select space_id from space_member where account_id = ${account})
-          or id = any(${notebooks.map((row) => row.id)})
+        where id = any(array(select space_id from space_member where account_id = ${account})
+          || ${notebooks.map((row) => row.id)}::text[])
         order by id
         for no key update
       `;
 
   const sessions = yield* endSessions(account, "accountDeleted", Option.none());
 
-  // A device's sync identity and the commands it sent, which no foreign key ties to the account.
-  yield* sql`delete from command_log where account_id = ${account}`;
+  // A device's sync identity, which no foreign key ties to the account. The commands it sent go
+  // with it by `command_log`'s cascade: a push logs a command only for its client's own account.
   yield* sql`delete from sync_client where account_id = ${account}`;
   yield* sql`delete from sync_reset where account_id = ${account}`;
   // Its memberships, the course spaces its enrollments granted among them.

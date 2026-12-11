@@ -1,7 +1,8 @@
 /**
- * The demo school, and its personas with their key records, their courses this term and last
- * school year, and encrypted content. `prepare` runs it when `STUDIENBUCH_DEMO_SCHOOL=seed`, and
- * `console demo seed` on request. A second run that week writes only a new Stand.
+ * The demo school, and its personas with their key records, their courses this term and in the
+ * terms before it since last school year, and encrypted content. `prepare` runs it when `STUDIENBUCH_DEMO_SCHOOL=seed`, and
+ * `console demo seed` on request. A second run that week writes only a new Stand, and removes the
+ * past lessons that expired in between.
  */
 import { Demo } from "@stu/api/Demo";
 import { Dev } from "@stu/api/Dev";
@@ -36,7 +37,7 @@ export const run = Effect.gen(function* () {
 
   return yield* Effect.gen(function* () {
     const today = yield* DemoSchool.today;
-    const { data, term, lastYear } = yield* DemoSchool.data(today);
+    const { data, term, past } = yield* DemoSchool.data(today);
     yield* Schools.publish(data, Schools.removeMissing(today));
 
     // Anyone may sign up to the demo school where anyone may sign in as its students. A
@@ -52,8 +53,8 @@ export const run = Effect.gen(function* () {
       const { account, notebook } = DemoSchool.personas[persona];
       const choice = DemoSchool.choice(DemoSchool.personas[persona], term);
 
-      const lastYearChoices = lastYear.terms.map((each) =>
-        DemoSchool.lastYearChoice(DemoSchool.personas[persona], lastYear.id, each),
+      const pastChoices = past.map((each) =>
+        DemoSchool.pastChoice(DemoSchool.personas[persona], each),
       );
 
       yield* DemoAccounts.ensure(persona, password);
@@ -64,11 +65,11 @@ export const run = Effect.gen(function* () {
       // A term that began since the last seed gets the persona's courses again.
       yield* Access.enroll(notebook, choice);
 
-      // Last school year's choices, so Noten has Halbjahre to switch between. Their terms ended,
+      // The past terms' choices, so Noten has Halbjahre to switch between. Their terms ended,
       // which a device's `enrollment.set` refuses.
-      for (const earlier of lastYearChoices) yield* Access.enroll(notebook, earlier, "ended too");
+      for (const earlier of pastChoices) yield* Access.enroll(notebook, earlier, "ended too");
 
-      yield* DemoNotebooks.seal(persona, today, term, [...lastYearChoices, choice]);
+      yield* DemoNotebooks.seal(persona, today, term, past, [...pastChoices, choice]);
     }
 
     return { school: DemoSchool.id, term };

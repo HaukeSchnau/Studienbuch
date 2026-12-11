@@ -1,7 +1,11 @@
 import { describe, expect, expectTypeOf, it } from "@effect/vitest";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as SqlError from "effect/sql/SqlError";
+import { Refusal } from "../protocol/Refusal.ts";
 import { CanonicalJson } from "../transaction/CanonicalJson.ts";
 import { Tx } from "../transaction/Tx.ts";
 import { Sync } from "./Sync.ts";
@@ -371,6 +375,69 @@ describe("Sync.invoke", () => {
         "Sync.OlderVersion",
       ]);
     }),
+  );
+});
+
+class Stray extends Schema.TaggedError<Stray, { readonly brand: unique symbol }>()(
+  "Test.Stray",
+  {},
+) {}
+
+describe("Sync.verdict", () => {
+  it.effect(
+    "refuses for the command's own reasons, waits on a bug or a newer app, fails on the database",
+    () =>
+      Effect.gen(function* () {
+        const args = { notebook: "n", id: "h" };
+        const missing = Tx.RowMissing.make({ table: "Homework", space: "n", id: "h" });
+
+        const taken = Refusal.IdTaken.make({
+          space: "n",
+          id: "h",
+          table: "Homework",
+          heldBy: "Pin",
+        });
+
+        const full = SqlError.SqlError.make({
+          reason: SqlError.UnknownError.make({ cause: "full" }),
+        });
+
+        const verdictOf = (cause: Cause.Cause<{ readonly _tag: string }>) =>
+          Sync.verdict(createHomework, 1, cause).pipe(
+            Effect.map(Option.match({ onNone: () => "waits", onSome: (reason) => reason._tag })),
+            Effect.catchTags({ SqlError: () => Effect.succeed("fails") }),
+          );
+
+        const causes = [
+          Cause.fail(missing),
+          Cause.fail(taken),
+          Cause.fail(yield* Effect.flip(Sync.invoke(createHomework, 1, {}))),
+          Cause.fail(yield* Effect.flip(Sync.invoke(createHomework, 0, args))),
+          Cause.fail(yield* Effect.flip(Sync.invoke(createHomework, 2, args))),
+          Cause.fail(Stray.make({})),
+          Cause.die("bug"),
+          Cause.combine(Cause.fail(missing), Cause.die("bug")),
+          Cause.interrupt(),
+          Cause.combine(Cause.fail(missing), Cause.interrupt()),
+          Cause.fail(full),
+          Cause.die(full),
+        ];
+
+        expect(yield* Effect.forEach(causes, verdictOf, { concurrency: 1 })).toEqual([
+          "Tx.RowMissing",
+          "SyncClient.IdTaken",
+          "Sync.InvalidArgs",
+          "Sync.InvalidArgs",
+          "waits",
+          "waits",
+          "waits",
+          "waits",
+          "waits",
+          "waits",
+          "fails",
+          "fails",
+        ]);
+      }),
   );
 });
 

@@ -1,15 +1,18 @@
 import { describe, expect, it } from "@effect/vitest";
 import { TestCrypto } from "@stu/e2ee/testing";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
+import type { Command } from "../protocol/Command.ts";
 import { Protocol } from "../protocol/Protocol.ts";
 import { DeviceDatabase } from "./DeviceDatabase.ts";
 import { Devices } from "./fixture/Devices.ts";
@@ -602,7 +605,289 @@ describe("SyncClient.replicate pages and spaces", () => {
   );
 });
 
+const comment = (course: string, text: string) =>
+  Effect.flatMap(SyncClient.Service, (sync) =>
+    sync.mutate(Notes.comment, { notebook: "nb-lena", course, comment: text }),
+  );
+
+const courseOf = (command: Command.Any) =>
+  command._tag === "Mutate" && Predicate.hasProperty(command.args, "course")
+    ? command.args.course
+    : undefined;
+
 describe("SyncClient.replicate client ids", () => {
+  it.effect(
+    "a command among ids the server forgot goes again if it is newer, else its rows decide",
+    () =>
+      onEachDevice((driver) =>
+        Effect.gen(function* () {
+          const sync = yield* SyncClient.Service;
+          yield* enrolled;
+
+          // Every forgotten id was answered before `before`. A command made a margin after it,
+          // here 1 s on, can't be what the server ran under its id.
+          const madeAfter = (yield* Clock.currentTimeMillis) + 1_000;
+          const before = DateTime.makeUnsafe(madeAfter - Outbox.forgottenMargin);
+          const held = yield* choose("ma");
+          const replaced = yield* comment("ma", "Klausur");
+          yield* comment("ma", "Klausur am Montag");
+          yield* TestClock.adjust(999);
+          const unheld = yield* choose("de");
+          yield* TestClock.adjust(1);
+          const newer = yield* choose("en");
+          const unforgotten = yield* choose("fr");
+          const { clientId } = yield* Outbox.meta;
+
+          const server = Scripted.scripted({
+            push: [
+              () =>
+                Effect.succeed({
+                  lastMutationId: 6,
+                  outcomes: [Protocol.Forgotten.make({ mutationId: 1 })],
+                }),
+              Scripted.applyAll,
+            ],
+            pull: [
+              Scripted.page({
+                spaces: Scripted.listed(2),
+                patches: [
+                  {
+                    space: "nb-lena",
+                    reset: true,
+                    to: 2,
+                    ops: [
+                      Scripted.readable("Choice", "ma", 2, {
+                        course: "ma",
+                        comment: "Klausur am Montag",
+                      }),
+                    ],
+                  },
+                ],
+                lastMutationId: 6,
+                forgotten: { through: 5, before },
+              }),
+              Scripted.page({ spaces: Scripted.listed(2), lastMutationId: 2 }),
+            ],
+          });
+
+          expect(yield* sync.replicate(server.remote), driver).toBe("idle");
+
+          // The rows hold the choice of ma and its second comment, which replaced the first, but
+          // not the choice of de. en is newer than every forgotten answer, so another copy of the
+          // device used these ids, and the record under fr's id is that copy's: both go again
+          // under a new id, in their order.
+          expect(server.pushes[1]?.clientId, driver).not.toBe(clientId);
+          expect(server.pushes[1]?.commands.map(courseOf), driver).toEqual(["en", "fr"]);
+
+          expect(
+            (yield* SyncClient.refusals.run()).map((each) => [each.mutationId, each.reason._tag]),
+            driver,
+          ).toEqual([[4, "SyncClient.OutcomeUnknown"]]);
+
+          expect([yield* held.confirmed, yield* replaced.confirmed], driver).toEqual([
+            undefined,
+            undefined,
+          ]);
+
+          expect((yield* Effect.flip(unheld.confirmed)).reason._tag, driver).toBe(
+            "SyncClient.OutcomeUnknown",
+          );
+
+          expect([yield* newer.confirmed, yield* unforgotten.confirmed], driver).toEqual([
+            undefined,
+            undefined,
+          ]);
+
+          expect(yield* Outbox.pending, driver).toEqual([]);
+        }),
+      ),
+  );
+
+  it.effect("a command past the forgotten ids goes again for the server to check", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* enrolled;
+
+        // A restored phone: the old copy sent the waiting choice of ma, which the server forgot,
+        // and then its own #2. The phone's #2 is another command under that id.
+        const before = DateTime.makeUnsafe((yield* Clock.currentTimeMillis) + 1);
+        yield* choose("ma");
+        const mine = yield* choose("de");
+        const { clientId } = yield* Outbox.meta;
+
+        const server = Scripted.scripted({
+          push: [
+            () =>
+              Effect.succeed({
+                lastMutationId: 2,
+                outcomes: [Protocol.Forgotten.make({ mutationId: 1 })],
+              }),
+            () => Effect.fail(Protocol.ClientUnknown.make()),
+            Scripted.applyAll,
+          ],
+          pull: [
+            Scripted.page({
+              spaces: Scripted.listed(2),
+              patches: [
+                {
+                  space: "nb-lena",
+                  reset: true,
+                  to: 2,
+                  ops: [Scripted.readable("Choice", "ma", 2, { course: "ma" })],
+                },
+              ],
+              lastMutationId: 2,
+              forgotten: { through: 1, before },
+            }),
+            Scripted.page({ spaces: Scripted.listed(2), lastMutationId: 1 }),
+          ],
+        });
+
+        expect(yield* sync.replicate(server.remote), driver).toBe("idle");
+        expect(server.pushes.map(Scripted.ids), driver).toEqual([[1, 2], [2], [1]]);
+        expect(server.pushes[2]?.clientId, driver).not.toBe(clientId);
+        expect(server.pushes[2]?.commands.map(courseOf), driver).toEqual(["de"]);
+        expect(yield* mine.confirmed, driver).toBeUndefined();
+      }),
+    ),
+  );
+
+  it.effect("a forgotten edit counts as applied when the device's later edit replaced it", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* enrolled;
+
+        // The device lost the answers to six commands, and the server forgot the first four. It
+        // ran the next comment on ma, which replaced the first one, and refused the last one. The
+        // rows lack the comment on de, which nothing replaced.
+        const before = DateTime.makeUnsafe((yield* Clock.currentTimeMillis) + 1);
+        const held = [yield* choose("ma"), yield* choose("de"), yield* comment("ma", "Klausur")];
+        const lost = yield* comment("de", "Vokabeln");
+        yield* comment("ma", "Klausur am Montag");
+        yield* comment("ma", "Klausur verschoben");
+        const reason = yield* encodeReason(Notes.NotOffered.make({ course: "ma" }));
+
+        const server = Scripted.scripted({
+          push: [
+            () =>
+              Effect.succeed({
+                lastMutationId: 6,
+                outcomes: [Protocol.Forgotten.make({ mutationId: 1 })],
+              }),
+            () =>
+              Effect.succeed({
+                lastMutationId: 6,
+                outcomes: [
+                  Protocol.Applied.make({ mutationId: 5 }),
+                  Protocol.Rejected.make({ mutationId: 6, reason }),
+                ],
+              }),
+          ],
+          pull: [
+            Scripted.page({
+              spaces: Scripted.listed(2),
+              patches: [
+                {
+                  space: "nb-lena",
+                  reset: true,
+                  to: 2,
+                  ops: [
+                    Scripted.readable("Choice", "de", 2, { course: "de" }),
+                    Scripted.readable("Choice", "ma", 2, {
+                      course: "ma",
+                      comment: "Klausur am Montag",
+                    }),
+                  ],
+                },
+              ],
+              lastMutationId: 6,
+              refusals: [{ mutationId: 6, reason }],
+              forgotten: { through: 4, before },
+            }),
+            Scripted.page({
+              spaces: Scripted.listed(2),
+              lastMutationId: 6,
+              refusals: [{ mutationId: 6, reason }],
+            }),
+          ],
+        });
+
+        expect(yield* sync.replicate(server.remote), driver).toBe("idle");
+
+        expect(
+          (yield* SyncClient.refusals.run()).map((each) => [each.mutationId, each.reason._tag]),
+          driver,
+        ).toEqual([
+          [4, "SyncClient.OutcomeUnknown"],
+          [6, "Notes.NotOffered"],
+        ]);
+
+        // The later comments go again for the server to check its records.
+        expect(server.pushes.map(Scripted.ids), driver).toEqual([
+          [1, 2, 3, 4, 5, 6],
+          [5, 6],
+        ]);
+
+        expect(
+          yield* Effect.forEach(held, (each) => each.confirmed, { concurrency: 1 }),
+          driver,
+        ).toEqual([undefined, undefined, undefined]);
+
+        expect((yield* Effect.flip(lost.confirmed)).reason._tag, driver).toBe(
+          "SyncClient.OutcomeUnknown",
+        );
+      }),
+    ),
+  );
+
+  it.effect("a forgotten command decides by its rows even when the server counts more", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* enrolled;
+
+        // A phone restored from a backup in which the choice waited. The old copy sent it and one
+        // more command, and another device changed the choice since.
+        const old = yield* choose("ma");
+        const before = DateTime.makeUnsafe((yield* Clock.currentTimeMillis) + 1);
+
+        const server = Scripted.scripted({
+          push: [
+            () =>
+              Effect.succeed({
+                lastMutationId: 2,
+                outcomes: [Protocol.Forgotten.make({ mutationId: 1 })],
+              }),
+          ],
+          pull: [
+            Scripted.page({
+              spaces: Scripted.listed(2),
+              patches: [
+                {
+                  space: "nb-lena",
+                  reset: true,
+                  to: 2,
+                  ops: [Scripted.readable("Choice", "de", 2, { course: "de" })],
+                },
+              ],
+              lastMutationId: 2,
+              forgotten: { through: 2, before },
+            }),
+            Scripted.page({ spaces: Scripted.listed(2), lastMutationId: 0 }),
+          ],
+        });
+
+        expect(yield* sync.replicate(server.remote), driver).toBe("idle");
+        expect(server.pushes.length, driver).toBe(1);
+        expect((yield* Effect.flip(old.confirmed)).reason._tag, driver).toBe(
+          "SyncClient.OutcomeUnknown",
+        );
+      }),
+    ),
+  );
+
   it.effect("a pull's `EpochChanged` or `ClientUnknown` recovers before the next push", () =>
     onEachDevice((driver) =>
       Effect.gen(function* () {

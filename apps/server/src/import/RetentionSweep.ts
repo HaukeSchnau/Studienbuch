@@ -4,7 +4,7 @@
  * whether the import runs, is paused, has failed for days or was never set up. A publish removes
  * the same lessons when it runs; the sweep keeps the notice's promise when none does.
  */
-import { CivilTime, School, Studienbuch } from "@stu/core";
+import { CivilTime, School, Studienbuch, Timetable } from "@stu/core";
 import { SyncServer } from "@stu/sync/server";
 import * as ClusterCron from "effect/cluster/ClusterCron";
 import * as Cron from "effect/Cron";
@@ -45,7 +45,7 @@ export const sweep = Effect.fn("RetentionSweep.sweep")(function* (
     lessons: yield* Schools.removeLessons(school, Retention.expired(today)),
     checkpoint: yield* ImportRun.trimCheckpoint(
       school,
-      CivilTime.format(Retention.oldestKept(today)),
+      CivilTime.format(Timetable.oldestKept(today)),
     ),
     versions: yield* SourceStore.prune(school, now),
   };
@@ -85,7 +85,7 @@ const decodeDate = Schema.decodeUnknownOption(CivilTime.PlainDate);
 /**
  * Sweeps each school that is due by the clock: every School space, and every school an import ran
  * for, also a dark one without a space. A school whose sweep fails leaves the others to theirs, and
- * its next date tries again.
+ * the next slot tries again.
  */
 export const sweepDue = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -97,7 +97,7 @@ export const sweepDue = Effect.gen(function* () {
       select id from space where kind = ${School.Space.name}
       union select school_id from import_school
     ) s
-    left join retention_sweep r on r.school_id = s.id
+    left join retention_sweep r on r.school_id = s.id and r.failure is null
     order by s.id
   `.pipe(Effect.orDie);
 
@@ -129,7 +129,7 @@ export const sweepDue = Effect.gen(function* () {
       yield* (
         outcome.failure === null
           ? Effect.logInfo("Swept a school's past lessons and raw reads")
-          : Effect.logWarning("A school's retention sweep failed, and its next date tries again")
+          : Effect.logWarning("A school's retention sweep failed, and the next slot tries again")
       ).pipe(Effect.annotateLogs({ school, ...outcome }));
     }).pipe(
       // Unrecorded, so the next slot sweeps again.

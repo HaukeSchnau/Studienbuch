@@ -5,6 +5,7 @@
  * one at a time.
  */
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -15,6 +16,7 @@ import type { Sync } from "../definition/Sync.ts";
 import type { Command } from "../protocol/Command.ts";
 import { Ids } from "../protocol/Ids.ts";
 import type { Protocol } from "../protocol/Protocol.ts";
+import { Refusal } from "../protocol/Refusal.ts";
 import { DeviceSchema } from "./DeviceSchema.ts";
 import type { Keyring } from "./Keyring.ts";
 import { Outbox } from "./Outbox.ts";
@@ -62,6 +64,8 @@ export const pageRows = 1_000;
 /** Rounds of push and pull before a round gives up and waits, when `Stale` keeps coming. */
 const maxPasses = 8;
 
+const encodeOutcomeUnknown = Schema.encodeEffect(Refusal.OutcomeUnknown);
+
 /** What the engine does around a round's transactions. */
 export interface Device {
   readonly definition: Sync.Definition;
@@ -104,6 +108,7 @@ type Step =
   | "done"
   | "again"
   | "stale"
+  | "forgotten"
   | "keys-behind"
   | "retry"
   | "revoked?"
@@ -308,6 +313,11 @@ export const make = (device: Device) => {
 
       const response = result.success;
 
+      // The server has no record of how a command under this id ended. The pull names the ids it
+      // forgot, and the device decides each of its commands among them before sending more, even
+      // when the server counts more than the device made.
+      if (response.outcomes.some((outcome) => outcome._tag === "Forgotten")) return "forgotten";
+
       // The server counts more commands for this client id than the device ever made, as when a
       // copy of the device's database runs elsewhere. None of the device's own were applied.
       if (response.lastMutationId > meta.lastMutationId) {
@@ -346,6 +356,53 @@ export const make = (device: Device) => {
   });
 
   /**
+   * Sorts the commands among the ids the server forgot (ADR 0040). One made a margin after `before`
+   * stays for a new client id. An older one counts as applied when the rows hold its effect, else as
+   * `SyncClient.OutcomeUnknown`. Newest first, so an edit the device's later one replaced is held.
+   */
+  const decide = Effect.fnUntraced(function* (
+    settledMutationId: number,
+    through: number,
+    before: DateTime.Utc,
+    last: number,
+    refusals: Protocol.PullResponse["refusals"],
+  ) {
+    const keep = new Set<number>();
+    const refused: Array<Outbox.Refused> = [];
+    const madeAfter = DateTime.toEpochMillis(before) + Outbox.forgottenMargin;
+    const reason = yield* Effect.orDie(encodeOutcomeUnknown(Refusal.OutcomeUnknown.make({})));
+
+    const held: Array<Outbox.Command> = [];
+    const commands = yield* Outbox.after(settledMutationId, through - settledMutationId);
+
+    // The device's commands after the forgotten ids that the server holds records of and didn't
+    // refuse. When the rows hold a forgotten edit followed by these, one of them replaced it. They
+    // still go again, for the server to compare them with its records.
+    const refusedIds = new Set(refusals.map((each) => each.mutationId));
+
+    const ran = (yield* Outbox.after(through, last - through)).filter(
+      (command) =>
+        command.failure === null &&
+        !Outbox.sentEmpty(command) &&
+        !refusedIds.has(command.mutationId),
+    );
+
+    for (const command of [...commands].reverse()) {
+      if (command.failure !== null || Outbox.sentEmpty(command)) continue;
+
+      if (command.at >= madeAfter) keep.add(command.mutationId);
+      else if (
+        (yield* Rebase.holds(definition, actor, command, held)) ||
+        (ran.length > 0 && (yield* Rebase.holds(definition, actor, command, [...held, ...ran])))
+      ) {
+        held.unshift(command);
+      } else refused.unshift({ mutationId: command.mutationId, reason });
+    }
+
+    return { keep, refused };
+  });
+
+  /**
    * Applies one page in one transaction: the spaces and base rows, and on the last page the
    * settled commands and a replay of the rest, when this page or one before changed something.
    * `replay_due` carries that across pages, and across a pull that a drop or a crash cut short.
@@ -362,17 +419,45 @@ export const make = (device: Device) => {
         const last = response.lastMutationId;
 
         // Only the last page carries a last mutation id. One above the device's own means the
-        // server counts another device's commands under this id, so the outbox moves on.
+        // server counts another copy's commands under this id, so the outbox moves on.
         const ahead = last !== null && last > meta.lastMutationId;
-        const renumbered = ahead ? Option.some(yield* renumberTo(to)) : Option.none();
 
+        // The ids the server forgot that the device may hold commands under.
+        const forgotten =
+          last === null || response.forgotten === undefined
+            ? undefined
+            : { ...response.forgotten, through: Math.min(last, response.forgotten.through) };
+
+        const decided =
+          last === null || forgotten === undefined
+            ? { keep: new Set<number>(), refused: [] }
+            : yield* decide(
+                meta.settledMutationId,
+                forgotten.through,
+                forgotten.before,
+                last,
+                response.refusals,
+              );
+
+        // Another copy used the ids too when the server counts more, or a command under a
+        // forgotten id is newer than every forgotten answer: what waits moves to a new client id.
+        const parted = ahead || decided.keep.size > 0;
+
+        // After a forgotten id only the device's own decisions settle. The push stopped there, so
+        // the server hasn't compared the commands after it with its records, which may be another
+        // copy's: they go again, as they were sent, and the server answers them as duplicates.
         const settled =
-          last === null || ahead
+          last === null || (ahead && forgotten === undefined)
             ? Option.none<Outbox.Settled>()
-            : Option.some(yield* Outbox.settle(last, response.refusals, now));
+            : Option.some(
+                yield* forgotten === undefined
+                  ? Outbox.settle(last, response.refusals, now, decided.keep)
+                  : Outbox.settle(forgotten.through, decided.refused, now, decided.keep),
+              );
 
         // The server took nothing after `last`, so what the push sent of those seals again.
-        const unsent = last !== null && !ahead && (yield* Outbox.forgetSealedAfter(last));
+        const unsent = last !== null && !parted && (yield* Outbox.forgetSealedAfter(last));
+        const renumbered = parted ? Option.some(yield* renumberTo(to)) : Option.none();
 
         const refused = Option.exists(settled, (each) => each.refused.length > 0);
 
@@ -517,7 +602,7 @@ export const make = (device: Device) => {
         continue;
       }
 
-      if (pushed === "stale") continue;
+      if (pushed === "stale" || pushed === "forgotten") continue;
 
       // The server took the account's keys as renewed past this device's. The pull dropped what
       // the push sent, and the device's own seal brings the newer keys to seal it again with.

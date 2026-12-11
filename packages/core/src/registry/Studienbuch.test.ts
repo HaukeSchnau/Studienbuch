@@ -114,7 +114,7 @@ const addSignature = Sync.mutator("signature.add", {
 describe("Studienbuch.RefusalTag", () => {
   it("is the tags of every refusal a command can end with: the mutators', Tx's and the engine's", () => {
     expectTypeOf<Studienbuch.RefusalTag>().toEqualTypeOf<
-      | Homework.Refusal["_tag"]
+      | Homework.NotFound["_tag"]
       | Grade.Refusal["_tag"]
       | Absence.Refusal["_tag"]
       | ExamSubjects.Refusal["_tag"]

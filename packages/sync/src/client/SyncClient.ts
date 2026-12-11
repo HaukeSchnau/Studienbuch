@@ -77,7 +77,8 @@ export type MutateError<E> =
   | Refusal.InvalidArgs
   | Refusal.TooLarge
   | Refusal.BadEnvelope
-  | Refusal.Device;
+  | Refusal.Unreadable
+  | Refusal.IdTaken;
 
 export interface Status {
   /** Whether the engine has a connection to the server. */
@@ -701,8 +702,8 @@ export const make = Effect.fnUntraced(function* (
   // A crash between two pages of a pull left the overlay on older rows.
   yield* replication.replayIfDue;
 
-  // An update may open formats the build before couldn't, and a build without drafts queued `Seal`
-  // commands that need theirs before their first push.
+  // An update may open formats the build before couldn't, and give drafts to `Seal` commands
+  // without them: queued by a build without drafts, or whose last run gave no verdict.
   const [started] = yield* sql<{ readonly opened_with: string | null }>`
     select opened_with from sync_meta where id = 1
   `;

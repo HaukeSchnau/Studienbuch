@@ -266,6 +266,12 @@ export const takingPlace = <A extends Timed>(
       CivilTime.contains(range, lesson.date) && !isOff(lesson) && counts(plan, lesson.date),
   );
 
+/** Days a lesson stays published after its day (D113). The server then removes it from devices. */
+export const keptDays = 28;
+
+/** The oldest day whose lessons the server keeps on `today`, the school's date. */
+export const oldestKept = (today: CivilTime.PlainDate) => CivilTime.addDays(today, -keptDays);
+
 /** The Monday of the week that holds `date`. */
 const mondayOf = (date: CivilTime.PlainDate) =>
   CivilTime.addDays(date, 1 - CivilTime.dayOfWeek(date));
@@ -401,6 +407,8 @@ export type Column<A> = Data.TaggedEnum<{
   };
   /** After the last day the school has published. */
   Unpublished: { readonly date: CivilTime.PlainDate };
+  /** Before `oldestKept`, and the device holds no lesson of it any more. */
+  Expired: { readonly date: CivilTime.PlainDate };
 }>;
 
 interface ColumnDefinition extends Data.TaggedEnum.WithGenerics<1> {
@@ -459,19 +467,30 @@ const lanes = <A extends Timed>(lessons: ReadonlyArray<A>): ReadonlyArray<Placed
 const saturday = 6;
 
 /**
- * The week from `monday`: a column per day, closed in a closure and unpublished after
- * `coveredUntil` whatever lessons the device still holds for it, and else its `blocks` side by
- * side where they overlap.
+ * The week from `monday` on `today`: a column per day, closed in a closure, expired before
+ * `oldestKept` once the device holds none of its lessons, unpublished after `coveredUntil` whatever
+ * lessons the device still holds for it, and else its `blocks` side by side where they overlap.
  */
-export const week = <A extends Timed>(plan: Plan<A>, monday: CivilTime.PlainDate): Week<A> => {
+export const week = <A extends Timed>(
+  plan: Plan<A>,
+  monday: CivilTime.PlainDate,
+  today: CivilTime.PlainDate,
+): Week<A> => {
   const taking = published(plan, monday);
   const lessons = blocks(taking);
+  const oldest = oldestKept(today);
 
   const columns = Arr.range(0, saturday - 1).map((offset): Column<A> => {
     const date = CivilTime.addDays(monday, offset);
     const closed = closureOn(plan, date);
 
     if (Option.isSome(closed)) return Column.Closed({ date, ...closed.value });
+
+    const held = plan.lessons.some((lesson) => sameDate(lesson.date, date));
+
+    // The device can't tell a day without school from one whose lessons the server removed. A
+    // device offline for weeks holds an old `coveredUntil`, so this goes before `Unpublished`.
+    if (!held && CivilTime.order(date, oldest) < 0) return Column.Expired({ date });
 
     if (!covered(plan, date)) return Column.Unpublished({ date });
 
