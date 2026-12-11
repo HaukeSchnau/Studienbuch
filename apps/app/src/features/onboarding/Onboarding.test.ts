@@ -1,8 +1,10 @@
 import {
+  CivilTime,
   Course,
   type CourseOffering,
   Enrollment,
   Notebook,
+  NotebookProfile,
   SchoolClass,
   SchoolYear,
   Subject,
@@ -11,6 +13,7 @@ import {
 import { assert, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Schema from "effect/Schema";
 
 import { Onboarding } from "./Onboarding.ts";
 
@@ -26,7 +29,7 @@ const cls = (id: string, name: string, gradeLevel: number) => ({
 const offering = (
   course: string,
   extra: Partial<
-    Pick<CourseOffering.Row, "classIds" | "groupKey" | "choiceRequired" | "gradeLevels">
+    Pick<CourseOffering.Row, "termId" | "classIds" | "groupKey" | "choiceRequired" | "gradeLevels">
   > = {},
 ): CourseOffering.Row => ({
   courseId: Course.Id.make(course),
@@ -53,6 +56,7 @@ const choices: Onboarding.TermChoices = {
   courses: new Map([["fr", { name: "FR2a", subjectId: Subject.Id.make("fr") }]]),
   subjects: new Map([["fr", { name: "Französisch", shortName: "FR" }]]),
   enrollment: Option.none(),
+  previous: Option.none(),
 };
 
 const chooser = { termId: term, gradeLevel: 9, classId: SchoolClass.Id.make("c10") };
@@ -183,6 +187,23 @@ it("brings the course step back when the server refused the course choice", () =
   assert.strictEqual(Onboarding.next(ready({ term: chosen, refused })), "courses");
 });
 
+const lena = Schema.decodeSync(NotebookProfile.DisplayName)("Lena");
+
+it("writes the name and the age only where they changed, a missing age reading as Nein", () => {
+  assert.deepStrictEqual(
+    [
+      Onboarding.profileChange({}, lena, false),
+      Onboarding.profileChange({ displayName: "Lena" }, lena, false),
+      Onboarding.profileChange({ displayName: "Lena", adult: false }, lena, true),
+    ],
+    [
+      Option.some({ displayName: lena, adult: false }),
+      Option.none(),
+      Option.some({ displayName: lena, adult: true }),
+    ],
+  );
+});
+
 it("lets a student without a school through to the overview", () => {
   assert.strictEqual(Onboarding.next(Onboarding.Reading.NoSchool()), "done");
 });
@@ -222,4 +243,89 @@ it("greets by name once read, and without one when the read failed", () => {
   ] as const) {
     assert.deepStrictEqual(Onboarding.greeting(reading), expected);
   }
+});
+
+// The second Halbjahr starts on 1 February 2027 at midnight in Berlin, which is 23:00 UTC.
+const summer = Term.Id.make("summer");
+const date = Schema.decodeSync(CivilTime.PlainDate);
+
+const halves = (dates: ReadonlyArray<readonly [Term.Id, string, string]>) =>
+  dates.map(([id, start, end]) => ({
+    id,
+    row: {
+      schoolYearId: SchoolYear.Id.make("2026"),
+      name: id,
+      dates: { start: date(start), end: date(end) },
+    },
+  }));
+
+const winterChoice: Enrollment.Row = {
+  termId: term,
+  gradeLevel: 9,
+  classId: SchoolClass.Id.make("c10"),
+  courseIds: ["fr", "ku", "ma"].map((id) => Course.Id.make(id)),
+};
+
+const school: Onboarding.SchoolRows = {
+  terms: halves([
+    [term, "2026-08-01", "2027-01-31"],
+    [summer, "2027-02-01", "2027-07-31"],
+  ]),
+  classes: choices.classes,
+  // The summer drops Französisch and adds Deutsch for every class of grade 9.
+  offerings: [
+    ...choices.offerings,
+    ...["ma", "de"].map((id) => offering(id, { termId: summer })),
+    offering("sn", { termId: summer, groupKey: "sprache" }),
+    ...["ku", "mu"].map((id) =>
+      offering(id, { termId: summer, groupKey: "kunst-musik", choiceRequired: true }),
+    ),
+  ],
+  courses: choices.courses,
+  subjects: choices.subjects,
+  enrollments: [winterChoice],
+};
+
+/** The reading on the summer's first day. */
+const onFirstOfSummer = (rows: Onboarding.SchoolRows) =>
+  Onboarding.on(
+    Onboarding.Held.Ready({
+      student: {
+        id: Notebook.Id.make("lena"),
+        schoolName: "Demoschule am Wiesengrund",
+        profile: { displayName: "Lena", adult: false },
+        refused: Option.none(),
+      },
+      school: rows,
+    }),
+    date("2027-02-01"),
+  );
+
+const termOf = (reading: Onboarding.Reading) =>
+  reading._tag === "Ready" ? Option.getOrUndefined(reading.snapshot.term) : undefined;
+
+it("starts the new term from last term's class and the electives it still offers", () => {
+  const summerChoices = termOf(onFirstOfSummer(school));
+
+  assert.isDefined(summerChoices);
+  assert.isTrue(Onboarding.isChange(summerChoices));
+  assert.deepStrictEqual(Onboarding.earlier(summerChoices), Option.some(winterChoice));
+
+  const chooser = Onboarding.chooser(summerChoices, 9, Option.some(SchoolClass.Id.make("c10")));
+  const starting = Onboarding.startingChoice(summerChoices, chooser);
+
+  // Französisch is gone, so the Sprache group waits for an answer; Deutsch comes with the class.
+  assert.deepStrictEqual(ids(starting), ["ku"]);
+  assert.deepStrictEqual(ids(Enrollment.courses(summerChoices.offerings, chooser, starting)), [
+    "de",
+    "ku",
+    "ma",
+  ]);
+
+  // Once the summer has a choice of its own, the step starts from that one.
+  const own = { ...winterChoice, termId: summer, courseIds: [Course.Id.make("mu")] };
+  const answered = { ...summerChoices, enrollment: Option.some(own) };
+
+  assert.isFalse(Onboarding.isChange(answered));
+  assert.deepStrictEqual(ids(Onboarding.startingChoice(answered, chooser)), ["mu"]);
 });
