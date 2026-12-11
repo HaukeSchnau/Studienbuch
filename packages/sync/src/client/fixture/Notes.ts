@@ -1,6 +1,6 @@
 /**
- * A small domain for the engine's tests, shaped like M1's: a sealed notebook with an encrypted
- * table and a readable one, and a school only the server writes. `note.create` refuses a fourth
+ * A small domain for the engine's tests, shaped like M1's: a sealed notebook with two encrypted
+ * tables and a readable one, and a school only the server writes. `note.create` refuses a fourth
  * note, so a replay onto rows from another device can fail where the first run passed.
  */
 import * as Effect from "effect/Effect";
@@ -23,10 +23,27 @@ export const School = Sync.spaceKind("school", {
 
 export const Note = Sync.table("Note", {
   class: "encrypted",
+  ids: "random",
   fields: { title: Schema.String, done: Schema.optional(Schema.Boolean) },
   indexes: ["title"],
   writableBy: { notebook: ["owner"] },
 });
+
+/**
+ * A second encrypted table. Its rows and notes share one set of ids in a notebook, as the rows of
+ * every encrypted table in a space do on the server.
+ */
+export const Pin = Sync.table("Pin", {
+  class: "encrypted",
+  ids: "random",
+  fields: { title: Schema.String },
+  writableBy: { notebook: ["owner"] },
+});
+
+/** The fixture's random ids are short names such as `n1`, which the brands alone tell apart. */
+export const NoteId = Schema.String.pipe(Schema.brand("NoteId"));
+
+export const PinId = Schema.String.pipe(Schema.brand("PinId"));
 
 export const Choice = Sync.table("Choice", {
   class: "readable",
@@ -52,7 +69,7 @@ export class NotOffered extends Schema.TaggedError<NotOffered, { readonly brand:
   { course: Schema.String },
 ) {}
 
-const NoteArgs = Schema.Struct({ notebook: Schema.String, id: Schema.String });
+const NoteArgs = Schema.Struct({ notebook: Schema.String, id: NoteId });
 
 export const create = Sync.mutator("note.create", {
   version: 1,
@@ -85,6 +102,16 @@ export const remove = Sync.mutator("note.remove", {
   spaces: (args) => [args.notebook],
   run: Effect.fn("Notes.remove")(function* (args) {
     yield* (yield* Tx.Service).remove(Note, args.notebook, args.id);
+  }),
+});
+
+export const pin = Sync.mutator("pin.create", {
+  version: 1,
+  args: Schema.Struct({ notebook: Schema.String, id: PinId, title: Schema.String }),
+  writes: [Pin],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Notes.pin")(function* (args) {
+    yield* (yield* Tx.Service).insert(Pin, args.notebook, args.id, { title: args.title });
   }),
 });
 
@@ -141,7 +168,7 @@ export const comment = Sync.mutator("choice.comment", {
 /** Creates many notes at once: a sealed command that can write more rows than one may carry. */
 export const createMany = Sync.mutator("note.createMany", {
   version: 1,
-  args: Schema.Struct({ notebook: Schema.String, ids: Schema.Array(Schema.String) }),
+  args: Schema.Struct({ notebook: Schema.String, ids: Schema.Array(NoteId) }),
   writes: [Note],
   spaces: (args) => [args.notebook],
   run: Effect.fn("Notes.createMany")(function* (args) {
@@ -154,6 +181,6 @@ export const createMany = Sync.mutator("note.createMany", {
 export const schema = Sync.schema({
   version: 1,
   spaceKinds: [Notebook, School],
-  tables: [Note, Choice, Course],
-  mutators: [create, rename, remove, choose, chooseByNote, comment, createMany],
+  tables: [Note, Pin, Choice, Course],
+  mutators: [create, rename, remove, pin, choose, chooseByNote, comment, createMany],
 });

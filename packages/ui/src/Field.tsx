@@ -64,7 +64,18 @@ export function Field({
   const focus = useFocused(input);
   const hintId = useId();
   const readOnly = input.readOnly === true || input.editable === false;
-  const edge = invalid ? color.danger : focus.focused ? color.accent : color.hairline;
+
+  // A focused pill field is ringed solid, in red when invalid; an invalid one keeps a faint red ring.
+  const ring = invalid ? color.danger : color.fieldRing;
+
+  // A read-only field takes no input, so it keeps the faint hairline rather than a field's edge.
+  const edge = invalid
+    ? color.danger
+    : focus.focused
+      ? color.accent
+      : readOnly
+        ? color.hairline
+        : color.fieldEdge;
 
   return (
     <View style={[styles.field, pill ? styles.pillField : null]}>
@@ -95,10 +106,12 @@ export function Field({
                   styles.pill,
                   {
                     backgroundColor: color.fieldFill,
+                    borderColor: focus.focused ? ring : color.fieldEdge,
                     color: color.ink,
-                    boxShadow:
-                      invalid || focus.focused
-                        ? `0 0 0 3px ${invalid ? color.fieldRingInvalid : color.fieldRing}`
+                    boxShadow: focus.focused
+                      ? `0 0 0 3px ${ring}`
+                      : invalid
+                        ? `0 0 0 3px ${color.fieldRingInvalid}`
                         : "none",
                   },
                   focus.focused ? styles.pillFocused : null,
@@ -116,6 +129,7 @@ export function Field({
                     color: readOnly ? color.inkSoft : color.ink,
                   },
                 ],
+            focus.focused ? focusOutline : null,
             inputStyle,
           ]}
         />
@@ -165,6 +179,17 @@ export function useFocused({ onFocus, onBlur }: Pick<TextInputProps, "onFocus" |
 
 // A thicker outline would shift the text, so the padding gives back the extra points.
 const padding = Tokens.space.lg;
+const border = { normal: 1, emphasised: 2, invalidFocused: 3 } as const;
+
+/**
+ * The focus mark for forced colours (Windows contrast themes): they drop a ring's shadow and paint
+ * every border alike, but paint a transparent outline. Elsewhere it shows nothing.
+ */
+export const focusOutline = {
+  outlineStyle: "solid",
+  outlineWidth: 3,
+  outlineColor: "transparent",
+} as const;
 
 const styles = StyleSheet.create({
   field: { gap: Tokens.space.xs },
@@ -174,7 +199,7 @@ const styles = StyleSheet.create({
     outlineWidth: 0,
     minHeight: Tokens.layout.minTarget + 4,
     borderRadius: Tokens.radius.field,
-    borderWidth: 1,
+    borderWidth: border.normal,
     paddingHorizontal: padding,
     paddingVertical: Tokens.space.md,
     fontFamily: Theme.fontFamily,
@@ -183,32 +208,31 @@ const styles = StyleSheet.create({
   },
   multiline: { minHeight: 112, textAlignVertical: "top" },
   emphasised: {
-    borderWidth: 2,
-    paddingHorizontal: padding - 1,
-    paddingVertical: Tokens.space.md - 1,
+    borderWidth: border.emphasised,
+    paddingHorizontal: padding - (border.emphasised - border.normal),
+    paddingVertical: Tokens.space.md - (border.emphasised - border.normal),
   },
   // An invalid field is already outlined in red, so the focus thickens the outline.
   invalidFocused: {
-    borderWidth: 3,
-    paddingHorizontal: padding - 2,
-    paddingVertical: Tokens.space.md - 2,
+    borderWidth: border.invalidFocused,
+    paddingHorizontal: padding - (border.invalidFocused - border.normal),
+    paddingVertical: Tokens.space.md - (border.invalidFocused - border.normal),
   },
   box: { justifyContent: "center" },
   trailing: { position: "absolute", right: Tokens.space.md, pointerEvents: "none" },
   hint: { flexDirection: "row", justifyContent: "space-between", gap: Tokens.space.md },
   hintText: { flexShrink: 1 },
-  // The old web's Field and Input: text-sm label, h-12 pill, px-5, text-xs hint, gap-2.
+  // The old web's Field and Input: text-sm label, h-12 pill, text-xs hint, gap-2.
   pillField: { gap: Tokens.space.sm },
   pillLabel: { fontSize: 14, lineHeight: 20 },
   pill: {
     minHeight: Tokens.layout.minTarget,
     borderRadius: Tokens.radius.pill,
-    borderWidth: 0,
-    paddingHorizontal: 20,
+    paddingHorizontal: Tokens.space.lg,
     fontSize: 16,
   },
-  // Room for the trailing mark, the old web's pr-12.
-  pillTrailing: { paddingRight: 48 },
+  // Room for the trailing mark.
+  pillTrailing: { paddingRight: Tokens.layout.minTarget },
   // The field lifts 2 points while it has the keyboard.
   pillFocused: { transform: [{ translateY: -2 }] },
   pillHint: { fontSize: 12, lineHeight: 16 },

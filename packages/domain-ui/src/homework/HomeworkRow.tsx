@@ -39,7 +39,7 @@ export function HomeworkRow({ item, onToggle, onOpen, divided }: HomeworkRowProp
         <View style={item.dimmed ? styles.dimmed : null}>
           <SubjectMarker mark={item.mark} size={40} />
         </View>
-        <View style={[styles.text, item.dimmed ? styles.dimmed : null]}>
+        <View style={styles.text}>
           <Text
             variant="footnote"
             weight="semibold"
@@ -48,7 +48,13 @@ export function HomeworkRow({ item, onToggle, onOpen, divided }: HomeworkRowProp
           >
             {item.subject}
           </Text>
-          <Text variant="headline" style={item.done ? styles.struck : null}>
+          <Text
+            variant="headline"
+            style={[
+              { color: item.dimmed ? color.inkSoft : color.ink },
+              item.done ? styles.struck : null,
+            ]}
+          >
             {item.title}
           </Text>
           <View style={styles.due}>
@@ -70,7 +76,7 @@ export function HomeworkRow({ item, onToggle, onOpen, divided }: HomeworkRowProp
           </View>
         </View>
       </Pressable>
-      <View style={[styles.tick, item.dimmed ? styles.dimmed : null]}>
+      <View style={styles.tick}>
         <TickBox
           checked={item.done}
           onChange={(done) => onToggle(item.id, done)}
@@ -106,7 +112,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: Tokens.space.sm,
     paddingVertical: Tokens.space.xxs,
   },
-  // As the Flutter app greyed done and long-forgotten homework.
+  // As the Flutter app greyed done and long-forgotten homework, but only the art: opacity would take
+  // the text below 4.5:1, so the title greys by colour.
   dimmed: { opacity: 0.55 },
   tick: { paddingHorizontal: Tokens.space.sm },
 });

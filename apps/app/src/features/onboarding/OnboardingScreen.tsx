@@ -13,6 +13,8 @@ import { Button } from "@stu/ui/Button";
 import { Field } from "@stu/ui/Field";
 import { Link } from "@stu/ui/Link";
 import { PillChoice } from "@stu/ui/PillChoice";
+import { Tokens } from "@stu/ui/Tokens";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
@@ -35,10 +37,9 @@ export interface OnboardingScreenProps {
 }
 
 /**
- * The first start after sign-up, in the Flutter app's two steps and the old web's card: who you
- * are (name, Jahrgang, "volljährig"), then Klasse and the elective courses. A Notfallkarte comes
- * first (D39). The answers are a draft in the account's database, so a reload or a restart picks
- * up where the student was.
+ * The first start after sign-up: a Notfallkarte (D39), then the {@link Choices} that Profil's edit
+ * reuses. A new term without a course choice brings the course step back, from last term's. The
+ * answers are a draft in the account's database, so a reload or a restart picks up there.
  */
 export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) {
   const draft = useAtomValue(OnboardingState.draft(accountId));
@@ -49,10 +50,11 @@ export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) 
         <Waiting />
       ) : (
         <Steps
+          flow={firstStart}
           accountId={accountId}
           snapshot={reading.snapshot}
           start={Onboarding.next(reading)}
-          draft={draft.value}
+          draft={OnboardingState.draftFor(draft.value, reading.snapshot)}
         />
       )}
       <View style={styles.signOut}>
@@ -63,7 +65,7 @@ export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) 
 }
 
 /** Before the notebook's and the school's first rows arrived, or the server's word on the card. */
-function Waiting({ school = true }: { readonly school?: boolean }) {
+export function Waiting({ school = true }: { readonly school?: boolean }) {
   return (
     <>
       <AuthHeading>Einen Moment …</AuthHeading>
@@ -72,9 +74,18 @@ function Waiting({ school = true }: { readonly school?: boolean }) {
   );
 }
 
-interface StepsProps {
+/** The first start, or an edit from Profil, which leaves for Profil once it is saved. */
+export type Flow =
+  | { readonly kind: "start" }
+  | { readonly kind: "edit"; readonly saved: () => void };
+
+const firstStart: Flow = { kind: "start" };
+
+export interface StepsProps {
+  readonly flow: Flow;
   readonly accountId: string;
   readonly snapshot: Onboarding.Snapshot;
+  /** The step to show while the draft names none. */
   readonly start: Onboarding.Step;
   readonly draft: OnboardingState.Draft;
 }
@@ -109,16 +120,22 @@ function CardFirst(props: StepsProps) {
   );
 }
 
-function Choices({ accountId, snapshot, start, draft }: StepsProps) {
+/**
+ * The Flutter app's two steps and the old web's card: who you are (name, Jahrgang, "volljährig"),
+ * then Klasse and the elective courses.
+ */
+export function Choices(props: StepsProps) {
+  const { snapshot, start, draft } = props;
   const answers = answersOf(snapshot, draft);
   const canChoose = Option.isSome(answers.term) && answers.levels.length > 0;
-  const step = canChoose ? (draft.step ?? (start === "courses" ? "courses" : "who")) : "who";
 
-  return step === "who" ? (
-    <WhoStep accountId={accountId} snapshot={snapshot} draft={draft} canChoose={canChoose} />
-  ) : (
-    <CoursesStep accountId={accountId} snapshot={snapshot} draft={draft} />
-  );
+  // Without a grade level, as at a school year's first term, the course step has nothing to show.
+  const step =
+    canChoose && Option.isSome(answers.gradeLevel)
+      ? (draft.step ?? (start === "courses" ? "courses" : "who"))
+      : "who";
+
+  return step === "who" ? <WhoStep {...props} canChoose={canChoose} /> : <CoursesStep {...props} />;
 }
 
 const decodeName = Schema.decodeUnknownOption(NotebookProfile.DisplayName);
@@ -126,7 +143,7 @@ const decodeName = Schema.decodeUnknownOption(NotebookProfile.DisplayName);
 /** The answers: the draft's where the student gave one, otherwise what the notebook holds. */
 const answersOf = (snapshot: Onboarding.Snapshot, draft: OnboardingState.Draft) => {
   const term = snapshot.term;
-  const earlier = Option.flatMap(term, (each) => each.enrollment);
+  const earlier = Option.flatMap(term, Onboarding.earlier);
   const levels = Option.match(term, { onNone: () => [], onSome: Onboarding.gradeLevels });
   const name = draft.name ?? snapshot.profile.displayName ?? "";
 
@@ -147,6 +164,7 @@ const answersOf = (snapshot: Onboarding.Snapshot, draft: OnboardingState.Draft) 
   return {
     term,
     levels,
+    change: Option.exists(term, Onboarding.isChange),
     name,
     displayName: decodeName(name.trim()),
     adult: draft.adult ?? snapshot.profile.adult ?? false,
@@ -159,21 +177,17 @@ const answersOf = (snapshot: Onboarding.Snapshot, draft: OnboardingState.Draft) 
   };
 };
 
-function WhoStep({
-  accountId,
-  snapshot,
-  draft,
-  canChoose,
-}: Omit<StepsProps, "start"> & { readonly canChoose: boolean }) {
+function WhoStep(props: StepsProps & { readonly canChoose: boolean }) {
+  const { flow, accountId, snapshot, draft, canChoose } = props;
   const answers = answersOf(snapshot, draft);
-  const save = useAtomSet(OnboardingState.draft(accountId));
+  const save = useAtomSet(OnboardingState.draftOf(flow.kind)(accountId));
 
   const ready =
     Option.isSome(answers.displayName) && (!canChoose || Option.isSome(answers.gradeLevel));
 
   return (
     <>
-      <AuthHeading>Willkommen!</AuthHeading>
+      <AuthHeading>{whoHeading(flow, answers.change)}</AuthHeading>
       <Lead>Ein Spitzname geht auch. Den Namen kennen nur deine Geräte.</Lead>
       <Form>
         <Field
@@ -193,9 +207,12 @@ function WhoStep({
             label="Jahrgang"
             options={answers.levels.map((level) => ({ value: level, label: String(level) }))}
             value={answers.gradeLevel}
-            onChange={(level: School.GradeLevel) =>
-              save({ ...draft, gradeLevel: level, classId: null, chosen: null })
-            }
+            onChange={(level: School.GradeLevel) => {
+              // Pressed again, the Jahrgang keeps the answers given for it.
+              if (!Option.contains(answers.gradeLevel, level)) {
+                save({ ...draft, gradeLevel: level, classId: null, chosen: null });
+              }
+            }}
           />
         ) : null}
         <PillChoice
@@ -216,12 +233,33 @@ function WhoStep({
             }}
           />
         ) : (
-          <Finish accountId={accountId} snapshot={snapshot} draft={draft} disabled={!ready} />
+          <Finish {...props} disabled={!ready} choice={Option.none()} />
         )}
       </Form>
     </>
   );
 }
+
+const newTerm = "Neues Halbjahr";
+
+const whoHeading = (flow: Flow, change: boolean) => {
+  if (flow.kind === "edit") return "Profil bearbeiten";
+
+  return change ? newTerm : "Willkommen!";
+};
+
+/** What the course step asks for, and at a term's change where its answers come from. */
+const coursesLead = (change: boolean, classes: boolean) => {
+  if (!change) {
+    return classes
+      ? "Bitte wähle deine Klasse und die Wahlpflichtkurse aus, die du belegst."
+      : "Bitte wähle die Fächer aus, die du belegst.";
+  }
+
+  return classes
+    ? "Deine Klasse und deine Kurse aus dem letzten Halbjahr sind schon gewählt, soweit es sie noch gibt. Prüfe sie und tippe auf Fertig."
+    : "Deine Kurse aus dem letzten Halbjahr sind schon gewählt, soweit es sie noch gibt. Prüfe sie und tippe auf Fertig.";
+};
 
 /** Asked as a question with a visible answer, so nobody reads it as consent (D87). */
 const adultAnswers = [
@@ -229,14 +267,17 @@ const adultAnswers = [
   { value: false, label: "Nein" },
 ];
 
-function CoursesStep({ accountId, snapshot, draft }: Omit<StepsProps, "start">) {
+function CoursesStep(props: StepsProps) {
+  const { flow, accountId, snapshot, draft } = props;
   const answers = answersOf(snapshot, draft);
-  const save = useAtomSet(OnboardingState.draft(accountId));
+  const save = useAtomSet(OnboardingState.draftOf(flow.kind)(accountId));
 
   return Option.match(Option.all([answers.term, answers.gradeLevel]), {
     onNone: () => null,
     onSome: ([term, gradeLevel]) => {
       const classes = Onboarding.classesOf(term, gradeLevel);
+      // A Jahrgang with one class takes it unasked (`Onboarding.chooser`).
+      const asksForClass = classes.length > 1;
 
       const chooser = Onboarding.chooser(term, gradeLevel, answers.classId);
       const groups = Onboarding.electiveGroups(term, chooser);
@@ -248,21 +289,21 @@ function CoursesStep({ accountId, snapshot, draft }: Omit<StepsProps, "start">) 
 
       return (
         <>
-          <AuthHeading>{classes.length === 0 ? "Kurse" : "Klassen und Kurse"}</AuthHeading>
-          <Lead>
-            {classes.length === 0
-              ? "Bitte wähle die Fächer aus, die du belegst."
-              : "Bitte wähle deine Klasse und die Wahlpflichtkurse aus, die du belegst."}
-          </Lead>
+          <AuthHeading>
+            {answers.change ? newTerm : asksForClass ? "Klassen und Kurse" : "Kurse"}
+          </AuthHeading>
+          <Lead>{coursesLead(answers.change, asksForClass)}</Lead>
           <Form>
-            {classes.length === 0 ? null : (
+            {asksForClass ? (
               <PillChoice
                 label="Klasse"
                 options={classes.map((each) => ({ value: each.id, label: each.name }))}
                 value={Option.fromNullishOr(chooser.classId)}
-                onChange={(id: string) => save({ ...draft, classId: id, chosen: null })}
+                onChange={(id: string) => {
+                  if (id !== chooser.classId) save({ ...draft, classId: id, chosen: null });
+                }}
               />
-            )}
+            ) : null}
             {groups.length === 0 ? null : (
               <CourseTiles
                 groups={groups}
@@ -277,16 +318,14 @@ function CoursesStep({ accountId, snapshot, draft }: Omit<StepsProps, "start">) 
               onSome: (refused) => <ProblemBox>{RefusalText.sentence(refused.reason)}</ProblemBox>,
             })}
             <Finish
-              accountId={accountId}
-              snapshot={snapshot}
-              draft={draft}
+              {...props}
               disabled={!ready}
-              choice={{
+              choice={Onboarding.choiceChange(term, {
                 termId: term.id,
                 gradeLevel,
                 classId: chooser.classId,
                 courseIds: Enrollment.courses(term.offerings, chooser, chosen),
-              }}
+              })}
             />
             <View style={styles.center}>
               <Link
@@ -303,18 +342,35 @@ function CoursesStep({ accountId, snapshot, draft }: Omit<StepsProps, "start">) 
 }
 
 function Finish({
+  flow,
   accountId,
   snapshot,
   draft,
   disabled,
   choice,
-}: Omit<StepsProps, "start"> & {
+}: StepsProps & {
   readonly disabled: boolean;
-  /** The course choice of the second step; the first step finishes without one. */
-  readonly choice?: Omit<typeof Enrollment.set.args.Type, "notebook">;
+  /** The second step's course choice if it changed; the first step finishes without one. */
+  readonly choice: Option.Option<Omit<typeof Enrollment.set.args.Type, "notebook">>;
 }) {
   const answers = answersOf(snapshot, draft);
-  const [result, finish] = useAtom(OnboardingState.finish(accountId));
+
+  const [result, finish] = useAtom(
+    flow.kind === "start" ? OnboardingState.finish(accountId) : OnboardingState.edit(accountId),
+    { mode: "promiseExit" },
+  );
+
+  const press = async (displayName: NotebookProfile.DisplayName) => {
+    const exit = await finish({
+      notebook: snapshot.id,
+      profile: Onboarding.profileChange(snapshot.profile, displayName, answers.adult),
+      choice: Option.map(choice, (each) => ({ ...each, notebook: snapshot.id })),
+      refused: snapshot.refused,
+    });
+
+    // The first start's gate moves on by itself once it reads the answers.
+    if (flow.kind === "edit" && Exit.isSuccess(exit)) flow.saved();
+  };
 
   return (
     <>
@@ -329,18 +385,9 @@ function Finish({
         disabled={disabled}
         busy={result.waiting}
         onPress={() =>
-          Option.map(answers.displayName, (displayName) =>
-            finish({
-              notebook: snapshot.id,
-              displayName,
-              adult: answers.adult,
-              choice: Option.map(Option.fromNullishOr(choice), (each) => ({
-                ...each,
-                notebook: snapshot.id,
-              })),
-              refused: snapshot.refused,
-            }),
-          )
+          Option.map(answers.displayName, (displayName) => {
+            void press(displayName);
+          })
         }
       />
     </>
@@ -349,5 +396,5 @@ function Finish({
 
 const styles = StyleSheet.create({
   center: { alignItems: "center" },
-  signOut: { alignItems: "center", marginTop: 20 },
+  signOut: { alignItems: "center", marginTop: Tokens.space.lg },
 });

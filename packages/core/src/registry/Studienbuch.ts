@@ -6,8 +6,11 @@
  * membership rule, and commit the new version's snapshot beside the test.
  */
 import { Sync } from "@stu/sync";
+import { Absence } from "../absences/Absence.ts";
+import { ExamSubjects } from "../grades/ExamSubjects.ts";
 import { Grade } from "../grades/Grade.ts";
 import { Homework } from "../homework/Homework.ts";
+import { CourseHistory } from "../notebook/CourseHistory.ts";
 import { Enrollment } from "../notebook/Enrollment.ts";
 import { Notebook } from "../notebook/Notebook.ts";
 import { NotebookProfile } from "../notebook/NotebookProfile.ts";
@@ -28,7 +31,7 @@ import { WeekLabel } from "../school/WeekLabel.ts";
 
 export * as Studienbuch from "./Studienbuch.ts";
 
-export const version = 7;
+export const version = 12;
 
 export const tables = [
   School.Row,
@@ -50,6 +53,9 @@ export const tables = [
   Enrollment.Row,
   Homework.Row,
   Grade.Row,
+  ExamSubjects.Row,
+  CourseHistory.Row,
+  Absence.Row,
 ] as const;
 
 export const mutators = [
@@ -59,9 +65,15 @@ export const mutators = [
   Homework.delete,
   Enrollment.set,
   NotebookProfile.set,
+  NotebookProfile.update,
   Grade.record,
   Grade.update,
   Grade.delete,
+  ExamSubjects.mark,
+  ExamSubjects.choose,
+  CourseHistory.keep,
+  Absence.record,
+  Absence.delete,
 ] as const;
 
 /**

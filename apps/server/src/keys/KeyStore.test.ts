@@ -212,6 +212,11 @@ const fetches = (account: string) =>
     `,
   ).pipe(Effect.map(([row]) => row?.count));
 
+const isInvalid = Schema.is(Keys.Invalid);
+
+/** A refusal's `Keys.Invalid` reason, or its tag. */
+const reason = (error: { readonly _tag: string }) => (isInvalid(error) ? error.reason : error._tag);
+
 describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18", () => {
   layer(Layer.merge(SchoolTesting.database, TestCrypto.layer("KeyStore.test")))((it) => {
     it.effect(
@@ -593,6 +598,122 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             emailWrappers: ["max-device", "max-card-2"],
             ended: [finder],
             sessions: [session],
+          });
+        }),
+    );
+    // QA P7: a card-only account's new card retired the old one before the student had typed it
+    // back once, so a code never written down lost the account.
+    it.effect(
+      "a new card of an account without an address changes nothing until its read-back confirms it, and an email account's counts at once",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* withoutAddress("pia");
+          const pia = yield* firstDevice("pia", 200);
+          const session = yield* signedIn("pia", 0);
+          const laptop = yield* signedIn("pia", 30);
+          const first = Option.some({ wrapper: pia.device, session });
+          yield* sql.withTransaction(KeyStore.publishFirst("pia", pia.record, first));
+          yield* KeyStore.addWrapper(
+            "pia",
+            session,
+            yield* cardFrom("pia-card-1", 201, pia.keys),
+            Option.some(loginOf(201)),
+          );
+
+          const card2 = yield* cardFrom("pia-card-2", 202, pia.keys);
+          const card3 = yield* cardFrom("pia-card-3", 203, pia.keys);
+
+          const now = Effect.gen(function* () {
+            const seals = yield* KeyStore.fetchSeals("pia", Keys.RecoveryCode.make({}));
+
+            return {
+              signsIn: [
+                Option.isSome(yield* CardLogins.owner(loginOf(201))),
+                Option.isSome(yield* CardLogins.owner(loginOf(203))),
+              ],
+              opens: seals.wrappers.map((wrapper) => wrapper.statement.id),
+              sessions: (yield* sql<{ readonly id: string }>`
+                select id from auth_session where "userId" = 'pia' order by id
+              `).map(({ id }) => id),
+            };
+          });
+
+          const stale = yield* Effect.flip(KeyStore.newCard("pia", laptop, card2, loginOf(202)));
+
+          const staged = yield* KeyStore.newCard("pia", session, card2, loginOf(202));
+          // The student went back and made another one: it takes the first one's place.
+          yield* KeyStore.newCard("pia", session, card3, loginOf(203));
+          const waiting = yield* now;
+
+          const replaced = yield* Effect.flip(KeyStore.confirmCard("pia", session, loginOf(202)));
+
+          const elsewhere = yield* Effect.flip(KeyStore.confirmCard("pia", laptop, loginOf(203)));
+
+          // Writing the code down took longer than a fresh sign-in lasts.
+          yield* sql`update auth_session set "createdAt" = now() - interval '1 hour' where id = ${session}`;
+          const ended = yield* KeyStore.confirmCard("pia", session, loginOf(203));
+          const confirmed = yield* now;
+          // The answer was lost, and the device sends it again.
+          const again = yield* KeyStore.confirmCard("pia", session, loginOf(203));
+
+          yield* SchoolTesting.account("juno");
+          const juno = yield* firstDevice("juno", 210);
+          const junoSession = yield* signedIn("juno", 0);
+          yield* signedIn("juno", 30);
+          yield* sql.withTransaction(
+            KeyStore.publishFirst(
+              "juno",
+              juno.record,
+              Option.some({ wrapper: juno.device, session: junoSession }),
+            ),
+          );
+          yield* KeyStore.addWrapper(
+            "juno",
+            junoSession,
+            yield* cardFrom("juno-card-1", 211, juno.keys),
+            Option.some(loginOf(211)),
+          );
+
+          const email = yield* KeyStore.newCard(
+            "juno",
+            junoSession,
+            yield* cardFrom("juno-card-2", 212, juno.keys),
+            loginOf(212),
+          );
+
+          expect({
+            stale: reason(stale),
+            staged,
+            waiting,
+            replaced: reason(replaced),
+            elsewhere: reason(elsewhere),
+            ended,
+            confirmed,
+            again,
+            left: (yield* sql`select 1 from pending_card`).length,
+            email,
+            emailWrappers: (yield* KeyStore.state("juno")).wrappers.map(
+              (wrapper) => wrapper.statement.id,
+            ),
+            emailSessions: (yield* sql`select 1 from auth_session where "userId" = 'juno'`).length,
+          }).toEqual({
+            stale: "Keys.NotFresh",
+            staged: "staged",
+            waiting: {
+              signsIn: [true, false],
+              opens: ["pia-card-1"],
+              sessions: [laptop, session].toSorted(),
+            },
+            replaced: "unstaged",
+            elsewhere: "unstaged",
+            ended: [laptop],
+            confirmed: { signsIn: [false, true], opens: ["pia-card-3"], sessions: [session] },
+            again: [],
+            left: 0,
+            email: "added",
+            emailWrappers: ["juno-device", "juno-card-2"],
+            emailSessions: 2,
           });
         }),
     );

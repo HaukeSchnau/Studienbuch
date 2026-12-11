@@ -11,7 +11,8 @@ import appIcon from "../../../assets/icon.png";
 
 // The web has no system tab bar, so it gets ours, from the same tokens: a bottom bar with Android's
 // pill indicator on phones, a side rail with the app icon from the wide breakpoint on
-// (design-language.md, section 3).
+// (design-language.md, section 3). Each tab is a link to its screen inside a nav landmark, and the
+// screen sits in the main landmark, as on a website.
 
 // Each tab's glyph on a 24-point grid, outlined and filled when selected, as the phones' symbols are.
 const glyphs = {
@@ -29,7 +30,7 @@ export function AppTabs() {
 
   const list = (
     <TabList
-      role="tablist"
+      role="navigation"
       style={[
         wide ? styles.rail : styles.bar,
         {
@@ -64,7 +65,9 @@ export function AppTabs() {
   return (
     <Tabs style={[styles.tabs, { flexDirection: wide ? "row" : "column" }]}>
       {wide ? list : null}
-      <TabSlot />
+      <View role="main" style={styles.screen}>
+        <TabSlot />
+      </View>
       {wide ? null : list}
     </Tabs>
   );
@@ -87,8 +90,8 @@ function TabItem({
   return (
     <Pressable
       {...props}
-      accessibilityRole="tab"
-      aria-selected={isFocused}
+      role="link"
+      aria-current={isFocused ? "page" : undefined}
       style={[styles.item, wide ? null : styles.barItem]}
     >
       <View
@@ -116,6 +119,7 @@ function TabItem({
 
 const styles = StyleSheet.create({
   tabs: { flex: 1 },
+  screen: { flex: 1 },
   bar: {
     flexDirection: "row",
     justifyContent: "center",

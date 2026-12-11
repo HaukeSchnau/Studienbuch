@@ -5,7 +5,8 @@ import * as Option from "effect/Option";
 import { Keyboard } from "react-native";
 
 import { ProblemText, reasonOf } from "../account/AccountForm.tsx";
-import { CardCodeField, KeyProblem, keyReasonOf } from "./KeysUi.tsx";
+import { CardCodeField } from "./CardCodeField.tsx";
+import { KeyProblem, keyReasonOf } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
 import { useTypedCode } from "./RecoveryCodeScreen.tsx";
 
@@ -22,7 +23,7 @@ export function ConfirmByCard({
   readonly kind?: "filled" | "quiet";
   readonly onConfirmed: () => void;
 }) {
-  const [code, setCode] = useTypedCode();
+  const [code, setCode] = useTypedCode(KeysState.withCard(accountId));
   const [result, confirm] = useAtom(KeysState.withCard(accountId), { mode: "promiseExit" });
   const keyReason = keyReasonOf(result);
 
@@ -40,6 +41,7 @@ export function ConfirmByCard({
         value={code}
         onChangeText={setCode}
         onSubmitEditing={() => void submit()}
+        readOnly={result.waiting}
         invalid={Option.isSome(keyReason) || result.pipe(reasonOf, Option.isSome)}
       />
       <KeyProblem reason={keyReason} />

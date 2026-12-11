@@ -49,6 +49,7 @@ export type Description = typeof Description.Type;
 /** In the notebook space. M4 adds `photos` as an optional field. */
 export const Row = Sync.table("Homework", {
   class: "encrypted",
+  ids: "random",
   fields: {
     courseId: Course.Id,
     title: Title,

@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import * as Option from "effect/Option";
 
 import { Passkeys } from "./Passkeys.ts";
 
@@ -35,6 +36,24 @@ it("tells a closed passkey sheet from a failure on every platform", () => {
       "no-passkey",
       "no-biometrics",
       "failed",
+    ],
+  );
+});
+
+// The wrapper refuses a secret of another length, so the app must treat such an output as no PRF.
+it("counts an empty, short or long PRF output as no PRF", () => {
+  const output = (length: number) => Option.some(new Uint8Array(length).fill(1));
+
+  assert.deepStrictEqual(
+    [0, 16, 33, 32].map((length) => [
+      Passkeys.createdPrf(true, output(length))._tag,
+      Option.isSome(Passkeys.assertedPrf(output(length))),
+    ]),
+    [
+      ["Unsupported", false],
+      ["Unsupported", false],
+      ["Unsupported", false],
+      ["Output", true],
     ],
   );
 });

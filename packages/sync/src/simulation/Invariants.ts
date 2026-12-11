@@ -10,6 +10,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Outbox } from "../client/Outbox.ts";
+import { Sealing } from "../client/Sealing.ts";
 import { SqliteTx } from "../client/SqliteTx.ts";
 import { Sync } from "../definition/Sync.ts";
 import { Refusal } from "../protocol/Refusal.ts";
@@ -29,6 +30,7 @@ export type Name =
   | "nothing-lost"
   | "exactly-once"
   | "overwrite"
+  | "id-clash"
   | "liveness";
 
 export interface Violation {
@@ -65,9 +67,9 @@ class Replayed extends Schema.TaggedError<Replayed, { readonly brand: unique sym
 
 /**
  * The device's rows as its base rows and its outbox give them: the overlay emptied, then every
- * waiting command run again in order, each in a savepoint so a command that fails now leaves
- * nothing, as the engine's rebase does (m1-plan, choice 5). A sealed command not yet sent fails
- * on a row the device holds unopened, whose content it never read.
+ * waiting command run again in order, each in a savepoint, as the engine's rebase does (m1-plan,
+ * choice 5). A sealed command not yet sent fails where the rebase refuses it (`Sealing.drafts`),
+ * and one the push sent without rows, as its drafts show, has no effect.
  */
 const replayed = Effect.fn("Invariants.replayed")(function* (
   definition: Sync.Definition,
@@ -77,28 +79,24 @@ const replayed = Effect.fn("Invariants.replayed")(function* (
 
   const rerun = Effect.fn("Invariants.rerun")(function* (command: Outbox.Command) {
     const mutator = definition.byName.mutators[command.mode].get(command.name);
+    const drafts = command.failure === null ? (command.writes ?? []) : [];
 
-    if (mutator === undefined) return;
+    if (mutator === undefined || (command.sealed !== null && drafts.length === 0)) return;
     const invocation = yield* Sync.invoke(mutator, command.version, command.args);
     const { tx, written } = yield* SqliteTx.tracked({ actor, writes: mutator.writes });
 
     yield* Effect.provideService(invocation.run, Tx.Service, tx);
 
     if (command.mode !== "Seal" || command.sealed !== null) return;
-
-    for (const row of written()) {
-      const parked = yield* sql`
-        select 1 from sync_sealed_row where space = ${row.space} and id = ${row.id} and tbl is null
-      `;
-
-      if (parked.length > 0)
-        return yield* Refusal.Unreadable.make({ space: row.space, id: row.id });
-    }
+    yield* Sealing.drafts(definition, written(), () => Effect.succeedNone);
   });
 
   // One transaction, so the engine running beside the check commits nothing between the reads.
   const replay = Effect.gen(function* () {
     const shown = yield* views;
+
+    // A pull replays the outbox on its last page, so between pages it shows the overlay it had.
+    if ((yield* Outbox.meta).replayDue) return { shown, expected: shown };
     const commands = yield* Outbox.pending;
 
     yield* sql`delete from pending_row`;
@@ -168,6 +166,32 @@ export const gapless = Effect.fn("Invariants.gapless")(function* (place: string)
   };
 
   return waiting === expected ? [] : [violation];
+}, Effect.orDie);
+
+/**
+ * A device shows each id of a space under one of the `encrypted` tables at most. The server keeps
+ * one row per id for all of them, so a second table's row would replace the first's there.
+ */
+export const oneTablePerId = Effect.fn("Invariants.oneTablePerId")(function* (
+  place: string,
+  encrypted: ReadonlyArray<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const shared = yield* sql<{
+    readonly space: string;
+    readonly id: string;
+    readonly tables: string;
+  }>`
+    select space, id, group_concat(tbl, ', ') as tables from sync_row_view
+    where tbl in ${sql.in(encrypted)} group by space, id having count(*) > 1 order by space, id
+  `;
+
+  return shared.map((row): Violation => ({
+    invariant: "id-clash",
+    place,
+    detail: `${row.space} ${row.id}: rows of ${row.tables}`,
+  }));
 }, Effect.orDie);
 
 /** Whether a statement of this database waits for a lock on `sync_row`. */
@@ -458,8 +482,8 @@ const decodeArgs = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json)
 const sealed = "a Seal";
 
 /**
- * A `Seal` without rows or keys. Every Planner mutator writes a row, so only a device's own refusal
- * sends one.
+ * A `Seal` without rows or keys: a device's own refusal, or a replay that found nothing left to
+ * write, such as a delete of a row another device deleted first.
  */
 const emptySeal = "an empty Seal";
 
@@ -499,10 +523,11 @@ export const settledState = Effect.gen(function* () {
     settledRows,
     (row) =>
       row.mode === "Seal"
-        ? Effect.succeed({ mutationId: row.mutation_id, content: sealed })
+        ? Effect.succeed({ mutationId: row.mutation_id, name: row.name, content: sealed })
         : Effect.flatMap(decodeArgs(row.args), (args) =>
             Effect.map(contentOf(row.name, row.version, args), (content) => ({
               mutationId: row.mutation_id,
+              name: row.name,
               content,
             })),
           ),
@@ -527,7 +552,8 @@ export interface Processed {
   readonly content: string;
   /**
    * A `Seal` with no rows and no keys: what a device sends to use up the id of a command its own
-   * replay refused, which the server can't judge.
+   * replay refused, which the server can't judge, or of one whose replay wrote nothing. The device
+   * shows the first as a refusal and counts the second as applied.
    */
   readonly empty: boolean;
 }
@@ -544,22 +570,39 @@ const SealDetail = Schema.fromJsonString(
 
 const decodeSealDetail = Schema.decodeUnknownEffect(SealDetail);
 
-/** The server's record of one client: each command it processed, what it said and any refusal. */
-export const serverLog = Effect.fn("Invariants.serverLog")(function* (clientId: string) {
+/** A command log entry as the database holds it. */
+export interface Entry {
+  readonly client_id: string;
+  readonly mutation_id: number;
+  readonly kind: string;
+  readonly name: string | null;
+  readonly version: number | null;
+  readonly detail: string;
+  readonly reason: string | null;
+}
+
+/** Every entry of the command log, by client and mutation id. */
+export const entries = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
-  const rows = yield* sql<{
-    readonly mutation_id: number;
-    readonly kind: string;
-    readonly name: string | null;
-    readonly version: number | null;
-    readonly detail: string;
-    readonly reason: string | null;
-  }>`
-      select mutation_id::float8 as mutation_id, kind, name, version, detail::text as detail,
-        reason::text as reason
-      from command_log where client_id = ${clientId} order by mutation_id
-    `;
+  return yield* sql<Entry>`
+    select client_id, mutation_id::float8 as mutation_id, kind, name, version,
+      detail::text as detail, reason::text as reason
+    from command_log order by client_id, mutation_id
+  `;
+}).pipe(Effect.orDie);
+
+/**
+ * The server's record of one client: each command it processed, what it said and any refusal. The
+ * entries `Compaction` deleted count as well, from the copy `forgotten` holds of them.
+ */
+export const serverLog = Effect.fn("Invariants.serverLog")(function* (
+  clientId: string,
+  forgotten: ReadonlyArray<Entry>,
+) {
+  const rows = [...forgotten, ...(yield* entries)]
+    .filter((row) => row.client_id === clientId)
+    .sort((left, right) => left.mutation_id - right.mutation_id);
 
   return yield* Effect.forEach(
     rows,
@@ -597,16 +640,17 @@ export const serverLog = Effect.fn("Invariants.serverLog")(function* (clientId: 
 }, Effect.orDie);
 
 /**
- * Nothing is lost: the outbox is empty, the server processed each of the client's commands once and
- * in order, applied every one the device counts as applied, and recorded every refusal the device
- * shows, with its reason, but the user's dismissed ones and the device's own verdicts on sealed
- * commands, which went out as empty `Seal`s.
+ * Nothing is lost: the outbox is empty with no replay due, the server processed each of the
+ * client's commands once and in order, applied every one the device counts as applied, of which
+ * only `deletes` may go out empty, and recorded every refusal the device shows with its reason, but
+ * dismissed ones and the device's own verdicts on sealed commands, which went out as empty `Seal`s.
  */
 export const nothingLost = (
   place: string,
   device: Effect.Success<typeof settledState>,
   log: ReadonlyArray<Processed>,
   dismissed: ReadonlySet<number>,
+  deletes: ReadonlySet<string>,
 ): ReadonlyArray<Violation> => {
   const found: Array<Violation> = [];
 
@@ -618,6 +662,8 @@ export const nothingLost = (
     violation(`commands ${device.waiting.map((command) => command.mutationId).join(",")} wait`);
   }
 
+  if (device.meta.replayDue) violation("a replay of the outbox is still due");
+
   const processed = log.map((entry) => entry.mutationId).join(",");
   const count = device.meta.lastMutationId;
   const expected = Array.from({ length: count }, (_, index) => index + 1).join(",");
@@ -626,10 +672,15 @@ export const nothingLost = (
 
   const byId = new Map(log.map((entry) => [entry.mutationId, entry]));
 
-  for (const { mutationId, content } of device.applied) {
+  for (const { mutationId, name, content } of device.applied) {
     const logged = byId.get(mutationId);
+    const wroteNothing = logged?.empty === true && deletes.has(name);
 
-    if (logged === undefined || logged.refused !== undefined || logged.content !== content) {
+    if (
+      logged === undefined ||
+      logged.refused !== undefined ||
+      (logged.content !== content && !wroteNothing)
+    ) {
       violation(
         `#${mutationId} applied as ${content}, server ${logged === undefined ? "has nothing" : logged.refused === undefined ? `applied ${logged.content}` : `refused ${logged.content}`}`,
       );
@@ -682,12 +733,15 @@ export const newClient = (place: string, known: string, now: string): Violation 
   detail: `moved from client ${known} to ${now}, though no restore or forge put two commands under one of its ids`,
 });
 
-/** The newest mutation id the server processed under `clientId`, 0 for none. */
+/**
+ * The newest mutation id the server counted under `clientId`, 0 for none. The client's counter,
+ * since `Compaction` may have deleted every entry of its log.
+ */
 export const lastMutationId = Effect.fn("Invariants.lastMutationId")(function* (clientId: string) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [row] = yield* sql<{ readonly last: number | null }>`
-    select max(mutation_id)::float8 as last from command_log where client_id = ${clientId}
+  const [row] = yield* sql<{ readonly last: number }>`
+    select last_mutation_id::float8 as last from sync_client where id = ${clientId}
   `;
 
   return row?.last ?? 0;

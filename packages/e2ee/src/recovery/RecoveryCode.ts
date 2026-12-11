@@ -8,7 +8,8 @@
  *          (CRC-12/DECT; "123456789" gives 0xF5B)
  * text   = base32(bytes || check), 140 bits, groups of 4 joined by "-": ZGWY-6WXJ-9MB6-...
  * QR     = "STUDIENBUCH-NOTFALLKARTE-1:" || text
- * parse  ignores case, spaces and dashes, and reads O as 0 and I or L as 1
+ * parse  ignores case, width (NFKC) and everything but letters and digits, and reads O as 0 and I
+ *        or L as 1
  * login  = HKDF-SHA256(ikm = bytes(16), salt = empty, info = "stu.card.login.v1", 32)
  * ```
  */
@@ -26,7 +27,7 @@ export class Invalid extends Schema.TaggedError<Invalid, { readonly brand: uniqu
   "RecoveryCode.Invalid",
   {
     reason: Schema.Literals([
-      // Not 28 characters once spaces and dashes are gone.
+      // Not 28 letters and digits.
       "length",
       // A character outside the alphabet, such as U.
       "character",
@@ -136,8 +137,9 @@ export const parse = (input: string): Result.Result<Redacted.Redacted<Uint8Array
     : trimmed;
 
   const normalized = withoutPrefix
+    .normalize("NFKC")
     .toUpperCase()
-    .replace(/[\s-]/gu, "")
+    .replaceAll(/[^\p{L}\p{N}]/gu, "")
     .split("")
     .map((character) => lookalikes.get(character) ?? character)
     .join("");

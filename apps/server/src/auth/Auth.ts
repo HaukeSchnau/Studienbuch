@@ -33,11 +33,13 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import { Deletion } from "../account/Deletion.ts";
+import { InactiveAccounts } from "../account/InactiveAccounts.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { Database } from "../infra/database/Database.ts";
 import { Mail } from "../infra/mail/Mail.ts";
 import { Limits } from "../limits/Limits.ts";
+import { ContentSecurityPolicy } from "../routes/ContentSecurityPolicy.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
 import { NativeApps } from "./NativeApps.ts";
 import { WithoutAddress } from "./WithoutAddress.ts";
@@ -55,7 +57,12 @@ export interface Settings {
   /** The environment's own host, which every passkey of this environment belongs to. */
   readonly rpId: string;
   readonly nativeApps: NativeApps.Apps;
+  /** Better Auth's own scrypt when absent, which every stored password was hashed with. */
+  readonly password?: Hasher | undefined;
 }
+
+/** How Better Auth hashes a password and checks one against a stored hash. */
+export type Hasher = Pick<AuthContext["password"], "hash" | "verify">;
 
 export interface Callbacks {
   readonly sendCode: (email: string, code: string) => Promise<void>;
@@ -171,6 +178,7 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       // A forgotten password may be a stolen one, so the reset ends every session of the account.
       // A thief's passkey stays; the reset mail lists the account's passkeys instead.
       revokeSessionsOnPasswordReset: true,
+      password: settings.password,
       onExistingUserSignUp: ({ user }) => callbacks.signedUpAgain(user.email, user.emailVerified),
     },
     emailVerification: {
@@ -609,12 +617,14 @@ export class Service extends Context.Service<
      * for any account the seed didn't make, whatever the caller checked.
      */
     readonly signInDemo: (accountId: string) => Effect.Effect<string, NotDemo>;
+    /** Notes the day of the session a sign-in hands out, by its signed token (`InactiveAccounts`). */
+    readonly signedIn: (token: string) => Effect.Effect<void>;
     /** Tells the resolver of sessions deleted outside Better Auth, as a new card deletes them. */
     readonly ended: (sessionIds: ReadonlyArray<string>) => Effect.Effect<void>;
   }
 >()("@stu/server/auth/Auth/Service") {}
 
-const make = Effect.gen(function* () {
+const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
   const { environment } = yield* Deployment.Current;
   const mail = yield* Mail.Service;
   const sql = yield* SqlClient.SqlClient;
@@ -625,6 +635,7 @@ const make = Effect.gen(function* () {
     secret: Config.Redacted("AUTH_SECRET"),
     rpId: Config.String("PASSKEY_RP_ID"),
     nativeApps: NativeApps.config,
+    password: Config.succeed(password),
   });
 
   if (new TextEncoder().encode(Redacted.value(settings.secret)).length < 32) {
@@ -1028,20 +1039,43 @@ const make = Effect.gen(function* () {
 
   // Typed by hand: the callbacks above read it, which would make its inferred type circular.
   const context: Pick<AuthContext, "internalAdapter" | "secret" | "createAuthCookie"> & {
-    readonly password: Pick<AuthContext["password"], "hash" | "verify">;
+    readonly password: Hasher;
   } = yield* Effect.promise(() => auth.$context);
 
-  const resolve = Effect.fn("Auth.resolve")(function* (headers: Headers.Headers) {
-    const found = yield* Effect.promise(() =>
-      auth.api.getSession({ headers: new globalThis.Headers(headers) }),
+  // `disableRefresh` reads a session without renewing it, which only the device's requests may.
+  const lookUp = Effect.fn("Auth.resolve")(function* (
+    headers: Headers.Headers,
+    query?: { readonly disableRefresh: true },
+  ) {
+    const found = Option.fromNullishOr(
+      yield* Effect.promise(() =>
+        auth.api.getSession({ headers: new globalThis.Headers(headers), query }),
+      ),
     );
 
-    return Option.map(Option.fromNullishOr(found), ({ session }) => ({
+    if (Option.isNone(found)) return Option.none();
+
+    const { session } = found.value;
+
+    // Every request with a session, a sync connection's checks among them, keeps the account.
+    yield* InactiveAccounts.seen(session.userId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.orDie,
+    );
+
+    return Option.some({
       accountId: session.userId,
       sessionId: session.id,
       expiresAt: DateTime.fromDateUnsafe(session.expiresAt),
-    }));
+    });
   });
+
+  const resolve = (headers: Headers.Headers) => lookUp(headers);
+
+  const signedIn = (token: string) =>
+    Effect.asVoid(
+      lookUp(Headers.fromInput({ authorization: `Bearer ${token}` }), { disableRefresh: true }),
+    );
 
   const signInDemo = Effect.fn("Auth.signInDemo")(function* (accountId: string) {
     const demo =
@@ -1069,6 +1103,7 @@ const make = Effect.gen(function* () {
     challengeCookie: context.createAuthCookie(challengeCookie).name,
     origin: new URL(settings.publicUrl).origin,
     sessions: { resolve, revoked: Stream.fromPubSub(deleted) },
+    signedIn,
     signInDemo,
     ended: (sessionIds: ReadonlyArray<string>) =>
       Effect.asVoid(PubSub.publishAll(deleted, sessionIds)),
@@ -1081,12 +1116,20 @@ const make = Effect.gen(function* () {
  * its account is deleted (`Deletion.Ended`). The revocations stay in this process, so a second
  * process would need them through Postgres.
  */
-export const layer = Layer.effect(Ports.SessionResolver)(
-  Effect.zipWith(Service, Deletion.Ended, (auth, ended) => ({
-    resolve: auth.sessions.resolve,
-    revoked: Stream.merge(auth.sessions.revoked, Stream.fromPubSub(ended)),
-  })),
-).pipe(Layer.provideMerge(Layer.effect(Service)(make)), Layer.provideMerge(Deletion.ended));
+export const layer = (options: { readonly password?: Hasher } = {}) =>
+  Layer.effect(Ports.SessionResolver)(
+    Effect.zipWith(Service, Deletion.Ended, (auth, ended) => ({
+      resolve: auth.sessions.resolve,
+      revoked: Stream.merge(auth.sessions.revoked, Stream.fromPubSub(ended)),
+    })),
+  ).pipe(
+    Layer.provideMerge(Layer.effect(Service)(make(options.password))),
+    Layer.provideMerge(Deletion.ended),
+  );
+
+// Better Auth's `/error` answers with an HTML page that has inline styles and nothing else. Every
+// answer gets the policy, whatever spelling of the path reached Better Auth.
+const policy = ContentSecurityPolicy.make({ "style-src": "'unsafe-inline'" });
 
 /**
  * Better Auth at `Accounts.path`. Devices keep no cookies: a session is a bearer token in the device's
@@ -1119,7 +1162,17 @@ export const route = HttpRouter.add("*", `${Accounts.path}/*`, (request) =>
     });
 
     const web = yield* HttpServerRequest.toWeb(request.modify({ headers }));
-    const response = HttpServerResponse.fromWeb(yield* auth.handler(web));
+    const answer = yield* auth.handler(web);
+    const token = answer.headers.get("set-auth-token");
+
+    // A sign-in counts before the device's first request. The sign-in stands if that fails.
+    if (token !== null) {
+      yield* auth
+        .signedIn(token)
+        .pipe(Effect.catchCause(() => Effect.logWarning("A sign-in's day wasn't noted")));
+    }
+
+    const response = HttpServerResponse.fromWeb(answer);
 
     const withoutCookies = HttpServerResponse.updateCookies(response, () => Cookies.empty);
 
@@ -1128,5 +1181,5 @@ export const route = HttpRouter.add("*", `${Accounts.path}/*`, (request) =>
       onSome: (cookie) =>
         HttpServerResponse.setHeader(withoutCookies, Accounts.challengeHeader, cookie.value),
     });
-  }),
+  }).pipe(ContentSecurityPolicy.set(policy)),
 );
