@@ -1,4 +1,5 @@
-import { CivilTime, Grade, GradeRules, Standing, Subject, type Term } from "@stu/core";
+import { Abitur, CivilTime, Grade, GradeRules, Standing, Subject, type Term } from "@stu/core";
+import type { ExamLine } from "@stu/domain-ui/exam/ExamLine";
 import type { CourseLine } from "@stu/domain-ui/grade/GradeOverview";
 import type { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import type { Pickable } from "@stu/domain-ui/calendar/Pickable";
@@ -42,6 +43,10 @@ export interface Source {
   /** The school's courses by id, named and marked by their subject, with the subject's id. */
   readonly courses: ReadonlyMap<string, Course>;
   readonly grades: ReadonlyArray<Stored>;
+  /** The exams of the courses the notebook ever chose, as the school published them. */
+  readonly exams: ReadonlyArray<ExamLine & { readonly courseId: string }>;
+  /** The Prüfungsfach of each subject the student marked (`ExamSubjects.bySubject`). */
+  readonly examSubjects: ReadonlyMap<string, GradeRules.ExamSubject>;
 }
 
 export interface Course {
@@ -56,6 +61,7 @@ export interface CourseBook extends CourseLine {
   readonly entries: ReadonlyArray<Stored>;
   /** In the term's course choice, so a new grade may be entered. A dropped course keeps its grades. */
   readonly chosen: boolean;
+  readonly subjectId: string | undefined;
 }
 
 /** One term the student chose courses for. */
@@ -70,6 +76,8 @@ export interface TermBook {
   readonly courses: ReadonlyArray<CourseBook>;
   /** Over the chosen courses: a dropped one shows but doesn't count, as in legacy's Semesterschnitt. */
   readonly average: Option.Option<Standing.Average>;
+  /** A Halbjahr of the Qualifikationsphase: Block I weighs its Schnitt, and it counts for the Abitur. */
+  readonly examSubjects: boolean;
 }
 
 const newestFirst: Order.Order<Stored> = Order.flip(
@@ -99,8 +107,14 @@ export const terms = (source: Source): ReadonlyArray<TermBook> =>
     )
     .sort((a, b) => CivilTime.order(a.dates.start, b.dates.start));
 
+const byTime: Order.Order<ExamLine> = Order.combine(
+  Order.mapInput(CivilTime.order, (exam: ExamLine) => exam.date),
+  Order.mapInput(Order.Number, (exam: ExamLine) => exam.start),
+);
+
 const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): TermBook => {
   const rules = GradeRules.forTerm(source.settings, enrollment.gradeLevel);
+  const blockI = Option.exists(rules, (each) => each.weighting === "BlockI");
   const ofTerm = source.grades.filter((grade) => grade.termId === term.id);
   const ids = Arr.dedupe([...enrollment.courseIds, ...ofTerm.map((grade) => grade.courseId)]);
 
@@ -113,6 +127,17 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
       );
 
       const counted = entries.map((entry) => Grade.counted(entry.id, entry));
+      const chosen = enrollment.courseIds.includes(course.id);
+
+      const exams = chosen
+        ? Arr.sort(
+            source.exams.filter(
+              (exam) =>
+                exam.courseId === course.id && CivilTime.contains(term.row.dates, exam.date),
+            ),
+            byTime,
+          )
+        : [];
 
       return {
         id: course.id,
@@ -120,7 +145,11 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
         mark: course.mark,
         grades: entries.length,
         entries,
-        chosen: enrollment.courseIds.includes(course.id),
+        chosen,
+        exams,
+        subjectId: course.subjectId,
+        // A course dropped mid-term may share the chosen one's subject, and keeps its weight.
+        examSubject: blockI && chosen ? source.examSubjects.get(course.subjectId ?? "") : undefined,
         parts: Standing.parts(counted),
         standing: Option.match(rules, {
           onNone: () => Standing.Result.None(),
@@ -140,11 +169,53 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
     average: Option.flatMap(rules, (each) =>
       Standing.average(
         each,
-        courses.filter(({ chosen }) => chosen).map(({ standing }) => ({ standing })),
+        courses
+          .filter(({ chosen }) => chosen)
+          .map(({ standing, examSubject }) => ({ standing, examSubject })),
       ),
     ),
+    examSubjects: blockI,
   };
 };
+
+/**
+ * Where the Qualifikationsphase leads (`Abitur.project`): each of its terms' chosen courses with a
+ * Stand, by subject. A Stand is final once it is the term's Zeugnisnote. None before the student
+ * chose courses for one.
+ */
+export const abitur = (
+  books: ReadonlyArray<TermBook>,
+  examSubjects: Source["examSubjects"],
+): Option.Option<Abitur.Projection> => {
+  const qualifying = books.filter((book) => book.examSubjects);
+
+  return qualifying.length === 0
+    ? Option.none()
+    : Option.some(
+        Abitur.project({
+          halbjahre: qualifying.map((book) => ({
+            gradeLevel: book.gradeLevel,
+            results: new Map(
+              book.courses.flatMap((course) =>
+                course.chosen
+                  ? Option.toArray(
+                      Option.map(Standing.value(course.standing), (value) => [
+                        course.subjectId ?? course.id,
+                        { value, estimated: !zeugnisnote(course) },
+                      ]),
+                    )
+                  : [],
+              ),
+            ),
+          })),
+          examSubjects,
+        }),
+      );
+};
+
+const zeugnisnote = ({ standing, entries }: CourseBook) =>
+  standing._tag === "Entered" &&
+  entries.some((entry) => entry.id === standing.grade.id && entry.endOfTerm);
 
 /**
  * The term a screen shows: `wanted` when the student chose courses for it, else the one that holds

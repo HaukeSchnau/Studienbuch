@@ -26,8 +26,14 @@ export * as DemoSchool from "./DemoSchool.ts";
 
 export const id = School.Id.make("demo-schule");
 
-/** Lena and Tom are in this grade level, which every course with lessons is offered to. */
-export const gradeLevel = 11;
+/**
+ * Every demo course with lessons is offered to Jahrgang 11 and 12. Lena is in the
+ * Einführungsphase, and Tom in the Qualifikationsphase, whose Schnitt counts P1 and P2 twice.
+ */
+const gradeLevels = [11, 12] as const;
+
+/** Where a student joins by the dev shortcut: Lena's Jahrgang. */
+export const gradeLevel = gradeLevels[0];
 
 /** Niedersachsen's grade rules, grading from Jahrgang 8 as IGS Lilienthal does. */
 const school = {
@@ -269,13 +275,13 @@ const tenth = (schoolYearId: string, terms: ReadonlyArray<string>) => {
  * comes along without lessons ({@link tenth}), and so does last school year, the personas' tenth.
  */
 export const data = Effect.fn("DemoSchool.data")(function* (date: CivilTime.PlainDate) {
-  const simple = yield* Schools.simple({ id, school, today: date, gradeLevel, subjects });
+  const simple = yield* Schools.simple({ id, school, today: date, gradeLevels, subjects });
   const rooms = [...Object.values(staff).map(({ room }) => room), otherRoom];
   const monday = Timetable.schoolWeek(date);
   const weekId = CivilTime.isoWeek(monday);
   const thisYear = SchoolYear.around(date);
   const dayBefore = CivilTime.addDays(thisYear.halves[0].dates.start, -1);
-  const before = yield* Schools.simple({ id, school, today: dayBefore, gradeLevel, subjects });
+  const before = yield* Schools.simple({ id, school, today: dayBefore, gradeLevels, subjects });
 
   const lastYear = {
     id: SchoolYear.around(dayBefore).id,
@@ -329,6 +335,7 @@ export interface Persona {
   readonly account: string;
   readonly email: string;
   readonly notebook: Notebook.Id;
+  readonly gradeLevel: (typeof gradeLevels)[number];
   readonly courses: ReadonlyArray<Course.Id>;
   /** Their class and elective last school year, in Jahrgang 10. */
   readonly tenth: { readonly className: string; readonly elective: SubjectId };
@@ -344,6 +351,7 @@ export const personas: Readonly<Record<Demo.Persona, Persona>> = {
     account: Demo.accounts.lena,
     email: `lena@${Demo.emailDomain}`,
     notebook: Notebook.Id.make("demo-lena"),
+    gradeLevel,
     courses: (["ma", "de", "en", "bi", "ge", "ku", "sp"] as const).map(course),
     tenth: { className: "10a", elective: "ku" },
   },
@@ -351,6 +359,7 @@ export const personas: Readonly<Record<Demo.Persona, Persona>> = {
     account: Demo.accounts.tom,
     email: `tom@${Demo.emailDomain}`,
     notebook: Notebook.Id.make("demo-tom"),
+    gradeLevel: 12,
     courses: (["ma", "de", "en", "ch", "pw", "mu", "sp"] as const).map(course),
     tenth: { className: "10b", elective: "mu" },
   },
@@ -359,7 +368,7 @@ export const personas: Readonly<Record<Demo.Persona, Persona>> = {
 /** The persona's course choice in `term`. */
 export const choice = (persona: Persona, term: Term.Id): Schools.Choice => ({
   termId: term,
-  gradeLevel,
+  gradeLevel: persona.gradeLevel,
   courseIds: [...persona.courses].toSorted(),
 });
 

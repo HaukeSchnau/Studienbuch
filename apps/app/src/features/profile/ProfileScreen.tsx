@@ -16,6 +16,7 @@ import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { DeleteAccountButton } from "../account/DeleteAccountButton.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
+import { AppLockRow } from "../app-lock/AppLockRow.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { keyReasonOf } from "../keys/KeysUi.tsx";
 import type { NotebookKeys } from "../keys/NotebookKeys.ts";
@@ -25,8 +26,8 @@ import { Profile } from "./Profile.ts";
 
 /**
  * "Profil", D83's slim profile: who the student is and the way to change it, the notebook's key,
- * the app's own pages (about, feedback, diagnostics), and signing out or deleting the account.
- * Settings that have no feature yet stay out.
+ * the app lock and the app's own pages (about, feedback, diagnostics), and signing out or deleting
+ * the account. Settings that have no feature yet stay out.
  */
 export function ProfileScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -64,6 +65,7 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
         <NotebookKeyRow accountId={accountId} />
       </SettingsGroup>
       <SettingsGroup title="App">
+        <AppLockRow accountId={accountId} />
         <SettingsRow
           icon="info"
           tint="blue"

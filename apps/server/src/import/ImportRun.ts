@@ -585,6 +585,31 @@ const without = (
 };
 
 /**
+ * What a school's first publish builds on. Lessons only dark runs saw never were rows, and nothing
+ * published says they are there. A course without a subject, an event or an outing, goes too
+ * unless the snapshot names it, so one WebUntis withdrew meanwhile isn't written. A daytime
+ * snapshot names the courses it knows but offers none, so the kept ones keep their offerings.
+ */
+const ownSnapshot = (known: SchoolImport.ImportResult, result: SchoolImport.ImportResult) => {
+  const named = new Set<string>(result.courses.map(({ id }) => id));
+
+  const gone = new Set<string>(
+    known.courses.flatMap(({ id, subjectId }) =>
+      subjectId === undefined && !named.has(id) ? [id] : [],
+    ),
+  );
+
+  const kept = without(known, () => true);
+
+  return {
+    ...kept,
+    courses: kept.courses.filter(({ id }) => !gone.has(id)),
+    offerings: kept.offerings.filter(({ courseId }) => !gone.has(courseId)),
+    links: kept.links.filter(({ id }) => !gone.has(id)),
+  };
+};
+
+/**
  * What the next run builds on: the state from today on (`SchoolImport.ahead`), a lesson's text
  * only as a stock phrase, as it is published, and no diagnostics.
  */
@@ -641,6 +666,44 @@ export const trimCheckpoint = Effect.fn("ImportRun.trimCheckpoint")(
   },
   // The checkpoint is a run's own encoding, so a failure to read it back is a defect.
   Effect.orDie,
+);
+
+/**
+ * Starts the school's import over, one revision up so that no run built on the old checkpoint
+ * commits. It refuses while a run holds the lease, which may still publish or keep Kurswahlen, and
+ * locks the row until the caller's transaction ends. Answers whether the school had an import.
+ */
+export const startOver = Effect.fn("ImportRun.startOver")(
+  function* (school: School.Id) {
+    const sql = yield* SqlClient.SqlClient;
+
+    const [row] = yield* sql<{ readonly leaseUntil: Date | null; readonly previous: unknown }>`
+      select lease_until as "leaseUntil", previous from import_school where school_id = ${school}
+      for update
+    `;
+
+    if (row === undefined) return false;
+
+    if (!Lease.passed(row.leaseUntil, yield* DateTime.now)) return yield* Lease.Busy.make();
+
+    // Only the courses stay, so a group the next snapshot can't tell apart keeps its id. A course
+    // publishes only with an offering, which the next nightly run makes afresh.
+    const courses = row.previous === null ? [] : (yield* decodePrevious(row.previous)).courses;
+
+    const previous =
+      courses.length === 0 ? null : yield* encodePrevious({ ...SchoolImport.empty, courses });
+
+    yield* sql`
+      update import_school
+      set revision = revision + 1, observed_at = null, previous = ${previous}::jsonb,
+        pending = default, kurswahl = default, lease_until = null, lease_owner = null
+      where school_id = ${school}
+    `;
+
+    return true;
+  },
+  // The checkpoint is a run's own encoding, so a failure to read it back is a defect.
+  Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
 );
 
 /**
@@ -1101,13 +1164,13 @@ const leased = Effect.fn("ImportRun.leased")(function* (
     ),
   );
 
-  // A school's first publish shows its own snapshot: lessons only dark runs saw never were rows,
-  // and nothing published says they are there. A first publish writes a Stand, so later ones see it.
+  // A school's first publish shows its own snapshot (`ownSnapshot`). It writes a Stand, so later
+  // ones see it.
   const first = profile.publish && Option.isNone(yield* Schools.importStatus(school));
 
   const projection = Projection.project({
     profile,
-    previous: first ? without(known, () => true) : known,
+    previous: first ? ownSnapshot(known, result) : known,
     result,
     pending,
     today: window.start,

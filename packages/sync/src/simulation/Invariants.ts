@@ -10,6 +10,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Outbox } from "../client/Outbox.ts";
+import { Sealing } from "../client/Sealing.ts";
 import { SqliteTx } from "../client/SqliteTx.ts";
 import { Sync } from "../definition/Sync.ts";
 import { Refusal } from "../protocol/Refusal.ts";
@@ -67,7 +68,7 @@ class Replayed extends Schema.TaggedError<Replayed, { readonly brand: unique sym
  * The device's rows as its base rows and its outbox give them: the overlay emptied, then every
  * waiting command run again in order, each in a savepoint so a command that fails now leaves
  * nothing, as the engine's rebase does (m1-plan, choice 5). A sealed command not yet sent fails
- * on a row the device holds unopened, whose content it never read.
+ * where the rebase refuses it (`Sealing.drafts`).
  */
 const replayed = Effect.fn("Invariants.replayed")(function* (
   definition: Sync.Definition,
@@ -85,15 +86,7 @@ const replayed = Effect.fn("Invariants.replayed")(function* (
     yield* Effect.provideService(invocation.run, Tx.Service, tx);
 
     if (command.mode !== "Seal" || command.sealed !== null) return;
-
-    for (const row of written()) {
-      const parked = yield* sql`
-        select 1 from sync_sealed_row where space = ${row.space} and id = ${row.id} and tbl is null
-      `;
-
-      if (parked.length > 0)
-        return yield* Refusal.Unreadable.make({ space: row.space, id: row.id });
-    }
+    yield* Sealing.drafts(definition, written(), () => Effect.succeedNone);
   });
 
   // One transaction, so the engine running beside the check commits nothing between the reads.
