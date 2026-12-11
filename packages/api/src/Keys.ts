@@ -42,12 +42,15 @@ export class State extends Schema.Class<State, { readonly brand: unique symbol }
   wrappers: Schema.Array(Listed),
   /** A removal made the root key due for renewal, which a device that holds it does (`rotate`). */
   renewal: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /** The new cards that wait for their read-back (`newCard`), which a renewal seals to as well. */
+  staged: Schema.Array(Wrapper.Statement).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 }) {}
 
 /**
  * A new generation of the root key, linked from the newest (recovery.md, section 1); every wrapper
- * `State` lists that the newest generation endorses, endorsed again and sealed to; and a key box
- * opening the next key epoch of each sealed space, so the old root key opens nothing written later.
+ * and staged card `State` lists that the newest generation endorses, endorsed again and sealed to;
+ * and a key box opening the next key epoch of each sealed space, so the old root key opens nothing
+ * written later.
  */
 export class Rotation extends Schema.Class<Rotation, { readonly brand: unique symbol }>(
   "Keys.Rotation",
@@ -55,6 +58,8 @@ export class Rotation extends Schema.Class<Rotation, { readonly brand: unique sy
   record: AccountKey.Record,
   wrappers: Schema.Array(Sealed),
   boxes: Schema.Array(SpaceKey.KeyBox),
+  /** The release before sends none, and the cards it leaves out stop waiting. */
+  staged: Schema.Array(Sealed).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 }) {}
 
 /** The newest seal of the asking device's own wrapper, with the chain to check it against. */
@@ -183,11 +188,11 @@ export const Rpcs = RpcGroup.make(
   /**
    * The read-back of the card this session staged with `login`: it becomes the account's card, the
    * old one retires, and every other session ends. The same card once more succeeds and changes
-   * nothing, so a device can send it again after a lost answer. `wrapper` is that card under the
-   * device's current key, which replaces the staged one after a renewal of the root key.
+   * nothing, so a device can send it again after a lost answer. The release before also sends the
+   * card as `wrapper`, which the server ignores: a renewal since the staging sealed to the card.
    */
   Rpc.make("Keys.confirmCard", {
-    payload: { login: Accounts.Login, wrapper: Schema.optional(Sealed) },
+    payload: { login: Accounts.Login },
     error: Schema.Union([SignedOut, Invalid, Stale]),
   }),
   /**

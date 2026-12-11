@@ -134,10 +134,17 @@ export const make = Effect.gen(function* () {
   const server = KeyServer.Service.of({
     state: Effect.flatMap(
       Effect.all(
-        [Ref.get(stored), Ref.get(hideRecords), Ref.get(offline), Ref.get(unbound), Ref.get(due)],
+        [
+          Ref.get(stored),
+          Ref.get(hideRecords),
+          Ref.get(offline),
+          Ref.get(unbound),
+          Ref.get(due),
+          Ref.get(staged),
+        ],
         { concurrency: 1 },
       ),
-      ([{ records, wrappers }, hidden, away, gone, renewal]) =>
+      ([{ records, wrappers }, hidden, away, gone, renewal, waiting]) =>
         away
           ? Effect.fail(KeyServer.Unreachable.make())
           : Effect.succeed(
@@ -149,6 +156,7 @@ export const make = Effect.gen(function* () {
                     : [Keys.Listed.make({ statement, createdAt: since })],
                 ),
                 renewal,
+                staged: Option.toArray(waiting).map(({ wrapper }) => wrapper.statement),
               }),
             ),
     ),
@@ -202,28 +210,18 @@ export const make = Effect.gen(function* () {
         ),
       );
     }),
-    confirmCard: Effect.fn("KeyServerTesting.confirmCard")(function* (
-      login: Redacted.Redacted,
-      wrapper: Keys.Sealed,
-    ) {
+    confirmCard: Effect.fn("KeyServerTesting.confirmCard")(function* (login: Redacted.Redacted) {
       const card = Option.filter(
         yield* Ref.get(staged),
         (each) => each.login === Redacted.value(login),
       );
 
       if (Option.isSome(card)) {
-        // The staging approved this card and no other.
-        const { statement } = card.value.wrapper;
-
-        if (
-          wrapper.statement.id !== statement.id ||
-          !sameKey(wrapper.statement.publicKey, statement.publicKey)
-        ) {
-          return yield* Keys.Invalid.make({ reason: "statement" });
-        }
-
         return yield* answer(
-          Effect.andThen(add(wrapper, Option.some(login)), Ref.set(staged, Option.none())),
+          Effect.andThen(
+            add(card.value.wrapper, Option.some(login)),
+            Ref.set(staged, Option.none()),
+          ),
         );
       }
 
@@ -248,7 +246,8 @@ export const make = Effect.gen(function* () {
       return Keys.Seals.make({ records, wrappers: answered });
     }),
     // As `KeyStore.rotate`, which also checks the record and seals: the next generation once a
-    // renewal is due, keeping exactly the listed wrappers the newest generation endorses.
+    // renewal is due, keeping exactly the listed wrappers the newest generation endorses, and the
+    // staged card if the device sealed to it.
     rotate: Effect.fn("KeyServerTesting.rotate")(function* (rotation: Keys.Rotation) {
       const { records, wrappers } = yield* Ref.get(stored);
       const gone = yield* Ref.get(unbound);
@@ -275,6 +274,17 @@ export const make = Effect.gen(function* () {
       yield* Ref.update(rotations, (all) => [...all, rotation]);
       yield* Ref.set(due, false);
       yield* Ref.set(unbound, []);
+
+      yield* Ref.update(staged, (waiting) =>
+        Option.flatMap(waiting, ({ wrapper, login }) =>
+          Option.map(
+            Option.fromNullishOr(
+              rotation.staged.find(({ statement }) => statement.id === wrapper.statement.id),
+            ),
+            (renewed) => ({ wrapper: renewed, login }),
+          ),
+        ),
+      );
 
       return yield* answer(
         Ref.set(stored, { records: [...records, rotation.record], wrappers: rotation.wrappers }),

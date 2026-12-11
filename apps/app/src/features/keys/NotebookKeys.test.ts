@@ -1038,6 +1038,51 @@ describe("NotebookKeys", () => {
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
+  // ADR 0036: the laptop renews the key while the phone's new card waits for its read-back.
+  it.effect(
+    "a card staged before a renewal elsewhere counts once typed back, and opens the new key",
+    () =>
+      Effect.gen(function* () {
+        const server = yield* fakeServer;
+        yield* Ref.set(server.cardOnly, true);
+        const phone = yield* device(server);
+        const laptop = yield* device(server);
+        const newPhone = yield* device(server);
+        yield* phone.run(NotebookKeys.status);
+
+        const old = (yield* phone.run(
+          Effect.tap(NotebookKeys.firstCard, () => NotebookKeys.cardSaved),
+        )).text;
+
+        const oldLogin = Option.getOrUndefined(yield* Ref.get(server.cardLogin));
+        yield* laptop.run(NotebookKeys.unlockWithCode(Redacted.value(old)));
+        yield* laptop.run(NotebookKeys.reconcile);
+        const made = yield* phone.run(NotebookKeys.replaceCard);
+        // The laptop removed a lost device.
+        yield* Ref.set(server.due, true);
+        yield* laptop.run(NotebookKeys.reconcile);
+        yield* phone.run(NotebookKeys.reconcile);
+        // Writing the code down took longer than a fresh sign-in lasts.
+        yield* Ref.set(server.notFresh, true);
+        yield* phone.run(NotebookKeys.confirmCard(Redacted.value(made.text)));
+        yield* newPhone.run(NotebookKeys.unlockWithCode(Redacted.value(made.text)));
+        const newest = (yield* Ref.get(server.stored)).records.at(-1);
+        const unlocked = (yield* Ref.get(newPhone.unlocked)).at(-1);
+
+        assert.deepStrictEqual(
+          {
+            generation: newest?.generation,
+            counts: Option.getOrUndefined(yield* Ref.get(server.cardLogin)) !== oldLogin,
+            newPhone:
+              unlocked !== undefined &&
+              newest !== undefined &&
+              AccountKey.matches(unlocked, newest),
+          },
+          { generation: 1, counts: true, newPhone: true },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
   it.effect("a passkey unlocks a device again after the account renewed its key elsewhere", () =>
     Effect.gen(function* () {
       const server = yield* fakeServer;

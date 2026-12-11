@@ -96,24 +96,33 @@ const passkey = (id: string, credentialId: string, fill: number, keys: AccountKe
 
 /**
  * What a device that holds `keys` and nothing else sends to renew them: the next generation, every
- * listed wrapper but `revoked` endorsed again and sealed to, and for each notebook a box at its next
- * epoch with a new key and its older ones, newest first.
+ * listed wrapper and `staged` card endorsed again and sealed to, and for each notebook a box at its
+ * next epoch with a new key and its older ones, newest first.
  */
 const renewal = (
   keys: AccountKey.Keys,
   record: AccountKey.Record,
   listed: ReadonlyArray<Keys.Listed>,
   notebooks: ReadonlyArray<{ readonly space: string; readonly key: Redacted.Redacted<Uint8Array> }>,
+  staged: ReadonlyArray<Wrapper.Statement> = [],
 ) =>
   Effect.gen(function* () {
     const next = yield* AccountKey.generate(keys.accountId, keys.generation + 1);
     const nextRecord = yield* AccountKey.record(next, { keys, record });
-    const wrappers: Array<Keys.Sealed> = [];
 
-    for (const { statement } of listed) {
-      const kept = yield* Wrapper.reendorse(statement, record, next);
-      wrappers.push(Keys.Sealed.make({ statement: kept, seal: yield* Wrapper.seal(kept, next) }));
-    }
+    const sealTo = (statements: ReadonlyArray<Wrapper.Statement>) =>
+      Effect.forEach(
+        statements,
+        (statement) =>
+          Effect.gen(function* () {
+            const kept = yield* Wrapper.reendorse(statement, record, next);
+
+            return Keys.Sealed.make({ statement: kept, seal: yield* Wrapper.seal(kept, next) });
+          }),
+        { concurrency: 1 },
+      );
+
+    const wrappers = yield* sealTo(listed.map(({ statement }) => statement));
 
     const boxes = yield* Effect.forEach(
       notebooks,
@@ -135,11 +144,25 @@ const renewal = (
     return {
       next,
       record: nextRecord,
-      rotation: Keys.Rotation.make({ record: nextRecord, wrappers, boxes }),
+      rotation: Keys.Rotation.make({
+        record: nextRecord,
+        wrappers,
+        boxes,
+        staged: yield* sealTo(staged),
+      }),
     };
   });
 
 const decodeBox = Schema.decodeUnknownEffect(Schema.toCodecJson(SpaceKey.KeyBox));
+
+/** `rotation` with other staged cards sealed to. */
+const withStaged = (rotation: Keys.Rotation, staged: ReadonlyArray<Keys.Sealed>) =>
+  Keys.Rotation.make({
+    record: rotation.record,
+    wrappers: rotation.wrappers,
+    boxes: rotation.boxes,
+    staged,
+  });
 
 const card = (account: string, keys: AccountKey.Keys) =>
   Effect.map(
@@ -714,9 +737,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           // Writing the code down took longer than a fresh sign-in lasts.
           yield* sql`update auth_session set "createdAt" = now() - interval '1 hour' where id = ${session}`;
           const [approved] = yield* sql<{ readonly seal: unknown }>`select seal from pending_card`;
-          // A seal sent now, as a device without a fresh sign-in could, doesn't replace that one.
-          const resealed = Option.some(yield* cardFrom("pia-card-3", 203, pia.keys));
-          const ended = yield* KeyStore.confirmCard("pia", session, loginOf(203), resealed);
+          const ended = yield* KeyStore.confirmCard("pia", session, loginOf(203));
 
           const [kept] = yield* sql<{ readonly seal: unknown }>`
             select seal from key_wrapper_seal where account_id = 'pia' and wrapper_id = 'pia-card-3'
@@ -1221,6 +1242,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               record: change.record ?? rotation.record,
               wrappers: change.wrappers ?? rotation.wrappers,
               boxes: change.boxes ?? rotation.boxes,
+              staged: change.staged ?? rotation.staged,
             });
 
           const keptPhone = yield* renewal(sami.keys, sami.record, withPhone.wrappers, [notebook]);
@@ -1346,14 +1368,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           const rebound = yield* ids;
           const ownSeal = Option.isSome(yield* KeyStore.ownSeal("ivo", session));
 
-          // A new card waits for its read-back under the old key.
-          yield* KeyStore.newCard(
-            "ivo",
-            session,
-            yield* cardFrom("ivo-card", 174, ivo.keys),
-            loginOf(174),
-          );
-
           // A public computer holds the key without a wrapper; removing it makes a renewal due too.
           const publicComputer = yield* signedIn("ivo", 2);
           const dueBefore = (yield* KeyStore.state("ivo")).renewal;
@@ -1383,22 +1397,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             select id from key_wrapper where account_id = 'ivo' order by id
           `;
 
-          // The read-back comes long after the sign-in and sends the card under the new key
-          // (`NotebookKeys.confirmCard`): the staging stands for the same card only.
-          yield* sql`update auth_session set "createdAt" = now() - interval '1 hour' where id = ${session}`;
-
-          const readBack = (sent: Option.Option<Keys.Sealed>) =>
-            KeyStore.confirmCard("ivo", session, loginOf(174), sent);
-
-          const oldKey = yield* Effect.flip(readBack(Option.none()));
-          const other = yield* cardFrom("ivo-other", 175, renewed.next);
-          const otherCard = yield* Effect.flip(readBack(Option.some(other)));
-          yield* readBack(Option.some(yield* cardFrom("ivo-card", 174, renewed.next)));
-
-          const cards = yield* sql<{ readonly id: string }>`
-            select id from key_wrapper where account_id = 'ivo' and kind = ${Wrapper.kindByte.code}
-          `;
-
           expect({
             unbound,
             noSeal,
@@ -1407,11 +1405,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             due: [dueBefore, dueAfter, (yield* KeyStore.state("ivo")).renewal],
             fromRemoved: fromRemoved._tag,
             rows: rows.map((row) => row.id),
-            readBack: {
-              oldKey: reason(oldKey),
-              otherCard: reason(otherCard),
-              cards: cards.map((row) => row.id),
-            },
           }).toEqual({
             unbound: [],
             noSeal: true,
@@ -1420,7 +1413,128 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             due: [false, true, false],
             fromRemoved: "Keys.SignedOut",
             rows: ["ivo-device-2"],
-            readBack: { oldKey: "Keys.Stale", otherCard: "statement", cards: ["ivo-card"] },
+          });
+        }),
+    );
+
+    // ADR 0036: Kian's phone staged a new card, then his laptop removed his tablet and renewed the
+    // root key. The read-back used to send the card under the new key itself, a seal no fresh
+    // sign-in approved and no one can check, so a card that opens nothing could become his only one.
+    it.effect(
+      "a card staged before a renewal gets the new key from it, and typed back without a fresh sign-in opens it; a renewal that leaves it out ends its staging, and one that seals it wrongly is refused",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          const staging = (account: string, fill: number) =>
+            Effect.gen(function* () {
+              yield* withoutAddress(account);
+              const first = yield* firstDevice(account, fill);
+              const phone = yield* signedIn(account, 0);
+              const laptop = yield* signedIn(account, 1);
+              const tablet = yield* signedIn(account, 2);
+              const publish = Option.some({ wrapper: first.device, session: phone });
+              yield* sql.withTransaction(KeyStore.publishFirst(account, first.record, publish));
+              const own = yield* device(`${account}-laptop`, fill + 4, first.keys);
+              yield* KeyStore.addWrapper(account, laptop, own, Option.none());
+              const old = yield* cardFrom(`${account}-card-1`, fill + 2, first.keys);
+              yield* KeyStore.addWrapper(account, phone, old, Option.some(loginOf(fill + 2)));
+              const card = yield* cardFrom(`${account}-card-2`, fill + 3, first.keys);
+              yield* KeyStore.newCard(account, phone, card, loginOf(fill + 3));
+              yield* SignedInDevices.remove(account, laptop, tablet);
+              const before = yield* KeyStore.state(account);
+
+              const renewed = yield* renewal(
+                first.keys,
+                first.record,
+                before.wrappers,
+                [],
+                before.staged,
+              );
+
+              // Writing the code down took longer than a fresh sign-in lasts.
+              const later = sql`
+                update auth_session set "createdAt" = now() - interval '1 hour' where id = ${phone}
+              `;
+
+              return { ...first, phone, laptop, card, before, renewed, later };
+            });
+
+          const kian = yield* staging("kian", 220);
+          const [sealed] = kian.renewed.rotation.staged;
+          const [laptopWrapper] = kian.renewed.rotation.wrappers;
+
+          const outcome = (staged: ReadonlyArray<Keys.Sealed>) =>
+            KeyStore.rotate("kian", kian.laptop, withStaged(kian.renewed.rotation, staged)).pipe(
+              Effect.as("renewed"),
+              Effect.catchTags({
+                "Keys.Stale": (error) => Effect.succeed(error._tag),
+                "Keys.Invalid": (error) => Effect.succeed(`${error._tag} ${error.reason}`),
+              }),
+            );
+
+          const refused =
+            sealed === undefined || laptopWrapper === undefined
+              ? "nothing staged"
+              : {
+                  otherSeal: yield* outcome([
+                    Keys.Sealed.make({ statement: sealed.statement, seal: laptopWrapper.seal }),
+                  ]),
+                  oldKey: yield* outcome([kian.card]),
+                  otherCard: yield* outcome([
+                    yield* cardFrom("kian-card-2", 225, kian.renewed.next),
+                  ]),
+                };
+
+          yield* KeyStore.rotate("kian", kian.laptop, kian.renewed.rotation);
+          yield* kian.later;
+          yield* KeyStore.confirmCard("kian", kian.phone, loginOf(223));
+          // A new phone opens the notebook with the new card.
+          const found = yield* KeyStore.fetchSeals("kian", Keys.RecoveryCode.make({}));
+
+          const opens = yield* Effect.forEach(
+            found.wrappers,
+            ({ statement, seal }) =>
+              Effect.map(
+                Wrapper.recover("code", secret(223, 16), "kian", statement, seal, found.records),
+                (keys) => [statement.id, AccountKey.matches(keys, kian.renewed.record)] as const,
+              ),
+            { concurrency: 1 },
+          );
+
+          // The release before renews without the staged card.
+          const lotte = yield* staging("lotte", 230);
+
+          yield* KeyStore.rotate("lotte", lotte.laptop, withStaged(lotte.renewed.rotation, []));
+          yield* lotte.later;
+
+          const unstaged = yield* Effect.flip(
+            KeyStore.confirmCard("lotte", lotte.phone, loginOf(233)),
+          );
+
+          expect({
+            staged: kian.before.staged.map((statement) => statement.id),
+            refused,
+            opens,
+            signsIn: [
+              Option.isSome(yield* CardLogins.owner(loginOf(222))),
+              Option.isSome(yield* CardLogins.owner(loginOf(223))),
+            ],
+            lotte: {
+              unstaged: reason(unstaged),
+              oldSignsIn: Option.isSome(yield* CardLogins.owner(loginOf(232))),
+              waiting: (yield* KeyStore.state("lotte")).staged.length,
+            },
+          }).toEqual({
+            staged: ["kian-card-2"],
+            refused: {
+              otherSeal: "Keys.Invalid seal",
+              oldKey: "Keys.Invalid statement",
+              otherCard: "Keys.Invalid statement",
+            },
+            opens: [["kian-card-2", true]],
+            signsIn: [false, true],
+            lotte: { unstaged: "unstaged", oldSignsIn: true, waiting: 0 },
           });
         }),
     );
