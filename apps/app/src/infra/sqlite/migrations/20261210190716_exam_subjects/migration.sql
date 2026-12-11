@@ -1,0 +1,1 @@
+CREATE VIEW `ExamSubjects` AS select space, id, data ->> '$."p1"' as "p1", data ->> '$."p2"' as "p2" from sync_row_view where tbl = 'ExamSubjects';

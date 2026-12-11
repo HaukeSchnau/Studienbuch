@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
 import { DateText } from "../calendar/DateText.ts";
+import { ExamLine } from "../exam/ExamLine.ts";
 import { SubjectMark } from "../subject/SubjectMark.ts";
 
 export * as AgendaItem from "./AgendaItem.ts";
@@ -89,11 +90,6 @@ export const changeText = Timetable.Change.$match({
   Note: ({ kind, text }) => text ?? notes[kind],
 });
 
-const range = (start: number, end: number) => `${DateText.time(start)}–${DateText.time(end)}`;
-
-/** An exam by the school's name for its kind, "Klausur" where the school gave none. */
-const examName = (exam: Timetable.Written) => exam.kind ?? "Klausur";
-
 const named = (
   ids: ReadonlyArray<string>,
   previous: ReadonlyArray<string>,
@@ -134,7 +130,7 @@ const facts = (source: Source, names: Names) => {
     off: Option.getOrUndefined(
       Option.filter(change, Timetable.Change.$is("Off")).pipe(Option.map(changeText)),
     ),
-    exam: source.exam === undefined ? undefined : examName(source.exam),
+    exam: source.exam === undefined ? undefined : ExamLine.name(source.exam),
   };
 };
 
@@ -154,7 +150,7 @@ export const lesson = (
   return {
     kind: "lesson",
     ...shared,
-    time: range(source.start, source.end),
+    time: DateText.range(source.start, source.end),
     phase: phases[phase],
     remaining: phase === "Running" ? remaining(Timetable.minutesLeft(source, now)) : undefined,
     note: Option.getOrUndefined(Option.map(shared.note, changeText)),
@@ -211,12 +207,12 @@ export const detail = (
 
   return {
     ...shared,
-    when: `${DateText.full(source.date, today)} · ${range(source.start, source.end)}`,
+    when: `${DateText.full(source.date, today)} · ${DateText.range(source.start, source.end)}`,
     note: Option.getOrUndefined(note),
     exam:
       source.exam === undefined
         ? undefined
-        : `${examName(source.exam)} · ${range(source.exam.start, source.exam.end)}`,
+        : `${ExamLine.name(source.exam)} · ${DateText.range(source.exam.start, source.exam.end)}`,
     // Not where the change's own word says it already, as `Other` does.
     phrase:
       phrase === (off ?? Option.getOrUndefined(Option.map(shared.note, changeText)))
@@ -243,7 +239,7 @@ export const items = (
       Free: ({ start, end }): Item => ({
         kind: "free",
         id: `free-${String(start)}`,
-        time: range(start, end),
+        time: DateText.range(start, end),
       }),
     }),
   );
