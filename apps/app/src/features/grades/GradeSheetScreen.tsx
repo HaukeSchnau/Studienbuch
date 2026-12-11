@@ -121,7 +121,14 @@ function AccountSheet({
     Option.fromNullishOr(each.courses.find((one) => one.id === courseId)),
   );
 
-  const scale = Option.flatMap(term, Gradebook.scale);
+  // A grade on another scale than the term's is corrected on its own.
+  const scale = Option.firstSomeOf([
+    Option.flatMapNullishOr(
+      course,
+      (each) => each.entries.find((one) => one.id === id)?.otherScale,
+    ),
+    Option.flatMap(term, Gradebook.scale),
+  ]);
 
   // A new grade needs the course in the term's choice; a dropped course's grades stay editable.
   const enterable = Option.exists(course, (each) => id !== undefined || each.chosen);

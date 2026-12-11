@@ -40,6 +40,7 @@ const held = {
       date,
       note: undefined,
       endOfTerm: false,
+      scale: undefined,
       waiting: false,
     },
   ],

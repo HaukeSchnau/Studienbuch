@@ -226,7 +226,7 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
             homework: [6, 6],
             // In the term that holds the seed's day, 60 days before it.
             lenasKlausur: [
-              'Grade {"courseId":"ma-1","date":"1969-11-02","kind":"Written","note":"Stochastik","termId":"1969-1","value":12}',
+              'Grade {"courseId":"ma-1","date":"1969-11-02","kind":"Written","note":"Stochastik","scale":"Points","termId":"1969-1","value":12}',
             ],
             grades: [14, 7],
             // The Wednesday of the school week before the seed's Thursday.
