@@ -129,10 +129,9 @@ interface Fence {
   pushedUpTo: number;
   keysBehind: number | null;
   /**
-   * Set once a copy of the device's database used this client id too, as one restored from a
-   * backup does: the command up to which the server answered each from its records as the
-   * device's own, or holds another under its id (`others`). Those it answered settle, and the rest
-   * move to a new client id.
+   * Set once a copy of the device's database may have used this client id, as one restored from a
+   * backup does: the command up to which the server answered each from its records as the device's
+   * own, or holds another under its id (`others`). Only those it answered settle with the pull.
    */
   copied: number | null;
   /** Ids under which the server holds another command than the device's. */
@@ -142,7 +141,10 @@ interface Fence {
    * `ClientUnknown` starts with the count of the pull before, and compares every command up to it.
    */
   counted: number | null;
-  /** Commands per push. Halved after `ClientUnknown`, to find the first another copy's id holds. */
+  /**
+   * Commands per push. Halved after `ClientUnknown`, to find the first another copy's id holds, and
+   * doubled after each answer, as the device's own commands follow.
+   */
   limit: number;
 }
 
@@ -326,7 +328,11 @@ export const make = (device: Device) => {
       if (waiting === 0) {
         yield* hold(Option.none());
 
-        return fence.copied === null ? "done" : "renumber-after-pull";
+        // A server that counts no more commands than the device made shows no copy after all.
+        return fence.copied === null ||
+          (fence.counted !== null && fence.counted <= meta.lastMutationId)
+          ? "done"
+          : "renumber-after-pull";
       }
 
       if (commands.length === 0) {
@@ -433,6 +439,7 @@ export const make = (device: Device) => {
 
       if (answered <= fence.pushedUpTo) return "retry";
       fence.pushedUpTo = answered;
+      fence.limit = Math.min(pushBatch, fence.limit * 2);
 
       // The server counts more commands for this client id than the device ever made, as when a
       // copy of the device's database runs elsewhere. What it answered here was the device's own,
@@ -696,10 +703,13 @@ export const make = (device: Device) => {
     let counted: number | null = null;
 
     for (let pass = 0; pass < maxPasses; pass++) {
+      const { settledMutationId } = yield* Outbox.meta;
+
+      // A pass that compares after a `ClientUnknown` settles only what it sees the server answer.
       const fence: Fence = {
-        pushedUpTo: (yield* Outbox.meta).settledMutationId,
+        pushedUpTo: settledMutationId,
         keysBehind: null,
-        copied: null,
+        copied: counted === null ? null : settledMutationId,
         others: [],
         counted,
         limit: pushBatch,

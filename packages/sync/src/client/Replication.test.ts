@@ -1121,6 +1121,44 @@ describe("SyncClient.replicate client ids", () => {
     ),
   );
 
+  it.effect(
+    "a command the server holds as another's goes again when the next look stops short",
+    () =>
+      onEachDevice((driver) =>
+        Effect.gen(function* () {
+          const sync = yield* SyncClient.Service;
+          yield* enrolled;
+          yield* choose("ma");
+          yield* choose("de");
+          const { clientId } = yield* Outbox.meta;
+          const [first] = yield* sent;
+
+          if (first === undefined) return yield* Effect.die("No command");
+          const reason = yield* encodeReason(Notes.NotOffered.make({ course: "gone" }));
+          const server = Scripted.logged();
+
+          server.hold(clientId, {
+            command: { ...first, args: forged },
+            outcome: Protocol.Rejected.make({ mutationId: 1, reason }),
+          });
+
+          // The push after the server's count waits on the database: the server answers `Retry`.
+          let pushes = 0;
+
+          const remote: Replication.Remote = {
+            ...server.remote,
+            push: (request) =>
+              ++pushes === 3 ? Scripted.retryFirst(request) : server.remote.push(request),
+          };
+
+          expect(yield* sync.replicate(remote), driver).toBe("retry");
+          expect(yield* sync.replicate(remote), driver).toBe("idle");
+          expect(server.applied().map(courseOf), driver).toEqual(["ma", "de"]);
+          expect(yield* SyncClient.refusals.run(), driver).toEqual([]);
+        }),
+      ),
+  );
+
   it.effect("a push that moves nothing ends the round", () =>
     onEachDevice((driver) =>
       Effect.gen(function* () {
