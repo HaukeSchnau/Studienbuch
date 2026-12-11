@@ -5,7 +5,7 @@ import { Subject } from "../school/Subject.ts";
 import { Fixture } from "../testing/Fixture.ts";
 import type { MemoryTx } from "../testing/MemoryTx.ts";
 import { ExamSubjects } from "./ExamSubjects.ts";
-import type { GradeRules } from "./GradeRules.ts";
+import { GradeRules } from "./GradeRules.ts";
 
 const { notebook } = Fixture;
 
@@ -149,5 +149,37 @@ describe("ExamSubjects.bySubject", () => {
         [history, 4],
       ]),
     );
+  });
+});
+
+describe("ExamSubjects.fixed", () => {
+  const biology = Subject.Id.make("demo-bi");
+  const marks = ExamSubjects.bySubject({ p1: math, p3: biology });
+  const lower = { state: "DE-NI" as const };
+
+  const courses = [
+    { id: "bi-1", subjectId: biology },
+    { id: "bi-2", subjectId: biology },
+    { id: "ch-1", subjectId: Subject.Id.make("demo-ch") },
+    { id: "ma-1", subjectId: math },
+    { id: "ag", subjectId: undefined },
+  ];
+
+  it("keeps every course of a Prüfungsfach in the Qualifikationsphase, through Jahrgang 13", () => {
+    for (const gradeLevel of [12, 13] as const) {
+      expect(ExamSubjects.fixed(marks, GradeRules.forTerm(lower, gradeLevel), courses)).toEqual(
+        new Map([
+          ["bi-1", 3],
+          ["bi-2", 3],
+          ["ma-1", 1],
+        ]),
+      );
+    }
+  });
+
+  it("keeps none where Prüfungsfächer don't count: before Jahrgang 12, unmarked, or unknown rules", () => {
+    expect(ExamSubjects.fixed(marks, GradeRules.forTerm(lower, 11), courses).size).toBe(0);
+    expect(ExamSubjects.fixed(new Map(), GradeRules.forTerm(lower, 13), courses).size).toBe(0);
+    expect(ExamSubjects.fixed(marks, GradeRules.forTerm({}, 13), courses).size).toBe(0);
   });
 });

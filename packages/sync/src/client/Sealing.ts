@@ -97,7 +97,8 @@ export const drafts = Effect.fnUntraced(function* <E, R>(
 
 /**
  * Why a sealed command can't go out yet: no account keys, no key for the space's epoch, or no
- * drafts while its space comes back whole. The push stops before it, and the round retries.
+ * drafts, while its space comes back whole or until a run gives a verdict on it. The push stops
+ * before it, and the round retries.
  */
 export type Blocked = "locked" | "key-missing" | "held";
 

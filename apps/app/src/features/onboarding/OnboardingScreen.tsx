@@ -26,7 +26,7 @@ import { SignOutButton } from "../account/SignOutButton.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { CardStep } from "./CardStep.tsx";
-import { CourseTiles } from "./Choices.tsx";
+import { CourseTiles, LeftOutNotes } from "./Choices.tsx";
 import { Onboarding } from "./Onboarding.ts";
 import { OnboardingState } from "./OnboardingState.ts";
 
@@ -173,7 +173,7 @@ const answersOf = (snapshot: Onboarding.Snapshot, draft: OnboardingState.Draft) 
     chosen: (choices: Onboarding.TermChoices, chooser: CourseOffering.Chooser) =>
       draft.chosen === null
         ? Onboarding.startingChoice(choices, chooser)
-        : new Set(draft.chosen.map((id) => Course.Id.make(id))),
+        : Onboarding.tiles(choices, chooser, new Set(draft.chosen.map((id) => Course.Id.make(id)))),
   };
 };
 
@@ -283,6 +283,11 @@ function CoursesStep(props: StepsProps) {
       const groups = Onboarding.electiveGroups(term, chooser);
       const chosen = answers.chosen(term, chooser);
 
+      // Until the class is answered, a course its class offers may still come along.
+      const leftOut = Onboarding.classAnswered(term, chooser)
+        ? Onboarding.leftOut(term, chooser, chosen)
+        : [];
+
       const ready =
         Onboarding.classAnswered(term, chooser) &&
         Enrollment.unanswered(term.offerings, chooser, chosen).length === 0;
@@ -308,11 +313,13 @@ function CoursesStep(props: StepsProps) {
               <CourseTiles
                 groups={groups}
                 chosen={chosen}
+                missing={new Set(leftOut.map((each) => each.examSubject))}
                 onPress={(group, elective) =>
                   save({ ...draft, chosen: [...Onboarding.choose(chosen, group, elective)] })
                 }
               />
             )}
+            <LeftOutNotes leftOut={leftOut} />
             <Finish
               {...props}
               disabled={!ready}

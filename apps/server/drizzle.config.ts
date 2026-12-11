@@ -14,6 +14,7 @@ export default defineConfig({
     "./src/account/InactiveAccountsTables.ts",
     "./src/import/source/SourceTables.ts",
     "./src/sync/CompactionTables.ts",
+    "./src/updates/UpdatesTables.ts",
     "../../packages/sync/src/server/Tables.ts",
   ],
   out: "./migrations",

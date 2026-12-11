@@ -84,6 +84,20 @@ describe("Platform.spec", () => {
     });
   });
 
+  it("serves the signed updates only when the deploy has them", () => {
+    const beta = environment("beta");
+    const updates = "/nix/store/cccc-studienbuch-updates";
+    const spec = Platform.spec(beta, { ...release, updates }, Platform.sopsSecrets(beta));
+
+    assert.deepStrictEqual(
+      [spec.release.paths, spec.command],
+      [
+        { bundle: release.bundle, node: release.node, updates },
+        ["{node}/bin/node", "{bundle}/server/main.mjs", "serve", "--updates", "{updates}"],
+      ],
+    );
+  });
+
   it("gives production neither the WebUntis account, the school nor the corpus token", () => {
     const prod = environment("prod");
     const spec = Platform.spec(prod, release, Platform.sopsSecrets(prod));

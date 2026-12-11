@@ -227,6 +227,8 @@ export class Sessions extends Context.Service<
     readonly forget: (sessionId: string) => Effect.Effect<void>;
     /** Makes resolving die while `down`, as Better Auth's rejected promise does. */
     readonly outage: (down: boolean) => Effect.Effect<void>;
+    /** How often the resolver answered or died so far. */
+    readonly checks: Effect.Effect<number>;
   }
 >()("@stu/sync/testing/Fixture/Sessions") {}
 
@@ -235,6 +237,7 @@ export const sessions = Layer.effectContext(
     const known = new Map<string, Ports.ResolvedSession>();
     const revoked = yield* PubSub.unbounded<string>();
     let down = false;
+    let checks = 0;
 
     return Context.make(
       Sessions,
@@ -250,19 +253,24 @@ export const sessions = Layer.effectContext(
           Effect.sync(() => {
             down = now;
           }),
+        checks: Effect.sync(() => checks),
       }),
     ).pipe(
       Context.add(
         Ports.SessionResolver,
         Ports.SessionResolver.of({
           resolve: (headers) =>
-            down
-              ? Effect.die("The session store is down")
-              : Effect.succeed(
-                  Option.flatMapNullishOr(Option.fromNullishOr(headers.authorization), (value) =>
-                    known.get(value.replace(/^Bearer /, "")),
-                  ),
-                ),
+            Effect.suspend(() => {
+              checks += 1;
+
+              return down
+                ? Effect.die("The session store is down")
+                : Effect.succeed(
+                    Option.flatMapNullishOr(Option.fromNullishOr(headers.authorization), (value) =>
+                      known.get(value.replace(/^Bearer /, "")),
+                    ),
+                  );
+            }),
           revoked: Stream.fromPubSub(revoked),
         }),
       ),

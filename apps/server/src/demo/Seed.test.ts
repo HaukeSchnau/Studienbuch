@@ -160,6 +160,18 @@ const opened = (account: string, notebook: string) =>
     );
   }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: demoKeySeed }))));
 
+/** How many Zeugnisnoten each term holds among a notebook's opened rows. */
+const zeugnisnoten = (rows: ReadonlyArray<string>) => {
+  const terms: Record<string, number> = {};
+
+  for (const row of rows.filter((each) => each.includes('"endOfTerm":true'))) {
+    const term = /"termId":"([^"]+)"/.exec(row)?.[1] ?? "none";
+    terms[term] = (terms[term] ?? 0) + 1;
+  }
+
+  return terms;
+};
+
 /** What the seed needs from the server it runs in. */
 const seeding = Layer.mergeAll(
   SchoolTesting.database,
@@ -209,7 +221,16 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
             homework: [lena, tom].map(
               (rows) => rows.filter((row) => row.startsWith("Homework")).length,
             ),
+            lenasDue: lena
+              .filter((row) => row.startsWith("Homework"))
+              .map((row) => /"dueOn":"([^"]+)"/.exec(row)?.[1] ?? "")
+              .toSorted(),
             lenasKlausur: lena.filter((row) => row.includes("Stochastik")),
+            miasZeugnisnoten: zeugnisnoten(mia),
+            miasMathematik: mia.filter(
+              (row) =>
+                row.startsWith("Grade") && row.includes('"1968-1"') && row.includes('"ma-1"'),
+            ),
             grades: [lena, tom, mia].map(
               (rows) => rows.filter((row) => row.startsWith("Grade")).length,
             ),
@@ -231,11 +252,30 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
               'Homework {"courseId":"ma-1","dueOn":"1970-01-02","title":"Aufgaben S. 112, Nr. 3 bis 7"}',
             ],
             homework: [6, 6],
+            // School days after Thursday's seed, without the Ferien from Wednesday to Friday of
+            // the week after.
+            lenasDue: [
+              "1969-12-31",
+              "1970-01-02",
+              "1970-01-05",
+              "1970-01-06",
+              "1970-01-13",
+              "1970-01-15",
+            ],
             // In the term that holds the seed's day, 60 days before it.
             lenasKlausur: [
               'Grade {"courseId":"ma-1","date":"1969-11-02","kind":"Written","note":"Stochastik","scale":"Points","termId":"1969-1","value":12}',
             ],
-            grades: [14, 7, 11],
+            // Mia's Jahrgang 12 adds a Klausur, an oral grade and a Zeugnisnote per course.
+            grades: [14, 7, 53],
+            miasZeugnisnoten: { "1968-1": 7, "1968-2": 7 },
+            // A Klausur in the seventh week of 12/1, an oral grade in its eleventh and the
+            // Zeugnisnote on a Friday three weeks before it ended.
+            miasMathematik: [
+              'Grade {"courseId":"ma-1","date":"1968-10-10","kind":"Oral","scale":"Points","termId":"1968-1","value":11}',
+              'Grade {"courseId":"ma-1","date":"1969-01-10","endOfTerm":true,"kind":"Overall","scale":"Points","termId":"1968-1","value":10}',
+              'Grade {"courseId":"ma-1","date":"1968-09-10","kind":"Written","scale":"Points","termId":"1968-1","value":9}',
+            ],
             // The Wednesday of the school week before the seed's Thursday.
             tomsAbsence: [
               'Absence {"courses":[{"courseId":"de-1","lessons":["1969-12-24"]},{"courseId":"ma-1","lessons":["1969-12-24"]}],"days":{"end":"1969-12-24","start":"1969-12-24"},"reason":"Arzttermin","termId":"1969-1"}',
@@ -253,6 +293,36 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
             exams: [[], [], ['ExamSubjects {"p1":"ma","p2":"en","p3":"bi","p4":"de","p5":"ge"}']],
           });
         }),
+    );
+
+    it.effect("publishes the lessons of the 28 days a school keeps, up to the week it shows", () =>
+      Effect.gen(function* () {
+        const lessons = Effect.gen(function* () {
+          yield* seedWith({});
+
+          const sql = yield* SqlClient.SqlClient;
+
+          // A removed lesson stays as a row without data.
+          const rows = yield* sql<{ readonly id: string }>`
+            select id from sync_row where tbl = 'Lesson' and data is not null
+          `;
+
+          const days = rows.map(({ id }) => id.slice(-12, -2));
+
+          const sorted = days.toSorted();
+
+          return { days: new Set(days).size, from: sorted[0], to: sorted.at(-1), all: days.length };
+        });
+
+        const thursday = yield* lessons;
+        yield* TestClock.adjust("2 days");
+
+        // 21 lessons a week, and on a weekend up to the next week, which Meine Woche shows then.
+        expect({ thursday, saturday: yield* lessons }).toEqual({
+          thursday: { days: 22, from: "1969-12-04", to: "1970-01-02", all: 92 },
+          saturday: { days: 25, from: "1969-12-08", to: "1970-01-09", all: 105 },
+        });
+      }),
     );
 
     it.effect("publishes each persona's generation 0, derived from its own root key", () =>
@@ -343,6 +413,77 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
         preview: { count: 1, redeemed: "Demoschule am Wiesengrund" },
         beta: { count: 0, redeemed: "refused" },
       });
+    }),
+  );
+
+  it.effect("in a second Halbjahr, the first one's choices and Zeugnisnoten are history too", () =>
+    Effect.gen(function* () {
+      // Monday, March 2, 1970, in the second half of 1969/70.
+      yield* TestClock.adjust("60 days");
+
+      const seeded = yield* Effect.gen(function* () {
+        yield* seedWith({});
+
+        return {
+          mia: zeugnisnoten(yield* opened("demo-mia", "demo-mia")),
+          tom: zeugnisnoten(yield* opened("demo-tom", "demo-tom")),
+          lena: zeugnisnoten(yield* opened("demo-lena", "demo-lena")),
+          enrollments: (yield* state).rows.flatMap(({ space, tbl, id }) =>
+            tbl === "Enrollment" ? [`${String(space)} ${String(id)}`] : [],
+          ),
+        };
+      }).pipe(Effect.provide(seeding));
+
+      expect(seeded).toEqual({
+        mia: { "1968-1": 7, "1968-2": 7, "1969-1": 7 },
+        tom: { "1969-1": 7 },
+        lena: {},
+        enrollments: ["demo-lena", "demo-mia", "demo-tom"].flatMap((notebook) =>
+          ["1968-1", "1968-2", "1969-1", "1969-2"].map((term) => `${notebook} ${term}`),
+        ),
+      });
+    }),
+  );
+
+  it.effect("a refused part of a notebook's content leaves it to the next seed to seal whole", () =>
+    Effect.gen(function* () {
+      // Mia's 81 rows in March take two commands. Postgres refuses the second's first row.
+      yield* TestClock.adjust("60 days");
+
+      const refuseMore = Effect.flatMap(SqlClient.SqlClient, (sql) =>
+        Effect.andThen(
+          sql.unsafe(`
+            create function demo_refuse() returns trigger language plpgsql as $$ begin
+              if new.space_id = 'demo-mia' and new.tbl = ''
+                and (select count(*) from sync_row where space_id = 'demo-mia' and tbl = '') >= 64
+              then raise exception 'refused' using errcode = '22023'; end if;
+              return new;
+            end $$
+          `),
+          sql`create trigger demo_refuse before insert on sync_row for each row execute function demo_refuse()`,
+        ),
+      );
+
+      const dropRefusal = Effect.flatMap(
+        SqlClient.SqlClient,
+        (sql) => sql`drop trigger demo_refuse on sync_row`,
+      );
+
+      const seeded = yield* Effect.gen(function* () {
+        yield* refuseMore;
+        const refused = yield* Effect.exit(seedWith({}));
+        yield* dropRefusal;
+        yield* seedWith({});
+        const mia = yield* opened("demo-mia", "demo-mia");
+
+        return {
+          refused: refused._tag,
+          rows: mia.length,
+          history: mia.filter((row) => row.startsWith("CourseHistory")).length,
+        };
+      }).pipe(Effect.provide(seeding));
+
+      expect(seeded).toEqual({ refused: "Failure", rows: 81, history: 1 });
     }),
   );
 

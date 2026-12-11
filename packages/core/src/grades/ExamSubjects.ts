@@ -177,3 +177,23 @@ export const bySubject = (
 /** The exam results a row holds, by subject. */
 export const results = (row: Partial<Row> | undefined): ReadonlyMap<string, number> =>
   new Map(Object.entries(row?.results ?? {}));
+
+/**
+ * The courses among `courses` that a term's Kurswahl keeps, each with its Prüfungsfach: those of a
+ * marked subject, in a term whose Prüfungsfächer count, as the Abitur card matches them. A student
+ * changes a Prüfungsfach on Noten, where it is marked, so the Kurswahl can't drop one unseen.
+ */
+export const fixed = (
+  marks: ReadonlyMap<string, GradeRules.ExamSubject>,
+  rules: Option.Option<GradeRules.Rules>,
+  courses: ReadonlyArray<{ readonly id: string; readonly subjectId?: string | undefined }>,
+): ReadonlyMap<string, GradeRules.ExamSubject> =>
+  new Map(
+    GradeRules.countsExamSubjects(rules)
+      ? courses.flatMap(({ id, subjectId }) => {
+          const mark = marks.get(subjectId ?? "");
+
+          return mark === undefined ? [] : [[id, mark] as const];
+        })
+      : [],
+  );

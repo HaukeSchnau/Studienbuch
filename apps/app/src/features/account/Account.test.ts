@@ -1792,11 +1792,12 @@ describe("Account", () => {
       [
         AsyncResult.initial(),
         AsyncResult.fail("ServerOrigin.NoServer"),
+        AsyncResult.fail(Keychain.Unavailable.make({ operation: "get", cause: "VersionError" })),
         AsyncResult.success(Option.none()),
         signed(Option.some("token-lena")),
         signed(Option.none()),
       ].map(Account.access),
-      ["loading", "unavailable", "signed-out", "signed-in", "ended"],
+      ["loading", "unavailable", "keychain-failed", "signed-out", "signed-in", "ended"],
     );
   });
 

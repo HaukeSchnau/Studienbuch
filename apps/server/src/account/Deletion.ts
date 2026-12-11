@@ -21,6 +21,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import { FreshSignIn } from "../auth/FreshSignIn.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
+import { Database } from "../infra/database/Database.ts";
 import { AccountLock } from "./AccountLock.ts";
 
 export * as Deletion from "./Deletion.ts";
@@ -76,6 +77,8 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
   guard: Effect.Effect<void, E, R>,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  // It locks the account's spaces, the school's among them, which a publish holds for its run.
+  yield* Database.waitLonger;
 
   const address = yield* AccountLock.take(account);
 

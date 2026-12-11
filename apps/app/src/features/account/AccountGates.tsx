@@ -5,11 +5,13 @@ import { Redirect } from "expo-router";
 import type { ReactNode } from "react";
 
 import { AccountState } from "./AccountState.ts";
+import { StorageFailedScreen } from "./StorageFailedScreen.tsx";
 
 /**
  * The tabs, unless the device could hold an account and holds none: then the sign-up waiting for
  * its mailed code, "Anmelden" after this tab signed out, else the code. One whose session ended
- * keeps its data and tabs. A build without a server, or a locked keychain, shows the diagnostics.
+ * keeps its data and tabs. A keychain that failed at start says so instead (`StorageFailedScreen`),
+ * and a build without a server shows the diagnostics.
  */
 export function SignedIn({ children }: { readonly children: ReactNode }) {
   const access = AccountState.useAccess();
@@ -17,6 +19,8 @@ export function SignedIn({ children }: { readonly children: ReactNode }) {
   const signedOut = useAtomValue(AccountState.signedOut);
 
   if (access === "loading" || AsyncResult.isInitial(signingUp)) return null;
+
+  if (access === "keychain-failed") return <StorageFailedScreen />;
 
   if (access !== "signed-out") return children;
 

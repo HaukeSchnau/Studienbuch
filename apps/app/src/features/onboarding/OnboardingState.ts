@@ -2,6 +2,7 @@ import {
   Course,
   CourseOffering,
   Enrollment,
+  ExamSubjects,
   Notebook,
   NotebookProfile,
   School,
@@ -10,6 +11,7 @@ import {
   Subject,
   Term,
 } from "@stu/core";
+import { Sync } from "@stu/sync";
 import { DeviceDatabase, DeviceSchema, SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -49,6 +51,7 @@ const decode = {
   course: DeviceSchema.decodeView(Course.Row),
   subject: DeviceSchema.decodeView(Subject.Row),
   enrollment: DeviceSchema.decodeView(Enrollment.Row),
+  examSubjects: DeviceSchema.decodeView(ExamSubjects.Row),
 };
 
 /** A view's row without the place it's kept, as core's row types have it. */
@@ -89,14 +92,23 @@ const read = Effect.gen(function* () {
     decode.profile,
   )).find((row) => row.space === notebook.id);
 
+  const examSubjects = (yield* Effect.flatMap(
+    db.select().from(Device.ExamSubjects),
+    decode.examSubjects,
+  )).find(
+    (row) => row.space === notebook.id && row.id === Sync.idIn(ExamSubjects.Row, notebook.id),
+  );
+
   return Onboarding.Held.Ready({
     student: {
       id: Notebook.Id.make(notebook.id),
       schoolName: schoolRow?.name ?? "",
       profile: { displayName: profile?.displayName, adult: profile?.adult },
       refused: Arr.findLast(yield* SyncClient.refusals.run(), Studienbuch.shownIn("courseChoice")),
+      examSubjects: ExamSubjects.bySubject(examSubjects),
     },
     school: {
+      settings: schoolRow ?? {},
       terms: inSchool(yield* Effect.flatMap(db.select().from(Device.Term), decode.term)).map(
         (row) => ({ id: row.id, row: fields(row) }),
       ),
@@ -140,6 +152,7 @@ export const query = SyncQuery.read({
     Course.Row,
     Subject.Row,
     Enrollment.Row,
+    ExamSubjects.Row,
   ],
   queries: [SyncClient.spaces, SyncClient.refusals],
   run: () => read.pipe(Effect.catchTags({ SchemaError: Effect.die })),

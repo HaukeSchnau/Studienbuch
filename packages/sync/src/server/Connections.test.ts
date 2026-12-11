@@ -126,6 +126,49 @@ describe.skipIf(Postgres18.socket === null)("Connections on PostgreSQL 18", () =
         ),
     );
 
+    it.effect(
+      "a session that can't be checked three times in a row closes its connection with 1011",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const connections = yield* Connections.Service;
+            const sessions = yield* Fixture.Sessions;
+            const session = yield* sessionOf("unchecked");
+            yield* sessions.add(session);
+
+            const { pull, closed } = yield* connect(
+              connections,
+              session,
+              headersOf(session.sessionId),
+            );
+
+            yield* pull;
+
+            // Checks come 4 to 6 minutes apart, so a minute's step meets at most one.
+            const nextCheck = Effect.flatMap(sessions.checks, (before) =>
+              TestClock.adjust("1 minute").pipe(
+                Effect.andThen(sessions.checks),
+                Effect.repeat({ until: (after) => after > before }),
+              ),
+            );
+
+            yield* sessions.outage(true);
+            yield* nextCheck;
+            yield* nextCheck;
+            yield* sessions.outage(false);
+            yield* nextCheck;
+            yield* sessions.outage(true);
+            yield* nextCheck;
+            yield* nextCheck;
+            // The success in between started the count again, so the connection still answers.
+            yield* pull;
+            yield* nextCheck;
+
+            expect(yield* closed).toBe(1011);
+          }),
+        ),
+    );
+
     it.effect("a session's connection past the cap closes its oldest with 1008", () =>
       Effect.scoped(
         Effect.gen(function* () {

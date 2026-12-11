@@ -98,9 +98,10 @@ export const apply = Effect.fn("Membership.apply")(function* (
     where s.id = m.space_id
       and m.granted_by = any(${spaces})
       and s.kind = any(${rules.map((rule) => rule.kind.name)})
-      and (m.space_id, m.account_id, m.granted_by) not in (
-        select * from unnest(${column("space")}::text[], ${column("account")}::text[],
-          ${column("grantor")}::text[])
+      and not exists (
+        select from unnest(${column("space")}::text[], ${column("account")}::text[],
+          ${column("grantor")}::text[]) as w(space, account, grantor)
+        where w.space = m.space_id and w.account = m.account_id and w.grantor = m.granted_by
       )
     returning m.account_id as account
   `;

@@ -3,11 +3,13 @@ import {
   type Course,
   type CourseOffering,
   Enrollment,
+  ExamSubjects,
+  GradeRules,
   type Notebook,
   type NotebookProfile,
   type School,
   type SchoolClass,
-  type Subject,
+  Subject,
   Term,
 } from "@stu/core";
 import type { Tx } from "@stu/sync";
@@ -33,6 +35,8 @@ export interface Student {
   };
   /** The server's latest refusal of a course choice, which the course step shows. */
   readonly refused: Option.Option<Refused>;
+  /** The Prüfungsfach of each marked subject (`ExamSubjects.bySubject`). */
+  readonly examSubjects: ReadonlyMap<string, GradeRules.ExamSubject>;
 }
 
 /** What the device holds of the student's notebook and school on one day. */
@@ -43,6 +47,7 @@ export interface Snapshot extends Student {
 
 /** The school's rows of every term and the notebook's course choices, which {@link on} reads. */
 export interface SchoolRows {
+  readonly settings: GradeRules.Settings;
   readonly terms: ReadonlyArray<Tx.Entry<Term.Row>>;
   readonly classes: TermChoices["classes"];
   readonly offerings: ReadonlyArray<CourseOffering.Row>;
@@ -86,10 +91,16 @@ export const Held = Data.taggedEnum<Held>();
  */
 export const on = (held: Held, today: CivilTime.PlainDate): Reading =>
   held._tag === "Ready"
-    ? Reading.Ready({ snapshot: { ...held.student, term: termOn(held.school, today) } })
+    ? Reading.Ready({
+        snapshot: { ...held.student, term: termOn(held.school, held.student, today) },
+      })
     : held;
 
-const termOn = (school: SchoolRows, today: CivilTime.PlainDate): Option.Option<TermChoices> =>
+const termOn = (
+  school: SchoolRows,
+  { examSubjects }: Student,
+  today: CivilTime.PlainDate,
+): Option.Option<TermChoices> =>
   Option.map(Term.containing(school.terms, today), (term) => {
     const choiceIn = (termId: string) =>
       Arr.findFirst(school.enrollments, (each) => each.termId === termId);
@@ -100,6 +111,8 @@ const termOn = (school: SchoolRows, today: CivilTime.PlainDate): Option.Option<T
       offerings: school.offerings.filter((each) => each.termId === term.id),
       courses: school.courses,
       subjects: school.subjects,
+      settings: school.settings,
+      examSubjects,
       enrollment: choiceIn(term.id),
       previous: Option.flatMap(Term.previous(school.terms, term), (before) => choiceIn(before.id)),
     };
@@ -211,6 +224,9 @@ export interface TermChoices {
   readonly offerings: ReadonlyArray<CourseOffering.Row>;
   readonly courses: ReadonlyMap<string, Course.Row>;
   readonly subjects: ReadonlyMap<string, Subject.Row>;
+  readonly settings: GradeRules.Settings;
+  /** The Prüfungsfach of each marked subject, which {@link electiveGroups} keeps chosen. */
+  readonly examSubjects: ReadonlyMap<string, GradeRules.ExamSubject>;
   /** The choice made for this term already, as admission with a code's grade level makes it. */
   readonly enrollment: Option.Option<Enrollment.Row>;
   /** The choice of the term before it in its school year (`Term.previous`). */
@@ -284,6 +300,8 @@ export interface Elective {
   readonly courseId: Course.Id;
   readonly course: string;
   readonly subject: Option.Option<Subject.Row>;
+  /** The Prüfungsfach the course stands for, in a term where they count (`ExamSubjects.fixed`). */
+  readonly examSubject: Option.Option<GradeRules.ExamSubject>;
 }
 
 /** An elective group of `Enrollment.groups`, its courses as tiles by subject. */
@@ -307,12 +325,25 @@ export const groupLabel = (group: Pick<ElectiveGroup, "electives">) => {
   return labels.length === 0 ? last : `${labels.join(", ")} oder ${last}`;
 };
 
-/** The elective groups open to `chooser`, by name. Required courses never show. */
+/**
+ * The elective groups open to `chooser`, by name, each course with the Prüfungsfach it stands for
+ * in the chooser's Jahrgang. Required courses never show.
+ */
 export const electiveGroups = (
   term: TermChoices,
   chooser: CourseOffering.Chooser,
-): ReadonlyArray<ElectiveGroup> =>
-  Enrollment.groups(term.offerings, chooser)
+): ReadonlyArray<ElectiveGroup> => {
+  const groups = Enrollment.groups(term.offerings, chooser);
+
+  const fixed = ExamSubjects.fixed(
+    term.examSubjects,
+    GradeRules.forTerm(term.settings, chooser.gradeLevel),
+    groups.flatMap(({ courseIds }) =>
+      courseIds.map((id) => ({ id, subjectId: term.courses.get(id)?.subjectId })),
+    ),
+  );
+
+  return groups
     .map(({ key, required, courseIds }) => ({
       key,
       required,
@@ -324,21 +355,77 @@ export const electiveGroups = (
             courseId,
             course: course?.name ?? courseId,
             subject: Option.fromNullishOr(term.subjects.get(course?.subjectId ?? "")),
+            examSubject: Option.fromNullishOr(fixed.get(courseId)),
           };
         })
         .sort(byLabel),
     }))
     .sort((a, b) => groupLabel(a).localeCompare(groupLabel(b), "de"));
+};
+
+/**
+ * The chosen course of a Prüfungsfach in the group, if any. It stays chosen, and no other course
+ * of the group replaces it: the student changes a Prüfungsfach on Noten, not here.
+ */
+export const kept = (chosen: ReadonlySet<string>, group: ElectiveGroup): Option.Option<Elective> =>
+  Arr.findFirst(
+    group.electives,
+    (each) => Option.isSome(each.examSubject) && chosen.has(each.courseId),
+  );
+
+/** A Prüfungsfach the choice holds no course of, and whether a free tile can add one. */
+export interface LeftOut {
+  readonly examSubject: GradeRules.ExamSubject;
+  readonly subject: string;
+  readonly addable: boolean;
+}
+
+/**
+ * The Prüfungsfächer the whole choice, required courses included, holds no course of, in a term
+ * where they count, as after a Kurswahl made before they were marked or a change of class. The
+ * step shows them; adding one back is the student's to do.
+ */
+export const leftOut = (
+  term: TermChoices,
+  chooser: CourseOffering.Chooser,
+  chosen: ReadonlySet<Course.Id>,
+): ReadonlyArray<LeftOut> => {
+  if (!GradeRules.countsExamSubjects(GradeRules.forTerm(term.settings, chooser.gradeLevel))) {
+    return [];
+  }
+
+  const held = new Set(
+    Enrollment.courses(term.offerings, chooser, chosen).map(
+      (id) => term.courses.get(id)?.subjectId,
+    ),
+  );
+
+  const free = electiveGroups(term, chooser).filter((group) => Option.isNone(kept(chosen, group)));
+
+  return [...term.examSubjects]
+    .filter(([subjectId]) => !held.has(Subject.Id.make(subjectId)))
+    .sort(([, a], [, b]) => a - b)
+    .map(([subjectId, examSubject]) => ({
+      examSubject,
+      subject: term.subjects.get(subjectId)?.name ?? "Ein Fach",
+      addable: free.some((group) =>
+        group.electives.some((each) => Option.contains(each.examSubject, examSubject)),
+      ),
+    }));
+};
 
 /**
  * Presses one elective's tile: it leaves the others of its group, because a group allows one
  * (`Enrollment.TwoInOneGroup`). Pressed again it stays in a required group and leaves otherwise.
+ * A group whose chosen course is a Prüfungsfach ({@link kept}) stays as it is.
  */
 export const choose = (
   chosen: ReadonlySet<Course.Id>,
   group: ElectiveGroup,
   elective: Elective,
 ): ReadonlySet<Course.Id> => {
+  if (Option.isSome(kept(chosen, group))) return chosen;
+
   const others = [...chosen].filter((id) => !group.electives.some((each) => each.courseId === id));
 
   if (!chosen.has(elective.courseId)) return new Set([...others, elective.courseId]);
@@ -347,24 +434,29 @@ export const choose = (
 };
 
 /**
- * The electives of the {@link earlier} choice the term still offers, one per group as `set` keeps
- * them, as the tiles start.
+ * Of `wanted`, the electives the tiles show as chosen: those `set` would keep, one per group, so
+ * the tiles, their locks and notes, and Fertig all read one choice, also after the school's
+ * offerings changed under a draft.
  */
-export const startingChoice = (
+export const tiles = (
   term: TermChoices,
   chooser: CourseOffering.Chooser,
+  wanted: ReadonlySet<Course.Id>,
 ): ReadonlySet<Course.Id> => {
   const open = new Set(
     electiveGroups(term, chooser).flatMap((group) => group.electives.map((each) => each.courseId)),
   );
 
-  return new Set(
-    Option.match(earlier(term), {
-      onNone: () => [],
-      onSome: (enrollment) =>
-        Enrollment.courses(term.offerings, chooser, new Set(enrollment.courseIds)).filter((id) =>
-          open.has(id),
-        ),
-    }),
-  );
+  return new Set(Enrollment.courses(term.offerings, chooser, wanted).filter((id) => open.has(id)));
 };
+
+/** The electives of the {@link earlier} choice the term still offers, as the tiles start. */
+export const startingChoice = (
+  term: TermChoices,
+  chooser: CourseOffering.Chooser,
+): ReadonlySet<Course.Id> =>
+  tiles(
+    term,
+    chooser,
+    new Set(Option.match(earlier(term), { onNone: () => [], onSome: (each) => each.courseIds })),
+  );
