@@ -20,7 +20,6 @@ import {
   PasskeyLead,
   ProblemText,
   reasonOf,
-  reasonOfExit,
   Strong,
   useCredentials,
   useRunning,
@@ -75,9 +74,15 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
   const asksPassword = Option.isNone(waiting.password);
   const complete = code.complete && (!asksPassword || password.length > 0);
 
-  // The last confirmation got no answer, so its code may be spent on a confirmed address: signing
-  // in with the password tells, and works either way. A changed code or password asks again.
-  const unanswered = Option.contains(reasonOf(result), "confirm-unanswered");
+  // A confirmation got no answer, so its code may be spent on a confirmed address: signing in with
+  // the password it sent tells, and works either way.
+  const unanswered = AccountState.useUnanswered("confirm", email);
+
+  const reason = Option.orElse(reasonOf(checked), () =>
+    Option.orElse(reasonOf(result), () =>
+      unanswered ? Option.some<Account.Reason>("confirm-unanswered") : Option.none(),
+    ),
+  );
 
   const confirmed = () => {
     keepReservation(Option.none());
@@ -106,11 +111,8 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
 
     Keyboard.dismiss();
 
-    const exit = await check({ email, password: asksPassword ? password : undefined });
-
-    if (Exit.isSuccess(exit)) confirmed();
-    // Not confirmed yet: back to the code, which may still confirm the address.
-    else if (Option.contains(reasonOfExit(exit), "not-confirmed")) forgetResult();
+    // Not confirmed yet: the code step comes back, as the confirmation is no longer unanswered.
+    if (Exit.isSuccess(await check(email))) confirmed();
   };
 
   // Another address, or this one with a typo fixed, takes the same code's reservation back to
@@ -150,13 +152,12 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
             onSubmitEditing={() => void (unanswered ? signIn() : submit())}
           />
         ) : null}
-        <ProblemText reason={Option.orElse(reasonOf(checked), () => reasonOf(result))} />
+        <ProblemText reason={reason} />
         {unanswered ? (
           <Button
             kind="action"
             label="Mit Passwort anmelden"
             block
-            disabled={asksPassword && password.length === 0}
             busy={checked.waiting}
             onPress={() => void signIn()}
           />

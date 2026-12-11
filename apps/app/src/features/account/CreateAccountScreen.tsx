@@ -39,8 +39,15 @@ function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
   const [card, signUpWithCard] = useAtom(AccountState.signUpWithCard);
 
   // A passkey sign-up whose answer never came may have made the account and spent the code's use,
-  // so the passkey goes on with it, and the card, which would need another use, waits.
-  const unanswered = AccountState.useUnansweredPasskey();
+  // so the passkey goes on with it, at that code's school. Another sign-up, which would need
+  // another use, waits.
+  const lost = AccountState.useUnansweredPasskey();
+  const unanswered = Option.isSome(lost);
+
+  const school = Option.getOrElse(
+    Option.map(lost, (each) => each.reservation),
+    () => reservation,
+  );
 
   // A device that can't say counts as one without passkeys: the card works everywhere.
   const withPasskey = unanswered || (!offDevice && AsyncResult.getOrElse(here, () => false));
@@ -58,7 +65,7 @@ function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
   return (
     <>
       <AuthHeading>Konto anlegen</AuthHeading>
-      <Lead>{AccessCode.describe(reservation)}</Lead>
+      <Lead>{AccessCode.describe(school)}</Lead>
       <Form>
         {/* The passkey is on this device already, and its account goes where a passkey's goes. */}
         {unanswered ? null : <PublicComputerChoice />}
@@ -112,9 +119,11 @@ function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
           />
         ) : null}
       </Form>
-      <View style={styles.email}>
-        <RouteLink label="Lieber mit E-Mail-Adresse" variant="subhead" href="/konto-erstellen" />
-      </View>
+      {unanswered ? null : (
+        <View style={styles.email}>
+          <RouteLink label="Lieber mit E-Mail-Adresse" variant="subhead" href="/konto-erstellen" />
+        </View>
+      )}
       <OtherWay question="Schon ein Konto?" label="Anmelden" href="/anmelden" />
     </>
   );

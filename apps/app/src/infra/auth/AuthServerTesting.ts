@@ -212,7 +212,6 @@ export const make = Effect.fn("AuthServerTesting.make")(function* (
 
   return {
     accounts: held,
-    uses,
     mailed,
     /** The next request to `path` loses its connection, `before` or `after` the server's work. */
     lose: (path: string, loss: Loss) => Ref.update(losses, Arr.append([path, loss] as const)),

@@ -1151,7 +1151,6 @@ describe("Account", () => {
             tries,
             prompts: yield* Ref.get(prompts),
             accounts: (yield* Ref.get(server.accounts)).map((account) => account.passkeys),
-            uses: yield* Ref.get(server.uses),
             held: (yield* phone.run(held, server.layer)).account,
           };
         });
@@ -1166,14 +1165,12 @@ describe("Account", () => {
             tries: ["sign-up-unanswered", "done"],
             prompts: ["create", "get passkey-1"],
             accounts: [["passkey-1"]],
-            uses: 1,
             held: Option.some("account-1"),
           },
           beforeTheServerHeardOfIt: {
             tries: ["sign-up-unanswered", "sign-up-missing", "done"],
             prompts: ["create", "get passkey-1", "create"],
             accounts: [["passkey-3"]],
-            uses: 1,
             held: Option.some("account-1"),
           },
         },
@@ -1281,9 +1278,7 @@ describe("Account", () => {
             ),
           );
 
-          const signIn = outcome(
-            Account.signInAfterReset("lena@example.org", "ganz-neu-4567", false),
-          );
+          const signIn = outcome(Account.signInAfterReset("lena@example.org", false));
 
           yield* server.lose(path, loss);
 
@@ -1666,7 +1661,7 @@ describe("Account", () => {
         Option.map(yield* sessions.current, (signed) => signed.accountId),
         Option.some("lena"),
       );
-    }).pipe(Effect.provide(store)),
+    }).pipe(Effect.provide([store, confirmations()])),
   );
 
   // A server could call any account a demo account to hand over a key it knows (ADR 0027), so

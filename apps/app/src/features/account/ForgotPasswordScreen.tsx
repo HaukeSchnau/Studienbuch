@@ -10,13 +10,13 @@ import * as Option from "effect/Option";
 import { Keyboard } from "react-native";
 
 import { PublicComputerChoice } from "../keys/PublicComputerChoice.tsx";
+import type { Account } from "./Account.ts";
 import {
   Done,
   Form,
   OtherWay,
   ProblemText,
   reasonOf,
-  reasonOfExit,
   Strong,
   useCredentials,
   useRunning,
@@ -117,9 +117,15 @@ function NewPassword({ email }: { readonly email: string }) {
   const saving = AccountState.useSigningIn(result);
   const signingIn = AccountState.useSigningIn(checked);
 
-  // The last save got no answer, so its code may be spent on a new password: signing in with it
-  // tells, and works either way. A changed code or password asks again.
-  const unanswered = Option.contains(reasonOf(result), "reset-unanswered");
+  // A save got no answer, or its sign-in failed, so its code may be spent on the new password:
+  // signing in with the password it sent tells, and works either way.
+  const unanswered = AccountState.useUnanswered("reset", email);
+
+  const reason = Option.orElse(reasonOf(checked), () =>
+    Option.orElse(reasonOf(result), () =>
+      unanswered ? Option.some<Account.Reason>("reset-unanswered") : Option.none(),
+    ),
+  );
 
   // Signed in: the address leaves memory.
   const done = () => {
@@ -143,11 +149,8 @@ function NewPassword({ email }: { readonly email: string }) {
 
     Keyboard.dismiss();
 
-    const exit = await check({ email, password });
-
-    if (Exit.isSuccess(exit)) done();
-    // Not saved: back to the code, which may still set the password.
-    else if (Option.contains(reasonOfExit(exit), "not-reset")) forgetResult();
+    // Not saved: the code step comes back, as the reset is no longer unanswered.
+    if (Exit.isSuccess(await check(email))) done();
   };
 
   return (
@@ -169,10 +172,7 @@ function NewPassword({ email }: { readonly email: string }) {
               : undefined
           }
           value={password}
-          onChangeText={(text) => {
-            setPassword(text);
-            forgetAnswers();
-          }}
+          onChangeText={setPassword}
           autoComplete="new-password"
           textContentType="newPassword"
           passwordRules={`minlength: ${Accounts.minPasswordLength};`}
@@ -186,7 +186,7 @@ function NewPassword({ email }: { readonly email: string }) {
           Ein neues Passwort öffnet dein Notizbuch nicht. Danach entsperrst du es auf diesem Gerät
           mit deinem Passkey oder deiner Notfallkarte.
         </Text>
-        <ProblemText reason={Option.orElse(reasonOf(checked), () => reasonOf(result))} />
+        <ProblemText reason={reason} />
         {unanswered ? (
           <Button
             kind="action"
