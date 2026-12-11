@@ -13,6 +13,7 @@ import { Button } from "@stu/ui/Button";
 import { Field } from "@stu/ui/Field";
 import { Link } from "@stu/ui/Link";
 import { PillChoice } from "@stu/ui/PillChoice";
+import { Tokens } from "@stu/ui/Tokens";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -395,5 +396,5 @@ function Finish({
 
 const styles = StyleSheet.create({
   center: { alignItems: "center" },
-  signOut: { alignItems: "center", marginTop: 20 },
+  signOut: { alignItems: "center", marginTop: Tokens.space.lg },
 });

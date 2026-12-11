@@ -288,7 +288,6 @@ export const command = Command.make("import").pipe(
         const pushed = yield* Export.run({
           profile,
           until: yield* DateTime.now,
-          recipients: Export.recipients,
         }).pipe(
           Effect.provide(ImportJob.corpusRepository(token.value)),
           // The failure reaches the log as its tag alone, so say here what the checks found.

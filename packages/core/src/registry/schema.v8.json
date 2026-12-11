@@ -1330,17 +1330,46 @@
             "additionalProperties": true
           },
           "definitions": {}
-        },
-        "scale": {
+        }
+      },
+      "required": ["courseId", "date", "kind", "termId", "value"]
+    },
+    "ExamSubjects": {
+      "class": "encrypted",
+      "fields": {
+        "p1": {
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
             "properties": {
-              "scale": {
+              "p1": {
                 "anyOf": [
                   {
                     "type": "string",
-                    "enum": ["Points", "Marks"]
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "additionalProperties": true
+          },
+          "definitions": {}
+        },
+        "p2": {
+          "dialect": "draft-2020-12",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "p2": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
                   },
                   {
                     "type": "null"
@@ -1353,7 +1382,7 @@
           "definitions": {}
         }
       },
-      "required": ["courseId", "date", "kind", "termId", "value"]
+      "required": []
     }
   },
   "mutators": {
@@ -1602,29 +1631,6 @@
       },
       "definitions": {}
     },
-    "notebookProfile.update@1": {
-      "dialect": "draft-2020-12",
-      "schema": {
-        "type": "object",
-        "properties": {
-          "notebook": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "displayName": {
-            "type": "string",
-            "maxLength": 80
-          },
-          "adult": {
-            "type": "boolean"
-          }
-        },
-        "required": ["notebook"],
-        "additionalProperties": true
-      },
-      "definitions": {}
-    },
     "grade.record@1": {
       "dialect": "draft-2020-12",
       "schema": {
@@ -1787,6 +1793,38 @@
           }
         },
         "required": ["notebook", "id"],
+        "additionalProperties": true
+      },
+      "definitions": {}
+    },
+    "examSubjects.mark@1": {
+      "dialect": "draft-2020-12",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "notebook": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "subjectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "examSubject": {
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [1, 2]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["notebook", "subjectId", "examSubject"],
         "additionalProperties": true
       },
       "definitions": {}

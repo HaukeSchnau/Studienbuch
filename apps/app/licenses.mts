@@ -1,7 +1,7 @@
 /// <reference types="node" />
-// `vp run licenses` writes Licenses.json for "Open-Source-Lizenzen" after a dependency changes. It
-// takes the packages the builds ship: the bundles' source maps, the natively linked modules and the
-// files app.config.ts embeds, because the dependency tree also holds build tools that never ship.
+// `vp run licenses` writes "Open-Source-Lizenzen" after a dependency changes, from what the builds
+// ship (source maps, native modules, files app.config.ts embeds) rather than the dependency tree,
+// which holds build tools too, and from licenses/native.json (docs/internals/licenses.md).
 
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -11,9 +11,12 @@ import * as NodePath from "node:path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
+import { NativeLicenses } from "./licenses/NativeLicenses.ts";
+
 const app = import.meta.dirname;
 const root = NodePath.resolve(app, "../..");
-const target = NodePath.join(app, "src/features/profile/Licenses.json");
+const list = NodePath.join(app, "src/features/profile/Licenses.json");
+const textsFile = NodePath.join(app, "src/features/profile/LicenseTexts.json");
 
 /** Runs a command of the app's toolchain and returns its output. */
 const run = (command: string, args: ReadonlyArray<string>) => {
@@ -34,21 +37,12 @@ const run = (command: string, args: ReadonlyArray<string>) => {
   return result.stdout;
 };
 
-// "…/node_modules/.pnpm/x@1/node_modules/@scope/name/lib/a.js" is in "…/node_modules/@scope/name".
-const packageDir = (path: string) => {
-  const at = path.lastIndexOf("node_modules/");
+const { packageDir } = NativeLicenses;
 
-  if (at === -1) return undefined;
+const paths: Array<{ readonly path: string; readonly platform: NativeLicenses.Platform }> = [];
 
-  const parts = path.slice(at + "node_modules/".length).split("/");
-  const length = parts[0]?.startsWith("@") ? 2 : 1;
-
-  return NodePath.join(path.slice(0, at), "node_modules", ...parts.slice(0, length));
-};
-
-const paths: Array<string> = [];
-
-// The JavaScript of all three platforms. Expo names sources from the repository's root.
+// The JavaScript of all three platforms. Expo names sources from the repository's root and puts
+// each platform's bundles in a folder of its name.
 const out = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "studienbuch-licenses-"));
 
 run("expo", ["export", "--platform", "all", "--source-maps", "--output-dir", out]);
@@ -63,49 +57,61 @@ const sourcesOf = (map: SourceMap): ReadonlyArray<string> => [
   ...(map.sections ?? []).flatMap((section) => sourcesOf(section.map)),
 ];
 
+const platformOf = (path: string) =>
+  Schema.decodeUnknownSync(NativeLicenses.Platform)(
+    NodePath.relative(out, path).split(NodePath.sep).at(-2),
+  );
+
+const wasm = NativeLicenses.wasmOwners(out);
+
 for (const entry of NodeFS.readdirSync(out, { recursive: true, withFileTypes: true })) {
   if (!entry.isFile() || !entry.name.endsWith(".map")) continue;
 
-  const map = JSON.parse(NodeFS.readFileSync(NodePath.join(entry.parentPath, entry.name), "utf8"));
+  const file = NodePath.join(entry.parentPath, entry.name);
+  const platform = platformOf(file);
+  const map = JSON.parse(NodeFS.readFileSync(file, "utf8"));
 
-  paths.push(...sourcesOf(map).map((source) => NodePath.join(root, source)));
+  paths.push(...sourcesOf(map).map((source) => ({ path: NodePath.join(root, source), platform })));
 }
 
 NodeFS.rmSync(out, { recursive: true, force: true });
 
-// Native code without JavaScript in the bundle, such as expo-system-ui: Expo's modules and React
-// Native's, as each platform links them.
-const ExpoModules = Schema.fromJsonString(
-  Schema.Record(Schema.String, Schema.Struct({ path: Schema.String })),
-);
+// Native code without JavaScript in the bundle, such as expo-system-ui.
+const modules = await NativeLicenses.nativeModules();
 
-const NativeModules = Schema.fromJsonString(
-  Schema.Struct({
-    dependencies: Schema.Record(Schema.String, Schema.Struct({ root: Schema.String })),
-  }),
-);
+paths.push(...modules);
 
-for (const platform of ["apple", "android"]) {
-  const modules = Schema.decodeUnknownSync(ExpoModules)(
-    run("expo-modules-autolinking", ["search", "--platform", platform, "--json"]),
-  );
-
-  paths.push(...Object.values(modules).map((each) => each.path));
-}
-
-for (const platform of ["ios", "android"]) {
-  const native = Schema.decodeUnknownSync(NativeModules)(
-    run("expo-modules-autolinking", ["react-native-config", "--platform", platform, "--json"]),
-  );
-
-  paths.push(...Object.values(native.dependencies).map((each) => each.root));
-}
-
-// Files the config plugins copy into the builds, such as the Nunito fonts.
+// Files the config plugins copy into the native builds, such as the Nunito fonts.
 const config = run("expo", ["config", "--json"]);
 
 for (const [, path] of config.matchAll(/"([^"]*node_modules\/[^"]*)"/gu)) {
-  if (path !== undefined) paths.push(NodePath.resolve(app, path));
+  if (path === undefined) continue;
+
+  for (const platform of ["ios", "android"] as const) {
+    paths.push({ path: NodePath.resolve(app, path), platform });
+  }
+}
+
+const Manifest = Schema.Struct({
+  name: Schema.String,
+  version: Schema.String,
+  license: Schema.optional(Schema.String),
+  author: Schema.optional(Schema.Union([Schema.String, Schema.Struct({ name: Schema.String })])),
+  repository: Schema.optional(Schema.Union([Schema.String, Schema.Struct({ url: Schema.String })])),
+});
+
+const readManifest = (dir: string) =>
+  Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(
+    NodeFS.readFileSync(NodePath.join(dir, "package.json"), "utf8"),
+  );
+
+// A package that compiles native code or wasm in must be reviewed first, so no library it carries
+// goes unlisted. docs/internals/licenses.md says how to find what it compiles in.
+const unreviewed = NativeLicenses.unreviewed([...modules.map((each) => each.name), ...wasm]);
+
+if (unreviewed.length > 0) {
+  console.error(NativeLicenses.unreviewedMessage(unreviewed));
+  process.exit(1);
 }
 
 // LICENSE, LICENSE_FONT, NOTICE: a package can name several, and Apache's NOTICE ships too.
@@ -117,21 +123,12 @@ const textsOf = (dir: string) =>
     .sort()
     .map((name) => NodeFS.readFileSync(NodePath.join(dir, name), "utf8").trim());
 
-const Manifest = Schema.Struct({
-  name: Schema.String,
-  version: Schema.String,
-  license: Schema.optional(Schema.String),
-  author: Schema.optional(Schema.Union([Schema.String, Schema.Struct({ name: Schema.String })])),
-  repository: Schema.optional(Schema.Union([Schema.String, Schema.Struct({ url: Schema.String })])),
-});
-
-const readManifest = Schema.decodeUnknownSync(Schema.fromJsonString(Manifest));
-
 interface Entry {
   readonly name: string;
-  readonly version: string;
+  readonly version: string | null;
   readonly license: string | null;
   readonly author: string | null;
+  readonly platforms: ReadonlyArray<NativeLicenses.Platform>;
   readonly texts: ReadonlyArray<string>;
   readonly source: string | null;
 }
@@ -146,14 +143,30 @@ const sourceOf = (repository: string | { readonly url: string }) =>
     .replace(/^ssh:\/\/git@/u, "https://")
     .replace(/\.git$/u, "");
 
+const order = NativeLicenses.Platform.literals;
+
 // pnpm installs a version once for each set of peer dependencies, so it can ship twice.
 const byKey = new Map<string, Entry>();
 
-for (const dir of new Set(paths.flatMap((path) => packageDir(path) ?? []))) {
-  const manifest = readManifest(NodeFS.readFileSync(NodePath.join(dir, "package.json"), "utf8"));
-  const key = `${manifest.name}@${manifest.version}`;
+for (const { path, platform } of paths) {
+  const dir = packageDir(path);
 
-  if (byKey.has(key)) continue;
+  if (dir === undefined) continue;
+
+  const manifest = readManifest(dir);
+  const key = `${manifest.name}@${manifest.version}`;
+  const known = byKey.get(key);
+
+  if (known !== undefined) {
+    if (!known.platforms.includes(platform)) {
+      byKey.set(key, {
+        ...known,
+        platforms: order.filter((each) => each === platform || known.platforms.includes(each)),
+      });
+    }
+
+    continue;
+  }
 
   const texts = textsOf(dir);
 
@@ -162,6 +175,7 @@ for (const dir of new Set(paths.flatMap((path) => packageDir(path) ?? []))) {
     version: manifest.version,
     license: manifest.license ?? null,
     author: manifest.author === undefined ? null : nameOf(manifest.author),
+    platforms: [platform],
     texts,
     source:
       texts.length === 0 && manifest.repository !== undefined
@@ -170,8 +184,37 @@ for (const dir of new Set(paths.flatMap((path) => packageDir(path) ?? []))) {
   });
 }
 
-const sorted = [...byKey.values()].sort(
-  (a, b) => a.name.localeCompare(b.name, "en") || a.version.localeCompare(b.version, "en"),
+// A text's source pins its release, so the same list always gives the same texts.
+const textFrom = async (source: string) => {
+  if (!source.startsWith("https://")) {
+    return NodeFS.readFileSync(NodePath.join(app, source), "utf8").trim();
+  }
+
+  const response = await fetch(source);
+
+  if (!response.ok) {
+    console.error(`${source} answered ${String(response.status)}`);
+    process.exit(1);
+  }
+
+  return (await response.text()).trim();
+};
+
+const native: Array<Entry> = await Promise.all(
+  NativeLicenses.list.libraries.map(async (each) => ({
+    name: each.name,
+    version: each.version,
+    license: each.license,
+    author: each.author,
+    platforms: each.platforms,
+    texts: await Promise.all(each.texts.map(textFrom)),
+    source: null,
+  })),
+);
+
+const sorted = [...byKey.values(), ...native].sort(
+  (a, b) =>
+    a.name.localeCompare(b.name, "en") || (a.version ?? "").localeCompare(b.version ?? "", "en"),
 );
 
 // Many packages share one text, such as MIT's with the same copyright line, so each is kept once.
@@ -182,8 +225,11 @@ const packages = sorted.map((each) => ({
   texts: each.texts.map((text) => texts.indexOf(text)),
 }));
 
-NodeFS.writeFileSync(target, `${JSON.stringify({ packages, texts }, null, 2)}\n`);
+// The texts outweigh the list several times over, so the web loads them only for a licence's page.
+NodeFS.writeFileSync(list, JSON.stringify({ packages }));
 
-console.log(
-  `${NodePath.relative(app, target)}: ${packages.length} packages, ${texts.length} texts`,
-);
+NodeFS.writeFileSync(textsFile, JSON.stringify(texts));
+
+run("vp", ["fmt", list, textsFile]);
+
+console.log(`${String(packages.length)} packages, ${String(texts.length)} texts`);

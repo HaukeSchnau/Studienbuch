@@ -182,6 +182,13 @@ export const observe = Effect.fn("Calibrate.observe")(function* (
     }
   }
 
+  // What the import asks the profile's classifier about an entry.
+  const kindOf = (entry: Metrics.TruthEntry) =>
+    profile.entryKind({
+      subject: Option.fromUndefinedOr(entry.subjects[0]),
+      teachers: entry.plannedTeacherNames,
+    });
+
   const classesOn = (student: number, day: string) =>
     classesOf.get(`${yearOf(day)} ${student}`) ?? [];
 
@@ -551,22 +558,25 @@ export const observe = Effect.fn("Calibrate.observe")(function* (
       }
     }
 
-    // Events: entries without a subject that nine in ten students of their classes see, of
-    // those WebUntis showed the day.
-    const events = new Map<string, { entry: Metrics.TruthEntry; students: Set<number> }>();
+    // The term's entries, and the students each is shown to.
+    const termEntries = new Map<string, { entry: Metrics.TruthEntry; students: Set<number> }>();
 
     for (const view of students) {
       for (const entry of view.entries) {
-        if (entry.subjects.length > 0 || termOf(entry.date) !== term) continue;
+        if (termOf(entry.date) !== term) continue;
 
-        const known = events.get(keyOf(entry)) ?? { entry, students: new Set<number>() };
+        const known = termEntries.get(keyOf(entry)) ?? { entry, students: new Set<number>() };
 
         known.students.add(view.id);
-        events.set(keyOf(entry), known);
+        termEntries.set(keyOf(entry), known);
       }
     }
 
-    for (const { entry, students: seen } of events.values()) {
+    // Events: entries without a subject that nine in ten students of their classes see, of
+    // those WebUntis showed the day.
+    for (const { entry, students: seen } of termEntries.values()) {
+      if (entry.subjects.length > 0) continue;
+
       const ofClasses = students.filter(
         (view) =>
           view.weeks.has(weekOf(entry.date)) &&
@@ -583,11 +593,9 @@ export const observe = Effect.fn("Calibrate.observe")(function* (
       for (const view of attended) pitfalls.events.people.add(view.id);
     }
 
-    // Outings, as the profile calls them: entries without a subject under one teacher.
-    for (const { entry, students: seen } of events.values()) {
-      const teachers = entry.plannedTeachers.map(String);
-
-      if (!profile.outing({ subject: Option.none(), teachers })) continue;
+    // Outings, as the profile calls them.
+    for (const { entry, students: seen } of termEntries.values()) {
+      if (kindOf(entry) !== "Outing") continue;
 
       pitfalls.outings.count += 1;
 

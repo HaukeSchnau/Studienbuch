@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { CivilTime } from "../civil-time/CivilTime.ts";
+import { CourseHistory } from "../notebook/CourseHistory.ts";
 import { Enrollment } from "../notebook/Enrollment.ts";
 import { School } from "../school/School.ts";
 import { Fixture } from "../testing/Fixture.ts";
@@ -105,6 +106,29 @@ describe("grade.record", () => {
     }),
   );
 
+  it.effect("takes a past term from the notebook's copy once the server deleted its Kurswahl", () =>
+    Effect.gen(function* () {
+      const db = yield* Fixture.make;
+
+      yield* graded(db, {});
+      // Jahrgang 10, Sek I's marks: 12 points don't fit, a 2 does.
+      yield* db.seed(notebook, CourseHistory.Row, CourseHistory.id, {
+        enrollments: [{ termId: term, gradeLevel: 10, courseIds: [Fixture.mathE, Fixture.german] }],
+      });
+
+      const offScale = yield* Effect.flip(Fixture.run(db, Grade.record, recorded));
+
+      const notChosen = yield* Effect.flip(
+        Fixture.run(db, Grade.record, { ...recorded, courseId: Fixture.mathG, value: 2 }),
+      );
+
+      yield* Fixture.run(db, Grade.record, { ...recorded, value: 2 });
+
+      expect([offScale._tag, notChosen._tag]).toEqual(["Grade.OffScale", "Grade.CourseNotChosen"]);
+      expect(stored(db)).toMatchObject({ courseId: "demo-ma-e", value: 2 });
+    }),
+  );
+
   // D84: Klausuren take whole points, Mitarbeit and Zwischenstand halves; Sek I has whole marks.
   const scales: ReadonlyArray<{
     readonly rule: string;
@@ -176,7 +200,7 @@ describe("grade.record", () => {
       const oral = { ...recorded, kind: "Oral", date: date("2026-10-21") } as const;
 
       // A mark from before the student corrected the Jahrgang to 11 doesn't count, so it stays.
-      yield* db.seed(notebook, Grade.Row.name, otherScale, {
+      yield* db.seed(notebook, Grade.Row, otherScale, {
         courseId: "demo-ma-e",
         termId: "demo-2026-27-winter",
         kind: "Oral",
@@ -205,7 +229,7 @@ describe("grade.update", () => {
     Effect.gen(function* () {
       const db = yield* school();
 
-      yield* db.seed(notebook, Grade.Row.name, id, {
+      yield* db.seed(notebook, Grade.Row, id, {
         courseId: "demo-ma-e",
         termId: "demo-2026-27-winter",
         kind: "Written",

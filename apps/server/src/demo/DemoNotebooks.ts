@@ -1,11 +1,13 @@
 /**
- * The demo notebooks' profile, homework and grades, sealed as the persona's first device would
- * (D55, ADR 0027) and sent as one `Seal` through the engine's own push, so the server stores them
- * after every check a device's command passes. Only a notebook without a key epoch gets them.
+ * The demo notebooks' profile, homework, grades and copy of their Kurswahl, sealed as the persona's
+ * first device would (D55, ADR 0027) and sent as one `Seal` through the engine's own push, so the
+ * server stores them after every check a device's command passes. Only a notebook without a key
+ * epoch gets them.
  */
 import type { Demo } from "@stu/api/Demo";
 import {
   CivilTime,
+  CourseHistory,
   Grade,
   type GradeRules,
   Homework,
@@ -26,6 +28,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Deletion } from "../account/Deletion.ts";
+import type { Schools } from "../school/Schools.ts";
 import { Sync as ServerSync } from "../sync/Sync.ts";
 import { DemoKeys } from "./DemoKeys.ts";
 import { DemoSchool } from "./DemoSchool.ts";
@@ -152,11 +155,15 @@ type HomeworkFields = Schema.Struct.Encoded<(typeof Homework.Row)["fields"]>;
 /** A homework row's fields as JSON, built one optional field at a time. */
 type HomeworkJson = { -readonly [Field in keyof HomeworkFields]: HomeworkFields[Field] };
 
-/** The persona's profile, homework and grades in `term`, as rows a device's run would write. */
+/**
+ * The persona's profile, homework, grades in `term` and the copy of its Kurswahlen, as rows a
+ * device's run would write.
+ */
 const rows = Effect.fn("DemoNotebooks.rows")(function* (
   persona: Demo.Persona,
   today: CivilTime.PlainDate,
   term: Term.Id,
+  choices: ReadonlyArray<Schools.Choice>,
 ) {
   const { notebook } = DemoSchool.personas[persona];
 
@@ -220,20 +227,30 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
     { concurrency: 1 },
   );
 
-  return [profile, ...entries, ...marks];
+  const history = {
+    table: CourseHistory.Row.name,
+    id: CourseHistory.id,
+    json: yield* json(CourseHistory.Row, {
+      enrollments: choices.toSorted((a, b) => a.termId.localeCompare(b.termId)),
+    }),
+  };
+
+  return [profile, ...entries, ...marks, history];
 }, Effect.orDie);
 
 /** The seed's own client, which only ever sends one command per notebook. */
 const clientOf = (persona: Demo.Persona) => `demo-seed-${persona}`;
 
 /**
- * Opens the persona's notebook at key epoch 0 and seals its profile and homework into it, unless
- * the notebook has an epoch already: from an earlier seed, or from a device that wrote first.
+ * Opens the persona's notebook at key epoch 0 and seals its content into it, with `choices` as its
+ * Kurswahlen' copy, unless the notebook has an epoch already: from an earlier seed, or from a
+ * device that wrote first.
  */
 export const seal = Effect.fn("DemoNotebooks.seal")(function* (
   persona: Demo.Persona,
   today: CivilTime.PlainDate,
   term: Term.Id,
+  choices: ReadonlyArray<Schools.Choice>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const push = yield* Push.Service;
@@ -252,7 +269,7 @@ export const seal = Effect.fn("DemoNotebooks.seal")(function* (
   const box = yield* SpaceKey.box(notebook, [{ epoch: 0, key }], record, keys);
 
   const writes = yield* Effect.forEach(
-    yield* rows(persona, today, term),
+    yield* rows(persona, today, term, choices),
     (row) =>
       Effect.map(SealedRow.seal({ space: notebook, ...row }, account, 0, key), (sealed) => ({
         space: notebook,

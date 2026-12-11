@@ -38,6 +38,9 @@ export default defineConfig({
       // One self-contained page of 250 KB with its fonts inlined. Reformatting it would bury every
       // edit in a diff of the whole file.
       "docs/architecture/atlas.html",
+      // TanStack Router writes it with Prettier's defaults whenever Vite starts, and checking it in
+      // as written keeps a running dev instance from changing it.
+      "apps/web/src/routeTree.gen.ts",
     ],
     sortPackageJson: {},
   },

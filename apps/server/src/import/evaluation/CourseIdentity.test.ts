@@ -22,6 +22,7 @@ const entry = (
   rooms: [],
   previousTeachers: [],
   plannedTeachers: [],
+  plannedTeacherNames: [],
   previousRooms: [],
   subjects: [subject],
   classes: ["12"],

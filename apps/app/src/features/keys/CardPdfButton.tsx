@@ -9,8 +9,9 @@ import { AccountState } from "../account/AccountState.ts";
 import { KeysState } from "./KeysState.ts";
 
 /**
- * Whether a new card can go out as a PDF: where the platform hands over a file (the web; phones get
- * it with M3.6), and not on a public computer, whose downloads the next person finds.
+ * Whether a new card can go out as a PDF: where the platform hands over a file (a download on the
+ * web, the print sheet on phones), and not on a public computer, whose downloads the next person
+ * finds.
  */
 export function useCardPdf() {
   const keepsNothing = AsyncResult.getOrElse(useAtomValue(AccountState.keepsNothing), () => true);
@@ -18,11 +19,18 @@ export function useCardPdf() {
   return Option.isSome(download) && !keepsNothing;
 }
 
-/** "Als PDF sichern" under a new card, where `useCardPdf` allows it. */
+/** "Als PDF sichern oder drucken" under a new card, where `useCardPdf` allows it. */
 export function CardPdfButton({ text }: { readonly text: Redacted.Redacted }) {
   const save = useAtomSet(KeysState.cardPdf);
 
   if (!useCardPdf()) return null;
 
-  return <Button kind="secondary" label="Als PDF sichern" block onPress={() => save(text)} />;
+  return (
+    <Button
+      kind="secondary"
+      label="Als PDF sichern oder drucken"
+      block
+      onPress={() => save(text)}
+    />
+  );
 }

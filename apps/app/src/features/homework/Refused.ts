@@ -1,4 +1,4 @@
-import { Homework, NotebookProfile } from "@stu/core";
+import { CourseHistory, Homework, NotebookProfile } from "@stu/core";
 import type { Outbox } from "@stu/sync/client";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -58,6 +58,8 @@ export const change = (
     case NotebookProfile.set.name:
     case NotebookProfile.update.name:
       return "Dein Profil im Notizbuch";
+    case CourseHistory.keep.name:
+      return "Deine Kurswahl im Notizbuch";
     default:
       return "Eine Änderung";
   }

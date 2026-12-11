@@ -30,11 +30,30 @@ describe("Environments.of", () => {
     assert.deepStrictEqual(
       Environments.noRoomFor("pr-12", stages),
       Option.some(
-        "6 previews are running (pr-3, pr-4, pr-5, pr-6, pr-7, pr-9); close a PR or wait",
+        '6 running (pr-3, pr-4, pr-5, pr-6, pr-7, pr-9); rerun preview once one of them closes. A closed PR\'s stage goes nightly, or now with calder trigger studienbuch --inputs \'{"reconcile":"previews"}\'',
       ),
     );
     assert.isTrue(Option.isNone(Environments.noRoomFor("pr-7", stages)));
     assert.isTrue(Option.isNone(Environments.noRoomFor("pr-12", stages.slice(0, 6))));
+  });
+
+  it("lets only the bundle's sources, the Nix that builds it and the stack start a preview", () => {
+    const cases = [
+      ["apps/app/src/features/today/Today.tsx", true],
+      ["packages/core/src/Homework.ts", true],
+      ["deploy/alchemy.run.ts", true],
+      ["nix/bundle.nix", true],
+      ["pnpm-lock.yaml", true],
+      ["packages/core/src/Homework.test.ts", false],
+      ["apps/app/src/features/today/Today.browser.test.tsx", false],
+      ["docs/adr/0007-previews-on-srv-2-deployed-before-checks-finish.md", false],
+      ["AGENTS.md", false],
+      [".calder/ci.ts", false],
+      ["tools/oxlint/plugin.ts", false],
+    ] as const;
+
+    for (const [path, deploys] of cases)
+      assert.strictEqual(Environments.deploys(path), deploys, path);
   });
 
   it("knows no stage besides beta, prod and a pull request's", () => {

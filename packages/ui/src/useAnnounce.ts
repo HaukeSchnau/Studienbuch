@@ -8,7 +8,7 @@ import { AccessibilityInfo, Platform } from "react-native";
  */
 export function useAnnounce(text: string) {
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(text);
+    if (Platform.OS !== "web") AccessibilityInfo.announceForAccessibility(text);
   }, [text]);
 }
 

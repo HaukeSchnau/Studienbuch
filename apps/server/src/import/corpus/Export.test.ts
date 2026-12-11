@@ -66,7 +66,7 @@ const exported = Effect.fn("ExportTest.exported")(function* (school: School.Id) 
   const pushed = yield* Export.run({
     profile: { ...TinySchool.profile, id: school },
     until: ImportTesting.noon,
-    recipients: [recipient],
+    recipient,
   }).pipe(Effect.provide(target.layer), ImportTesting.at(ImportTesting.noon));
 
   const files = new Map((yield* Ref.get(target.files)).map((file) => [file.path, file.content]));
@@ -254,7 +254,6 @@ describe.skipIf(Postgres18.socket === null)("Export on PostgreSQL 18", () => {
             Export.run({
               profile: { ...TinySchool.profile, id: school },
               until: ImportTesting.noon,
-              recipients: Export.recipients,
             }).pipe(
               Effect.provide(target.layer),
               ImportTesting.at(DateTime.add(ImportTesting.noon, { days })),
@@ -296,7 +295,6 @@ describe.skipIf(Postgres18.socket === null)("Export on PostgreSQL 18", () => {
         const failed = yield* Export.run({
           profile: { ...TinySchool.profile, id: school },
           until: ImportTesting.noon,
-          recipients: Export.recipients,
         }).pipe(
           Effect.provide(target.layer),
           ImportTesting.at(DateTime.add(ImportTesting.noon, { hours: 2 })),
@@ -346,7 +344,6 @@ describe.skipIf(Postgres18.socket === null)("Export on PostgreSQL 18", () => {
           Export.run({
             profile: { ...TinySchool.profile, id: school },
             until: ImportTesting.noon,
-            recipients: Export.recipients,
           }).pipe(Effect.provide(target.layer), ImportTesting.at(ImportTesting.noon)),
         );
 

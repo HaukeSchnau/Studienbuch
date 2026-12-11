@@ -21,7 +21,7 @@ export const Kind = Schema.Literals(["Written", "Oral", "Overall"]);
 export type Kind = typeof Kind.Type;
 
 /** Prüfungsfach P1 to P5, which a student names for the Abitur. */
-export const ExamSubject = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 }));
+export const ExamSubject = Schema.Literals([1, 2, 3, 4, 5]);
 
 export type ExamSubject = typeof ExamSubject.Type;
 

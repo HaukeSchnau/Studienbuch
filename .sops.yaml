@@ -1,5 +1,6 @@
 creation_rules:
   - path_regex: secrets/.*\.env$
     # The agents' key, which every fleet host has in ~/.config/sops/age/keys.txt, and Hauke's admin key
-    # (his MacBook); the same recipients as the fleet's secrets files. Archive.owner is the first.
+    # (his MacBook); the same recipients as the fleet's secrets files. Corpus archives use neither
+    # (Archive.recipient).
     age: age1f54r04y4dm2zd0gf6squk2s6svsu2q8gem0xt4h0e0knzmny8e0scqtlc0,age1mw4drjh87949taxfh2wcqr0z88jflk2hlua3l9xmxj99pfuvneqs8umaed

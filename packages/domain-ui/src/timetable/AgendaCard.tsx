@@ -24,7 +24,7 @@ export interface AgendaCardProps {
 
 /**
  * Legacy's "Das steht heute an:" card: a row per lesson with its subject's marker, past lessons
- * dimmed with a tick, the running one green with the minutes left, a yellow note on a change,
+ * grey with a tick, the running one green with the minutes left, a yellow note on a change,
  * Entfall struck through in red (D76), an amber pill on a lesson with an exam, and a navy pill on
  * one with homework due.
  */
@@ -93,9 +93,9 @@ function Lesson({
   const content = (
     <>
       <View style={past ? styles.dim : undefined}>
-        <SubjectMarker mark={lesson.mark} size={40} />
+        <SubjectMarker mark={lesson.mark} size={marker} />
       </View>
-      <View style={[styles.text, past ? styles.dim : null]}>
+      <View style={styles.text}>
         {running && lesson.remaining !== undefined ? (
           <View style={styles.running}>
             <View style={[styles.dot, { backgroundColor: color.accent }]} />
@@ -108,14 +108,15 @@ function Lesson({
             {lesson.time}
           </Text>
         )}
-        <Text variant="title3" style={{ color: color.accent }}>
+        <Text variant="title3">
           <Text
             variant="title3"
-            style={
+            style={[
+              past ? { color: color.inkSoft } : null,
               lesson.off === undefined
-                ? undefined
-                : [styles.struck, { textDecorationColor: color.danger }]
-            }
+                ? null
+                : [styles.struck, { textDecorationColor: color.danger }],
+            ]}
           >
             {lesson.subject}
           </Text>
@@ -188,6 +189,8 @@ function Lesson({
   );
 }
 
+const marker = 40;
+
 const styles = StyleSheet.create({
   divider: { borderTopWidth: StyleSheet.hairlineWidth },
   row: {
@@ -196,8 +199,7 @@ const styles = StyleSheet.create({
     gap: Tokens.space.md,
     minHeight: 76,
     paddingVertical: Tokens.space.md,
-    paddingLeft: 14,
-    paddingRight: Tokens.space.lg,
+    paddingHorizontal: Tokens.layout.cardPadding,
   },
   // Lined up with the lessons' text, past their markers.
   free: {
@@ -205,13 +207,14 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     gap: 0,
     minHeight: 64,
-    paddingLeft: 66,
+    paddingLeft: Tokens.layout.cardPadding + marker + Tokens.space.md,
   },
   italic: { fontStyle: "italic" },
   pressable: { cursor: "pointer" },
   text: { flex: 1, minWidth: 0, gap: 1 },
+  // Only the art: opacity would take the text below 4.5:1, so a past subject greys by colour.
   dim: { opacity: 0.5 },
-  running: { flexDirection: "row", alignItems: "center", gap: 6 },
+  running: { flexDirection: "row", alignItems: "center", gap: Tokens.space.xs },
   dot: { width: 8, height: 8, borderRadius: 4 },
   struck: { textDecorationLine: "line-through", textDecorationStyle: "solid" },
   note: {
@@ -230,10 +233,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
-    gap: 5,
-    paddingLeft: 7,
-    paddingRight: 9,
-    paddingVertical: 3,
+    gap: Tokens.space.xs,
+    paddingHorizontal: Tokens.space.sm,
+    paddingVertical: Tokens.space.xxs,
     borderRadius: Tokens.radius.pill,
   },
   notice: {

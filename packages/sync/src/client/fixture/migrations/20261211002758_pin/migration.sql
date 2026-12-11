@@ -1,0 +1,1 @@
+CREATE VIEW `Pin` AS select space, id, data ->> '$."title"' as "title" from sync_row_view where tbl = 'Pin';

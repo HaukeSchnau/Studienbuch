@@ -13,7 +13,7 @@ const stored = (db: MemoryTx.Database) =>
 describe("notebookProfile.set", () => {
   it.effect("writes the name and whether the student is an adult under the notebook's id", () =>
     Effect.gen(function* () {
-      const db = yield* Fixture.make;
+      const db = yield* Fixture.withoutProfile;
 
       yield* Fixture.run(db, NotebookProfile.set, {
         notebook,
@@ -29,7 +29,7 @@ describe("notebookProfile.set", () => {
     Effect.gen(function* () {
       const db = yield* Fixture.make;
 
-      yield* db.seed(notebook, NotebookProfile.Row.name, notebook, {
+      yield* db.seed(notebook, NotebookProfile.Row, notebook, {
         displayName: "Lena",
         adult: false,
         avatar: { hash: "abc", type: "image/jpeg" },
@@ -56,7 +56,7 @@ describe("notebookProfile.update", () => {
       const db = yield* Fixture.make;
       const rename = { notebook, displayName: NotebookProfile.DisplayName.make("Lena M.") };
 
-      yield* db.seed(notebook, NotebookProfile.Row.name, notebook, {
+      yield* db.seed(notebook, NotebookProfile.Row, notebook, {
         displayName: "Lena",
         adult: false,
       });
@@ -66,7 +66,7 @@ describe("notebookProfile.update", () => {
       expect(stored(db)).toEqual({ displayName: "Lena M.", adult: false });
 
       // Another device's "volljährig" arrives first, and this device reruns its rename on it.
-      yield* db.seed(notebook, NotebookProfile.Row.name, notebook, {
+      yield* db.seed(notebook, NotebookProfile.Row, notebook, {
         displayName: "Lena",
         adult: true,
       });
