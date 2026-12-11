@@ -11,6 +11,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Hex from "effect/encoding/Hex";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import { Database } from "../infra/database/Database.ts";
 import { AccountLock } from "../account/AccountLock.ts";
 
 export * as CardLogins from "./CardLogins.ts";
@@ -46,8 +47,12 @@ export const signingIn = <A, E, R>(
 ) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) =>
     sql.withTransaction(
-      Effect.flatMap(owner(login), (account) =>
-        Option.isNone(account) ? Effect.succeedNone : Effect.asSome(signIn(account.value)),
+      // `signIn` waits for Better Auth on its own pool while this transaction idles.
+      Effect.andThen(
+        Database.waitLonger,
+        Effect.flatMap(owner(login), (account) =>
+          Option.isNone(account) ? Effect.succeedNone : Effect.asSome(signIn(account.value)),
+        ),
       ),
     ),
   );

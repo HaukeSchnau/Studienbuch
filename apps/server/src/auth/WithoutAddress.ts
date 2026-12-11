@@ -317,6 +317,9 @@ export const plugin = (callbacks: Callbacks) => {
           // the use to its retry and no account behind.
           const created = yield* sql.withTransaction(
             Effect.gen(function* () {
+              // Before the code's lock, which this sign-up holds until it commits.
+              yield* AccessCodes.awaitPublish(reservation);
+
               if (!(yield* AccessCodes.takeUse(reservation))) {
                 return yield* refused("BAD_REQUEST", reservationRefused);
               }
