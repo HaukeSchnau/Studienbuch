@@ -9,8 +9,8 @@
  * const { confirmed } = yield* sync.mutate(Homework.create, { notebook, id, courseId, title, dueOn })
  * ```
  */
-import type { AccountKey } from "@stu/e2ee";
-import { CryptoSuite, SealedRow } from "@stu/e2ee";
+import type { SpaceKey } from "@stu/e2ee";
+import { AccountKey, CryptoSuite, SealedRow } from "@stu/e2ee";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -144,10 +144,25 @@ export interface Interface {
    * Keeps the account's keys (`AccountKey.derive` of its root key), as after unlocking with a
    * passkey or the Notfallkarte, a demo sign-in or publishing the account's record (`Keys.init`).
    * It opens the boxes and rows that waited for them, and sends the `Seal` commands that waited.
+   * The keys it holds already change nothing.
    */
   readonly unlock: (
     keys: AccountKey.Keys,
   ) => Effect.Effect<void, Ports.SecretsUnavailable | SqlError.SqlError>;
+  /**
+   * Fetches the device's own seal (`Options.ownSeal`) and unlocks with the renewed root key it
+   * holds, if that reaches `generation`. Answers whether it did.
+   */
+  readonly renewTo: (generation: number) => Effect.Effect<boolean, SqlError.SqlError>;
+  /**
+   * The key boxes that open the next key epoch of every sealed space, for a renewal of the
+   * account's root key to `keys`, whose new `record` signs them (`Keyring.rekey`). `None` while a
+   * space's older keys aren't all here.
+   */
+  readonly rekey: (
+    keys: AccountKey.Keys,
+    record: AccountKey.Record,
+  ) => Effect.Effect<Option.Option<ReadonlyArray<SpaceKey.KeyBox>>, SqlError.SqlError>;
   /**
    * One round of push and pull over a connection. The connection supervisor runs it after each
    * connect and after pokes; a second round waits for the first.
@@ -563,6 +578,9 @@ export const make = Effect.fnUntraced(function* (
   );
 
   const unlock = Effect.fn("SyncClient.unlock")(function* (keys: AccountKey.Keys) {
+    const held = yield* withSuite(keyring.account);
+
+    if (Option.exists(held, (own) => AccountKey.matches(keys, own.record))) return;
     yield* withSuite(keyring.unlock(keys));
     yield* reopenAll;
 
@@ -792,6 +810,11 @@ export const make = Effect.fnUntraced(function* (
     dismiss,
     replicate,
     unlock,
+    renewTo,
+    rekey: (keys, record) =>
+      withSuite(Keyring.rekey({ keys, record })).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ),
     setOffline: (latched) => SubscriptionRef.set(offline, latched),
     refresh: Supervisor.refresh(progress, (answer) => Queue.offer(refreshes, answer)).pipe(
       Effect.raceFirst(Deferred.await(closed)),

@@ -63,6 +63,7 @@ function Notice({
   const republish = useAtomRefresh(KeysState.republish(accountId));
 
   useAtomMount(KeysState.republish(accountId));
+  useAtomMount(KeysState.reconciled(accountId));
 
   // A public computer chose memory. A private window had no choice: it offers no OPFS.
   const storage = AsyncResult.value(useAtomValue(StoragePersistence.state(publicComputer)));

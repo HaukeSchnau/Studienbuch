@@ -8,6 +8,7 @@ import { Keys } from "@stu/api/Keys";
 import { Notebook } from "@stu/core";
 import { AccountKey, CryptoSuite, SpaceKey, Wrapper } from "@stu/e2ee";
 import { Protocol } from "@stu/sync";
+import { Rekey } from "@stu/sync/server";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -17,6 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { CardLogins } from "../auth/CardLogins.ts";
 import { AccountLock } from "../account/AccountLock.ts";
 import { FreshSignIn } from "../auth/FreshSignIn.ts";
+import { DemoAccounts } from "../demo/DemoAccounts.ts";
 
 export * as KeyStore from "./KeyStore.ts";
 
@@ -130,9 +132,25 @@ const isSeal = (account: string, wrapper: Keys.Sealed, generation: number) =>
   wrapper.seal.ct.length === sealLength.ct;
 
 /**
+ * Holds the caller's session for share until the transaction ends, and answers whether it lasts.
+ * A removal deletes the session, so a key write racing it either lands first, bound to a session
+ * that then ends, or finds the session gone.
+ */
+const holdSession = Effect.fn("KeyStore.holdSession")(function* (account: string, session: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [held] = yield* sql`
+    select 1 from auth_session where id = ${session} and "userId" = ${account} for share
+  `;
+
+  return held !== undefined;
+});
+
+/**
  * Stores a checked wrapper and its seal, with the session that added it. Sending the same wrapper
  * again changes nothing. Another statement under a taken id, or a second device wrapper from one
- * session, is `Invalid`.
+ * session, is `Invalid`. A device whose wrapper's session ended sends its key again under a new
+ * id, and the old one goes with the next renewal.
  */
 const insertWrapper = Effect.fn("KeyStore.insertWrapper")(function* (
   account: string,
@@ -339,6 +357,10 @@ export const publishFirst = Effect.fn("KeyStore.publishFirst")(function* (
     Effect.gen(function* () {
       if (!(yield* AccountLock.hold(account, "share"))) return yield* Keys.SignedOut.make();
 
+      if (Option.isSome(first) && !(yield* holdSession(account, first.value.session))) {
+        return yield* Keys.SignedOut.make();
+      }
+
       const [held] = yield* sql`
         select 1 from account_key where account_id = ${account} and generation = 0
       `;
@@ -403,8 +425,8 @@ const lockNewest = Effect.fn("KeyStore.lockNewest")(function* (account: string) 
 /**
  * The account's newest key record, held for share until the transaction ends (`AccountLock`). A
  * renewal that locks it later waits for that transaction, and one that commits while this read is
- * under way goes unseen. M3's rotate must re-read the newest generation after taking its lock, and
- * lock spaces before `account_key` in the order a Seal does, or the two deadlock.
+ * under way goes unseen. `rotate` reads the newest generation again after taking its lock, and
+ * locks spaces before `account_key` in the order a Seal does, or the two would deadlock.
  */
 export const newest = Effect.fn("KeyStore.newest")(function* (account: string) {
   const stored = yield* AccountLock.newestKey(account, "share");
@@ -412,35 +434,77 @@ export const newest = Effect.fn("KeyStore.newest")(function* (account: string) {
   return Option.isNone(stored) ? Option.none() : Option.some(yield* decodeRecord(stored.value));
 });
 
-/** What `Keys.state` answers: the chain and every wrapper's statement. */
-export const state = Effect.fn("KeyStore.state")(function* (account: string) {
+/**
+ * The wrappers a renewal seals to, oldest first: a device's only while the session it's bound to
+ * lasts, as "Geräte" lists it. A device that isn't listed can't be removed, so it gets no new root
+ * key.
+ */
+const listed = Effect.fn("KeyStore.listed")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
 
-  const wrappers = yield* sql<{
+  const rows = yield* sql<{
     readonly statement: typeof statementJson.Encoded;
     readonly createdAt: Date;
   }>`
-    select statement, created_at as "createdAt" from key_wrapper
-    where account_id = ${account} order by created_at, id
+    select w.statement, w.created_at as "createdAt" from key_wrapper w
+    where w.account_id = ${account}
+      and (w.kind <> ${Wrapper.kindByte.device} or w.created_by_session is null or exists (
+        select 1 from auth_session s where s.id = w.created_by_session and s."expiresAt" > now()
+      ))
+    order by w.created_at, w.id
   `;
 
+  return yield* Effect.forEach(
+    rows,
+    (row) =>
+      Effect.map(decodeStatement(row.statement), (statement) =>
+        Keys.Listed.make({ statement, createdAt: DateTime.fromDateUnsafe(row.createdAt) }),
+      ),
+    { concurrency: 1 },
+  );
+});
+
+/**
+ * Whether a removal made the account's root key due for renewal. Until a device renews it, the
+ * account's sealed writes wait (`Ports.AccountKeys.renewing`).
+ */
+export const renewalDue = Effect.fn("KeyStore.renewalDue")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const [due] = yield* sql`select 1 from key_renewal where account_id = ${account}`;
+
+  return due !== undefined;
+});
+
+/** What `Keys.state` answers: the chain, the wrappers a renewal seals to, and whether one is due. */
+export const state = Effect.fn("KeyStore.state")(function* (account: string) {
   return Keys.State.make({
     records: yield* records(account),
-    wrappers: yield* Effect.forEach(
-      wrappers,
-      (row) =>
-        Effect.map(decodeStatement(row.statement), (statement) =>
-          Keys.Listed.make({ statement, createdAt: DateTime.fromDateUnsafe(row.createdAt) }),
-        ),
-      { concurrency: 1 },
-    ),
+    wrappers: yield* listed(account),
+    renewal: yield* renewalDue(account),
   });
 });
 
 /**
- * Takes the account (`AccountLock.hold`) in the caller's transaction. A passkey or card also needs
- * the session to be at most `Keys.freshSignInMinutes` old, so a thief with an unlocked phone can't
- * quietly add one.
+ * Makes the account's root key due for renewal after a removal, in the caller's transaction, once
+ * the account has one: the removed device may hold it, wrapper or not, as a public computer does.
+ * A demo account's key never changes (ADR 0027).
+ */
+export const removed = Effect.fn("KeyStore.removed")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  if (yield* DemoAccounts.isDemo(account)) return;
+
+  yield* sql`
+    insert into key_renewal (account_id)
+    select ${account} where exists (select 1 from account_key where account_id = ${account})
+    on conflict (account_id) do nothing
+  `;
+});
+
+/**
+ * Takes the account (`AccountLock.hold`) and the caller's session (`holdSession`) in the caller's
+ * transaction. A passkey or card also needs the session to be at most `Keys.freshSignInMinutes`
+ * old, so a thief with an unlocked phone can't quietly add one.
  */
 const admit = Effect.fn("KeyStore.admit")(function* (
   account: string,
@@ -449,6 +513,8 @@ const admit = Effect.fn("KeyStore.admit")(function* (
   mode: AccountLock.Mode,
 ) {
   if (!(yield* AccountLock.hold(account, mode))) return yield* Keys.SignedOut.make();
+
+  if (!(yield* holdSession(account, session))) return yield* Keys.SignedOut.make();
 
   if (
     wrapper.statement.kind !== Wrapper.kindByte.device &&
@@ -728,6 +794,205 @@ export const fetchSeals = Effect.fn("KeyStore.fetchSeals")(function* (
           { concurrency: 1 },
         ),
       });
+    }),
+  );
+});
+
+/** Whether `next` is the generation after `newest`, self-signed and linked from it. */
+const isNextRecord = Effect.fn("KeyStore.isNextRecord")(function* (
+  account: string,
+  next: AccountKey.Record,
+  newest: AccountKey.Record,
+) {
+  if (next.accountId !== account || next.reset) return false;
+
+  return yield* AccountKey.verify(next, newest).pipe(
+    Effect.catchTags({
+      "E2ee.Malformed": () => Effect.succeed(false),
+      "E2ee.Unsupported": () => Effect.succeed(false),
+    }),
+  );
+});
+
+/** Whether `next` is `stored` with only its endorsement renewed, by the generation of `record`. */
+const isReendorsed = (
+  stored: Wrapper.Statement,
+  next: Wrapper.Statement,
+  record: AccountKey.Record,
+) =>
+  next.format === stored.format &&
+  next.suite === stored.suite &&
+  next.accountId === stored.accountId &&
+  next.id === stored.id &&
+  next.kind === stored.kind &&
+  next.place === stored.place &&
+  next.credentialId === stored.credentialId &&
+  sameBytes(next.publicKey, stored.publicKey) &&
+  next.anchorGeneration === stored.anchorGeneration &&
+  (next.anchor === undefined
+    ? stored.anchor === undefined
+    : stored.anchor !== undefined && sameBytes(next.anchor, stored.anchor)) &&
+  next.endorsedGeneration === record.generation;
+
+/** The listed wrappers the newest generation endorses: exactly those a renewal keeps. */
+const endorsed = Effect.fn("KeyStore.endorsed")(function* (
+  account: string,
+  newest: AccountKey.Record,
+) {
+  const kept = new Map<string, Wrapper.Statement>();
+
+  for (const { statement } of yield* listed(account)) {
+    const valid = yield* Wrapper.verify(statement, newest).pipe(
+      Effect.catchTags({
+        "E2ee.Malformed": () => Effect.succeed(false),
+        "E2ee.Unsupported": () => Effect.succeed(false),
+      }),
+    );
+
+    if (valid) kept.set(statement.id, statement);
+  }
+
+  return kept;
+});
+
+/**
+ * Renews the account's root key once a removal made that due (`Keys.rotate`), holding the account
+ * exclusively, then the sealed spaces before the newest key as a `Seal` does. It keeps exactly the
+ * listed wrappers the newest generation endorses, each with its new seal, deletes every other
+ * wrapper and older seal, and opens the next key epoch of each sealed space (`Rekey`).
+ */
+export const rotate = Effect.fn("KeyStore.rotate")(function* (
+  account: string,
+  session: string,
+  rotation: Keys.Rotation,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { record } = rotation;
+
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      if (!(yield* AccountLock.hold(account, "update"))) return yield* Keys.SignedOut.make();
+
+      // A request a removal overtook carries a session that ended.
+      if (!(yield* holdSession(account, session))) return yield* Keys.SignedOut.make();
+
+      // A demo account's root key is derived from the server's seed, and stays.
+      if (yield* DemoAccounts.isDemo(account)) {
+        return yield* Keys.Invalid.make({ reason: "record" });
+      }
+
+      // Not due, as when another device renewed first.
+      if (!(yield* renewalDue(account))) return yield* Keys.Stale.make();
+
+      const spaces = yield* Rekey.lock(account);
+      const newest = yield* lockNewest(account);
+
+      if (Option.isNone(newest) || record.generation !== newest.value.generation + 1) {
+        return yield* Keys.Stale.make();
+      }
+
+      if (!(yield* isNextRecord(account, record, newest.value))) {
+        return yield* Keys.Invalid.make({ reason: "record" });
+      }
+
+      const stored = yield* endorsed(account, newest.value);
+      const kept = rotation.wrappers.map((wrapper) => wrapper.statement.id);
+
+      // The device read other wrappers than the server lists now.
+      const covered =
+        new Set(kept).size === kept.length &&
+        kept.length === stored.size &&
+        kept.every((id) => stored.has(id));
+
+      if (!covered) return yield* Keys.Stale.make();
+
+      // The new root key only the renewing device would hold.
+      if (kept.length === 0) return yield* Keys.Invalid.make({ reason: "statement" });
+
+      for (const wrapper of rotation.wrappers) {
+        const before = stored.get(wrapper.statement.id);
+
+        const reendorsed =
+          before !== undefined &&
+          isReendorsed(before, wrapper.statement, record) &&
+          (yield* Wrapper.verify(wrapper.statement, record).pipe(
+            Effect.catchTags({
+              "E2ee.Malformed": () => Effect.succeed(false),
+              "E2ee.Unsupported": () => Effect.succeed(false),
+            }),
+          ));
+
+        if (!reendorsed) return yield* Keys.Invalid.make({ reason: "statement" });
+
+        if (!isSeal(account, wrapper, record.generation)) {
+          return yield* Keys.Invalid.make({ reason: "seal" });
+        }
+      }
+
+      yield* Rekey.open(account, spaces, rotation.boxes, record).pipe(
+        Effect.catchTags({
+          "Rekey.Stale": () => Effect.fail(Keys.Stale.make()),
+          "Rekey.Forged": () => Effect.fail(Keys.Invalid.make({ reason: "box" })),
+        }),
+      );
+
+      yield* sql`
+        insert into account_key (account_id, generation, record)
+        values (${account}, ${record.generation}, ${yield* recordText(record)})
+      `;
+
+      yield* sql`
+        delete from key_wrapper where account_id = ${account} and id not in ${sql.in(kept)}
+      `;
+
+      for (const { statement, seal } of rotation.wrappers) {
+        yield* sql`
+          update key_wrapper set statement = ${yield* statementText(statement)}
+          where account_id = ${account} and id = ${statement.id}
+        `;
+
+        yield* sql`
+          insert into key_wrapper_seal (account_id, wrapper_id, generation, seal)
+          values (${account}, ${statement.id}, ${seal.generation}, ${yield* sealText(seal)})
+        `;
+      }
+
+      yield* sql`
+        delete from key_wrapper_seal
+        where account_id = ${account} and generation < ${record.generation}
+      `;
+
+      yield* sql`delete from key_renewal where account_id = ${account}`;
+    }),
+  );
+});
+
+/**
+ * The newest seal of the device wrapper bound to `session`, with the chain, so a device behind a
+ * renewal picks up the new root key (`Keys.ownSeal`). None for a device whose wrapper isn't bound
+ * to the session asking.
+ */
+export const ownSeal = Effect.fn("KeyStore.ownSeal")(function* (account: string, session: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      if (!(yield* AccountLock.hold(account, "share"))) return yield* Keys.SignedOut.make();
+
+      const [row] = yield* sql<{ readonly seal: typeof sealJson.Encoded }>`
+        select s.seal from key_wrapper w
+        join key_wrapper_seal s on s.account_id = w.account_id and s.wrapper_id = w.id
+        where w.account_id = ${account} and w.kind = ${Wrapper.kindByte.device}
+          and w.created_by_session = ${session}
+        order by s.generation desc
+        limit 1
+      `;
+
+      if (row === undefined) return Option.none<Keys.OwnSeal>();
+
+      return Option.some(
+        Keys.OwnSeal.make({ seal: yield* decodeSeal(row.seal), records: yield* records(account) }),
+      );
     }),
   );
 });

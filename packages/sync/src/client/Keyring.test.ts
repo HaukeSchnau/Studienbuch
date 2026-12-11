@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { AccountKey } from "@stu/e2ee";
+import { AccountKey, SpaceKey } from "@stu/e2ee";
 import { TestCrypto } from "@stu/e2ee/testing";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -7,6 +7,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { Devices } from "./fixture/Devices.ts";
@@ -32,6 +33,59 @@ it.effect("the keyring opens with the root key only, never with a pending one", 
     assert.isTrue(Option.isNone(pending));
     assert.isTrue(Option.exists(unlocked, ({ keys, record }) => AccountKey.matches(keys, record)));
   }).pipe(Effect.provide(services)),
+);
+
+// A renewal opens the next key epoch of every sealed space in the same commit, and a device that
+// recovers only the new root key must read the history from that box.
+it.effect(
+  "a renewal's boxes open each sealed space's next epoch with every older key, once all are here",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      const keys = yield* AccountKey.derive(
+        Redacted.make(new Uint8Array(32).fill(5)),
+        Devices.actor,
+        1,
+      );
+
+      const next = { keys, record: yield* AccountKey.record(keys, "first") };
+      const older = [new Uint8Array(32).fill(1), new Uint8Array(32).fill(2)];
+
+      yield* sql`
+        insert into sync_space (id, kind, role, version, key_epoch)
+        values ('nb-lena', 'notebook', 'owner', 3, 1), ('igs', 'school', 'reader', 3, null)
+      `;
+      yield* sql`
+        insert into sync_space_key (space, key_epoch, key, made_here) values ('nb-lena', 0, ${older[0]}, 0)
+      `;
+
+      const missing = yield* Keyring.rekey(next);
+
+      yield* sql`
+        insert into sync_space_key (space, key_epoch, key, made_here) values ('nb-lena', 1, ${older[1]}, 0)
+      `;
+
+      const boxes = Option.getOrElse(yield* Keyring.rekey(next), () => []);
+
+      const opened = yield* Effect.forEach(
+        boxes,
+        (box) => SpaceKey.openBox(box, box.space, keys, next.record),
+        { concurrency: 1 },
+      );
+
+      assert.deepStrictEqual(
+        {
+          missing: Option.isNone(missing),
+          spaces: boxes.map((box) => `${box.space} ${box.keyEpoch}`),
+          epochs: opened.map((epochKeys) => epochKeys.map(({ epoch }) => epoch)),
+          older: opened.map((epochKeys) =>
+            epochKeys.slice(1).map(({ key }) => [...Redacted.value(key)][0]),
+          ),
+        },
+        { missing: true, spaces: ["nb-lena 2"], epochs: [[2, 1, 0]], older: [[2, 1]] },
+      );
+    }).pipe(Effect.provide(services)),
 );
 
 /**

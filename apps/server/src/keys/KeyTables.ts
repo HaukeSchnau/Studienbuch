@@ -57,7 +57,8 @@ export const keyWrapper = pgTable(
     statement: jsonb("statement").notNull(),
     /**
      * The session that added it, so a device's wrapper belongs to the device that made it. `null`
-     * for what the demo seed publishes.
+     * for what the demo seed publishes. A device wrapper follows its device to a new session when
+     * the device sends it again after the old one ended (`KeyStore.addWrapper`).
      */
     createdBySession: text("created_by_session"),
     createdAt: createdAt(),
@@ -66,6 +67,23 @@ export const keyWrapper = pgTable(
     primaryKey({ columns: [table.accountId, table.id] }),
     index("key_wrapper_kind").on(table.accountId, table.kind, table.credentialId),
     index("key_wrapper_session").on(table.createdBySession),
+    foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
+/**
+ * An account whose root key is due for renewal because a device was removed. Its sealed writes
+ * wait until a device renews the key (`KeyStore.rotate`), which deletes the row.
+ */
+export const keyRenewal = pgTable(
+  "key_renewal",
+  {
+    accountId: text("account_id").primaryKey(),
+    dueSince: timestamp("due_since", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (table) => [
     foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(
       "cascade",
     ),

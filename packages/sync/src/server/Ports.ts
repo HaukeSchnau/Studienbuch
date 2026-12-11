@@ -62,5 +62,10 @@ export class AccountKeys extends Context.Service<
     readonly newest: (
       accountId: string,
     ) => Effect.Effect<Option.Option<AccountKey.Record>, SqlError.SqlError>;
+    /**
+     * Whether a removal made the account's root key due for renewal. Its `Seal` commands wait
+     * (`Retry`) until a device renews the key, so nothing more is sealed under the old one.
+     */
+    readonly renewing: (accountId: string) => Effect.Effect<boolean, SqlError.SqlError>;
   }
 >()("@stu/sync/server/Ports/AccountKeys") {}

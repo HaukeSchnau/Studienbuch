@@ -1,7 +1,7 @@
 /**
  * "Geräte" on the server: an account's devices are its sessions (ADR 0039). Removing one ends its
  * session as a deletion would (`Deletion.endSessions`), so the device wipes itself when it comes
- * back.
+ * back, and makes the account's root key due for renewal.
  */
 import { Devices } from "@stu/api/Devices";
 import { Ports } from "@stu/sync/server";
@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Auth } from "../auth/Auth.ts";
 import { FreshSignIn } from "../auth/FreshSignIn.ts";
+import { KeyStore } from "../keys/KeyStore.ts";
 import { AccountLock } from "./AccountLock.ts";
 import { Deletion } from "./Deletion.ts";
 
@@ -65,6 +66,8 @@ export const remove = Effect.fn("SignedInDevices.remove")(function* (
       const ended = yield* Deletion.endSessions(account, "deviceRemoved", Option.some(id));
 
       if (ended.length === 0) return yield* Devices.NotFound.make();
+
+      yield* KeyStore.removed(account);
 
       return ended;
     }),

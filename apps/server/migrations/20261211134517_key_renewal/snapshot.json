@@ -1,0 +1,111 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "11a43fa5-5e38-4c43-a1f3-44a038a4ce40",
+  "prevIds": ["ba33229e-c96d-4397-8da7-b9e59d9f9ad5"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "key_renewal"],
+      "writes": [
+        "s|tbl|public.key_renewal",
+        "n|tbl|public.key_renewal",
+        "e|tbl|public.key_renewal",
+        "n|rel|public.key_renewal",
+        "n|type|public.key_renewal",
+        "n|rel|public.key_renewal_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "key_renewal"],
+      "writes": [
+        "s|fk|public.key_renewal.key_renewal_account_id_auth_user_id_fkey",
+        "n|fk|public.key_renewal.key_renewal_account_id_auth_user_id_fkey",
+        "e|fk|public.key_renewal.key_renewal_account_id_auth_user_id_fkey",
+        "n|con|public.key_renewal.key_renewal_account_id_auth_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.key_renewal",
+        "n|sch|public",
+        "n|tbl|public.auth_user",
+        "n|sch|public",
+        "n|col|public.key_renewal.account_id",
+        "n|col|public.auth_user.id",
+        "e|uniqueness|public.auth_user.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "key_renewal",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_renewal",
+        "name": "account_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_renewal",
+        "name": "due_since",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_renewal",
+        "name": "key_renewal_account_id_auth_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["account_id"],
+        "schemaTo": "public",
+        "tableTo": "auth_user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_renewal",
+        "name": "key_renewal_pkey",
+        "columns": ["account_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

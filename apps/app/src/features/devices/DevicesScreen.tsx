@@ -83,7 +83,7 @@ function DeviceList({ accountId }: { readonly accountId: string }) {
       title: `${device.name} entfernen?`,
       paragraphs: [
         `${device.name}, angemeldet am ${device.signedIn}, wird abgemeldet und bekommt keine neuen Einträge mehr. Sobald es wieder online ist, löscht es alles, was darauf von deinem Konto liegt. Bis dahin schützt es seine Displaysperre.`,
-        "Deine Notfallkarten, Passkeys und anderen Geräte funktionieren weiter.",
+        "Dein Notizbuch bekommt einen neuen Schlüssel. Deine Notfallkarten, Passkeys und anderen Geräte funktionieren weiter.",
         ...(locked
           ? [
               "Dein Notizbuch ist auf diesem Gerät gesperrt. Öffnet es bisher nur das Gerät, das du entfernst, brauchst du danach deinen Passkey oder deine Notfallkarte.",

@@ -96,6 +96,22 @@ export const handlers = Keys.Rpcs.toLayer(
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),
+      "Keys.rotate": Effect.fn("KeyCalls.rotate")(
+        function* ({ rotation }, { headers }) {
+          const { accountId, sessionId } = yield* caller(headers);
+
+          yield* KeyStore.rotate(accountId, sessionId, rotation);
+        },
+        Effect.catchTags({ SqlError: Effect.die }),
+      ),
+      "Keys.ownSeal": Effect.fn("KeyCalls.ownSeal")(
+        function* (_, { headers }) {
+          const { accountId, sessionId } = yield* caller(headers);
+
+          return Option.getOrNull(yield* KeyStore.ownSeal(accountId, sessionId));
+        },
+        Effect.catchTags({ SqlError: Effect.die }),
+      ),
     });
   }),
 ).pipe(Layer.provide(CryptoSuite.layer));

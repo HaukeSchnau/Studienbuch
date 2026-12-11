@@ -8,6 +8,8 @@ export { Ports } from "./server/Ports.ts";
 
 export { Pull } from "./server/Pull.ts";
 
+export { Rekey } from "./server/Rekey.ts";
+
 export { Push } from "./server/Push.ts";
 
 export { Spaces } from "./server/Spaces.ts";
