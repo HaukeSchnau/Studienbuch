@@ -1,6 +1,6 @@
 /**
- * A small domain for the engine's tests, shaped like M1's: a sealed notebook with an encrypted
- * table and a readable one, and a school only the server writes. `note.create` refuses a fourth
+ * A small domain for the engine's tests, shaped like M1's: a sealed notebook with two encrypted
+ * tables and a readable one, and a school only the server writes. `note.create` refuses a fourth
  * note, so a replay onto rows from another device can fail where the first run passed.
  */
 import * as Effect from "effect/Effect";
@@ -25,6 +25,16 @@ export const Note = Sync.table("Note", {
   class: "encrypted",
   fields: { title: Schema.String, done: Schema.optional(Schema.Boolean) },
   indexes: ["title"],
+  writableBy: { notebook: ["owner"] },
+});
+
+/**
+ * A second encrypted table. Its rows and notes share one set of ids in a notebook, as the rows of
+ * every encrypted table in a space do on the server.
+ */
+export const Pin = Sync.table("Pin", {
+  class: "encrypted",
+  fields: { title: Schema.String },
   writableBy: { notebook: ["owner"] },
 });
 
@@ -85,6 +95,16 @@ export const remove = Sync.mutator("note.remove", {
   spaces: (args) => [args.notebook],
   run: Effect.fn("Notes.remove")(function* (args) {
     yield* (yield* Tx.Service).remove(Note, args.notebook, args.id);
+  }),
+});
+
+export const pin = Sync.mutator("pin.create", {
+  version: 1,
+  args: Schema.Struct({ ...NoteArgs.fields, title: Schema.String }),
+  writes: [Pin],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Notes.pin")(function* (args) {
+    yield* (yield* Tx.Service).insert(Pin, args.notebook, args.id, { title: args.title });
   }),
 });
 
@@ -154,6 +174,6 @@ export const createMany = Sync.mutator("note.createMany", {
 export const schema = Sync.schema({
   version: 1,
   spaceKinds: [Notebook, School],
-  tables: [Note, Choice, Course],
-  mutators: [create, rename, remove, choose, chooseByNote, comment, createMany],
+  tables: [Note, Pin, Choice, Course],
+  mutators: [create, rename, remove, pin, choose, chooseByNote, comment, createMany],
 });
