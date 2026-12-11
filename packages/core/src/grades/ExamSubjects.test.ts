@@ -75,6 +75,71 @@ describe("examSubjects.choose", () => {
   );
 });
 
+const enter = (db: MemoryTx.Database, subjectId: Subject.Id, points: number | null) =>
+  Fixture.run(db, ExamSubjects.enterResult, { notebook, subjectId, points });
+
+describe("examSubjects.enterResult", () => {
+  it.effect(
+    "keeps a result with its subject when the mark moves, and keeps every other result",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Fixture.make;
+
+        yield* mark(db, math, 1);
+        yield* mark(db, german, 2);
+        yield* enter(db, math, 11);
+        yield* enter(db, german, 0);
+        yield* mark(db, math, 3);
+        yield* enter(db, math, 12);
+
+        expect(stored(db)).toEqual({ p2: german, p3: math, results: { [math]: 12, [german]: 0 } });
+
+        yield* enter(db, german, null);
+
+        expect(stored(db)).toEqual({ p2: german, p3: math, results: { [math]: 12 } });
+      }),
+  );
+
+  it.effect("refuses a subject no mark names, as after another device unmarked it first", () =>
+    Effect.gen(function* () {
+      const db = yield* Fixture.make;
+
+      expect(yield* Effect.flip(enter(db, math, 11))).toEqual(
+        ExamSubjects.NotExamSubject.make({ subjectId: math }),
+      );
+
+      yield* mark(db, math, 1);
+      yield* enter(db, math, 11);
+      yield* mark(db, math, null);
+
+      expect(yield* Effect.flip(enter(db, math, 9))).toEqual(
+        ExamSubjects.NotExamSubject.make({ subjectId: math }),
+      );
+
+      // Removing it still works, so no result stays out of the student's reach.
+      yield* enter(db, math, null);
+
+      expect(stored(db)).toEqual({ results: {} });
+    }),
+  );
+
+  it.effect("refuses a value that isn't a whole number of points from 0 to 15", () =>
+    Effect.gen(function* () {
+      const db = yield* Fixture.make;
+
+      yield* mark(db, math, 1);
+
+      for (const points of [16, -1, 7.5]) {
+        expect(yield* Effect.flip(enter(db, math, points))).toEqual(
+          ExamSubjects.OffScale.make({ points }),
+        );
+      }
+
+      expect(stored(db)).toEqual({ p1: math });
+    }),
+  );
+});
+
 describe("ExamSubjects.bySubject", () => {
   it("gives a subject under two marks its lowest, and leaves the other open", () => {
     // The app before P3 keeps p3 when it marks the same subject P1.

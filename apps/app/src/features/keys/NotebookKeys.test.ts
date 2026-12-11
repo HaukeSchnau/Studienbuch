@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Keys } from "@stu/api/Keys";
-import { AccountKey, type CryptoSuite, RecoveryCode, Wrapper } from "@stu/e2ee";
+import { AccountKey, CryptoSuite, RecoveryCode, Wrapper } from "@stu/e2ee";
 import { TestCrypto } from "@stu/e2ee/testing";
 import { Ports } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
@@ -69,15 +70,68 @@ const device = (
     const unlocked = yield* Ref.make<ReadonlyArray<AccountKey.Keys>>([]);
 
     const keyring = Layer.effect(NotebookKeys.Keyring)(
-      Effect.map(Ports.DeviceSecrets, (secrets) =>
-        NotebookKeys.Keyring.of({
-          unlock: (keys) =>
-            Effect.andThen(
-              secrets.set("root-key", Redacted.value(keys.rootKey)),
-              Ref.update(unlocked, (all) => [...all, keys]),
+      Effect.gen(function* () {
+        const secrets = yield* Ports.DeviceSecrets;
+        const suite = yield* CryptoSuite.Service;
+
+        // As the engine does, the keys it holds already change nothing.
+        const unlock = (keys: AccountKey.Keys) =>
+          Effect.flatMap(Ref.get(unlocked), (all) => {
+            const last = all.at(-1);
+
+            const same =
+              last !== undefined &&
+              last.generation === keys.generation &&
+              [...last.signingKey].join() === [...keys.signingKey].join();
+
+            return same
+              ? Effect.void
+              : Effect.andThen(
+                  secrets.set("root-key", Redacted.value(keys.rootKey)),
+                  Ref.update(unlocked, (each) => [...each, keys]),
+                );
+          });
+
+        // As the engine does: the device's own seal of the newest key, opened with its seed.
+        const renewTo = Effect.fn("TestDevice.renewTo")(function* (generation: number) {
+          const last = (yield* Ref.get(unlocked)).at(-1);
+          const seed = yield* secrets.get("device-seed");
+
+          if (last === undefined || Option.isNone(seed)) return false;
+          const secret = Redacted.make(seed.value);
+          const own = yield* Wrapper.derive("device", secret, account);
+          const { records, wrappers } = yield* Ref.get(server.stored);
+
+          const mine = wrappers.find(
+            ({ statement }) =>
+              statement.kind === Wrapper.kindByte.device &&
+              [...statement.publicKey].join() === [...own.publicKey].join(),
+          );
+
+          if (mine === undefined) return false;
+          const trusted = yield* AccountKey.record(last, "first");
+
+          const keys = yield* Effect.result(
+            Wrapper.renewed(secret, mine.statement.id, trusted, mine.seal, records),
+          );
+
+          if (Result.isFailure(keys) || keys.success.generation < generation) return false;
+          yield* unlock(keys.success);
+
+          return true;
+        });
+
+        return NotebookKeys.Keyring.of({
+          unlock,
+          renewTo: (generation) =>
+            renewTo(generation).pipe(
+              Effect.provideService(CryptoSuite.Service, suite),
+              Effect.orDie,
             ),
-        }),
-      ),
+          // No notebook was sealed on these devices.
+          rekey: () => Effect.succeedSome([]),
+        });
+      }),
     );
 
     const session = Layer.succeed(Ports.Session)({
@@ -681,7 +735,7 @@ describe("NotebookKeys", () => {
             unlocks: 1,
             status: "Unlocked",
             stale: "stale",
-            matches: [true, false, false],
+            matches: ["current", "mismatch", "mismatch"],
           },
         );
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
@@ -885,6 +939,103 @@ describe("NotebookKeys", () => {
         { unlocking: "passkey-no-match", confirmed: true, locked: true },
       );
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  it.effect(
+    "a removal makes the next reconcile renew the key: the card opens the new one, a device sealed to catches up, the removed one is behind, and a planted wrapper goes",
+    () =>
+      Effect.gen(function* () {
+        const server = yield* fakeServer;
+        const phone = yield* device(server);
+        const laptop = yield* device(server);
+        const tablet = yield* device(server);
+
+        yield* phone.run(NotebookKeys.status);
+        const code = Redacted.value(yield* phone.run(createCard));
+
+        for (const other of [laptop, tablet]) {
+          yield* other.run(NotebookKeys.unlockWithCode(code));
+          yield* other.run(NotebookKeys.reconcile);
+        }
+
+        const { records, wrappers } = yield* Ref.get(server.stored);
+        const tabletSeed = Option.getOrUndefined(yield* tablet.seed);
+
+        const tabletKey =
+          tabletSeed === undefined
+            ? undefined
+            : (yield* Wrapper.derive("device", Redacted.make(tabletSeed), account)).publicKey;
+
+        const tabletWrapper = wrappers.find(
+          ({ statement }) => [...statement.publicKey].join() === [...(tabletKey ?? [])].join(),
+        );
+
+        // A wrapper the server planted, which no key of the account endorsed.
+        const intruder = yield* AccountKey.derive(
+          Redacted.make(new Uint8Array(32).fill(8)),
+          account,
+          0,
+        );
+
+        const planted = Keys.Sealed.make(
+          yield* Wrapper.create(
+            { id: "planted", kind: "code", place: "card", credentialId: "" },
+            Redacted.make(new Uint8Array(16).fill(9)),
+            intruder,
+          ),
+        );
+
+        yield* Ref.set(server.stored, { records, wrappers: [...wrappers, planted] });
+        // The phone removed the tablet, whose wrapper's session ended with it.
+        yield* Ref.set(server.unbound, [tabletWrapper?.statement.id ?? "tablet"]);
+        yield* Ref.set(server.due, true);
+
+        const stands = yield* phone.run(NotebookKeys.reconcile);
+        const after = yield* Ref.get(server.stored);
+        const kept = after.wrappers.map(({ statement }) => statement.id);
+        const newest = after.records.at(-1);
+
+        const holdsNewest = (unlocked: Ref.Ref<ReadonlyArray<AccountKey.Keys>>) =>
+          Effect.map(Ref.get(unlocked), (all) => {
+            const last = all.at(-1);
+
+            return last !== undefined && newest !== undefined && AccountKey.matches(last, newest);
+          });
+
+        const laptopStands = yield* laptop.run(NotebookKeys.reconcile);
+        const tabletStands = yield* tablet.run(NotebookKeys.reconcile);
+        const newPhone = yield* device(server);
+        yield* newPhone.run(NotebookKeys.unlockWithCode(code));
+        // The tablet, behind, unlocks again with the card.
+        yield* tablet.run(NotebookKeys.unlockWithCode(code));
+
+        assert.deepStrictEqual(
+          {
+            stands,
+            planted: kept.includes("planted"),
+            generations: after.records.map((record) => record.generation),
+            kept: after.wrappers.length,
+            phone: yield* holdsNewest(phone.unlocked),
+            laptopStands,
+            laptop: yield* holdsNewest(laptop.unlocked),
+            tabletStands,
+            newPhone: yield* holdsNewest(newPhone.unlocked),
+            tablet: yield* holdsNewest(tablet.unlocked),
+          },
+          {
+            stands: "current",
+            planted: false,
+            generations: [0, 1],
+            kept: 3,
+            phone: true,
+            laptopStands: "current",
+            laptop: true,
+            tabletStands: "behind",
+            newPhone: true,
+            tablet: true,
+          },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
   it.effect("a passkey unlocks a device again after the account renewed its key elsewhere", () =>
@@ -1463,7 +1614,7 @@ describe("NotebookKeys", () => {
             laptopStatus: "Locked",
             recordsAfterLaptop: 0,
             laptopKey: true,
-            phoneMatches: true,
+            phoneMatches: "current",
             back: true,
           },
         );

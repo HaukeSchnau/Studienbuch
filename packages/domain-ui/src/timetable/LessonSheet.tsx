@@ -1,9 +1,11 @@
 import { Button } from "@stu/ui/Button";
 import { Icon } from "@stu/ui/Icon";
 import { Link, type LinkProps } from "@stu/ui/Link";
+import { StackingRow } from "@stu/ui/StackingRow";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLargeText } from "@stu/ui/useLargeText";
 import { useLingeringOrder } from "@stu/ui/useLingeringOrder";
 import { Pressable, StyleSheet, View } from "react-native";
 
@@ -48,9 +50,20 @@ export function LessonSheet({
 
   return (
     <View style={styles.sheet}>
-      <View style={styles.head}>
-        <SubjectMarker mark={lesson.mark} size={44} />
-        <Text variant="title2" accessibilityRole="header" style={styles.title}>
+      <StackingRow
+        lead={<SubjectMarker mark={lesson.mark} size={44} />}
+        trail={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Schließen"
+            onPress={onClose}
+            style={({ pressed }) => [styles.close, pressed ? styles.pressed : null]}
+          >
+            <Icon name="cross" color={color.inkSoft} />
+          </Pressable>
+        }
+      >
+        <Text variant="title2" accessibilityRole="header">
           <Text
             variant="title2"
             style={
@@ -67,15 +80,7 @@ export function LessonSheet({
             </Text>
           )}
         </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Schließen"
-          onPress={onClose}
-          style={({ pressed }) => [styles.close, pressed ? styles.pressed : null]}
-        >
-          <Icon name="cross" color={color.inkSoft} />
-        </Pressable>
-      </View>
+      </StackingRow>
       <Text variant="callout" style={{ color: color.inkSoft }}>
         {lesson.when}
       </Text>
@@ -150,6 +155,7 @@ function Fact({
   readonly named: AgendaItem.Named | undefined;
 }) {
   const { color } = Theme.useTheme();
+  const large = useLargeText();
 
   if (named === undefined) return null;
 
@@ -157,12 +163,12 @@ function Fact({
     <View
       accessible
       accessibilityLabel={`${label}: ${Spoken.named(named)}`}
-      style={[styles.fact, { borderTopColor: color.hairline }]}
+      style={[styles.fact, large ? null : styles.beside, { borderTopColor: color.hairline }]}
     >
       <Text variant="callout" style={{ color: color.inkSoft }}>
         {label}
       </Text>
-      <Text variant="callout" style={styles.factValue}>
+      <Text variant="callout" style={large ? null : styles.factValue}>
         <NamedText named={named} variant="callout" />
       </Text>
     </View>
@@ -171,8 +177,6 @@ function Fact({
 
 const styles = StyleSheet.create({
   sheet: { gap: Tokens.space.sm },
-  head: { flexDirection: "row", alignItems: "center", gap: Tokens.space.md },
-  title: { flex: 1, minWidth: 0 },
   struck: { textDecorationLine: "line-through", textDecorationStyle: "solid" },
   close: {
     width: 44,
@@ -189,13 +193,8 @@ const styles = StyleSheet.create({
     marginVertical: Tokens.space.xs,
     transform: [{ rotate: "-1.5deg" }],
   },
-  fact: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: Tokens.space.md,
-    paddingVertical: Tokens.space.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
+  fact: { paddingVertical: Tokens.space.md, borderTopWidth: StyleSheet.hairlineWidth },
+  beside: { flexDirection: "row", justifyContent: "space-between", gap: Tokens.space.md },
   factValue: { flexShrink: 1, textAlign: "right" },
   section: { marginTop: Tokens.space.md, marginBottom: Tokens.space.xs },
   exam: {

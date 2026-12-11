@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { type Abitur, type CivilTime, Term } from "@stu/core";
-import { AbiturCard } from "@stu/domain-ui/grade/AbiturCard";
+import { type CivilTime, Term } from "@stu/core";
+import { AbiturCard, type AbiturCardProps } from "@stu/domain-ui/grade/AbiturCard";
 import { CourseRows, SchnittCard } from "@stu/domain-ui/grade/GradeOverview";
 import { PillChoice } from "@stu/ui/PillChoice";
 import { Text } from "@stu/ui/Text";
@@ -49,10 +49,13 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
   const term = Term.shown(books, today, halbjahr);
 
   const abitur = Option.flatMap(reading, (held) =>
-    Option.map(Gradebook.abitur(books, held.examSubjects), (projection) => ({
+    Option.map(Gradebook.abitur(books, held), (projection) => ({
       projection,
       subject: (id: string) =>
         [...held.courses.values()].find((course) => course.subjectId === id)?.subject ?? id,
+      onExam: Gradebook.examsWritten(books, today)
+        ? (subjectId: string) => router.push(GradesRoutes.exam(subjectId))
+        : undefined,
     })),
   );
 
@@ -104,10 +107,7 @@ function TermGrades({
   onOpen,
 }: {
   readonly term: Gradebook.TermBook;
-  readonly abitur: Option.Option<{
-    readonly projection: Abitur.Projection;
-    readonly subject: (id: string) => string;
-  }>;
+  readonly abitur: Option.Option<AbiturCardProps>;
   readonly today: CivilTime.PlainDate;
   readonly onOpen: (courseId: string) => void;
 }) {
@@ -133,7 +133,7 @@ function TermGrades({
       {term.examSubjects
         ? Option.match(abitur, {
             onNone: () => null,
-            onSome: (each) => <AbiturCard projection={each.projection} subject={each.subject} />,
+            onSome: (each) => <AbiturCard {...each} />,
           })
         : null}
       <Text

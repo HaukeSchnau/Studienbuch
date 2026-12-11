@@ -112,6 +112,7 @@ describe("SyncClient.replicate", () => {
         });
 
         expect(yield* sync.replicate(server.remote), driver).toBe("retry");
+        expect((yield* sync.status.get).held, driver).toEqual(Option.some("retry"));
         expect(Scripted.ids(server.pushes[0]), driver).toEqual([1, 2]);
         expect(server.pulls[0]?.cursors, driver).toEqual([{ space: "igs", version: 1 }]);
         expect(yield* choices, driver).toEqual([

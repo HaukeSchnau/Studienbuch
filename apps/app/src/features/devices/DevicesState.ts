@@ -104,12 +104,19 @@ export const locked = Atom.family((accountId: string) =>
   ),
 );
 
-/** "Gerät entfernen" for the device of session `id`; the list reads the server again after it. */
+/**
+ * "Gerät entfernen" for the device of session `id`; the list reads the server again after it, and
+ * the device renews the account's root key (`KeysState.reconciled`).
+ */
 export const remove = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()((id, get) =>
+    // Also after a failure: the removal may have happened with its answer lost.
     Effect.ensuring(
       Effect.flatMap(DeviceServer.Service, (server) => server.remove(id)),
-      Effect.sync(() => get.registry.refresh(listed(accountId))),
+      Effect.sync(() => {
+        get.registry.refresh(listed(accountId));
+        get.registry.refresh(KeysState.reconciled(accountId));
+      }),
     ),
   ),
 );

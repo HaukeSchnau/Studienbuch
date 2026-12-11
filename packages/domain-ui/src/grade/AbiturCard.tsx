@@ -1,17 +1,23 @@
 import { Abitur } from "@stu/core";
 import { Card } from "@stu/ui/Card";
+import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { GradeText } from "./GradeText.ts";
 
 export interface AbiturCardProps {
   readonly projection: Abitur.Projection;
-  /** A subject's name by its id, for the Prüfungsfächer still without a Stand. */
+  /** A subject's name by its id, for the Prüfungsfächer. */
   readonly subject: (id: string) => string;
+  /**
+   * Opens the sheet that enters the exam result of the subject with this id. Given in Jahrgang 13,
+   * where the card lists the five exams.
+   */
+  readonly onExam?: ((subjectId: string) => void) | undefined;
 }
 
 /** "Chemie (P4) und ein Kurs außer deinen Prüfungsfächern" */
@@ -35,13 +41,13 @@ const grade = (tenths: number) => `${String(Math.floor(tenths / 10))},${String(t
  * two blocks, the rules a weak result breaks, and what the projection leaves out. Before that, what
  * it still needs.
  */
-export function AbiturCard({ projection, subject }: AbiturCardProps) {
+export function AbiturCard({ projection, subject, onExam }: AbiturCardProps) {
   const { color } = Theme.useTheme();
 
   return (
     <Card style={styles.card}>
       {Abitur.Projection.$match(projection, {
-        Unmarked: ({ missing }) => (
+        Unmarked: ({ missing, exams }) => (
           <>
             <Text variant="headline" weight="bold" accessibilityRole="header" aria-level={2}>
               Abitur
@@ -49,9 +55,10 @@ export function AbiturCard({ projection, subject }: AbiturCardProps) {
             <Text variant="callout" style={{ color: color.inkSoft }}>
               {`Markiere deine fünf Prüfungsfächer, dann rechnet Studienbuch hoch, zu welchem Abitur deine Noten führen. Das geht auf der Seite jedes Kurses. Noch offen: ${listed(missing.map(GradeText.examSubject))}.`}
             </Text>
+            <Exams exams={exams} subject={subject} onExam={onExam} />
           </>
         ),
-        Waiting: ({ subjects, others }) => {
+        Waiting: ({ subjects, others, exams }) => {
           const items = [
             ...subjects.map(
               (each) => `${subject(each.subject)} (${GradeText.examSubject(each.examSubject)})`,
@@ -67,23 +74,46 @@ export function AbiturCard({ projection, subject }: AbiturCardProps) {
               <Text variant="callout" style={{ color: color.inkSoft }}>
                 {`Sobald ${listed(items)} einen Stand ${items.length === 1 ? "hat" : "haben"}, rechnet Studienbuch hoch, zu welchem Abitur deine Noten führen.`}
               </Text>
+              <Exams exams={exams} subject={subject} onExam={onExam} />
             </>
           );
         },
-        Projected: (each) => <Projected {...each} />,
+        Projected: (each) => <Projected {...each} subject={subject} onExam={onExam} />,
       })}
     </Card>
   );
 }
 
+/** "≈ 10,5" for an estimate, "11" for an entered result, "–" without either. */
+const examPoints = (exam: Abitur.Exam) =>
+  Option.match(exam.points, {
+    onNone: () => "–",
+    onSome: (points) => `${exam.estimated ? "≈ " : ""}${GradeText.decimal(points)}`,
+  });
+
+/** Where Block II's points come from. */
+const examsDetail = (exams: ReadonlyArray<Abitur.Exam>) => {
+  const entered = exams.filter((each) => !each.estimated).length;
+
+  return entered === 0
+    ? "Prüfungen geschätzt aus dem Stand"
+    : entered === exams.length
+      ? "aus deinen Prüfungsergebnissen"
+      : `${String(entered)} von ${String(exams.length)} Prüfungen eingetragen`;
+};
+
 function Projected({
   blockI,
   blockII,
+  exams,
   total,
   grade: tenths,
   shortfalls: broken,
   halbjahre,
-}: Extract<Abitur.Projection, { readonly _tag: "Projected" }>) {
+  subject,
+  onExam,
+}: Extract<Abitur.Projection, { readonly _tag: "Projected" }> &
+  Pick<AbiturCardProps, "subject" | "onExam">) {
   const { color } = Theme.useTheme();
   const shown = Option.map(tenths, grade);
 
@@ -123,10 +153,11 @@ function Projected({
         />
         <Block
           name="Block II"
-          text={`≈ ${String(blockII)} von 300`}
-          detail="Prüfungen geschätzt aus dem Stand"
+          text={`${blockII.estimated ? "≈ " : ""}${String(blockII.points)} von 300`}
+          detail={examsDetail(exams)}
         />
       </View>
+      <Exams exams={exams} subject={subject} onExam={onExam} />
       {broken.length > 0 ? (
         <View style={styles.broken}>
           <Text variant="callout" weight="semibold" style={{ color: color.warning }}>
@@ -146,6 +177,80 @@ function Projected({
         prüft Studienbuch nicht.
       </Text>
     </>
+  );
+}
+
+/** The marked Prüfungsfächer's exams, each opening its result's sheet, where `onExam` is given. */
+function Exams({
+  exams,
+  subject,
+  onExam,
+}: { readonly exams: ReadonlyArray<Abitur.Exam> } & Pick<AbiturCardProps, "subject" | "onExam">) {
+  const { color } = Theme.useTheme();
+
+  return onExam === undefined || exams.length === 0 ? null : (
+    <View style={styles.exams}>
+      <Text variant="footnote" style={{ color: color.inkSoft }}>
+        Trag deine Prüfungsergebnisse ein, sobald du sie kennst.
+      </Text>
+      {exams.map((exam) => (
+        <ExamRow
+          key={exam.examSubject}
+          exam={exam}
+          name={subject(exam.subject)}
+          onPress={() => onExam(exam.subject)}
+        />
+      ))}
+    </View>
+  );
+}
+
+function ExamRow({
+  exam,
+  name,
+  onPress,
+}: {
+  readonly exam: Abitur.Exam;
+  readonly name: string;
+  readonly onPress: () => void;
+}) {
+  const { color } = Theme.useTheme();
+  const mark = GradeText.examSubject(exam.examSubject);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${name}, Prüfungsfach ${mark}, ${Option.match(exam.points, {
+        onNone: () => "noch nicht eingetragen",
+        onSome: (points) =>
+          exam.estimated
+            ? `noch nicht eingetragen, geschätzt ungefähr ${GradeText.decimal(points)}`
+            : `Ergebnis ${GradeText.decimal(points)} Punkte`,
+      })}`}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.exam,
+        { borderColor: color.hairline },
+        pressed ? styles.pressed : null,
+      ]}
+    >
+      <View style={styles.shrink}>
+        <Text variant="callout" weight="semibold" numberOfLines={1}>
+          {name}
+        </Text>
+        <Text variant="footnote" style={{ color: color.inkSoft }}>
+          {`${mark} · ${exam.estimated ? "noch nicht eingetragen" : "eingetragen"}`}
+        </Text>
+      </View>
+      <Text
+        variant="callout"
+        weight="semibold"
+        style={[styles.points, exam.estimated ? { color: color.inkSoft } : null]}
+      >
+        {examPoints(exam)}
+      </Text>
+      <Icon name="chevron" color={color.inkSoft} size={18} />
+    </Pressable>
   );
 }
 
@@ -187,4 +292,15 @@ const styles = StyleSheet.create({
   block: { flexDirection: "row", alignItems: "center", gap: Tokens.space.md },
   points: { fontVariant: ["tabular-nums"] },
   broken: { gap: Tokens.space.xxs },
+  exams: { gap: Tokens.space.xs },
+  exam: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Tokens.space.md,
+    minHeight: Tokens.layout.minTarget,
+    borderTopWidth: 1,
+    paddingTop: Tokens.space.xs,
+    cursor: "pointer",
+  },
+  pressed: { opacity: 0.7 },
 });

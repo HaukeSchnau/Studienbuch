@@ -199,6 +199,7 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
           yield* seedWith({});
           const lena = yield* opened("demo-lena", "demo-lena");
           const tom = yield* opened("demo-tom", "demo-tom");
+          const mia = yield* opened("demo-mia", "demo-mia");
 
           expect({
             lena: lena.filter((row) => row.startsWith("NotebookProfile")),
@@ -209,13 +210,19 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
               (rows) => rows.filter((row) => row.startsWith("Homework")).length,
             ),
             lenasKlausur: lena.filter((row) => row.includes("Stochastik")),
-            grades: [lena, tom].map((rows) => rows.filter((row) => row.startsWith("Grade")).length),
+            grades: [lena, tom, mia].map(
+              (rows) => rows.filter((row) => row.startsWith("Grade")).length,
+            ),
             tomsAbsence: tom.filter((row) => row.startsWith("Absence")),
-            absences: [lena, tom].map(
+            absences: [lena, tom, mia].map(
               (rows) => rows.filter((row) => row.startsWith("Absence")).length,
             ),
             histories: [lena, tom].map((rows) =>
               rows.filter((row) => row.startsWith("CourseHistory")),
+            ),
+            // Only Mia is in Jahrgang 13, so only she has Prüfungsfächer to enter results for.
+            exams: [lena, tom, mia].map((rows) =>
+              rows.filter((row) => row.startsWith("ExamSubjects")),
             ),
           }).toEqual({
             lena: ['NotebookProfile {"displayName":"Lena"}'],
@@ -228,12 +235,12 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
             lenasKlausur: [
               'Grade {"courseId":"ma-1","date":"1969-11-02","kind":"Written","note":"Stochastik","scale":"Points","termId":"1969-1","value":12}',
             ],
-            grades: [14, 7],
+            grades: [14, 7, 11],
             // The Wednesday of the school week before the seed's Thursday.
             tomsAbsence: [
               'Absence {"courses":[{"courseId":"de-1","lessons":["1969-12-24"]},{"courseId":"ma-1","lessons":["1969-12-24"]}],"days":{"end":"1969-12-24","start":"1969-12-24"},"reason":"Arzttermin","termId":"1969-1"}',
             ],
-            absences: [2, 1],
+            absences: [2, 1, 0],
             // Last school year, Lena was in 10a and Tom in Jahrgang 11.
             histories: [
               [
@@ -243,6 +250,7 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
                 'CourseHistory {"enrollments":[{"courseIds":["ch-1","de-1","en-1","ma-1","mu-1","pw-1","sp-1"],"gradeLevel":11,"termId":"1968-1"},{"courseIds":["ch-1","de-1","en-1","ma-1","mu-1","pw-1","sp-1"],"gradeLevel":11,"termId":"1968-2"},{"courseIds":["ch-1","de-1","en-1","ma-1","mu-1","pw-1","sp-1"],"gradeLevel":12,"termId":"1969-1"}]}',
               ],
             ],
+            exams: [[], [], ['ExamSubjects {"p1":"ma","p2":"en","p3":"bi","p4":"de","p5":"ge"}']],
           });
         }),
     );
@@ -255,13 +263,16 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
           accounts: (yield* state).keys.map((row) => [row["account"], row["generation"]]),
           lena: yield* published("demo-lena"),
           tom: yield* published("demo-tom"),
+          mia: yield* published("demo-mia"),
         }).toEqual({
           accounts: [
             ["demo-lena", 0],
+            ["demo-mia", 0],
             ["demo-tom", 0],
           ],
           lena: yield* derived("demo-lena"),
           tom: yield* derived("demo-tom"),
+          mia: yield* derived("demo-mia"),
         });
       }),
     );
@@ -353,6 +364,7 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
       }).toEqual({
         accounts: [
           { id: "demo-lena", email: "lena@demo.studienbuch.app", persona: "lena" },
+          { id: "demo-mia", email: "mia@demo.studienbuch.app", persona: "mia" },
           { id: "demo-tom", email: "tom@demo.studienbuch.app", persona: "tom" },
         ],
         // The TestClock starts on January 1, 1970, in the first half of 1969/70, after a
@@ -361,6 +373,9 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
           { space: "demo-lena", tbl: "Enrollment", id: "1968-1", version: 3 },
           { space: "demo-lena", tbl: "Enrollment", id: "1968-2", version: 4 },
           { space: "demo-lena", tbl: "Enrollment", id: "1969-1", version: 2 },
+          { space: "demo-mia", tbl: "Enrollment", id: "1968-1", version: 3 },
+          { space: "demo-mia", tbl: "Enrollment", id: "1968-2", version: 4 },
+          { space: "demo-mia", tbl: "Enrollment", id: "1969-1", version: 2 },
           { space: "demo-tom", tbl: "Enrollment", id: "1968-1", version: 3 },
           { space: "demo-tom", tbl: "Enrollment", id: "1968-2", version: 4 },
           { space: "demo-tom", tbl: "Enrollment", id: "1969-1", version: 2 },

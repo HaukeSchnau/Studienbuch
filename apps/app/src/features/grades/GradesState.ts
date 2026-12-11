@@ -155,6 +155,7 @@ const read = Effect.gen(function* () {
     grades,
     exams,
     examSubjects: ExamSubjects.bySubject(examSubjects),
+    examResults: ExamSubjects.results(examSubjects),
     refusals,
     courses: new Map(
       courses.map((course) => [
@@ -370,6 +371,23 @@ export const markExamSubject = Atom.family((accountId: string) =>
         notebook,
         subjectId: Subject.Id.make(subjectId),
         examSubject,
+      }),
+    ).pipe(Effect.mapError(unsaved)),
+  ),
+);
+
+/** Enters the Abitur exam result of a Prüfungsfach, or removes it with `null`, on this device at once. */
+export const enterExamResult = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{
+    readonly notebook: Notebook.Id;
+    readonly subjectId: string;
+    readonly points: number | null;
+  }>()(({ notebook, subjectId, points }) =>
+    Effect.flatMap(SyncClient.Service, (sync) =>
+      sync.mutate(ExamSubjects.enterResult, {
+        notebook,
+        subjectId: Subject.Id.make(subjectId),
+        points,
       }),
     ).pipe(Effect.mapError(unsaved)),
   ),

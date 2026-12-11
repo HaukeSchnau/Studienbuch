@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Abitur, CivilTime, type GradeRules, SchoolYear, Term } from "@stu/core";
+import { CivilTime, type GradeRules, SchoolYear, Term } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
@@ -80,6 +80,7 @@ const source: Gradebook.Source = {
     exam("ku-dropped", "ku-1", "2026-12-03", 8),
   ],
   examSubjects: new Map([["ma", 1]]),
+  examResults: new Map(),
 };
 
 const lines = (book: Gradebook.TermBook) =>
@@ -207,22 +208,27 @@ describe("Gradebook.abitur", () => {
   ]);
 
   it("projects nothing before the Qualifikationsphase", () => {
-    expect(Gradebook.abitur(books(11), marks)).toEqual(Option.none());
+    expect(Gradebook.abitur(books(11), { examSubjects: marks, examResults: new Map() })).toEqual(
+      Option.none(),
+    );
   });
 
   it("counts the chosen courses by subject, so a dropped one's Stand stays out", () => {
-    expect(Gradebook.abitur(books(12), marks)).toEqual(
-      Option.some(
-        Abitur.Projection.Waiting({
-          subjects: [
-            { examSubject: 3, subject: "en" },
-            { examSubject: 4, subject: "bi" },
-            { examSubject: 5, subject: "ge" },
-          ],
-          others: true,
-        }),
-      ),
+    const projection = Gradebook.abitur(books(12), { examSubjects: marks, examResults: new Map() });
+
+    expect(Option.map(projection, (each) => each._tag === "Waiting" && each.subjects)).toEqual(
+      Option.some([
+        { examSubject: 3, subject: "en" },
+        { examSubject: 4, subject: "bi" },
+        { examSubject: 5, subject: "ge" },
+      ]),
     );
+  });
+
+  it("takes exam results in Jahrgang 13 only, once its Halbjahr has begun", () => {
+    expect(Gradebook.examsWritten(books(12), date("2026-11-16"))).toBe(false);
+    expect(Gradebook.examsWritten(books(13), date("2026-07-31"))).toBe(false);
+    expect(Gradebook.examsWritten(books(13), date("2026-08-01"))).toBe(true);
   });
 });
 

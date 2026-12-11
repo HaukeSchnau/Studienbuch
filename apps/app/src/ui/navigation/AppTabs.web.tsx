@@ -1,5 +1,6 @@
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLargeText } from "@stu/ui/useLargeText";
 import { TabList, TabSlot, TabTrigger, Tabs, type TabTriggerSlotProps } from "expo-router/ui";
 import { Image, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -27,6 +28,8 @@ export function AppTabs() {
   const { color, elevation } = Theme.useTheme();
   const insets = useSafeAreaInsets();
   const wide = useWindowDimensions().width >= Tokens.layout.wideBreakpoint;
+  // At large text, as on Android, the bar shows the glyphs alone; each link keeps its name.
+  const labelled = !useLargeText();
 
   const list = (
     <TabList
@@ -48,16 +51,16 @@ export function AppTabs() {
         />
       ) : null}
       <TabTrigger name="(uebersicht)" href="/" asChild>
-        <TabItem label="Übersicht" glyph={glyphs.house} wide={wide} />
+        <TabItem label="Übersicht" glyph={glyphs.house} wide={wide} labelled={labelled} />
       </TabTrigger>
       <TabTrigger name="(woche)" href="/woche" asChild>
-        <TabItem label="Meine Woche" glyph={glyphs.calendar} wide={wide} />
+        <TabItem label="Meine Woche" glyph={glyphs.calendar} wide={wide} labelled={labelled} />
       </TabTrigger>
       <TabTrigger name="(noten)" href="/noten" asChild>
-        <TabItem label="Noten" glyph={glyphs.medal} wide={wide} />
+        <TabItem label="Noten" glyph={glyphs.medal} wide={wide} labelled={labelled} />
       </TabTrigger>
       <TabTrigger name="(profil)" href="/profil" asChild>
-        <TabItem label="Profil" glyph={glyphs.person} wide={wide} />
+        <TabItem label="Profil" glyph={glyphs.person} wide={wide} labelled={labelled} />
       </TabTrigger>
     </TabList>
   );
@@ -77,12 +80,14 @@ function TabItem({
   label,
   glyph,
   wide,
+  labelled,
   isFocused = false,
   ...props
 }: Omit<TabTriggerSlotProps, "ref"> & {
   readonly label: string;
   readonly glyph: string;
   readonly wide: boolean;
+  readonly labelled: boolean;
 }) {
   const { color } = Theme.useTheme();
   const tint = isFocused ? color.accent : color.inkSoft;
@@ -91,6 +96,7 @@ function TabItem({
     <Pressable
       {...props}
       role="link"
+      aria-label={label}
       aria-current={isFocused ? "page" : undefined}
       style={[styles.item, wide ? null : styles.barItem]}
     >
@@ -110,9 +116,11 @@ function TabItem({
           />
         </Svg>
       </View>
-      <Text variant="footnote" style={{ color: tint }}>
-        {label}
-      </Text>
+      {labelled ? (
+        <Text variant="footnote" style={{ color: tint }}>
+          {label}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }

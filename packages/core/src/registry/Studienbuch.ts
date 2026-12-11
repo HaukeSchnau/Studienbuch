@@ -32,7 +32,7 @@ import { WeekLabel } from "../school/WeekLabel.ts";
 
 export * as Studienbuch from "./Studienbuch.ts";
 
-export const version = 13;
+export const version = 14;
 
 export const tables = [
   School.Row,
@@ -77,6 +77,7 @@ export const mutators = [
   CourseHistory.keep,
   Absence.record,
   Absence.delete,
+  ExamSubjects.enterResult,
 ] as const;
 
 /** A part of the app whose screens show the refused changes of its mutators, and no others. */
@@ -102,6 +103,7 @@ const refusalAreas = {
   [Grade.delete.name]: "grades",
   [ExamSubjects.mark.name]: "grades",
   [ExamSubjects.choose.name]: "grades",
+  [ExamSubjects.enterResult.name]: "grades",
   [Absence.record.name]: "absences",
   [Absence.delete.name]: "absences",
 } satisfies Record<(typeof mutators)[number]["name"], RefusalArea>;

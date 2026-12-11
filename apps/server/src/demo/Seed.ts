@@ -1,5 +1,5 @@
 /**
- * The demo school, and Lena and Tom with their key records, their courses this term and last
+ * The demo school, and its personas with their key records, their courses this term and last
  * school year, and encrypted content. `prepare` runs it when `STUDIENBUCH_DEMO_SCHOOL=seed`, and
  * `console demo seed` on request. A second run that week writes only a new Stand.
  */
@@ -95,7 +95,7 @@ export const command = Command.make("demo").pipe(
   Command.withSubcommands([
     Command.make("seed", {}, () =>
       Effect.flatMap(run, (seeded) =>
-        Console.log(`Seeded ${seeded.school} with Lena and Tom for ${seeded.term}`),
+        Console.log(`Seeded ${seeded.school} with Lena, Tom and Mia for ${seeded.term}`),
       ),
     ).pipe(Command.withDescription("Seeds the demo school, or brings it to today's term")),
   ]),
