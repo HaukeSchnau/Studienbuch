@@ -3,8 +3,9 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
 
 // Zugangscodes: a school hands out codes, and a sign-up starts with one. `Access.redeem` checks a
-// code and holds one of its uses for a reservation, which the sign-up request carries in
-// `reservationHeader`. Confirming the address admits the account to the code's school.
+// code and answers a reservation, which the sign-up request carries in `reservationHeader`. The
+// reservation holds none of the code's uses; the sign-up spends one, as the server's `AccessCodes`
+// says. Confirming the address admits the account to the code's school.
 
 export * as Access from "./Access.ts";
 
