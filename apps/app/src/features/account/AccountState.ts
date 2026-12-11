@@ -400,18 +400,16 @@ const leftDeleted = (why: AccountDeletion.Ending) =>
   );
 
 /**
- * Ends the session a removed device signed in with while it asked why its old one ended, which the
- * server would otherwise list for 90 days after the device forgot it.
+ * The session a removed device signed in with while it asked why its old one ended. The server
+ * would list it for 90 days after the device forgot it, so it ends after the device left.
  */
-const endLive = Effect.fn("AccountState.endLive")(function* (accountId: string) {
+const liveToken = Effect.fn("AccountState.liveToken")(function* (accountId: string) {
   const store = yield* SessionStore.Service;
 
-  const live = Option.flatMap(
+  return Option.flatMap(
     Option.filter(yield* store.current, (signed) => signed.accountId === accountId),
     (signed) => signed.token,
   );
-
-  if (Option.isSome(live)) yield* Effect.ignore((yield* AuthApi.Service).signOut(live.value));
 });
 
 /**
@@ -421,15 +419,24 @@ const endLive = Effect.fn("AccountState.endLive")(function* (accountId: string) 
  * is "forget-failed" and finishes at the next start.
  */
 export const leaveDeleted = (accountId: string, why: AccountDeletion.Ending) =>
-  AccountEngine.forgetIfHeld(accountId, Effect.andThen(endLive(accountId), leftDeleted(why))).pipe(
-    Effect.catchTags({
-      // `Engines.forget` fails with these before it writes the note, its point of no return.
-      "AccountEngine.MoreUnsent": () => unchanged,
-      "Keychain.Unavailable": () => unchanged,
-      SqlError: () => unchanged,
-      "Forgetting.Unfinished": () =>
-        Effect.fail(Deletion.Problem.make({ reason: "forget-failed" })),
-    }),
+  Effect.flatMap(liveToken(accountId), (live) =>
+    AccountEngine.forgetIfHeld(accountId, leftDeleted(why)).pipe(
+      Effect.catchTags({
+        // `Engines.forget` fails with these before it writes the note, its point of no return.
+        "AccountEngine.MoreUnsent": () => unchanged,
+        "Keychain.Unavailable": () => unchanged,
+        SqlError: () => unchanged,
+        "Forgetting.Unfinished": () =>
+          Effect.fail(Deletion.Problem.make({ reason: "forget-failed" })),
+      }),
+      Effect.andThen(
+        Option.match(live, {
+          onNone: () => Effect.void,
+          onSome: (token) =>
+            Effect.ignore(Effect.flatMap(AuthApi.Service, (api) => api.signOut(token))),
+        }),
+      ),
+    ),
   );
 
 const unchanged = Effect.fail(Deletion.Unchanged.make());

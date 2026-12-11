@@ -46,7 +46,7 @@ it("writes this device's name only where the notebook lacks it", () => {
 
   const named = (names: ReadonlyMap<string, string>, here: string) =>
     Option.map(
-      Devices.naming([phone, laptop], names, notebook, here),
+      Devices.naming(Option.some("laptop"), names, notebook, here),
       ({ session, name }) => `${session} ${name}`,
     );
 
@@ -57,8 +57,11 @@ it("writes this device's name only where the notebook lacks it", () => {
       named(new Map([["laptop", "Safari auf macOS"]]), "Chrome auf macOS"),
       named(new Map([["phone", "Chrome auf macOS"]]), "Chrome auf macOS"),
       named(new Map(), "   "),
-      Option.map(Devices.naming([phone], new Map(), notebook, "iPhone"), () => "written"),
-      Option.map(Devices.naming([laptop], new Map(), Option.none(), "iPhone"), () => "written"),
+      Option.map(Devices.naming(Option.none(), new Map(), notebook, "iPhone"), () => "written"),
+      Option.map(
+        Devices.naming(Option.some("laptop"), new Map(), Option.none(), "iPhone"),
+        () => "written",
+      ),
     ],
     [
       Option.some("laptop Chrome auf macOS"),
@@ -67,7 +70,7 @@ it("writes this device's name only where the notebook lacks it", () => {
       Option.some("laptop Chrome auf macOS"),
       // A blank name isn't one.
       Option.none(),
-      // No session of the list is this device's, or the device holds no notebook yet.
+      // The device doesn't know its session yet, or holds no notebook yet.
       Option.none(),
       Option.none(),
     ],

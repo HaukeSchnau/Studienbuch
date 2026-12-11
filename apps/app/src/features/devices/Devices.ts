@@ -66,16 +66,11 @@ const decodeName = Schema.decodeUnknownOption(DeviceName.Name);
  * under its session in the notebook, when the notebook holds another or none.
  */
 export const naming = (
-  devices: ReadonlyArray<Api.Device>,
+  session: Option.Option<string>,
   names: ReadonlyMap<string, string>,
   notebook: Option.Option<Notebook.Id>,
   here: string,
 ): Option.Option<typeof DeviceName.set.args.Type> =>
-  Option.all({
-    notebook,
-    current: Option.fromNullishOr(devices.find((device) => device.current)),
-    name: decodeName(here.slice(0, 80)),
-  }).pipe(
-    Option.filter(({ current, name }) => names.get(current.id) !== name),
-    Option.map(({ notebook: id, current, name }) => ({ notebook: id, session: current.id, name })),
+  Option.all({ notebook, session, name: decodeName(here.slice(0, 80)) }).pipe(
+    Option.filter(({ session: id, name }) => names.get(id) !== name),
   );

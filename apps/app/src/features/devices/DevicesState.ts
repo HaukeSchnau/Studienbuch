@@ -1,10 +1,11 @@
-import type { Devices as Api } from "@stu/api/Devices";
 import { DeviceName, Notebook } from "@stu/core";
 import { DeviceDatabase, DeviceSchema, Ports, SyncClient, SyncQuery } from "@stu/sync/client";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schedule from "effect/Schedule";
@@ -69,19 +70,6 @@ const stored = Atom.family((accountId: string) =>
   )(),
 );
 
-/**
- * Writes this device's name under its session (`Devices.naming`) when it holds the notebook's key:
- * a locked device would only queue a change it can't send, which "Abmelden" then warns about.
- */
-const nameHere = Effect.fn("DevicesState.nameHere")(function* (
-  devices: ReadonlyArray<Api.Device>,
-  { names, notebook }: Stored,
-) {
-  const write = Devices.naming(devices, names, notebook, thisDeviceName());
-
-  if (Option.isSome(write)) yield* (yield* SyncClient.Service).mutate(DeviceName.set, write.value);
-});
-
 /** Whether the device holds the notebook's key, false while that loads. */
 const holdsKey = (status: Parameters<typeof NotebookKeys.unlocked>[0]) =>
   Option.getOrElse(NotebookKeys.unlocked(status), () => false);
@@ -132,29 +120,59 @@ const isUnreachable = Schema.is(DeviceServer.Unreachable);
 /** The server can't be reached: ask again, at most every five minutes. */
 const askAgain = Schedule.min([Schedule.exponential("2 seconds"), Schedule.spaced("5 minutes")]);
 
+/** Whether the account holds a session on this device, by its token, so a new session is a change. */
+const token = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    AsyncResult.value(get(AccountState.current)).pipe(
+      Option.flatten,
+      Option.filter((signed) => signed.accountId === accountId),
+      Option.flatMap((signed) => signed.token),
+      Option.map((value) => Redacted.value(value)),
+    ),
+  ).pipe(Atom.withEquality(Equal.equals)),
+);
+
+/** This device's session id (`Devices.Device.current`), asked once per session. */
+const session = Atom.family((accountId: string) =>
+  runtime(accountId).atom((get) =>
+    Option.isNone(get(token(accountId)))
+      ? Effect.succeedNone
+      : Effect.flatMap(DeviceServer.Service, (server) => server.list).pipe(
+          Effect.retry({ schedule: askAgain, while: isUnreachable }),
+          Effect.map((devices) =>
+            Option.map(
+              Option.fromNullishOr(devices.find((device) => device.current)),
+              (device) => device.id,
+            ),
+          ),
+        ),
+  ),
+);
+
 /**
- * Names this device in the notebook once it holds the key and the notebook arrived, at each start
- * and after each new session, so a device the student loses later already has its name on the
- * others. The tabs mount it.
+ * Names this device in the notebook under its session (`Devices.naming`), at each start and after
+ * each new session, once it holds the notebook's key, so a device the student loses later already
+ * has its name on the others. A locked device would queue a change it can't send. The tabs mount it.
  */
 export const naming = Atom.family((accountId: string) =>
   runtime(accountId).atom((get) => {
-    const session = AsyncResult.value(get(AccountState.current)).pipe(
-      Option.flatten,
-      Option.flatMap((signed) => (signed.accountId === accountId ? signed.token : Option.none())),
+    const write = Option.flatMap(AsyncResult.value(get(stored(accountId))), ({ names, notebook }) =>
+      holdsKey(get(KeysState.status(accountId)))
+        ? Devices.naming(
+            Option.flatten(AsyncResult.value(get(session(accountId)))),
+            names,
+            notebook,
+            thisDeviceName(),
+          )
+        : Option.none(),
     );
 
-    const local = Option.filter(
-      AsyncResult.value(get(stored(accountId))),
-      ({ notebook }) => holdsKey(get(KeysState.status(accountId))) && Option.isSome(notebook),
-    );
-
-    return Option.isNone(session) || Option.isNone(local)
-      ? Effect.void
-      : Effect.flatMap(DeviceServer.Service, (server) => server.list).pipe(
-          Effect.retry({ schedule: askAgain, while: isUnreachable }),
-          Effect.flatMap((devices) => nameHere(devices, local.value)),
+    return Option.match(write, {
+      onNone: () => Effect.void,
+      onSome: (args) =>
+        Effect.flatMap(SyncClient.Service, (sync) => sync.mutate(DeviceName.set, args)).pipe(
           Effect.catchCause((cause) => Effect.logWarning("This device didn't name itself", cause)),
-        );
+        ),
+    });
   }),
 );
