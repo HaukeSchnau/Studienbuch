@@ -1343,15 +1343,38 @@ describe("NotebookKeys", () => {
 
       yield* confirm;
       const login = yield* loginNow;
+      const pending = Option.isNone(yield* phone.run(NotebookKeys.pendingCard));
+
+      // An account that has an address by now takes the card staged again at once.
+      const next = yield* phone.run(NotebookKeys.replaceCard);
+      const staged = yield* Ref.get(server.staged);
+      const nextId = Option.map(staged, ({ wrapper }) => wrapper.statement.id);
+
+      yield* Ref.set(server.staged, Option.none());
+      yield* Ref.set(server.cardOnly, false);
+      yield* phone.run(NotebookKeys.confirmCard(Redacted.value(next.text)));
+
+      const cards = (yield* Ref.get(server.stored)).wrappers
+        .filter(({ statement }) => statement.kind === Wrapper.kindByte.code)
+        .map(({ statement }) => statement.id);
 
       assert.deepStrictEqual(
         {
           stale,
           afterStale,
           counts: login !== undefined && login !== old,
-          pending: Option.isNone(yield* phone.run(NotebookKeys.pendingCard)),
+          pending,
+          withAddress: cards,
+          withAddressPending: Option.isNone(yield* phone.run(NotebookKeys.pendingCard)),
         },
-        { stale: "not-staged", afterStale: true, counts: true, pending: true },
+        {
+          stale: "not-staged",
+          afterStale: true,
+          counts: true,
+          pending: true,
+          withAddress: Option.toArray(nextId),
+          withAddressPending: true,
+        },
       );
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
