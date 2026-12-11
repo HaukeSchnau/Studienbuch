@@ -457,6 +457,14 @@
       "source": null
     },
     {
+      "name": "expo-local-authentication",
+      "version": "58.0.2",
+      "license": "MIT",
+      "author": "650 Industries, Inc.",
+      "texts": [7],
+      "source": null
+    },
+    {
       "name": "expo-manifests",
       "version": "58.0.1",
       "license": "MIT",

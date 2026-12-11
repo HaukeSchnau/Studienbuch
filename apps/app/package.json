@@ -31,6 +31,7 @@
     "expo-constants": "catalog:",
     "expo-font": "catalog:",
     "expo-linking": "catalog:",
+    "expo-local-authentication": "catalog:",
     "expo-network": "catalog:",
     "expo-router": "catalog:",
     "expo-secure-store": "catalog:",
