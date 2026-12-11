@@ -1,6 +1,6 @@
 import { WebUntisClient } from "@schnau/webuntis-api";
 import { describe, expect, layer } from "@effect/vitest";
-import { School, Studienbuch } from "@stu/core";
+import { School, SchoolYear, Studienbuch } from "@stu/core";
 import type { Protocol } from "@stu/sync";
 import { Pull } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
@@ -23,6 +23,8 @@ import { Access } from "./Access.ts";
 import { SchoolTesting } from "./SchoolTesting.ts";
 import { Schools } from "./Schools.ts";
 import { SchoolWipe } from "./SchoolWipe.ts";
+
+const thisYear = SchoolYear.Id.make("2026");
 
 const { morning } = ImportTesting;
 
@@ -101,7 +103,7 @@ const runOn = (school: string, corpus: Corpus.Corpus, minutes = 0, nightly = tru
 const holdsFirst = (phone: Phone, school: School.Id) => {
   const lesson = ImportIds.lesson(
     school,
-    ImportIds.course(school, "DE/11.1"),
+    ImportIds.course(school, thisYear, "DE/11.1"),
     "2026-11-09",
     8 * 3_600_000,
   );
@@ -110,7 +112,9 @@ const holdsFirst = (phone: Phone, school: School.Id) => {
 
   return {
     lesson: keys.some((key) => key.endsWith(` Lesson ${lesson}`)),
-    outing: keys.some((key) => key.endsWith(` Course ${ImportIds.course(school, "?/11.1/LZ")}`)),
+    outing: keys.some((key) =>
+      key.endsWith(` Course ${ImportIds.course(school, thisYear, "?/11.1/LZ")}`),
+    ),
   };
 };
 
@@ -236,7 +240,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolWipe on PostgreSQL 18", () =>
         Effect.gen(function* () {
           const school = School.Id.make("tiny-wipe");
           const account = "lena-wipe";
-          const outing = ImportIds.course(school, "?/11.1/LZ");
+          const outing = ImportIds.course(school, thisYear, "?/11.1/LZ");
           yield* runOn(school, withOuting);
 
           yield* SchoolTesting.account(account);
@@ -327,7 +331,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolWipe on PostgreSQL 18", () =>
 
         expect({
           groups: ["MA-E/12/LB", "MA-E/12/LC"].map((key) =>
-            courses.includes(ImportIds.course(school, key)),
+            courses.includes(ImportIds.course(school, thisYear, key)),
           ),
           courses: yield* coursesOf(after, notebook),
           memberships: yield* SchoolTesting.memberships(account),

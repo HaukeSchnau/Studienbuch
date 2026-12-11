@@ -59,7 +59,13 @@ export default defineConfig({
         extends: true,
         test: {
           name: "node",
-          include: ["src/**/*.test.ts", "modules/**/*.test.ts", "app.config.test.ts", "sw.test.ts"],
+          include: [
+            "src/**/*.test.ts",
+            "modules/**/*.test.ts",
+            "licenses/**/*.test.ts",
+            "app.config.test.ts",
+            "sw.test.ts",
+          ],
           exclude: ["src/**/*.browser.test.ts"],
         },
       },

@@ -491,7 +491,8 @@ export const admitSignedUp = Effect.fn("AccessCodes.admitSignedUp")(function* (
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      // Exclusive, as `Access.admit` takes it, and before the code's lock, as `admitConfirmed`.
+      // Exclusive, as `Access.admit` takes it, and before the code's lock, as `admitConfirmed`. A
+      // card sign-up holds that lock already, from taking the use for an account nobody else sees.
       if (!(yield* AccountLock.hold(account, "update"))) return Option.none<Access.Admission>();
 
       const [held] = yield* heldBy(sql, token);

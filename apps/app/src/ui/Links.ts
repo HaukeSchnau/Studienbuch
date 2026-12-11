@@ -10,27 +10,36 @@ import { BuildInfo } from "../infra/updates/BuildInfo.ts";
 
 export * as Links from "./Links.ts";
 
-export const legal = [
+const pages = [
   { label: "Impressum", path: "/impressum" },
   { label: "Datenschutz", path: "/datenschutz" },
 ] as const;
 
-/** The page on this app's server. None in a native build that names no server. */
-export const url = (path: string): Option.Option<string> =>
-  Option.map(ServerOrigin.origin, (origin) => new URL(path, origin).href);
+/** Impressum and Datenschutz on this app's server. None in a native build that names no server. */
+export const legal = pages.flatMap((page) =>
+  Option.match(ServerOrigin.origin, {
+    onNone: () => [],
+    onSome: (origin) => [{ ...page, href: new URL(page.path, origin).href }],
+  }),
+);
+
+const newTab = { target: "_blank", rel: "noopener" } as const;
 
 /**
- * Opens a page in the browser, which on the web is a new tab, so the app keeps its place, or a
- * `mailto:` address in the mail app.
- */
-export const open = (href: string) => void Linking.openURL(href);
-
-/**
- * A pressable's props that leave the app for `href`: an anchor on the web, which the browser follows
- * as any link and whose address a student can copy, and `open` on the phones.
+ * A pressable's props that leave the app for `href`, a page or a `mailto:` address. On the web they
+ * make an anchor, which the browser follows as any link and whose address a student can copy: a
+ * page opens in a new tab, so the app keeps its place, and a mail goes to the mail app. On the
+ * phones a press opens the browser or the mail app.
  */
 export const press = (href: string) =>
-  Platform.OS === "web" ? { href } : { onPress: () => open(href) };
+  Platform.OS !== "web"
+    ? { onPress: () => void Linking.openURL(href) }
+    : href.startsWith("mailto:")
+      ? { href }
+      : { href, hrefAttrs: newTab };
+
+/** What `press` gives, for a component that takes a way out of the app. */
+export type Press = ReturnType<typeof press>;
 
 /** Urbs UG's address, as on the landing page (apps/web, `Site.email`) and in the Impressum. */
 export const email = "info@urbs.one";

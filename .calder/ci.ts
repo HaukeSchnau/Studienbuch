@@ -128,11 +128,13 @@ const tests = [
     tests: [
       "src/**/*.test.ts",
       "modules/**/*.test.ts",
+      "licenses/**/*.test.ts",
       "app.config.test.ts",
       "!src/**/*.browser.test.ts",
     ],
+    // The licence check reads native.json from disk and asks autolinking about the installed packages.
     inputs: Files.union(
-      Files.of("apps/app/vite.config.ts"),
+      Files.of("apps/app/vite.config.ts", "apps/app/licenses/native.json", "pnpm-lock.yaml"),
       Files.imports("apps/app/app.config.ts"),
       Files.glob("apps/app/src/app/**"),
     ),
@@ -415,10 +417,9 @@ const storeBuilds = (ready: Step.Any) => [
     appStoreConnect,
     after: [ready],
   }).pipe(Step.timeout("90 minutes")),
-  // On m1, like hopwatch's, until the tower's workers get an Android SDK, a JDK and gplay.
+  // On the tower, whose default-branch jobs have the Android SDK, a JDK and gplay.
   Expo.playInternal({
     ...store,
-    platform: "aarch64-darwin",
     runtime: runtimeAndroid,
     keystore: "play-upload-keystore",
     password: "play-upload-password",

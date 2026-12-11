@@ -225,8 +225,8 @@ export interface ImportInput {
   readonly profile: SchoolProfile.SchoolProfile;
   /** When the snapshot's first read was sent. */
   readonly now: DateTime.Utc;
-  /** The days the run reads: today to four weeks ahead at the school. Nothing before is changed. */
-  readonly window: CivilTime.DateRange;
+  /** Today at the school. Nothing before it is changed; `Plan.schoolYear` says which days are read. */
+  readonly today: CivilTime.PlainDate;
   /** What the last run left, so ids stay stable. Covers and unattributed entries are empty. */
   readonly previous: Option.Option<ImportResult>;
   /**

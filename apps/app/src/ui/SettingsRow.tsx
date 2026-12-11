@@ -8,6 +8,8 @@ import { Tokens } from "@stu/ui/Tokens";
 import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Switch, View } from "react-native";
 
+import type { Links } from "./Links.ts";
+
 export interface SettingsGroupProps {
   /** The small heading on top, such as "Notizbuch". */
   readonly title: string;
@@ -33,7 +35,7 @@ export function SettingsGroup({ title, children }: SettingsGroupProps) {
   );
 }
 
-export interface SettingsRowProps {
+interface RowProps {
   readonly icon: IconName;
   /** The subject colour of the glyph's blob. */
   readonly tint: Tokens.SubjectSlot;
@@ -45,8 +47,10 @@ export interface SettingsRowProps {
   readonly attention?: boolean;
   /** The detail is still being read, as "Wird geprüft …". */
   readonly pending?: boolean;
-  readonly onPress: () => void;
 }
+
+/** A row opens a screen of the app with `onPress`, or leaves it as `Links.press` says. */
+export type SettingsRowProps = RowProps & ({ readonly onPress: () => void } | Links.Press);
 
 /** One row that opens a page: a glyph on its blob, the title with a line below, a chevron. */
 export function SettingsRow({
@@ -57,15 +61,15 @@ export function SettingsRow({
   detail,
   attention = false,
   pending = false,
-  onPress,
+  ...target
 }: SettingsRowProps) {
   const { color } = Theme.useTheme();
   const ink = attention ? color.warning : color.ink;
 
   return (
     <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
+      {...target}
+      accessibilityRole={"href" in target ? "link" : "button"}
       style={({ pressed }) => [
         styles.row,
         attention ? { backgroundColor: color.warningTint } : null,
