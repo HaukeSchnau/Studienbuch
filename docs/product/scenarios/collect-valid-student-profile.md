@@ -1,37 +1,40 @@
 # Collect a valid student profile
 
 Status: accepted
-Platforms: Android, iOS
+Platforms: Android, iOS, Web
 Confidence: established
 
 ## Rule
 
-Setup advances only after the student supplies a non-blank name and a year and explicitly records
-whether the student is an adult.
+The first start's name step moves on only with a name that isn't blank and, where the term offers
+more than one Jahrgang, a chosen Jahrgang. "Bist du volljährig?" is asked as a question with a
+visible answer and starts on "Nein", which is a valid answer, so it never blocks the step (D87).
 
 ## Example
 
-Given a valid licence has been accepted and the available years have loaded
-When the student enters a name, selects a year, marks themselves as an adult, and continues
-Then setup advances to class and course selection
-And no validation error remains on the completed profile step
+Given a new account on the first start's name step, with the term's Jahrgänge loaded
+When the student types a name, picks a Jahrgang, answers "Ja" and presses "Weiter"
+Then the course step opens
+And the answers wait as the first start's draft until "Fertig"
 
 ## Evidence contract
 
-| Outcome                               | Executable evidence                                                        |
-| ------------------------------------- | -------------------------------------------------------------------------- |
-| Incomplete profiles cannot advance    | `setup-continue-button` is disabled with a blank name or no selected year  |
-| The next setup destination is reached | `class-course-setup-screen` is visible and ready                           |
-| Valid profile input is accepted       | The profile controls no longer expose a validation error before navigation |
+| Outcome                           | Executable evidence                                                |
+| --------------------------------- | ------------------------------------------------------------------ |
+| An incomplete step can't move on  | "Weiter" is disabled with a blank name, or with no Jahrgang chosen |
+| The adult answer is never missing | "Bist du volljährig?" shows "Nein" selected before any tap         |
+| A complete step moves on          | "Weiter" leads to "Klassen und Kurse", or "Kurse" without classes  |
 
 ## State
 
-Initial state: Setup has accepted a valid licence, years are deterministically loaded, and profile fields are empty
-Final state: The in-progress setup store contains the normalized profile and is on class/course selection
-Side effects: No completed user profile has been persisted yet
+Initial state: A new account on the first start's name step, in a term with several Jahrgänge and no earlier choice: the name is empty, no Jahrgang is chosen, and "Bist du volljährig?" shows "Nein"
+Final state: The course step with the name, Jahrgang and adult answer in the draft
+Side effects: None; nothing reaches the notebook before "Fertig"
 
 ## Sources
 
+- `apps/app/src/features/onboarding/OnboardingScreen.tsx` (`WhoStep`)
+- Decision D87: "volljährig" stays optional, asked as a question
 - `flutter:Stubu-legacy-flutter/apps/flutter/lib/features/setup/forms/profile_setup_page.dart:20`
 - `flutter:Stubu-legacy-flutter/apps/flutter/lib/features/setup/forms/profile_setup_page.dart:26`
 - `flutter:Stubu-legacy-flutter/apps/flutter/lib/features/setup/forms/profile_setup_page.dart:43`
