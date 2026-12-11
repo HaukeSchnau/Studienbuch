@@ -131,10 +131,12 @@ Urbs learns of it another way, such as a status page, the news or a mail naming 
 clock starts once Urbs knows with reasonable certainty that Studienbuch's data was affected (EDPB
 Guidelines 9/2022).
 
-Vulnerability reports will reach Urbs through `/.well-known/security.txt` on beta.studienbuch.app
-and studienbuch.app, with `Contact: mailto:info@urbs.one`, `Preferred-Languages: de, en` and an `Expires` date. Neither site serves it yet (checked
-11.12.2026). Urbs reads that mailbox weekly, which is too slow for an exploited flaw, so Urbs
-plans an alias that pushes to the Geschäftsführer's phone. The clocks start when Urbs learns of a
+Vulnerability reports reach Urbs through `/.well-known/security.txt`, with `Contact:
+mailto:info@urbs.one`, `Preferred-Languages: de, en` and an `Expires` date. The server serves it on
+every origin, beta.studienbuch.app included (`apps/server/src/routes/WellKnown.ts`, whose test fails
+30 days before it expires). The legacy studienbuch.app doesn't serve one yet; that waits for the
+Geschäftsführer's decision. Urbs reads that mailbox weekly, which is too slow for an exploited flaw,
+so Urbs plans an alias that pushes to the Geschäftsführer's phone. The clocks start when Urbs learns of a
 report, not when someone sends it.
 
 ## What to check first
@@ -171,11 +173,22 @@ Each lever writes to production and needs the Geschäftsführer's go.
   `access code list` shows.
 - **Rotate a leaked secret:** replace it in fleet's SOPS under `projects/studienbuch/<stage>/`, and
   redeploy beta. A leaked WebUntis password is the school's to change.
-- **End sessions:** no console command ends one account's sessions or all of them yet. It must
-  exist before the first pupil uses an access code (AVV § 7(2), GDPR Art. 32). Until then, rotating `AUTH_SECRET`, as above, ends every
-  session, because every bearer token carries its signature: each device signs in again, and codes
-  already mailed stop working. Taking beta offline only blocks sessions while it is down. Before
-  rotating, weigh what it breaks:
+- **End sessions:** `sessions end --account <id>`, `--school <id>` or `--all`, exactly one of them
+  (AVV § 7(2), GDPR Art. 32). Without `--confirm` it only counts and ends nothing; run it again with
+  `--confirm` to end them. It prints ids and counts only, and it also counts accounts that can sign
+  in again only with their Notfallkarte.
+  - Open sync connections close within seconds, or within 6 minutes while the server reconnects
+    to the database. Each device keeps its entries and its outbox, says its sign-in expired, and
+    sends what waited after the next sign-in. Taking beta offline only blocks sessions while it is
+    down.
+  - It ends sessions and nothing else: accounts, keys, passkeys and passwords stay, so a leaked
+    password signs in again. When credentials leaked, reset them as well.
+  - A device whose session was ended drops out of "Geräte" until it signs in again. Meanwhile it
+    can't be removed remotely, and a later "Konto löschen" doesn't wipe it, as after a password
+    reset. Wipes that were already pending still happen.
+- **Rotate `AUTH_SECRET`** only when the secret itself may have leaked. It ends every session,
+  because every bearer token carries its signature: each device signs in again, and codes already
+  mailed stop working. Before rotating, weigh what it breaks:
   - A device whose account was deleted, or that a student removed, wipes itself when it next comes
     online. The server finds that out by checking the device's token under the current secret, so
     after a rotation a device that hasn't come back yet keeps its data.
