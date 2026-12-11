@@ -195,13 +195,13 @@ layer(server)("WebBuilds", (it) => {
       const framed = "frame-ancestors 'self'";
 
       assert.deepStrictEqual(policies, [
-        ["/", pages, framed],
-        ["/impressum", pages, framed],
-        ["/console/schools/7", pages, framed],
-        ["/assets/site-3f2a.js", pages, framed],
-        ["/nowhere", pages, framed],
-        ["/app/", app, framed],
-        ["/app/_expo/static/js/web/entry-9c1d.js", app, framed],
+        ["/", framed, pages],
+        ["/impressum", framed, pages],
+        ["/console/schools/7", framed, pages],
+        ["/assets/site-3f2a.js", framed, pages],
+        ["/nowhere", framed, pages],
+        ["/app/", framed, app],
+        ["/app/_expo/static/js/web/entry-9c1d.js", framed, app],
       ]);
     }),
   );
