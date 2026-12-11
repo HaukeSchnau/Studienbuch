@@ -698,9 +698,9 @@ describe("Timetable.week", () => {
       ],
     },
     {
-      name: "expires a whole week the device no longer holds",
+      name: "expires a whole week the device no longer holds, also after an old Stand of a device offline for weeks",
       today: "2026-12-30",
-      plan: plan({ lessons: [] }),
+      plan: plan({ lessons: [], coveredUntil: date("2026-11-13") }),
       week: ["Mo: expired", "Di: expired", "Mi: expired", "Do: expired", "Fr: expired", "no hours"],
     },
   ])("$name", ({ plan, week, today = "2026-11-16" }) => {

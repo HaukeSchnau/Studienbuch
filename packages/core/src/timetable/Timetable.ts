@@ -467,9 +467,9 @@ const lanes = <A extends Timed>(lessons: ReadonlyArray<A>): ReadonlyArray<Placed
 const saturday = 6;
 
 /**
- * The week from `monday` on `today`: a column per day, closed in a closure and unpublished after
- * `coveredUntil` whatever lessons the device still holds for it, expired before `oldestKept` once
- * the device holds none of its lessons, and else its `blocks` side by side where they overlap.
+ * The week from `monday` on `today`: a column per day, closed in a closure, expired before
+ * `oldestKept` once the device holds none of its lessons, unpublished after `coveredUntil` whatever
+ * lessons the device still holds for it, and else its `blocks` side by side where they overlap.
  */
 export const week = <A extends Timed>(
   plan: Plan<A>,
@@ -486,12 +486,13 @@ export const week = <A extends Timed>(
 
     if (Option.isSome(closed)) return Column.Closed({ date, ...closed.value });
 
-    if (!covered(plan, date)) return Column.Unpublished({ date });
-
     const on = lessons.filter((lesson) => sameDate(lesson.date, date));
 
-    // The device can't tell a day without school from one whose lessons the server removed.
+    // The device can't tell a day without school from one whose lessons the server removed. A
+    // device offline for weeks holds an old `coveredUntil`, so this goes before `Unpublished`.
     if (on.length === 0 && CivilTime.order(date, oldest) < 0) return Column.Expired({ date });
+
+    if (!covered(plan, date)) return Column.Unpublished({ date });
 
     return Column.Open({ date, lessons: lanes(on) });
   });
