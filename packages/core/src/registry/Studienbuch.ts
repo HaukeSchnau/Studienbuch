@@ -84,8 +84,8 @@ export type RefusalArea = "homework" | "grades" | "absences" | "courseChoice";
 
 /**
  * The area that shows each mutator's refusals. A new mutator fails the typecheck until it names
- * one. The student's name and the kept Kurswahl have no screen of their own, so the homework
- * shows theirs. A refused course choice shows on the first start, which asks for it.
+ * one. The student's name, the kept Kurswahl and the device's name have no screen of their own, so
+ * the homework shows theirs. A refused course choice shows on the first start, which asks for it.
  */
 const refusalAreas = {
   [Homework.create.name]: "homework",
@@ -94,6 +94,7 @@ const refusalAreas = {
   [Homework.delete.name]: "homework",
   [NotebookProfile.set.name]: "homework",
   [NotebookProfile.update.name]: "homework",
+  [DeviceName.set.name]: "homework",
   [CourseHistory.keep.name]: "homework",
   [Enrollment.set.name]: "courseChoice",
   [Grade.record.name]: "grades",
