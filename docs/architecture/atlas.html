@@ -1819,7 +1819,7 @@ const INFO = {
 
   "c-smoke": { t: "serverSmoke", d: ["serverSmoke runs the bundle against PostgreSQL 18: prepare, verify, serve, readiness with the revision, pages and ETags, then SIGTERM. It is the only check a preview waits for.", "closureGuard, which fails when the bundle drags in other store paths, runs with the other checks; beta waits for it, a preview doesn't."], f: ["nix/server-smoke.nix", "nix/closure-guard.nix", ".calder/ci.ts"], a: [5, 7] },
 
-  "c-preview": { t: "Preview deploy", k: "wire", d: ["After serverSmoke only, not after all checks: Hauke can look at <code>pr-N.studienbuch.schnau.dev</code> while tests still run. <code>alchemy deploy --stage pr-N</code> declares the Fleet service."], f: ["deploy/alchemy.run.ts", "deploy/environments.ts"], a: [7] },
+  "c-preview": { t: "Preview deploy", k: "wire", d: ["After serverSmoke only, not after all checks: Hauke can look at <code>pr-N.studienbuch.schnau.dev</code> while tests still run. <code>alchemy deploy --stage pr-N</code> declares the Fleet service.", "Best effort (ADR 0033): when six previews run, or the PR changes nothing the bundle or the stack reads (its files from Gitea), the stack exits with the step's skip code, and <code>preview</code> and <code>preview-url</code> end as skipped without failing the run."], f: ["deploy/alchemy.run.ts", "deploy/environments.ts"], a: [7] },
 
   "c-url": { t: "preview-url", k: "wire", d: ["Waits until readiness reports the new revision, then comments \"Preview: url\" on the PR."], f: [".calder/ci.ts"] },
 
