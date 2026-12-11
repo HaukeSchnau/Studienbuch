@@ -859,9 +859,10 @@ export const confirmCard = (typed: string) =>
       // "Kurz bestätigen" ends the session it replaces, and the card that session staged goes
       // with it. The fresh session stages this device's card again, as "Notfallkarte erstellen"
       // would, so the code the student wrote down still counts.
-      const stagedAgain = Effect.andThen(
+      const stagedAgain = Effect.flatMap(
         server.newCard(yield* wrap("code", code, keys, { place: "card", id }), login),
-        confirm,
+        // An account that has an address by now takes the card at once.
+        (made) => (made === "staged" ? confirm : Effect.void),
       );
 
       yield* confirm.pipe(
