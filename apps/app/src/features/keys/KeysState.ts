@@ -41,7 +41,11 @@ const keyServer = KeyServer.layer.pipe(
   ),
 );
 
-const runtime = Atom.family((accountId: string) =>
+/**
+ * The account's runtime for key steps. "Geräte und Schlüssel" runs its removals on it too, so they
+ * take the same permit as every other key step (`NotebookKeys.Guard`).
+ */
+export const runtime = Atom.family((accountId: string) =>
   Atom.runtime(
     Layer.mergeAll(keyServer, NotebookKeys.keyring, NotebookKeys.guard, authenticator).pipe(
       Layer.provideMerge(AccountEngine.app(accountId)),
@@ -80,8 +84,11 @@ const ofAccount =
   <A extends { readonly accountId: string }>(offered: Option.Option<A>) =>
     Option.filter(offered, (each) => each.accountId === accountId);
 
-/** Whether the account's engine reaches the server, for a key status that waits for it. */
-const connected = Atom.family((accountId: string) =>
+/**
+ * Whether the account's engine reaches the server, for a key status that waits for it, and for
+ * "Geräte und Schlüssel", which reads its list again once the device is back online.
+ */
+export const connected = Atom.family((accountId: string) =>
   runtime(accountId).atom(
     Stream.unwrap(Effect.map(SyncClient.Service, (sync) => sync.status.changes)).pipe(
       Stream.map((status) => status.connection === "online"),

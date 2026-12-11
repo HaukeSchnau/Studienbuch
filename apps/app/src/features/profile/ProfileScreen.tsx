@@ -65,14 +65,6 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
       ) : null}
       <SettingsGroup title="Notizbuch">
         <NotebookKeyRow accountId={accountId} />
-        <SettingsRow
-          icon="phone"
-          tint="teal"
-          seed={4}
-          title="Geräte"
-          detail="Wo du angemeldet bist, und ein verlorenes Gerät entfernen"
-          onPress={() => router.push("/geraete")}
-        />
         <EntriesRow accountId={accountId} />
       </SettingsGroup>
       <SettingsGroup title="App">
@@ -206,9 +198,9 @@ function DiagnosticsRow({ accountId }: { readonly accountId: string }) {
 }
 
 /**
- * Whether the notebook opens without this device, with the way to Notizbuch-Schlüssel. The check
- * derives the account's keys, so it starts once Profil has been in front rather than beside the
- * first screen, and then keeps its result as the other tabs come and go.
+ * Whether the notebook opens without this device, with the way to "Geräte und Schlüssel". The
+ * check derives the account's keys, so it starts once Profil has been in front rather than beside
+ * the first screen, and then keeps its result as the other tabs come and go.
  */
 function NotebookKeyRow({ accountId }: { readonly accountId: string }) {
   const shown = useShownOnce();
@@ -250,7 +242,7 @@ function KeyRowOf({
 type KeyRow = Pick<SettingsRowProps, "title" | "detail" | "attention" | "pending">;
 
 function keyRow(summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>): KeyRow {
-  const title = "Notizbuch-Schlüssel";
+  const title = "Geräte und Schlüssel";
 
   return AsyncResult.match(summary, {
     onInitial: () => ({ title, detail: "Wird geprüft …", pending: true }),

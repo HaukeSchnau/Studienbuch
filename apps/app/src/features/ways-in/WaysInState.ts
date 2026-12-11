@@ -1,3 +1,4 @@
+import type { WaysIn as Api } from "@stu/api/WaysIn";
 import { DeviceName, Notebook } from "@stu/core";
 import { DeviceDatabase, DeviceSchema, Ports, SyncClient, SyncQuery } from "@stu/sync/client";
 import * as DateTime from "effect/DateTime";
@@ -12,29 +13,26 @@ import * as Schema from "effect/Schema";
 
 import { ApiProtocol } from "../../infra/api/ApiProtocol.ts";
 import { thisDeviceName } from "../../infra/device/this-device.ts";
-import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Tables } from "../../infra/sqlite/Schema.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
-import { Devices } from "./Devices.ts";
-import { DeviceServer } from "./DeviceServer.ts";
+import { WaysIn } from "./WaysIn.ts";
+import { WaysInServer } from "./WaysInServer.ts";
 
-// "Geräte" as atoms for its screen, on the account's engine, and the step that names this device
-// in the notebook so the student's other devices can tell it apart. Only that step writes the name.
+// "Geräte und Schlüssel" as atoms for its screens, on the account's key runtime, and the step that
+// names this device in the notebook so the student's other devices can tell it apart.
 
-export * as DevicesState from "./DevicesState.ts";
+export * as WaysInState from "./WaysInState.ts";
 
-/** `DeviceServer` over HTTP, with the token of the engine's session at each call. */
-const deviceServer = DeviceServer.layer.pipe(
+/** `WaysInServer` over HTTP, with the token of the engine's session at each call. */
+const waysInServer = WaysInServer.layer.pipe(
   Layer.provide(
     Layer.unwrap(Effect.map(Ports.Session, (session) => ApiProtocol.authenticated(session.token))),
   ),
 );
 
-const runtime = Atom.family((accountId: string) =>
-  Atom.runtime(deviceServer.pipe(Layer.provideMerge(AccountEngine.app(accountId)))),
-);
+const { runtime } = KeysState;
 
 const decode = {
   notebook: DeviceSchema.decodeView(Notebook.Row),
@@ -69,59 +67,116 @@ const stored = Atom.family((accountId: string) =>
   )(),
 );
 
-/** Whether the device holds the notebook's key, false while that loads. */
-const holdsKey = (status: Parameters<typeof NotebookKeys.unlocked>[0]) =>
-  Option.getOrElse(NotebookKeys.unlocked(status), () => false);
-
-/** The account's sessions as the server lists them, and when it answered. */
+/**
+ * Every way in as the server lists it, and when it answered, read again when the device comes back
+ * online, so a removal whose answer was lost shows what happened.
+ */
 export const listed = Atom.family((accountId: string) =>
-  runtime(accountId).atom(
-    Effect.all(
-      { devices: Effect.flatMap(DeviceServer.Service, (server) => server.list), at: DateTime.now },
+  runtime(accountId).atom((get) => {
+    get(KeysState.connected(accountId));
+
+    return Effect.all(
+      { list: Effect.flatMap(WaysInServer.Service, (server) => server.list), at: DateTime.now },
       { concurrency: 1 },
-    ),
-  ),
+    ).pipe(Effect.provide(waysInServer));
+  }),
 );
 
-/** The account's devices for "Geräte", this one first, named by what each wrote (`listed`). */
-export const devices = Atom.family((accountId: string) =>
+/** One read of the list and its rows, named by what each device wrote. */
+export interface Shown {
+  readonly list: Api.List;
+  readonly rows: WaysIn.Rows;
+}
+
+/** The ways in as rows (`WaysIn.rows`), this device first. */
+export const shown = Atom.family((accountId: string) =>
   Atom.make((get) => {
     const names = Option.match(AsyncResult.value(get(stored(accountId))), {
       onNone: () => new Map<string, string>(),
       onSome: (found) => found.names,
     });
 
-    return AsyncResult.map(get(listed(accountId)), ({ devices, at }) =>
-      Devices.shown(devices, names, thisDeviceName(), at),
+    const byName: WaysIn.Names = {
+      here: thisDeviceName(),
+      bySession: (session) => Option.fromNullishOr(names.get(DeviceName.idOf(session))),
+    };
+
+    return AsyncResult.map(get(listed(accountId)), ({ list, at }): Shown => ({
+      list,
+      rows: WaysIn.rows(list, byName, at),
+    }));
+  }),
+);
+
+/**
+ * What the review step does before it reads the list: this device sends its own wrapper, so a
+ * renewal built from the list keeps it, as after "Kurz bestätigen" replaced its session. Answers
+ * whether the notebook is locked here, which removes devices only. A refresh does it again.
+ */
+export const prepared = Atom.family((accountId: string) =>
+  runtime(accountId).atom((get) =>
+    NotebookKeys.ownWrapperNow.pipe(
+      Effect.as(false),
+      Effect.catchTags({
+        "NotebookKeys.Problem": (problem) =>
+          problem.reason === "locked" ? Effect.succeed(true) : Effect.fail(problem),
+      }),
+      Effect.ensuring(Effect.sync(() => get.refresh(listed(accountId)))),
+    ),
+  ),
+);
+
+/** A removal as a screen asks for it: with `renew`, this device renews its key in the same call. */
+export interface Removal {
+  readonly list: Api.List;
+  readonly choice: WaysIn.Chosen;
+  readonly dropped: ReadonlySet<string>;
+  readonly renew: boolean;
+}
+
+/**
+ * `WaysIn.remove`. The list reads the server again after it, also after a failure, since the
+ * removal may have happened with its answer lost, and the device catches up on its key.
+ */
+export const remove = Atom.family((accountId: string) =>
+  runtime(accountId).fn<Removal>()(({ list, choice, dropped, renew }, get) => {
+    const removal = {
+      sessions: [...choice.sessions],
+      passkeys: [...choice.passkeys],
+      card: choice.card,
+    };
+
+    return Effect.flatMap(WaysInServer.Service, (server) =>
+      renew
+        ? NotebookKeys.removeRenewing(list.keys, dropped, (rotation) =>
+            server.remove({ ...removal, rotation }),
+          )
+        : server.remove(removal),
+    ).pipe(
+      Effect.provide(waysInServer),
+      Effect.ensuring(
+        Effect.sync(() => {
+          get.registry.refresh(listed(accountId));
+          get.registry.refresh(KeysState.reconciled(accountId));
+          get.registry.refresh(KeysState.summary(accountId));
+        }),
+      ),
     );
   }),
 );
 
-/** Whether this device's notebook is locked, so removing another may leave the student without a way in. */
+/** Whether this device's notebook is locked, so it removes devices only. */
 export const locked = Atom.family((accountId: string) =>
   Atom.make((get) =>
     Option.contains(NotebookKeys.unlocked(get(KeysState.status(accountId))), false),
   ),
 );
 
-/**
- * "Gerät entfernen" for the device of session `id`; the list reads the server again after it, and
- * the device renews the account's root key (`KeysState.reconciled`).
- */
-export const remove = Atom.family((accountId: string) =>
-  runtime(accountId).fn<string>()((id, get) =>
-    // Also after a failure: the removal may have happened with its answer lost.
-    Effect.ensuring(
-      Effect.flatMap(DeviceServer.Service, (server) => server.remove(id)),
-      Effect.sync(() => {
-        get.registry.refresh(listed(accountId));
-        get.registry.refresh(KeysState.reconciled(accountId));
-      }),
-    ),
-  ),
-);
+/** Whether the device holds the notebook's key, false while that loads. */
+const holdsKey = (status: Parameters<typeof NotebookKeys.unlocked>[0]) =>
+  Option.getOrElse(NotebookKeys.unlocked(status), () => false);
 
-const isUnreachable = Schema.is(DeviceServer.Unreachable);
+const isUnreachable = Schema.is(WaysInServer.Unreachable);
 
 /** The server can't be reached: ask again, at most every five minutes. */
 const askAgain = Schedule.min([Schedule.exponential("2 seconds"), Schedule.spaced("5 minutes")]);
@@ -142,20 +197,21 @@ const session = Atom.family((accountId: string) =>
   runtime(accountId).atom((get) =>
     Option.isNone(get(token(accountId)))
       ? Effect.succeedNone
-      : Effect.flatMap(DeviceServer.Service, (server) => server.list).pipe(
+      : Effect.flatMap(WaysInServer.Service, (server) => server.list).pipe(
           Effect.retry({ schedule: askAgain, while: isUnreachable }),
-          Effect.map((devices) =>
+          Effect.map(({ devices }) =>
             Option.map(
               Option.fromNullishOr(devices.find((device) => device.current)),
               (device) => device.id,
             ),
           ),
+          Effect.provide(waysInServer),
         ),
   ),
 );
 
 /**
- * Names this device in the notebook under its session (`Devices.naming`), at each start and after
+ * Names this device in the notebook under its session (`WaysIn.naming`), at each start and after
  * each new session, once it holds the notebook's key, so a device the student loses later already
  * has its name on the others. A locked device would queue a change it can't send. The tabs mount it.
  */
@@ -163,7 +219,7 @@ export const naming = Atom.family((accountId: string) =>
   runtime(accountId).atom((get) => {
     const write = Option.flatMap(AsyncResult.value(get(stored(accountId))), ({ names, notebook }) =>
       holdsKey(get(KeysState.status(accountId)))
-        ? Devices.naming(
+        ? WaysIn.naming(
             Option.flatten(AsyncResult.value(get(session(accountId)))),
             names,
             notebook,
