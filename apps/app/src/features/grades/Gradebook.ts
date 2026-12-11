@@ -128,7 +128,7 @@ const byTime: Order.Order<ExamLine> = Order.combine(
 const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): TermBook => {
   const rules = GradeRules.forTerm(source.settings, enrollment.gradeLevel);
   const today = Grade.termScale(rules);
-  const blockI = Option.exists(rules, (each) => each.weighting === "BlockI");
+  const blockI = GradeRules.countsExamSubjects(rules);
   const ofTerm = source.grades.filter((grade) => grade.termId === term.id);
   const ids = Arr.dedupe([...enrollment.courseIds, ...ofTerm.map((grade) => grade.courseId)]);
 
