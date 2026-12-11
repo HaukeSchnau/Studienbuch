@@ -136,6 +136,29 @@ export const rekey = Effect.fnUntraced(function* (next: Account) {
   return Option.some<ReadonlyArray<SpaceKey.KeyBox>>(boxes);
 });
 
+/**
+ * Keeps the epoch keys of the boxes a renewal sealed, once the server took it, and lists the epochs
+ * they opened, which the server lists now. No new row seals under an older key from then on, even
+ * while the server keeps the boxes back.
+ */
+export const opened = Effect.fnUntraced(function* (
+  boxes: ReadonlyArray<SpaceKey.KeyBox>,
+  next: Account,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  for (const box of boxes) {
+    // A box the device just sealed with `next` opens with it.
+    const keys = yield* SpaceKey.openBox(box, box.space, next.keys, next.record).pipe(Effect.orDie);
+    yield* storeKeys(box.space, keys);
+
+    yield* sql`
+      update sync_space set key_epoch = ${box.keyEpoch}
+      where id = ${box.space} and key_epoch < ${box.keyEpoch}
+    `;
+  }
+});
+
 export const make = Effect.fnUntraced(function* (actor: string) {
   const secrets = yield* Ports.DeviceSecrets;
   const sql = yield* SqlClient.SqlClient;

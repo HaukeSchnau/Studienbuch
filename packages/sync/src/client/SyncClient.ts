@@ -169,6 +169,15 @@ export interface Interface {
     record: AccountKey.Record,
   ) => Effect.Effect<Option.Option<ReadonlyArray<SpaceKey.KeyBox>>, SqlError.SqlError>;
   /**
+   * After the server took a renewal to `keys`, keeps the epoch keys of its `boxes`, so nothing new
+   * seals under an older epoch before the boxes come back in a pull (`Keyring.opened`).
+   */
+  readonly opened: (
+    boxes: ReadonlyArray<SpaceKey.KeyBox>,
+    keys: AccountKey.Keys,
+    record: AccountKey.Record,
+  ) => Effect.Effect<void, SqlError.SqlError>;
+  /**
    * One round of push and pull over a connection. The connection supervisor runs it after each
    * connect and after pokes; a second round waits for the first.
    */
@@ -585,7 +594,19 @@ export const make = Effect.fnUntraced(function* (
       stored?.key_generation === keys.generation;
 
     if (installed) return;
-    yield* withSuite(keyring.unlock(keys));
+
+    // A newer root key drops the epoch-0 keys this device made for spaces nobody opened yet: an
+    // older generation boxed them, and a server that kept such a box opens it with that key. One
+    // transaction with the install, which also writes the generation, so no seal falls between.
+    yield* sql.withTransaction(
+      Effect.andThen(
+        sql`
+          delete from sync_space_key where made_here = 1
+            and coalesce((select key_generation from sync_meta where id = 1), 0) < ${keys.generation}
+        `,
+        withSuite(keyring.unlock(keys)),
+      ),
+    );
     yield* SubscriptionRef.update(status, (current) => ({ ...current, behind: false }));
     yield* reopenAll;
 
@@ -828,6 +849,13 @@ export const make = Effect.fnUntraced(function* (
     rekey: (keys, record) =>
       withSuite(Keyring.rekey({ keys, record })).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
+      ),
+    opened: (boxes, keys, record) =>
+      commit(
+        Keyring.opened(boxes, { keys, record }).pipe(
+          withSuite,
+          Effect.as({ tables: [DeviceSchema.keys.spaces] }),
+        ),
       ),
     setOffline: (latched) => SubscriptionRef.set(offline, latched),
     refresh: Supervisor.refresh(progress, (answer) => Queue.offer(refreshes, answer)).pipe(

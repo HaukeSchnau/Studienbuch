@@ -24,7 +24,7 @@ const support = Links.mail("Mein Notizbuch passt nicht zu meinem Konto");
  * Wraps the signed-in tabs, starts the account's engine and notebook key, and above the tabs says
  * what threatens or blocks the account, with the way out: a deletion for inactivity or an ended
  * session to "Anmelden", a notebook without its key here to "Notizbuch entsperren", a key the
- * account doesn't know to support.
+ * account doesn't know, or an older notebook key the server lists, to support.
  */
 export function AccountNotice({ children }: { readonly children: ReactNode }) {
   const signed = useAtomValue(AccountState.current).pipe(AsyncResult.value, Option.flatten);
@@ -91,7 +91,7 @@ function Notice({
               action: "Entsperren",
               press: { onPress: () => router.push("/notizbuch-entsperren") },
             }
-          : mismatch
+          : mismatch || held === "old-epoch"
             ? {
                 text: "Dein Notizbuch passt nicht zu deinem Konto. Deine neuen Einträge bleiben auf diesem Gerät. Schreib uns, dann helfen wir dir.",
                 action: "Hilfe holen",

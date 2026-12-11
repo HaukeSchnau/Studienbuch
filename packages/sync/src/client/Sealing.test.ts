@@ -1460,6 +1460,194 @@ describe("Seal", () => {
     ),
   );
 
+  it.effect("new notes wait while the server lists an older key epoch than the device holds", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+
+        // A renewal at this generation opened epoch 1, and its box carries epoch 0 too.
+        const keys0 = yield* AccountKey.derive(Redacted.make(Devices.rootKey), Devices.actor, 0);
+        const record0 = yield* AccountKey.record(keys0, "first");
+        const epoch0 = yield* SpaceKey.generate;
+        const epoch1 = yield* SpaceKey.generate;
+
+        const box = yield* SpaceKey.box(
+          "nb-lena",
+          [
+            { epoch: 1, key: epoch1 },
+            { epoch: 0, key: epoch0 },
+          ],
+          record0,
+          keys0,
+        );
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            const sync = yield* SyncClient.Service;
+            const held = Effect.map(sync.status.get, (status) => status.held);
+            yield* Devices.space("nb-lena", "notebook", "owner");
+
+            // Then the server lists epoch 0 again, whose key a lost phone holds, and later 1.
+            const server = Scripted.scripted({
+              push: [Scripted.applyAll],
+              pull: [
+                Scripted.page({
+                  spaces: notebook(1, 1),
+                  patches: [{ space: "nb-lena", reset: true, to: 1, ops: [yield* boxOp(box, 1)] }],
+                  lastMutationId: 0,
+                }),
+                Scripted.page({ spaces: notebook(1, 0), lastMutationId: 0 }),
+                Scripted.page({ spaces: notebook(1, 0), lastMutationId: 0 }),
+                Scripted.page({ spaces: notebook(1, 1), lastMutationId: 0 }),
+                Scripted.page({ spaces: notebook(2, 1), lastMutationId: 1 }),
+              ],
+            });
+
+            yield* replicate(server.remote);
+            yield* replicate(server.remote);
+            yield* create("n1", "Mathe");
+
+            expect(yield* replicate(server.remote), driver).toBe("retry");
+            expect(server.pushes, driver).toEqual([]);
+            expect(yield* held, driver).toEqual(Option.some("old-epoch"));
+
+            // The round that brings epoch 1 back pushes before it pulls; the next one sends.
+            yield* replicate(server.remote);
+            expect(yield* replicate(server.remote), driver).toBe("idle");
+            expect(server.pushes, driver).toHaveLength(1);
+
+            expect(
+              Option.isSome(yield* openPushed(server.pushes[0]?.commands ?? [], "n1", epoch1)),
+              driver,
+            ).toBe(true);
+            expect(yield* held, driver).toEqual(Option.none());
+          }),
+          a,
+        );
+      }).pipe(Effect.provide(TestCrypto.layer("old-epoch")), Effect.scoped),
+    ),
+  );
+
+  it.effect("after its own renewal, a device seals nothing under the old epoch again", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+        const keys0 = yield* AccountKey.derive(Redacted.make(Devices.rootKey), Devices.actor, 0);
+        const record0 = yield* AccountKey.record(keys0, "first");
+        const epoch0 = yield* SpaceKey.generate;
+        const box0 = yield* SpaceKey.box("nb-lena", [{ epoch: 0, key: epoch0 }], record0, keys0);
+        const keys1 = yield* AccountKey.generate(Devices.actor, 1);
+        const record1 = yield* AccountKey.record(keys1, { keys: keys0, record: record0 });
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            const sync = yield* SyncClient.Service;
+            const held = Effect.map(sync.status.get, (status) => status.held);
+            yield* Devices.space("nb-lena", "notebook", "owner");
+
+            // The server takes the renewal, keeps its boxes back, and later lists epoch 0 again.
+            const server = Scripted.scripted({
+              push: [Scripted.applyAll],
+              pull: [
+                Scripted.page({
+                  spaces: notebook(1, 0),
+                  patches: [{ space: "nb-lena", reset: true, to: 1, ops: [yield* boxOp(box0, 1)] }],
+                  lastMutationId: 0,
+                }),
+                Scripted.page({ spaces: notebook(2, 1), lastMutationId: 1 }),
+                Scripted.page({ spaces: notebook(2, 0), lastMutationId: 1 }),
+                Scripted.page({ spaces: notebook(2, 0), lastMutationId: 1 }),
+              ],
+            });
+
+            yield* replicate(server.remote);
+
+            // As `NotebookKeys.renew` does once the server took the renewal.
+            const boxes = yield* sync.rekey(keys1, record1);
+
+            if (Option.isNone(boxes)) return yield* Effect.die("No boxes");
+            yield* sync.opened(boxes.value, keys1, record1);
+            yield* sync.unlock(keys1);
+            const [box1] = boxes.value;
+
+            if (box1 === undefined) return yield* Effect.die("No box");
+            const [epoch1] = yield* SpaceKey.openBox(box1, "nb-lena", keys1, record1);
+
+            yield* create("n0", "Gleich danach");
+            expect(yield* replicate(server.remote), driver).toBe("idle");
+            yield* replicate(server.remote);
+            yield* create("n1", "Später");
+
+            expect(yield* replicate(server.remote), driver).toBe("retry");
+            expect(server.pushes, driver).toHaveLength(1);
+            expect(yield* held, driver).toEqual(Option.some("old-epoch"));
+
+            expect(
+              Option.isSome(
+                yield* openPushed(server.pushes[0]?.commands ?? [], "n0", epoch1?.key ?? epoch0),
+              ),
+              driver,
+            ).toBe(true);
+          }),
+          a,
+        );
+      }).pipe(Effect.provide(TestCrypto.layer("own-renewal")), Effect.scoped),
+    ),
+  );
+
+  it.effect("a notebook's first key, boxed under an older root key, seals nothing after it", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+        const keys0 = yield* AccountKey.derive(Redacted.make(Devices.rootKey), Devices.actor, 0);
+        const record0 = yield* AccountKey.record(keys0, "first");
+        const keys1 = yield* AccountKey.generate(Devices.actor, 1);
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            const sync = yield* SyncClient.Service;
+            yield* Devices.space("nb-lena", "notebook", "owner");
+            yield* create("n1", "Vorher");
+
+            // The server holds the first write back, as while a renewal is due, and keeps its box.
+            const server = Scripted.scripted({
+              push: [Scripted.retryFirst, Scripted.applyAll],
+              pull: [
+                Scripted.page({ spaces: notebook(0, null), lastMutationId: 0 }),
+                Scripted.page({ spaces: notebook(1, 0), lastMutationId: 2 }),
+              ],
+            });
+
+            yield* replicate(server.remote);
+
+            const first = Option.flatMap(sealOf(server.pushes[0]), (seal) =>
+              Option.fromNullishOr(seal.boxes[0]),
+            );
+
+            if (Option.isNone(first)) return yield* Effect.die("No box");
+            const [kept] = yield* SpaceKey.openBox(first.value, "nb-lena", keys0, record0);
+            yield* sync.unlock(keys1);
+            yield* create("n2", "Danach");
+            yield* replicate(server.remote);
+
+            expect(server.pushes, driver).toHaveLength(2);
+            expect(
+              Option.isNone(
+                yield* openPushed(
+                  server.pushes[1]?.commands ?? [],
+                  "n2",
+                  kept?.key ?? keys0.rootKey,
+                ),
+              ),
+              driver,
+            ).toBe(true);
+          }),
+          a,
+        );
+      }).pipe(Effect.provide(TestCrypto.layer("first-key")), Effect.scoped),
+    ),
+  );
+
   it.effect("a rename behind a `Stale` seals again on the other device's newer row", () =>
     onEachDriver((driver) =>
       Effect.gen(function* () {
