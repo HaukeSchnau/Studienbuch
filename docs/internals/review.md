@@ -77,7 +77,7 @@ AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/im
 - A new migration sorts after main's newest and was generated on top of it. CI's `quick-checks` task checks both against main on Gitea (its `migrations` part). `vp run migrations:rebase` regenerates a branch's migrations after a rebase; a renamed folder keeps a forked snapshot chain.
 - Migrations expand, then contract ([migrations.md](migrations.md)), because a rollback runs the previous release on the new schema. The same check flags a statement that drops or tightens a table main already has, unless a `-- contract: #<n>` comment names a pull request deployed to beta. Check that pull request really stopped reading and writing what the statement removes.
 - Effect's `cluster_*` tables migrate themselves and stay out of drizzle-kit.
-- Device migrations come from drizzle-kit too. A phone may skip releases and sit offline for weeks, so its migrations run from any older schema and keep the outbox.
+- Device migrations come from drizzle-kit too. A phone may skip releases and sit offline for weeks, so its migrations run from any older schema and keep the outbox. They only expand, with no contract marker, because a rollback opens the database with an older build that runs none of them, and they hold no view or row-table index: each build makes those at open ([migrations.md](migrations.md), "Device migrations").
 
 ## Leases and races
 
@@ -87,6 +87,7 @@ AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/im
 - On the web, one tab owns a device's database through a Web Lock taken before the SQLite worker starts (ADR 0014). Code that opens the device database without it leaves a second tab waiting forever.
 - On the server, a space's version is bumped under a row lock, so version order equals commit order. A pull reads in one `REPEATABLE READ` snapshot, and the last mutation id never leads the rows. A change to push or pull needs a concurrency test on real PostgreSQL 18, as in `packages/sync/src/server/PostgresTx.test.ts`.
 - `serve`'s and Better Auth's pools bound every lock wait, statement and idle gap in a transaction (`Database.limits`), so a push behind a held lock answers `Retry` instead of hanging. A transaction that waits for a publish, or for Better Auth's own pool, calls `Database.waitLonger` first, before it locks anything others wait for; the pool's limits stay.
+- Signing up, confirming, admitting and deleting an account take the school, account, reservation and code locks in the order of [sign-up-locks.md](sign-up-locks.md), and write a sign-up row only under its reservation's lock. A path that takes one out of that order is a finding, even when no test shows the cycle yet.
 - A race fix comes with a test that fails without it. The test awaits a `Deferred` or a `Queue`, or drives the `TestClock`. When the race sits between two effects of one fiber, the test runs both sides under each small `Scheduler.MaxOpsBeforeYield` budget from 6 up, as in `packages/sync/src/server/Tickets.test.ts`. Budgets 1 and 2 livelock Effect's scheduler.
 
 ## Offline

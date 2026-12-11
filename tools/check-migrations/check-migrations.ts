@@ -1,14 +1,17 @@
 // Fails when a server migration this tree adds doesn't follow main's newest (MigrationOrder.ts), or
-// removes or tightens what the release before may still use without a contract marker (Contract.ts).
+// removes or tightens what the release before may still use without a contract marker (Contract.ts),
+// and when a device migration narrows what an older build opens (ExpandOnly.ts).
+import * as NodeChildProcess from "node:child_process";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
 import { Contract } from "./Contract.ts";
+import { ExpandOnly } from "./ExpandOnly.ts";
 import { MainMigrations } from "./MainMigrations.ts";
 
-const { folder } = MainMigrations;
-const order = await Effect.runPromiseExit(MainMigrations.read);
+const { serverFolder: folder, deviceFolder } = MainMigrations;
+const order = await Effect.runPromiseExit(MainMigrations.read(folder));
 
 if (Exit.isFailure(order)) {
   console.error(`check:migrations: couldn't read main's migrations from Gitea`);
@@ -45,7 +48,7 @@ if (late.length === 0 && detached === null) {
 }
 
 const findings = Contract.findings(
-  added.map((name) => ({ name, sql: MainMigrations.readSql(name) })),
+  added.map((name) => ({ name, sql: MainMigrations.readSql(folder, name) })),
 );
 
 const named = [
@@ -88,6 +91,64 @@ if (unsafe.length === 0) {
       "  3. Once beta got the one that stopped, a pull request drops or tightens the old shape,",
       "     with a comment above the statement:",
       "       -- contract: #<the pull request that stopped> stopped using <what>",
+      `See https://git.schnau.dev/schnau/Studienbuch/src/branch/main/${Contract.doc}.`,
+    ].join("\n"),
+  );
+  process.exitCode = 1;
+}
+
+const mainDevice = await Effect.runPromiseExit(MainMigrations.mainSql(deviceFolder));
+
+if (Exit.isFailure(mainDevice)) {
+  console.error(`check:migrations: couldn't read main's device migrations from Gitea`);
+  console.error(Cause.pretty(mainDevice.cause));
+  process.exit(1);
+}
+
+const localDevice = MainMigrations.readLocal(deviceFolder);
+const missing = [...mainDevice.value.keys()].filter((name) => !localDevice.includes(name));
+
+const head = NodeChildProcess.execFileSync("git", ["rev-parse", "HEAD"], {
+  encoding: "utf8",
+}).trim();
+
+const since = await Effect.runPromiseExit(MainMigrations.landedSince(deviceFolder, head, missing));
+
+if (Exit.isFailure(since)) {
+  console.error(`check:migrations: couldn't ask Gitea which device migrations ${head} has`);
+  console.error(Cause.pretty(since.cause));
+  process.exit(1);
+}
+
+// A local revision Gitea doesn't know can't tell a revert from a branch behind main; its pull
+// request's run, whose head Gitea has, can.
+if (since.value === null && missing.length > 0) {
+  console.log(
+    `${deviceFolder}: this tree lacks ${missing.join(", ")} from main, and Gitea doesn't know ` +
+      `${head} to tell a revert from a branch behind main. The pull request's run checks it.`,
+  );
+}
+
+const narrowing = ExpandOnly.findings(
+  mainDevice.value,
+  localDevice.map((name) => ({ name, sql: MainMigrations.readSql(deviceFolder, name) })),
+  since.value ?? new Set(missing),
+);
+
+if (narrowing.length === 0) {
+  console.log(`${deviceFolder}: this tree's device migrations only expand what main's built.`);
+} else {
+  console.error(
+    [
+      `${deviceFolder}: an older build opens this tree's device schema after a rollback, and these`,
+      "migrations narrow it:",
+      ...narrowing.flatMap(({ migration, statement, change }) => [
+        `  ${migration}${statement === "" ? "" : `: ${statement}`}`,
+        `    It ${change}.`,
+      ]),
+      "Device migrations only expand, and no marker passes them: add tables, and columns that are",
+      "nullable or have a default. A column that falls out of use stays. Views and the row tables'",
+      "indexes come from DeviceSchema at every open; delete the lines drizzle-kit wrote for them.",
       `See https://git.schnau.dev/schnau/Studienbuch/src/branch/main/${Contract.doc}.`,
     ].join("\n"),
   );

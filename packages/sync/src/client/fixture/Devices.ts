@@ -5,6 +5,7 @@
  */
 import { SqliteClient as NodeSqliteClient } from "@effect/sql-sqlite-node";
 import { SqliteClient as WasmSqliteClient } from "@effect/sql-sqlite-wasm";
+import type { AccountKey } from "@stu/e2ee";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -15,6 +16,7 @@ import * as Stream from "effect/Stream";
 import { DeviceDatabase } from "../DeviceDatabase.ts";
 import { Ports } from "../Ports.ts";
 import NotesMigrations from "./migrations/migrations.js";
+import { Notes } from "./Notes.ts";
 
 export * as Devices from "./Devices.ts";
 
@@ -25,7 +27,8 @@ export type Driver = (typeof drivers)[number];
 /** The account every test device is signed in as. */
 export const actor = "account-lena";
 
-const client = (driver: Driver) =>
+/** A fresh, empty in-memory database on `driver`. */
+export const client = (driver: Driver) =>
   driver === "sqlite-wasm"
     ? WasmSqliteClient.layerMemory({})
     : NodeSqliteClient.layer({ filename: ":memory:" });
@@ -35,7 +38,7 @@ const client = (driver: Driver) =>
  * devices in one tab has.
  */
 export const databaseOn = <A, E, R>(client: Layer.Layer<A, E, R>) =>
-  DeviceDatabase.migrate(NotesMigrations.migrations).pipe(
+  DeviceDatabase.migrate(NotesMigrations.migrations, Notes.schema.tables).pipe(
     Effect.orDie,
     Layer.effectDiscard,
     Layer.provideMerge(client),
@@ -56,16 +59,32 @@ export const session = Layer.succeed(Ports.Session, {
   ended: () => Effect.void,
 });
 
-/** Secrets in memory, as on a public computer. A test reads them through the same service. */
-export const secrets = Layer.sync(Ports.DeviceSecrets, () => {
-  const stored = new Map<Ports.SecretName, Uint8Array>();
+/** A key pin in memory, as on a public computer. */
+export const pin = Layer.sync(Ports.KeyPin, () => {
+  let stored = Option.none<AccountKey.Pin>();
 
   return {
-    get: (name) => Effect.sync(() => Option.fromNullishOr(stored.get(name))),
-    set: (name, value) => Effect.sync(() => void stored.set(name, value)),
-    remove: (name) => Effect.sync(() => void stored.delete(name)),
+    get: Effect.sync(() => stored),
+    set: (next) => Effect.sync(() => void (stored = Option.some(next))),
   };
 });
+
+/**
+ * Secrets and the key pin in memory, as on a public computer. A test reads them through the same
+ * services.
+ */
+export const secrets = Layer.merge(
+  Layer.sync(Ports.DeviceSecrets, () => {
+    const stored = new Map<Ports.SecretName, Uint8Array>();
+
+    return {
+      get: (name) => Effect.sync(() => Option.fromNullishOr(stored.get(name))),
+      set: (name, value) => Effect.sync(() => void stored.set(name, value)),
+      remove: (name) => Effect.sync(() => void stored.delete(name)),
+    };
+  }),
+  pin,
+);
 
 /** The account's root key, which every one of its devices holds. */
 export const rootKey = Uint8Array.from({ length: 32 }, (_, index) => index + 1);
@@ -79,7 +98,7 @@ export const unlocked = Layer.effect(
 
     return held;
   }),
-).pipe(Layer.provide(secrets));
+).pipe(Layer.provideMerge(secrets));
 
 /**
  * A device whose platform reports no network, so the supervisor never connects: for tests that

@@ -487,8 +487,9 @@ const openNewest = Effect.fn("Wrapper.openNewest")(function* (
   wrapperId: string,
   seed: Redacted.Redacted<Uint8Array>,
 ) {
-  // A server that serves an older seal hands over an older root key. Every renewal must reach the
-  // device, so only the newest generation counts.
+  // The seal must be for the newest record the walk verified, so an honest server's renewals reach
+  // the device. That record is what the server sent: it can withhold a later one, and with an old
+  // root key fork one, unless the device's pin refuses it (ADR 0026).
   if (sealed.generation !== newest.generation) return yield* untrusted("chain");
   const rootKey = yield* open(sealed, newest.accountId, wrapperId, seed);
   const keys = yield* AccountKey.derive(rootKey, newest.accountId, newest.generation);
@@ -499,8 +500,8 @@ const openNewest = Effect.fn("Wrapper.openNewest")(function* (
 /**
  * Recovers the root key of the signed-in `accountId` on a new device from a passkey's PRF output or
  * a Notfallkarte. It accepts the key only if the anchor verifies under the secret's `M` and the
- * identity key of the anchor's generation, every link from there to the newest record verifies,
- * the newest generation endorses the statement, and the opened key derives the newest record.
+ * identity key of the anchor's generation, every link from there, and from `pin`, to the newest
+ * record verifies, the newest generation endorses the statement, and the key derives that record.
  */
 export const recover = Effect.fn("Wrapper.recover")(function* (
   kind: "prf" | "code",
@@ -509,6 +510,7 @@ export const recover = Effect.fn("Wrapper.recover")(function* (
   statement: Statement,
   sealed: Seal,
   records: ReadonlyArray<AccountKey.Record>,
+  pin?: AccountKey.Pin,
 ) {
   yield* known(statement);
   const derived = yield* derive(kind, secret, accountId);
@@ -544,6 +546,18 @@ export const recover = Effect.fn("Wrapper.recover")(function* (
 
   const newest = yield* AccountKey.verifyChain(origin, records);
 
+  // With `pin`, the hash of a record the device verified before, the chain must also walk from that
+  // record to the newest, so a device never trades its key for a fork. Without one, as on a new
+  // device, a server that holds an old generation's key can fork the chain from there (ADR 0026).
+  if (pin !== undefined) {
+    const pinned = yield* AccountKey.pinOf(yield* AccountKey.verifyFromPin(pin, records));
+
+    // Both walks end at the newest record, unless two records claim the generation one starts at.
+    if (!AccountKey.samePin(pinned, yield* AccountKey.pinOf(newest))) {
+      return yield* untrusted("chain");
+    }
+  }
+
   if (!(yield* endorsement(statement, newest.accountId, newest.generation, newest.signingKey))) {
     return yield* untrusted("signature");
   }
@@ -552,9 +566,10 @@ export const recover = Effect.fn("Wrapper.recover")(function* (
 });
 
 /**
- * Picks up a renewed root key on a device that held an older generation: the device trusts the
- * record it already had, walks the chain to the newest record, and opens its own device seal with
- * the secret from its keychain.
+ * Picks up a renewed root key on a device that held an older generation: it walks the chain from
+ * the record it trusts to the newest and opens its own device seal with its keychain's secret. The
+ * records are the server's word: one that holds the trusted generation's key can fork them from
+ * there, and this accepts the fork (ADR 0026).
  */
 export const renewed = Effect.fn("Wrapper.renewed")(function* (
   secret: Redacted.Redacted<Uint8Array>,

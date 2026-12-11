@@ -1,12 +1,15 @@
-import { useAtomValue } from "@effect/atom-react";
-import { type CivilTime, Term } from "@stu/core";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { CivilTime, Term } from "@stu/core";
 import { AbiturCard, type AbiturCardProps } from "@stu/domain-ui/grade/AbiturCard";
 import { CourseRows, SchnittCard } from "@stu/domain-ui/grade/GradeOverview";
+import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
+import { Link } from "@stu/ui/Link";
 import { PillChoice } from "@stu/ui/PillChoice";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
@@ -16,16 +19,17 @@ import { locked, Notice } from "../../ui/Notice.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
+import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { Gradebook } from "./Gradebook.ts";
 import { GradeRefusals } from "./GradeRefusals.tsx";
 import { GradesRoutes } from "./GradesRoutes.ts";
 import { GradesState } from "./GradesState.ts";
 
 /**
- * Noten, D83's tab: one term's Semesterschnitt with every course on the scale's line, and the
- * courses with their Mitarbeit, their Klausuren and their Stand. A course opens one level down.
- * The Halbjahr switch shows once the student has chosen courses for more than one term. In the
- * Qualifikationsphase, the Abitur the grades lead to follows the Schnitt.
+ * Noten, D83's tab: one term's Semesterschnitt and its courses with their Stand; a course opens one
+ * level down. The Halbjahr switch shows the terms with courses, and as outlines the ended ones
+ * without, whose courses the student enters ("Kurse eintragen"). In the Qualifikationsphase, the
+ * Abitur the grades lead to follows the Schnitt.
  */
 export function GradesScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -39,6 +43,7 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
   const { color } = Theme.useTheme();
   const { halbjahr } = useLocalSearchParams<{ halbjahr?: string }>();
   const status = useAtomValue(GradesState.screen(accountId));
+  const startPast = useAtomSet(OnboardingState.pastDraft(accountId));
   const refresh = DeviceStatus.useRefresh(accountId);
 
   if (Option.isNone(status)) {
@@ -47,24 +52,65 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
 
   const { today, offline, reading } = status.value;
   const books = Option.match(reading, { onNone: () => [], onSome: Gradebook.terms });
+
+  const missing = Option.match(reading, {
+    onNone: () => [],
+    onSome: (held) => Gradebook.missing(held, books),
+  });
+
+  const picked = Arr.findFirst(missing, (each) => each.id === halbjahr);
   const term = Term.shown(books, today, halbjahr);
+
+  // The steps start from the Jahrgang the student had then, as far as Noten knows it.
+  const enter = (termId: string, gradeLevel: number) => {
+    startPast({ ...OnboardingState.emptyDraft, termId, gradeLevel });
+    router.push(GradesRoutes.past(termId));
+  };
+
+  // A removed Q-Halbjahr that keeps a grade is a book, but counts nothing until it has courses.
+  const lacking = [
+    ...missing.filter((each) => each.examSubjects),
+    ...books.filter((each) => each.examSubjects && !each.courses.some(({ chosen }) => chosen)),
+  ].sort((a, b) => CivilTime.order(a.dates.start, b.dates.start));
 
   const abitur = Option.flatMap(reading, (held) =>
     Option.map(Gradebook.abitur(books, held), (projection) => ({
       projection,
       subject: (id: string) =>
-        [...held.courses.values()].find((course) => course.subjectId === id)?.subject ?? id,
+        [...held.courses.values()].find((course) => (course.subjectId ?? course.id) === id)
+          ?.subject ?? id,
       onExam: Gradebook.examsWritten(books, today)
         ? (subjectId: string) => router.push(GradesRoutes.exam(subjectId))
         : undefined,
+      missing: Option.getOrUndefined(
+        Option.map(Arr.head(lacking), (first) => ({
+          names: lacking.map((each) => each.name),
+          onEnter: () => enter(first.id, first.gradeLevel),
+        })),
+      ),
     })),
   );
+
+  const pills = [
+    ...books.map((each) => ({ value: each.id, label: each.name, start: each.dates.start })),
+    ...missing.map((each) => ({
+      value: each.id,
+      label: each.name,
+      start: each.dates.start,
+      outlined: true,
+    })),
+  ].sort((a, b) => CivilTime.order(a.start, b.start));
+
+  const shown = picked.pipe(Option.orElse(() => term));
 
   return (
     <HeroScreen
       title="Noten"
       underline
-      subtitle={Option.getOrUndefined(Option.map(term, (each) => each.name))}
+      subtitle={shown.pipe(
+        Option.map((each) => each.name),
+        Option.getOrUndefined,
+      )}
       status={<OfflineChip offline={offline} />}
       refresh={refresh}
     >
@@ -81,25 +127,49 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
         />
       ) : (
         <View style={styles.content}>
-          {books.length > 1 ? (
+          {pills.length > 1 ? (
             <Card padded>
               <PillChoice
                 label="Halbjahr"
-                options={books.map((each) => ({ value: each.id, label: each.name }))}
-                value={Option.some(term.value.id)}
+                options={pills}
+                value={Option.map(shown, (each) => each.id)}
                 onChange={(id) => router.setParams({ halbjahr: id })}
               />
             </Card>
           ) : null}
-          <TermGrades
-            term={term.value}
-            abitur={abitur}
-            today={today}
-            onOpen={(courseId) => router.push(GradesRoutes.course(courseId, term.value.id))}
-          />
+          {Option.match(picked, {
+            onNone: () => (
+              <TermGrades
+                term={term.value}
+                abitur={abitur}
+                today={today}
+                onOpen={(courseId) => router.push(GradesRoutes.course(courseId, term.value.id))}
+                onChange={() => enter(term.value.id, term.value.gradeLevel)}
+              />
+            ),
+            onSome: (each) => <MissingTerm onEnter={() => enter(each.id, each.gradeLevel)} />,
+          })}
         </View>
       )}
     </HeroScreen>
+  );
+}
+
+/** Legacy's empty Halbjahr, for one that ended: its courses go in before its grades. */
+function MissingTerm({ onEnter }: { readonly onEnter: () => void }) {
+  const { color } = Theme.useTheme();
+
+  return (
+    <Card padded style={styles.missing}>
+      <Text variant="headline" weight="bold" accessibilityRole="header" aria-level={2}>
+        Noch keine Kurse in diesem Halbjahr
+      </Text>
+      <Text variant="callout" style={{ color: color.inkSoft }}>
+        Trag ein, welche Kurse du hattest. Dann kannst du ihre Noten eintragen, und sie zählen fürs
+        Abitur.
+      </Text>
+      <Button kind="action" label="Kurse eintragen" block onPress={onEnter} />
+    </Card>
   );
 }
 
@@ -108,11 +178,14 @@ function TermGrades({
   abitur,
   today,
   onOpen,
+  onChange,
 }: {
   readonly term: Gradebook.TermBook;
   readonly abitur: Option.Option<AbiturCardProps>;
   readonly today: CivilTime.PlainDate;
   readonly onOpen: (courseId: string) => void;
+  /** "Kurse ändern", for a term whose courses the student entered (`Gradebook.TermBook.editable`). */
+  readonly onChange: () => void;
 }) {
   const { color } = Theme.useTheme();
   const scale = Gradebook.scale(term);
@@ -139,15 +212,12 @@ function TermGrades({
             onSome: (each) => <AbiturCard {...each} />,
           })
         : null}
-      <Text
-        variant="title3"
-        weight="bold"
-        accessibilityRole="header"
-        aria-level={2}
-        style={styles.section}
-      >
-        Kurse
-      </Text>
+      <View style={styles.section}>
+        <Text variant="title3" weight="bold" accessibilityRole="header" aria-level={2}>
+          Kurse
+        </Text>
+        {term.editable ? <Link variant="callout" label="Kurse ändern" onPress={onChange} /> : null}
+      </View>
       <CourseRows courses={term.courses} today={today} onOpen={onOpen} />
       {estimated ? (
         <Text variant="footnote" style={{ color: color.inkSoft }}>
@@ -182,5 +252,12 @@ function Unscaled({ term }: { readonly term: Gradebook.TermBook }) {
 const styles = StyleSheet.create({
   blank: { flex: 1 },
   content: { gap: Tokens.space.lg },
-  section: { marginTop: Tokens.space.xs },
+  section: {
+    marginTop: Tokens.space.xs,
+    flexDirection: "row",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    gap: Tokens.space.md,
+  },
+  missing: { gap: Tokens.space.md },
 });

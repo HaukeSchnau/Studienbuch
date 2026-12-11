@@ -1,14 +1,23 @@
-import { expect, layer } from "@effect/vitest";
+import { expect, it, layer } from "@effect/vitest";
 import { and, eq } from "drizzle-orm";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Cases } from "../conformance/Cases.ts";
+import ProbeMigrations from "../conformance/migrations/migrations.js";
+import { Sync } from "../definition/Sync.ts";
+import { Command } from "../protocol/Command.ts";
 import { Engines } from "../testing/Engines.ts";
 import { Probe } from "../conformance/Probe.ts";
 import { ProbeDevice } from "../conformance/ProbeDevice.ts";
 import { Tx } from "../transaction/Tx.ts";
 import { DeviceDatabase } from "./DeviceDatabase.ts";
 import { DeviceSchema } from "./DeviceSchema.ts";
+import { Devices } from "./fixture/Devices.ts";
+import NotesMigrations from "./fixture/migrations/migrations.js";
+import { Notes } from "./fixture/Notes.ts";
+import { NotesDevice } from "./fixture/NotesDevice.ts";
+import { Outbox } from "./Outbox.ts";
 
 /**
  * What the typed view returns for a row the `Tx` returns: its JSON encoding, so `NaN` reads as the
@@ -118,3 +127,135 @@ layer(Engines.deviceLayer)("Drizzle on the device", (it) => {
     }),
   );
 });
+
+/**
+ * A newer build of the notes domain, as a rollback leaves its database behind: one more migration,
+ * which adds a column to the outbox, and notes that lost `done` and gained `color`.
+ */
+const newer = {
+  migrations: {
+    ...NotesMigrations.migrations,
+    "20991231000000_origin": "ALTER TABLE `sync_outbox` ADD `origin` text;",
+  },
+  tables: [
+    Sync.table("Note", {
+      class: "encrypted",
+      ids: "random",
+      fields: { title: Schema.String, color: Schema.optional(Schema.String) },
+      indexes: ["title", "color"],
+      writableBy: { notebook: ["owner"] },
+    }),
+    Notes.Pin,
+    Notes.Choice,
+    Notes.Course,
+  ],
+};
+
+const columnsOf = (tables: ReadonlyArray<Sync.Any>) =>
+  Effect.forEach(
+    tables,
+    (table) =>
+      Effect.flatMap(SqlClient.SqlClient, (sql) =>
+        sql<{ readonly name: string }>`select name from pragma_table_info(${table.name})`.pipe(
+          Effect.map((columns) => [table.name, columns.map((column) => column.name)]),
+        ),
+      ),
+    { concurrency: 1 },
+  );
+
+const expectedColumns = (tables: ReadonlyArray<Sync.Any>) =>
+  tables.map((table) => [table.name, ["space", "id", ...Object.keys(table.fields)]]);
+
+const schemaVersion = Effect.flatMap(SqlClient.SqlClient, (sql) =>
+  Effect.map(
+    sql<{ readonly schema_version: number }>`pragma schema_version`,
+    ([row]) => row?.schema_version,
+  ),
+);
+
+it.effect(
+  "a build opens a database an older or newer build migrated, and reads its own views",
+  () =>
+    Effect.forEach(
+      Devices.drivers,
+      (driver) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* DeviceDatabase.migrate(newer.migrations, newer.tables);
+          yield* sql`
+          insert into base_row (space, tbl, id, version, data)
+          values ('nb-lena', 'Note', 'n1', 1, '{"color":"rot","done":true,"title":"Mathe"}')
+        `;
+          // A command the newer build queued offline, with a field this build's decoder doesn't know.
+          yield* Outbox.start("client-a");
+          yield* Outbox.append({
+            name: Notes.rename.name,
+            version: Notes.rename.version,
+            args: { notebook: "nb-lena", id: "n1", title: "Bio" },
+            at: 0,
+            mode: "Seal",
+            writes: [
+              {
+                space: "nb-lena",
+                table: "Note",
+                id: "n1",
+                data: `{"color":"rot","title":"Bio"}`,
+                base: Command.AtVersion.make({ version: 1 }),
+              },
+            ],
+            failure: null,
+            sealed: null,
+          });
+          yield* sql`
+          update sync_outbox
+          set origin = 'newer', writes = json_set(writes, '$[0].lens', 'newer')
+        `;
+
+          // Rolled back: the older build runs no migration and reads its own views.
+          yield* DeviceDatabase.migrate(NotesMigrations.migrations, Notes.schema.tables);
+          expect(yield* columnsOf(Notes.schema.tables), driver).toEqual(
+            expectedColumns(Notes.schema.tables),
+          );
+
+          const db = yield* DeviceDatabase.make;
+          expect(yield* db.select().from(NotesDevice.Note), driver).toEqual([
+            { space: "nb-lena", id: "n1", title: "Mathe", done: true },
+          ]);
+          expect(
+            (yield* Outbox.pending).map((command) => [command.name, command.writes?.[0]?.data]),
+            driver,
+          ).toEqual([[Notes.rename.name, `{"color":"rot","title":"Bio"}`]]);
+
+          // Opening again with the same build changes no schema.
+          const opened = yield* schemaVersion;
+          yield* DeviceDatabase.migrate(NotesMigrations.migrations, Notes.schema.tables);
+          expect(yield* schemaVersion, driver).toBe(opened);
+
+          // Rolled forward: the newer build's views come back.
+          yield* DeviceDatabase.migrate(newer.migrations, newer.tables);
+          expect(yield* columnsOf(newer.tables), driver).toEqual(expectedColumns(newer.tables));
+        }).pipe(Effect.provide(Devices.client(driver))),
+      { concurrency: 1, discard: true },
+    ),
+);
+
+it.effect("a database the migrations built before views left them rebuilds nothing", () =>
+  Effect.forEach(
+    Devices.drivers,
+    (driver) =>
+      Effect.gen(function* () {
+        const before = Object.fromEntries(
+          Object.entries(ProbeMigrations.migrations).filter(
+            ([name]) => !name.endsWith("_views_from_code"),
+          ),
+        );
+
+        yield* DeviceDatabase.migrate(before, []);
+        const built = yield* schemaVersion;
+        yield* DeviceDatabase.migrate(ProbeMigrations.migrations, [Probe.table]);
+        expect(yield* schemaVersion, driver).toBe(built);
+      }).pipe(Effect.provide(Devices.client(driver))),
+    { concurrency: 1, discard: true },
+  ),
+);

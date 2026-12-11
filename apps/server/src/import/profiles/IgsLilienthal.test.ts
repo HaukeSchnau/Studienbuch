@@ -77,6 +77,37 @@ describe("IgsLilienthal", () => {
     assert.deepStrictEqual(IgsLilienthal.profile.weekLabel(week), Option.some(label));
   });
 
+  // The Qualifikationsphase's course subjects, as Jahrgang 12 and 13 name them in corpus v1.
+  it.each([
+    { shortName: "MA1", kind: Option.some("Mathematics") },
+    { shortName: "ma2", kind: Option.some("Mathematics") },
+    { shortName: "CH23", kind: Option.some("Chemistry") },
+    { shortName: "de4", kind: Option.some("German") },
+    { shortName: "sn1", kind: Option.some("Spanish") },
+    { shortName: "ds1", kind: Option.some("Drama") },
+    { shortName: "PW23", kind: Option.some("Politics") },
+    { shortName: "GE1", kind: Option.some("History") },
+    { shortName: "EK1", kind: Option.some("Geography") },
+    { shortName: "wn23", kind: Option.some("Ethics") },
+    { shortName: "re2", kind: Option.some("Religion") },
+    { shortName: "if23", kind: Option.some("ComputerScience") },
+    { shortName: "sf4", kind: Option.some("Seminar") },
+    { shortName: "sp3", kind: Option.some("Sport") },
+    { shortName: "st1", kind: Option.some("Sport") },
+    // The Einführungsphase's names, and anything else, stay without a kind.
+    { shortName: "MA", kind: Option.none() },
+    { shortName: "Biologie", kind: Option.none() },
+    { shortName: "Tutorium", kind: Option.none() },
+    { shortName: "ma123", kind: Option.none() },
+    { shortName: "m1", kind: Option.none() },
+    { shortName: "ma 1", kind: Option.none() },
+    { shortName: "ｍａ1", kind: Option.none() },
+    { shortName: "ma١", kind: Option.none() },
+    { shortName: "", kind: Option.none() },
+  ])("gives '$shortName' the kind $kind", ({ shortName, kind }) => {
+    assert.deepStrictEqual(IgsLilienthal.profile.subjectKind(shortName), kind);
+  });
+
   // The phrase comes out in the profile's spelling, so the row never holds what WebUntis sent.
   it.each([
     { text: "Vertretung", phrase: Option.some("Vertretung") },

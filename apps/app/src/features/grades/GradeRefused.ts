@@ -1,4 +1,4 @@
-import { ExamSubjects, Grade } from "@stu/core";
+import { CourseHistory, ExamSubjects, Grade } from "@stu/core";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
 import type { Outbox } from "@stu/sync/client";
 import * as Option from "effect/Option";
@@ -20,6 +20,7 @@ const decodeArgs = Schema.decodeUnknownOption(
       id: Schema.optional(Schema.String),
       courseId: Schema.optional(Schema.String),
       subjectId: Schema.optional(Schema.String),
+      termId: Schema.optional(Schema.String),
       value: Schema.optional(Schema.Finite),
       points: Schema.optional(Schema.Finite),
     }),
@@ -39,13 +40,19 @@ const subjectName = (subjectId: string | undefined, held: Pick<Gradebook.Source,
 const examSubject = (subjectId: string | undefined, held: Pick<Gradebook.Source, "courses">) =>
   `Prüfungsfach: ${subjectName(subjectId, held) ?? "ein Fach"}`;
 
+/** A past term's courses, entered or removed in Noten. */
+const terms: ReadonlyMap<string, string> = new Map([
+  [CourseHistory.record.name, "Kurse eingetragen"],
+  [CourseHistory.remove.name, "Halbjahr entfernt"],
+]);
+
 /**
  * "Neue Note: Mathematik, 12", "Gelöscht: eine Note in Deutsch", "Prüfungsfach: Mathematik",
- * "Prüfungsergebnis: Mathematik, 11", "Eine Änderung".
+ * "Prüfungsergebnis: Mathematik, 11", "Kurse eingetragen: 1. Halbjahr 2025/26", "Eine Änderung".
  */
 export const change = (
   rejected: Pick<Outbox.Rejected, "name" | "args">,
-  held: Pick<Gradebook.Source, "courses" | "grades">,
+  held: Pick<Gradebook.Source, "courses" | "grades" | "terms">,
 ): string => {
   const verb = verbs.get(rejected.name);
 
@@ -53,9 +60,18 @@ export const change = (
     id: undefined,
     courseId: undefined,
     subjectId: undefined,
+    termId: undefined,
     value: undefined,
     points: undefined,
   }));
+
+  const ofTerm = terms.get(rejected.name);
+
+  if (ofTerm !== undefined) {
+    const name = held.terms.find((each) => each.id === args.termId)?.row.name;
+
+    return `${ofTerm}: ${name ?? "ein Halbjahr"}`;
+  }
 
   if (rejected.name === ExamSubjects.choose.name || rejected.name === ExamSubjects.mark.name) {
     return examSubject(args.subjectId, held);

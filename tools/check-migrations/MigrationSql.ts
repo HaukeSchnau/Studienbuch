@@ -47,4 +47,7 @@ export const chunks = (sql: string) =>
     .map(scan)
     .filter(({ code, comments }) => code !== "" || comments.length > 0);
 
+/** A string literal's text could read as a keyword, so the patterns see it emptied. */
+export const withoutLiterals = (code: string) => code.replaceAll(/'(?:[^']|'')*'/gu, "''");
+
 export * as MigrationSql from "./MigrationSql.ts";

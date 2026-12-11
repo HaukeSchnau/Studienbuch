@@ -143,29 +143,89 @@ export const uuid = Effect.gen(function* () {
   return `${text.slice(0, 8)}-${text.slice(8, 12)}-4${text.slice(13, 16)}-a${text.slice(17, 20)}-${text.slice(20)}`;
 });
 
-/**
- * The engine's tables, empty, so one PGlite serves every run of a test file. The first run creates
- * them. Later runs empty them, which takes milliseconds where drizzle-kit's statements take seconds.
- */
-const resetServer = Effect.gen(function* () {
+/** The engine's tables, in the schema the server runs on. */
+const serverTables = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   const tables = yield* sql<{ readonly name: string }>`
     select tablename as name from pg_tables where schemaname = 'public' order by tablename
   `;
 
-  if (tables.length === 0) {
+  return tables.map(({ name }) => `"${name.replaceAll('"', '""')}"`);
+});
+
+/** Where the server's backup lives, beside its tables in the same database. */
+const backupSchema = "simulation_backup";
+
+/**
+ * The engine's tables, empty, so one PGlite serves every run of a test file, and an empty copy of
+ * each for the server's backup. The first run creates them. Later runs empty them, which takes
+ * milliseconds where drizzle-kit's statements take seconds.
+ */
+const resetServer = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const existing = yield* serverTables;
+
+  if (existing.length === 0) {
     yield* ServerDatabase.create;
   } else {
-    yield* sql.unsafe(
-      `truncate ${tables.map(({ name }) => `"${name.replaceAll('"', '""')}"`).join(", ")} cascade`,
-    );
+    yield* sql.unsafe(`truncate ${existing.join(", ")} cascade`);
     yield* SyncEpoch.initialize;
   }
+
+  yield* sql.unsafe(`create schema if not exists ${backupSchema}`);
+  const tables = yield* serverTables;
+
+  for (const table of tables) {
+    yield* sql.unsafe(`create table if not exists ${backupSchema}.${table} (like public.${table})`);
+  }
+
+  yield* sql.unsafe(`truncate ${tables.map((table) => `${backupSchema}.${table}`).join(", ")}`);
 
   // `gen_random_uuid` wrote the id. A seeded run needs its own, because pulls carry it.
   yield* sql`update sync_epoch set id = ${yield* uuid}`;
 });
+
+/** Copies every table of the server into `backupSchema` in one snapshot, replacing the last copy. */
+const backupServer = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const tables = yield* serverTables;
+
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`set transaction isolation level repeatable read`;
+      yield* sql.unsafe(`truncate ${tables.map((table) => `${backupSchema}.${table}`).join(", ")}`);
+
+      for (const table of tables) {
+        yield* sql.unsafe(`insert into ${backupSchema}.${table} select * from public.${table}`);
+      }
+    }),
+  );
+}).pipe(Effect.orDie);
+
+/**
+ * Puts the last backup back in place of every table and writes a new restore epoch id, as the
+ * restore procedure does (ADR 0021). The copy came from one snapshot, so its foreign keys hold.
+ */
+const restoreServer = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const tables = yield* serverTables;
+  const id = yield* uuid;
+
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`set local session_replication_role = replica`;
+      yield* sql.unsafe(`truncate ${tables.join(", ")}`);
+
+      for (const table of tables) {
+        yield* sql.unsafe(`insert into public.${table} select * from ${backupSchema}.${table}`);
+      }
+
+      yield* sql`update sync_epoch set id = ${id}`;
+    }),
+  );
+}).pipe(Effect.orDie);
 
 /** The school, its courses, the two notebooks and their owners, as admission would leave them. */
 const seedServer = Effect.gen(function* () {
@@ -197,7 +257,7 @@ const seedServer = Effect.gen(function* () {
  * crypto suite whose random bytes follow `seed`.
  */
 const devicePlatform = (before: DeviceSqlite.Before, seed: string) =>
-  DeviceDatabase.migrate(PlannerMigrations.migrations).pipe(
+  DeviceDatabase.migrate(PlannerMigrations.migrations, Planner.schema.tables).pipe(
     Effect.orDie,
     Layer.effectDiscard,
     Layer.provideMerge(Layer.effect(SqlClient.SqlClient, DeviceSqlite.make(before))),
@@ -484,7 +544,7 @@ const makeDevice = Effect.fnUntraced(function* (
       Effect.andThen(restart),
       Effect.asVoid,
     ),
-    unlock: engine(Effect.flatMap(SyncClient.Service, (sync) => sync.unlock(keys))),
+    unlock: engine(Effect.flatMap(SyncClient.Service, (sync) => sync.unlock(keys, []))),
     unlocked: Effect.map(Effect.orDie(secrets.get("root-key")), Option.isSome),
   };
 
@@ -587,6 +647,17 @@ export const make = Effect.gen(function* () {
 
       return true;
     }),
+    /** Copies the server's database, as its nightly backup does. */
+    backupServer: Effect.provide(backupServer, server),
+    /**
+     * Puts the last backup in place of the server's database under a new restore epoch. The server
+     * restarts on it, so every connection drops.
+     */
+    restoreServer: Effect.provide(restoreServer, server).pipe(
+      Effect.andThen(
+        Effect.forEach(deviceIds, (id) => network.sever(id), { concurrency: 1, discard: true }),
+      ),
+    ),
     /** Runs an effect against the server engine. */
     server: <A, E>(
       effect: Effect.Effect<

@@ -1,8 +1,7 @@
 /**
- * The demo school, and its personas with their key records, their courses this term and in the
- * terms before it since last school year, and encrypted content. `prepare` runs it when `STUDIENBUCH_DEMO_SCHOOL=seed`, and
- * `console demo seed` on request. A second run that week writes only a new Stand, and removes the
- * past lessons that expired in between.
+ * The demo school and its personas, with their key records, Kurswahlen and notebooks. `prepare`
+ * runs it when `STUDIENBUCH_DEMO_SCHOOL=seed`, `console demo seed` on request. A second run that
+ * week writes only a new Stand and removes expired lessons, unless the personas' seed changed.
  */
 import { Demo } from "@stu/api/Demo";
 import { Dev } from "@stu/api/Dev";
@@ -37,7 +36,7 @@ export const run = Effect.gen(function* () {
 
   return yield* Effect.gen(function* () {
     const today = yield* DemoSchool.today;
-    const { data, term, past } = yield* DemoSchool.data(today);
+    const { data, term } = yield* DemoSchool.data(today);
     yield* Schools.publish(data, Schools.removeMissing(today));
 
     // Anyone may sign up to the demo school where anyone may sign in as its students. A
@@ -49,30 +48,21 @@ export const run = Effect.gen(function* () {
       );
     }
 
+    const written: Array<Demo.Persona> = [];
+
     for (const persona of Demo.Persona.literals) {
       const { account, notebook } = DemoSchool.personas[persona];
-      const choice = DemoSchool.choice(DemoSchool.personas[persona], term);
-
-      const pastChoices = past.map((each) =>
-        DemoSchool.pastChoice(DemoSchool.personas[persona], each),
-      );
 
       yield* DemoAccounts.ensure(persona, password);
       // Publishing the same record again stores nothing, so a second seed writes no key.
       yield* KeyStore.publishFirst(account, (yield* DemoKeys.chain(account)).record, Option.none());
-      yield* Access.admit(account, DemoSchool.id, Option.some(choice), notebook);
+      // The notebook's Kurswahlen come with its content.
+      yield* Access.admit(account, DemoSchool.id, Option.none(), notebook);
 
-      // A term that began since the last seed gets the persona's courses again.
-      yield* Access.enroll(notebook, choice);
-
-      // The past terms' choices, so Noten has Halbjahre to switch between. Their terms ended,
-      // which a device's `enrollment.set` refuses.
-      for (const earlier of pastChoices) yield* Access.enroll(notebook, earlier, "ended too");
-
-      yield* DemoNotebooks.seal(persona, today, term, past, [...pastChoices, choice]);
+      if (yield* DemoNotebooks.follow(persona, today)) written.push(persona);
     }
 
-    return { school: DemoSchool.id, term };
+    return { school: DemoSchool.id, term, written };
   }).pipe(
     // The seed's own rows, which `enrollment.set` accepts.
     Effect.orDie,
@@ -88,7 +78,7 @@ export const whenEnabled = Effect.gen(function* () {
 
   const seeded = yield* run;
   yield* Effect.logInfo("Seeded the demo school").pipe(
-    Effect.annotateLogs({ school: seeded.school, term: seeded.term }),
+    Effect.annotateLogs({ school: seeded.school, term: seeded.term, written: seeded.written }),
   );
 });
 
@@ -97,7 +87,9 @@ export const command = Command.make("demo").pipe(
   Command.withSubcommands([
     Command.make("seed", {}, () =>
       Effect.flatMap(run, (seeded) =>
-        Console.log(`Seeded ${seeded.school} with Lena, Tom and Mia for ${seeded.term}`),
+        Console.log(
+          `Seeded ${seeded.school} with Lena, Tom and Mia for ${seeded.term}, wrote [${seeded.written.join(", ")}]`,
+        ),
       ),
     ).pipe(Command.withDescription("Seeds the demo school, or brings it to today's term")),
   ]),

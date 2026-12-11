@@ -26,6 +26,7 @@ const held = {
       {
         id: "ma-1",
         subjectId: "ma",
+        kind: Option.none(),
         ...SubjectMark.named("MA-1", Option.some({ name: "Mathematik", shortName: "MA" })),
       },
     ],
@@ -44,6 +45,7 @@ const held = {
       waiting: false,
     },
   ],
+  terms: [],
 };
 
 // The args as the outbox stores them: encoded by the mutator's own JSON codec.

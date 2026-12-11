@@ -163,9 +163,17 @@ export const reopen = Effect.fnUntraced(function* (opener: Opener, space: string
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
 
 /**
+ * The version of a row the device holds from before its space's snapshot began. The server writes
+ * rows at 1 and up, so a base computed from it never matches, and the snapshot's last page removes
+ * the rows still at it.
+ */
+const unconfirmed = 0;
+
+/**
  * Writes a pull's spaces and patches into the base rows. The device keeps exactly the spaces the
  * response lists, and drops the rows of any other. A patch holds each row once. Key boxes go in
- * before sealed rows, so a row and the key it needs can arrive in one pull.
+ * before sealed rows, so a row and the key it needs can arrive in one pull. A snapshot over pages
+ * replaces the space's rows only with its last page.
  */
 export const applyPull = Effect.fnUntraced(function* (
   response: Protocol.PullResponse,
@@ -220,9 +228,9 @@ export const applyPull = Effect.fnUntraced(function* (
     }
 
     if (patch.reset) {
-      for (const table of yield* tablesOf([patch.space])) tables.add(table);
-      yield* sql`delete from base_row where space = ${patch.space}`;
-      yield* sql`delete from sync_sealed_row where space = ${patch.space}`;
+      yield* sql`update base_row set version = ${unconfirmed} where space = ${patch.space}`;
+      yield* sql`update sync_sealed_row set version = ${unconfirmed} where space = ${patch.space}`;
+      yield* sql`update sync_space set synced_at = null where id = ${patch.space}`;
     }
 
     const upserts: Array<Schema.Json> = [];
@@ -294,9 +302,10 @@ export const applyPull = Effect.fnUntraced(function* (
     }
   }
 
-  // A space is synced once the device holds it at the version the server listed.
-  yield* sql`
-    update sync_space set synced_at = ${now}
+  // A space is synced once the device holds it at the version the server listed. One whose
+  // snapshot this completes drops the rows from before that the snapshot didn't carry.
+  const whole = yield* sql<{ readonly id: string; readonly waited: number }>`
+    select id, synced_at is null as waited from sync_space
     where exists (
       select 1 from json_each(${spaces}) as listed
       where listed.value ->> '$.id' = sync_space.id
@@ -304,7 +313,44 @@ export const applyPull = Effect.fnUntraced(function* (
     )
   `;
 
+  const completed = whole.flatMap((space) => (space.waited === 1 ? [space.id] : []));
+
+  if (completed.length > 0) {
+    const stale = yield* sql<{ readonly tbl: string }>`
+      select distinct tbl from base_row
+      where ${sql.in("space", completed)} and version = ${unconfirmed}
+    `;
+
+    for (const { tbl } of stale) tables.add(tbl);
+    yield* sql`delete from base_row where ${sql.in("space", completed)} and version = ${unconfirmed}`;
+
+    yield* sql`
+      delete from sync_sealed_row where ${sql.in("space", completed)} and version = ${unconfirmed}
+    `;
+  }
+
+  const synced = whole.map((space) => space.id);
+
+  if (synced.length > 0) {
+    yield* sql`update sync_space set synced_at = ${now} where ${sql.in("id", synced)}`;
+  }
+
   return tables;
+});
+
+/**
+ * The spaces whose rows come back whole, as after a restore of the server: from the moment the
+ * device forgot the cursor, or a snapshot began, until it holds the space at a version the server
+ * listed. Their rows may be from before.
+ */
+export const awaitingSnapshot = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{ readonly id: string }>`
+    select id from sync_space where synced_at is null
+  `;
+
+  return new Set(rows.map((row) => row.id));
 });
 
 /**
@@ -323,21 +369,32 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
 
   yield* sql`delete from pending_row`;
 
-  // Spaces whose rows come back whole with the next pull, as after a restore of the server.
-  const awaiting = new Set(
-    (yield* sql<{ readonly id: string }>`select id from sync_space where version is null`).map(
-      (row) => row.id,
-    ),
-  );
+  const awaiting = yield* awaitingSnapshot;
 
   for (const command of yield* Outbox.pending) {
     const mutator = definition.byName.mutators[command.mode].get(command.name);
 
-    if (mutator === undefined) {
-      yield* Effect.logWarning("A waiting command's mutator is missing from this build", {
+    // A newer build wrote it, and this one runs after it, as after a rollback. It waits with the
+    // drafts that build left, which the push sends: the server never runs a sealed mutator. They
+    // are its effect, so the overlay shows them and later commands build on them. If another
+    // device changed those rows since, the server answers `Stale`, and it waits for a newer build.
+    if (mutator === undefined || command.version > mutator.version) {
+      yield* Effect.logWarning("A waiting command is from a newer build than this one", {
         mutationId: command.mutationId,
         mutator: command.name,
+        version: command.version,
       });
+
+      for (const draft of command.failure === null ? (command.writes ?? []) : []) {
+        yield* sql`
+          insert into pending_row (space, tbl, id, data)
+          values (${draft.space}, ${draft.table}, ${draft.id}, ${draft.data})
+          on conflict (space, tbl, id) do update set data = excluded.data
+        `;
+        tables.add(draft.table);
+        writers.set(rowKey(draft.space, draft.id), command.mutationId);
+      }
+
       continue;
     }
 
@@ -543,7 +600,8 @@ export const holds = Effect.fnUntraced(function* (
 
 /**
  * Forgets every cursor, so each space comes back whole with the next pull. The base rows stay,
- * so the screens keep showing them, and each snapshot replaces its space's rows when it arrives.
+ * so the screens keep showing them, and each snapshot replaces its space's rows when its last page
+ * arrives (`applyPull`).
  */
 export const forgetCursors = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

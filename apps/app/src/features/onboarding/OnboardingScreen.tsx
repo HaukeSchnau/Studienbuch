@@ -1,11 +1,14 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   Course,
+  type CourseHistory,
   NotebookProfile,
   SchoolClass,
   type CourseOffering,
   Enrollment,
+  type Notebook,
   type School,
+  type Term,
 } from "@stu/core";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
 import { AuthHeading } from "@stu/ui/AuthHeading";
@@ -21,6 +24,7 @@ import * as Schema from "effect/Schema";
 import { Keyboard, StyleSheet, View } from "react-native";
 
 import { AuthShell } from "../../ui/AuthShell.tsx";
+import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
 import { Form, Lead, ProblemBox } from "../account/AccountForm.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { KeysState } from "../keys/KeysState.ts";
@@ -74,10 +78,21 @@ export function Waiting({ school = true }: { readonly school?: boolean }) {
   );
 }
 
-/** The first start, or an edit from Profil, which leaves for Profil once it is saved. */
+/**
+ * The first start, an edit from Profil, which leaves for Profil once it is saved, or the courses of
+ * an ended term from Noten (`courseHistory.record`), which asks only for Jahrgang and courses.
+ */
 export type Flow =
   | { readonly kind: "start" }
-  | { readonly kind: "edit"; readonly saved: () => void };
+  | { readonly kind: "edit"; readonly saved: () => void }
+  | {
+      readonly kind: "past";
+      /** The term's name, such as "1. Halbjahr 2025/26". */
+      readonly name: string;
+      /** Its courses come from the history, so "Halbjahr entfernen" shows. */
+      readonly removable: boolean;
+      readonly saved: () => void;
+    };
 
 const firstStart: Flow = { kind: "start" };
 
@@ -130,10 +145,13 @@ export function Choices(props: StepsProps) {
   const canChoose = Option.isSome(answers.term) && answers.levels.length > 0;
 
   // Without a grade level, as at a school year's first term, the course step has nothing to show.
+  // A past term asks for its Jahrgang on the course step.
   const step =
-    canChoose && Option.isSome(answers.gradeLevel)
-      ? (draft.step ?? (start === "courses" ? "courses" : "who"))
-      : "who";
+    props.flow.kind === "past"
+      ? "courses"
+      : canChoose && Option.isSome(answers.gradeLevel)
+        ? (draft.step ?? (start === "courses" ? "courses" : "who"))
+        : "who";
 
   return step === "who" ? <WhoStep {...props} canChoose={canChoose} /> : <CoursesStep {...props} />;
 }
@@ -248,8 +266,18 @@ const whoHeading = (flow: Flow, change: boolean) => {
   return change ? newTerm : "Willkommen!";
 };
 
+const coursesHeading = (flow: Flow, change: boolean, classes: boolean) => {
+  if (flow.kind === "past") return `Kurse im ${flow.name}`;
+
+  if (change) return newTerm;
+
+  return classes ? "Klassen und Kurse" : "Kurse";
+};
+
 /** What the course step asks for, and at a term's change where its answers come from. */
-const coursesLead = (change: boolean, classes: boolean) => {
+const coursesLead = (flow: Flow, change: boolean, classes: boolean) => {
+  if (flow.kind === "past") return "Welche Kurse hattest du damals?";
+
   if (!change) {
     return classes
       ? "Bitte wähle deine Klasse und die Wahlpflichtkurse aus, die du belegst."
@@ -272,77 +300,232 @@ function CoursesStep(props: StepsProps) {
   const answers = answersOf(snapshot, draft);
   const save = useAtomSet(OnboardingState.draftOf(flow.kind)(accountId));
 
-  return Option.match(Option.all([answers.term, answers.gradeLevel]), {
+  return Option.match(answers.term, {
     onNone: () => null,
-    onSome: ([term, gradeLevel]) => {
-      const classes = Onboarding.classesOf(term, gradeLevel);
+    onSome: (term) => {
+      // The first start and the edit ask for the Jahrgang on the first step.
+      const asksForLevel = flow.kind === "past";
+
+      const level = Option.map(answers.gradeLevel, (gradeLevel) => {
+        const classes = Onboarding.classesOf(term, gradeLevel);
+        const chooser = Onboarding.chooser(term, gradeLevel, answers.classId);
+        const chosen = answers.chosen(term, chooser);
+
+        return {
+          gradeLevel,
+          classes,
+          chooser,
+          chosen,
+          groups: Onboarding.electiveGroups(term, chooser),
+          // Until the class is answered, a course its class offers may still come along.
+          leftOut: Onboarding.classAnswered(term, chooser)
+            ? Onboarding.leftOut(term, chooser, chosen)
+            : [],
+          ready:
+            Onboarding.classAnswered(term, chooser) &&
+            Enrollment.unanswered(term.offerings, chooser, chosen).length === 0,
+        };
+      });
+
+      if (Option.isNone(level) && !asksForLevel) return null;
+
       // A Jahrgang with one class takes it unasked (`Onboarding.chooser`).
-      const asksForClass = classes.length > 1;
+      const asksForClass = Option.exists(level, ({ classes }) => classes.length > 1);
 
-      const chooser = Onboarding.chooser(term, gradeLevel, answers.classId);
-      const groups = Onboarding.electiveGroups(term, chooser);
-      const chosen = answers.chosen(term, chooser);
+      const choice = Option.flatMap(level, ({ gradeLevel, chooser, chosen }) =>
+        Onboarding.choiceChange(term, {
+          termId: term.id,
+          gradeLevel,
+          classId: chooser.classId,
+          courseIds: Enrollment.courses(term.offerings, chooser, chosen),
+        }),
+      );
 
-      // Until the class is answered, a course its class offers may still come along.
-      const leftOut = Onboarding.classAnswered(term, chooser)
-        ? Onboarding.leftOut(term, chooser, chosen)
-        : [];
-
-      const ready =
-        Onboarding.classAnswered(term, chooser) &&
-        Enrollment.unanswered(term.offerings, chooser, chosen).length === 0;
+      const ready = Option.exists(level, (each) => each.ready);
 
       return (
         <>
-          <AuthHeading>
-            {answers.change ? newTerm : asksForClass ? "Klassen und Kurse" : "Kurse"}
-          </AuthHeading>
-          <Lead>{coursesLead(answers.change, asksForClass)}</Lead>
+          <AuthHeading>{coursesHeading(flow, answers.change, asksForClass)}</AuthHeading>
+          <Lead>{coursesLead(flow, answers.change, asksForClass)}</Lead>
           <Form>
-            {asksForClass ? (
+            {asksForLevel ? (
               <PillChoice
-                label="Klasse"
-                options={classes.map((each) => ({ value: each.id, label: each.name }))}
-                value={Option.fromNullishOr(chooser.classId)}
-                onChange={(id: string) => {
-                  if (id !== chooser.classId) save({ ...draft, classId: id, chosen: null });
+                label="Jahrgang"
+                options={answers.levels.map((each) => ({ value: each, label: String(each) }))}
+                value={answers.gradeLevel}
+                onChange={(each: School.GradeLevel) => {
+                  // Pressed again, the Jahrgang keeps the answers given for it.
+                  if (!Option.contains(answers.gradeLevel, each)) {
+                    save({ ...draft, gradeLevel: each, classId: null, chosen: null });
+                  }
                 }}
               />
             ) : null}
-            {groups.length === 0 ? null : (
-              <CourseTiles
-                groups={groups}
-                chosen={chosen}
-                missing={new Set(leftOut.map((each) => each.examSubject))}
-                onPress={(group, elective) =>
-                  save({ ...draft, chosen: [...Onboarding.choose(chosen, group, elective)] })
-                }
-              />
+            {Option.match(level, {
+              onNone: () => null,
+              onSome: ({ classes, chooser, chosen, groups, leftOut }) => (
+                <>
+                  {asksForClass ? (
+                    <PillChoice
+                      label="Klasse"
+                      options={classes.map((each) => ({ value: each.id, label: each.name }))}
+                      value={Option.fromNullishOr(chooser.classId)}
+                      onChange={(id: string) => {
+                        if (id !== chooser.classId) save({ ...draft, classId: id, chosen: null });
+                      }}
+                    />
+                  ) : null}
+                  {groups.length === 0 ? null : (
+                    <CourseTiles
+                      groups={groups}
+                      chosen={chosen}
+                      missing={new Set(leftOut.map((each) => each.examSubject))}
+                      onPress={(group, elective) =>
+                        save({ ...draft, chosen: [...Onboarding.choose(chosen, group, elective)] })
+                      }
+                    />
+                  )}
+                  <LeftOutNotes
+                    leftOut={leftOut}
+                    finish={flow.kind === "past" ? "Speichern" : "Fertig"}
+                  />
+                </>
+              ),
+            })}
+            {flow.kind === "past" ? (
+              <>
+                <SavePast
+                  accountId={accountId}
+                  notebook={snapshot.id}
+                  saved={flow.saved}
+                  disabled={!ready}
+                  choice={choice}
+                />
+                {flow.removable ? (
+                  <RemovePast
+                    accountId={accountId}
+                    notebook={snapshot.id}
+                    termId={term.id}
+                    removed={flow.saved}
+                  />
+                ) : null}
+              </>
+            ) : (
+              <>
+                <Finish {...props} disabled={!ready} choice={choice} />
+                <View style={styles.center}>
+                  <Link
+                    variant="subhead"
+                    label="Zurück"
+                    onPress={() => save({ ...draft, step: "who" })}
+                  />
+                </View>
+              </>
             )}
-            <LeftOutNotes leftOut={leftOut} />
-            <Finish
-              {...props}
-              disabled={!ready}
-              choice={Onboarding.choiceChange(term, {
-                termId: term.id,
-                gradeLevel,
-                classId: chooser.classId,
-                courseIds: Enrollment.courses(term.offerings, chooser, chosen),
-              })}
-            />
-            <View style={styles.center}>
-              <Link
-                variant="subhead"
-                label="Zurück"
-                onPress={() => save({ ...draft, step: "who" })}
-              />
-            </View>
           </Form>
         </>
       );
     },
   });
 }
+
+/**
+ * "Speichern" for a past term: writes its courses on this device (`courseHistory.record`), then
+ * leaves. A refusal, such as a term that holds a Kurswahl by now, stays in the step.
+ */
+function SavePast({
+  accountId,
+  notebook,
+  saved,
+  disabled,
+  choice,
+}: {
+  readonly accountId: string;
+  readonly notebook: Notebook.Id;
+  readonly saved: () => void;
+  readonly disabled: boolean;
+  readonly choice: Option.Option<Omit<typeof CourseHistory.record.args.Type, "notebook">>;
+}) {
+  const [result, record] = useAtom(OnboardingState.record(accountId), { mode: "promiseExit" });
+
+  const press = async () => {
+    const exit = await record(Option.map(choice, (each) => ({ ...each, notebook })));
+
+    if (Exit.isSuccess(exit)) saved();
+  };
+
+  return (
+    <>
+      {Option.match(AsyncResult.error(result), {
+        onNone: () => null,
+        onSome: (error) => <ProblemBox>{RefusalText.sentence(error)}</ProblemBox>,
+      })}
+      <Button
+        kind="action"
+        label="Speichern"
+        block
+        disabled={disabled}
+        busy={result.waiting}
+        onPress={() => {
+          void press();
+        }}
+      />
+    </>
+  );
+}
+
+/** "Halbjahr entfernen", after a question that says its grades stay (`courseHistory.remove`). */
+function RemovePast({
+  accountId,
+  notebook,
+  termId,
+  removed,
+}: {
+  readonly accountId: string;
+  readonly notebook: Notebook.Id;
+  readonly termId: Term.Id;
+  readonly removed: () => void;
+}) {
+  const confirm = useConfirm();
+  const [result, remove] = useAtom(OnboardingState.removePast(accountId), { mode: "promiseExit" });
+
+  const press = async () => {
+    if ((await confirm.ask(removeQuestion)) !== "proceed") return;
+
+    const exit = await remove({ notebook, termId });
+
+    if (Exit.isSuccess(exit)) removed();
+  };
+
+  return (
+    <>
+      {Option.match(AsyncResult.error(result), {
+        onNone: () => null,
+        onSome: (error) => <ProblemBox>{RefusalText.sentence(error)}</ProblemBox>,
+      })}
+      <View style={styles.center}>
+        <Link
+          variant="subhead"
+          tone="danger"
+          label="Halbjahr entfernen"
+          busy={result.waiting}
+          onPress={() => {
+            void press();
+          }}
+        />
+      </View>
+      {confirm.dialog}
+    </>
+  );
+}
+
+const removeQuestion: Question = {
+  title: "Halbjahr entfernen?",
+  paragraphs: [
+    "Seine Kurse verschwinden aus Noten. Noten und Fehlzeiten, die du darin eingetragen hast, bleiben, bis du sie löschst.",
+  ],
+  proceed: "Entfernen",
+};
 
 function Finish({
   flow,

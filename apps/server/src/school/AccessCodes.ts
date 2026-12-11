@@ -1,8 +1,8 @@
 /**
  * Zugangscodes, from the legacy server's `access/school-access.ts`. A sign-up carries a code's
- * reservation. An email sign-up spends a use when its address is confirmed, a sign-up without an
- * address before it creates the account, both under the code row's lock, so a code is never spent
- * past its uses. Only SHA-256 digests are stored.
+ * reservation and spends a use under the code row's lock, an email sign-up at its confirmation, so
+ * a code is never spent past its uses. Only SHA-256 digests are stored. Every path here takes its
+ * locks in the order of `docs/internals/sign-up-locks.md`.
  */
 import { Access as Api } from "@stu/api/Access";
 import { School, Studienbuch } from "@stu/core";
@@ -20,6 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { AccountLock } from "../account/AccountLock.ts";
+import { Database } from "../infra/database/Database.ts";
 import { Jobs } from "../infra/jobs/Jobs.ts";
 import type * as Statement from "effect/sql/Statement";
 import { Access } from "./Access.ts";
@@ -27,8 +28,11 @@ import { Schools } from "./Schools.ts";
 
 export * as AccessCodes from "./AccessCodes.ts";
 
-/** Long enough to sign up and confirm the address. A reservation holds no use meanwhile. */
-const reservationLifetime = Duration.hours(2);
+/**
+ * Long enough to sign up and confirm the address. A reservation holds no use meanwhile. A sign-up
+ * nobody confirms stays at least this long (`Expiry`).
+ */
+export const reservationLifetime = Duration.hours(2);
 
 /**
  * How many accounts one reservation may create. An email sign-up spends its use at confirmation,
@@ -184,11 +188,16 @@ export const reserve = Effect.fn("AccessCodes.reserve")(function* (typed: string
   `;
 
   // A lapsed reservation confirms nothing, so each redemption clears the passwords that sign-ups
-  // with lapsed reservations chose. On a quiet server they stay until the next redemption.
+  // with lapsed reservations chose, except in rows another transaction holds, which the next one
+  // clears. On a quiet server they stay until the next redemption.
   yield* sql`
-    update access_sign_up s set password_hash = null
-    from access_reservation r
-    where r.id = s.reservation_id and s.password_hash is not null and r.expires_at <= ${at(now)}
+    update access_sign_up set password_hash = null
+    where (account_id, reservation_id) in (
+      select s.account_id, s.reservation_id
+      from access_sign_up s join access_reservation r on r.id = s.reservation_id
+      where s.password_hash is not null and r.expires_at <= ${at(now)}
+      for update of s skip locked
+    )
   `;
 
   return { token, schoolName: code.schoolName ?? "", kind: code.kind, expiresAt };
@@ -283,13 +292,42 @@ export const signUpPassword = Effect.fn("AccessCodes.signUpPassword")(function* 
   return Option.map(Arr.head(rows), (row) => row.passwordHash);
 });
 
+/**
+ * Locks the reservations the account's sign-ups carry, in id order, before the caller writes their
+ * rows, and answers their ids.
+ */
+const holdSignUpsOf = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, account: string) {
+  // A deletion holds them while it waits for its school's publish (`Deletion`).
+  yield* Database.waitLonger;
+
+  const held = yield* sql<{ readonly id: string }>`
+    select id from access_reservation
+    where id in (select reservation_id from access_sign_up where account_id = ${account})
+    order by id
+    for update
+  `;
+
+  return held.map(({ id }) => id);
+});
+
 /** Drops the passwords the account's sign-ups chose, so its confirmation sets the one typed. */
 export const forgetSignUpPasswords = Effect.fn("AccessCodes.forgetSignUpPasswords")(function* (
   account: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`update access_sign_up set password_hash = null where account_id = ${account}`;
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const signedUp = yield* holdSignUpsOf(sql, account);
+
+      if (signedUp.length === 0) return;
+
+      yield* sql`
+        update access_sign_up set password_hash = null
+        where account_id = ${account} and reservation_id in ${sql.in(signedUp)}
+      `;
+    }),
+  );
 });
 
 /** A reservation and its code, locked until the transaction ends. */
@@ -348,8 +386,8 @@ const available = (held: Held | undefined, now: Date): held is Held =>
   !spent(held);
 
 /**
- * Spends a use of the code and the reservation, in the caller's transaction. A spent reservation
- * confirms no other sign-up, so the passwords they chose go.
+ * Spends a use of the code and the reservation, in the caller's transaction, which holds both. A
+ * spent reservation confirms no other sign-up, so the passwords they chose go.
  */
 const spend = Effect.fn("AccessCodes.spend")(function* (
   held: Held,
@@ -412,23 +450,25 @@ export const admitConfirmed = Effect.fn("AccessCodes.admitConfirmed")(function* 
     Effect.gen(function* () {
       if (tokenHash !== null) yield* holdSchoolOf(sql, sql`r.token_hash = ${tokenHash}`);
 
-      // Exclusive, as `Access.admit` takes it, and before the sign-up rows: a second
-      // confirmation, or a deletion, waits here for this one to end.
+      // Exclusive, as `Access.admit` takes it: a second confirmation, or a deletion, waits here
+      // for this one to end.
       if (!(yield* AccountLock.hold(account, "update"))) return Option.none<Access.Admission>();
 
-      const signedUp = yield* sql<{ readonly reservation: string }>`
-        delete from access_sign_up where account_id = ${account}
-        returning reservation_id as reservation
+      // Every reservation its sign-ups carry, not only the device's: a use spent with any of them
+      // meanwhile writes this account's sign-up too.
+      const signedUp = yield* holdSignUpsOf(sql, account);
+
+      if (signedUp.length === 0) return Option.none<Access.Admission>();
+
+      yield* sql`
+        delete from access_sign_up
+        where account_id = ${account} and reservation_id in ${sql.in(signedUp)}
       `;
 
       const [held] =
-        tokenHash === null || signedUp.length === 0
+        tokenHash === null
           ? []
-          : yield* lockHeld(
-              sql,
-              sql`r.token_hash = ${tokenHash}
-                and r.id in ${sql.in(signedUp.map(({ reservation }) => reservation))}`,
-            );
+          : yield* lockHeld(sql, sql`r.token_hash = ${tokenHash} and r.id in ${sql.in(signedUp)}`);
 
       if (!available(held, now)) return Option.none<Access.Admission>();
 
@@ -555,8 +595,8 @@ const admitWith = Effect.fn("AccessCodes.admitWith")(function* (
     Effect.gen(function* () {
       yield* holdSchoolOf(sql, which);
 
-      // Exclusive, as `Access.admit` takes it, and before the code's lock, as `admitConfirmed`. A
-      // card sign-up holds that lock already, from taking the use for an account nobody else sees.
+      // Exclusive, as `Access.admit` takes it, and before the reservation's lock. A card sign-up
+      // holds the reservation already, from taking the use for an account nobody else sees.
       if (!(yield* AccountLock.hold(account, "update"))) return Option.none<Access.Admission>();
 
       const [held] = yield* lockHeld(sql, which);

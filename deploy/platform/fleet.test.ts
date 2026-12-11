@@ -24,10 +24,10 @@ describe("Platform.spec", () => {
       console: ["{node}/bin/node", "{bundle}/server/main.mjs", "console"],
       endpoint: { hostName: "pr-7.studienbuch.schnau.dev", visibility: "tailnet" },
       health: { path: "/api/health/ready" },
-      database: { env: "DATABASE_URL", majorVersion: 18, dropOnDelete: true, connections: 10 },
+      database: { env: "DATABASE_URL", majorVersion: 18, dropOnDelete: true, connections: 11 },
       env: {
         STUDIENBUCH_ENVIRONMENT: "preview",
-        DATABASE_CONNECTIONS: "10",
+        DATABASE_CONNECTIONS: "11",
         STUDIENBUCH_REVISION: "8f3c2a1e",
         STUDIENBUCH_DEMO_SCHOOL: "seed",
         PUBLIC_URL: "https://pr-7.studienbuch.schnau.dev",
@@ -95,6 +95,16 @@ describe("Platform.spec", () => {
         { bundle: release.bundle, node: release.node, updates },
         ["{node}/bin/node", "{bundle}/server/main.mjs", "serve", "--updates", "{updates}"],
       ],
+    );
+  });
+
+  it("reads the old AUTH_SECRET from SOPS during a rotation, with the day it stops counting", () => {
+    const beta = { ...environment("beta"), previousAuthSecretUntil: Option.some("2027-03-12") };
+    const spec = Platform.spec(beta, release, Platform.sopsSecrets(beta));
+
+    assert.deepStrictEqual(
+      [spec.secrets.AUTH_SECRET_PREVIOUS, spec.env.AUTH_SECRET_PREVIOUS_UNTIL],
+      [{ sops: "projects/studienbuch/beta/auth-secret-previous" }, "2027-03-12"],
     );
   });
 

@@ -72,9 +72,19 @@ const device = (
     const keyring = Layer.effect(NotebookKeys.Keyring)(
       Effect.gen(function* () {
         const secrets = yield* Ports.DeviceSecrets;
+        const pins = yield* Ports.KeyPin;
         const suite = yield* CryptoSuite.Service;
 
-        // As the engine does, the keys it holds already change nothing.
+        // As the engine does once a key is in, unless the device pinned a newer one.
+        const pin = Effect.fn("TestDevice.pin")(function* (keys: AccountKey.Keys) {
+          const own = yield* AccountKey.pinOf(yield* AccountKey.record(keys, "first"));
+          const kept = yield* pins.get;
+
+          if (Option.isNone(kept) || kept.value.generation < own.generation) yield* pins.set(own);
+        });
+
+        // As the engine does, the keys it holds already change nothing. It keeps any other key:
+        // the engine's floor is `Keyring.test`'s, and these tests check the app's own.
         const unlock = (keys: AccountKey.Keys) =>
           Effect.flatMap(Ref.get(unlocked), (all) => {
             const last = all.at(-1);
@@ -90,7 +100,11 @@ const device = (
                   secrets.set("root-key", Redacted.value(keys.rootKey)),
                   Ref.update(unlocked, (each) => [...each, keys]),
                 );
-          });
+          }).pipe(
+            Effect.andThen(pin(keys)),
+            Effect.provideService(CryptoSuite.Service, suite),
+            Effect.catchTags({ "E2ee.Malformed": Effect.die }),
+          );
 
         // As the engine does: the device's own seal of the newest key, opened with its seed.
         const renewTo = Effect.fn("TestDevice.renewTo")(function* (generation: number) {
@@ -122,7 +136,7 @@ const device = (
         });
 
         return NotebookKeys.Keyring.of({
-          unlock,
+          unlock: (keys) => unlock(keys),
           renewTo: (generation) =>
             renewTo(generation).pipe(
               Effect.provideService(CryptoSuite.Service, suite),
@@ -155,7 +169,12 @@ const device = (
             Layer.succeed(Device.PublicComputer)(publicComputer),
           ),
         ),
-        Layer.provideMerge(slowSecrets ? slow(Keychain.secrets("test")) : Keychain.secrets("test")),
+        Layer.provideMerge(
+          Layer.merge(
+            slowSecrets ? slow(Keychain.secrets("test")) : Keychain.secrets("test"),
+            Keychain.keyPin("test"),
+          ),
+        ),
         Layer.provideMerge(MemoryKeychain.layer()),
         Layer.provideMerge(Layer.succeed(KeyServer.Service)(server.server)),
       ),
@@ -170,6 +189,7 @@ const device = (
         | Ports.Session
         | SessionStore.Service
         | Ports.DeviceSecrets
+        | Ports.KeyPin
         | Device.PublicComputer
         | KeyServer.Service
         | CryptoSuite.Service
@@ -1709,5 +1729,129 @@ describe("NotebookKeys", () => {
           },
         );
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+});
+
+// A server that kept generation 0's root key from a lost phone forks the chain after the honest
+// renewal to generation 1 (recovery-freshness, ADR 0026). The device's pin is the newest record
+// it verified, and it outlives sign-out and the wipe that a removal the server reports starts.
+describe("the device's pin", () => {
+  /**
+   * The account's generation 1 with a root key from `fill`, linked from generation 0, and every
+   * wrapper the server holds now re-endorsed and sealed to it: the honest renewal, or the server's
+   * fork with the stolen generation 0.
+   */
+  const successor = (server: FakeServer, old: AccountKey.Keys, fill: number) =>
+    Effect.gen(function* () {
+      const { records, wrappers } = yield* Ref.get(server.stored);
+      const [record0] = records;
+
+      if (record0 === undefined) return yield* Effect.die("No key");
+      const root = Redacted.make(new Uint8Array(32).fill(fill));
+      const keys = yield* AccountKey.derive(root, account, 1);
+      const record = yield* AccountKey.record(keys, { keys: old, record: record0 });
+
+      const sealed = yield* Effect.forEach(
+        wrappers,
+        ({ statement }) =>
+          Effect.gen(function* () {
+            const kept = yield* Wrapper.reendorse(statement, record0, keys);
+
+            return Keys.Sealed.make({ statement: kept, seal: yield* Wrapper.seal(kept, keys) });
+          }),
+        { concurrency: 1 },
+      );
+
+      return { records: [record0, record], wrappers: sealed };
+    });
+
+  /** The engine's wipe after a removal the server reports: every secret goes, the pin stays. */
+  const wipe = Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
+    Effect.forEach(Ports.SecretName.literals, (name) => secrets.remove(name), {
+      concurrency: 1,
+      discard: true,
+    }),
+  );
+
+  /** A phone that started the key with a passkey, and Lena's card. */
+  const phoneWithCard = Effect.gen(function* () {
+    const server = yield* fakeServer;
+    const phone = yield* device(server);
+    const output = Option.some(Redacted.make(new Uint8Array(32).fill(1)));
+    yield* phone.run(NotebookKeys.status);
+    yield* phone.run(NotebookKeys.usePasskey("cred-1", output));
+    const code = Redacted.value(yield* phone.run(createCard));
+    const [old] = yield* Ref.get(phone.unlocked);
+
+    if (old === undefined) return yield* Effect.die("No key");
+
+    const holds = (fill: number) =>
+      Effect.map(Ref.get(phone.unlocked), (all) => {
+        const last = all.at(-1);
+
+        return last !== undefined && [...Redacted.value(last.rootKey)].every((b) => b === fill);
+      });
+
+    return { server, phone, output, code, old, holds };
+  });
+
+  it.effect("a device that holds the renewed key keeps it when an unlock meets a fork", () =>
+    Effect.gen(function* () {
+      const { server, phone, output, code, old, holds } = yield* phoneWithCard;
+      const honest = yield* successor(server, old, 7);
+      const fork = yield* successor(server, old, 66);
+
+      yield* Ref.set(server.stored, honest);
+      yield* phone.run(NotebookKeys.usePasskey("cred-1", output));
+      const renewed = yield* holds(7);
+
+      yield* Ref.set(server.stored, fork);
+      const passkey = yield* reasonOf(phone.run(NotebookKeys.usePasskey("cred-1", output)));
+      const card = yield* reasonOf(phone.run(NotebookKeys.unlockWithCode(code)));
+
+      assert.deepStrictEqual(
+        { renewed, passkey, card, kept: yield* holds(7) },
+        { renewed: true, passkey: "untrusted", card: "untrusted", kept: true },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  it.effect("a device the server reported removed recovers no fork, and the honest key", () =>
+    Effect.gen(function* () {
+      const { server, phone, code, old, holds } = yield* phoneWithCard;
+      const honest = yield* successor(server, old, 7);
+      const fork = yield* successor(server, old, 66);
+
+      yield* Ref.set(server.stored, honest);
+      yield* phone.run(NotebookKeys.unlockWithCode(code));
+      yield* phone.run(wipe);
+
+      yield* Ref.set(server.stored, fork);
+      const locked = (yield* phone.run(NotebookKeys.status))._tag;
+      const refused = yield* reasonOf(phone.run(NotebookKeys.unlockWithCode(code)));
+      const keyAfterFork = Option.isSome(yield* phone.rootKey);
+
+      yield* Ref.set(server.stored, honest);
+      yield* phone.run(NotebookKeys.unlockWithCode(code));
+
+      assert.deepStrictEqual(
+        { locked, refused, keyAfterFork, honest: yield* holds(7) },
+        { locked: "Locked", refused: "untrusted", keyAfterFork: false, honest: true },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  it.effect("a device removed while behind at generation 0 recovers the honest generation 1", () =>
+    Effect.gen(function* () {
+      const { server, phone, code, old, holds } = yield* phoneWithCard;
+      yield* phone.run(wipe);
+      yield* Ref.set(server.stored, yield* successor(server, old, 7));
+      yield* phone.run(NotebookKeys.unlockWithCode(code));
+
+      assert.deepStrictEqual(
+        { status: (yield* phone.run(NotebookKeys.status))._tag, honest: yield* holds(7) },
+        { status: "Unlocked", honest: true },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 });

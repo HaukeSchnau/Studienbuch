@@ -1,0 +1,305 @@
+# Incident response
+
+What an operator does when something goes wrong with Studienbuch: a personal-data breach, an
+actively exploited vulnerability, or an outage. It covers the first hour, who is told by when, and
+how to keep evidence without copying anything a student wrote.
+
+Urbs UG runs Studienbuch for each school as its processor. The school is the controller and notifies
+its supervisory authority without undue delay and, where feasible, within 72 hours, unless the
+breach is unlikely to result in a risk (GDPR Art. 33(1)). Urbs must tell the
+school first, without undue delay (Art. 33(2)), and the AVV sets that to at most 24 hours after
+Urbs learns of the breach (AVV template § 7(1)). As the app's manufacturer, Urbs also reports
+actively exploited vulnerabilities and severe incidents under the Cyber Resilience Act, whose
+Art. 14 applies since 11 September 2026 (CRA Art. 71(2)). Studienbuch is not on the market while
+only testers use it. Treat it as in scope from the first access code a pupil uses, which makes it
+available in the course of a commercial activity, paid or free (CRA Art. 3(22)). The rest of the CRA applies only from 11 December 2027
+(Art. 71(2)), but Art. 14 covers products placed on the market before then too (Art. 69(3)).
+
+The examples name beta, which holds a school's data today. Production uses its own service name.
+The legacy app has [its own section](#the-legacy-app). Urbs UG's internal incident runbook, which
+is private, holds the contacts and the message templates this page refers to. Decisions still
+pending are [at the end](#pending-decisions).
+
+## The first hour
+
+1. **Write down the time** you learned of it, how, and from whom or which alert. Every deadline
+   below counts from that time. Put it in your message to the Geschäftsführer
+   (step 2), and open the [incident record](#the-incident-record) with it once you may.
+2. **Tell the Geschäftsführer of Urbs UG**, who decides. Urbs has no deputy. Send a message in a T3
+   thread, which pushes to their phone, and post in the fleet's Telegram alert chat. If there is no
+   answer, keep trying and note each attempt. The clocks still run, and a late notice still goes,
+   with its reasons (as Art. 33(1) asks of a late notification). Every other write in this page
+   needs the Geschäftsführer's go, as every change to srv-2 does (AGENTS.md, "The four ways to
+   hurt yourself"). Until [pending decision 4](#pending-decisions) is made, so does creating the incident
+   folder and writing the record and the evidence into it.
+3. **Tell the Urbs legal thread the incident id**, so it mirrors the record into Urbs UG's
+   internal incident log without personal data (GDPR Art. 33(5), AVV § 7(2)).
+4. **Decide which kind it is** ([What counts](#what-counts-as-an-incident)). One event can be all
+   three. When unsure, treat it as a breach, and check the CRA too: both the school and the CRA's
+   early warning have 24-hour clocks.
+5. **Look before you act** ([What to check first](#what-to-check-first)). Read only. Note the
+   revision beta runs and when it deployed.
+6. **Contain it** with the Geschäftsführer's go ([Containing it](#containing-it)). The AVV asks for
+   containment at once (§ 7(2)).
+7. **Preserve evidence** before a retention clock deletes it
+   ([Evidence](#evidence-without-plaintext)). The journal keeps 10 days, its copies 8.
+8. **Start the reports** ([Who is told](#who-is-told-by-when)). Send what you know; the rest can
+   follow (AVV § 7(1), CRA Art. 14(2) and 14(4)).
+
+### The incident record
+
+One file, `record.md`, in the incident's folder on srv-2, beside the evidence. Make the folder
+first:
+
+```sh
+ssh srv-2 sudo -n install -d -m 0700 /root/incidents/<incident id>
+```
+
+The Geschäftsführer of Urbs UG reads the record there. Its entries are times,
+facts, effects and actions taken, the documentation Art. 33(5) asks of the controller and § 7(2)
+of Urbs. Keep a record even when nobody is notified.
+
+## What counts as an incident
+
+| Kind                             | It is one when                                                                                                                                                                                                                                                                            | Source                            |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Personal-data breach             | A breach of security leads to the accidental or unlawful destruction, loss, alteration, unauthorised disclosure of, or access to, personal data                                                                                                                                           | GDPR Art. 4(12)                   |
+| Actively exploited vulnerability | There is reliable evidence that a malicious actor has exploited a vulnerability in Studienbuch without permission of the system owner                                                                                                                                                     | CRA Art. 3(42), Art. 14(1)        |
+| Severe incident                  | An incident negatively affects, or could negatively affect, the protection of the availability, authenticity, integrity or confidentiality of sensitive or important data or functions, or led or could lead to malicious code being planted or run in Studienbuch or on a user's systems | CRA Art. 3(44), Art. 14(3), 14(5) |
+| Outage                           | Beta doesn't answer, refuses work it should accept, or loses data                                                                                                                                                                                                                         |                                   |
+
+Examples:
+
+- A breach: rows of one space reach a device that isn't a member. A backup or a dump leaves the
+  hosts and their backup repositories. A deploy loses rows that devices had confirmed.
+- Treated as a breach until the logs show nobody used it: a secret from
+  `projects/studienbuch/<stage>/` appears in a log, a commit or a chat.
+- An actively exploited vulnerability: logs or a report show that a malicious actor read another
+  account's rows on beta. A vulnerability found in good faith and reported to Urbs is fixed and
+  recorded, but isn't one (Art. 3(42) asks for a malicious actor). If the reporter saw someone
+  else's data, it is still a breach (Art. 4(12)).
+- An outage whose cause is a fault, such as a bug, a provider's outage or a bad deploy, and that
+  lost or exposed no data, is fixed like any bug and recorded. On Urbs UG's reading it is not a
+  severe incident, because it doesn't affect Studienbuch's ability to protect data or functions
+  (Art. 14(5)). No ENISA or Commission example settles this. If the cause is unknown or touches
+  security (an attack, overload from outside, a compromised component), treat it as possibly
+  severe and decide within 24 hours. When in doubt, report. Either way, the record says why.
+  Devices keep working offline and their outboxes wait, so an outage doesn't lose what students
+  write.
+
+### What a server-side breach can expose
+
+The school needs this to describe the breach (Art. 33(3)(a)) and to decide whether students must
+be told (Art. 34(3)(a) exempts data rendered unintelligible, such as by encryption).
+
+- **Readable on the server:** email addresses of accounts that have one, course choices
+  (`Enrollment`), who is in which space, activity times, padded sizes, school data (timetable,
+  teachers, rooms, exams), and the import's stored WebUntis reads, which hold the upper school's
+  own student timetables.
+- **Ciphertext on the server:** grades, absences, homework, signatures, photos and display names.
+  Only members' devices hold the keys. The exception: `keys scan-empty-prf` lists accounts whose
+  passkey wrapper the server can open. Their sealed rows count as readable.
+- **Credentials:** password hashes, passkeys' public keys, sessions, and the stage's secrets in
+  fleet. `WEBUNTIS_PASSWORD` is the school's WebUntis account: if it leaks, the school must change
+  it in WebUntis.
+
+## Who is told, by when
+
+| Who                                                                                                                  | When                                                                                                                                                                                    | What                                                                                                                                  | Channel                                                                                                                                            | Source                                                     |
+| -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| The Geschäftsführer of Urbs UG                                                                                       | At once                                                                                                                                                                                 | Everything you know                                                                                                                   | A T3 thread message and the fleet's Telegram alert chat                                                                                            | This page                                                  |
+| Each school whose data is affected: the contact and the data protection officer in its AVV's Anlage 3                | Without undue delay, at most 24 hours after Urbs learned of the breach                                                                                                                  | What Art. 33(3) lists, as far as known; the rest as it becomes known                                                                  | Email to both, which records the time, and a call to the contact at the same moment. A call alone isn't enough. Template B of the internal runbook | Art. 33(2), AVV § 7(1)                                     |
+| CERT-Bund at the BSI, Germany's CSIRT designated as coordinator (Urbs's main establishment is in Hamburg), and ENISA | Early warning within 24 hours; notification within 72 hours; final report 14 days after a fix or mitigation is available (vulnerability) or one month after the notification (incident) | Art. 14(2) or 14(4), points (a) to (c). Template D of the internal runbook                                                            | ENISA's single reporting platform, <https://portal.cra-srp.enisa.europa.eu/>, with an EU Login. If it is down: certbund@bsi.bund.de                | CRA Art. 14(1) to (4), 14(7); BSIG § 5(3) sentence 2 no. 6 |
+| The users affected                                                                                                   | In a timely manner, after the school has been told, unless waiting raises the risk to users                                                                                             | The vulnerability or incident, and what users can do about it. Not whose data it touched: that is the school's decision under Art. 34 | In the app: a banner and the release notes                                                                                                         | CRA Art. 14(8)                                             |
+| The HmbBfDI, for data Urbs controls itself (the website)                                                             | Without undue delay and, where feasible, within 72 hours, with reasons if later; not if the breach is unlikely to result in a risk                                                      | What Art. 33(3) lists. If the risk is high, Urbs also tells the people affected                                                       | Its form at <https://datenschutz-hamburg.de/service-information/datenpanne-melden>. The form's PDF summary is the receipt                          | Art. 33(1), 34(1)                                          |
+
+The supervisory authority and the students hear about school data from the school, which is the
+controller (Art. 33(1), Art. 34). Urbs helps the school with both (GDPR Art. 28(3)(f)) and doesn't
+contact them for it, except for the in-app notice CRA Art. 14(8) requires.
+
+Urbs's message to the school carries what the school's own notification needs, as far as known
+(AVV § 7(1), Art. 33(3)):
+
+- what happened, and the categories and approximate number of people (students, teachers) and records concerned;
+- the likely consequences;
+- what Urbs did and proposes to contain it and to soften its effects;
+- who at Urbs answers questions: the Geschäftsführer of Urbs UG, at Urbs's business address. The
+  school names its own contact point to its authority.
+
+When one of Urbs's own processors has a breach, count from the processor's report, or earlier if
+Urbs learns of it another way, such as a status page, the news or a mail naming the breach: the
+clock starts once Urbs knows with reasonable certainty that Studienbuch's data was affected (EDPB
+Guidelines 9/2022).
+
+Vulnerability reports reach Urbs through `/.well-known/security.txt`, with `Contact:
+mailto:info@urbs.one`, `Preferred-Languages: de, en` and an `Expires` date. The server serves it on
+every origin, beta.studienbuch.app included (`apps/server/src/routes/WellKnown.ts`, whose test fails
+30 days before it expires). The legacy studienbuch.app doesn't serve one yet; that waits for the
+Geschäftsführer's decision. Urbs reads that mailbox weekly, which is too slow for an exploited flaw,
+so Urbs plans an alias that pushes to the Geschäftsführer's phone. The clocks start when Urbs learns of a
+report, not when someone sends it.
+
+## What to check first
+
+Read freely. Anything that writes needs the Geschäftsführer's go. Each console command below goes after
+`ssh srv-2 sudo -n fleet console studienbuch-beta`.
+
+| Question                                  | Where                                                                                                                                                                                   |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Is beta up, and which revision runs?      | `ssh srv-2 sudo -n fleet status studienbuch-beta` (state, revision, recent deploys); `status` in the console (readiness)                                                                |
+| What deployed, and when?                  | `calder runs studienbuch`; the merges on `main`                                                                                                                                         |
+| What did the server log?                  | `ssh srv-2 sudo -n fleet logs studienbuch-beta --since '<time>' --until '<time>'`                                                                                                       |
+| Which alerts fired?                       | Alertmanager on srv-1, which posts to the fleet's Telegram chat: `StudienbuchSyntheticJourneyFailing`, `EndpointProbeFailed`, `FailedSystemdUnits`, `BackupStale`, `RestoreDrillFailed` |
+| Is the import healthy, or paused?         | `import status` in the console. It pauses itself after a refused password or two lost sessions in a row                                                                                 |
+| Who can sign up at a school?              | `access avv show --school <id>`, `access code list --school <id>`                                                                                                                       |
+| Can the server open some accounts' seals? | `keys scan-empty-prf` in the console                                                                                                                                                    |
+| Is there a backup to restore?             | The weekly restore drill: `ssh srv-2 systemctl status studienbuch-restore-drill@fleet-studienbuch-beta`, and its journal                                                                |
+
+Studienbuch's logs carry ids, tags and counts, never content (AGENTS.md, "Leaking plaintext").
+A log line with a name, an address or a row's content in it is itself a breach: record it.
+
+## Containing it
+
+Each lever writes to production and needs the Geschäftsführer's go.
+
+- **Take beta offline:** `ssh srv-2 sudo -n fleet stop studienbuch-beta`. It stops the server and
+  removes its route. Devices keep working offline and their outboxes wait. The next stack run
+  deploys it again, which every push to `main` starts, so hold merges until the Geschäftsführer says.
+- **Ship a fix or a revert:** a pull request to `main`. Beta deploys from every green push to
+  `main`, server first.
+- **Stop the WebUntis import:** `import pause --by <incident id>`, then `import resume --by
+  <incident id>` once it is safe.
+- **Stop new sign-ups at a school:** `access code revoke --id <code id>` for each code that
+  `access code list` shows.
+- **Rotate a leaked secret:** replace it in fleet's SOPS under `projects/studienbuch/<stage>/`,
+  run `just sync-secrets`, merge the fleet pull request, and redeploy beta. srv-2 reads a SOPS
+  change only once that pull request is merged. A leaked WebUntis password is the school's to
+  change.
+- **End sessions:** `sessions end --account <id>`, `--school <id>` or `--all`, exactly one of them
+  (AVV § 7(2), GDPR Art. 32). Without `--confirm` it only counts and ends nothing; run it again with
+  `--confirm` to end them. It prints ids and counts only, and it also counts accounts that can sign
+  in again only with their Notfallkarte.
+  - Open sync connections close within seconds, or within 6 minutes while the server reconnects
+    to the database. Each device keeps its entries and its outbox, says its sign-in expired, and
+    sends what waited after the next sign-in. Taking beta offline only blocks sessions while it is
+    down.
+  - It ends sessions and nothing else: accounts, keys, passkeys and passwords stay, so a leaked
+    password signs in again. When credentials leaked, reset them as well.
+  - A device whose session was ended drops out of "Geräte" until it signs in again. Meanwhile it
+    can't be removed remotely, and a later "Konto löschen" doesn't wipe it, as after a password
+    reset. Wipes that were already pending still happen.
+- **Rotate `AUTH_SECRET`** only when the secret itself may have leaked. It ends every session,
+  because every bearer token carries its signature: each device signs in again, and codes already
+  mailed stop working. The old secret keeps one job for 90 days: it still tells a device whose
+  account was deleted, or that a student removed, to wipe itself when it comes back. Rotate in this
+  order, so that no deploy runs the new secret without the old one, and none names a SOPS key that
+  doesn't exist yet:
+  1. In fleet's SOPS under `projects/studienbuch/<stage>/`, add `auth-secret-previous` with the
+     current secret. Run `just sync-secrets` and merge the fleet pull request.
+  2. In a pull request, set the stage's `previousAuthSecretUntil` in `deploy/environments.ts` to
+     the day 90 days after the rotation, as `YYYY-MM-DD`, and merge it. 90 days is how long an old
+     session stays listed in "Geräte", where a student can still remove it.
+  3. Put a new secret of at least 32 bytes in `auth-secret`, run `just sync-secrets`, merge the
+     fleet pull request, and redeploy beta.
+  4. After that day, remove `previousAuthSecretUntil` in a pull request, then the SOPS key: run
+     `just sync-secrets` and merge the fleet pull request.
+
+  Before rotating, weigh what it breaks:
+  - A device whose account was deleted, or that a student removed before the rotation or in
+    "Geräte" after it, wipes itself if it comes back before `previousAuthSecretUntil` begins
+    (UTC). After that it keeps its data, even one removed long before. Rotating without steps 1
+    and 2 leaves every such device that hasn't come back yet with its data, and so does a second
+    rotation within the 90 days, which replaces `auth-secret-previous`.
+  - Until that day, whoever holds the old secret and a copy of the database from before the
+    rotation can learn which of those sessions a deletion or a removal ended. The old secret opens
+    nothing else: no session and no sign-in.
+  - The old sessions stay in the database until they expire, up to 90 days. Rotating back to the
+    old secret brings every one of them back, the stolen ones included. Until they expire,
+    "Geräte" lists each device twice. Never rotate back to a secret that may have leaked.
+
+## Evidence without plaintext
+
+Logs expire on their own: srv-2's journal after at most 10 days, VictoriaLogs and vitals' copies
+of it after 8, backups after 35. The AVV lets Urbs keep logs longer to
+investigate a concrete incident (§ 8(2)). So export what the incident needs before then:
+
+```sh
+ssh srv-2 "sudo -n fleet logs studienbuch-beta --since '<time>' --until '<time>' -o json \
+  | sudo -n tee /root/incidents/<incident id>/journal.json >/dev/null"
+```
+
+The journal export covers VictoriaLogs and vitals, which copy it. Beta's route writes no Caddy
+access log on srv-2 (`/var/log/caddy`, checked 11.12.2026), so the journal is the request record.
+
+Also copy into the record the output of the checks you ran: `fleet status`, `calder runs`,
+`import status`.
+
+- Evidence stays on srv-2, in `/root/incidents/<incident id>/`. Never copy it to a laptop, a chat, an
+  issue, a pull request or this repository.
+- Never copy the database, a dump, a backup snapshot or a device's data as evidence. Answer a
+  question about the database with a query that returns ids and counts, never `data` columns or
+  email addresses, and only with the Geschäftsführer's go.
+- Never stop or delay the retention timers. Export first, so the clocks can keep running for
+  everyone else's data.
+- When the incident closes, delete the exported logs and write the date into the record.
+
+## Closing an incident
+
+An incident closes when the cause is fixed on beta, the reports above are sent, and the record
+holds the timeline, the facts, the effects and the actions taken (Art. 33(5)). Write what would
+have caught it sooner as a follow-up, and fix the cause where the code allows.
+
+## The legacy app
+
+The legacy app at studienbuch.app is on the market with a paid licence, so the CRA applies to it
+already (Art. 14 since 11 September 2026). For it, Urbs is the controller, not a processor:
+
+- Urbs notifies the HmbBfDI itself, as in the last row of [Who is told](#who-is-told-by-when).
+- If the risk is high, Urbs tells the people affected itself (Art. 34(1)).
+- Urbs informs the school as a courtesy.
+- CRA reports go as for the new app.
+
+The legacy server holds the data and answers the API, outside fleet. srv-2's Caddy serves the
+legacy web app at `studienbuch-app.schnau.dev`, proxied from studienbuch.app. It keeps the access
+logs at most 9 days (fleet's `caddy-access-logs` realizer), so copy them within a week. They hold
+IP addresses, so copy only the incident's days.
+
+Caddy rolls the file at midnight UTC, and again whenever it reaches 100 MB, which a flood of
+requests can cause. File names give the moment of the roll in UTC, so a midnight file holds the
+day before it. For each UTC day the incident touches, copy the midnight file named for the next
+day and every file rolled by size during the day itself. 00:00 to 01:00 in Berlin (02:00 in
+summer) belongs to the previous UTC day. `ls` on srv-2 shows times in Berlin time, so go by the
+names.
+
+```sh
+ssh srv-2 "sudo -n cp \
+  /var/log/caddy/access-studienbuch-app.schnau.dev-<day + 1, YYYY-MM-DD>T00-00-00*-time* \
+  /var/log/caddy/access-studienbuch-app.schnau.dev-<day, YYYY-MM-DD>T*-size* \
+  /root/incidents/<incident id>/"
+```
+
+If the incident reaches today, the entries since midnight UTC are in the file without a date,
+`access-studienbuch-app.schnau.dev.log`, and in today's `…-<today>T*-size*` files. Copy those too.
+`cp` names a pattern that matches no file, such as a day without a size roll, and still copies
+the rest.
+
+## Pending decisions
+
+Each waits on the Geschäftsführer of Urbs UG. Items 1 to 3 come with Urbs UG's recommendation, and
+item 4 with none. Each says what the operator does until it is made.
+
+1. **A first notice without the Geschäftsführer.** If the Geschäftsführer hasn't answered 20
+   hours after the time in step 1, the Urbs legal thread sends a facts-only first notice to the
+   school's Anlage 3 contact from template B. Urbs recommends yes: missing the AVV's 24 hours
+   breaches the contract. Until it is decided, no notice goes without the Geschäftsführer: keep
+   trying under step 2, and the notice goes late, with its reasons.
+2. **A mobile number in Anlage 3**, for the school only. Urbs recommends yes. Until it is decided,
+   the school reaches Urbs through the contact Anlage 3 names.
+3. **An EU Login with MFA for ENISA's reporting platform**, made now rather than during an
+   incident. The BSI asks for no registration in advance. Urbs recommends making it now. Until it
+   exists, make one during the incident, or report to certbund@bsi.bund.de.
+4. **Writing the incident folder without waiting for a go.** Creating `/root/incidents/<incident
+   id>/` and writing the record and the log export there is an exception to AGENTS.md's rule that
+   every write on srv-2 needs a go at the time. Legally it is fine (AVV § 8(2)). Until it is
+   decided, wait for the Geschäftsführer's go (step 2), and keep the time and notes in your
+   message to them.

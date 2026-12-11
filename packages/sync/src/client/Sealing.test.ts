@@ -125,7 +125,7 @@ const bytes = (fill: number) => new Uint8Array(32).fill(fill);
 const unlockWith = (rootKey: Uint8Array, generation: number) =>
   Effect.gen(function* () {
     const keys = yield* AccountKey.derive(Redacted.make(rootKey), Devices.actor, generation);
-    yield* (yield* SyncClient.Service).unlock(keys);
+    yield* (yield* SyncClient.Service).unlock(keys, []);
   });
 
 const onEachDriver = <E>(body: (driver: Devices.Driver) => Effect.Effect<void, E>) =>
@@ -1401,7 +1401,7 @@ describe("Seal", () => {
 
         // The outbox as a build without drafts left it, on a device that pulled before.
         yield* sql`update sync_outbox set writes = null`;
-        yield* sql`update sync_space set version = 1`;
+        yield* sql`update sync_space set version = 1, synced_at = 0`;
 
         const server = Scripted.scripted({
           push: [Scripted.applyAll],
@@ -1567,7 +1567,7 @@ describe("Seal", () => {
 
             if (Option.isNone(boxes)) return yield* Effect.die("No boxes");
             yield* sync.opened(boxes.value, keys1, record1);
-            yield* sync.unlock(keys1);
+            yield* sync.unlock(keys1, [record0, record1]);
             const [box1] = boxes.value;
 
             if (box1 === undefined) return yield* Effect.die("No box");
@@ -1626,7 +1626,7 @@ describe("Seal", () => {
 
             if (Option.isNone(first)) return yield* Effect.die("No box");
             const [kept] = yield* SpaceKey.openBox(first.value, "nb-lena", keys0, record0);
-            yield* sync.unlock(keys1);
+            yield* sync.unlock(keys1, []);
             yield* create("n2", "Danach");
             yield* replicate(server.remote);
 
@@ -1737,7 +1737,7 @@ describe("Seal", () => {
               ],
             });
 
-            yield* replicate(server.remote);
+            // One round: the pull brings the snapshot the note waits for, and the push follows.
             yield* replicate(server.remote);
 
             expect(
@@ -1774,7 +1774,13 @@ describe("Seal", () => {
 
         const lockable = SyncClient.layer(Notes.schema).pipe(
           Layer.provideMerge(
-            Layer.mergeAll(Devices.session, secrets, TestCrypto.layer("a"), Devices.disconnected),
+            Layer.mergeAll(
+              Devices.session,
+              secrets,
+              Devices.pin,
+              TestCrypto.layer("a"),
+              Devices.disconnected,
+            ),
           ),
         );
 
