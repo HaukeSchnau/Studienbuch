@@ -1,0 +1,2 @@
+CREATE INDEX "access_reservation_spent_by" ON "access_reservation" ("spent_by") WHERE spent_by is not null;--> statement-breakpoint
+CREATE INDEX "school_access_school" ON "school_access" ("school_id");
