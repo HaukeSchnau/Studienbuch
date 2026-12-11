@@ -427,7 +427,9 @@ export default Environments.project({
     dir: "deploy",
     setup: deployInstall,
     env: "cloudflare",
-    secrets: { FLEET_TOKEN_FILE: "placement-token" },
+    // hetzner-dns is the token of the studienbuch.app zone at Hetzner (fleet's
+    // docs/studienbuch-eu-move.md).
+    secrets: { FLEET_TOKEN_FILE: "placement-token", HCLOUD_TOKEN_FILE: "hetzner-dns" },
     outputs: {
       name: "Studienbuch",
       schema: Schema.Struct({ url: Schema.String, readiness: Schema.String }),

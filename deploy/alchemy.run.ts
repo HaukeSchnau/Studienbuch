@@ -1,4 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
+import * as Hetzner from "@alchemy.run/hetzner";
 import * as Fleet from "@schnau/fleet";
 import * as Alchemy from "alchemy";
 import * as Output from "alchemy/Output";
@@ -7,6 +8,7 @@ import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import { readFileSync } from "node:fs";
 import { Environments } from "./environments.ts";
 import * as Platform from "./platform/fleet.ts";
 
@@ -17,6 +19,12 @@ interface Domains {
 
 // Alchemy reads the environment once it has imported this module.
 process.env.FLEET_SERVICES_URL ??= Platform.controller;
+
+// Calder hands the studienbuch.app zone's Hetzner token as a file (.calder/ci.ts); Alchemy's Hetzner
+// provider reads it from HCLOUD_TOKEN.
+if (process.env.HCLOUD_TOKEN_FILE !== undefined) {
+  process.env.HCLOUD_TOKEN ??= readFileSync(process.env.HCLOUD_TOKEN_FILE, "utf8").trim();
+}
 
 /** What Calder hands every deploy and plan (`.calder/ci.ts`). */
 const release: Platform.Release = {
@@ -71,22 +79,34 @@ const deploy = Effect.fn(function* (environment: Environments.Environment) {
 
   if (environment.visibility === "public") {
     const domains = yield* Alchemy.stackRef<Domains>("Domains", { stage: "prod" });
+    const ipv4 = server.address.ipv4.pipe(
+      Output.mapEffect((ipv4) =>
+        ipv4 === undefined
+          ? Effect.die("srv-2 reports no public IPv4 address")
+          : Effect.succeed(ipv4),
+      ),
+    );
+
     yield* Cloudflare.DNS.Record("Address", {
       zoneId: Output.map(domains, (domains) => domains.studienbuchApp.zoneId),
       name: environment.hostName,
       type: "A",
-      content: server.address.ipv4.pipe(
-        Output.mapEffect((ipv4) =>
-          ipv4 === undefined
-            ? Effect.die("srv-2 reports no public IPv4 address")
-            : Effect.succeed(ipv4),
-        ),
-      ),
+      content: ipv4,
       ttl: 300,
     }).pipe(
       // The old stack's beta record carries no owner, so the first deploy takes it over.
       Alchemy.AdoptPolicy.adopt(true),
     );
+
+    // The same record in fleet's copy of the zone at Hetzner, which takes over once the nameservers
+    // move (fleet's docs/studienbuch-eu-move.md). The Cloudflare record goes with Cloudflare's zone.
+    yield* Hetzner.RecordSet("AddressHetzner", {
+      zone: Hetzner.Zone.lookup({ name: "studienbuch.app" }),
+      name: environment.hostName.replace(/\.?studienbuch\.app$/, "") || "@",
+      type: "A",
+      records: [{ value: ipv4 }],
+      ttl: 300,
+    });
   }
 
   const url = `https://${environment.hostName}`;
@@ -96,7 +116,9 @@ const deploy = Effect.fn(function* (environment: Environments.Environment) {
 export default Alchemy.Stack(
   "Studienbuch",
   {
-    providers: Layer.mergeAll(Fleet.providers(), Cloudflare.providers()),
+    providers: Layer.mergeAll(Fleet.providers(), Cloudflare.providers()).pipe(
+      Layer.provideMerge(Hetzner.providers()),
+    ),
     // The fleet's state store. Only Alchemy beta.85 or newer may use it: older versions can replace
     // its key.
     state: Cloudflare.state({ workerName: "alchemy-state-store-fleet" }),
