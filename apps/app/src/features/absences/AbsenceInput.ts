@@ -2,6 +2,7 @@ import { Absence, CivilTime, Term, type Timetable } from "@stu/core";
 import type { Offered, Values } from "@stu/domain-ui/absence/AbsenceForm";
 import { Pickable } from "@stu/domain-ui/calendar/Pickable";
 import * as Arr from "effect/Array";
+import * as Data from "effect/Data";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
@@ -36,8 +37,8 @@ const sameDraft = Schema.toEquivalence(Draft);
  */
 export const unchangedSince = (submitted: Draft, now: Draft): boolean => sameDraft(submitted, now);
 
-/** There is one add sheet, so one draft. */
-export const draftKey = "absence-new";
+/** Each term's add sheet keeps its own draft, as the list opens it on one term. */
+export const draftKey = (termId: string) => `absence-new-${termId}`;
 
 /** Today, or the Monday after it on a weekend, as legacy's sheet started. */
 export const firstDay = (today: CivilTime.PlainDate) => {
@@ -82,19 +83,45 @@ export const startDays = (
     },
   );
 
-/** The days an absence from `start` may end on: up to its term's end, within `days`. */
-export const endDays = (
-  start: CivilTime.PlainDate,
-  term: Option.Option<Pick<AbsenceBook.TermAbsences, "dates">>,
-  days: Pickable.Days,
-): Pickable.Days => {
-  const end = Option.match(term, {
-    onNone: () => start,
-    onSome: ({ dates }) => earlier(dates.end, days.range.end),
+/**
+ * Whether the sheet can take a day of `term`, given the `startDays` of every term: its days among
+ * them, or why it can't. The device no longer holds a lesson of it (`Forgotten`), the school hasn't
+ * published its lessons yet (`Unpublished`), or the device holds no lesson at all (`NoLessons`).
+ */
+export type Reach = Data.TaggedEnum<{
+  Open: { readonly days: Pickable.Days };
+  Forgotten: {};
+  Unpublished: {};
+  NoLessons: {};
+}>;
+
+export const Reach = Data.taggedEnum<Reach>();
+
+export const reach = (
+  term: Pick<AbsenceBook.TermAbsences, "dates">,
+  days: Option.Option<Pickable.Days>,
+): Reach =>
+  Option.match(days, {
+    onNone: () => Reach.NoLessons(),
+    onSome: ({ range }) =>
+      CivilTime.order(term.dates.end, range.start) < 0
+        ? Reach.Forgotten()
+        : CivilTime.order(term.dates.start, range.end) > 0
+          ? Reach.Unpublished()
+          : Reach.Open({
+              days: {
+                range: {
+                  start: later(term.dates.start, range.start),
+                  end: earlier(term.dates.end, range.end),
+                },
+              },
+            }),
   });
 
-  return { range: { start, end: CivilTime.order(end, start) < 0 ? start : end } };
-};
+/** The days an absence from `start` may end on: up to the last of the term's `days`. */
+export const endDays = (start: CivilTime.PlainDate, days: Pickable.Days): Pickable.Days => ({
+  range: { start, end: later(days.range.end, start) },
+});
 
 const clamp = (day: CivilTime.PlainDate, { range }: Pickable.Days) =>
   CivilTime.order(day, range.start) < 0
@@ -103,35 +130,29 @@ const clamp = (day: CivilTime.PlainDate, { range }: Pickable.Days) =>
       ? range.end
       : day;
 
+// A past term's last day can be a weekend without lessons, so it opens on the Friday before.
+const opening = (today: CivilTime.PlainDate, days: Pickable.Days) => {
+  const day = clamp(firstDay(today), days);
+  const weekday = CivilTime.dayOfWeek(day);
+
+  return weekday <= 5 ? day : clamp(CivilTime.addDays(day, 5 - weekday), days);
+};
+
 /**
- * The sheet's values: the day the student picked, else today or the Monday after (`firstDay`)
- * within `days`. A picked day stays even once it is outside them, as a draft kept for weeks, and
- * `decode` then refuses it. The last day stays the first unless the student picked a later one in
- * the same term.
+ * The sheet's values for one term's `days`: the day the student picked, else today or the Monday
+ * after (`firstDay`) within them, so a past term starts on its last weekday. A picked day stays even
+ * once it is outside them, as a draft kept for weeks, and `decode` then refuses it. The last day
+ * stays the first unless the student picked a later one.
  */
-export const values = (
-  touched: Draft,
-  today: CivilTime.PlainDate,
-  terms: ReadonlyArray<AbsenceBook.TermAbsences>,
-  days: Pickable.Days,
-): Values => {
-  const start = touched.start ?? clamp(firstDay(today), days);
-  const until = endDays(start, termOf(terms, { start }), days);
+export const values = (touched: Draft, today: CivilTime.PlainDate, days: Pickable.Days): Values => {
+  const start = touched.start ?? opening(today, days);
+  const until = endDays(start, days);
 
   const end =
     touched.end !== undefined && Pickable.contains(until, touched.end) ? touched.end : start;
 
   return { start, end, reason: touched.reason ?? "" };
 };
-
-const asEntry = (term: AbsenceBook.TermAbsences) => ({ id: term.id, row: term });
-
-/** The term the days lie in. */
-export const termOf = (
-  terms: ReadonlyArray<AbsenceBook.TermAbsences>,
-  values: Pick<Values, "start">,
-): Option.Option<AbsenceBook.TermAbsences> =>
-  Option.map(Term.containing(terms.map(asEntry), values.start), (entry) => entry.row);
 
 /** A course the sheet offers, with what an absence would keep of it. */
 export interface Course extends Offered {
@@ -194,14 +215,14 @@ export interface Valid {
 const decodeReason = Schema.decodeUnknownOption(Absence.Reason);
 
 /**
- * The values as the mutator's arguments, or `None` without a term, a reason or a picked course,
- * as legacy's sheet kept "Speichern" disabled, or for a first day outside `days`, whose lessons
- * the device may no longer hold.
+ * The values as the mutator's arguments, or `None` without a reason or a picked course, as legacy's
+ * sheet kept "Speichern" disabled, or for a first day outside the term's `days`, whose lessons the
+ * device may no longer hold.
  */
 export const decode = (
   values: Values,
   days: Pickable.Days,
-  term: Option.Option<AbsenceBook.TermAbsences>,
+  term: Pick<AbsenceBook.TermAbsences, "id">,
   courses: ReadonlyArray<Course>,
 ): Option.Option<Valid> => {
   const picked = courses.flatMap((course) => (course.picked ? [course.missed] : []));
@@ -209,12 +230,11 @@ export const decode = (
   if (!CivilTime.contains(days.range, values.start)) return Option.none();
 
   return Option.all({
-    term,
     reason: decodeReason(values.reason),
     courses: Arr.match(picked, { onEmpty: Option.none, onNonEmpty: Option.some }),
   }).pipe(
-    Option.map(({ term: { id }, reason, courses: missed }) => ({
-      termId: Term.Id.make(id),
+    Option.map(({ reason, courses: missed }) => ({
+      termId: Term.Id.make(term.id),
       days: { start: values.start, end: values.end },
       reason,
       courses: missed,
