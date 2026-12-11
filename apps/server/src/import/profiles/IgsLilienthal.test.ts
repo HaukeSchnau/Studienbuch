@@ -52,55 +52,23 @@ describe("IgsLilienthal", () => {
   // In corpus v1 every event under one teacher was one of that teacher's courses on an outing,
   // and all but one of the others were seen by nearly every student of their classes.
   it.each([
-    {
-      name: "a lesson",
-      subject: Option.some("MA"),
-      teachers: ["LB"],
-      joined: false,
-      outing: false,
-    },
-    {
-      name: "a lesson without a teacher",
-      subject: Option.some("MA"),
-      teachers: [],
-      joined: false,
-      outing: false,
-    },
-    {
-      name: "a day for the whole school",
-      subject: Option.none(),
-      teachers: [],
-      joined: true,
-      outing: false,
-    },
-    {
-      name: "a project week",
-      subject: Option.none(),
-      teachers: ["LB", "LC"],
-      joined: true,
-      outing: false,
-    },
-    {
-      name: "one teacher's outing",
-      subject: Option.none(),
-      teachers: ["LB"],
-      joined: false,
-      outing: true,
-    },
-  ])(
-    "joins $name by class: $joined, an outing: $outing",
-    ({ subject, teachers, joined, outing }) => {
-      const profile = IgsLilienthal.profile;
+    { name: "a lesson", subject: Option.some("MA"), teachers: ["LB"], kind: "Own" },
+    { name: "a lesson without a teacher", subject: Option.some("MA"), teachers: [], kind: "Own" },
+    { name: "a day for the whole school", subject: Option.none(), teachers: [], kind: "Joined" },
+    { name: "a project week", subject: Option.none(), teachers: ["LB", "LC"], kind: "Joined" },
+    { name: "one teacher's outing", subject: Option.none(), teachers: ["LB"], kind: "Outing" },
+  ])("files $name as $kind", ({ subject, teachers, kind }) => {
+    assert.strictEqual(IgsLilienthal.profile.entryKind({ subject, teachers }), kind);
+  });
 
-      assert.deepStrictEqual(
-        {
-          joined: profile.joinedByClass({ subject, teachers }),
-          outing: profile.outing({ subject, teachers }),
-        },
-        { joined, outing },
-      );
-    },
-  );
+  it.each([
+    { week: "2026-W44", label: "B" },
+    { week: "2026-W45", label: "A" },
+    { week: "2026-W53", label: "A" },
+    { week: "2027-W01", label: "A" },
+  ])("labels $week $label", ({ week, label }) => {
+    assert.deepStrictEqual(IgsLilienthal.profile.weekLabel(week), Option.some(label));
+  });
 
   // The phrase comes out in the profile's spelling, so the row never holds what WebUntis sent.
   it.each([

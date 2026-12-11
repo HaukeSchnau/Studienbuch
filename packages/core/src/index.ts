@@ -1,5 +1,9 @@
 export { CivilTime } from "./civil-time/CivilTime.ts";
 
+export { Abitur } from "./grades/Abitur.ts";
+
+export { ExamSubjects } from "./grades/ExamSubjects.ts";
+
 export { Grade } from "./grades/Grade.ts";
 
 export { GradeRules } from "./grades/GradeRules.ts";
@@ -11,6 +15,8 @@ export { Standing } from "./grades/Standing.ts";
 export { Homework } from "./homework/Homework.ts";
 
 export { HomeworkDates } from "./homework/HomeworkDates.ts";
+
+export { CourseHistory } from "./notebook/CourseHistory.ts";
 
 export { Enrollment } from "./notebook/Enrollment.ts";
 

@@ -16,15 +16,23 @@ import {
 } from "@stu/core";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { IgsLilienthal } from "../import/profiles/IgsLilienthal.ts";
 import { Schools } from "../school/Schools.ts";
 
 export * as DemoSchool from "./DemoSchool.ts";
 
 export const id = School.Id.make("demo-schule");
 
-/** Every demo course is offered to this grade level, and Lena and Tom are in it. */
-export const gradeLevel = 11;
+/**
+ * Every demo course is offered to Jahrgang 11 and 12. Lena is in the Einführungsphase, and Tom in
+ * the Qualifikationsphase, whose Schnitt counts P1 and P2 twice.
+ */
+const gradeLevels = [11, 12] as const;
+
+/** Where a student joins by the dev shortcut: Lena's Jahrgang. */
+export const gradeLevel = gradeLevels[0];
 
 /** Niedersachsen's grade rules, grading from Jahrgang 8 as IGS Lilienthal does. */
 const school = {
@@ -220,7 +228,7 @@ export const today = Schools.today(school);
  * week, and three days off in the week after, which a seed in a later week moves along.
  */
 export const data = Effect.fn("DemoSchool.data")(function* (date: CivilTime.PlainDate) {
-  const simple = yield* Schools.simple({ id, school, today: date, gradeLevel, subjects });
+  const simple = yield* Schools.simple({ id, school, today: date, gradeLevels, subjects });
   const rooms = [...Object.values(staff).map(({ room }) => room), otherRoom];
   const monday = Timetable.schoolWeek(date);
   const weekId = CivilTime.isoWeek(monday);
@@ -236,8 +244,11 @@ export const data = Effect.fn("DemoSchool.data")(function* (date: CivilTime.Plai
         ]),
       ),
       rooms: Object.fromEntries(rooms.map((room) => [roomId(room), { name: room }])),
-      // Odd ISO weeks are A-weeks.
-      weekLabels: { [weekId]: { label: Number(weekId.slice(-2)) % 2 === 1 ? "A" : "B" } },
+      // Its weeks are labelled as IGS Lilienthal's.
+      weekLabels: Option.match(IgsLilienthal.profile.weekLabel(weekId), {
+        onNone: () => ({}),
+        onSome: (label) => ({ [weekId]: { label } }),
+      }),
       closures: {
         "demo-ferien": {
           name: "Ferien",
@@ -263,6 +274,7 @@ export interface Persona {
   readonly account: string;
   readonly email: string;
   readonly notebook: Notebook.Id;
+  readonly gradeLevel: (typeof gradeLevels)[number];
   readonly courses: ReadonlyArray<Course.Id>;
 }
 
@@ -276,12 +288,14 @@ export const personas: Readonly<Record<Demo.Persona, Persona>> = {
     account: Demo.accounts.lena,
     email: `lena@${Demo.emailDomain}`,
     notebook: Notebook.Id.make("demo-lena"),
+    gradeLevel,
     courses: (["ma", "de", "en", "bi", "ge", "ku", "sp"] as const).map(course),
   },
   tom: {
     account: Demo.accounts.tom,
     email: `tom@${Demo.emailDomain}`,
     notebook: Notebook.Id.make("demo-tom"),
+    gradeLevel: 12,
     courses: (["ma", "de", "en", "ch", "pw", "mu", "sp"] as const).map(course),
   },
 };
@@ -289,6 +303,6 @@ export const personas: Readonly<Record<Demo.Persona, Persona>> = {
 /** The persona's course choice in `term`. */
 export const choice = (persona: Persona, term: Term.Id): Schools.Choice => ({
   termId: term,
-  gradeLevel,
+  gradeLevel: persona.gradeLevel,
   courseIds: [...persona.courses].toSorted(),
 });

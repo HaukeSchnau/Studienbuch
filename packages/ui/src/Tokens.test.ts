@@ -21,9 +21,11 @@ const contrast = (foreground: string, background: string) => {
 
 const white = "#FFFFFF";
 
-// Body text needs 4.5:1. Text of at least 24 px, or 19 px bold, needs 3:1.
+// Body text needs 4.5:1. Text of at least 24 px, or 19 px bold, needs 3:1, and so does the edge
+// that shows where a control is (WCAG 1.4.11).
 const body = 4.5;
 const large = 3;
+const edge = 3;
 
 // The pairs of design-language.md's contrast table, against the WCAG minimum rather than the
 // measured ratio, so a token can move as long as it stays readable.
@@ -39,7 +41,7 @@ const pairs = (palette: Tokens.Palette, scheme: Tokens.Scheme) =>
     ["onAccent on accent", palette.onAccent, palette.accent, body],
     ["onAction on action", palette.onAction, palette.action, body],
     ["white on hero", white, palette.hero, scheme === "light" ? large : body],
-    ["white on panel", white, palette.panel, large],
+    ["white on panel", white, palette.panel, body],
     ["panelTitle on panelCard", palette.panelTitle, palette.panelCard, body],
     ["panelDue on panelCard", palette.panelDue, palette.panelCard, body],
     ["panelSoft on panelCard", palette.panelSoft, palette.panelCard, body],
@@ -47,6 +49,9 @@ const pairs = (palette: Tokens.Palette, scheme: Tokens.Scheme) =>
     ["warning on warningTint", palette.warning, palette.warningTint, body],
     ["noteInk on note", palette.noteInk, palette.note, body],
     ["onHomework on homework", palette.onHomework, palette.homework, body],
+    // A field fills with the canvas and sits on a card.
+    ["fieldEdge on surface", palette.fieldEdge, palette.surface, edge],
+    ["fieldEdge on canvas", palette.fieldEdge, palette.canvas, edge],
     ...Object.entries(Tokens.subject).flatMap(([slot, colors]) => {
       const [text, tint] =
         scheme === "light" ? [colors.text, colors.tint] : [colors.textDark, colors.tintDark];

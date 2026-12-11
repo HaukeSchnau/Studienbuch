@@ -35,6 +35,9 @@ const sentences = {
   // The device refuses this itself: the row came from a newer app, or its key is locked here.
   "SyncClient.Unreadable":
     "Dieses Gerät kann den Eintrag noch nicht lesen. Entsperr dein Notizbuch oder aktualisiere die App und versuch es noch einmal.",
+  // The device refuses this itself when a mutator gives rows of two tables one id, which is a bug.
+  "SyncClient.IdTaken":
+    "Diese Änderung hätte einen anderen Eintrag überschrieben, weil die App beiden dieselbe ID gibt. Das ist ein Fehler in der App.",
   // On the sign-in screen, after the device wiped itself.
   "Sync.DeviceRevoked":
     "Dieses Gerät wurde auf einem anderen Gerät entfernt. Seine Daten wurden gelöscht.",

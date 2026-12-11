@@ -193,7 +193,7 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
     );
 
     it.effect(
-      "seals each notebook's profile, homework and grades so the persona's own key opens them",
+      "seals each notebook's profile, homework, grades and Kurswahl so the persona's key opens them",
       () =>
         Effect.gen(function* () {
           yield* seedWith({});
@@ -210,6 +210,7 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
             ),
             lenasKlausur: lena.filter((row) => row.includes("Stochastik")),
             grades: [lena, tom].map((rows) => rows.filter((row) => row.startsWith("Grade")).length),
+            tomsHistory: tom.filter((row) => row.startsWith("CourseHistory")),
           }).toEqual({
             lena: ['NotebookProfile {"displayName":"Lena"}'],
             tom: ['NotebookProfile {"displayName":"Tom"}'],
@@ -222,6 +223,9 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
               'Grade {"courseId":"ma-1","date":"1969-11-02","kind":"Written","note":"Stochastik","termId":"1969-1","value":12}',
             ],
             grades: [14, 7],
+            tomsHistory: [
+              'CourseHistory {"enrollments":[{"courseIds":["ch-1","de-1","en-1","ma-1","mu-1","pw-1","sp-1"],"gradeLevel":12,"termId":"1969-1"}]}',
+            ],
           });
         }),
     );

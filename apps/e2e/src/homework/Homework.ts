@@ -23,7 +23,7 @@ export const save = (form: Locator) => form.getByRole("button", { name: "Speiche
  * names it, such as "Freitag, 15. Januar".
  */
 export const pickDue = async (form: Locator): Promise<string> => {
-  await form.getByRole("button", { name: "Abgabetermin wählen" }).click();
+  await form.getByRole("button", { name: "Datum wählen, Abgabetermin" }).click();
   await form.getByRole("button", { name: "Nächster Monat" }).click();
   const day = form.getByRole("button", { name: /, 15\. / });
   const due = (await day.getAttribute("aria-label")) ?? "";

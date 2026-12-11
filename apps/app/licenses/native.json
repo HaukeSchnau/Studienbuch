@@ -1,0 +1,767 @@
+{
+  "reviewed": [
+    "@expo/dom-webview",
+    "@expo/log-box",
+    "@journeyapps/wa-sqlite",
+    "@react-native-masked-view/masked-view",
+    "app-cover",
+    "device-files",
+    "expo",
+    "expo-asset",
+    "expo-constants",
+    "expo-eas-client",
+    "expo-file-system",
+    "expo-font",
+    "expo-glass-effect",
+    "expo-json-utils",
+    "expo-keep-awake",
+    "expo-linking",
+    "expo-local-authentication",
+    "expo-manifests",
+    "expo-modules-core",
+    "expo-modules-jsi",
+    "expo-network",
+    "expo-router",
+    "expo-secure-store",
+    "expo-splash-screen",
+    "expo-sqlite",
+    "expo-status-bar",
+    "expo-structured-headers",
+    "expo-symbols",
+    "expo-system-ui",
+    "expo-updates",
+    "expo-updates-interface",
+    "react-native-gesture-handler",
+    "react-native-nitro-modules",
+    "react-native-passkeys",
+    "react-native-quick-base64",
+    "react-native-quick-crypto",
+    "react-native-reanimated",
+    "react-native-safe-area-context",
+    "react-native-screens",
+    "react-native-svg",
+    "react-native-worklets",
+    "recovery-code"
+  ],
+  "libraries": [
+    {
+      "name": "SQLite",
+      "version": "3.53.0",
+      "license": "blessing",
+      "author": "D. Richard Hipp",
+      "platforms": ["web"],
+      "from": "@journeyapps/wa-sqlite's mc-wa-sqlite.wasm, the web export's only wasm file",
+      "texts": ["https://raw.githubusercontent.com/sqlite/sqlite/version-3.53.0/LICENSE.md"]
+    },
+    {
+      "name": "SQLite3 Multiple Ciphers",
+      "version": "2.3.3",
+      "license": "MIT",
+      "author": "Ulrich Telle",
+      "platforms": ["web"],
+      "from": "mc-wa-sqlite.wasm (MC_SQLITE_VERSION in powersync-ja/wa-sqlite's Makefile); its SHA-2 code is Olivier Gay's",
+      "texts": [
+        "https://raw.githubusercontent.com/utelle/SQLite3MultipleCiphers/v2.3.3/LICENSE",
+        "licenses/sqlite3mc-sha2.txt"
+      ]
+    },
+    {
+      "name": "libaegis",
+      "version": null,
+      "license": "MIT",
+      "author": "Frank Denis",
+      "platforms": ["web"],
+      "from": "mc-wa-sqlite.wasm: SQLite3 Multiple Ciphers compiles src/aegis in when HAVE_CIPHER_AEGIS is on, as by default",
+      "texts": ["https://raw.githubusercontent.com/jedisct1/libaegis/0.9.1/LICENSE"]
+    },
+    {
+      "name": "Argon2",
+      "version": "20190702",
+      "license": "CC0-1.0 OR Apache-2.0",
+      "author": "Daniel Dinu, Dmitry Khovratovich, Jean-Philippe Aumasson, Samuel Neves",
+      "platforms": ["web"],
+      "from": "mc-wa-sqlite.wasm: SQLite3 Multiple Ciphers compiles src/argon2 in with AEGIS",
+      "texts": ["https://raw.githubusercontent.com/P-H-C/phc-winner-argon2/20190702/LICENSE"]
+    },
+    {
+      "name": "PowerSync SQLite Core",
+      "version": "0.5.5",
+      "license": "Apache-2.0",
+      "author": "Journey Mobile, Inc.",
+      "platforms": ["web"],
+      "from": "mc-wa-sqlite.wasm (powersync-version in @journeyapps/wa-sqlite)",
+      "texts": [
+        "https://raw.githubusercontent.com/powersync-ja/powersync-sqlite-core/v0.5.5/LICENSE",
+        "https://raw.githubusercontent.com/powersync-ja/powersync-sqlite-core/v0.5.5/NOTICE"
+      ]
+    },
+    {
+      "name": "Rust core and alloc",
+      "version": "nightly-2026-04-10",
+      "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
+      "author": "The Rust Project Contributors",
+      "platforms": ["web"],
+      "from": "PowerSync SQLite Core's libpowersync-wasm.a, built with -Z build-std=panic_abort,core,alloc (tool/build_wasm.sh, rust-toolchain.toml)",
+      "texts": [
+        "https://raw.githubusercontent.com/rust-lang/rust/1.95.0/LICENSE-MIT",
+        "https://raw.githubusercontent.com/rust-lang/rust/1.95.0/LICENSES/Unicode-3.0.txt"
+      ]
+    },
+    {
+      "name": "bytes",
+      "version": "1.12.1",
+      "license": "MIT",
+      "author": null,
+      "platforms": ["web"],
+      "from": "PowerSync SQLite Core: cargo tree --locked -p powersync_loadable --no-default-features --features 'static nightly' -e normal,no-proc-macro --target wasm32-unknown-unknown, as tool/build_wasm.sh builds it",
+      "texts": ["https://raw.githubusercontent.com/tokio-rs/bytes/v1.12.1/LICENSE"]
+    },
+    {
+      "name": "const_format",
+      "version": "0.2.36",
+      "license": "Zlib",
+      "author": null,
+      "platforms": ["web"],
+      "from": "PowerSync SQLite Core's crates",
+      "texts": [
+        "https://raw.githubusercontent.com/rodrimati1992/const_format_crates/0.2.36/LICENSE-ZLIB.md"
+      ]
+    },
+    {
+      "name": "itoa",
+      "version": "1.0.18",
+      "license": "MIT OR Apache-2.0",
+      "author": "David Tolnay",
+      "platforms": ["web"],
+      "from": "PowerSync SQLite Core's crates",
+      "texts": ["https://raw.githubusercontent.com/dtolnay/itoa/1.0.18/LICENSE-MIT"]
+    },
+    {
+      "name": "konst",
+      "version": "0.2.20",
+      "license": "Zlib",
+      "author": null,
+      "platforms": ["web"],
+      "from": "PowerSync SQLite Core's crates",
+      "texts": ["https://raw.githubusercontent.com/rodrimati1992/konst/0.2.20/LICENSE-ZLIB.md"]
+    },
+    {
+      "name": "memchr",
+      "version": "2.8.3",
+      "license": "Unlicense OR MIT",
+      "author": "Andrew Gallant",
+      "platforms": ["web"],
+      "from": "PowerSync SQLite Core's crates",
+      "texts": ["https://raw.githubusercontent.com/BurntSushi/memchr/2.8.3/LICENSE-MIT"]
+    },
+    {
+      "name": "num-traits",
+      "version": "0.2.19",
+      "license": "MIT OR Apache-2.0",
+      "author": null,
+      "platforms": ["web"],
+      "from": "PowerSync SQLite Core's crates",
+      "texts": [
+        "https://raw.githubusercontent.com/rust-num/num-traits/num-traits-0.2.19/LICENSE-MIT"
+      ]
+    },
+    {
+      "name": "rustc-hash",
+      "version": "2.1.3",
+      "license": "Apache-2.0 OR MIT",
+      "author": null,
+      "platforms": ["web"],
+      "from": "PowerSync SQLite Core's crates",
+      "texts": ["https://raw.githubusercontent.com/rust-lang/rustc-hash/v2.1.3/LICENSE-MIT"]
+    },
+    {
+      "name": "serde",
+      "version": "1.0.229",
+      "license": "MIT OR Apache-2.0",
+      "author": null,
+      "platforms": ["web"],
+      "from": "PowerSync SQLite Core's crates, with serde_core",
+      "texts": ["https://raw.githubusercontent.com/serde-rs/serde/v1.0.229/LICENSE-MIT"]
+    },
+    {
+      "name": "serde_json",
+      "version": "1.0.151",
+      "license": "MIT OR Apache-2.0",
+      "author": null,
+      "platforms": ["web"],
+      "from": "PowerSync SQLite Core's crates",
+      "texts": ["https://raw.githubusercontent.com/serde-rs/json/v1.0.151/LICENSE-MIT"]
+    },
+    {
+      "name": "serde_with",
+      "version": "3.22.0",
+      "license": "MIT OR Apache-2.0",
+      "author": "Jonas Bushart",
+      "platforms": ["web"],
+      "from": "PowerSync SQLite Core's crates",
+      "texts": ["https://raw.githubusercontent.com/jonasbb/serde_with/v3.22.0/LICENSE-MIT"]
+    },
+    {
+      "name": "thiserror",
+      "version": "2.0.20",
+      "license": "MIT OR Apache-2.0",
+      "author": "David Tolnay",
+      "platforms": ["web"],
+      "from": "PowerSync SQLite Core's crates",
+      "texts": ["https://raw.githubusercontent.com/dtolnay/thiserror/2.0.20/LICENSE-MIT"]
+    },
+    {
+      "name": "uuid",
+      "version": "1.24.0",
+      "license": "Apache-2.0 OR MIT",
+      "author": null,
+      "platforms": ["web"],
+      "from": "PowerSync SQLite Core's crates",
+      "texts": ["https://raw.githubusercontent.com/uuid-rs/uuid/v1.24.0/LICENSE-MIT"]
+    },
+    {
+      "name": "zmij",
+      "version": "1.0.23",
+      "license": "MIT",
+      "author": "David Tolnay",
+      "platforms": ["web"],
+      "from": "PowerSync SQLite Core's crates",
+      "texts": ["https://raw.githubusercontent.com/dtolnay/zmij/1.0.23/LICENSE-MIT"]
+    },
+    {
+      "name": "Emscripten",
+      "version": "4.0.9",
+      "license": "MIT OR NCSA",
+      "author": "Emscripten authors",
+      "platforms": ["web"],
+      "from": "mc-wa-sqlite.wasm's runtime and its C library, musl (EM_VERSION in powersync-ja/wa-sqlite's CI)",
+      "texts": [
+        "https://raw.githubusercontent.com/emscripten-core/emscripten/4.0.9/LICENSE",
+        "https://raw.githubusercontent.com/emscripten-core/emscripten/4.0.9/system/lib/libc/musl/COPYRIGHT"
+      ]
+    },
+    {
+      "name": "react-helmet-async",
+      "version": null,
+      "license": "Apache-2.0",
+      "author": null,
+      "platforms": ["web"],
+      "from": "expo-router/vendor/react-helmet-async, in the web bundle's source map",
+      "texts": ["node_modules/expo-router/vendor/react-helmet-async/LICENSE"]
+    },
+    {
+      "name": "SQLCipher",
+      "version": "4.17.0",
+      "license": "BSD-3-Clause",
+      "author": "Zetetic LLC",
+      "platforms": ["ios", "android"],
+      "from": "expo-sqlite/vendor/sqlcipher, compiled when app.config.ts sets useSQLCipher",
+      "texts": ["https://raw.githubusercontent.com/sqlcipher/sqlcipher/v4.17.0/LICENSE.md"]
+    },
+    {
+      "name": "SQLite",
+      "version": "3.53.3",
+      "license": "blessing",
+      "author": "D. Richard Hipp",
+      "platforms": ["ios", "android"],
+      "from": "expo-sqlite/vendor/sqlcipher/sqlite3.c, the amalgamation SQLCipher builds on",
+      "texts": ["https://raw.githubusercontent.com/sqlite/sqlite/version-3.53.3/LICENSE.md"]
+    },
+    {
+      "name": "OpenSSL",
+      "version": "3.6.2",
+      "license": "Apache-2.0",
+      "author": "The OpenSSL Project Authors",
+      "platforms": ["ios", "android"],
+      "from": "react-native-quick-crypto: QuickCrypto.podspec downloads QuickCryptoOpenSSL; Gradle io.github.ronickg:openssl-static",
+      "texts": ["https://raw.githubusercontent.com/openssl/openssl/openssl-3.6.2/LICENSE.txt"]
+    },
+    {
+      "name": "OpenSSL",
+      "version": "3.3.2",
+      "license": "Apache-2.0",
+      "author": "The OpenSSL Project Authors",
+      "platforms": ["android"],
+      "from": "libcrypto.so in the APK, for SQLCipher: expo-sqlite's io.github.ronickg:openssl",
+      "texts": ["https://raw.githubusercontent.com/openssl/openssl/openssl-3.3.2/LICENSE.txt"]
+    },
+    {
+      "name": "ncrypto",
+      "version": "1.1.4",
+      "license": "MIT",
+      "author": "Node.js",
+      "platforms": ["ios", "android"],
+      "from": "react-native-quick-crypto/deps/ncrypto",
+      "texts": ["node_modules/react-native-quick-crypto/deps/ncrypto/LICENSE"]
+    },
+    {
+      "name": "simdutf",
+      "version": "8.2.0",
+      "license": "Apache-2.0 OR MIT",
+      "author": null,
+      "platforms": ["ios", "android"],
+      "from": "react-native-quick-crypto/deps/simdutf",
+      "texts": ["node_modules/react-native-quick-crypto/deps/simdutf/LICENSE-MIT"]
+    },
+    {
+      "name": "BLAKE3",
+      "version": "1.8.5",
+      "license": "CC0-1.0 OR Apache-2.0",
+      "author": null,
+      "platforms": ["ios", "android"],
+      "from": "react-native-quick-crypto/deps/blake3",
+      "texts": ["node_modules/react-native-quick-crypto/deps/blake3/LICENSE_CC0"]
+    },
+    {
+      "name": "fastpbkdf2",
+      "version": null,
+      "license": "CC0-1.0",
+      "author": "Joseph Birr-Pixton",
+      "platforms": ["ios", "android"],
+      "from": "react-native-quick-crypto/deps/fastpbkdf2",
+      "texts": [
+        "https://raw.githubusercontent.com/ctz/fastpbkdf2/3c568957de1d26a3811deba4a0ce1895731ce9a4/LICENSE"
+      ]
+    },
+    {
+      "name": "bspatch",
+      "version": null,
+      "license": "BSD-2-Clause",
+      "author": "Colin Percival",
+      "platforms": ["ios", "android"],
+      "from": "expo-updates/vendor/bspatch",
+      "texts": ["node_modules/expo-updates/vendor/bspatch/LICENSE"]
+    },
+    {
+      "name": "bzip2",
+      "version": "1.0.8",
+      "license": "bzip2-1.0.6",
+      "author": "Julian Seward",
+      "platforms": ["android"],
+      "from": "expo-updates/android/src/main/cpp/third-party/bzip2",
+      "texts": ["node_modules/expo-updates/android/src/main/cpp/third-party/bzip2/LICENSE"]
+    },
+    {
+      "name": "Hermes",
+      "version": "260318099.0.4",
+      "license": "MIT",
+      "author": "Meta Platforms, Inc.",
+      "platforms": ["ios", "android"],
+      "from": "Podfile.lock hermes-engine; Gradle com.facebook.hermes:hermes-android",
+      "texts": ["https://raw.githubusercontent.com/facebook/hermes/hermes-v260318099.0.4/LICENSE"]
+    },
+    {
+      "name": "Folly",
+      "version": "2024.11.18.00",
+      "license": "Apache-2.0",
+      "author": "Meta Platforms, Inc.",
+      "platforms": ["ios", "android"],
+      "from": "React Native: Podfile.lock RCT-Folly (ReactNativeDependencies); libreactnative.so (folly in react-native/gradle/libs.versions.toml)",
+      "texts": ["https://raw.githubusercontent.com/facebook/folly/v2024.11.18.00/LICENSE"]
+    },
+    {
+      "name": "Boost",
+      "version": "1.84.0",
+      "license": "BSL-1.0",
+      "author": null,
+      "platforms": ["ios"],
+      "from": "React Native: Podfile.lock boost (ReactNativeDependencies)",
+      "texts": ["https://raw.githubusercontent.com/boostorg/boost/boost-1.84.0/LICENSE_1_0.txt"]
+    },
+    {
+      "name": "Boost",
+      "version": "1.83.0",
+      "license": "BSL-1.0",
+      "author": null,
+      "platforms": ["android"],
+      "from": "React Native: boost in react-native/gradle/libs.versions.toml",
+      "texts": ["https://raw.githubusercontent.com/boostorg/boost/boost-1.83.0/LICENSE_1_0.txt"]
+    },
+    {
+      "name": "double-conversion",
+      "version": "1.1.6",
+      "license": "BSD-3-Clause",
+      "author": "Google Inc.",
+      "platforms": ["ios", "android"],
+      "from": "React Native: Podfile.lock DoubleConversion; react-native/gradle/libs.versions.toml",
+      "texts": ["https://raw.githubusercontent.com/google/double-conversion/v1.1.6/LICENSE"]
+    },
+    {
+      "name": "fast_float",
+      "version": "8.0.0",
+      "license": "MIT OR Apache-2.0 OR BSL-1.0",
+      "author": null,
+      "platforms": ["ios", "android"],
+      "from": "React Native: Podfile.lock fast_float; react-native/gradle/libs.versions.toml",
+      "texts": ["https://raw.githubusercontent.com/fastfloat/fast_float/v8.0.0/LICENSE-MIT"]
+    },
+    {
+      "name": "fmt",
+      "version": "12.1.0",
+      "license": "MIT",
+      "author": "Victor Zverovich",
+      "platforms": ["ios", "android"],
+      "from": "React Native: Podfile.lock fmt; react-native/gradle/libs.versions.toml",
+      "texts": ["https://raw.githubusercontent.com/fmtlib/fmt/12.1.0/LICENSE"]
+    },
+    {
+      "name": "glog",
+      "version": "0.3.5",
+      "license": "BSD-3-Clause",
+      "author": "Google Inc.",
+      "platforms": ["ios", "android"],
+      "from": "React Native: Podfile.lock glog; react-native/gradle/libs.versions.toml",
+      "texts": ["https://raw.githubusercontent.com/google/glog/v0.3.5/COPYING"]
+    },
+    {
+      "name": "SocketRocket",
+      "version": "0.7.1",
+      "license": "BSD-3-Clause",
+      "author": "Meta Platforms, Inc.",
+      "platforms": ["ios"],
+      "from": "React Native: Podfile.lock SocketRocket (ReactNativeDependencies)",
+      "texts": [
+        "https://raw.githubusercontent.com/facebookincubator/SocketRocket/0.7.1/LICENSE",
+        "https://raw.githubusercontent.com/facebookincubator/SocketRocket/0.7.1/PATENTS"
+      ]
+    },
+    {
+      "name": "Reachability.swift",
+      "version": "5.2.4",
+      "license": "MIT",
+      "author": "Ashley Mills",
+      "platforms": ["ios"],
+      "from": "Podfile.lock ReachabilitySwift, which EXUpdates (expo-updates) depends on",
+      "texts": ["https://raw.githubusercontent.com/ashleymills/Reachability.swift/v5.2.4/LICENSE"]
+    },
+    {
+      "name": "LLVM libc++",
+      "version": "NDK 27.1.12297006",
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "author": "LLVM Project",
+      "platforms": ["android"],
+      "from": "libc++_shared.so in the APK, from the NDK (ndkVersion in react-native/gradle/libs.versions.toml, LLVM 18)",
+      "texts": [
+        "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-18.1.0/libcxx/LICENSE.TXT"
+      ]
+    },
+    {
+      "name": "AndroidX",
+      "version": null,
+      "license": "Apache-2.0",
+      "author": "The Android Open Source Project",
+      "platforms": ["android"],
+      "from": "Gradle androidx.*",
+      "texts": ["https://www.apache.org/licenses/LICENSE-2.0.txt"]
+    },
+    {
+      "name": "Material Components for Android",
+      "version": "1.13.0",
+      "license": "Apache-2.0",
+      "author": "Google LLC",
+      "platforms": ["android"],
+      "from": "Gradle com.google.android.material:material",
+      "texts": [
+        "https://raw.githubusercontent.com/material-components/material-components-android/1.13.0/LICENSE"
+      ]
+    },
+    {
+      "name": "Google Play services",
+      "version": null,
+      "license": "Android Software Development Kit License",
+      "author": "Google LLC",
+      "platforms": ["android"],
+      "from": "Gradle com.google.android.gms:play-services-* and com.google.android.libraries.identity.googleid, for react-native-passkeys and recovery-code; the text is the AARs' third_party_licenses",
+      "texts": ["licenses/google-play-services.txt"]
+    },
+    {
+      "name": "Kotlin",
+      "version": "2.2.20",
+      "license": "Apache-2.0",
+      "author": "JetBrains s.r.o.",
+      "platforms": ["android"],
+      "from": "Gradle org.jetbrains.kotlin:kotlin-stdlib, kotlin-reflect",
+      "texts": [
+        "https://raw.githubusercontent.com/JetBrains/kotlin/v2.2.20/license/LICENSE.txt",
+        "https://raw.githubusercontent.com/JetBrains/kotlin/v2.2.20/license/NOTICE.txt"
+      ]
+    },
+    {
+      "name": "kotlinx.coroutines",
+      "version": "1.10.2",
+      "license": "Apache-2.0",
+      "author": "JetBrains s.r.o.",
+      "platforms": ["android"],
+      "from": "Gradle org.jetbrains.kotlinx:kotlinx-coroutines-*",
+      "texts": ["https://raw.githubusercontent.com/Kotlin/kotlinx.coroutines/1.10.2/LICENSE.txt"]
+    },
+    {
+      "name": "JetBrains Java Annotations",
+      "version": "23.0.0",
+      "license": "Apache-2.0",
+      "author": "JetBrains s.r.o.",
+      "platforms": ["android"],
+      "from": "Gradle org.jetbrains:annotations",
+      "texts": ["https://raw.githubusercontent.com/JetBrains/java-annotations/23.0.0/LICENSE.txt"]
+    },
+    {
+      "name": "Fresco",
+      "version": "3.7.0",
+      "license": "MIT",
+      "author": "Meta Platforms, Inc.",
+      "platforms": ["android"],
+      "from": "Gradle com.facebook.fresco:*, from React Native",
+      "texts": ["https://raw.githubusercontent.com/facebook/fresco/v3.7.0/LICENSE"]
+    },
+    {
+      "name": "libjpeg-turbo",
+      "version": "2.1.5.1",
+      "license": "IJG AND BSD-3-Clause AND Zlib",
+      "author": "The libjpeg-turbo Project",
+      "platforms": ["android"],
+      "from": "Fresco's libnative-imagetranscoder.so (LIBJPEG_TURBO_VERSION in Fresco's gradle.properties)",
+      "texts": [
+        "https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/2.1.5.1/LICENSE.md",
+        "https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/2.1.5.1/README.ijg"
+      ]
+    },
+    {
+      "name": "libwebp",
+      "version": "1.3.2",
+      "license": "BSD-3-Clause",
+      "author": "Google Inc.",
+      "platforms": ["android"],
+      "from": "Fresco's libstatic-webp.so (LIBWEBP_VERSION in Fresco's gradle.properties)",
+      "texts": [
+        "https://raw.githubusercontent.com/webmproject/libwebp/v1.3.2/COPYING",
+        "https://raw.githubusercontent.com/webmproject/libwebp/v1.3.2/PATENTS"
+      ]
+    },
+    {
+      "name": "GIFLIB",
+      "version": "5.2.1",
+      "license": "MIT",
+      "author": "Eric S. Raymond",
+      "platforms": ["android"],
+      "from": "Fresco's libgifimage.so (GIFLIB_VERSION in Fresco's gradle.properties)",
+      "texts": ["https://sourceforge.net/p/giflib/code/ci/5.2.1/tree/COPYING?format=raw"]
+    },
+    {
+      "name": "SoLoader",
+      "version": "0.12.1",
+      "license": "Apache-2.0",
+      "author": "Meta Platforms, Inc.",
+      "platforms": ["android"],
+      "from": "Gradle com.facebook.soloader:*",
+      "texts": ["https://raw.githubusercontent.com/facebook/SoLoader/v0.12.1/LICENSE"]
+    },
+    {
+      "name": "fbjni",
+      "version": "0.7.0",
+      "license": "Apache-2.0",
+      "author": "Meta Platforms, Inc.",
+      "platforms": ["android"],
+      "from": "Gradle com.facebook.fbjni:fbjni",
+      "texts": ["https://raw.githubusercontent.com/facebookincubator/fbjni/v0.7.0/LICENSE"]
+    },
+    {
+      "name": "OkHttp",
+      "version": "4.9.2",
+      "license": "Apache-2.0 AND MPL-2.0",
+      "author": "Square, Inc.",
+      "platforms": ["android"],
+      "from": "Gradle com.squareup.okhttp3:*; its publicsuffixes.gz is the Public Suffix List (MPL-2.0)",
+      "texts": [
+        "https://raw.githubusercontent.com/square/okhttp/parent-4.9.2/LICENSE.txt",
+        "https://raw.githubusercontent.com/square/okhttp/parent-4.9.2/okhttp/src/main/resources/okhttp3/internal/publicsuffix/NOTICE",
+        "licenses/okhttp-public-suffix-list.txt",
+        "https://www.mozilla.org/media/MPL/2.0/index.txt"
+      ]
+    },
+    {
+      "name": "Okio",
+      "version": "3.16.0",
+      "license": "Apache-2.0",
+      "author": "Square, Inc.",
+      "platforms": ["android"],
+      "from": "Gradle com.squareup.okio:*",
+      "texts": ["https://raw.githubusercontent.com/square/okio/parent-3.16.0/LICENSE.txt"]
+    },
+    {
+      "name": "zstd-kmp",
+      "version": "0.4.0",
+      "license": "Apache-2.0",
+      "author": "Square, Inc.",
+      "platforms": ["android"],
+      "from": "Gradle com.squareup.zstd:*",
+      "texts": ["https://raw.githubusercontent.com/square/zstd-kmp/parent-0.4.0/LICENSE"]
+    },
+    {
+      "name": "Zstandard",
+      "version": "1.5.8",
+      "license": "BSD-3-Clause",
+      "author": "Meta Platforms, Inc.",
+      "platforms": ["android"],
+      "from": "zstd-kmp's libzstd-kmp.so, its zstd submodule at parent-0.4.0",
+      "texts": [
+        "https://raw.githubusercontent.com/facebook/zstd/1dbc2e09084e843f6c0dcc2d0791610015c50979/LICENSE"
+      ]
+    },
+    {
+      "name": "Gson",
+      "version": "2.8.9",
+      "license": "Apache-2.0",
+      "author": "Google Inc.",
+      "platforms": ["android"],
+      "from": "Gradle com.google.code.gson:gson",
+      "texts": ["https://raw.githubusercontent.com/google/gson/gson-parent-2.8.9/LICENSE"]
+    },
+    {
+      "name": "Guava ListenableFuture",
+      "version": "1.0",
+      "license": "Apache-2.0",
+      "author": "Google Inc.",
+      "platforms": ["android"],
+      "from": "Gradle com.google.guava:listenablefuture",
+      "texts": ["https://www.apache.org/licenses/LICENSE-2.0.txt"]
+    },
+    {
+      "name": "Error Prone annotations",
+      "version": "2.15.0",
+      "license": "Apache-2.0",
+      "author": "Google Inc.",
+      "platforms": ["android"],
+      "from": "Gradle com.google.errorprone:error_prone_annotations",
+      "texts": ["https://raw.githubusercontent.com/google/error-prone/v2.15.0/COPYING"]
+    },
+    {
+      "name": "JSR 305",
+      "version": "3.0.2",
+      "license": "Apache-2.0",
+      "author": null,
+      "platforms": ["android"],
+      "from": "Gradle com.google.code.findbugs:jsr305, whose POM names Apache-2.0",
+      "texts": ["https://www.apache.org/licenses/LICENSE-2.0.txt"]
+    },
+    {
+      "name": "javax.inject",
+      "version": "1",
+      "license": "Apache-2.0",
+      "author": "The JSR-330 Expert Group",
+      "platforms": ["android"],
+      "from": "Gradle javax.inject:javax.inject",
+      "texts": ["https://www.apache.org/licenses/LICENSE-2.0.txt"]
+    },
+    {
+      "name": "JSpecify",
+      "version": "1.0.0",
+      "license": "Apache-2.0",
+      "author": "The JSpecify Authors",
+      "platforms": ["android"],
+      "from": "Gradle org.jspecify:jspecify",
+      "texts": ["https://raw.githubusercontent.com/jspecify/jspecify/v1.0.0/LICENSE"]
+    },
+    {
+      "name": "Bolts",
+      "version": "1.4.0",
+      "license": "BSD-3-Clause",
+      "author": "Facebook, Inc.",
+      "platforms": ["android"],
+      "from": "Gradle com.parse.bolts:bolts-tasks, from Fresco",
+      "texts": ["https://raw.githubusercontent.com/BoltsFramework/Bolts-Android/1.4.0/LICENSE"]
+    },
+    {
+      "name": "Apache Commons Codec",
+      "version": "1.10",
+      "license": "Apache-2.0",
+      "author": "The Apache Software Foundation",
+      "platforms": ["android"],
+      "from": "Gradle commons-codec:commons-codec",
+      "texts": [
+        "https://raw.githubusercontent.com/apache/commons-codec/1.10/LICENSE.txt",
+        "https://raw.githubusercontent.com/apache/commons-codec/1.10/NOTICE.txt"
+      ]
+    },
+    {
+      "name": "Apache Commons IO",
+      "version": "1.4",
+      "license": "Apache-2.0",
+      "author": "The Apache Software Foundation",
+      "platforms": ["android"],
+      "from": "Gradle commons-io:commons-io",
+      "texts": [
+        "https://raw.githubusercontent.com/apache/commons-io/commons-io-1.4/LICENSE.txt",
+        "https://raw.githubusercontent.com/apache/commons-io/commons-io-1.4/NOTICE.txt"
+      ]
+    },
+    {
+      "name": "Bouncy Castle",
+      "version": "1.81",
+      "license": "MIT",
+      "author": "The Legion of the Bouncy Castle Inc.",
+      "platforms": ["android"],
+      "from": "Gradle org.bouncycastle:bcprov-jdk15to18, bcutil-jdk15to18",
+      "texts": ["https://raw.githubusercontent.com/bcgit/bc-java/r1rv81/LICENSE.md"]
+    },
+    {
+      "name": "Brotli",
+      "version": "0.1.2",
+      "license": "MIT",
+      "author": "The Brotli Authors",
+      "platforms": ["android"],
+      "from": "Gradle org.brotli:dec",
+      "texts": ["https://raw.githubusercontent.com/google/brotli/v1.0.0/LICENSE"]
+    },
+    {
+      "name": "Infer annotations",
+      "version": "0.18.0",
+      "license": "MIT",
+      "author": "Meta Platforms, Inc.",
+      "platforms": ["android"],
+      "from": "Gradle com.facebook.infer.annotation:infer-annotation",
+      "texts": ["https://raw.githubusercontent.com/facebook/infer/v0.17.0/LICENSE"]
+    },
+    {
+      "name": "Yoga ProGuard annotations",
+      "version": "1.19.0",
+      "license": "MIT",
+      "author": "Meta Platforms, Inc.",
+      "platforms": ["android"],
+      "from": "Gradle com.facebook.yoga:proguard-annotations",
+      "texts": ["https://raw.githubusercontent.com/facebook/yoga/v1.19.0/LICENSE"]
+    },
+    {
+      "name": "Kolibri",
+      "version": "0.2.4",
+      "license": "MIT",
+      "author": "650 Industries, Inc.",
+      "platforms": ["android"],
+      "from": "Gradle io.github.expo.kolibri:*, from Expo's modules",
+      "texts": [
+        "https://raw.githubusercontent.com/expo/kolibri/a9e02fb69719b6015c399bae806d11bc7526c643/LICENSE.txt"
+      ]
+    },
+    {
+      "name": "Pika",
+      "version": "1.1.0",
+      "license": "MIT",
+      "author": "650 Industries, Inc.",
+      "platforms": ["android"],
+      "from": "Gradle io.github.expo.pika:pika-api, from Expo's modules",
+      "texts": [
+        "https://raw.githubusercontent.com/expo/pika/03de8521363ca6752ef6da2727be97b584bcf7c0/LICENSE.txt"
+      ]
+    },
+    {
+      "name": "expo-modules-v2-react",
+      "version": "0.2.6",
+      "license": "MIT",
+      "author": "650 Industries, Inc.",
+      "platforms": ["android"],
+      "from": "Gradle io.github.expo:expo-modules-v2-react, from Expo's modules",
+      "texts": [
+        "https://raw.githubusercontent.com/expo/expo-modules-v2-android/0e1fc5be3e63ecf192507c5352de295ad3d044e9/LICENSE.txt"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { SchoolYear } from "@stu/core";
 import { RecordedWebUntis } from "../infra/webuntis/RecordedWebUntis.ts";
 import { NamedSchoolTesting } from "./corpus/NamedSchoolTesting.ts";
@@ -8,12 +9,13 @@ import type { Policy } from "./corpus/Policy.ts";
 import { TinySchool } from "./evaluation/TinySchool.ts";
 import { ImportIds } from "./ImportIds.ts";
 import { ImportTesting } from "./ImportTesting.ts";
+import type { SchoolProfile } from "./profiles/SchoolProfile.ts";
 import { SchoolImport } from "./SchoolImport.ts";
 
 const { list, object, planted } = NamedSchoolTesting;
 const school = TinySchool.profile.id;
 const year = SchoolYear.Id.make("2026");
-const course = (key: string) => ImportIds.course(school, key);
+const course = (key: string) => ImportIds.course(school, year, key);
 const entriesOf = (resource: number) => RecordedWebUntis.paths.entries(10, "CLASS", resource);
 const classes = RecordedWebUntis.paths.filter(10, "CLASS");
 
@@ -306,7 +308,15 @@ describe("NaiveImport", () => {
       teachers: ["LE"],
       courses: { "?/11.1+12/LE": joint },
     },
-  ])("$name", ({ shownBy112, subject, teachers, courses }) =>
+    {
+      name: "files an outing under the course its classes join, when the profile says they join it",
+      shownBy112: true,
+      subject: false,
+      teachers: ["LF"],
+      infJoined: true,
+      courses: { "INF/11.1+12": { ...joint, joined: true } },
+    },
+  ])("$name", ({ shownBy112, subject, teachers, infJoined, courses }) =>
     Effect.gen(function* () {
       // As WebUntis shows the joint `INF` lesson: each class's view lists the other class only.
       const kopplung = [
@@ -348,7 +358,16 @@ describe("NaiveImport", () => {
         TinySchool.corpus,
       );
 
-      const { result } = yield* ImportTesting.naive(kopplung);
+      // A profile under which every `INF` entry is one its classes join.
+      const profile: SchoolProfile.SchoolProfile = {
+        ...TinySchool.profile,
+        entryKind: (entry) =>
+          infJoined === true && Option.contains(entry.subject, "INF")
+            ? "Joined"
+            : TinySchool.profile.entryKind(entry),
+      };
+
+      const { result } = yield* ImportTesting.naive(kopplung, { profile });
       const linksOf = (id: string) => result.links.find((link) => link.id === id)?.refs ?? [];
 
       // Per course: its lessons of that Wednesday by the entries they claim, the class views it
@@ -583,6 +602,54 @@ describe("NaiveImport", () => {
         result.covers.filter(({ rows }) => rows === "closures").length;
 
       assert.deepStrictEqual([closureCovers(ofYear.result), closureCovers(other.result)], [1, 0]);
+    }),
+  );
+
+  it.effect("files a year WebUntis starts in July under the profile's calendar, in its dates", () =>
+    Effect.gen(function* () {
+      const years = RecordedWebUntis.paths.schoolYears;
+      const dateRange = { start: "2026-07-27", end: "2027-07-07" };
+
+      const fromJuly = {
+        ...TinySchool.corpus,
+        reads: new Map([
+          ...TinySchool.corpus.reads,
+          [
+            years,
+            {
+              versions: (TinySchool.corpus.reads.get(years)?.versions ?? []).map((version) => ({
+                ...version,
+                body: [{ id: 10, name: "2026/2027", dateRange }],
+              })),
+            },
+          ],
+        ]),
+      };
+
+      // An invented second school: its year turns on 20 July, its Halbjahr on 15 February.
+      const profile: SchoolProfile.SchoolProfile = {
+        ...TinySchool.profile,
+        calendar: { start: { month: 7, day: 20 }, secondHalf: { month: 2, day: 15 } },
+      };
+
+      const { result } = yield* ImportTesting.naive(fromJuly, { profile });
+
+      assert.deepStrictEqual(
+        {
+          years: result.schoolYears.map(({ id, start, end }) => ({ id, start, end })),
+          terms: result.terms.map(({ id, start, end }) => ({ id, start, end })),
+          offeredIn: [...new Set(result.offerings.map(({ termId }) => termId))],
+        },
+        {
+          // The calendar splits the year, and WebUntis's first and last school day bound it.
+          years: [{ id: year, ...dateRange }],
+          terms: [
+            { id: "2026-1", start: "2026-07-27", end: "2027-02-14" },
+            { id: "2026-2", start: "2027-02-15", end: "2027-07-07" },
+          ],
+          offeredIn: ["2026-1"],
+        },
+      );
     }),
   );
 });
