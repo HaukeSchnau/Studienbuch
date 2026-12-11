@@ -4,6 +4,7 @@
  * no route can turn an account into a demo account (invariant 14).
  */
 import type { Demo } from "@stu/api/Demo";
+import { CivilTime } from "@stu/core";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -160,4 +161,34 @@ export const accountOf = Effect.fn("DemoAccounts.accountOf")(function* (persona:
   `;
 
   return Option.fromNullishOr(row?.account);
+});
+
+const decodeDate = Schema.decodeUnknownEffect(CivilTime.PlainDate);
+
+/** The `DemoNotebooks.fingerprint` of what the seed last wrote for the persona, and its day. */
+export const seeded = Effect.fn("DemoAccounts.seeded")(function* (persona: Demo.Persona) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql<{ readonly sha256: string | null; readonly on: string | null }>`
+    select seeded_sha256 as sha256, seeded_on::text as on from demo_account where persona = ${persona}
+  `;
+
+  if (row === undefined || row.sha256 === null || row.on === null) return Option.none();
+
+  return Option.some({ sha256: row.sha256, on: yield* decodeDate(row.on) });
+}, Effect.orDie);
+
+/** Records what the seed wrote for the persona on `on`, in the caller's transaction. */
+export const markSeeded = Effect.fn("DemoAccounts.markSeeded")(function* (
+  persona: Demo.Persona,
+  sha256: string,
+  on: CivilTime.PlainDate,
+) {
+  yield* Seeding;
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`
+    update demo_account set seeded_sha256 = ${sha256}, seeded_on = ${CivilTime.format(on)}
+    where persona = ${persona}
+  `;
 });

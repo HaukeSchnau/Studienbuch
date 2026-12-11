@@ -13,6 +13,7 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as SqlClient from "effect/sql/SqlClient";
 import { test } from "vite-plus/test";
 import ProbeMigrations from "../conformance/migrations/migrations.js";
+import { Probe } from "../conformance/Probe.ts";
 import { ProbeDevice } from "../conformance/ProbeDevice.ts";
 import { DeviceDatabase } from "./DeviceDatabase.ts";
 
@@ -34,7 +35,7 @@ const payload = JSON.stringify(
 );
 
 const seed = Effect.gen(function* () {
-  yield* DeviceDatabase.migrate(ProbeMigrations.migrations);
+  yield* DeviceDatabase.migrate(ProbeMigrations.migrations, [Probe.table]);
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`

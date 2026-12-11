@@ -260,7 +260,7 @@ const seedServer = Effect.gen(function* () {
  * crypto suite whose random bytes follow `seed`, which keeps the key of each row it seals in `seals`.
  */
 const devicePlatform = (before: DeviceSqlite.Before, seed: string, seals: Model.Seals) =>
-  DeviceDatabase.migrate(PlannerMigrations.migrations).pipe(
+  DeviceDatabase.migrate(PlannerMigrations.migrations, Planner.schema.tables).pipe(
     Effect.orDie,
     Layer.effectDiscard,
     Layer.provideMerge(Layer.effect(SqlClient.SqlClient, DeviceSqlite.make(before))),
@@ -548,7 +548,7 @@ const makeDevice = Effect.fnUntraced(function* (
       Effect.andThen(restart),
       Effect.asVoid,
     ),
-    unlock: engine(Effect.flatMap(SyncClient.Service, (sync) => sync.unlock(keys))),
+    unlock: engine(Effect.flatMap(SyncClient.Service, (sync) => sync.unlock(keys, []))),
     unlocked: Effect.map(Effect.orDie(secrets.get("root-key")), Option.isSome),
   };
 

@@ -8,6 +8,7 @@ import {
   Lesson,
   SchoolClass,
   SchoolYear,
+  Subject,
   Term,
 } from "@stu/core";
 import * as Effect from "effect/Effect";
@@ -189,6 +190,28 @@ describe("Projection", () => {
         lessons: ["ma-11"],
       },
     );
+  });
+
+  it("gives a subject the kind its profile names, and none where the profile names none", () => {
+    const subject = (id: string) => Subject.Id.make(`subject-${id}`);
+
+    const { data } = project({
+      ...school,
+      subjects: [
+        { id: subject("ma1"), name: "Mathematik", shortName: "MA1" },
+        { id: subject("tutorium"), name: "Tutorium", shortName: "Tutorium" },
+      ],
+      courses: [
+        { id: Course.Id.make("ma-11"), name: "MA1", subjectId: subject("ma1") },
+        { id: Course.Id.make("tutorium-11"), name: "Tutorium", subjectId: subject("tutorium") },
+      ],
+      offerings: [offering("ma-11", [11], ["11.1"]), offering("tutorium-11", [11], ["11.1"])],
+    });
+
+    assert.deepStrictEqual(data.subjects, {
+      [subject("ma1")]: { name: "Mathematik", shortName: "MA1", kind: "Mathematics" },
+      [subject("tutorium")]: { name: "Tutorium", shortName: "Tutorium" },
+    });
   });
 
   // Enrollment.set refuses a course whose offering isn't for the chooser's grade level and class.

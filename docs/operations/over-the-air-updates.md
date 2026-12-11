@@ -9,7 +9,9 @@ Previews and dev instances serve no updates.
 
 The usual fix is a revert on main: its release's update is newer than the bad one, so phones take it
 like any other. When phones should drop the update sooner, or the fix waits, roll the release back
-while it still runs on beta:
+while it still runs on beta. First check that the oldest store build testers still use meets the
+server's contract minimum (`Sync.UpdateRequired`): a phone rolled back to a build below it can't
+sync until the next release.
 
 ```sh
 ssh srv-2 sudo -n fleet console studienbuch-beta updates roll-back

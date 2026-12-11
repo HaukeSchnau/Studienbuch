@@ -172,17 +172,19 @@ const read = Effect.gen(function* () {
     examResults: ExamSubjects.results(examSubjects),
     refusals,
     courses: new Map(
-      courses.map((course) => [
-        course.id,
-        {
-          id: course.id,
-          subjectId: course.subjectId,
-          ...SubjectMark.named(
-            course.name,
-            Option.fromNullishOr(subjects.get(course.subjectId ?? "")),
-          ),
-        },
-      ]),
+      courses.map((course) => {
+        const subject = Option.fromNullishOr(subjects.get(course.subjectId ?? ""));
+
+        return [
+          course.id,
+          {
+            id: course.id,
+            subjectId: course.subjectId,
+            kind: Option.flatMap(subject, Subject.kindOf),
+            ...SubjectMark.named(course.name, subject),
+          },
+        ];
+      }),
     ),
   });
 });

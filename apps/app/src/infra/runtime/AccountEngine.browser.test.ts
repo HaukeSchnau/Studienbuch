@@ -536,7 +536,9 @@ it.effect("signs out after an unlock under way and leaves no root key", () =>
       0,
     ).pipe(Effect.provide(CryptoSuite.layer));
 
-    const unlocking = yield* Effect.forkChild(Context.get(engine, SyncClient.Service).unlock(keys));
+    const unlocking = yield* Effect.forkChild(
+      Context.get(engine, SyncClient.Service).unlock(keys, []),
+    );
 
     yield* Deferred.await(hold.reached);
     const leaving = yield* Effect.forkChild(engines.forget("lena", Option.none(), erase("lena")));

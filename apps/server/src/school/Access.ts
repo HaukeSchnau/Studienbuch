@@ -46,7 +46,6 @@ export interface Admission {
 export const enroll = Effect.fn("Access.enroll")(function* (
   notebook: Notebook.Id,
   choice: Schools.Choice,
-  terms: Enrollment.Terms<Enrollment.TermEnded> = Enrollment.open,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const writer = yield* SyncWriter.Service;
@@ -62,7 +61,7 @@ export const enroll = Effect.fn("Access.enroll")(function* (
   yield* writer.write(
     notebook,
     Enrollment.set.writes,
-    Enrollment.choose({ notebook, ...choice }, terms),
+    Enrollment.choose({ notebook, ...choice }, Enrollment.open),
   );
 
   return true;

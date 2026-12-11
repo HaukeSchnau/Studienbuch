@@ -295,29 +295,27 @@ export const plugin = (callbacks: Callbacks) => {
           const { login } = ctx.body;
           const reservation = Option.getOrNull(reservationOf(ctx));
 
-          // A retry after a lost answer: the card already made its account. Only that sign-up's
-          // reservation reaches it, as the app one release back sends a card it found on a shared
-          // device with whoever's reservation comes next.
-          const known = yield* CardLogins.signingIn(login, (account) =>
-            Effect.flatMap(
-              reservation === null
-                ? Effect.succeed(false)
-                : AccessCodes.madeWith(reservation, account),
-              (made) => (made ? signIn(ctx, account) : refused("BAD_REQUEST", reservationRefused)),
-            ),
-          );
-
-          if (Option.isSome(known)) return known.value;
-
           if (reservation === null) return yield* refused("BAD_REQUEST", reservationRefused);
 
           const accountId = yield* CardLogins.digest(login);
 
           // The use, the account and its school commit together, so a sign-up that fails leaves
           // the use to its retry and no account behind.
-          const created = yield* sql.withTransaction(
+          const outcome = yield* sql.withTransaction(
             Effect.gen(function* () {
-              // Before the code's lock, which this sign-up holds until it commits.
+              yield* CardLogins.holdSignUp(accountId);
+
+              // A retry after a lost answer: the card already made its account. Only that
+              // sign-up's reservation reaches it, as the app one release back sends a card it
+              // found on a shared device with whoever's reservation comes next.
+              const known = yield* CardLogins.signingIn(login, (account) =>
+                Effect.flatMap(AccessCodes.madeWith(reservation, account), (made) =>
+                  made ? signIn(ctx, account) : refused("BAD_REQUEST", reservationRefused),
+                ),
+              );
+
+              if (Option.isSome(known)) return { signedIn: known.value };
+
               yield* AccessCodes.awaitPublish(reservation);
 
               if (!(yield* AccessCodes.takeUse(reservation))) {
@@ -328,13 +326,15 @@ export const plugin = (callbacks: Callbacks) => {
 
               yield* AccessCodes.admitSignedUp(made.user.id, reservation);
 
-              return made;
+              return { made };
             }),
           );
 
-          yield* Effect.promise(() => setSessionCookie(ctx, created));
+          if ("signedIn" in outcome) return outcome.signedIn;
 
-          return { user: { id: created.user.id } };
+          yield* Effect.promise(() => setSessionCookie(ctx, outcome.made));
+
+          return { user: { id: outcome.made.user.id } };
         }),
       ),
   );

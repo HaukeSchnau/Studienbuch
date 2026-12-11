@@ -1,3 +1,4 @@
+import { AccountKey } from "@stu/e2ee";
 import { Ports } from "@stu/sync/client";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -137,6 +138,55 @@ export const accountSecrets = (accountId: string) =>
       const server = yield* Ports.Server;
 
       return secrets(Names.secrets(server.origin, device.name, accountId));
+    }),
+  );
+
+const StoredPin = Schema.fromJsonString(Schema.toCodecJson(AccountKey.Pin));
+
+const decodePin = Schema.decodeEffect(StoredPin);
+const encodePin = Schema.encodeEffect(StoredPin);
+
+/**
+ * The engine's `Ports.KeyPin` on this store, under `name`. Nothing removes it: sign-out and a
+ * removal the server reports keep it, so the device never trades its key for an older generation
+ * or a fork (ADR 0026). A public computer's store is memory, which closing the account forgets.
+ */
+export const keyPin = (name: string) =>
+  Layer.effect(Ports.KeyPin)(
+    Effect.gen(function* () {
+      const store = yield* Store;
+      const entry = `pin.${name}`;
+      const unavailable = () => Ports.SecretsUnavailable.make({ secret: "key-pin" });
+
+      return {
+        get: store.get(entry).pipe(
+          Effect.mapError(unavailable),
+          Effect.flatMap(
+            Option.match({
+              onNone: () => Effect.succeedNone,
+              // Only `set` writes here, so a value that doesn't parse is a defect.
+              onSome: (text) => Effect.asSome(decodePin(text).pipe(Effect.orDie)),
+            }),
+          ),
+        ),
+        set: (pin) =>
+          encodePin(pin).pipe(
+            Effect.orDie,
+            Effect.flatMap((text) => store.set(entry, text)),
+            Effect.mapError(unavailable),
+          ),
+      };
+    }),
+  );
+
+/** An account's key pin on this device and server (`Names.pin`). */
+export const accountKeyPin = (accountId: string) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const device = yield* Device.Service;
+      const server = yield* Ports.Server;
+
+      return keyPin(Names.pin(server.origin, device.name, accountId));
     }),
   );
 
