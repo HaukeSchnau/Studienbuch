@@ -1,7 +1,6 @@
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import * as Option from "effect/Option";
 import { useRouter } from "expo-router";
 import { Image, StyleSheet, View } from "react-native";
 
@@ -32,22 +31,17 @@ export function AboutScreen() {
       }
     >
       <SettingsGroup title="Rechtliches">
-        {Links.legal.flatMap((page, index) =>
-          Option.match(Links.url(page.path), {
-            onNone: () => [],
-            onSome: (href) => [
-              <SettingsRow
-                key={page.path}
-                icon={legalIcon[page.path]}
-                tint="slate"
-                seed={index}
-                title={page.label}
-                detail="Öffnet im Browser"
-                onPress={() => Links.open(href)}
-              />,
-            ],
-          }),
-        )}
+        {Links.legal.map((page, index) => (
+          <SettingsRow
+            key={page.path}
+            icon={legalIcon[page.path]}
+            tint="slate"
+            seed={index}
+            title={page.label}
+            detail="Öffnet im Browser"
+            {...Links.press(page.href)}
+          />
+        ))}
         <SettingsRow
           icon="book"
           tint="teal"
@@ -64,7 +58,7 @@ export function AboutScreen() {
           seed={3}
           title="E-Mail an uns"
           detail={Links.email}
-          onPress={() => Links.open(Links.mail("Frage zum Studienbuch"))}
+          {...Links.press(Links.mail("Frage zum Studienbuch"))}
         />
       </SettingsGroup>
       <View style={styles.legalese}>

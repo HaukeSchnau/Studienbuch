@@ -257,6 +257,7 @@ export const readViews = Effect.fn("Truth.readViews")(function* (
               previousTeachers,
               previousRooms,
               plannedTeachers: idsOf(teacherNames.planned, teacherIds),
+              plannedTeacherNames: teacherNames.planned,
               subjects: WebUntisEntry.names(entry, "SUBJECT").current,
               classes: [...new Set([...classNames.current, ...classNames.removed])].toSorted(),
             };

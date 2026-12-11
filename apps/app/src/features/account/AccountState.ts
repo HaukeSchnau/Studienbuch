@@ -230,6 +230,16 @@ export const resetPassword = runtime.fn<{
   oneAttempt,
 );
 
+/** Signs in with the new password after a reset whose answer never came. */
+export const signInAfterReset = runtime.fn<{
+  readonly email: string;
+  readonly password: string;
+}>()(
+  ({ email, password }, get) =>
+    Account.attempt(Account.signInAfterReset(email, password, chosen(get))),
+  oneAttempt,
+);
+
 /** `password` only when the screen asked for it again, after a restart. */
 export const confirmEmail = runtime.fn<{
   readonly email: string;
@@ -238,6 +248,12 @@ export const confirmEmail = runtime.fn<{
 }>()(({ email, code, password }) =>
   Account.confirmEmail(email, code, Option.fromNullishOr(password)),
 );
+
+/** Signs in after a confirmation whose answer never came, as `confirmEmail` takes its password. */
+export const confirmBySignIn = runtime.fn<{
+  readonly email: string;
+  readonly password?: string;
+}>()(({ email, password }) => Account.confirmBySignIn(email, Option.fromNullishOr(password)));
 
 // `cancelSignUp`, `finish`, `leave`, `signOut` and `deleteAccount` run while their screen goes away.
 // They stay alive so the sign-up's entry goes, the sign-in completes, an unfinished session is kept
@@ -310,6 +326,25 @@ export const signUpWithPasskey = runtime
     oneAttempt,
   )
   .pipe(Atom.keepAlive);
+
+const unansweredPasskey = runtime
+  .atom(
+    Stream.unwrap(
+      Effect.map(Account.Confirmations, ({ unansweredPasskey }) =>
+        SubscriptionRef.changes(unansweredPasskey),
+      ),
+    ),
+  )
+  .pipe(Atom.keepAlive);
+
+/**
+ * The passkey sign-up whose answer never came, if one did, so the next one signs in with its passkey
+ * first (`Account.Confirmations`).
+ */
+export const useUnansweredPasskey = () =>
+  AsyncResult.getOrElse(useAtomValue(unansweredPasskey), () =>
+    Option.none<Account.UnansweredPasskey>(),
+  );
 
 /** "Mit Notfallkarte anmelden": the card signs in, then opens the notebook. */
 export const signInWithCard = runtime

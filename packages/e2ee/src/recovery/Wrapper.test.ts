@@ -145,15 +145,41 @@ describe("derive", () => {
     Effect.gen(function* () {
       const derived = yield* Effect.forEach(
         [
-          ["code", "acc-lena"],
+          ["device", "acc-lena"],
           ["prf", "acc-lena"],
-          ["code", "acc-tom"],
+          ["device", "acc-tom"],
         ] as const,
         ([kind, accountId]) => Wrapper.derive(kind, secret(3), accountId),
         { concurrency: 1 },
       );
 
       assert.strictEqual(new Set(derived.map(({ publicKey }) => Hex.encode(publicKey))).size, 3);
+    }).pipe(Effect.provide(TestCrypto.layer("Wrapper.test"))),
+  );
+
+  // An empty PRF output would derive the key pair from the account id alone, which the server
+  // knows, so it could open every seal of that wrapper.
+  it.effect("refuses a secret of another length than its kind's, in create and recover", () =>
+    Effect.gen(function* () {
+      const { keys0, record0 } = yield* account;
+      const prf = yield* Wrapper.create(passkey, secret(2), keys0);
+
+      const tags = yield* Effect.all(
+        [
+          tag(Wrapper.create(passkey, secret(2, 0), keys0)),
+          tag(Wrapper.create(passkey, secret(2, 16), keys0)),
+          tag(Wrapper.create(passkey, secret(2, 33), keys0)),
+          tag(Wrapper.create(device, secret(1, 16), keys0)),
+          tag(Wrapper.create(card, secret(3, 32), keys0)),
+          tag(Wrapper.recover("prf", secret(2, 0), "acc-lena", prf.statement, prf.seal, [record0])),
+        ],
+        { concurrency: 1 },
+      );
+
+      assert.deepStrictEqual(
+        tags,
+        Array.from({ length: 6 }, () => "E2ee.Malformed"),
+      );
     }).pipe(Effect.provide(TestCrypto.layer("Wrapper.test"))),
   );
 });
@@ -246,14 +272,16 @@ describe("recover", () => {
   );
 
   it.effect(
-    "refuses a planted key, a forged anchor, an old endorsement, an old seal and a gap",
+    "refuses a planted key, a forged anchor, an old endorsement, an old seal, a missing origin and a gap",
     () =>
       Effect.gen(function* () {
-        const { keys0, record0, keys1, record1 } = yield* account;
+        const { keys0, record0, keys1, record1, keys2, record2 } = yield* account;
         const { statement, seal: old } = yield* Wrapper.create(card, secret(3, 16), keys0);
         const kept = yield* Wrapper.reendorse(statement, record0, keys1);
         const current = yield* Wrapper.seal(kept, keys1);
         const records = [record0, record1];
+        const keptTwice = yield* Wrapper.reendorse(kept, record1, keys2);
+        const newest = yield* Wrapper.seal(keptTwice, keys2);
 
         // The server holds every public key, so it can seal a root key of its own choosing.
         const planted = yield* serverSeal(
@@ -273,9 +301,19 @@ describe("recover", () => {
             yield* recover(statement, current),
             yield* recover(kept, old),
             yield* recover(kept, current, [record1]),
+            yield* recover(keptTwice, newest, [record0, record2]),
           ],
-          ["rootKey", "anchor", "signature", "chain", "chain"],
+          ["rootKey", "anchor", "signature", "chain", "chain", "chain"],
         );
+
+        // The same card and seal recover once generation 1 is there, so only the gap refused it.
+        const whole = yield* Wrapper.recover("code", secret(3, 16), "acc-lena", keptTwice, newest, [
+          record0,
+          record1,
+          record2,
+        ]);
+
+        assert.isTrue(AccountKey.matches(whole, record2));
       }).pipe(Effect.provide(TestCrypto.layer("Wrapper.test"))),
   );
 

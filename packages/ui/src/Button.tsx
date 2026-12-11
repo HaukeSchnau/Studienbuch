@@ -101,7 +101,6 @@ export function Button({
       style={({ pressed }) => [
         styles.button,
         small ? styles.small : null,
-        kind === "action" ? styles.action : null,
         kind === "secondary" ? styles.secondary : null,
         block ? styles.block : null,
         disabled ? null : styles.pressable,
@@ -144,10 +143,8 @@ const styles = StyleSheet.create({
     gap: Tokens.space.sm,
   },
   small: { minHeight: smallHeight, paddingHorizontal: Tokens.space.lg, gap: Tokens.space.xs },
-  // The old web's `xl` size: 48 high, 28 to each side.
-  action: { paddingHorizontal: 28 },
   dimmed: { opacity: 0.5 },
-  // Its `lg` size: 40 high, 24 to each side, text-sm. The touch target stays 48.
+  // The old web's `lg` size: 40 high, 24 to each side, text-sm. The touch target stays 48.
   secondary: { minHeight: smallHeight, borderWidth: 1, paddingHorizontal: Tokens.space.xl },
   secondaryLabel: { fontSize: 14, lineHeight: 20, textAlign: "center" },
   block: { alignSelf: "stretch" },

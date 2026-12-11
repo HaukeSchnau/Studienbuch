@@ -97,7 +97,7 @@ function License({ each }: { readonly each: Licenses.Package }) {
             {Option.match(each.source, {
               onNone: () => null,
               onSome: (source) => (
-                <Pressable accessibilityRole="link" onPress={() => Links.open(source)}>
+                <Pressable accessibilityRole="link" {...Links.press(source)}>
                   <Text variant="body" style={{ color: color.action }}>
                     {source}
                   </Text>

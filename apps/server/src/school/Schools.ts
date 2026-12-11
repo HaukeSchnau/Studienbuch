@@ -69,26 +69,29 @@ export interface Data {
 
 /**
  * What a publish may remove of the published rows that `Data` lacks, which only its caller has
- * evidence for. A publish removes nothing else, and never a row that `Data` holds. Lessons, exams
- * and closure dates are all it ever removes.
+ * evidence for. A publish removes nothing else, and never a row that `Data` holds. Lessons, exams,
+ * week labels and closure dates are all it ever removes.
  */
 export interface Removals {
   /** The school's date the evidence is from. Closure dates before it stay whatever it says. */
   readonly today: CivilTime.PlainDate;
   readonly lesson: (lesson: Tx.Entry<Lesson.Row>) => boolean;
   readonly exam: (exam: Tx.Entry<Exam.Row>) => boolean;
+  readonly weekLabel: (weekLabel: Tx.Entry<WeekLabel.Row>) => boolean;
   /** The dates the closure may lose. */
   readonly closureDates: (closure: Tx.Entry<Closure.Row>) => ReadonlyArray<CivilTime.DateRange>;
 }
 
 /**
  * Removes every lesson, exam and closure date from `today` on that `Data` lacks, for a caller that
- * owns all of the school's rows, such as the demo seed.
+ * owns all of the school's rows, such as the demo seed. Week labels stay: the seed names only its
+ * own week's.
  */
 export const removeMissing = (today: CivilTime.PlainDate): Removals => ({
   today,
   lesson: () => true,
   exam: () => true,
+  weekLabel: () => false,
   closureDates: ({ row }) => row.dates,
 });
 
@@ -272,9 +275,13 @@ export const publish = Effect.fn("Schools.publish")(function* (data: Data, remov
       };
     });
 
-  const write = <T extends Sync.Any>(table: T, rows: Rows<T>) =>
+  const write = <T extends Sync.Any>(
+    table: T,
+    rows: Rows<T>,
+    covers?: (entry: Tx.Entry<Sync.Row<T>>) => boolean,
+  ) =>
     Effect.flatMap(entries(table, rows), (decoded) =>
-      writer.reconcile(data.id, table, decoded).pipe(Effect.tap(count(table))),
+      writer.reconcile(data.id, table, decoded, { covers }).pipe(Effect.tap(count(table))),
     );
 
   const courses = new Map(
@@ -356,7 +363,7 @@ export const publish = Effect.fn("Schools.publish")(function* (data: Data, remov
         .pipe(Effect.tap(count(CourseOffering.Row)));
       yield* write(Teacher.Row, data.teachers);
       yield* write(Room.Row, data.rooms);
-      yield* write(WeekLabel.Row, data.weekLabels);
+      yield* write(WeekLabel.Row, data.weekLabels, removals.weekLabel);
 
       if (data.importStatus !== undefined) {
         yield* write(ImportStatus.Row, { [data.id]: data.importStatus });
@@ -511,14 +518,14 @@ export const simpleCourse = (subject: string) => Course.Id.make(`${subject}-1`);
 /**
  * A school for the demo and the dev shortcuts: the usual school year around `today` with its two
  * halves as terms (`2026-1`, `2026-2`), no classes, and one course per subject offered in both
- * terms to one grade level, without lessons. The same arguments give the same rows. `term` is the one that holds
+ * terms to the grade levels given, without lessons. The same arguments give the same rows. `term` is the one that holds
  * `today`.
  */
 export const simple = Effect.fn("Schools.simple")(function* (options: {
   readonly id: School.Id;
   readonly school: School.Row;
   readonly today: CivilTime.PlainDate;
-  readonly gradeLevel: School.GradeLevel;
+  readonly gradeLevels: ReadonlyArray<School.GradeLevel>;
   readonly subjects: ReadonlyArray<SimpleSubject>;
 }) {
   const year = SchoolYear.around(options.today);
@@ -563,7 +570,7 @@ export const simple = Effect.fn("Schools.simple")(function* (options: {
           const offering = {
             courseId,
             termId: termId(half),
-            gradeLevels: [options.gradeLevel],
+            gradeLevels: options.gradeLevels,
             classIds: [],
           };
 

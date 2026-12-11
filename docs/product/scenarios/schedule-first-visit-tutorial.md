@@ -1,8 +1,13 @@
 # Teach the weekly schedule on first visit
 
-Status: accepted
+Status: rejected by Hauke's decision D12 (28.10.2026), which dropped timetable editing
 Platforms: Android, iOS
 Confidence: established
+
+## Rejected
+
+It taught browsing and correcting the timetable. Students no longer correct it, and browsing weeks
+needs no tutorial. The rest of this file records legacy's behavior and is no rewrite requirement.
 
 ## Rule
 

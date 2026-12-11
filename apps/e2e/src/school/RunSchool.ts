@@ -17,8 +17,8 @@ import { test as base } from "playwright/test";
 export * as RunSchool from "./RunSchool.ts";
 
 /**
- * The server under test, such as a preview or a dev instance (`devenv processes list` names its
- * port). Beta has no `Dev` RPCs, so a run there can't make its school.
+ * The server under test, such as a preview or a dev instance (`dev-url` prints this worktree's).
+ * Beta has no `Dev` RPCs, so a run there can't make its school.
  */
 export const origin = Effect.runSync(
   Effect.gen(function* () {

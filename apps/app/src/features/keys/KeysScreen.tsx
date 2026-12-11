@@ -30,6 +30,7 @@ import {
 } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
+import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
 
 /** "Notizbuch-Schlüssel": what happens if this device is gone, and the methods that answer it. */
 export function KeysScreen() {
@@ -182,14 +183,17 @@ function Overview({
                 </View>
               </View>
             </Card>
-            <Card padded title="Damit kommst du rein">
-              <View>
-                {value.methods.map((method, index) => (
-                  // oxlint-disable-next-line react/no-array-index-key -- methods have no id of their own here, and their order is the server's.
-                  <MethodRow key={index} {...row(method)} />
-                ))}
-              </View>
-            </Card>
+            {/* Without a method, "Nicht abgesichert" above already says so. */}
+            {value.methods.length === 0 ? null : (
+              <Card padded title="Damit kommst du rein">
+                <View>
+                  {value.methods.map((method, index) => (
+                    // oxlint-disable-next-line react/no-array-index-key -- methods have no id of their own here, and their order is the server's.
+                    <MethodRow key={index} {...row(method)} />
+                  ))}
+                </View>
+              </Card>
+            )}
           </>
         ),
       })}
@@ -279,6 +283,7 @@ function NewCard({
       </Text>
       <View style={styles.actions}>
         <KeyProblem reason={keyReasonOf(released)} />
+        <SaveToPasswordManager text={text} />
         <CardPdfButton text={text} />
         <Button
           label="Fertig"

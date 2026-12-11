@@ -17,7 +17,7 @@ import {
   TimetableFilterSchema,
   type TimetableResourceType,
 } from "@schnau/webuntis-api/schemas";
-import { CivilTime, School } from "@stu/core";
+import { CivilTime, School, SchoolYear } from "@stu/core";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -37,7 +37,6 @@ import { Schools } from "../school/Schools.ts";
 import { Policy } from "./corpus/Policy.ts";
 import { Metrics } from "./evaluation/Metrics.ts";
 import { Truth } from "./evaluation/Truth.ts";
-import { ImportIds } from "./ImportIds.ts";
 import { Lease } from "./Lease.ts";
 import { NaiveImport } from "./NaiveImport.ts";
 import { Plan } from "./Plan.ts";
@@ -483,7 +482,7 @@ const readSnapshot = Effect.fn("ImportRun.readSnapshot")(function* (input: {
     profile,
     previous,
     directory: classes.value.classes.map((each) => each.class),
-    schoolYear: ImportIds.schoolYear(yearStart.value),
+    schoolYear: SchoolYear.around(yearStart.value, profile.calendar).id,
   });
 
   // Each view takes a request at least, so a plan larger than what is left can't complete.

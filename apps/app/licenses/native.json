@@ -4,6 +4,7 @@
     "@expo/log-box",
     "@journeyapps/wa-sqlite",
     "@react-native-masked-view/masked-view",
+    "app-cover",
     "device-files",
     "expo",
     "expo-asset",
@@ -15,6 +16,7 @@
     "expo-json-utils",
     "expo-keep-awake",
     "expo-linking",
+    "expo-local-authentication",
     "expo-manifests",
     "expo-modules-core",
     "expo-modules-jsi",
@@ -38,7 +40,8 @@
     "react-native-safe-area-context",
     "react-native-screens",
     "react-native-svg",
-    "react-native-worklets"
+    "react-native-worklets",
+    "recovery-code"
   ],
   "libraries": [
     {
@@ -468,7 +471,7 @@
       "license": "Android Software Development Kit License",
       "author": "Google LLC",
       "platforms": ["android"],
-      "from": "Gradle com.google.android.gms:play-services-* and com.google.android.libraries.identity.googleid, for react-native-passkeys; the text is the AARs' third_party_licenses",
+      "from": "Gradle com.google.android.gms:play-services-* and com.google.android.libraries.identity.googleid, for react-native-passkeys and recovery-code; the text is the AARs' third_party_licenses",
       "texts": ["licenses/google-play-services.txt"]
     },
     {

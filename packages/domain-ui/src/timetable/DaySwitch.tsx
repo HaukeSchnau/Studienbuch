@@ -59,13 +59,13 @@ export function DaySwitch({ days, selected, onSelect }: DaySwitchProps) {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", gap: 6 },
+  row: { flexDirection: "row", gap: Tokens.space.xs },
   day: {
     flex: 1,
     minHeight: Tokens.layout.minTarget,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 6,
+    paddingVertical: Tokens.space.xs,
     borderRadius: 14,
     borderWidth: 1,
     cursor: "pointer",
