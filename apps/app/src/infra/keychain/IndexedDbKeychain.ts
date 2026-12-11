@@ -1,4 +1,6 @@
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -65,13 +67,19 @@ const exists = (name: string) =>
     Effect.orElseSucceed(() => true),
   );
 
+// `Effect.cached` would keep a failure too, and one failed open would fail every later call in the
+// tab until a reload. A failure is forgotten, so the next call tries again.
+const untilSuccess = (exit: Exit.Exit<unknown, unknown>) =>
+  Exit.isSuccess(exit) ? Duration.infinity : Duration.zero;
+
 const make = Effect.fn("IndexedDbKeychain.make")(function* (name: string) {
   const scope = yield* Effect.scope;
 
-  const database = yield* Effect.cached(
+  const database = yield* Effect.cachedWithTTL(
     Effect.acquireRelease(open(name), (opened) => Effect.sync(() => opened.close())).pipe(
       Scope.provide(scope),
     ),
+    untilSuccess,
   );
 
   const existing = Effect.flatMap(exists(name), (found) =>
@@ -93,10 +101,11 @@ const make = Effect.fn("IndexedDbKeychain.make")(function* (name: string) {
     );
   });
 
-  const wrappingKey = yield* Effect.cached(
+  const wrappingKey = yield* Effect.cachedWithTTL(
     Effect.flatMap(database, (opened) =>
       Effect.filterOrElse(read(opened, wrappingKeyEntry), isKey, () => created(opened)),
     ),
+    untilSuccess,
   );
 
   const params = (name: string, iv: Uint8Array<ArrayBuffer>): AesGcmParams => ({
