@@ -28,6 +28,7 @@ const released = {
   Subject: {
     name: "text",
     shortName: "text",
+    kind: "text",
   },
   SchoolClass: {
     schoolYearId: "text",

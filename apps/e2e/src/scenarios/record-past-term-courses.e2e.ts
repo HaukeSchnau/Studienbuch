@@ -39,7 +39,7 @@ RunSchool.test("a past Halbjahr's courses go in, take grades and come out", asyn
   await pick(page, "Jahrgang", "11");
   await page.getByRole("button", { name: "Weiter" }).click();
 
-  for (const elective of ["Biologie", "Geschichte", "Kunst"]) {
+  for (const elective of ["Biologie", "Kunst"]) {
     await page.getByRole("radio", { name: elective }).click();
   }
 

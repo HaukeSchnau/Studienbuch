@@ -32,7 +32,7 @@ import { WeekLabel } from "../school/WeekLabel.ts";
 
 export * as Studienbuch from "./Studienbuch.ts";
 
-export const version = 15;
+export const version = 16;
 
 export const tables = [
   School.Row,
