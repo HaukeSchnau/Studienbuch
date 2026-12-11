@@ -33,6 +33,7 @@ import { SyncEpoch } from "../server/SyncEpoch.ts";
 import { SyncWriter } from "../server/SyncWriter.ts";
 import { Invariants } from "./Invariants.ts";
 import { Leaks } from "./Leaks.ts";
+import { Model } from "./Model.ts";
 import { Planner } from "./Planner.ts";
 import { World } from "./World.ts";
 
@@ -545,8 +546,14 @@ const forgedId = (event: Faults.Event) => {
 export const run = (workload: Workload) =>
   Effect.gen(function* () {
     const world = yield* World.make;
-    // The tables are those of the run's schema, which doesn't change during the run.
-    const tables = yield* world.server(Leaks.tables).pipe(Effect.orDie);
+
+    // The tables are those of the run's schema, which doesn't change during the run. The model's
+    // history holds only what the server stored, which the scan of its tables reads already.
+    const tables = (yield* world.server(Leaks.tables).pipe(Effect.orDie)).filter(
+      (table) => !Model.isHistory(table),
+    );
+
+    const model = Model.make(world.seals);
     const trace: Array<string> = [];
     const violations: Array<Violation> = [];
     const hung: Array<Invariants.Violation> = [];
@@ -895,7 +902,7 @@ export const run = (workload: Workload) =>
             step._tag === "Rename"
               ? sync.mutate(Planner.rename, { notebook, id, title: marker() })
               : step._tag === "Toggle"
-                ? sync.mutate(Planner.toggle, { notebook, id, done: step.done })
+                ? sync.mutate(Planner.toggle, { notebook, id, done: step.done ? marker() : null })
                 : sync.mutate(Planner.remove, { notebook, id }),
           );
         }
@@ -1270,6 +1277,7 @@ export const run = (workload: Workload) =>
     const check = Effect.gen(function* () {
       const found: Array<Invariants.Violation> = [];
       const epoch = yield* world.server(SyncEpoch.current).pipe(Effect.orDie);
+      const opened = new Map<World.DeviceId, Invariants.Opened>();
 
       for (const each of world.devices.values()) {
         const place = `device ${each.id}`;
@@ -1278,6 +1286,7 @@ export const run = (workload: Workload) =>
         found.push(...(yield* each.sql(Invariants.gapless(place))));
         found.push(...(yield* each.sql(Invariants.cursors(place))));
         found.push(...(yield* each.sql(Invariants.oneTablePerId(place, encrypted))));
+        opened.set(each.id, yield* each.sql(Invariants.deviceOpened(encrypted)));
 
         const now = yield* clientOf(each);
         const known = clients.get(each.id) ?? now;
@@ -1322,6 +1331,14 @@ export const run = (workload: Workload) =>
 
       found.push(...(yield* world.server(Invariants.plaintextInPostgres(tables))));
       found.push(...(yield* world.server(Invariants.newerKept([...newer.values()]))));
+      found.push(...(yield* world.server(Invariants.padded)));
+
+      // After the devices' reads, so every write they hold a row of is in the model.
+      found.push(...(yield* world.server(model.refresh(forgotten))));
+
+      for (const [on, read] of opened) {
+        found.push(...Invariants.opened(`device ${on}`, read, model.explains));
+      }
 
       for (const leak of yield* world.server(Leaks.sealedRows).pipe(Effect.orDie)) {
         found.push({ invariant: "plaintext", place: leak.place, detail: leak.excerpt });
@@ -1482,7 +1499,7 @@ export const run = (workload: Workload) =>
           ...Invariants.sealedConverged(
             place,
             yield* each.sql(Invariants.deviceSealed),
-            yield* world.server(Invariants.serverSealed(each.account)),
+            yield* world.server(Invariants.serverSealed(each.account, model.contentOf)),
           ),
         );
       }

@@ -18,6 +18,12 @@ export const prefix = "stu-plaintext-";
 export const marker = (n: number) => `${prefix}${n.toString(36)}`;
 
 /**
+ * A readable value, such as a course, as an encrypted field holds it: behind the prefix, so the
+ * field carries a marker too.
+ */
+export const sealed = (value: string) => `${prefix}${value}`;
+
+/**
  * What a forged command's markers start with. A forged frame carries them on purpose, but the
  * server must store and log nothing of a command it can't read.
  */

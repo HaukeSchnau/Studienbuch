@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Sync } from "../definition/Sync.ts";
 import { Tx } from "../transaction/Tx.ts";
+import { Leaks } from "./Leaks.ts";
 
 export * as Planner from "./Planner.ts";
 
@@ -25,11 +26,14 @@ export const Course = Sync.spaceKind("course", {
   writtenBy: "server",
 });
 
-/** A note's title holds a `Leaks.marker`, which must never reach the server in plaintext. */
+/**
+ * Every field of a note holds a `Leaks` marker, which must never reach the server in plaintext: its
+ * title and done note one each, and its course, the table's index, the course's `Leaks.sealed` name.
+ */
 export const Note = Sync.table("Note", {
   class: "encrypted",
   ids: "random",
-  fields: { course: Schema.String, title: Schema.String, done: Schema.optional(Schema.Boolean) },
+  fields: { course: Schema.String, title: Schema.String, done: Schema.optional(Schema.String) },
   indexes: ["course"],
   writableBy: { notebook: ["owner"] },
 });
@@ -48,7 +52,8 @@ export const Profile = Sync.table("Profile", {
 /**
  * A course pinned to the notebook's start, one row per course under `pinId`, as a keyed row is: two
  * devices that pin one course write one row, and pinning again after unpinning brings a deleted id
- * back. Its label holds a `Leaks.marker`.
+ * back. Its label holds a `Leaks.marker` and its course the course's `Leaks.sealed` name. The id
+ * names the course, as a keyed id shows its key.
  */
 export const Pin = Sync.table("Pin", {
   class: "encrypted",
@@ -112,10 +117,11 @@ export const add = Sync.mutator("note.add", {
       return yield* NotChosen.make({ course: args.course });
     }
 
-    const notes = yield* tx.list(Note, args.notebook, { index: "course", equals: args.course });
+    const course = Leaks.sealed(args.course);
+    const notes = yield* tx.list(Note, args.notebook, { index: "course", equals: course });
 
     if (notes.length >= limit) return yield* Full.make({ course: args.course });
-    yield* tx.insert(Note, args.notebook, args.id, { course: args.course, title: args.title });
+    yield* tx.insert(Note, args.notebook, args.id, { course, title: args.title });
   }),
 });
 
@@ -129,14 +135,15 @@ export const rename = Sync.mutator("note.rename", {
   }),
 });
 
+/** Marks a note done with a note on it, or open again with `null`. */
 export const toggle = Sync.mutator("note.toggle", {
   version: 1,
-  args: Schema.Struct({ ...InNotebook, done: Schema.Boolean }),
+  args: Schema.Struct({ ...InNotebook, done: Schema.NullOr(Schema.String) }),
   writes: [Note],
   spaces: (args) => [args.notebook],
   run: Effect.fn("Planner.toggle")(function* (args) {
     yield* (yield* Tx.Service).patch(Note, args.notebook, args.id, {
-      done: args.done ? true : undefined,
+      done: args.done ?? undefined,
     });
   }),
 });
@@ -178,7 +185,7 @@ export const pin = Sync.mutator("pin.add", {
   spaces: (args) => [args.notebook],
   run: Effect.fn("Planner.pin")(function* (args) {
     yield* (yield* Tx.Service).insert(Pin, args.notebook, pinId(args.course), {
-      course: args.course,
+      course: Leaks.sealed(args.course),
       label: args.label,
     });
   }),
@@ -208,7 +215,7 @@ export const misplace = Sync.mutator("pin.misplace", {
     // The clash this step stands for: the id comes from no scheme, as an old or broken client's might.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
     yield* (yield* Tx.Service).put(Pin, args.notebook, args.notebook as Sync.IdOf<typeof Pin>, {
-      course: args.course,
+      course: Leaks.sealed(args.course),
       label: args.label,
     });
   }),
