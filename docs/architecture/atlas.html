@@ -1823,7 +1823,7 @@ const INFO = {
 
   "c-url": { t: "preview-url", k: "wire", d: ["Waits until readiness reports the new revision, then comments \"Preview: url\" on the PR."], f: [".calder/ci.ts"] },
 
-  "c-destroy": { t: "destroy-preview", d: ["Closing the PR removes the service; its database is dumped, then dropped. The planned removal after 7 idle days isn't built."], f: ["deploy/alchemy.run.ts"], a: [7] },
+  "c-destroy": { t: "destroy-preview", d: ["Closing the PR removes the service; its database is dumped, then dropped. The planned removal after 7 idle days isn't built.", "reconcile-previews, nightly and on demand, destroys the stage of any closed PR whose close Calder missed."], f: ["deploy/alchemy.run.ts", ".calder/ci.ts"], a: [7] },
 
   "c-merge": { t: "Merge", d: ["The orchestrator merges once checks pass and the preview looks right. Hauke reviews previews, not code."], a: [8] },
 
