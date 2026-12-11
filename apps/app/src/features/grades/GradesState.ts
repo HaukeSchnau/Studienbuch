@@ -3,7 +3,10 @@ import {
   Course,
   CourseHistory,
   Enrollment,
+  Exam,
+  ExamSubjects,
   Grade,
+  type GradeRules,
   Notebook,
   School,
   Subject,
@@ -58,6 +61,8 @@ const decode = {
   enrollment: DeviceSchema.decodeView(Enrollment.Row),
   history: DeviceSchema.decodeView(CourseHistory.Row),
   grade: DeviceSchema.decodeView(Grade.Row),
+  exam: DeviceSchema.decodeView(Exam.Row),
+  examSubjects: DeviceSchema.decodeView(ExamSubjects.Row),
   pending: Schema.decodeUnknownEffect(
     Schema.Array(Schema.Struct({ space: Schema.String, tbl: Schema.String, id: Schema.String })),
   ),
@@ -126,6 +131,14 @@ const read = Effect.gen(function* () {
     .filter((row) => row.space === notebook.id)
     .flatMap((row) => row.enrollments);
 
+  // The device holds the Course spaces of every course the notebook ever chose, and no other.
+  const exams = yield* Effect.flatMap(db.select().from(Device.Exam), decode.exam);
+
+  const examSubjects = (yield* Effect.flatMap(
+    db.select().from(Device.ExamSubjects),
+    decode.examSubjects,
+  )).find((row) => row.space === notebook.id && row.id === ExamSubjects.id);
+
   const refusals = (yield* SyncClient.refusals.run()).filter((refusal) =>
     Grade.mutatorNames.has(refusal.name),
   );
@@ -137,6 +150,8 @@ const read = Effect.gen(function* () {
     enrollments,
     kept,
     grades,
+    exams,
+    examSubjects: ExamSubjects.bySubject(examSubjects),
     refusals,
     courses: new Map(
       courses.map((course) => [
@@ -168,6 +183,8 @@ const query = SyncQuery.read({
     Enrollment.Row,
     CourseHistory.Row,
     Grade.Row,
+    Exam.Row,
+    ExamSubjects.Row,
   ],
   queries: [SyncClient.refusals],
   run: () => read.pipe(Effect.catchTags({ SchemaError: Effect.die })),
@@ -335,6 +352,23 @@ export const save = Atom.family((accountId: string) =>
 
         return Saved.Done();
       }),
+  ),
+);
+
+/** Makes the course's subject one of P1 to P5, or none with `null`, on this device at once. */
+export const markExamSubject = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{
+    readonly notebook: Notebook.Id;
+    readonly subjectId: string;
+    readonly examSubject: GradeRules.ExamSubject | null;
+  }>()(({ notebook, subjectId, examSubject }) =>
+    Effect.flatMap(SyncClient.Service, (sync) =>
+      sync.mutate(ExamSubjects.choose, {
+        notebook,
+        subjectId: Subject.Id.make(subjectId),
+        examSubject,
+      }),
+    ).pipe(Effect.mapError(unsaved)),
   ),
 );
 

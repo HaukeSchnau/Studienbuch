@@ -224,7 +224,7 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
             ],
             grades: [14, 7],
             tomsHistory: [
-              'CourseHistory {"enrollments":[{"courseIds":["ch-1","de-1","en-1","ma-1","mu-1","pw-1","sp-1"],"gradeLevel":11,"termId":"1969-1"}]}',
+              'CourseHistory {"enrollments":[{"courseIds":["ch-1","de-1","en-1","ma-1","mu-1","pw-1","sp-1"],"gradeLevel":12,"termId":"1969-1"}]}',
             ],
           });
         }),

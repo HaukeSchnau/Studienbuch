@@ -21,6 +21,8 @@ import v5 from "./schema.v5.json" with { type: "json" };
 import v6 from "./schema.v6.json" with { type: "json" };
 import v7 from "./schema.v7.json" with { type: "json" };
 import v8 from "./schema.v8.json" with { type: "json" };
+import v9 from "./schema.v9.json" with { type: "json" };
+import v10 from "./schema.v10.json" with { type: "json" };
 
 const Document = Schema.Struct({
   dialect: Schema.Literal("draft-2020-12"),
@@ -44,7 +46,7 @@ const Snapshot = Schema.Struct({
 const decodeSnapshot = Schema.decodeUnknownEffect(Snapshot);
 
 const committed = Effect.forEach(
-  [v1, v2, v3, v4, v5, v6, v7, v8],
+  [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10],
   (snapshot) => decodeSnapshot(snapshot),
   {
     concurrency: 1,

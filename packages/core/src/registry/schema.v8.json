@@ -1334,62 +1334,55 @@
       },
       "required": ["courseId", "date", "kind", "termId", "value"]
     },
-    "CourseHistory": {
+    "ExamSubjects": {
       "class": "encrypted",
       "fields": {
-        "enrollments": {
+        "p1": {
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
             "properties": {
-              "enrollments": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "termId": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 64
-                    },
-                    "gradeLevel": {
-                      "type": "integer",
-                      "minimum": 1,
-                      "maximum": 13
-                    },
-                    "classId": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 64
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "courseIds": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 64
-                      }
-                    }
+              "p1": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
                   },
-                  "required": ["termId", "gradeLevel", "courseIds"],
-                  "additionalProperties": true
-                }
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
-            "required": ["enrollments"],
+            "additionalProperties": true
+          },
+          "definitions": {}
+        },
+        "p2": {
+          "dialect": "draft-2020-12",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "p2": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
             "additionalProperties": true
           },
           "definitions": {}
         }
       },
-      "required": ["enrollments"]
+      "required": []
     }
   },
   "mutators": {
@@ -1804,7 +1797,7 @@
       },
       "definitions": {}
     },
-    "courseHistory.keep@1": {
+    "examSubjects.mark@1": {
       "dialect": "draft-2020-12",
       "schema": {
         "type": "object",
@@ -1814,38 +1807,24 @@
             "minLength": 1,
             "maxLength": 64
           },
-          "termId": {
+          "subjectId": {
             "type": "string",
             "minLength": 1,
             "maxLength": 64
           },
-          "gradeLevel": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 13
-          },
-          "classId": {
+          "examSubject": {
             "anyOf": [
               {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 64
+                "type": "number",
+                "enum": [1, 2]
               },
               {
                 "type": "null"
               }
             ]
-          },
-          "courseIds": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 64
-            }
           }
         },
-        "required": ["notebook", "termId", "gradeLevel", "courseIds"],
+        "required": ["notebook", "subjectId", "examSubject"],
         "additionalProperties": true
       },
       "definitions": {}
