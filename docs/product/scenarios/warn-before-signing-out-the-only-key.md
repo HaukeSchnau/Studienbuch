@@ -9,7 +9,8 @@ Confidence: corroborated
 Signing out deletes this device's copy of the notebook's key. When no passkey, Notfallkarte or
 other device opens the notebook without this device, or the device can't tell, "Abmelden" asks
 first, in the same question that names unsent changes. Where only this device opens the notebook,
-the question offers "Notfallkarte erstellen" before "Trotzdem abmelden". It never blocks the
+the question offers "Notfallkarte erstellen" before "Trotzdem abmelden", except on the app lock's
+screen, where the card's screen can't open. It never blocks the
 sign-out, and it stays silent when nothing would be lost. A change saved after the question isn't
 lost unasked: the question comes again and counts it. A sign-out that fails says "Abmelden hat
 nicht geklappt" and keeps the student signed in until "Abmelden" succeeds.

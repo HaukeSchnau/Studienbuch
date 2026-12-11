@@ -83,7 +83,7 @@ describe("homework.update", () => {
       const db = yield* Fixture.make;
 
       yield* Fixture.enroll(db, [Fixture.mathE, Fixture.german]);
-      yield* db.seed(notebook, Homework.Row.name, id, {
+      yield* db.seed(notebook, Homework.Row, id, {
         courseId: "demo-ma-e",
         title: "Aufgaben 3 bis 5",
         dueOn: "2026-11-03",
