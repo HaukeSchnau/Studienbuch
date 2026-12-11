@@ -8,6 +8,7 @@
     "check:atlas": "node tools/check-atlas/check-atlas.ts",
     "check:changed": "node tools/check-changed/check-changed.ts",
     "check:migrations": "node tools/check-migrations/check-migrations.ts",
+    "migrations:rebase": "node tools/check-migrations/rebase-migrations.ts",
     "nix:update-hash": "nix/update-pnpm-hash.sh"
   },
   "devDependencies": {

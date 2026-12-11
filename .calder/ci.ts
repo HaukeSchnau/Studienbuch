@@ -45,8 +45,9 @@ const appEnv = Object.entries(app.env)
  * a change to the native layer before merging. Each runs even after another failed, and the log ends
  * with the last lines of each that failed, which the run's excerpt and the pull request's comment show.
  *
- * A migration that sorts before main's newest fails, naming the rename. It reads main from Gitea,
- * because a sibling may have merged after this branch's base, so the task runs every time.
+ * A migration that doesn't follow main's newest fails, naming `vp run migrations:rebase`. It reads
+ * main from Gitea, because a sibling may have merged after this branch's base, so the task runs
+ * every time.
  */
 const quickChecks = Task.make("quick-checks", {
   shell,
