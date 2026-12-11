@@ -5,16 +5,26 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
+import { lazy, Suspense } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { Links } from "../../ui/Links.ts";
+import { SettingsGroup } from "../../ui/SettingsRow.tsx";
 import { Licenses } from "./Licenses.ts";
 
-const facts = (each: Licenses.Package) =>
-  [each.version, ...Option.toArray(each.license)].join(" · ");
+// The texts outweigh the list several times over, so the web loads them only for a licence's page.
+const LicenseText = lazy(() =>
+  import("./LicenseText.tsx").then((module) => ({ default: module.LicenseText })),
+);
 
-/** "Open-Source-Lizenzen", behind "Über die App": every package in the app, as legacy listed them. */
+const facts = (each: Licenses.Package) =>
+  [...Option.toArray(each.version), ...Option.toArray(each.license)].join(" · ");
+
+/**
+ * "Open-Source-Lizenzen", behind "Über die App": every package and compiled-in library, as legacy
+ * listed them, by the platforms they ship on.
+ */
 export function LicensesScreen() {
   const router = useRouter();
   const { color } = Theme.useTheme();
@@ -25,30 +35,32 @@ export function LicensesScreen() {
       subtitle={`${String(Licenses.all.length)} Pakete, auf denen die App aufbaut`}
       back="/ueber"
     >
-      <Card style={styles.list}>
-        {Licenses.all.map((each, index) => (
-          <Pressable
-            key={each.key}
-            accessibilityRole="button"
-            onPress={() => router.push({ pathname: "/lizenz", params: { paket: each.key } })}
-            style={({ pressed }) => [
-              styles.row,
-              index === 0 ? null : { borderTopColor: color.hairline, borderTopWidth: 1 },
-              pressed ? { backgroundColor: color.accentTint } : null,
-            ]}
-          >
-            <View style={styles.text}>
-              <Text variant="headline" weight="bold">
-                {each.name}
-              </Text>
-              <Text variant="subhead" style={{ color: color.inkSoft }}>
-                {facts(each)}
-              </Text>
-            </View>
-            <Icon name="chevron" color={color.inkSoft} size={22} />
-          </Pressable>
-        ))}
-      </Card>
+      {Licenses.groups.map((group) => (
+        <SettingsGroup key={group.title} title={group.title}>
+          {group.packages.map((each, index) => (
+            <Pressable
+              key={each.key}
+              accessibilityRole="button"
+              onPress={() => router.push({ pathname: "/lizenz", params: { paket: each.key } })}
+              style={({ pressed }) => [
+                styles.row,
+                index === 0 ? null : { borderTopColor: color.hairline, borderTopWidth: 1 },
+                pressed ? { backgroundColor: color.accentTint } : null,
+              ]}
+            >
+              <View style={styles.text}>
+                <Text variant="headline" weight="bold">
+                  {each.name}
+                </Text>
+                <Text variant="subhead" style={{ color: color.inkSoft }}>
+                  {facts(each)}
+                </Text>
+              </View>
+              <Icon name="chevron" color={color.inkSoft} size={22} />
+            </Pressable>
+          ))}
+        </SettingsGroup>
+      ))}
     </HeroScreen>
   );
 }
@@ -94,9 +106,9 @@ function License({ each }: { readonly each: Licenses.Package }) {
             })}
           </View>
         ) : (
-          <Text variant="footnote" weight="regular" selectable>
-            {each.texts.map(Licenses.reflow).join("\n\n")}
-          </Text>
+          <Suspense fallback={null}>
+            <LicenseText each={each} />
+          </Suspense>
         )}
       </Card>
     </HeroScreen>
@@ -104,7 +116,6 @@ function License({ each }: { readonly each: Licenses.Package }) {
 }
 
 const styles = StyleSheet.create({
-  list: { paddingVertical: Tokens.space.xs, paddingHorizontal: Tokens.space.sm },
   row: {
     flexDirection: "row",
     alignItems: "center",
