@@ -9,6 +9,7 @@ import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Ref from "effect/Ref";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -400,15 +401,22 @@ const leftDeleted = (why: AccountDeletion.Ending) =>
   );
 
 /**
- * The session a removed device signed in with while it asked why its old one ended. The server
- * would list it for 90 days after the device forgot it, so it ends after the device left.
+ * The session a removed device signed in with while it asked why its old one ended, read in the
+ * account's turn. The server would list it for 90 days after the device forgot it, so it ends after
+ * the device left.
  */
-const liveToken = Effect.fn("AccountState.liveToken")(function* (accountId: string) {
+const liveToken = Effect.fn("AccountState.liveToken")(function* (
+  accountId: string,
+  live: Ref.Ref<Option.Option<Redacted.Redacted>>,
+) {
   const store = yield* SessionStore.Service;
 
-  return Option.flatMap(
-    Option.filter(yield* store.current, (signed) => signed.accountId === accountId),
-    (signed) => signed.token,
+  yield* Ref.set(
+    live,
+    Option.flatMap(
+      Option.filter(yield* store.current, (signed) => signed.accountId === accountId),
+      (signed) => signed.token,
+    ),
   );
 });
 
@@ -419,8 +427,11 @@ const liveToken = Effect.fn("AccountState.liveToken")(function* (accountId: stri
  * is "forget-failed" and finishes at the next start.
  */
 export const leaveDeleted = (accountId: string, why: AccountDeletion.Ending) =>
-  Effect.flatMap(liveToken(accountId), (live) =>
-    AccountEngine.forgetIfHeld(accountId, leftDeleted(why)).pipe(
+  Effect.flatMap(Ref.make(Option.none<Redacted.Redacted>()), (live) =>
+    AccountEngine.forgetIfHeld(
+      accountId,
+      Effect.andThen(liveToken(accountId, live), leftDeleted(why)),
+    ).pipe(
       Effect.catchTags({
         // `Engines.forget` fails with these before it writes the note, its point of no return.
         "AccountEngine.MoreUnsent": () => unchanged,
@@ -429,8 +440,9 @@ export const leaveDeleted = (accountId: string, why: AccountDeletion.Ending) =>
         "Forgetting.Unfinished": () =>
           Effect.fail(Deletion.Problem.make({ reason: "forget-failed" })),
       }),
-      Effect.andThen(
-        Option.match(live, {
+      Effect.andThen(Ref.get(live)),
+      Effect.flatMap(
+        Option.match({
           onNone: () => Effect.void,
           onSome: (token) =>
             Effect.ignore(Effect.flatMap(AuthApi.Service, (api) => api.signOut(token))),

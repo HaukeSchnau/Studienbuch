@@ -5,7 +5,6 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schedule from "effect/Schedule";
@@ -127,7 +126,6 @@ const token = Atom.family((accountId: string) =>
       Option.flatten,
       Option.filter((signed) => signed.accountId === accountId),
       Option.flatMap((signed) => signed.token),
-      Option.map((value) => Redacted.value(value)),
     ),
   ).pipe(Atom.withEquality(Equal.equals)),
 );
