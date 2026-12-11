@@ -49,6 +49,9 @@ export const time = (millis: number) => {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 };
 
+/** "08:00–09:30" */
+export const range = (start: number, end: number) => `${time(start)}–${time(end)}`;
+
 /** "Sa, 9. Januar" */
 export const medium = (date: CivilTime.PlainDate) =>
   `${shortWeekday(date)}, ${String(date.day)}. ${month(date)}`;
@@ -58,6 +61,10 @@ export const span = (first: CivilTime.PlainDate, last: CivilTime.PlainDate) =>
   first.month === last.month && first.year === last.year
     ? `${String(first.day)}.–${String(last.day)}. ${month(last)}`
     : `${String(first.day)}. ${month(first)} – ${String(last.day)}. ${month(last)}`;
+
+/** "3. Dezember 2025", as a notice dates a day. */
+export const formal = (date: CivilTime.PlainDate) =>
+  `${String(date.day)}. ${month(date)} ${String(date.year)}`;
 
 /** "Mittwoch, 11. November", as the Übersicht's hero names today. */
 export const long = (date: CivilTime.PlainDate) =>

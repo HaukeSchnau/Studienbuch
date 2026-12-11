@@ -1,0 +1,71 @@
+import { describe, expect, it } from "@effect/vitest";
+import { Absence, CivilTime, Course, SchoolYear, Term } from "@stu/core";
+import * as Arr from "effect/Array";
+import * as Schema from "effect/Schema";
+
+import { AbsenceBook } from "./AbsenceBook.ts";
+
+const date = Schema.decodeSync(CivilTime.PlainDate);
+
+const term = (id: string, start: string, end: string) => ({
+  id: Term.Id.make(id),
+  row: {
+    schoolYearId: SchoolYear.Id.make("2026"),
+    name: id,
+    dates: { start: date(start), end: date(end) },
+  },
+});
+
+/** An absence from `start` to `end` with Mathematik on `lessons`. */
+const absence = (
+  id: string,
+  termId: string,
+  start: string,
+  end: string,
+  lessons: readonly [string, ...Array<string>],
+) => ({
+  id,
+  termId: Term.Id.make(termId),
+  days: { start: date(start), end: date(end) },
+  reason: Absence.Reason.make("krank"),
+  courses: [
+    { courseId: Course.Id.make("ma-1"), lessons: Arr.map(lessons, (day) => date(day)) },
+  ] as const,
+  waiting: false,
+});
+
+describe("AbsenceBook.terms", () => {
+  it("lists each term with a course choice in order, its absences newest first, counted", () => {
+    const books = AbsenceBook.terms({
+      terms: [
+        term("2026-2", "2027-02-01", "2027-07-31"),
+        term("2026-1", "2026-08-01", "2027-01-31"),
+      ],
+      enrollments: [
+        { termId: "2026-1", courseIds: ["ma-1"] },
+        { termId: "2026-2", courseIds: ["ma-1"] },
+      ],
+      courses: new Map(),
+      absences: [
+        absence("a", "2026-1", "2026-09-07", "2026-09-07", ["2026-09-07", "2026-09-07"]),
+        absence("b", "2026-1", "2026-11-16", "2026-11-20", [
+          "2026-11-16",
+          "2026-11-17",
+          "2026-11-19",
+        ]),
+        absence("c", "2026-2", "2027-03-01", "2027-03-01", ["2027-03-01"]),
+      ],
+    });
+
+    expect(
+      books.map((book) => ({
+        id: book.id,
+        absences: book.absences.map(({ id }) => id),
+        counted: book.counted,
+      })),
+    ).toEqual([
+      { id: "2026-1", absences: ["b", "a"], counted: { absences: 2, days: 4, lessons: 5 } },
+      { id: "2026-2", absences: ["c"], counted: { absences: 1, days: 1, lessons: 1 } },
+    ]);
+  });
+});

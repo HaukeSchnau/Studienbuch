@@ -1,7 +1,8 @@
 /**
  * `console school wipe`: on the day a school signs its AVV, deletes everything its spaces published
- * before (D114, docs/operations/signing-day.md). Devices drop the rows at their next sync, and the
- * import starts over. Accounts, notebooks, enrollments, memberships, codes and the AVV record stay.
+ * before and every WebUntis read its import stored (D114, docs/operations/signing-day.md). Devices
+ * drop the rows at their next sync, and the import starts over. Accounts, notebooks, enrollments,
+ * memberships, codes and the AVV record stay.
  */
 import { Course, type School, Studienbuch } from "@stu/core";
 import { Sync, Tx } from "@stu/sync";
@@ -15,14 +16,19 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ImportRun } from "../import/ImportRun.ts";
+import { SourceStore } from "../import/source/SourceStore.ts";
 import { Schools } from "./Schools.ts";
 
 export * as SchoolWipe from "./SchoolWipe.ts";
 
-/** The live rows of a school's spaces: how many spaces, and the rows by table. */
+/**
+ * The live rows of a school's spaces (how many spaces, and the rows by table), and how many
+ * versions of its WebUntis reads the import's store holds.
+ */
 export interface Counted {
   readonly spaces: number;
   readonly rows: { readonly [table: string]: number };
+  readonly reads: number;
 }
 
 /** What a wipe deleted, and whether the school's import starts over. */
@@ -61,8 +67,10 @@ const liveRows = Effect.fn("SchoolWipe.liveRows")(function* (spaces: ReadonlyArr
 const counted = (
   spaces: ReadonlyArray<string>,
   rows: ReadonlyArray<{ readonly tbl: string }>,
+  reads: number,
 ): Counted => ({
   spaces: spaces.length,
+  reads,
   rows: Object.fromEntries(
     Object.entries(Arr.groupBy(rows, ({ tbl }) => tbl))
       .map(([table, of]) => [table, of.length] as const)
@@ -74,7 +82,7 @@ const counted = (
 export const count = Effect.fn("SchoolWipe.count")(function* (school: School.Id) {
   const spaces = yield* spacesOf(school);
 
-  return counted(spaces, yield* liveRows(spaces));
+  return counted(spaces, yield* liveRows(spaces), yield* SourceStore.count(school));
 });
 
 /** Tombstones every row of `rows` in `space` in one write, so they share one version. */
@@ -109,9 +117,9 @@ const removeAll = Effect.fn("SchoolWipe.removeAll")(function* (
 });
 
 /**
- * Deletes every row of the school's spaces and starts its import over, in one transaction. It
- * takes the import's row before the school's lock, in the order a run's publish takes them, and
- * refuses with `Lease.Busy` while a run reads.
+ * Deletes every row of the school's spaces and every version of its WebUntis reads, and starts its
+ * import over, in one transaction. It takes the import's row before the school's lock, in the
+ * order a run's publish takes them, and refuses with `Lease.Busy` while a run reads.
  */
 export const wipe = Effect.fn("SchoolWipe.wipe")(function* (school: School.Id) {
   const sql = yield* SqlClient.SqlClient;
@@ -130,7 +138,9 @@ export const wipe = Effect.fn("SchoolWipe.wipe")(function* (school: School.Id) {
         yield* removeAll(space, ofSpace).pipe(Effect.orDie);
       }
 
-      return { ...counted(spaces, rows), restarted } satisfies Wiped;
+      const reads = yield* SourceStore.removeAll(school);
+
+      return { ...counted(spaces, rows, reads), restarted } satisfies Wiped;
     }),
   );
 });
@@ -141,7 +151,7 @@ export class NotConfirmed extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("SchoolWipe.NotConfirmed", { school: Schema.String }) {
   override get [CliError.userMessage]() {
-    return `Nothing was deleted. To delete these rows of ${this.school}, run the wipe again with --confirm.`;
+    return `Nothing was deleted. To delete these rows and reads of ${this.school}, run the wipe again with --confirm.`;
   }
 }
 
@@ -155,14 +165,14 @@ export class ImportReading extends Schema.TaggedError<
   }
 }
 
-const described = (school: School.Id, { spaces, rows }: Counted) => {
+const described = (school: School.Id, { spaces, rows, reads }: Counted) => {
   const total = Object.values(rows).reduce((sum, each) => sum + each, 0);
 
   const tablesLine = Object.entries(rows)
     .map(([table, each]) => `${table} ${each}`)
     .join(", ");
 
-  return `${total} rows in ${school}'s School space and ${spaces - 1} course spaces${total === 0 ? "" : ` (${tablesLine})`}`;
+  return `${total} rows in ${school}'s School space and ${spaces - 1} course spaces${total === 0 ? "" : ` (${tablesLine})`}, and ${reads} versions of its WebUntis reads in the import's store`;
 };
 
 const run = Effect.fn("SchoolWipe.run")(
@@ -181,7 +191,7 @@ const run = Effect.fn("SchoolWipe.run")(
 
     yield* Console.log(
       [
-        `Deleted ${described(school, wiped)}. Devices drop them at their next sync.`,
+        `Deleted ${described(school, wiped)}. Devices drop the rows at their next sync.`,
         wiped.restarted
           ? `The import starts over: its next nightly run publishes ${school} from a fresh snapshot.`
           : `${school} has no import, so nothing publishes it again by itself.`,
@@ -201,14 +211,14 @@ export const command = Command.make("school").pipe(
           Flag.withDescription("The school's id, such as igs-lilienthal"),
         ),
         confirm: Flag.Boolean("confirm").pipe(
-          Flag.withDescription("Deletes the rows. Without it, the wipe only counts them"),
+          Flag.withDescription("Deletes the rows and reads. Without it, the wipe only counts them"),
           Flag.withDefault(false),
         ),
       },
       run,
     ).pipe(
       Command.withDescription(
-        "Deletes every row of the school's School and course spaces, which devices drop at their next sync, and starts its import over, so the next nightly run publishes it afresh. Accounts, notebooks, enrollments, memberships, codes and the AVV record stay. A signing-day step (docs/operations/signing-day.md)",
+        "Deletes every row of the school's School and course spaces, which devices drop at their next sync, and every WebUntis read its import stored, and starts its import over, so the next nightly run publishes it afresh. Accounts, notebooks, enrollments, memberships, codes and the AVV record stay. A signing-day step (docs/operations/signing-day.md)",
       ),
     ),
   ]),

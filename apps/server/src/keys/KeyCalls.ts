@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import type * as Headers from "effect/http/Headers";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 import { Auth } from "../auth/Auth.ts";
 import { KeyStore } from "./KeyStore.ts";
 
@@ -18,6 +19,7 @@ export const handlers = Keys.Rpcs.toLayer(
   Effect.gen(function* () {
     const sessions = yield* Ports.SessionResolver;
     const auth = yield* Auth.Service;
+    const sql = yield* SqlClient.SqlClient;
 
     const caller = Effect.fn("KeyCalls.caller")(function* (headers: Headers.Headers) {
       const session = yield* sessions.resolve(headers);
@@ -26,6 +28,11 @@ export const handlers = Keys.Rpcs.toLayer(
 
       return session.value;
     });
+
+    // Tells the sockets of the sessions a key step ended once it commits, even when the request
+    // goes away meanwhile.
+    const ending = <E, R>(step: Effect.Effect<ReadonlyArray<string>, E, R>) =>
+      sql.withTransaction(Effect.flatMap(step, (ended) => sql.afterCommit(auth.ended(ended))));
 
     // A failing database fails the call as a defect, without a reason the device could act on.
     return Keys.Rpcs.of({
@@ -57,15 +64,29 @@ export const handlers = Keys.Rpcs.toLayer(
         function* ({ wrapper, login }, { headers }) {
           const session = yield* caller(headers);
 
-          const ended = yield* KeyStore.addWrapper(
-            session.accountId,
-            session.sessionId,
-            wrapper,
-            Option.fromUndefinedOr(login),
+          yield* ending(
+            KeyStore.addWrapper(
+              session.accountId,
+              session.sessionId,
+              wrapper,
+              Option.fromUndefinedOr(login),
+            ),
           );
+        },
+        Effect.catchTags({ SqlError: Effect.die }),
+      ),
+      "Keys.newCard": Effect.fn("KeyCalls.newCard")(
+        function* ({ wrapper, login }, { headers }) {
+          const session = yield* caller(headers);
 
-          // After the commit, so a signed-out device's sockets close once its session is gone.
-          yield* auth.ended(ended);
+          return yield* KeyStore.newCard(session.accountId, session.sessionId, wrapper, login);
+        },
+        Effect.catchTags({ SqlError: Effect.die }),
+      ),
+      "Keys.confirmCard": Effect.fn("KeyCalls.confirmCard")(
+        function* ({ login }, { headers }) {
+          const session = yield* caller(headers);
+          yield* ending(KeyStore.confirmCard(session.accountId, session.sessionId, login));
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),

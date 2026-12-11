@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import { Ports } from "@stu/sync/client";
 import * as Base64 from "effect/encoding/Base64";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -45,6 +46,11 @@ const stored = (name: string) =>
       }),
   );
 
+const deleted = (name: string) =>
+  Effect.callback<void>((resume) => {
+    indexedDB.deleteDatabase(name).addEventListener("success", () => resume(Effect.void));
+  });
+
 it.effect(
   "a browser keeps a device's secrets across reloads, sealed under a key no script reads",
   () =>
@@ -83,15 +89,53 @@ it.effect(
     }),
 );
 
+// A database open that fails once, as while Safari is busy, fails that call only: the next call in
+// the same tab opens it again instead of failing until a reload.
+it.effect("a failed database open fails one call, and the next one opens it", () =>
+  Effect.gen(function* () {
+    const name = "keychain-test-retry";
+    const rootKey = crypto.getRandomValues(new Uint8Array(32));
+
+    yield* deleted(name);
+
+    // A newer version on disk makes the keychain's open fail with a VersionError, until it's deleted.
+    yield* Effect.callback<void>((resume) => {
+      const newer = indexedDB.open(name, 2);
+
+      newer.addEventListener("success", () => {
+        newer.result.close();
+        resume(Effect.void);
+      });
+    });
+
+    const [first, retried] = yield* page(IndexedDbKeychain.named(name), (secrets) =>
+      Effect.all(
+        [
+          Effect.exit(secrets.set("root-key", rootKey)),
+          Effect.andThen(deleted(name), Effect.exit(secrets.set("root-key", rootKey))),
+        ],
+        { concurrency: 1 },
+      ),
+    );
+
+    const reloaded = yield* page(IndexedDbKeychain.named(name), (secrets) =>
+      secrets.get("root-key"),
+    );
+
+    assert.deepStrictEqual(
+      { first: Exit.isFailure(first), retried: Exit.isSuccess(retried), reloaded },
+      { first: true, retried: true, reloaded: Option.some(rootKey) },
+    );
+  }),
+);
+
 // A tab that only reads, as on a public computer, must leave no database behind that shows
 // Studienbuch was used in this browser.
 it.effect("creates its database at the first write, never by reading", () =>
   Effect.gen(function* () {
     const name = "keychain-test-reads";
 
-    yield* Effect.callback<void>((resume) => {
-      indexedDB.deleteDatabase(name).addEventListener("success", () => resume(Effect.void));
-    });
+    yield* deleted(name);
 
     const listed = Effect.map(
       Effect.promise(() => indexedDB.databases()),

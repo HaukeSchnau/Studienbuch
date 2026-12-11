@@ -1,5 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
-import { CivilTime, Course, Grade, Homework, Notebook, Term } from "@stu/core";
+import {
+  CivilTime,
+  Course,
+  ExamSubjects,
+  Grade,
+  Homework,
+  Notebook,
+  Subject,
+  Term,
+} from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -49,6 +58,18 @@ const recorded = Schema.encodeSync(Grade.record.args)({
   date,
 });
 
+const marked = Schema.encodeSync(ExamSubjects.choose.args)({
+  notebook,
+  subjectId: Subject.Id.make("ma"),
+  examSubject: 4,
+});
+
+const markedBefore = Schema.encodeSync(ExamSubjects.mark.args)({
+  notebook,
+  subjectId: Subject.Id.make("ma"),
+  examSubject: 1,
+});
+
 describe("GradeRefused.change", () => {
   it.each([
     ["a new grade", Grade.record.name, recorded, "Neue Note: Mathematik, 11,5"],
@@ -63,6 +84,13 @@ describe("GradeRefused.change", () => {
       Grade.delete.name,
       { notebook, id: "c7e1d2f3-4a5b-4c6d-8e7f-9a0b1c2d3e4f" },
       "Gelöscht: eine Note",
+    ],
+    ["a Prüfungsfach", ExamSubjects.choose.name, marked, "Prüfungsfach: Mathematik"],
+    [
+      "a Prüfungsfach the app before P3 marked",
+      ExamSubjects.mark.name,
+      markedBefore,
+      "Prüfungsfach: Mathematik",
     ],
     ["another mutator", Homework.delete.name, { notebook, id }, "Eine Änderung"],
   ])("names %s", (_, name, args, line) => {

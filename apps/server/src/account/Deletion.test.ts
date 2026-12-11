@@ -33,6 +33,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import { Pool } from "pg";
 import { Auth } from "../auth/Auth.ts";
+import { AuthTesting } from "../auth/AuthTesting.ts";
 import { CardLogins } from "../auth/CardLogins.ts";
 import { Deletion } from "./Deletion.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
@@ -93,7 +94,7 @@ const server = Layer.unwrap(
       disableListenLog: true,
     }).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
-      Layer.provideMerge(Auth.layer),
+      Layer.provideMerge(Auth.layer({ password: AuthTesting.password })),
       Layer.provideMerge(watchedMail),
       Layer.provideMerge(Database.layer),
       Layer.provideMerge(Deployment.layer),
@@ -327,6 +328,8 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
       Effect.gen(function* () {
         const client = yield* rpc;
         const tom = (yield* client["Demo.signIn"]({ persona: "tom" })).token;
+        // His first request notes his day (`InactiveAccounts.seen`) before the refusal.
+        yield* sessionOf(tom);
         const before = yield* mentions(["demo-tom"]);
         const deleting = client["AccountDeletion.delete"](undefined, bearer(tom));
         const fresh = yield* Effect.flip(deleting);

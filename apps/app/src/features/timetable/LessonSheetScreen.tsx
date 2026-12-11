@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
+import { Links } from "../../ui/Links.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { HomeworkRoutes } from "../homework/HomeworkRoutes.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
@@ -46,7 +47,7 @@ function AccountLesson({ accountId, id }: { readonly accountId: string; readonly
         <Gone onClose={close} />
       </Sheet>
     ),
-    Lesson: ({ today, detail, homework, notebook, add }) => (
+    Lesson: ({ today, detail, homework, notebook, add, report }) => (
       <Sheet label={detail.subject} onClose={close}>
         <LessonSheet
           lesson={detail}
@@ -62,6 +63,7 @@ function AccountLesson({ accountId, id }: { readonly accountId: string; readonly
               ? undefined
               : () => router.replace(HomeworkRoutes.addFor(add.courseId, add.dueOn))
           }
+          report={Links.press(report)}
           onClose={close}
         />
       </Sheet>

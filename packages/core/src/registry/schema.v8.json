@@ -8,7 +8,11 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "name": { "type": "string" } },
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
             "required": ["name"],
             "additionalProperties": true
           },
@@ -18,7 +22,11 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "timeZone": { "type": "string" } },
+            "properties": {
+              "timeZone": {
+                "type": "string"
+              }
+            },
             "required": ["timeZone"],
             "additionalProperties": true
           },
@@ -28,7 +36,18 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "state": { "anyOf": [{ "type": "string" }, { "type": "null" }] } },
+            "properties": {
+              "state": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
             "additionalProperties": true
           },
           "definitions": {}
@@ -39,7 +58,16 @@
             "type": "object",
             "properties": {
               "firstGradedLevel": {
-                "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 13 }, { "type": "null" }]
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 13
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "additionalProperties": true
@@ -58,12 +86,24 @@
                     "items": {
                       "type": "object",
                       "properties": {
-                        "subjectId": { "type": "string", "minLength": 1, "maxLength": 64 },
+                        "subjectId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
                         "share": {
                           "type": "object",
                           "properties": {
-                            "written": { "type": "integer", "minimum": 0, "maximum": 10 },
-                            "other": { "type": "integer", "minimum": 0, "maximum": 10 }
+                            "written": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10
+                            },
+                            "other": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10
+                            }
                           },
                           "required": ["written", "other"],
                           "additionalProperties": true
@@ -73,7 +113,9 @@
                       "additionalProperties": true
                     }
                   },
-                  { "type": "null" }
+                  {
+                    "type": "null"
+                  }
                 ]
               }
             },
@@ -91,7 +133,11 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "name": { "type": "string" } },
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
             "required": ["name"],
             "additionalProperties": true
           },
@@ -105,8 +151,12 @@
               "dates": {
                 "type": "object",
                 "properties": {
-                  "start": { "$ref": "#/$defs/PlainDateEncoded" },
-                  "end": { "$ref": "#/$defs/PlainDateEncoded" }
+                  "start": {
+                    "$ref": "#/$defs/PlainDateEncoded"
+                  },
+                  "end": {
+                    "$ref": "#/$defs/PlainDateEncoded"
+                  }
                 },
                 "required": ["start", "end"],
                 "additionalProperties": true
@@ -116,7 +166,10 @@
             "additionalProperties": true
           },
           "definitions": {
-            "PlainDateEncoded": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+            "PlainDateEncoded": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
           }
         }
       },
@@ -129,7 +182,13 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "schoolYearId": { "type": "string", "minLength": 1, "maxLength": 64 } },
+            "properties": {
+              "schoolYearId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
             "required": ["schoolYearId"],
             "additionalProperties": true
           },
@@ -139,7 +198,11 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "name": { "type": "string" } },
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
             "required": ["name"],
             "additionalProperties": true
           },
@@ -153,8 +216,12 @@
               "dates": {
                 "type": "object",
                 "properties": {
-                  "start": { "$ref": "#/$defs/PlainDateEncoded" },
-                  "end": { "$ref": "#/$defs/PlainDateEncoded" }
+                  "start": {
+                    "$ref": "#/$defs/PlainDateEncoded"
+                  },
+                  "end": {
+                    "$ref": "#/$defs/PlainDateEncoded"
+                  }
                 },
                 "required": ["start", "end"],
                 "additionalProperties": true
@@ -164,7 +231,10 @@
             "additionalProperties": true
           },
           "definitions": {
-            "PlainDateEncoded": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+            "PlainDateEncoded": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
           }
         }
       },
@@ -177,7 +247,11 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "name": { "type": "string" } },
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
             "required": ["name"],
             "additionalProperties": true
           },
@@ -187,7 +261,11 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "shortName": { "type": "string" } },
+            "properties": {
+              "shortName": {
+                "type": "string"
+              }
+            },
             "required": ["shortName"],
             "additionalProperties": true
           },
@@ -203,7 +281,13 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "schoolYearId": { "type": "string", "minLength": 1, "maxLength": 64 } },
+            "properties": {
+              "schoolYearId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
             "required": ["schoolYearId"],
             "additionalProperties": true
           },
@@ -213,7 +297,11 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "name": { "type": "string" } },
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
             "required": ["name"],
             "additionalProperties": true
           },
@@ -223,7 +311,13 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "gradeLevel": { "type": "integer", "minimum": 1, "maximum": 13 } },
+            "properties": {
+              "gradeLevel": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 13
+              }
+            },
             "required": ["gradeLevel"],
             "additionalProperties": true
           },
@@ -239,7 +333,11 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "name": { "type": "string" } },
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
             "required": ["name"],
             "additionalProperties": true
           },
@@ -251,7 +349,16 @@
             "type": "object",
             "properties": {
               "subjectId": {
-                "anyOf": [{ "type": "string", "minLength": 1, "maxLength": 64 }, { "type": "null" }]
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "additionalProperties": true
@@ -262,7 +369,18 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "level": { "anyOf": [{ "type": "string" }, { "type": "null" }] } },
+            "properties": {
+              "level": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
             "additionalProperties": true
           },
           "definitions": {}
@@ -277,7 +395,13 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "courseId": { "type": "string", "minLength": 1, "maxLength": 64 } },
+            "properties": {
+              "courseId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
             "required": ["courseId"],
             "additionalProperties": true
           },
@@ -287,7 +411,13 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "termId": { "type": "string", "minLength": 1, "maxLength": 64 } },
+            "properties": {
+              "termId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
             "required": ["termId"],
             "additionalProperties": true
           },
@@ -300,7 +430,11 @@
             "properties": {
               "gradeLevels": {
                 "type": "array",
-                "items": { "type": "integer", "minimum": 1, "maximum": 13 }
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 13
+                }
               }
             },
             "required": ["gradeLevels"],
@@ -315,7 +449,11 @@
             "properties": {
               "classIds": {
                 "type": "array",
-                "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
               }
             },
             "required": ["classIds"],
@@ -327,7 +465,18 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "groupKey": { "anyOf": [{ "type": "string" }, { "type": "null" }] } },
+            "properties": {
+              "groupKey": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
             "additionalProperties": true
           },
           "definitions": {}
@@ -337,7 +486,16 @@
           "schema": {
             "type": "object",
             "properties": {
-              "choiceRequired": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] }
+              "choiceRequired": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
             },
             "additionalProperties": true
           },
@@ -353,7 +511,11 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "shortName": { "type": "string" } },
+            "properties": {
+              "shortName": {
+                "type": "string"
+              }
+            },
             "required": ["shortName"],
             "additionalProperties": true
           },
@@ -364,7 +526,16 @@
           "schema": {
             "type": "object",
             "properties": {
-              "displayName": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+              "displayName": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
             },
             "additionalProperties": true
           },
@@ -380,7 +551,11 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "name": { "type": "string" } },
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
             "required": ["name"],
             "additionalProperties": true
           },
@@ -396,7 +571,11 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "name": { "type": "string" } },
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
             "required": ["name"],
             "additionalProperties": true
           },
@@ -412,8 +591,12 @@
                 "items": {
                   "type": "object",
                   "properties": {
-                    "start": { "$ref": "#/$defs/PlainDateEncoded" },
-                    "end": { "$ref": "#/$defs/PlainDateEncoded" }
+                    "start": {
+                      "$ref": "#/$defs/PlainDateEncoded"
+                    },
+                    "end": {
+                      "$ref": "#/$defs/PlainDateEncoded"
+                    }
                   },
                   "required": ["start", "end"],
                   "additionalProperties": true
@@ -424,7 +607,10 @@
             "additionalProperties": true
           },
           "definitions": {
-            "PlainDateEncoded": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+            "PlainDateEncoded": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
           }
         }
       },
@@ -437,7 +623,11 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "label": { "type": "string" } },
+            "properties": {
+              "label": {
+                "type": "string"
+              }
+            },
             "required": ["label"],
             "additionalProperties": true
           },
@@ -468,12 +658,19 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "coveredUntil": { "$ref": "#/$defs/PlainDateEncoded" } },
+            "properties": {
+              "coveredUntil": {
+                "$ref": "#/$defs/PlainDateEncoded"
+              }
+            },
             "required": ["coveredUntil"],
             "additionalProperties": true
           },
           "definitions": {
-            "PlainDateEncoded": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+            "PlainDateEncoded": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
           }
         }
       },
@@ -486,7 +683,13 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "courseId": { "type": "string", "minLength": 1, "maxLength": 64 } },
+            "properties": {
+              "courseId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
             "required": ["courseId"],
             "additionalProperties": true
           },
@@ -496,19 +699,32 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "date": { "$ref": "#/$defs/PlainDateEncoded" } },
+            "properties": {
+              "date": {
+                "$ref": "#/$defs/PlainDateEncoded"
+              }
+            },
             "required": ["date"],
             "additionalProperties": true
           },
           "definitions": {
-            "PlainDateEncoded": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+            "PlainDateEncoded": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
           }
         },
         "start": {
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "start": { "type": "integer", "minimum": 0, "maximum": 86400000 } },
+            "properties": {
+              "start": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 86400000
+              }
+            },
             "required": ["start"],
             "additionalProperties": true
           },
@@ -518,7 +734,13 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "end": { "type": "integer", "minimum": 0, "maximum": 86400000 } },
+            "properties": {
+              "end": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 86400000
+              }
+            },
             "required": ["end"],
             "additionalProperties": true
           },
@@ -531,7 +753,11 @@
             "properties": {
               "teacherIds": {
                 "type": "array",
-                "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
               }
             },
             "required": ["teacherIds"],
@@ -546,7 +772,11 @@
             "properties": {
               "roomIds": {
                 "type": "array",
-                "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
               }
             },
             "required": ["roomIds"],
@@ -559,7 +789,10 @@
           "schema": {
             "type": "object",
             "properties": {
-              "status": { "type": "string", "enum": ["Regular", "Changed", "Cancelled", "Added"] }
+              "status": {
+                "type": "string",
+                "enum": ["Regular", "Changed", "Cancelled", "Added"]
+              }
             },
             "required": ["status"],
             "additionalProperties": true
@@ -590,18 +823,37 @@
                       },
                       "previousTeacherIds": {
                         "type": "array",
-                        "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
                       },
                       "previousRoomIds": {
                         "type": "array",
-                        "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
                       },
-                      "text": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+                      "text": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
                     },
                     "required": ["kind", "previousTeacherIds", "previousRoomIds"],
                     "additionalProperties": true
                   },
-                  { "type": "null" }
+                  {
+                    "type": "null"
+                  }
                 ]
               }
             },
@@ -619,7 +871,13 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "courseId": { "type": "string", "minLength": 1, "maxLength": 64 } },
+            "properties": {
+              "courseId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
             "required": ["courseId"],
             "additionalProperties": true
           },
@@ -629,19 +887,32 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "date": { "$ref": "#/$defs/PlainDateEncoded" } },
+            "properties": {
+              "date": {
+                "$ref": "#/$defs/PlainDateEncoded"
+              }
+            },
             "required": ["date"],
             "additionalProperties": true
           },
           "definitions": {
-            "PlainDateEncoded": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+            "PlainDateEncoded": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
           }
         },
         "start": {
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "start": { "type": "integer", "minimum": 0, "maximum": 86400000 } },
+            "properties": {
+              "start": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 86400000
+              }
+            },
             "required": ["start"],
             "additionalProperties": true
           },
@@ -651,7 +922,13 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "end": { "type": "integer", "minimum": 0, "maximum": 86400000 } },
+            "properties": {
+              "end": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 86400000
+              }
+            },
             "required": ["end"],
             "additionalProperties": true
           },
@@ -661,7 +938,18 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "kind": { "anyOf": [{ "type": "string" }, { "type": "null" }] } },
+            "properties": {
+              "kind": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
             "additionalProperties": true
           },
           "definitions": {}
@@ -676,7 +964,13 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "schoolId": { "type": "string", "minLength": 1, "maxLength": 64 } },
+            "properties": {
+              "schoolId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
             "required": ["schoolId"],
             "additionalProperties": true
           },
@@ -694,7 +988,15 @@
             "type": "object",
             "properties": {
               "displayName": {
-                "anyOf": [{ "type": "string", "maxLength": 80 }, { "type": "null" }]
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "additionalProperties": true
@@ -705,29 +1007,24 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "adult": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] } },
+            "properties": {
+              "adult": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
             "additionalProperties": true
           },
           "definitions": {}
         }
       },
       "required": []
-    },
-    "DeviceName": {
-      "class": "encrypted",
-      "fields": {
-        "name": {
-          "dialect": "draft-2020-12",
-          "schema": {
-            "type": "object",
-            "properties": { "name": { "type": "string", "maxLength": 80 } },
-            "required": ["name"],
-            "additionalProperties": true
-          },
-          "definitions": {}
-        }
-      },
-      "required": ["name"]
     },
     "Enrollment": {
       "class": "readable",
@@ -736,7 +1033,13 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "termId": { "type": "string", "minLength": 1, "maxLength": 64 } },
+            "properties": {
+              "termId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
             "required": ["termId"],
             "additionalProperties": true
           },
@@ -746,7 +1049,13 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "gradeLevel": { "type": "integer", "minimum": 1, "maximum": 13 } },
+            "properties": {
+              "gradeLevel": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 13
+              }
+            },
             "required": ["gradeLevel"],
             "additionalProperties": true
           },
@@ -758,7 +1067,16 @@
             "type": "object",
             "properties": {
               "classId": {
-                "anyOf": [{ "type": "string", "minLength": 1, "maxLength": 64 }, { "type": "null" }]
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "additionalProperties": true
@@ -772,7 +1090,11 @@
             "properties": {
               "courseIds": {
                 "type": "array",
-                "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
               }
             },
             "required": ["courseIds"],
@@ -790,7 +1112,13 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "courseId": { "type": "string", "minLength": 1, "maxLength": 64 } },
+            "properties": {
+              "courseId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
             "required": ["courseId"],
             "additionalProperties": true
           },
@@ -800,7 +1128,12 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "title": { "type": "string", "maxLength": 200 } },
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
             "required": ["title"],
             "additionalProperties": true
           },
@@ -812,7 +1145,15 @@
             "type": "object",
             "properties": {
               "description": {
-                "anyOf": [{ "type": "string", "maxLength": 4000 }, { "type": "null" }]
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "additionalProperties": true
@@ -823,12 +1164,19 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "dueOn": { "$ref": "#/$defs/PlainDateEncoded" } },
+            "properties": {
+              "dueOn": {
+                "$ref": "#/$defs/PlainDateEncoded"
+              }
+            },
             "required": ["dueOn"],
             "additionalProperties": true
           },
           "definitions": {
-            "PlainDateEncoded": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+            "PlainDateEncoded": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
           }
         },
         "doneOn": {
@@ -836,12 +1184,24 @@
           "schema": {
             "type": "object",
             "properties": {
-              "doneOn": { "anyOf": [{ "$ref": "#/$defs/PlainDateEncoded" }, { "type": "null" }] }
+              "doneOn": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PlainDateEncoded"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
             },
             "additionalProperties": true
           },
           "definitions": {
-            "PlainDateEncoded": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+            "PlainDateEncoded": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
           }
         }
       },
@@ -854,7 +1214,13 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "courseId": { "type": "string", "minLength": 1, "maxLength": 64 } },
+            "properties": {
+              "courseId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
             "required": ["courseId"],
             "additionalProperties": true
           },
@@ -864,7 +1230,13 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "termId": { "type": "string", "minLength": 1, "maxLength": 64 } },
+            "properties": {
+              "termId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
             "required": ["termId"],
             "additionalProperties": true
           },
@@ -874,7 +1246,12 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "kind": { "type": "string", "enum": ["Written", "Oral", "Overall"] } },
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["Written", "Oral", "Overall"]
+              }
+            },
             "required": ["kind"],
             "additionalProperties": true
           },
@@ -884,7 +1261,11 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "value": { "type": "number" } },
+            "properties": {
+              "value": {
+                "type": "number"
+              }
+            },
             "required": ["value"],
             "additionalProperties": true
           },
@@ -894,12 +1275,19 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "date": { "$ref": "#/$defs/PlainDateEncoded" } },
+            "properties": {
+              "date": {
+                "$ref": "#/$defs/PlainDateEncoded"
+              }
+            },
             "required": ["date"],
             "additionalProperties": true
           },
           "definitions": {
-            "PlainDateEncoded": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+            "PlainDateEncoded": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
           }
         },
         "note": {
@@ -907,7 +1295,17 @@
           "schema": {
             "type": "object",
             "properties": {
-              "note": { "anyOf": [{ "type": "string", "maxLength": 200 }, { "type": "null" }] }
+              "note": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
             },
             "additionalProperties": true
           },
@@ -917,13 +1315,74 @@
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
-            "properties": { "endOfTerm": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] } },
+            "properties": {
+              "endOfTerm": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
             "additionalProperties": true
           },
           "definitions": {}
         }
       },
       "required": ["courseId", "date", "kind", "termId", "value"]
+    },
+    "ExamSubjects": {
+      "class": "encrypted",
+      "fields": {
+        "p1": {
+          "dialect": "draft-2020-12",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "p1": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "additionalProperties": true
+          },
+          "definitions": {}
+        },
+        "p2": {
+          "dialect": "draft-2020-12",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "p2": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "additionalProperties": true
+          },
+          "definitions": {}
+        }
+      },
+      "required": []
     }
   },
   "mutators": {
@@ -932,22 +1391,48 @@
       "schema": {
         "type": "object",
         "properties": {
-          "notebook": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "notebook": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
           "id": {
             "type": "string",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "format": "uuid"
           },
-          "courseId": { "type": "string", "minLength": 1, "maxLength": 64 },
-          "title": { "type": "string", "maxLength": 200 },
-          "description": { "anyOf": [{ "type": "string", "maxLength": 4000 }, { "type": "null" }] },
-          "dueOn": { "$ref": "#/$defs/PlainDateEncoded" }
+          "courseId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dueOn": {
+            "$ref": "#/$defs/PlainDateEncoded"
+          }
         },
         "required": ["notebook", "id", "courseId", "title", "dueOn"],
         "additionalProperties": true
       },
       "definitions": {
-        "PlainDateEncoded": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+        "PlainDateEncoded": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
       }
     },
     "homework.update@1": {
@@ -955,24 +1440,69 @@
       "schema": {
         "type": "object",
         "properties": {
-          "notebook": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "notebook": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
           "id": {
             "type": "string",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "format": "uuid"
           },
           "courseId": {
-            "anyOf": [{ "type": "string", "minLength": 1, "maxLength": 64 }, { "type": "null" }]
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
-          "title": { "anyOf": [{ "type": "string", "maxLength": 200 }, { "type": "null" }] },
-          "description": { "anyOf": [{ "type": "string", "maxLength": 4000 }, { "type": "null" }] },
-          "dueOn": { "anyOf": [{ "$ref": "#/$defs/PlainDateEncoded" }, { "type": "null" }] }
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dueOn": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PlainDateEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
         },
         "required": ["notebook", "id"],
         "additionalProperties": true
       },
       "definitions": {
-        "PlainDateEncoded": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+        "PlainDateEncoded": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
       }
     },
     "homework.setDone@1": {
@@ -980,19 +1510,35 @@
       "schema": {
         "type": "object",
         "properties": {
-          "notebook": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "notebook": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
           "id": {
             "type": "string",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "format": "uuid"
           },
-          "doneOn": { "anyOf": [{ "$ref": "#/$defs/PlainDateEncoded" }, { "type": "null" }] }
+          "doneOn": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PlainDateEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
         },
         "required": ["notebook", "id"],
         "additionalProperties": true
       },
       "definitions": {
-        "PlainDateEncoded": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+        "PlainDateEncoded": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
       }
     },
     "homework.delete@1": {
@@ -1000,7 +1546,11 @@
       "schema": {
         "type": "object",
         "properties": {
-          "notebook": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "notebook": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
           "id": {
             "type": "string",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -1017,15 +1567,40 @@
       "schema": {
         "type": "object",
         "properties": {
-          "notebook": { "type": "string", "minLength": 1, "maxLength": 64 },
-          "termId": { "type": "string", "minLength": 1, "maxLength": 64 },
-          "gradeLevel": { "type": "integer", "minimum": 1, "maximum": 13 },
+          "notebook": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "termId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "gradeLevel": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 13
+          },
           "classId": {
-            "anyOf": [{ "type": "string", "minLength": 1, "maxLength": 64 }, { "type": "null" }]
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "courseIds": {
             "type": "array",
-            "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
           }
         },
         "required": ["notebook", "termId", "gradeLevel", "courseIds"],
@@ -1038,25 +1613,20 @@
       "schema": {
         "type": "object",
         "properties": {
-          "notebook": { "type": "string", "minLength": 1, "maxLength": 64 },
-          "displayName": { "type": "string", "maxLength": 80 },
-          "adult": { "type": "boolean" }
+          "notebook": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "displayName": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "adult": {
+            "type": "boolean"
+          }
         },
         "required": ["notebook", "displayName", "adult"],
-        "additionalProperties": true
-      },
-      "definitions": {}
-    },
-    "deviceName.set@1": {
-      "dialect": "draft-2020-12",
-      "schema": {
-        "type": "object",
-        "properties": {
-          "notebook": { "type": "string", "minLength": 1, "maxLength": 64 },
-          "session": { "type": "string", "minLength": 1, "maxLength": 64 },
-          "name": { "type": "string", "maxLength": 80 }
-        },
-        "required": ["notebook", "session", "name"],
         "additionalProperties": true
       },
       "definitions": {}
@@ -1066,25 +1636,66 @@
       "schema": {
         "type": "object",
         "properties": {
-          "notebook": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "notebook": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
           "id": {
             "type": "string",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "format": "uuid"
           },
-          "courseId": { "type": "string", "minLength": 1, "maxLength": 64 },
-          "termId": { "type": "string", "minLength": 1, "maxLength": 64 },
-          "kind": { "type": "string", "enum": ["Written", "Oral", "Overall"] },
-          "value": { "type": "number" },
-          "date": { "$ref": "#/$defs/PlainDateEncoded" },
-          "note": { "anyOf": [{ "type": "string", "maxLength": 200 }, { "type": "null" }] },
-          "endOfTerm": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] }
+          "courseId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "termId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["Written", "Oral", "Overall"]
+          },
+          "value": {
+            "type": "number"
+          },
+          "date": {
+            "$ref": "#/$defs/PlainDateEncoded"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endOfTerm": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
         },
         "required": ["notebook", "id", "courseId", "termId", "kind", "value", "date"],
         "additionalProperties": true
       },
       "definitions": {
-        "PlainDateEncoded": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+        "PlainDateEncoded": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
       }
     },
     "grade.update@1": {
@@ -1092,7 +1703,11 @@
       "schema": {
         "type": "object",
         "properties": {
-          "notebook": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "notebook": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
           "id": {
             "type": "string",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -1100,20 +1715,65 @@
           },
           "kind": {
             "anyOf": [
-              { "type": "string", "enum": ["Written", "Oral", "Overall"] },
-              { "type": "null" }
+              {
+                "type": "string",
+                "enum": ["Written", "Oral", "Overall"]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
-          "value": { "anyOf": [{ "type": "number" }, { "type": "null" }] },
-          "date": { "anyOf": [{ "$ref": "#/$defs/PlainDateEncoded" }, { "type": "null" }] },
-          "note": { "anyOf": [{ "type": "string", "maxLength": 200 }, { "type": "null" }] },
-          "endOfTerm": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] }
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "date": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PlainDateEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endOfTerm": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
         },
         "required": ["notebook", "id"],
         "additionalProperties": true
       },
       "definitions": {
-        "PlainDateEncoded": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+        "PlainDateEncoded": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
       }
     },
     "grade.delete@1": {
@@ -1121,7 +1781,11 @@
       "schema": {
         "type": "object",
         "properties": {
-          "notebook": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "notebook": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
           "id": {
             "type": "string",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -1129,6 +1793,38 @@
           }
         },
         "required": ["notebook", "id"],
+        "additionalProperties": true
+      },
+      "definitions": {}
+    },
+    "examSubjects.mark@1": {
+      "dialect": "draft-2020-12",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "notebook": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "subjectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "examSubject": {
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [1, 2]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["notebook", "subjectId", "examSubject"],
         "additionalProperties": true
       },
       "definitions": {}

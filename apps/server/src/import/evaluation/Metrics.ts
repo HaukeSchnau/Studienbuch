@@ -23,6 +23,8 @@ export interface TruthEntry {
   readonly previousRooms: ReadonlyArray<number>;
   /** The teachers the plan gives it: the current ones a change didn't add, and the removed ones. */
   readonly plannedTeachers: ReadonlyArray<number>;
+  /** Their short names as the entry writes them, which a profile's classifier reads. */
+  readonly plannedTeacherNames: ReadonlyArray<string>;
   /** Its subjects' codes as WebUntis writes them, such as `MA-E`. */
   readonly subjects: ReadonlyArray<string>;
   /** The short names of the classes it is taught to, a change's removed ones included. */
@@ -32,7 +34,7 @@ export interface TruthEntry {
 /** One of our lessons, in the truth's terms. */
 export interface Lesson extends Omit<
   TruthEntry,
-  "ids" | "subjects" | "classes" | "plannedTeachers"
+  "ids" | "subjects" | "classes" | "plannedTeachers" | "plannedTeacherNames"
 > {
   readonly id: string;
   readonly courseId: string;

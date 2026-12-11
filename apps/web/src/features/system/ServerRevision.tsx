@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { RevisionCard } from "@stu/ui/RevisionCard";
 import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { SystemClient } from "./SystemClient.ts";
@@ -29,6 +30,10 @@ export function ServerRevision() {
               timeStyle: "medium",
             }),
           },
+          ...Option.match(value.worktree, {
+            onNone: () => [],
+            onSome: (worktree) => [{ label: "Arbeitskopie", value: worktree }],
+          }),
         ]}
       />
     ),

@@ -9,6 +9,7 @@ import { Deletion } from "../account/Deletion.ts";
 import { SignedInDevices } from "../account/SignedInDevices.ts";
 import { PersonaSignIn } from "../demo/PersonaSignIn.ts";
 import { Shortcuts } from "../dev/Shortcuts.ts";
+import { Worktree } from "../dev/Worktree.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { Mail } from "../infra/mail/Mail.ts";
 import { KeyCalls } from "../keys/KeyCalls.ts";
@@ -17,11 +18,12 @@ import { Redemption } from "../school/Redemption.ts";
 const handlers = System.Rpcs.merge(ApiMail.Rpcs).toLayer(
   Effect.gen(function* () {
     const { revision, environment } = yield* Deployment.Current;
+    const worktree = yield* Worktree.name;
 
     return {
       "System.info": () =>
         Effect.map(DateTime.now, (serverTime) =>
-          System.Info.make({ revision, environment, serverTime }),
+          System.Info.make({ revision, environment, serverTime, worktree }),
         ),
       "Mail.captured": () => Mail.captured,
     };

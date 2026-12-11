@@ -1,4 +1,5 @@
 import {
+  Absence,
   type CivilTime,
   Course,
   Enrollment,
@@ -74,9 +75,13 @@ const decode = {
   ),
 };
 
-// The first start shows refused course choices itself (OnboardingState), and Noten its grades
-// (GradesState).
-const shownElsewhere: ReadonlySet<string> = new Set([Enrollment.set.name, ...Grade.mutatorNames]);
+// The first start shows refused course choices itself (OnboardingState), Noten its grades
+// (GradesState), and the Fehlzeiten card and list their absences (AbsencesState).
+const shownElsewhere: ReadonlySet<string> = new Set([
+  Enrollment.set.name,
+  ...Grade.mutatorNames,
+  ...Absence.mutatorNames,
+]);
 
 /** The device holds a handful of rows per table here, so each is read whole and picked in memory. */
 const read = Effect.gen(function* () {

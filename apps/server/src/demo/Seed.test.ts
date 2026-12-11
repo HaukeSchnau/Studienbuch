@@ -193,7 +193,7 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
     );
 
     it.effect(
-      "seals each notebook's profile, homework and grades so the persona's own key opens them",
+      "seals each notebook's profile, homework, grades, absences and Kurswahlen so the persona's key opens them",
       () =>
         Effect.gen(function* () {
           yield* seedWith({});
@@ -210,6 +210,13 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
             ),
             lenasKlausur: lena.filter((row) => row.includes("Stochastik")),
             grades: [lena, tom].map((rows) => rows.filter((row) => row.startsWith("Grade")).length),
+            tomsAbsence: tom.filter((row) => row.startsWith("Absence")),
+            absences: [lena, tom].map(
+              (rows) => rows.filter((row) => row.startsWith("Absence")).length,
+            ),
+            histories: [lena, tom].map((rows) =>
+              rows.filter((row) => row.startsWith("CourseHistory")),
+            ),
           }).toEqual({
             lena: ['NotebookProfile {"displayName":"Lena"}'],
             tom: ['NotebookProfile {"displayName":"Tom"}'],
@@ -222,6 +229,20 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
               'Grade {"courseId":"ma-1","date":"1969-11-02","kind":"Written","note":"Stochastik","termId":"1969-1","value":12}',
             ],
             grades: [14, 7],
+            // The Wednesday of the school week before the seed's Thursday.
+            tomsAbsence: [
+              'Absence {"courses":[{"courseId":"de-1","lessons":["1969-12-24"]},{"courseId":"ma-1","lessons":["1969-12-24"]}],"days":{"end":"1969-12-24","start":"1969-12-24"},"reason":"Arzttermin","termId":"1969-1"}',
+            ],
+            absences: [2, 1],
+            // Last school year, Lena was in 10a and Tom in Jahrgang 11.
+            histories: [
+              [
+                'CourseHistory {"enrollments":[{"classId":"1968-10a","courseIds":["de-10a","ku-10","ma-10"],"gradeLevel":10,"termId":"1968-1"},{"classId":"1968-10a","courseIds":["de-10a","ku-10","ma-10"],"gradeLevel":10,"termId":"1968-2"},{"courseIds":["bi-1","de-1","en-1","ge-1","ku-1","ma-1","sp-1"],"gradeLevel":11,"termId":"1969-1"}]}',
+              ],
+              [
+                'CourseHistory {"enrollments":[{"courseIds":["ch-1","de-1","en-1","ma-1","mu-1","pw-1","sp-1"],"gradeLevel":11,"termId":"1968-1"},{"courseIds":["ch-1","de-1","en-1","ma-1","mu-1","pw-1","sp-1"],"gradeLevel":11,"termId":"1968-2"},{"courseIds":["ch-1","de-1","en-1","ma-1","mu-1","pw-1","sp-1"],"gradeLevel":12,"termId":"1969-1"}]}',
+              ],
+            ],
           });
         }),
     );
@@ -334,9 +355,14 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
           { id: "demo-lena", email: "lena@demo.studienbuch.app", persona: "lena" },
           { id: "demo-tom", email: "tom@demo.studienbuch.app", persona: "tom" },
         ],
-        // The TestClock starts on January 1, 1970, in the first half of 1969/70.
+        // The TestClock starts on January 1, 1970, in the first half of 1969/70, after a
+        // school year in Jahrgang 10.
         enrollments: [
+          { space: "demo-lena", tbl: "Enrollment", id: "1968-1", version: 3 },
+          { space: "demo-lena", tbl: "Enrollment", id: "1968-2", version: 4 },
           { space: "demo-lena", tbl: "Enrollment", id: "1969-1", version: 2 },
+          { space: "demo-tom", tbl: "Enrollment", id: "1968-1", version: 3 },
+          { space: "demo-tom", tbl: "Enrollment", id: "1968-2", version: 4 },
           { space: "demo-tom", tbl: "Enrollment", id: "1969-1", version: 2 },
         ],
       });
