@@ -112,26 +112,17 @@ export const prfSalt = CryptoSuite.Service.use((suite) =>
   suite.sha256(Bytes.label("studienbuch.prf.v1")),
 );
 
-/**
- * The seed, the anchor's key and the public key that a method's secret derives for one account.
- * A secret of another length than its kind's is `Malformed`: an empty PRF output would derive the
- * key pair from the account id alone, which the server knows.
- */
-export const derive = Effect.fn("Wrapper.derive")(function* (
+const derivation = Effect.fn("Wrapper.derivation")(function* (
   kind: Kind,
-  secret: Redacted.Redacted<Uint8Array>,
+  secret: Uint8Array,
   accountId: string,
 ) {
-  if (Redacted.value(secret).length !== secretLength[kind]) {
-    return yield* malformed("secret length");
-  }
-
   const suite = yield* CryptoSuite.Service;
   const account = yield* Effect.fromResult(Bytes.text(accountId, "wrapper"));
 
   const derived = (label: string) =>
     suite.hkdf({
-      ikm: Redacted.value(secret),
+      ikm: secret,
       salt: new Uint8Array(0),
       info: Bytes.concat(
         Bytes.label(label),
@@ -151,6 +142,31 @@ export const derive = Effect.fn("Wrapper.derive")(function* (
     publicKey: yield* suite.kem.publicKey(seed),
   } satisfies Derived;
 });
+
+/**
+ * The seed, the anchor's key and the public key that a method's secret derives for one account.
+ * A secret of another length than its kind's is `Malformed`: an empty PRF output would derive the
+ * key pair from the account id alone, which the server knows.
+ */
+export const derive = Effect.fn("Wrapper.derive")(function* (
+  kind: Kind,
+  secret: Redacted.Redacted<Uint8Array>,
+  accountId: string,
+) {
+  if (Redacted.value(secret).length !== secretLength[kind]) {
+    return yield* malformed("secret length");
+  }
+
+  return yield* derivation(kind, Redacted.value(secret), accountId);
+});
+
+/**
+ * The public key an empty PRF output derives for the account, from its id alone. Builds before
+ * `derive` held a secret to its length stored such a prf wrapper for a passkey without PRF, and the
+ * server can open every seal to it (`console keys scan-empty-prf`).
+ */
+export const emptyPrfPublicKey = (accountId: string) =>
+  Effect.map(derivation("prf", new Uint8Array(0), accountId), (derived) => derived.publicKey);
 
 /** The statement bytes, which the anchor and the endorsement cover by their hash. */
 export const signed = (fields: Fields) =>

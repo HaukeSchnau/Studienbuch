@@ -1,12 +1,22 @@
-import { defineConfig, devices } from "playwright/test";
+import { defineConfig, devices, type PlaywrightTestConfig } from "playwright/test";
 import { Waits } from "./src/device/Waits.ts";
 import { RunSchool } from "./src/school/RunSchool.ts";
+
+// CI's sandbox reaches the preview only through Calder's egress proxy, which it names in HTTPS_PROXY.
+const proxy = process.env["HTTPS_PROXY"];
+
+const use = {
+  baseURL: RunSchool.origin,
+  locale: "de-DE",
+  timezoneId: "Europe/Berlin",
+  trace: "retain-on-failure",
+} satisfies PlaywrightTestConfig["use"];
 
 export default defineConfig({
   testDir: "src/scenarios",
   testMatch: "*.e2e.ts",
   globalSetup: "./src/server/AppServed.setup.ts",
-  // One browser at a time: CI runs beside the orchestrators on srv-2, and dev-hauke is shared.
+  // One browser at a time: CI's agents and dev-hauke are shared.
   workers: 1,
   fullyParallel: false,
   forbidOnly: Waits.ci,
@@ -17,12 +27,7 @@ export default defineConfig({
   expect: { timeout: Waits.step },
   reporter: [["list"]],
   outputDir: "test-results",
-  use: {
-    baseURL: RunSchool.origin,
-    locale: "de-DE",
-    timezoneId: "Europe/Berlin",
-    trace: "retain-on-failure",
-  },
+  use: proxy === undefined ? use : { ...use, proxy: { server: proxy } },
   // Chromium only: the dev shell's headless shell, which the Playwright in the catalog matches.
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 });

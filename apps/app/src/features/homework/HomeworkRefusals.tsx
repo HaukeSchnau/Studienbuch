@@ -3,6 +3,7 @@ import type { CivilTime } from "@stu/core";
 import { RefusalCard } from "@stu/domain-ui/refusal/RefusalCard";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { useIsFocused } from "expo-router";
 
 import { HomeworkState } from "./HomeworkState.ts";
 import { Refused } from "./Refused.ts";
@@ -32,6 +33,8 @@ export function HomeworkRefusals({
   const redo = useAtomSet(HomeworkState.redo(accountId));
   const dismiss = useAtomSet(HomeworkState.dismiss(accountId));
   const titles = new Map(reading.homework.map((each) => [each.id, each.title]));
+  // Übersicht stays mounted under a pushed homework screen, and both show these cards.
+  const focused = useIsFocused();
 
   return (
     <>
@@ -42,6 +45,7 @@ export function HomeworkRefusals({
           reason={rejected.reason}
           onRetry={() => redo(rejected)}
           onDismiss={() => dismiss(rejected)}
+          announce={focused}
         />
       ))}
       {Refused.local(local, titles, readable).map(({ refused, change }) => (
@@ -59,6 +63,7 @@ export function HomeworkRefusals({
               : remove({ notebook: reading.notebook, id: refused.id })
           }
           onDismiss={() => dismissLocal(refused)}
+          announce={focused}
         />
       ))}
     </>

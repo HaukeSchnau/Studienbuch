@@ -152,8 +152,10 @@ function AccountSheet({
   const days = Gradebook.days(term.value, today, current?.date);
   const valid = GradeInput.decode(values, scale.value, days);
 
+  // Gone while a save or delete runs, so one that fails again shows and reads its problem anew.
   const problem = AsyncResult.error(saved).pipe(
     Option.orElse(() => AsyncResult.error(removed)),
+    Option.filter(() => !saved.waiting && !removed.waiting),
     Option.filter(Schema.is(GradesState.Unsaved)),
     Option.map((unsaved) => RefusalText.sentence({ _tag: unsaved.reason })),
   );

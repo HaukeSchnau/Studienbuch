@@ -21,7 +21,9 @@ there at once; run those scenarios against a preview. Keep to one worker on shar
 config already does. On failure, `test-results/` holds each test's trace and the page it ended on.
 
 CI runs the suite as `e2e` once a pull request's preview reports its revision (`.calder/ci.ts`).
-When a pull request gets no preview, `e2e` is skipped with it. The scenarios find buttons by their
+It runs on one of Calder's agents in the pull request's sandbox, which reaches the previews through
+Calder's egress proxy (the task's `reach`, which fleet's project config covers); Playwright takes the
+proxy from `HTTPS_PROXY`. When a pull request gets no preview, `e2e` is skipped with it. The scenarios find buttons by their
 German copy, so a pull request that renames one updates the step that presses it; its own `e2e`
 run shows which.
 

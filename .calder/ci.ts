@@ -250,11 +250,11 @@ const deployChecks = [
  * headless Chromium at a time, from the CI shell like the browser tests. A pull request without a
  * preview skips them with it. Beta has no `Dev` RPCs, so they can't make a school there.
  *
- * They hold the pull request's deploy lease, so no newer push's preview replaces the one under test
- * while they run; Calder grants it only to the pull request's current head. With it held, the
- * preview must report this run's revision, or the step fails. Holding the lease also makes them a
- * preview's trusted job on srv-2, whose network reaches the previews; a pull request's sandbox
- * reaches no private address.
+ * They reach the previews on the Tailnet through their agent's egress proxy (`reach`, which the
+ * project's reach in fleet covers), so they stay in the pull request's sandbox, without the deploy
+ * lease or secrets, and run on an agent rather than on srv-2 beside the orchestrators, where one
+ * scenario starved under load (#206). The preview must report this run's revision, or the step fails:
+ * a newer push's preview that replaced it is the newer run's to test.
  */
 const e2e = (
   deployed: Step.Step<{ readonly url: string; readonly readiness: string }, any, any, any, any>,
@@ -276,14 +276,18 @@ const e2e = (
       shell,
       setup: install,
       reuse: "never",
-      lease: true,
+      reach: ["*.studienbuch.schnau.dev"],
       run: cmd`bash -c ${[
         "set -uo pipefail",
+        'readiness="$2"',
         // Only a ready preview's well-formed revision answers; anything else fails the step.
-        `revision=$(node -e 'fetch(process.argv[1]).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status + " from " + r.url)))).then((b) => { if (typeof b.revision !== "string" || !/^[0-9a-f]{40}$/.test(b.revision)) throw new Error("no revision in " + JSON.stringify(b)); console.log(b.revision) })' "$2") || exit 1`,
-        '[ "$revision" = "$CALDER_REVISION" ] || { echo "the preview runs $revision, not $CALDER_REVISION"; exit 1; }',
+        `revision() { node -e 'fetch(process.argv[1]).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status + " from " + r.url)))).then((b) => { if (typeof b.revision !== "string" || !/^[0-9a-f]{40}$/.test(b.revision)) throw new Error("no revision in " + JSON.stringify(b)); console.log(b.revision) })' "$readiness"; }`,
+        // This run's revision before the scenarios and still after them: a retried older run could
+        // otherwise test a newer push's preview and pass for the wrong commit.
+        'same() { r=$(revision) || exit 1; [ "$r" = "$CALDER_REVISION" ] || { echo "the preview runs $r, not $CALDER_REVISION"; exit 1; }; }',
+        "same",
         "cd apps/e2e",
-        'E2E_ORIGIN="$1" node_modules/.bin/playwright test && exit 0',
+        'E2E_ORIGIN="$1" node_modules/.bin/playwright test && { same; exit 0; }',
         "status=$?",
         // The run's excerpt is the log's last 40 lines: the screen each failed test ended on.
         "find test-results -name error-context.md -exec sed -n '/^# Page snapshot/,$p' {} + | tail -n 40",

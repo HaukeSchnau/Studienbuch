@@ -752,6 +752,41 @@ export const sweepFetches = Effect.fn("KeyStore.sweepFetches")(function* (now: D
 });
 
 /**
+ * Checks every passkey wrapper against the public key an empty PRF output derives for its account.
+ * The server can open every seal to a match, so its account needs a key renewal. It only reads.
+ */
+export const scanEmptyPrf = Effect.fn("KeyStore.scanEmptyPrf")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{
+    readonly accountId: string;
+    readonly statement: typeof statementJson.Encoded;
+  }>`
+    select account_id as "accountId", statement from key_wrapper
+    where kind = ${Wrapper.kindByte.prf} order by account_id, id
+  `;
+
+  const matching = yield* Effect.filter(rows, (row) =>
+    Effect.gen(function* () {
+      const { publicKey } = yield* decodeStatement(row.statement);
+
+      return sameBytes(publicKey, yield* Wrapper.emptyPrfPublicKey(row.accountId));
+    }),
+  );
+
+  const accountsOf = (of: ReadonlyArray<{ readonly accountId: string }>) => [
+    ...new Set(of.map(({ accountId }) => accountId)),
+  ];
+
+  return {
+    wrappers: rows.length,
+    accounts: accountsOf(rows).length,
+    matchingWrappers: matching.length,
+    matchingAccounts: accountsOf(matching),
+  };
+});
+
+/**
  * The seals of the newest generation for one unlock method, with the whole chain to check them
  * against. A fetch that finds a seal writes a `recovery_event` in the same transaction, and the
  * account gets `Keys.fetchesPerDay` of those in 24 hours.

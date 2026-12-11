@@ -1167,6 +1167,19 @@ const changes = (count: number) => (count === 1 ? "1 Änderung" : `${count} Änd
 export const unsentSummary = (count: number): Option.Option<string> =>
   count === 0 ? Option.none() : Option.some(`${changes(count)} noch nicht übertragen`);
 
+/**
+ * Why a tab that keeps its account in memory only stays when another tab asks for "Hier verwenden":
+ * leaving would sign the account out there, with the `unsent` changes it holds.
+ */
+export const heldInAnotherTab = (unsent: number) =>
+  [
+    "Im anderen Tab ist jemand angemeldet, ohne etwas auf diesem Computer zu speichern.",
+    ...(unsent === 0
+      ? []
+      : [`Dort ${unsent === 1 ? "ist" : "sind"} noch ${changes(unsent)} nicht übertragen.`]),
+    "Melde dich dort ab oder schließe den Tab, dann geht es hier weiter.",
+  ].join(" ");
+
 const unsentLoss = (unsent: AsyncResult.AsyncResult<number, unknown>): Option.Option<string> => {
   if (!AsyncResult.isSuccess(unsent)) {
     return Option.some(
