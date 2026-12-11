@@ -61,11 +61,18 @@ describe("IgsLilienthal", () => {
     assert.strictEqual(IgsLilienthal.profile.entryKind({ subject, teachers }), kind);
   });
 
+  // The corpus of 2026-11-18 plans the odd weeks' lessons for 2027-W02, the first week after
+  // Christmas, so the turn goes on through 2026-W53 instead of following the week number.
   it.each([
+    { week: "2026-W41", label: "A" },
     { week: "2026-W44", label: "B" },
     { week: "2026-W45", label: "A" },
+    { week: "2026-W52", label: "B" },
     { week: "2026-W53", label: "A" },
-    { week: "2027-W01", label: "A" },
+    { week: "2027-W01", label: "B" },
+    { week: "2027-W02", label: "A" },
+    { week: "2027-W03", label: "B" },
+    { week: "2027-W14", label: "A" },
   ])("labels $week $label", ({ week, label }) => {
     assert.deepStrictEqual(IgsLilienthal.profile.weekLabel(week), Option.some(label));
   });
