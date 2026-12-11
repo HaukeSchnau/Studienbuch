@@ -148,7 +148,8 @@ export default defineConfig({
     reactNativeWeb(),
     platformFiles(),
     tanstackStart({
-      // The generated route tree is checked in, so it is written the way oxfmt formats it.
+      // The route tree is checked in as the generator writes it, and oxfmt leaves it alone. Its
+      // Prettier pass can't wrap at oxfmt's width, so only quotes and semicolons match the rest.
       router: { quoteStyle: "double", semicolons: true },
       pages: pages.map((path) => ({ path })),
       prerender: { enabled: true, autoStaticPathsDiscovery: false, crawlLinks: false },

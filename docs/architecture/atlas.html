@@ -852,7 +852,7 @@ DIAGRAMS.system = {
     { id: "webuntis", x: 940, y: 380, w: 220, h: 62, t: "WebUntis", s: "the school's timetable\nthe import job reads it", k: "infra", ms: "M2" },
     { id: "otlp", x: 940, y: 464, w: 220, h: 62, t: "OTLP collector", s: "exports once an endpoint\nis set; none is today", k: "infra", ms: "M5" },
 
-    { id: "devserver", x: 40, y: 660, w: 200, h: 66, t: "Server on :3000", s: "the same process, port\ncounts up per worktree", k: "plain" },
+    { id: "devserver", x: 40, y: 660, w: 200, h: 66, t: "Server", s: "the same process, on\nits worktree's port (dev-url)", k: "plain" },
     { id: "devpg", x: 290, y: 660, w: 190, h: 66, t: "PostgreSQL 18", s: "on a socket in\nthe devenv state", k: "infra" },
     { id: "vite", x: 560, y: 640, w: 170, h: 52, t: "Vite", s: "landing and console", k: "plain" },
     { id: "metro", x: 560, y: 712, w: 170, h: 52, t: "Metro", s: "the Expo app at /app", k: "plain" },
@@ -1459,7 +1459,7 @@ const INFO = {
 
   otlp: { t: "OTLP export", k: "infra", ms: "M5", d: ["The server exports traces, logs and metrics over OTLP as soon as <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> is set. No environment sets it today.", "Every logger and the tracer write through <code>textless</code>: a failure leaves as its tags, codes and frames, and a URL without its query, so no library's message can carry a name.", "Crash reporting and server OTLP are M5.3."], f: ["apps/server/src/infra/telemetry/Telemetry.ts"] },
 
-  devserver: { t: "Dev server", k: "plain", d: ["<code>devenv up</code> starts the same server process as production. It proxies <code>/</code> and <code>/console</code> to Vite and <code>/app</code> to Metro, with hot reload, and serves <code>/api</code> itself.", "Ports count up from 3000 per worktree, so several agents can run instances side by side."], f: ["devenv.nix", "apps/server/src/routes/DevServers.ts"], a: [6, 9] },
+  devserver: { t: "Dev server", k: "plain", d: ["<code>devenv up</code> starts the same server process as production. It proxies <code>/</code> and <code>/console</code> to Vite and <code>/app</code> to Metro, with hot reload, and serves <code>/api</code> itself.", "Each worktree has its own fixed ports, derived from its path, so several agents can run instances side by side. Every answer names the worktree in <code>X-Studienbuch-Worktree</code>, and <code>dev-url</code> checks it."], f: ["devenv.nix", "apps/server/src/routes/DevServers.ts", "apps/server/src/dev/Worktree.ts"], a: [6, 9] },
 
   devpg: { t: "Dev PostgreSQL 18", k: "infra", d: ["PostgreSQL 18 from the Nix toolchain on a Unix socket inside the devenv state. Tests start their own throwaway PG 18 the same way."], f: ["devenv.nix", "nix/toolchain.nix", "packages/sync/src/testing/Postgres18.setup.ts"] },
 

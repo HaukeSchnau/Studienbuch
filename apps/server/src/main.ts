@@ -29,6 +29,7 @@ import { Auth } from "./auth/Auth.ts";
 import { Expiry } from "./auth/Expiry.ts";
 import { DemoAccounts } from "./demo/DemoAccounts.ts";
 import { Seed } from "./demo/Seed.ts";
+import { Worktree } from "./dev/Worktree.ts";
 import { Deployment } from "./infra/config/Deployment.ts";
 import { SecretFiles } from "./infra/config/SecretFiles.ts";
 import { Database } from "./infra/database/Database.ts";
@@ -107,6 +108,7 @@ const http = HttpRouter.serve(
     Auth.route,
     WellKnown.layer,
     noStore,
+    Worktree.layer,
   ),
 ).pipe(
   Layer.provide(Auth.layer.pipe(Layer.provide(Mail.layer))),
