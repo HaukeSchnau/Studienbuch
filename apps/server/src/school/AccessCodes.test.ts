@@ -2,13 +2,16 @@ import { describe, expect, layer } from "@effect/vitest";
 import { School, Studienbuch } from "@stu/core";
 import { SyncServer } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlError from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 import { Database } from "../infra/database/Database.ts";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
@@ -63,6 +66,43 @@ const atOnce = <A, E, R, B, E2, R2>(
 
     return [yield* Fiber.join(one), yield* Fiber.join(other)] as const;
   });
+
+/**
+ * Holds `held` in a transaction of its own, starts `first`, which waits for it, then `second`,
+ * which waits for it or for `first`, then lets both go, so each has taken its first locks before
+ * either takes the rest.
+ */
+const behind = <A, E, R, B, E2, R2>(
+  held: Effect.Effect<unknown, SqlError.SqlError, SqlClient.SqlClient>,
+  first: Effect.Effect<A, E, R>,
+  second: Effect.Effect<B, E2, R2>,
+) =>
+  Effect.gen(function* () {
+    const { release } = yield* DatabaseTesting.holding(held);
+    const one = yield* Effect.forkChild(Effect.exit(first));
+    yield* DatabaseTesting.waiting(1);
+    const other = yield* Effect.forkChild(Effect.exit(second));
+    yield* DatabaseTesting.waiting(2);
+    yield* release;
+
+    return [yield* Fiber.join(one), yield* Fiber.join(other)] as const;
+  });
+
+/** What an attempt answered, or why it failed, such as the database's `DeadlockError`. */
+const settled = <A, E extends { readonly _tag: string }>(exit: Exit.Exit<A, E>) =>
+  Exit.isSuccess(exit)
+    ? exit.value
+    : Option.match(Exit.findErrorOption(exit), {
+        onNone: () => Cause.pretty(exit.cause),
+        onSome: (error) => (SqlError.isSqlError(error) ? error.reason._tag : error._tag),
+      });
+
+/** The code's row, as `lockHeld` takes it after the reservation's. */
+const codeRow = (code: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`select 1 from access_code where id = ${code} for update`,
+  );
 
 const uses = (code: string) =>
   Effect.flatMap(
@@ -329,14 +369,17 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
         yield* signUp("lena", token);
         yield* signUp("lena-2", token);
 
-        const [one, other] = yield* atOnce(
+        // Each has taken its account before the first spends the use, which clears the
+        // passwords of every sign-up with the reservation, the second's among them.
+        const [one, other] = yield* behind(
+          codeRow(minted.id),
           AccessCodes.admitConfirmed("lena", Option.some(token)),
           AccessCodes.admitConfirmed("lena-2", Option.some(token)),
         );
 
         expect({
-          one: one._tag === "Success" && Option.isSome(one.value),
-          other: other._tag === "Success" && Option.isNone(other.value),
+          one: settled(Exit.map(one, Option.isSome)),
+          other: settled(other),
           lena: (yield* SchoolTesting.memberships("lena")).filter((line) =>
             line.startsWith("school"),
           ),
@@ -344,7 +387,7 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
           stored: yield* uses(minted.id),
         }).toEqual({
           one: true,
-          other: true,
+          other: Option.none(),
           lena: ["school am-see reader"],
           lena2: [],
           stored: { uses: 1, reserved: 1 },
@@ -352,9 +395,81 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
       }),
     );
 
+    it.effect("two accounts signed up on the same two devices confirm at once, one on each", () =>
+      Effect.gen(function* () {
+        yield* Schools.publish(data, SchoolTesting.replacing);
+        // A code for each device, so neither confirmation waits for the other's code.
+        const once = yield* AccessCodes.mint({ school, kind: "student", maxUses: 30 });
+        const twice = yield* AccessCodes.mint({ school, kind: "student", maxUses: 30 });
+        const phone = yield* AccessCodes.reserve(once.code);
+        const tablet = yield* AccessCodes.reserve(twice.code);
+
+        yield* Effect.forEach(
+          [
+            ["kai", phone.token],
+            ["pia", phone.token],
+            ["kai", tablet.token],
+            ["pia", tablet.token],
+          ] as const,
+          ([account, token]) => signUp(account, token),
+          { concurrency: 1 },
+        );
+
+        // Both have taken their sign-ups and codes when their admissions wait. Each then spends
+        // its use, which clears the password of the other's sign-up with that reservation.
+        const [kai, pia] = yield* behind(
+          Effect.flatMap(SqlClient.SqlClient, (sql) => sql`lock table school_access in share mode`),
+          AccessCodes.admitConfirmed("kai", Option.some(phone.token)),
+          AccessCodes.admitConfirmed("pia", Option.some(tablet.token)),
+        );
+
+        expect({
+          admitted: [settled(Exit.map(kai, Option.isSome)), settled(Exit.map(pia, Option.isSome))],
+          stored: [yield* uses(once.id), yield* uses(twice.id)],
+        }).toEqual({
+          admitted: [true, true],
+          stored: [
+            { uses: 1, reserved: 1 },
+            { uses: 1, reserved: 1 },
+          ],
+        });
+      }),
+    );
+
+    it.effect(
+      "a confirmation and a sign-up without an address with the same reservation spend it once",
+      () =>
+        Effect.gen(function* () {
+          yield* Schools.publish(data, SchoolTesting.replacing);
+          const minted = yield* AccessCodes.mint({ school, kind: "student", maxUses: 30 });
+          const { token } = yield* AccessCodes.reserve(minted.code);
+          // The device signed its address up, then a card, before it confirmed the address.
+          yield* signUp("jan", token, Option.some("hash-jan"));
+
+          // The card's sign-up holds the reservation by the time the confirmation has taken the
+          // address's sign-up, whose password spending the use clears.
+          const [card, confirmed] = yield* behind(
+            codeRow(minted.id),
+            AccessCodes.takeUse(token),
+            AccessCodes.admitConfirmed("jan", Option.some(token)),
+          );
+
+          expect({
+            card: settled(card),
+            confirmed: settled(confirmed),
+            jan: yield* SchoolTesting.memberships("jan"),
+            stored: yield* uses(minted.id),
+          }).toEqual({
+            card: true,
+            confirmed: Option.none(),
+            jan: [],
+            stored: { uses: 1, reserved: 1 },
+          });
+        }),
+    );
+
     it.effect("two confirmations of one sign-up at once admit it once", () =>
       Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
         yield* Schools.publish(data, SchoolTesting.replacing);
 
         const minted = yield* AccessCodes.mint({
@@ -366,49 +481,22 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
         const { token } = yield* AccessCodes.reserve(minted.code);
         yield* signUp("ivo", token);
 
-        // Holding the code's row stops the first confirmation after it took the sign-up, so the
-        // second starts while the first still holds what it took.
-        const holding = yield* Deferred.make<void>();
-        const release = yield* Deferred.make<void>();
-
-        const code = yield* Effect.forkChild(
-          sql.withTransaction(
-            Effect.andThen(
-              sql`select 1 from access_code where id = ${minted.id} for update`,
-              Effect.andThen(Deferred.succeed(holding, undefined), Deferred.await(release)),
-            ),
-          ),
+        // The second starts while the first holds what it took.
+        const [first, second] = yield* behind(
+          codeRow(minted.id),
+          AccessCodes.admitConfirmed("ivo", Option.some(token)),
+          AccessCodes.admitConfirmed("ivo", Option.some(token)),
         );
-
-        yield* Deferred.await(holding);
-
-        const first = yield* AccessCodes.admitConfirmed("ivo", Option.some(token)).pipe(
-          Effect.exit,
-          Effect.forkChild,
-        );
-
-        yield* DatabaseTesting.waiting(1);
-
-        const second = yield* AccessCodes.admitConfirmed("ivo", Option.some(token)).pipe(
-          Effect.exit,
-          Effect.forkChild,
-        );
-
-        yield* DatabaseTesting.waiting(2);
-        yield* Deferred.succeed(release, undefined);
-        yield* Fiber.join(code);
-
-        const exits = [yield* Fiber.join(first), yield* Fiber.join(second)];
 
         expect({
-          finished: exits.map((exit) => exit._tag),
-          admitted: exits.filter((exit) => exit._tag === "Success" && Option.isSome(exit.value))
-            .length,
+          admitted: [
+            settled(Exit.map(first, Option.isSome)),
+            settled(Exit.map(second, Option.isSome)),
+          ],
           ivo: yield* SchoolTesting.memberships("ivo"),
           stored: yield* uses(minted.id),
         }).toEqual({
-          finished: ["Success", "Success"],
-          admitted: 1,
+          admitted: [true, false],
           ivo: expect.arrayContaining(["school am-see reader"]),
           stored: { uses: 1, reserved: 1 },
         });
