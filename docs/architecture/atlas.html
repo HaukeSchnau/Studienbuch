@@ -1583,7 +1583,7 @@ const INFO = {
   /* server */
   "h-rpc": { t: "/api/rpc", k: "wire", d: ["Effect RPC over HTTP POST, JSON. One endpoint for every group in packages/api. Answers carry <code>cache-control: no-store</code>, because some hold sessions or demo root keys."], f: ["apps/server/src/routes/Rpc.ts", "packages/api/src/Api.ts"] },
 
-  "h-auth": { t: "/api/auth/*", k: "wire", d: ["Better Auth's routes. Devices keep no cookies, so the route drops cookies both ways, except the passkey challenge, which crosses as a header."], f: ["apps/server/src/auth/Auth.ts", "packages/api/src/Accounts.ts"], a: [28] },
+  "h-auth": { t: "/api/auth/*", k: "wire", d: ["Better Auth's routes. Devices keep no cookies, so the route drops cookies both ways, except the passkey challenge, which crosses as a header.", "Every answer carries a content security policy that allows only inline styles, for Better Auth's HTML error page."], f: ["apps/server/src/auth/Auth.ts", "packages/api/src/Accounts.ts", "apps/server/src/routes/ContentSecurityPolicy.ts"], a: [28] },
 
   "h-ticket": { t: "POST /api/sync/ticket", k: "wire", d: ["Takes <code>Authorization: Bearer</code>, checks the session once, and answers a single-use ticket valid for 30 seconds, at most 8 per session."], f: ["packages/sync/src/server/Tickets.ts", "packages/sync/src/server/Routes.ts"], a: [28] },
 
@@ -1595,7 +1595,7 @@ const INFO = {
 
   "h-wk": { t: "/.well-known", k: "wire", d: ["apple-app-site-association and assetlinks.json, which iOS and Android fetch before they offer this environment's passkeys inside the native apps. A wrong entry fails silently."], f: ["apps/server/src/routes/WellKnown.ts", "apps/server/src/auth/NativeApps.ts"] },
 
-  "h-web": { t: "Web builds", k: "wire", d: ["A release serves the Expo web export under <code>/app</code> (with the service worker and a content security policy), the console shell under <code>/console</code>, and prerendered pages for the rest. In dev the same paths go to Metro and Vite."], f: ["apps/server/src/routes/WebBuilds.ts", "apps/server/src/routes/DevServers.ts"], a: [3, 16] },
+  "h-web": { t: "Web builds", k: "wire", d: ["A release serves the Expo web export under <code>/app</code> (with the service worker and a content security policy), the console shell under <code>/console</code>, and prerendered pages for the rest. In dev the same paths go to Metro and Vite."], f: ["apps/server/src/routes/WebBuilds.ts", "apps/server/src/routes/DevServers.ts", "apps/server/src/routes/ContentSecurityPolicy.ts"], a: [3, 16] },
 
   "h-cli": { t: "The four commands", k: "infra", d: ["<code>serve</code> (the default) refuses to start unless the schema is at head. <code>prepare</code> migrates, sets the sync epoch and seeds the demo school; the host runs it before switching traffic. <code>console</code> holds operator commands such as access codes, and <code>school wipe</code>, which on the day a school signs its AVV turns every row of its School and course spaces into a tombstone under the publish's lock and starts its import over (<code>ImportRun.startOver</code>), so the next nightly run publishes it afresh. <code>verify</code> checks the schema and two invariants."], f: ["apps/server/src/main.ts", "apps/server/src/school/AccessCommand.ts", "apps/server/src/school/SchoolWipe.ts", "docs/operations/signing-day.md"], a: [4] },
 
