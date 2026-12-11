@@ -1,4 +1,3 @@
-import { Field, type FieldProps } from "@stu/ui/Field";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -144,28 +143,6 @@ export function KeyProblemBox({ reason }: { readonly reason: Option.Option<Noteb
 }
 
 /**
- * Where the student types a Notfallkarte's code: 28 characters in a type small enough to show
- * whole at 390 px. Case, spaces and dashes don't matter (`RecoveryCode.parse`).
- */
-export function CardCodeField(
-  props: Omit<FieldProps, "label" | "placeholder" | "inputStyle"> & { readonly label?: string },
-) {
-  return (
-    <Field
-      label="Code von deiner Notfallkarte"
-      placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
-      autoCapitalize="characters"
-      autoCorrect={false}
-      autoComplete="off"
-      spellCheck={false}
-      returnKeyType="go"
-      {...props}
-      inputStyle={styles.typed}
-    />
-  );
-}
-
-/**
  * A Notfallkarte's code as its seven groups of four, which wrap between groups and never inside
  * one, however wide the phone's monospaced font is. Screen readers read the groups one by one.
  */
@@ -208,7 +185,6 @@ const styles = StyleSheet.create({
   },
   // No letterSpacing: Android measured a group too narrow with it and broke its last letter off.
   code: { fontVariant: ["tabular-nums"], fontFamily: Theme.codeFontFamily },
-  typed: { fontFamily: Theme.codeFontFamily, fontSize: 15, letterSpacing: 0 },
   tile: {
     width: 40,
     height: 40,
