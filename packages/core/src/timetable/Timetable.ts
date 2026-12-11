@@ -486,15 +486,18 @@ export const week = <A extends Timed>(
 
     if (Option.isSome(closed)) return Column.Closed({ date, ...closed.value });
 
-    const on = lessons.filter((lesson) => sameDate(lesson.date, date));
+    const held = plan.lessons.some((lesson) => sameDate(lesson.date, date));
 
     // The device can't tell a day without school from one whose lessons the server removed. A
     // device offline for weeks holds an old `coveredUntil`, so this goes before `Unpublished`.
-    if (on.length === 0 && CivilTime.order(date, oldest) < 0) return Column.Expired({ date });
+    if (!held && CivilTime.order(date, oldest) < 0) return Column.Expired({ date });
 
     if (!covered(plan, date)) return Column.Unpublished({ date });
 
-    return Column.Open({ date, lessons: lanes(on) });
+    return Column.Open({
+      date,
+      lessons: lanes(lessons.filter((lesson) => sameDate(lesson.date, date))),
+    });
   });
 
   const shown = columns.filter(

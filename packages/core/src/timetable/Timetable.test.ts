@@ -703,6 +703,19 @@ describe("Timetable.week", () => {
       plan: plan({ lessons: [], coveredUntil: date("2026-11-13") }),
       week: ["Mo: expired", "Di: expired", "Mi: expired", "Do: expired", "Fr: expired", "no hours"],
     },
+    {
+      name: "keeps a day unpublished while the device holds lessons for it after its old Stand",
+      today: "2026-12-30",
+      plan: plan({ coveredUntil: date("2026-11-17") }),
+      week: [
+        "Mo: ma 08:00-09:30, de 09:50-11:20",
+        "Di: en 08:00-09:30, sf 13:50-14:35",
+        "Mi: unpublished",
+        "Do: unpublished",
+        "Fr: unpublished",
+        "08:00-14:35 at 08:00 09:50 13:50",
+      ],
+    },
   ])("$name", ({ plan, week, today = "2026-11-16" }) => {
     expect(describeWeek(Timetable.week(plan, monday, date(today)))).toEqual(week);
   });
