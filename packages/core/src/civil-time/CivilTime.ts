@@ -51,6 +51,8 @@ export const order = CivilDate.order;
 
 export const addDays = CivilDate.addDays;
 
+export const addMonths = CivilDate.addMonths;
+
 export const dayOfWeek = CivilDate.dayOfWeek;
 
 export const isoWeek = CivilDate.isoWeek;

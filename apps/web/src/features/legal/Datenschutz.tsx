@@ -295,12 +295,16 @@ export function Datenschutz() {
         Abgleich und alle Angaben, die noch für es bereitliegen. Von gelöschten Einträgen behalten
         wir 180&nbsp;Tage lang nur einen Vermerk ohne Inhalt: wo der Eintrag lag, seine Kennung und
         den Tag der Löschung. So löschen ihn auch Geräte, die so lange nicht abgeglichen haben. Ihr
-        Konto können Sie jederzeit in der App löschen. Geräte, die bei der Löschung noch angemeldet
-        sind, löschen ihre Kopie, sobald sie sich wieder verbinden. Auf anderen Geräten bleiben Ihre
-        Einträge, bis Sie dort die App oder die Websitedaten löschen. Datensicherungen bewahren wir
-        bis zu 35&nbsp;Tage auf, Server-Protokolle bis zu 10&nbsp;Tage. Mit einem Konto löschen wir
-        auch die Sicherungen seiner Schlüssel. In den Datensicherungen bleiben sie, solange wir
-        diese aufbewahren (bis zu 35&nbsp;Tage).
+        Konto können Sie jederzeit in der App löschen. Ein Konto, mit dem sich 13&nbsp;Monate lang
+        kein Gerät angemeldet oder abgeglichen hat, löschen wir mit seinen Daten auf unseren
+        Servern; vorher weist die App auf den Geräten des Kontos darauf hin, und Konten mit
+        bestätigter E-Mail-Adresse erhalten eine E-Mail. Dafür speichern wir zu jedem Konto den Tag,
+        an dem sich zuletzt eines seiner Geräte gemeldet hat, solange das Konto besteht. Geräte, die
+        bei der Löschung noch angemeldet sind, löschen ihre Kopie, sobald sie sich wieder verbinden.
+        Auf anderen Geräten bleiben Ihre Einträge, bis Sie dort die App oder die Websitedaten
+        löschen. Datensicherungen bewahren wir bis zu 35&nbsp;Tage auf, Server-Protokolle bis zu
+        10&nbsp;Tage. Mit einem Konto löschen wir auch die Sicherungen seiner Schlüssel. In den
+        Datensicherungen bleiben sie, solange wir diese aufbewahren (bis zu 35&nbsp;Tage).
       </p>
 
       <h2>6. Ihre Rechte</h2>
