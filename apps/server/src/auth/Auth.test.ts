@@ -1862,6 +1862,25 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               reservation,
             });
 
+            // The app one release back sends a card it found staged on a shared device with the
+            // next student's reservation, fresh or taken by a sign-up that never finished. That
+            // student's use stays theirs.
+            const theirs = yield* code.reserve;
+            const unfinished = yield* code.reserve;
+            yield* AccessCodes.takeUse(unfinished);
+
+            const elsewhere = yield* call("POST", Accounts.cardSignUpPath, {
+              body: { login },
+              reservation: theirs,
+            });
+
+            const taken = yield* call("POST", Accounts.cardSignUpPath, {
+              body: { login },
+              reservation: unfinished,
+            });
+
+            const bare = yield* call("POST", Accounts.cardSignUpPath, { body: { login } });
+
             const signedIn = yield* call("POST", Accounts.cardSignInPath, { body: { login } });
 
             const wrong = yield* call("POST", Accounts.cardSignInPath, {
@@ -1879,6 +1898,13 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 refused: [none.status, yield* decodeCode(none.json), forged.status],
                 created: [created.status, created.cookies, Option.isSome(account)],
                 again: yield* accountOf(again.token),
+                elsewhere: [
+                  elsewhere.status,
+                  yield* decodeCode(elsewhere.json),
+                  taken.status,
+                  bare.status,
+                  yield* AccessCodes.usable(theirs),
+                ],
                 signedIn: yield* accountOf(signedIn.token),
                 wrong: [wrong.status, yield* decodeCode(wrong.json), wrong.text === other.text],
                 kept: yield* kept(account),
@@ -1888,10 +1914,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 refused: [400, { code: Access.reservationRefused }, 400],
                 created: [200, null, true],
                 again: account,
+                elsewhere: [400, { code: Access.reservationRefused }, 400, 400, true],
                 signedIn: account,
                 wrong: [401, { code: Accounts.unknownCard }, true],
                 kept: { placeholder: true, name: "", schools: 1 },
-                uses: 1,
+                uses: 2,
               },
             );
           }),

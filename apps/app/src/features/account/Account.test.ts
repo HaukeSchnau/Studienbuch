@@ -73,9 +73,9 @@ const confirmations = (keychain: Layer.Layer<Keychain.Store> = MemoryKeychain.la
     Layer.provideMerge(Layer.mergeAll(keychain, phone, server)),
   );
 
-const reservation = (expiresAt: string) =>
+const reservation = (expiresAt: string, token = "am-see") =>
   Access.Reservation.make({
-    token: "am-see",
+    token,
     schoolName: "Demoschule am Wiesengrund",
     kind: "student",
     expiresAt: DateTime.makeUnsafe(expiresAt),
@@ -124,12 +124,6 @@ const held = Effect.flatMap(
         (card) => ({ account: Option.some(accountId), card: Option.isSome(card) }),
       ),
   }),
-);
-
-/** Whether the device has a sign-up's card staged. */
-const staged = Effect.map(
-  DeviceSessions.Service.use((each) => each.staged),
-  Option.isSome,
 );
 
 /** Signs out as the app does, deleting what the account left (`Forgetting.forget`). */
@@ -407,52 +401,129 @@ describe("Account", () => {
         api,
       );
 
+      // Nothing holds that account on the laptop, so no sign-out would ever find its card.
+      const left = yield* laptop.run(
+        Effect.provide(NotebookKeys.pendingCard, Keychain.accountSecrets("mia")),
+        api,
+      );
+
       assert.deepStrictEqual(
-        { publicSignUp, refused, stays, unkept, mine: accountOf(yield* Ref.get(mine)) },
+        {
+          publicSignUp,
+          refused,
+          stays,
+          unkept,
+          mine: accountOf(yield* Ref.get(mine)),
+          left: Option.isSome(left),
+        },
         {
           publicSignUp: Option.some("noa"),
           refused: "other-account",
           stays: Option.some("noa"),
           unkept: "failed",
           mine: Option.none(),
+          left: false,
         },
       );
     }).pipe(Effect.provide(TestCrypto.layer("Account.test card"))),
   );
 
-  // A sign-up lost its answer on a public computer, which took its card out of the keychain. The
-  // retry after the tab's choice changed sends that same card, and stages it before it goes out.
-  it.effect("sends the same card again after the tab's choice changed between retries", () =>
+  // On a family iPad, A's sign-up lost its answer after the server made A's account, and A gave
+  // up. B then signs up with B's own code, in the same tab or after a restart, and must get an
+  // account of B's own. A's retry with A's reservation still reaches the account the answer made,
+  // even after the tab's "Öffentlicher Computer" changed between the tries.
+  it.effect("sends a sign-up's card only with the reservation it was made for", () =>
     Effect.gen(function* () {
-      const tab = yield* device;
-      const sent = yield* Ref.make<ReadonlyArray<string>>([]);
+      const sent = yield* Ref.make<ReadonlyArray<readonly [string, string]>>([]);
+      const answerLost = yield* Ref.make(false);
+      const mine = later;
+      const theirs = reservation("1970-01-01T04:00:00Z", "am-deich");
+      const accountFor = (login: string) => `noa-${login.slice(0, 8)}`;
 
       const api = AuthApiTesting.layer({
-        cardSignUp: (login) =>
+        cardSignUp: (login, token) =>
           Effect.andThen(
-            Ref.update(sent, (all) => [...all, Redacted.value(login)]),
-            Effect.fail(AuthApi.Unreachable.make({ cause: "answer lost" })),
+            Ref.update(sent, (all) => [...all, [token, Redacted.value(login)] as const]),
+            Effect.flatMap(Ref.getAndSet(answerLost, false), (lost) =>
+              lost
+                ? Effect.fail(AuthApi.Unreachable.make({ cause: "answer lost" }))
+                : Effect.succeed(signedIn(accountFor(Redacted.value(login)), "noa-1")),
+            ),
           ),
       });
 
-      // One run of the tab: the public sign-up, then the retry after the box was cleared.
-      const stagedAfter = yield* tab.run(
-        Effect.gen(function* () {
-          yield* Effect.flip(Account.signUpWithCard(later, true, noOffer));
-          const publicTab = yield* staged;
-          yield* Effect.flip(Account.signUpWithCard(later, false, noOffer));
+      const signUp = (held: Access.Reservation, publicComputer: boolean) =>
+        Account.signUpWithCard(held, publicComputer, noOffer);
 
-          return [publicTab, yield* staged];
-        }),
-        api,
+      const lost = (publicComputer: boolean) =>
+        Effect.andThen(Ref.set(answerLost, true), Effect.flip(signUp(mine, publicComputer)));
+
+      const holder = SessionStore.Service.use((each) =>
+        Effect.map(
+          each.current,
+          Option.map((signed) => signed.accountId),
+        ),
       );
 
-      const [first, retry] = yield* Ref.get(sent);
+      /** The requests since the last call, each with whose card it sent, and whom the device holds. */
+      const outcome = (held: Option.Option<string>) =>
+        Effect.map(Ref.getAndSet(sent, []), (requests) => {
+          const cardOfA = requests[0]?.[1] ?? "";
 
-      assert.deepStrictEqual(
-        { sameCard: first !== undefined && first === retry, stagedAfter },
-        { sameCard: true, stagedAfter: [false, true] },
+          return {
+            requests: requests.map(([token, login]) => `${token} ${login === cardOfA ? "A" : "B"}`),
+            holder: Option.map(held, (account) => (account === accountFor(cardOfA) ? "A" : "B")),
+          };
+        });
+
+      const found = yield* Effect.forEach(
+        [false, true],
+        (publicComputer) =>
+          Effect.gen(function* () {
+            const tab = yield* device;
+
+            const sameTab = yield* tab.run(
+              Effect.andThen(
+                lost(publicComputer),
+                Effect.andThen(signUp(theirs, publicComputer), holder),
+              ),
+              api,
+            );
+
+            const inTab = yield* outcome(sameTab);
+            const family = yield* device;
+
+            yield* family.run(lost(publicComputer), api);
+
+            const later = yield* family.run(
+              Effect.andThen(signUp(theirs, publicComputer), holder),
+              api,
+            );
+
+            const restarted = yield* outcome(later);
+            const own = yield* device;
+
+            const again = yield* own.run(
+              Effect.andThen(
+                lost(publicComputer),
+                Effect.andThen(signUp(mine, !publicComputer), holder),
+              ),
+              api,
+            );
+
+            return { publicComputer, inTab, restarted, retried: yield* outcome(again) };
+          }),
+        { concurrency: 1 },
       );
+
+      const expected = (publicComputer: boolean) => ({
+        publicComputer,
+        inTab: { requests: ["am-see A", "am-deich B"], holder: Option.some("B") },
+        restarted: { requests: ["am-see A", "am-deich B"], holder: Option.some("B") },
+        retried: { requests: ["am-see A", "am-see A"], holder: Option.some("A") },
+      });
+
+      assert.deepStrictEqual(found, [expected(false), expected(true)]);
     }).pipe(Effect.provide(TestCrypto.layer("Account.test card"))),
   );
 
@@ -723,16 +794,18 @@ describe("Account", () => {
             }),
         );
 
-        // The answer is lost, and the app closes before the student tries again.
-        const lost = yield* phoneRun(reason(signUp), api);
-
-        // After a restart, with the access code redeemed again.
-        const [holder, kept] = yield* phoneRun(
-          Effect.andThen(
-            Account.signUpWithCard(later, false, offer),
-            Effect.all([SessionStore.Service.use((each) => each.current), keptCard], {
-              concurrency: 1,
-            }),
+        // The answer is lost, and the student tries again.
+        const [lost, holder, kept] = yield* phoneRun(
+          Effect.all(
+            [
+              reason(signUp),
+              Effect.andThen(
+                signUp,
+                SessionStore.Service.use((each) => each.current),
+              ),
+              keptCard,
+            ],
+            { concurrency: 1 },
           ),
           api,
         );
@@ -799,8 +872,8 @@ describe("Account", () => {
   );
 
   // Every keychain write a card-first sign-up depends on can fail. Each failure stops it with its
-  // reason, before anything goes on with a copy in memory only: no session without its card, and
-  // no card left for the next student once this one signed out.
+  // reason: no session without its card, and no card left where no sign-out would find it. A
+  // retry with the same reservation reaches the same account once the keychain works again.
   it.effect(
     "keeps nothing of a card sign-up the device couldn't keep, and leaves no card behind",
     () =>
@@ -808,143 +881,78 @@ describe("Account", () => {
         const phone = yield* device;
         const sent = yield* Ref.make<ReadonlyArray<string>>([]);
         const ended = yield* Ref.make<ReadonlyArray<string>>([]);
+        const accountFor = (login: string) => `noa-${login.slice(0, 8)}`;
 
         const api = AuthApiTesting.layer({
           cardSignUp: (login) =>
             Effect.map(
               Ref.updateAndGet(sent, (all) => [...all, Redacted.value(login)]),
-              (all) => signedIn(`noa-${Redacted.value(login).slice(0, 8)}`, `token-${all.length}`),
+              (all) => signedIn(accountFor(Redacted.value(login)), `token-${all.length}`),
             ),
           signOut: (token) => Ref.update(ended, (all) => [...all, Redacted.value(token)]),
         });
 
         const signUp = Account.signUpWithCard(soon, false, noOffer);
-        const now = Effect.all({ held, staged }, { concurrency: 1 });
 
-        // The card can't be staged, or read back: nothing goes out.
-        yield* phone.refuse({ operation: "set", name: "sign-up-card" });
+        /** Whom the device holds, and whether the first sign-up's account keeps a card here. */
+        const now = Effect.gen(function* () {
+          const [login = ""] = yield* Ref.get(sent);
+          const current = yield* SessionStore.Service.use((each) => each.current);
 
-        const unstaged = yield* phone.run(
-          Effect.all([reason(signUp), now], { concurrency: 1 }),
-          api,
-        );
+          const card = yield* Effect.provide(
+            NotebookKeys.pendingCard,
+            Keychain.accountSecrets(accountFor(login)),
+          );
 
-        yield* phone.refuse({ operation: "get", name: "sign-up-card" });
-        const unread = yield* phone.run(reason(signUp), api);
-        const sentBefore = (yield* Ref.get(sent)).length;
-
-        // The account's secrets refuse the card: the session goes, the staged card stays.
-        yield* phone.refuse({ operation: "set", name: "pending-card" });
-        const unheld = yield* phone.run(Effect.all([reason(signUp), now], { concurrency: 1 }), api);
-
-        // After a restart it works, but the staged card can't go with the kept session.
-        yield* phone.refuse({ operation: "remove", name: "sign-up-card" });
-        const kept = yield* phone.run(Effect.andThen(signUp, now), api);
-
-        yield* phone.refuse();
-        const signedOut = yield* phone.run(Effect.andThen(signOut, now), api);
-        const next = yield* phone.run(Effect.andThen(signUp, held), api);
-        const [first, retry, other] = yield* Ref.get(sent);
-
-        assert.deepStrictEqual(
-          {
-            unstaged,
-            unread,
-            sentBefore,
-            unheld,
-            kept,
-            retriedWithSameLogin: first === retry,
-            signedOut,
-            nextIsNew: other !== undefined && other !== retry && Option.isSome(next.account),
-            ended: yield* Ref.get(ended),
-          },
-          {
-            unstaged: [
-              "card-not-kept",
-              { held: { account: Option.none(), card: false }, staged: false },
-            ],
-            unread: "card-not-kept",
-            sentBefore: 0,
-            unheld: [
-              "card-not-kept",
-              { held: { account: Option.none(), card: false }, staged: true },
-            ],
-            kept: {
-              held: { account: Option.some(`noa-${first?.slice(0, 8)}`), card: true },
-              staged: true,
-            },
-            retriedWithSameLogin: true,
-            signedOut: { held: { account: Option.none(), card: false }, staged: false },
-            nextIsNew: true,
-            // The unkept session, then the one that signed out.
-            ended: ["token-1", "token-2"],
-          },
-        );
-      }).pipe(Effect.provide(TestCrypto.layer("Account.test card"))),
-  );
-
-  // A public computer keeps its card in the tab's memory. It takes up a card an earlier sign-up in
-  // this browser staged, so the retry reaches the account a lost answer made, and removes it before
-  // anything goes out: nothing of either stays once the tab is gone.
-  it.effect(
-    "keeps a public computer's card in the tab, so the next sign-up gets a new account",
-    () =>
-      Effect.gen(function* () {
-        const kiosk = yield* device;
-        const sent = yield* Ref.make<ReadonlyArray<string>>([]);
-        const answerLost = yield* Ref.make(true);
-
-        const api = AuthApiTesting.layer({
-          cardSignUp: (login) =>
-            Effect.andThen(
-              Ref.update(sent, (all) => [...all, Redacted.value(login)]),
-              Effect.flatMap(Ref.getAndSet(answerLost, false), (lost) =>
-                lost
-                  ? Effect.fail(AuthApi.Unreachable.make({ cause: "answer lost" }))
-                  : Effect.succeed(signedIn(`noa-${Redacted.value(login).slice(0, 8)}`, "noa-1")),
-              ),
-            ),
+          return {
+            account: Option.map(current, (signed) => signed.accountId),
+            card: Option.isSome(card),
+          };
         });
 
-        const signUp = (publicComputer: boolean) =>
-          Account.signUpWithCard(later, publicComputer, noOffer);
+        const [unheld, unkept, kept] = yield* phone.run(
+          Effect.gen(function* () {
+            // The account's secrets refuse the card: the session goes.
+            yield* phone.refuse({ operation: "set", name: "pending-card" });
+            const unheld = yield* Effect.all({ reason: reason(signUp), now }, { concurrency: 1 });
 
-        // A sign-up in a tab that keeps its account lost its answer, and the tab closed.
-        const lost = yield* kiosk.run(Effect.andThen(reason(signUp(false)), staged), api);
+            // The device can't keep the session: the card it held for it goes too.
+            yield* phone.refuse({ operation: "set", name: "sessions." });
+            const unkept = yield* Effect.all({ reason: reason(signUp), now }, { concurrency: 1 });
 
-        // A public tab that can't remove that card sends nothing.
-        yield* kiosk.refuse({ operation: "remove", name: "sign-up-card" });
+            yield* phone.refuse();
 
-        const refused = yield* kiosk.run(
-          Effect.all([reason(signUp(true)), staged], { concurrency: 1 }),
+            return [unheld, unkept, yield* Effect.andThen(signUp, now)] as const;
+          }),
           api,
         );
 
-        const sentBefore = (yield* Ref.get(sent)).length;
-        yield* kiosk.refuse();
-
-        const publicTab = yield* kiosk.run(Effect.andThen(signUp(true), staged), api);
-
-        // That tab closed too, which forgets its session and its card.
-        yield* kiosk.run(signUp(false), api);
-        const [first, retry, next] = yield* Ref.get(sent);
+        const signedOut = yield* phone.run(Effect.andThen(signOut, now), api);
+        const next = yield* phone.run(Effect.andThen(signUp, held), api);
+        const [first = "", ...others] = yield* Ref.get(sent);
 
         assert.deepStrictEqual(
           {
-            lost,
-            refused,
-            sentBefore,
-            publicTab,
-            retriedTheSameAccount: first === retry,
-            nextHasItsOwn: next !== undefined && next !== first,
+            unheld,
+            unkept,
+            kept,
+            retriedWithSameLogin: others.slice(0, 2).every((login) => login === first),
+            signedOut,
+            next: Option.map(next.account, (account) => account !== accountFor(first)),
+            ended: [...(yield* Ref.get(ended))],
           },
           {
-            lost: true,
-            refused: ["card-not-kept", true],
-            sentBefore: 1,
-            publicTab: false,
-            retriedTheSameAccount: true,
-            nextHasItsOwn: true,
+            unheld: {
+              reason: "card-not-kept",
+              now: { account: Option.none<string>(), card: false },
+            },
+            unkept: { reason: "failed", now: { account: Option.none<string>(), card: false } },
+            kept: { account: Option.some(accountFor(first)), card: true },
+            retriedWithSameLogin: true,
+            signedOut: { account: Option.none<string>(), card: false },
+            next: Option.some(true),
+            // The two unkept sessions, then the one that signed out.
+            ended: ["token-1", "token-2", "token-3"],
           },
         );
       }).pipe(Effect.provide(TestCrypto.layer("Account.test card"))),

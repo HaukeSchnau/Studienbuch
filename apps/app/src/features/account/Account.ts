@@ -18,7 +18,6 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { PendingSignUp } from "../../infra/auth/PendingSignUp.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
-import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
 import { Forgetting } from "../../infra/runtime/Forgetting.ts";
@@ -184,6 +183,18 @@ const refuseAnyAccount = Effect.flatMap(SessionStore.Service, (store) =>
   ),
 );
 
+/**
+ * What a session needs on the device before the device keeps it (`hold`), and the way to take it
+ * back (`drop`) when the device then keeps no session for an account it didn't hold: no sign-out
+ * would ever find it there.
+ */
+interface Holding<R> {
+  readonly hold: (publicComputer: boolean) => Effect.Effect<void, Problem, R>;
+  readonly drop: (publicComputer: boolean) => Effect.Effect<void, never, R>;
+}
+
+const holdingNothing: Holding<never> = { hold: () => Effect.void, drop: () => Effect.void };
+
 /** The generation an attempt began in (`attempt`), which `keep` checks. */
 const Began = Context.Reference<Option.Option<number>>("Account.Began", {
   defaultValue: () => Option.none(),
@@ -199,7 +210,7 @@ const keep = Effect.fn("Account.keep")(function* <R = never>(
   signedIn: AuthApi.SignedIn,
   chosen: boolean,
   demo = false,
-  first: (publicComputer: boolean) => Effect.Effect<void, Problem, R> = () => Effect.void,
+  holding: Holding<R> = holdingNothing,
 ) {
   const store = yield* SessionStore.Service;
   const forgetting = yield* Forgetting.Service;
@@ -216,8 +227,13 @@ const keep = Effect.fn("Account.keep")(function* <R = never>(
     const publicComputer = SessionStore.publicComputerFor(held, signedIn.accountId, chosen);
 
     yield* refuseOther(held, signedIn);
-    yield* first(publicComputer);
-    yield* store.signedIn({ ...signedIn, demo }, publicComputer);
+
+    yield* Effect.andThen(
+      holding.hold(publicComputer),
+      store.signedIn({ ...signedIn, demo }, publicComputer),
+    ).pipe(
+      Effect.onError(() => (Option.isNone(held) ? holding.drop(publicComputer) : Effect.void)),
+    );
   });
 
   yield* forgetting
@@ -352,11 +368,8 @@ export class Confirmations extends Context.Service<
     readonly guard: Semaphore.Semaphore;
     /** Changed only through `waitForCode`, which keeps it on the device. */
     readonly signingUp: SubscriptionRef.SubscriptionRef<Option.Option<SigningUp>>;
-    /**
-     * A card-first sign-up's card, until its session is kept, so a retry sends it in either
-     * place. A device that keeps its session stages it too (`DeviceSessions.stage`).
-     */
-    readonly newCard: Ref.Ref<Option.Option<Redacted.Redacted<Uint8Array>>>;
+    /** A card-first sign-up's card, until its session is kept (`signUpWithCard`). */
+    readonly newCard: Ref.Ref<Option.Option<NewCard>>;
     /**
      * A passkey sign-up whose card the device couldn't hold, so a retry keeps its account rather
      * than making another. It lives in this run only: after a restart the passkey signs in.
@@ -461,7 +474,7 @@ export const confirmations = Layer.effect(Confirmations)(
       current: SubscriptionRef.make(Option.none<Confirmed>()),
       guard: Semaphore.make(1),
       signingUp: Effect.flatMap(restore, SubscriptionRef.make),
-      newCard: Ref.make(Option.none<Redacted.Redacted<Uint8Array>>()),
+      newCard: Ref.make(Option.none<NewCard>()),
       newPasskeyAccount: Ref.make(Option.none<PasskeyAccount>()),
     },
     { concurrency: 1 },
@@ -639,27 +652,48 @@ const keepWithCard = Effect.fn("Account.keepWithCard")(function* (
   chosen: boolean,
   offer: Offer,
 ) {
+  const secrets = Keychain.accountSecrets(card.accountId);
+
   const hold = (publicComputer: boolean) =>
     Effect.andThen(
       publicComputer
         ? Effect.void
         : NotebookKeys.holdCard(card).pipe(
-            Effect.provide(Keychain.accountSecrets(card.accountId)),
+            Effect.provide(secrets),
             Effect.catchTags({ "DeviceSecrets.SecretsUnavailable": () => cardNotKept }),
           ),
       offer.give(card),
     );
 
-  yield* keep(signedIn, chosen, false, hold).pipe(Effect.onError(() => offer.withdraw(card)));
+  const drop = (publicComputer: boolean) =>
+    publicComputer
+      ? Effect.void
+      : NotebookKeys.dropCard(card.code).pipe(
+          Effect.provide(secrets),
+          Effect.catchTags({
+            "DeviceSecrets.SecretsUnavailable": (error) =>
+              Effect.logWarning("A card stays for an account this device doesn't hold", error),
+          }),
+        );
+
+  yield* keep(signedIn, chosen, false, { hold, drop }).pipe(
+    Effect.onError(() => offer.withdraw(card)),
+  );
 });
 
 const cardNotKept = Effect.fail(Problem.make({ reason: "card-not-kept" }));
 
+/** A card-first sign-up's card, with the reservation (`Access.Reservation.token`) it is for. */
+export interface NewCard {
+  readonly reservation: string;
+  readonly code: Redacted.Redacted<Uint8Array>;
+}
+
 /**
  * Creates an account without an address whose Notfallkarte signs up, on a device without
- * passkeys. The card is staged before the request goes out and stays until the session is kept,
- * so a retry after a lost answer, even after a restart, signs in to the account it made rather
- * than making a second one. A device that can't stage it sends nothing (`card-not-kept`).
+ * passkeys. A retry after a lost answer with the same reservation sends the same card, so it
+ * reaches the account the first try made. Another reservation, maybe another student's on a shared
+ * device, gets a card of its own, and a restart forgets both (ADR 0030).
  */
 export const signUpWithCard = Effect.fn("Account.signUpWithCard")(function* (
   reservation: Access.Reservation,
@@ -667,43 +701,23 @@ export const signUpWithCard = Effect.fn("Account.signUpWithCard")(function* (
   offer: Offer,
 ) {
   const api = yield* AuthApi.Service;
-  const sessions = yield* DeviceSessions.Service;
-  const forgetting = yield* Forgetting.Service;
   const { newCard } = yield* Confirmations;
 
-  // In a turn after any sign-out the device left unfinished, which removes a card staged here.
-  const code = yield* forgetting
-    .keep(
-      Effect.gen(function* () {
-        yield* refuseAnyAccount;
+  yield* refuseAnyAccount;
 
-        // A retry in either place sends the card this tab or an earlier run took, so it reaches
-        // the account a lost answer made. A public computer then removes a staged copy before
-        // anything goes out, so nothing of it stays once the tab is gone.
-        const staged = yield* sessions.staged;
-        const earlier = Option.orElse(yield* Ref.get(newCard), () => staged);
-        const code = Option.isSome(earlier) ? earlier.value : (yield* RecoveryCode.generate).bytes;
+  const earlier = Option.filter(
+    yield* Ref.get(newCard),
+    (made) => made.reservation === reservation.token,
+  );
 
-        yield* Ref.set(newCard, Option.some(code));
+  const code = Option.isSome(earlier) ? earlier.value.code : (yield* RecoveryCode.generate).bytes;
 
-        if (!publicComputer) yield* sessions.stage(code);
-        else if (Option.isSome(staged)) yield* sessions.unstage;
-
-        return code;
-      }).pipe(Effect.catchTags({ "Keychain.Unavailable": () => cardNotKept })),
-    )
-    .pipe(
-      Effect.catchTags({
-        "Forgetting.Unfinished": () => Effect.fail(Problem.make({ reason: "failed" })),
-        "Keychain.Unavailable": () => Effect.fail(Problem.make({ reason: "failed" })),
-      }),
-    );
+  yield* Ref.set(newCard, Option.some({ reservation: reservation.token, code }));
 
   const signedIn = yield* api
     .cardSignUp(yield* NotebookKeys.cardLogin(code), reservation.token)
     .pipe(Effect.mapError(problem));
 
-  // Keeping the session drops the staged card (`DeviceSessions.set`).
   yield* keepWithCard(
     signedIn,
     { accountId: signedIn.accountId, code, endsAtSaved: false, unsaved: true },
