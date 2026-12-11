@@ -1,6 +1,7 @@
 import type { AccountDeletion } from "@stu/api/AccountDeletion";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
+import type * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
@@ -28,7 +29,9 @@ export class Service extends Context.Service<
       | AccountDeletion.NotFresh
       | AccountDeletion.DemoAccount
     >;
-    /** Whether the token's account was deleted. */
-    readonly deleted: (token: Redacted.Redacted) => Effect.Effect<boolean, Unreachable>;
+    /** Why the token's session ended, if a deletion or a removal ended it (`AccountDeletion.endedBy`). */
+    readonly endedBy: (
+      token: Redacted.Redacted,
+    ) => Effect.Effect<Option.Option<AccountDeletion.Ending>, Unreachable>;
   }
 >()("@stu/app/features/account/DeletionServer/Service") {}

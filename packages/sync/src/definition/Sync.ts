@@ -8,6 +8,7 @@
  *
  * export const Row = Sync.table("Homework", {
  *   class: "encrypted",
+ *   ids: "random", // `Homework.Id`, a UUIDv4 under the brand `HomeworkId`
  *   fields: { courseId: CourseId, title: NonBlankText, dueOn: PlainDateSchema },
  *   indexes: ["dueOn", "courseId"],
  *   writableBy: { notebook: ["owner"] },
@@ -25,9 +26,14 @@
  */
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import * as Arr from "effect/Array";
+import type * as Brand from "effect/Brand";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as SqlError from "effect/sql/SqlError";
 import { Ids } from "../protocol/Ids.ts";
 import { Protocol } from "../protocol/Protocol.ts";
 import { Refusal } from "../protocol/Refusal.ts";
@@ -75,10 +81,32 @@ export const spaceKind = <const Name extends string, const Role extends string>(
 /**
  * `readable`: the server stores the row as JSON and runs the mutators that write it again.
  * `encrypted`: the row leaves the device as an envelope and ciphertext, and the device's result
- * is final. The server keeps a space's encrypted rows under one set of ids, so two encrypted
- * tables never write the same id in a space (`Refusal.IdTaken`).
+ * is final. The server keeps a space's encrypted rows under one set of ids, so each encrypted
+ * table declares how it makes its ids ({@link IdScheme}).
  */
 export type Class = "readable" | "encrypted";
+
+/**
+ * How an encrypted table makes ids, since a space's encrypted rows share one set on the server:
+ * `random`, a caller's UUIDv4 under the brand `<Table>Id`; `onePerSpace` and `spaceId`, one row
+ * per space ({@link idIn}); or `perKey`, one row per key ({@link idFor}).
+ */
+export type IdScheme = "random" | "onePerSpace" | "spaceId" | "perKey";
+
+/**
+ * The ids `Tx` takes and gives for rows of `T`: any for a readable table, else ids an encrypted
+ * table's scheme made, under the brand `<Table>Id`. A table that may be encrypted and has no known
+ * name, such as `Any`, has a brand of its own, so its ids and a named table's never mix.
+ */
+export type IdOf<T extends Any> = string &
+  (T["class"] extends "readable"
+    ? unknown
+    : Brand.Brand<string extends T["name"] ? "Sync.UnnamedTableId" : `${T["name"]}Id`>);
+
+/** A readable table, whose rows take any id. */
+export type Readable = Table<string, Fields, string, "readable">;
+
+export const isReadable = (table: Any): table is Readable => table.class === "readable";
 
 /** Row fields. */
 export type Fields = Readonly<Record<string, Portable>>;
@@ -101,9 +129,12 @@ export interface Table<
   TableFields extends Fields = Fields,
   Index extends keyof TableFields & string = keyof TableFields & string,
   TableClass extends Class = Class,
+  Scheme extends IdScheme | undefined = IdScheme | undefined,
 > {
   readonly name: Name;
   readonly class: TableClass;
+  /** How an encrypted table makes its ids. A readable table has none. */
+  readonly ids: Scheme;
   readonly fields: TableFields;
   /** Fields that `Tx.list` can filter on and the device indexes. */
   readonly indexes: ReadonlyArray<Index>;
@@ -124,12 +155,18 @@ export type Row<T extends Any> = Schema.Struct.Type<T["fields"]>;
 
 export type IndexOf<T extends Any> = T["indexes"][number];
 
+/** An encrypted table declares its id scheme, and a readable one none. */
+type IdsOption<TableClass extends Class, Scheme> = TableClass extends "encrypted"
+  ? { readonly ids: Scheme & IdScheme }
+  : { readonly ids?: undefined };
+
 /** Table names starting with `_` belong to the engine, such as the key boxes of a sealed space. */
 export const table = <
   const Name extends string,
   const TableFields extends Fields & WithoutReservedFields,
   const TableClass extends Class,
   const Index extends keyof TableFields & string = never,
+  const Scheme extends IdScheme | undefined = undefined,
 >(
   name: Name,
   options: {
@@ -137,13 +174,16 @@ export const table = <
     readonly fields: TableFields;
     readonly indexes?: ReadonlyArray<Index>;
     readonly writableBy?: WritableBy;
-  },
-): Table<Name, TableFields, Index, TableClass> => {
+  } & IdsOption<TableClass, Scheme>,
+): Table<Name, TableFields, Index, TableClass, Scheme> => {
   const indexCodecs = new Map<string, IndexCodec>();
 
   return {
     name,
     class: options.class,
+    // `ids` is absent exactly when `Scheme` is `undefined`.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
+    ids: options.ids as Scheme,
     fields: options.fields,
     indexes: options.indexes ?? [],
     writableBy: options.writableBy ?? {},
@@ -161,6 +201,37 @@ export const table = <
     },
   };
 };
+
+/** `ExamSubjects` as `exam-subjects`. */
+const kebab = (name: string) =>
+  name.replace(/[A-Z]/g, (letter, at: number) => `${at === 0 ? "" : "-"}${letter.toLowerCase()}`);
+
+/**
+ * The id of `table`'s one row in `space`: its name in kebab case (`ExamSubjects` as
+ * `exam-subjects`), or for `spaceId` the space's own id, which one table of a space kind may have:
+ * the profile, whose rows hold it from before the schemes. The server's row key holds the space.
+ */
+export const idIn = <
+  T extends Table<string, Fields, string, "encrypted", "onePerSpace" | "spaceId">,
+>(
+  table: T,
+  space: string,
+): IdOf<T> =>
+  // The table's scheme makes the id here, which is what the brand of `IdOf` stands for.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
+  (table.ids === "spaceId" ? space : kebab(table.name)) as IdOf<T>;
+
+/**
+ * The id of `table`'s row for `key`: its name in kebab case, a colon and the key. Tx refuses an id
+ * longer than `Ids.Id` allows, so the key leaves room for the prefix.
+ */
+export const idFor = <T extends Table<string, Fields, string, "encrypted", "perKey">>(
+  table: T,
+  key: string,
+): IdOf<T> =>
+  // The table's scheme makes the id here, which is what the brand of `IdOf` stands for.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
+  `${kebab(table.name)}:${key}` as IdOf<T>;
 
 // Mutators
 
@@ -319,11 +390,69 @@ const decodeReason = Schema.decodeUnknownEffect(Refusal.Reason);
  * A refusal a mutator's run ended with, its own or `Tx`'s, as the server sends it and the device
  * keeps it. Any other error is the mutator's bug and fails the encoding.
  */
-export const encodeRefusal = (
+const encodeRefusal = (
   mutator: AnyMutator,
   error: { readonly _tag: string },
 ): Effect.Effect<Refusal.Reason, Schema.SchemaError> =>
   Effect.flatMap(Schema.encodeUnknownEffect(mutator.refusal)(error), decodeReason);
+
+/** The refusals the engines make: `Refusal.Engine`'s, and the device's own from a replay's drafts. */
+const Engines = Schema.toCodecJson(Schema.Union([Refusal.Engine, Refusal.Device]));
+
+const isEngines = Schema.is(Engines);
+const encodeEngines = Schema.encodeEffect(Engines);
+const isOlder = Schema.is(OlderVersion);
+
+/**
+ * The database's failure in `cause`. A savepoint whose rollback failed, as after SQLite rolled the
+ * whole transaction back on SQLITE_IOERR, ends with it as a defect.
+ */
+export const databaseFailure = (cause: Cause.Cause<unknown>) =>
+  Arr.findFirst(cause.reasons, (reason) => {
+    if (Cause.isFailReason(reason) && SqlError.isSqlError(reason.error)) {
+      return Option.some(reason.error);
+    }
+
+    if (Cause.isDieReason(reason) && SqlError.isSqlError(reason.defect)) {
+      return Option.some(reason.defect);
+    }
+
+    return Option.none();
+  });
+
+/**
+ * What a command's failed invocation or run says about it, on the device and the server alike:
+ * the refusal it ended with, or `None` for no verdict, and the command waits for a build that
+ * gives one. A defect, an interruption and an error outside the codecs, as a newer app's version,
+ * are no verdict. The database failing is none either, and fails the caller.
+ */
+export const verdict = Effect.fnUntraced(function* (
+  mutator: AnyMutator,
+  version: number,
+  cause: Cause.Cause<{ readonly _tag: string }>,
+) {
+  const database = databaseFailure(cause);
+
+  if (Option.isSome(database)) return yield* database.value;
+
+  const error = Cause.findErrorOption(cause);
+
+  if (Cause.hasDies(cause) || Cause.hasInterrupts(cause) || Option.isNone(error)) {
+    return Option.none<Refusal.Reason>();
+  }
+
+  // Only decoding the arguments fails with a `SchemaError`: `Tx` reports a row's as `InvalidRow`.
+  const refusal =
+    isOlder(error.value) || Schema.isSchemaError(error.value)
+      ? Refusal.InvalidArgs.make({ mutator: mutator.name, version })
+      : error.value;
+
+  return yield* (
+    isEngines(refusal)
+      ? Effect.flatMap(encodeEngines(refusal), decodeReason)
+      : encodeRefusal(mutator, refusal)
+  ).pipe(Effect.option);
+});
 
 /**
  * Every refusal tag a command of `Mutators` can end with, which a screen names: each mutator's
@@ -523,6 +652,9 @@ export class InvalidDefinition extends Schema.TaggedError<
     "encryption",
     // A name outside `Ids.Name`, or a mutator version below 1.
     "out-of-bounds",
+    // An encrypted table without an id scheme or a readable one with one, a derived id from a
+    // name that isn't PascalCase or that `Ids.Id` doesn't fit, or two tables under a space's id.
+    "ids",
   ]),
   /** Where, such as `table Homework` or `mutator homework.create`. */
   subject: Schema.String,
@@ -538,6 +670,13 @@ export const validate = (definition: Definition): Result.Result<Definition, Inva
 const fitsName = Schema.is(Ids.Name);
 
 const isName = (name: string): boolean => fitsName(name);
+
+const fitsId = Schema.is(Ids.Id);
+
+/** PascalCase, so that two names never make one id in kebab case. */
+const derivable = (table: Any) =>
+  /^[A-Z][A-Za-z0-9]*$/.test(table.name) &&
+  fitsId(`${kebab(table.name)}${table.ids === "perKey" ? ":" : ""}`);
 
 function* problems(definition: Definition): Generator<InvalidDefinition> {
   const { spaceKinds, tables } = definition.byName;
@@ -592,6 +731,12 @@ function* problems(definition: Definition): Generator<InvalidDefinition> {
         yield problem("encryption", `${subject} in ${name}`);
       }
     }
+
+    if ((table.class === "encrypted") !== (table.ids !== undefined)) yield problem("ids", subject);
+
+    if ((table.ids === "onePerSpace" || table.ids === "perKey") && !derivable(table)) {
+      yield problem("ids", subject);
+    }
   }
 
   for (const kind of definition.spaceKinds) {
@@ -608,6 +753,12 @@ function* problems(definition: Definition): Generator<InvalidDefinition> {
 
     if (roleSets.size > 1)
       yield problem("encryption", `roles writing encrypted tables in ${kind.name}`);
+
+    const underSpaceId = definition.tables.filter(
+      (table) => table.ids === "spaceId" && Object.hasOwn(table.writableBy, kind.name),
+    );
+
+    if (underSpaceId.length > 1) yield problem("ids", `tables under the id of a ${kind.name}`);
   }
 
   for (const mutator of definition.mutators) {

@@ -2,7 +2,7 @@ import type { School } from "@stu/core";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 
-import type { Onboarding } from "../onboarding/Onboarding.ts";
+import { Onboarding } from "../onboarding/Onboarding.ts";
 
 // Who the student is, as Profil shows it: only what the device holds already. Onboarding (M3.1)
 // adds what is missing, so a fact the device doesn't hold stays out instead of showing a blank.
@@ -16,6 +16,8 @@ export interface Facts {
   /** From the course choice for today's term, so there is none between terms. */
   readonly gradeLevel: Option.Option<School.GradeLevel>;
   readonly schoolClass: Option.Option<string>;
+  /** The required elective groups the course choice leaves open (`Onboarding.missing`). */
+  readonly missing: ReadonlyArray<string>;
 }
 
 const none: Facts = {
@@ -23,6 +25,7 @@ const none: Facts = {
   school: Option.none(),
   gradeLevel: Option.none(),
   schoolClass: Option.none(),
+  missing: [],
 };
 
 /** What the device holds: nothing while it reads, and what it read last after a read that failed. */
@@ -46,6 +49,10 @@ export const facts = (reading: AsyncResult.AsyncResult<Onboarding.Reading, unkno
         ),
       ),
     ),
+    missing: Option.match(Option.all([term, enrollment]), {
+      onNone: () => [],
+      onSome: ([choices, row]) => Onboarding.missing(choices, row),
+    }),
   };
 };
 

@@ -1,6 +1,6 @@
 /**
- * A week as Meine Woche shows it: a column per day, the hours, a cell per lesson, the closures and
- * the days not published yet, and the words around them. The app builds it from its rows through
+ * A week as Meine Woche shows it: a column per day, the hours, a cell per lesson, the closures, the
+ * days not published yet and those the server no longer keeps, and the words around them. The app builds it from its rows through
  * `Timetable.week`, and the landing page writes one directly.
  */
 import { CivilTime, type HomeworkDates, Timetable } from "@stu/core";
@@ -49,7 +49,11 @@ export type Span =
       /** "bis Sa, 9. Januar" */
       readonly until: string;
     }
-  | { readonly kind: "unpublished"; readonly from: number; readonly to: number };
+  | {
+      readonly kind: "unpublished" | "expired";
+      readonly from: number;
+      readonly to: number;
+    };
 
 export interface Week {
   readonly days: ReadonlyArray<Day>;
@@ -83,6 +87,7 @@ const spans = (columns: ReadonlyArray<Timetable.Column<AgendaItem.Source>>) => {
         until: `bis ${DateText.medium(until)}`,
       }),
       Unpublished: (): Span => ({ kind: "unpublished", from: index, to: index }),
+      Expired: (): Span => ({ kind: "expired", from: index, to: index }),
     });
 
     const last = all.at(-1);
@@ -93,7 +98,7 @@ const spans = (columns: ReadonlyArray<Timetable.Column<AgendaItem.Source>>) => {
       last !== undefined &&
       last.to === index - 1 &&
       last.kind === span.kind &&
-      (last.kind === "unpublished" ||
+      (last.kind !== "closure" ||
         (span.kind === "closure" && last.name === span.name && last.until === span.until))
     ) {
       all[all.length - 1] = { ...last, to: index };
@@ -211,6 +216,10 @@ export const day = (
     Unpublished: ({ date }) => ({
       items: [],
       notice: AgendaItem.unpublished(DateText.weekday(date)),
+    }),
+    Expired: () => ({
+      items: [],
+      notice: { lines: ["Ältere Stunden hebt Studienbuch nicht auf."] },
     }),
   });
 };

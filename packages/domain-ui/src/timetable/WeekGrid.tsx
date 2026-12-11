@@ -36,7 +36,7 @@ const minute = 60_000;
 // Cells grow with the text size up to this, as their text does, so a single period keeps two lines.
 const { maxScale } = Tokens.type.caption;
 
-// A week without lessons still draws its closures and unpublished days this tall.
+// A week without lessons, or with closures, unpublished or expired days, is at least this tall.
 const emptyHeight = 280;
 
 // Room above the first start and below the last end, for the first label and the cells' shadows.
@@ -60,8 +60,11 @@ export function WeekGrid({ week, wide, stand, onOpen }: WeekGridProps) {
 
   const y = (time: number) => (hours === undefined ? 0 : ((time - hours.start) / minute) * scale);
 
-  const height =
+  const drawn =
     hours === undefined ? emptyHeight : ((hours.end - hours.start) / minute) * scale + 2 * edge;
+
+  // A closure's or an old day's words need room even beside a short day of lessons.
+  const height = week.spans.length > 0 ? Math.max(drawn, emptyHeight) : drawn;
 
   const across = (from: number, to: number) => ({
     left: `${String((from / columns) * 100)}%` as const,
@@ -412,8 +415,8 @@ function WideDetails({ cell }: { readonly cell: WeekItem.Cell }) {
 }
 
 /**
- * A closure's name and last day, or "Noch nicht veröffentlicht". In a single column of a phone it
- * runs upwards along the column, which is `length` tall.
+ * A closure's name and last day, "Noch nicht veröffentlicht", or why an old day is empty. In a
+ * single column of a phone it runs upwards along the column, which is `length` tall.
  */
 function SpanText({
   span,
@@ -438,7 +441,9 @@ function SpanText({
       </>
     ) : (
       <Text variant="footnote" style={[styles.centred, { color: color.inkSoft }]}>
-        Noch nicht veröffentlicht
+        {span.kind === "unpublished"
+          ? "Noch nicht veröffentlicht"
+          : "Ältere Stunden hebt Studienbuch nicht auf."}
       </Text>
     );
 

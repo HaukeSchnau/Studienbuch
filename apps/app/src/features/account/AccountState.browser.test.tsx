@@ -1,3 +1,4 @@
+import type { AccountDeletion } from "@stu/api/AccountDeletion";
 import { RegistryContext } from "@effect/atom-react";
 import { assert, expect, it } from "@effect/vitest";
 import { Access } from "@stu/api/Access";
@@ -719,10 +720,11 @@ const refusesFirstNote = AccountEngine.engines.pipe(
     ),
   ),
   Layer.provideMerge(Layers.device({ name: "refuses-first-note" })),
+  Layer.provideMerge(AuthApiTesting.layer({ signOut: () => Effect.void })),
   Layer.provideMerge(
     Layer.succeed(DeletionServer.Service)({
       delete: () => Effect.void,
-      deleted: () => Effect.succeed(true),
+      endedBy: () => Effect.succeedSome<AccountDeletion.Ending>("accountDeleted"),
     }),
   ),
 );
@@ -752,7 +754,9 @@ it.effect("a deleted account is erased on the next try when the keychain refused
     `;
 
     const leave = (accountId: string) =>
-      AccountState.leaveDeleted(accountId).pipe(Effect.onExit((exit) => Queue.offer(tries, exit)));
+      AccountState.leaveDeleted(accountId, "accountDeleted").pipe(
+        Effect.onExit((exit) => Queue.offer(tries, exit)),
+      );
 
     yield* Effect.forkChild(Deletion.forgetWhenDeleted(leave), { startImmediately: true });
     yield* store.ended(signed.token);

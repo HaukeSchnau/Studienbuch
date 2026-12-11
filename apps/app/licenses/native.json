@@ -2,8 +2,8 @@
   "reviewed": [
     "@expo/dom-webview",
     "@expo/log-box",
-    "@journeyapps/wa-sqlite",
     "@react-native-masked-view/masked-view",
+    "@stu/sqlite-wasm",
     "app-cover",
     "device-files",
     "expo",
@@ -50,7 +50,7 @@
       "license": "blessing",
       "author": "D. Richard Hipp",
       "platforms": ["web"],
-      "from": "@journeyapps/wa-sqlite's mc-wa-sqlite.wasm, the web export's only wasm file",
+      "from": "@stu/sqlite-wasm's mc-wa-sqlite.wasm (nix/sqlite-wasm.nix), the web export's only wasm file",
       "texts": ["https://raw.githubusercontent.com/sqlite/sqlite/version-3.53.0/LICENSE.md"]
     },
     {
@@ -59,7 +59,7 @@
       "license": "MIT",
       "author": "Ulrich Telle",
       "platforms": ["web"],
-      "from": "mc-wa-sqlite.wasm (MC_SQLITE_VERSION in powersync-ja/wa-sqlite's Makefile); its SHA-2 code is Olivier Gay's",
+      "from": "mc-wa-sqlite.wasm (nix/sqlite-wasm.nix, as MC_SQLITE_VERSION in powersync-ja/wa-sqlite's Makefile); its SHA-2 code is Olivier Gay's",
       "texts": [
         "https://raw.githubusercontent.com/utelle/SQLite3MultipleCiphers/v2.3.3/LICENSE",
         "licenses/sqlite3mc-sha2.txt"
@@ -84,160 +84,15 @@
       "texts": ["https://raw.githubusercontent.com/P-H-C/phc-winner-argon2/20190702/LICENSE"]
     },
     {
-      "name": "PowerSync SQLite Core",
-      "version": "0.5.5",
-      "license": "Apache-2.0",
-      "author": "Journey Mobile, Inc.",
-      "platforms": ["web"],
-      "from": "mc-wa-sqlite.wasm (powersync-version in @journeyapps/wa-sqlite)",
-      "texts": [
-        "https://raw.githubusercontent.com/powersync-ja/powersync-sqlite-core/v0.5.5/LICENSE",
-        "https://raw.githubusercontent.com/powersync-ja/powersync-sqlite-core/v0.5.5/NOTICE"
-      ]
-    },
-    {
-      "name": "Rust core and alloc",
-      "version": "nightly-2026-04-10",
-      "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
-      "author": "The Rust Project Contributors",
-      "platforms": ["web"],
-      "from": "PowerSync SQLite Core's libpowersync-wasm.a, built with -Z build-std=panic_abort,core,alloc (tool/build_wasm.sh, rust-toolchain.toml)",
-      "texts": [
-        "https://raw.githubusercontent.com/rust-lang/rust/1.95.0/LICENSE-MIT",
-        "https://raw.githubusercontent.com/rust-lang/rust/1.95.0/LICENSES/Unicode-3.0.txt"
-      ]
-    },
-    {
-      "name": "bytes",
-      "version": "1.12.1",
-      "license": "MIT",
-      "author": null,
-      "platforms": ["web"],
-      "from": "PowerSync SQLite Core: cargo tree --locked -p powersync_loadable --no-default-features --features 'static nightly' -e normal,no-proc-macro --target wasm32-unknown-unknown, as tool/build_wasm.sh builds it",
-      "texts": ["https://raw.githubusercontent.com/tokio-rs/bytes/v1.12.1/LICENSE"]
-    },
-    {
-      "name": "const_format",
-      "version": "0.2.36",
-      "license": "Zlib",
-      "author": null,
-      "platforms": ["web"],
-      "from": "PowerSync SQLite Core's crates",
-      "texts": [
-        "https://raw.githubusercontent.com/rodrimati1992/const_format_crates/0.2.36/LICENSE-ZLIB.md"
-      ]
-    },
-    {
-      "name": "itoa",
-      "version": "1.0.18",
-      "license": "MIT OR Apache-2.0",
-      "author": "David Tolnay",
-      "platforms": ["web"],
-      "from": "PowerSync SQLite Core's crates",
-      "texts": ["https://raw.githubusercontent.com/dtolnay/itoa/1.0.18/LICENSE-MIT"]
-    },
-    {
-      "name": "konst",
-      "version": "0.2.20",
-      "license": "Zlib",
-      "author": null,
-      "platforms": ["web"],
-      "from": "PowerSync SQLite Core's crates",
-      "texts": ["https://raw.githubusercontent.com/rodrimati1992/konst/0.2.20/LICENSE-ZLIB.md"]
-    },
-    {
-      "name": "memchr",
-      "version": "2.8.3",
-      "license": "Unlicense OR MIT",
-      "author": "Andrew Gallant",
-      "platforms": ["web"],
-      "from": "PowerSync SQLite Core's crates",
-      "texts": ["https://raw.githubusercontent.com/BurntSushi/memchr/2.8.3/LICENSE-MIT"]
-    },
-    {
-      "name": "num-traits",
-      "version": "0.2.19",
-      "license": "MIT OR Apache-2.0",
-      "author": null,
-      "platforms": ["web"],
-      "from": "PowerSync SQLite Core's crates",
-      "texts": [
-        "https://raw.githubusercontent.com/rust-num/num-traits/num-traits-0.2.19/LICENSE-MIT"
-      ]
-    },
-    {
-      "name": "rustc-hash",
-      "version": "2.1.3",
-      "license": "Apache-2.0 OR MIT",
-      "author": null,
-      "platforms": ["web"],
-      "from": "PowerSync SQLite Core's crates",
-      "texts": ["https://raw.githubusercontent.com/rust-lang/rustc-hash/v2.1.3/LICENSE-MIT"]
-    },
-    {
-      "name": "serde",
-      "version": "1.0.229",
-      "license": "MIT OR Apache-2.0",
-      "author": null,
-      "platforms": ["web"],
-      "from": "PowerSync SQLite Core's crates, with serde_core",
-      "texts": ["https://raw.githubusercontent.com/serde-rs/serde/v1.0.229/LICENSE-MIT"]
-    },
-    {
-      "name": "serde_json",
-      "version": "1.0.151",
-      "license": "MIT OR Apache-2.0",
-      "author": null,
-      "platforms": ["web"],
-      "from": "PowerSync SQLite Core's crates",
-      "texts": ["https://raw.githubusercontent.com/serde-rs/json/v1.0.151/LICENSE-MIT"]
-    },
-    {
-      "name": "serde_with",
-      "version": "3.22.0",
-      "license": "MIT OR Apache-2.0",
-      "author": "Jonas Bushart",
-      "platforms": ["web"],
-      "from": "PowerSync SQLite Core's crates",
-      "texts": ["https://raw.githubusercontent.com/jonasbb/serde_with/v3.22.0/LICENSE-MIT"]
-    },
-    {
-      "name": "thiserror",
-      "version": "2.0.20",
-      "license": "MIT OR Apache-2.0",
-      "author": "David Tolnay",
-      "platforms": ["web"],
-      "from": "PowerSync SQLite Core's crates",
-      "texts": ["https://raw.githubusercontent.com/dtolnay/thiserror/2.0.20/LICENSE-MIT"]
-    },
-    {
-      "name": "uuid",
-      "version": "1.24.0",
-      "license": "Apache-2.0 OR MIT",
-      "author": null,
-      "platforms": ["web"],
-      "from": "PowerSync SQLite Core's crates",
-      "texts": ["https://raw.githubusercontent.com/uuid-rs/uuid/v1.24.0/LICENSE-MIT"]
-    },
-    {
-      "name": "zmij",
-      "version": "1.0.23",
-      "license": "MIT",
-      "author": "David Tolnay",
-      "platforms": ["web"],
-      "from": "PowerSync SQLite Core's crates",
-      "texts": ["https://raw.githubusercontent.com/dtolnay/zmij/1.0.23/LICENSE-MIT"]
-    },
-    {
       "name": "Emscripten",
-      "version": "4.0.9",
+      "version": "6.0.9",
       "license": "MIT OR NCSA",
       "author": "Emscripten authors",
       "platforms": ["web"],
-      "from": "mc-wa-sqlite.wasm's runtime and its C library, musl (EM_VERSION in powersync-ja/wa-sqlite's CI)",
+      "from": "mc-wa-sqlite.wasm's runtime and its C library, musl (nixpkgs' emscripten in nix/sqlite-wasm.nix)",
       "texts": [
-        "https://raw.githubusercontent.com/emscripten-core/emscripten/4.0.9/LICENSE",
-        "https://raw.githubusercontent.com/emscripten-core/emscripten/4.0.9/system/lib/libc/musl/COPYRIGHT"
+        "https://raw.githubusercontent.com/emscripten-core/emscripten/6.0.9/LICENSE",
+        "https://raw.githubusercontent.com/emscripten-core/emscripten/6.0.9/system/lib/libc/musl/COPYRIGHT"
       ]
     },
     {

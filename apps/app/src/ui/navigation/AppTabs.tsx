@@ -1,14 +1,17 @@
 import { Tokens } from "@stu/ui/Tokens";
+import { useLargeText } from "@stu/ui/useLargeText";
 import { NativeTabs } from "expo-router/native-tabs";
 import { Platform, useColorScheme } from "react-native";
 
 /**
  * The system tab bar: Liquid Glass on iOS, a Material navigation bar on Android. Brand colour marks
- * the selected tab only; on Android our static scheme replaces Material You (D48).
+ * the selected tab only; on Android our static scheme replaces Material You (D48). At large text,
+ * Android's labels would truncate, so its bar shows the icons alone, which still say their names.
  */
 export function AppTabs() {
   const scheme = useColorScheme() === "dark" ? "dark" : "light";
   const chrome = Tokens.androidChrome[scheme];
+  const large = useLargeText();
 
   return (
     <NativeTabs
@@ -19,6 +22,7 @@ export function AppTabs() {
           backgroundColor: chrome.container,
           indicatorColor: chrome.indicator,
           rippleColor: chrome.ripple,
+          labelVisibilityMode: large ? "unlabeled" : "auto",
           iconColor: { default: Tokens.color[scheme].inkSoft, selected: chrome.onIndicator },
           labelStyle: {
             default: { color: Tokens.color[scheme].inkSoft },

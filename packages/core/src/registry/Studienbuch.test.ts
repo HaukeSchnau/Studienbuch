@@ -8,6 +8,8 @@ import { Evolution, type Protocol, type Refusal, Sync, type Tx } from "@stu/sync
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import type { Absence } from "../absences/Absence.ts";
+import type { ExamSubjects } from "../grades/ExamSubjects.ts";
 import type { Grade } from "../grades/Grade.ts";
 import { Homework } from "../homework/Homework.ts";
 import type { Enrollment } from "../notebook/Enrollment.ts";
@@ -23,6 +25,10 @@ import v7 from "./schema.v7.json" with { type: "json" };
 import v8 from "./schema.v8.json" with { type: "json" };
 import v9 from "./schema.v9.json" with { type: "json" };
 import v10 from "./schema.v10.json" with { type: "json" };
+import v11 from "./schema.v11.json" with { type: "json" };
+import v12 from "./schema.v12.json" with { type: "json" };
+import v13 from "./schema.v13.json" with { type: "json" };
+import v14 from "./schema.v14.json" with { type: "json" };
 
 const Document = Schema.Struct({
   dialect: Schema.Literal("draft-2020-12"),
@@ -46,7 +52,7 @@ const Snapshot = Schema.Struct({
 const decodeSnapshot = Schema.decodeUnknownEffect(Snapshot);
 
 const committed = Effect.forEach(
-  [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10],
+  [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14],
   (snapshot) => decodeSnapshot(snapshot),
   {
     concurrency: 1,
@@ -90,13 +96,13 @@ describe("Studienbuch.schema", () => {
   );
 });
 
-/** A refusal and a mutator that no module has yet, as M4's absences will add them. */
+/** A refusal and a mutator that no module has yet, as M4.3's signatures will add them. */
 class Invalid extends Schema.TaggedError<Invalid, { readonly brand: unique symbol }>()(
-  "Absence.Invalid",
+  "Signature.Invalid",
   {},
 ) {}
 
-const recordAbsence = Sync.mutator("absence.record", {
+const addSignature = Sync.mutator("signature.add", {
   version: 1,
   args: Schema.Struct({ notebook: Notebook.Id }),
   error: Invalid,
@@ -108,8 +114,10 @@ const recordAbsence = Sync.mutator("absence.record", {
 describe("Studienbuch.RefusalTag", () => {
   it("is the tags of every refusal a command can end with: the mutators', Tx's and the engine's", () => {
     expectTypeOf<Studienbuch.RefusalTag>().toEqualTypeOf<
-      | Homework.Refusal["_tag"]
+      | Homework.NotFound["_tag"]
       | Grade.Refusal["_tag"]
+      | Absence.Refusal["_tag"]
+      | ExamSubjects.Refusal["_tag"]
       | Enrollment.Refusal["_tag"]
       | Tx.Refused["_tag"]
       | Refusal.Engine["_tag"]
@@ -120,7 +128,7 @@ describe("Studienbuch.RefusalTag", () => {
 
   it("gains the tags of a mutator added to the list", () => {
     expectTypeOf<
-      Sync.RefusalTag<[...typeof Studienbuch.mutators, typeof recordAbsence]>
-    >().toEqualTypeOf<Studienbuch.RefusalTag | "Absence.Invalid">();
+      Sync.RefusalTag<[...typeof Studienbuch.mutators, typeof addSignature]>
+    >().toEqualTypeOf<Studienbuch.RefusalTag | "Signature.Invalid">();
   });
 });

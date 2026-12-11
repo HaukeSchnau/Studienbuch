@@ -63,21 +63,30 @@ const device = Layer.mergeAll(SessionStore.layer, Account.confirmations).pipe(
 type Server = DeletionServer.Service["Service"];
 
 /**
- * A server that deleted the accounts of `gone`, telling `asked` each token it's asked about. Its
- * `delete` and `deleted` behave as `calls` says, if it says.
+ * A server that deleted the accounts of `gone` and removed the devices of `removed`, telling
+ * `asked` each token it's asked about. Its `delete` and `endedBy` behave as `calls` says, if it
+ * says.
  */
 const server = (
   gone: ReadonlySet<string>,
   asked: Queue.Queue<string>,
   calls: Partial<Server> = {},
+  removed: ReadonlySet<string> = new Set(),
 ) =>
   Layer.succeed(DeletionServer.Service)({
     delete: () => Effect.void,
     ...calls,
-    deleted: (token) =>
+    endedBy: (token) =>
       Effect.andThen(
         Queue.offer(asked, Redacted.value(token)),
-        calls.deleted?.(token) ?? Effect.succeed(gone.has(Redacted.value(token))),
+        calls.endedBy?.(token) ??
+          Effect.succeed(
+            gone.has(Redacted.value(token))
+              ? Option.some<AccountDeletion.Ending>("accountDeleted")
+              : removed.has(Redacted.value(token))
+                ? Option.some<AccountDeletion.Ending>("deviceRemoved")
+                : Option.none(),
+          ),
       ),
   });
 
@@ -93,12 +102,14 @@ const signIn = (accountId: string, token: string) =>
  */
 const leaving = Effect.gen(function* () {
   const left = yield* Ref.make<ReadonlyArray<string>>([]);
+  const why = yield* Ref.make<ReadonlyArray<AccountDeletion.Ending>>([]);
   const reported = yield* Ref.make<ReadonlyArray<Deletion.Reason>>([]);
 
-  const leave = (accountId: string) =>
+  const leave = (accountId: string, ending: AccountDeletion.Ending) =>
     Effect.gen(function* () {
       const store = yield* SessionStore.Service;
       yield* Ref.update(left, (accounts) => [...accounts, accountId]);
+      yield* Ref.update(why, (endings) => [...endings, ending]);
 
       if (Option.exists(yield* store.current, (signed) => signed.accountId === accountId)) {
         yield* Effect.orDie(store.forget);
@@ -108,7 +119,7 @@ const leaving = Effect.gen(function* () {
   const report = (reason: Deletion.Reason) =>
     Ref.update(reported, (reasons) => [...reasons, reason]);
 
-  return { left, leave, reported, report };
+  return { left, why, leave, reported, report };
 });
 
 const holder = Effect.flatMap(SessionStore.Service, (store) =>
@@ -120,12 +131,12 @@ const holder = Effect.flatMap(SessionStore.Service, (store) =>
 
 describe("Deletion", () => {
   it.effect(
-    "a device whose session ends because its account was deleted forgets it; any other end keeps it",
+    "a device whose session ends because its account was deleted or it was removed forgets it; any other end keeps it",
     () =>
       Effect.gen(function* () {
         const store = yield* SessionStore.Service;
         const asked = yield* Queue.unbounded<string>();
-        const { left, leave } = yield* leaving;
+        const { left, why, leave } = yield* leaving;
 
         yield* Effect.gen(function* () {
           yield* Effect.forkChild(Deletion.forgetWhenDeleted(leave), { startImmediately: true });
@@ -142,18 +153,62 @@ describe("Deletion", () => {
           const askedThen = yield* Queue.take(asked);
           yield* Stream.runHead(Stream.filter(store.changes, Option.isNone));
 
+          // Tom removed this tablet from his phone ("Gerät entfernen"), and it comes back.
+          yield* signIn("tom", "token-removed");
+          yield* store.ended(Redacted.make("token-removed"));
+          const askedLast = yield* Queue.take(asked);
+          yield* Stream.runHead(Stream.filter(store.changes, Option.isNone));
+
           expect({
-            asked: [askedFirst, askedThen],
+            asked: [askedFirst, askedThen, askedLast],
             kept: Option.map(kept, (signed) => [signed.accountId, Option.isNone(signed.token)]),
             left: yield* Ref.get(left),
+            why: yield* Ref.get(why),
             now: yield* store.current,
           }).toEqual({
-            asked: ["token-revoked", "token-deleted"],
+            asked: ["token-revoked", "token-deleted", "token-removed"],
             kept: Option.some(["lena", true]),
-            left: ["lena"],
+            left: ["lena", "tom"],
+            why: ["accountDeleted", "deviceRemoved"],
             now: Option.none(),
           });
-        }).pipe(Effect.provide(server(new Set(["token-deleted"]), asked)));
+        }).pipe(
+          Effect.provide(server(new Set(["token-deleted"]), asked, {}, new Set(["token-removed"]))),
+        );
+      }).pipe(Effect.provide(device)),
+  );
+
+  // The removed device signs in again while the server is slow to say why its session ended. The
+  // new session keeps the question, and the answer still wipes the device.
+  it.effect(
+    "a new sign-in of the same account keeps the question about the session that ended",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* SessionStore.Service;
+        const asked = yield* Queue.unbounded<string>();
+        const { left, why, leave } = yield* leaving;
+        const answer = yield* Deferred.make<void>();
+
+        const slow = server(new Set(), asked, {
+          endedBy: () =>
+            Effect.as(Deferred.await(answer), Option.some<AccountDeletion.Ending>("deviceRemoved")),
+        });
+
+        yield* Effect.gen(function* () {
+          yield* Effect.forkChild(Deletion.forgetWhenDeleted(leave), { startImmediately: true });
+          yield* signIn("tom", "token-removed");
+          yield* store.ended(Redacted.make("token-removed"));
+          const question = yield* Queue.take(asked);
+          yield* signIn("tom", "token-again");
+          yield* Deferred.succeed(answer, undefined);
+          yield* Stream.runHead(Stream.filter(store.changes, Option.isNone));
+
+          expect({ question, left: yield* Ref.get(left), why: yield* Ref.get(why) }).toEqual({
+            question: "token-removed",
+            left: ["tom"],
+            why: ["deviceRemoved"],
+          });
+        }).pipe(Effect.provide(slow));
       }).pipe(Effect.provide(device)),
   );
 
@@ -195,10 +250,13 @@ describe("Deletion", () => {
 
       // Offline twice, then the answer.
       const flaky = server(new Set(), asked, {
-        deleted: () =>
+        endedBy: () =>
           Effect.flatMap(
             Ref.updateAndGet(tries, (n) => n + 1),
-            (n) => (n < 3 ? Effect.fail(DeletionServer.Unreachable.make()) : Effect.succeed(true)),
+            (n) =>
+              n < 3
+                ? Effect.fail(DeletionServer.Unreachable.make())
+                : Effect.succeedSome<AccountDeletion.Ending>("accountDeleted"),
           ),
       });
 
@@ -263,9 +321,9 @@ describe("Deletion", () => {
       const deletes = yield* Ref.make(0);
       const refused = yield* Ref.make(false);
 
-      const refusesOnce = (accountId: string) =>
+      const refusesOnce = (accountId: string, why: AccountDeletion.Ending) =>
         Effect.flatMap(Ref.getAndSet(refused, true), (before) =>
-          before ? leave(accountId) : Effect.fail(Deletion.Unchanged.make()),
+          before ? leave(accountId, why) : Effect.fail(Deletion.Unchanged.make()),
         );
 
       const counting = server(new Set(), asked, {
@@ -307,7 +365,11 @@ describe("Deletion", () => {
         const slow = server(new Set(["token-lena"]), asked, {
           delete: () =>
             Effect.andThen(Deferred.succeed(deleting, undefined), Deferred.await(answer)),
-          deleted: () => Effect.as(Deferred.await(answer), true),
+          endedBy: () =>
+            Effect.as(
+              Deferred.await(answer),
+              Option.some<AccountDeletion.Ending>("accountDeleted"),
+            ),
         });
 
         yield* Effect.gen(function* () {
@@ -448,7 +510,7 @@ describe("Deletion", () => {
               Ref.update(deletes, (n) => n + 1),
               Effect.fail(AccountDeletion.SignedOut.make()),
             ),
-          deleted: () =>
+          endedBy: () =>
             Effect.andThen(
               Ref.update(tries, (n) => n + 1),
               Effect.fail(DeletionServer.Unreachable.make()),

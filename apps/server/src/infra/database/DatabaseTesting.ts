@@ -1,9 +1,13 @@
 import { SyncEpoch } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import { Database } from "./Database.ts";
 import { Migrations } from "./Migrations.ts";
 
 export * as DatabaseTesting from "./DatabaseTesting.ts";
@@ -22,6 +26,57 @@ export const waiting = (count: number) =>
 
 /** Waits until a transaction in this database waits for another's lock. */
 export const someoneWaits = waiting(1);
+
+/**
+ * Waits until `count` statements in this database have each waited `millis` for another's lock,
+ * by the server's clock, so a test can outlast a lock timeout without sleeping.
+ */
+export const waitedFor = (count: number, millis: number) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    sql<{ readonly waited: number }>`
+      select count(*)::int as waited from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock'
+        and clock_timestamp() - query_start > ${millis} * interval '1 millisecond'
+    `.pipe(Effect.repeat({ until: ([row]) => (row?.waited ?? 0) >= count })),
+  );
+
+/**
+ * Runs `held` in a transaction on the test's own connection, which has no limits, and keeps it
+ * open until `release` runs.
+ */
+export const holding = Effect.fnUntraced(function* <E, R>(held: Effect.Effect<unknown, E, R>) {
+  const sql = yield* SqlClient.SqlClient;
+  const holds = yield* Deferred.make<void>();
+  const done = yield* Deferred.make<void>();
+
+  const holder = yield* Effect.forkChild(
+    sql.withTransaction(
+      Effect.gen(function* () {
+        yield* held;
+        yield* Deferred.succeed(holds, undefined);
+        yield* Deferred.await(done);
+      }),
+    ),
+  );
+
+  yield* Deferred.await(holds);
+
+  return { release: Effect.andThen(Deferred.succeed(done, undefined), Fiber.join(holder)) };
+});
+
+/** `serve`'s pool with its limits (`Database.layer`), on this test's database. */
+export const serving = Layer.unwrap(
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{ readonly name: string }>`select current_database() as name`;
+    const host = Postgres18.socket ?? "";
+    const env = { DATABASE_URL: `postgresql://postgres@localhost/${row?.name}?host=${host}` };
+
+    return Database.layer.pipe(
+      Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+    );
+  }),
+);
 
 /**
  * A fresh database on the test run's PostgreSQL 18 at the release's schema, as `prepare` leaves it

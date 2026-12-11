@@ -6,10 +6,12 @@
  * membership rule, and commit the new version's snapshot beside the test.
  */
 import { Sync } from "@stu/sync";
+import { Absence } from "../absences/Absence.ts";
 import { ExamSubjects } from "../grades/ExamSubjects.ts";
 import { Grade } from "../grades/Grade.ts";
 import { Homework } from "../homework/Homework.ts";
 import { CourseHistory } from "../notebook/CourseHistory.ts";
+import { DeviceName } from "../notebook/DeviceName.ts";
 import { Enrollment } from "../notebook/Enrollment.ts";
 import { Notebook } from "../notebook/Notebook.ts";
 import { NotebookProfile } from "../notebook/NotebookProfile.ts";
@@ -30,7 +32,7 @@ import { WeekLabel } from "../school/WeekLabel.ts";
 
 export * as Studienbuch from "./Studienbuch.ts";
 
-export const version = 10;
+export const version = 14;
 
 export const tables = [
   School.Row,
@@ -49,11 +51,13 @@ export const tables = [
   Exam.Row,
   Notebook.Row,
   NotebookProfile.Row,
+  DeviceName.Row,
   Enrollment.Row,
   Homework.Row,
   Grade.Row,
   ExamSubjects.Row,
   CourseHistory.Row,
+  Absence.Row,
 ] as const;
 
 export const mutators = [
@@ -63,13 +67,57 @@ export const mutators = [
   Homework.delete,
   Enrollment.set,
   NotebookProfile.set,
+  NotebookProfile.update,
+  DeviceName.set,
   Grade.record,
   Grade.update,
   Grade.delete,
   ExamSubjects.mark,
   ExamSubjects.choose,
   CourseHistory.keep,
+  Absence.record,
+  Absence.delete,
+  ExamSubjects.enterResult,
 ] as const;
+
+/** A part of the app whose screens show the refused changes of its mutators, and no others. */
+export type RefusalArea = "homework" | "grades" | "absences" | "courseChoice";
+
+/**
+ * The area that shows each mutator's refusals. A new mutator fails the typecheck until it names
+ * one. The student's name, the kept Kurswahl and the device's name have no screen of their own, so
+ * the homework shows theirs. A refused course choice shows on the first start, which asks for it.
+ */
+const refusalAreas = {
+  [Homework.create.name]: "homework",
+  [Homework.update.name]: "homework",
+  [Homework.setDone.name]: "homework",
+  [Homework.delete.name]: "homework",
+  [NotebookProfile.set.name]: "homework",
+  [NotebookProfile.update.name]: "homework",
+  [DeviceName.set.name]: "homework",
+  [CourseHistory.keep.name]: "homework",
+  [Enrollment.set.name]: "courseChoice",
+  [Grade.record.name]: "grades",
+  [Grade.update.name]: "grades",
+  [Grade.delete.name]: "grades",
+  [ExamSubjects.mark.name]: "grades",
+  [ExamSubjects.choose.name]: "grades",
+  [ExamSubjects.enterResult.name]: "grades",
+  [Absence.record.name]: "absences",
+  [Absence.delete.name]: "absences",
+} satisfies Record<(typeof mutators)[number]["name"], RefusalArea>;
+
+const areaByName: ReadonlyMap<string, RefusalArea> = new Map(Object.entries(refusalAreas));
+
+/**
+ * Whether `area`'s screens show a refused command. A name this app doesn't know shows with the
+ * homework, so no refusal goes unseen.
+ */
+export const shownIn =
+  (area: RefusalArea) =>
+  (refused: { readonly name: string }): boolean =>
+    (areaByName.get(refused.name) ?? "homework") === area;
 
 /**
  * Every refusal tag a Studienbuch command can end with, such as `"Homework.NotFound"` or

@@ -1,7 +1,7 @@
 // Ported from T3 Code's `scripts/check-changed.ts` (github.com/pingdotgg/t3code, MIT, copyright T3
 // Tools Inc.; see tools/T3CODE-LICENSE).
 
-// Format and lint of the changed files, knip, the atlas's paths, the order of new migrations, a
+// Format and lint of the changed files, knip, the atlas's paths, new migrations' order and safety, a
 // typecheck of the affected projects and their dependents, and the tests a changed file brings, over
 // the jj diff from `fork_point(trunk() | @)` to `@` (in git, from the merge base with origin/main,
 // plus untracked files). `vp run check:changed <rev>` compares with another jj revset or git ref.
@@ -241,7 +241,7 @@ if (runAtlas) steps.push({ name: "atlas paths", args: ["run", "check:atlas"] });
 
 // It reads main's migrations from Gitea, so it runs only when this change touches migrations.
 if (migrationsChanged || files.some((file) => file.startsWith("tools/check-migrations/"))) {
-  steps.push({ name: "migration order", args: ["run", "check:migrations"] });
+  steps.push({ name: "migrations", args: ["run", "check:migrations"] });
 }
 
 // A typecheck of a project with its dependencies' sources takes up to 4 GB, and agents in other

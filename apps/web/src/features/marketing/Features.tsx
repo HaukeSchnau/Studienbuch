@@ -89,10 +89,10 @@ export function Features({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.
 
           <Feature
             area="absences"
-            preview={<AbsenceCard days={1} entries={Demo.absences} unexcused={2} />}
+            preview={<AbsenceCard entries={Demo.absences} listed />}
             title="Fehlzeiten"
           >
-            Fehltage eintragen, Grund dazuschreiben und sehen, welche Entschuldigung noch fehlt.
+            Fehlzeiten eintragen, Grund dazuschreiben und sehen, welche Entschuldigung noch fehlt.
             Ohne lose Zettel und Stempel im Papierheft.
           </Feature>
 
@@ -111,14 +111,14 @@ export function Features({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.
 function Offline({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch }) {
   const toggle = (homework: string) => {
     dispatch({ kind: "tick", homework });
-    setTimeout(() => dispatch({ kind: "synced" }), Demo.signalDelays.back);
+    setTimeout(() => dispatch({ kind: "synced", homework }), Demo.signalDelays.back);
     setTimeout(
       () => dispatch({ kind: "settled" }),
       Demo.signalDelays.back + Demo.signalDelays.settle,
     );
   };
 
-  const waiting = demo.homework.filter((item) => item.pending).length;
+  const waiting = demo.outbox.length;
   const synced = demo.signal === "synced";
 
   return (

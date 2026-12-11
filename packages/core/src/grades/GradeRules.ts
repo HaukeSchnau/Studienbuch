@@ -34,11 +34,13 @@ export const Settings = Schema.Struct({
 
 export type Settings = typeof Settings.Type;
 
-/**
- * `Points`: 0 to 15 Notenpunkte, higher is better. `Marks`: 1 to 6, lower is better. `Report`: a
- * Lernentwicklungsbericht, with no grades to enter.
- */
-export type Scale = "Points" | "Marks" | "Report";
+/** A scale with grades: `Points`, 0 to 15 Notenpunkte, higher is better, or `Marks`, 1 to 6. */
+export const Graded = Schema.Literals(["Points", "Marks"]);
+
+export type Graded = typeof Graded.Type;
+
+/** A {@link Graded} scale, or `Report`: a Lernentwicklungsbericht, with no grades to enter. */
+export type Scale = Graded | "Report";
 
 /** `BlockI` counts P1 and P2 twice in an average, as the Abitur's Block I does. */
 export type Weighting = "Plain" | "BlockI";
@@ -118,6 +120,13 @@ export const outsideRange = (rules: Rules, ratio: WrittenShare.Ratio): boolean =
 /** Compares the written parts of two ratios without dividing. */
 const compare = (self: WrittenShare.Ratio, that: WrittenShare.Ratio): number =>
   self.written * (that.written + that.other) - that.written * (self.written + self.other);
+
+/**
+ * Whether a term's Prüfungsfächer count, as in the Qualifikationsphase, whose Halbjahre make the
+ * Abitur and whose Schnitt weighs them (Block I). None for a school whose rules core doesn't know.
+ */
+export const countsExamSubjects = (rules: Option.Option<Rules>): boolean =>
+  Option.exists(rules, (each) => each.weighting === "BlockI");
 
 /** How often a course counts in an average: twice for P1 and P2 under Block I. */
 export const weight = (weighting: Weighting, examSubject: ExamSubject | undefined): number =>

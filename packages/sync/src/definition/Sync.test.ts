@@ -1,7 +1,11 @@
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, expectTypeOf, it } from "@effect/vitest";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as SqlError from "effect/sql/SqlError";
+import { Refusal } from "../protocol/Refusal.ts";
 import { CanonicalJson } from "../transaction/CanonicalJson.ts";
 import { Tx } from "../transaction/Tx.ts";
 import { Sync } from "./Sync.ts";
@@ -22,6 +26,7 @@ const Course = Sync.spaceKind("course", {
 
 const Homework = Sync.table("Homework", {
   class: "encrypted",
+  ids: "random",
   fields: { title: Schema.String },
   writableBy: { notebook: ["owner"] },
 });
@@ -33,6 +38,29 @@ const Enrollment = Sync.table("Enrollment", {
 });
 
 const Lesson = Sync.table("Lesson", { class: "readable", fields: { room: Schema.String } });
+
+const owner = { notebook: ["owner"] };
+
+const Profile = Sync.table("NotebookProfile", {
+  class: "encrypted",
+  ids: "spaceId",
+  fields: {},
+  writableBy: owner,
+});
+
+const ExamSubjects = Sync.table("ExamSubjects", {
+  class: "encrypted",
+  ids: "onePerSpace",
+  fields: {},
+  writableBy: owner,
+});
+
+const DeviceName = Sync.table("DeviceName", {
+  class: "encrypted",
+  ids: "perKey",
+  fields: {},
+  writableBy: owner,
+});
 
 const Args = Schema.Struct({ notebook: Schema.String, id: Schema.String });
 
@@ -76,6 +104,7 @@ const failure = (parts: Partial<Parameters<typeof Sync.schema>[0]>) =>
 describe("Sync.validate", () => {
   it("accepts a definition that keeps every rule", () => {
     expect(failure({})).toBeNull();
+    expect(failure({ tables: [...valid.tables, Profile, ExamSubjects, DeviceName] })).toBeNull();
   });
 
   it("derives the mode from the class of the tables a mutator writes, and finds it only there", () => {
@@ -244,6 +273,7 @@ describe("Sync.validate", () => {
           Enrollment,
           Sync.table("Signature", {
             class: "encrypted",
+            ids: "random",
             fields: {},
             writableBy: { notebook: ["owner", "parent"] },
           }),
@@ -262,8 +292,72 @@ describe("Sync.validate", () => {
       },
       expected: { reason: "encryption", subject: "membership rule for course from Homework" },
     },
+    {
+      name: "an encrypted table without an id scheme",
+      parts: {
+        tables: [
+          ...valid.tables,
+          // @ts-expect-error an encrypted table declares how it makes ids
+          Sync.table("Signature", { class: "encrypted", fields: {}, writableBy: owner }),
+        ],
+      },
+      expected: { reason: "ids", subject: "table Signature" },
+    },
+    {
+      name: "a second table under the notebook's id, which the profile holds",
+      parts: {
+        tables: [
+          ...valid.tables,
+          Profile,
+          Sync.table("ExamSubjects", {
+            class: "encrypted",
+            ids: "spaceId",
+            fields: {},
+            writableBy: owner,
+          }),
+        ],
+      },
+      expected: { reason: "ids", subject: "tables under the id of a notebook" },
+    },
+    {
+      name: "a derived id from a name two tables could share in kebab case",
+      parts: {
+        tables: [
+          ...valid.tables,
+          Sync.table("examSubjects", {
+            class: "encrypted",
+            ids: "onePerSpace",
+            fields: {},
+            writableBy: owner,
+          }),
+        ],
+      },
+      expected: { reason: "ids", subject: "table examSubjects" },
+    },
   ])("refuses $name", ({ parts, expected }) => {
     expect(failure(parts)).toEqual(expected);
+  });
+});
+
+describe("Sync.idIn and Sync.idFor", () => {
+  it("make ids no other table of a space makes, and the ids the profile and ExamSubjects hold", () => {
+    expect([
+      Sync.idIn(Profile, "nb-lena"),
+      Sync.idIn(ExamSubjects, "nb-lena"),
+      Sync.idFor(DeviceName, "s1"),
+    ]).toEqual(["nb-lena", "exam-subjects", "device-name:s1"]);
+  });
+
+  it("leave raw ids only to a table known to be readable", () => {
+    expectTypeOf<Sync.IdOf<typeof Enrollment>>().toEqualTypeOf<string>();
+    expectTypeOf<string>().not.toExtend<Sync.IdOf<Sync.Any>>();
+    expectTypeOf<Sync.IdOf<typeof Profile>>().not.toExtend<Sync.IdOf<Sync.Any>>();
+    expectTypeOf<Sync.IdOf<Sync.Any>>().not.toExtend<Sync.IdOf<typeof ExamSubjects>>();
+    expectTypeOf<string>().not.toExtend<Sync.IdOf<typeof Homework | typeof Enrollment>>();
+    expectTypeOf((tx: Tx.Interface, listed: Sync.IdOf<Sync.Any>) =>
+      // @ts-expect-error the id doesn't widen the table it is written to
+      tx.insert(ExamSubjects, "nb-lena", listed, {}),
+    ).toBeFunction();
   });
 });
 
@@ -281,6 +375,69 @@ describe("Sync.invoke", () => {
         "Sync.OlderVersion",
       ]);
     }),
+  );
+});
+
+class Stray extends Schema.TaggedError<Stray, { readonly brand: unique symbol }>()(
+  "Test.Stray",
+  {},
+) {}
+
+describe("Sync.verdict", () => {
+  it.effect(
+    "refuses for the command's own reasons, waits on a bug or a newer app, fails on the database",
+    () =>
+      Effect.gen(function* () {
+        const args = { notebook: "n", id: "h" };
+        const missing = Tx.RowMissing.make({ table: "Homework", space: "n", id: "h" });
+
+        const taken = Refusal.IdTaken.make({
+          space: "n",
+          id: "h",
+          table: "Homework",
+          heldBy: "Pin",
+        });
+
+        const full = SqlError.SqlError.make({
+          reason: SqlError.UnknownError.make({ cause: "full" }),
+        });
+
+        const verdictOf = (cause: Cause.Cause<{ readonly _tag: string }>) =>
+          Sync.verdict(createHomework, 1, cause).pipe(
+            Effect.map(Option.match({ onNone: () => "waits", onSome: (reason) => reason._tag })),
+            Effect.catchTags({ SqlError: () => Effect.succeed("fails") }),
+          );
+
+        const causes = [
+          Cause.fail(missing),
+          Cause.fail(taken),
+          Cause.fail(yield* Effect.flip(Sync.invoke(createHomework, 1, {}))),
+          Cause.fail(yield* Effect.flip(Sync.invoke(createHomework, 0, args))),
+          Cause.fail(yield* Effect.flip(Sync.invoke(createHomework, 2, args))),
+          Cause.fail(Stray.make({})),
+          Cause.die("bug"),
+          Cause.combine(Cause.fail(missing), Cause.die("bug")),
+          Cause.interrupt(),
+          Cause.combine(Cause.fail(missing), Cause.interrupt()),
+          Cause.fail(full),
+          Cause.die(full),
+        ];
+
+        expect(yield* Effect.forEach(causes, verdictOf, { concurrency: 1 })).toEqual([
+          "Tx.RowMissing",
+          "SyncClient.IdTaken",
+          "Sync.InvalidArgs",
+          "Sync.InvalidArgs",
+          "waits",
+          "waits",
+          "waits",
+          "waits",
+          "waits",
+          "waits",
+          "fails",
+          "fails",
+        ]);
+      }),
   );
 });
 

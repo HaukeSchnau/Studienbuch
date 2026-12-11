@@ -2,7 +2,7 @@
  * The Abitur grades lead to under Niedersachsen's AVO-GOBAK (§ 15, Anlage 2) until the 2030 reform.
  * Block I counts P1 to P5's twenty results, P1 and P2 twice, and the twelve best others; Anlage 3's
  * obligations need subject kinds core lacks. A Halbjahr to come counts with the results' mean so far,
- * and Block II estimates each exam the same way, since the app holds no exam results yet.
+ * and Block II estimates each exam the same way until the student enters its result.
  */
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -31,6 +31,19 @@ export interface Input {
   readonly halbjahre: ReadonlyArray<{ readonly gradeLevel: number; readonly results: Halbjahr }>;
   /** The Prüfungsfach of each marked subject (`ExamSubjects.bySubject`). */
   readonly examSubjects: ReadonlyMap<string, GradeRules.ExamSubject>;
+  /** The exam results the student entered, by subject (`ExamSubjects.results`). */
+  readonly results: ReadonlyMap<string, number>;
+}
+
+/**
+ * One of the five exams: the result entered, or until then the subject's mean so far, which is
+ * none while the subject has no Stand.
+ */
+export interface Exam {
+  readonly examSubject: GradeRules.ExamSubject;
+  readonly subject: string;
+  readonly points: Option.Option<BigDecimal.BigDecimal>;
+  readonly estimated: boolean;
 }
 
 /** A rule of § 15 Abs. 2 and 3 the projected results break, so the Abitur would fail. */
@@ -50,7 +63,11 @@ export type Shortfall =
 
 export type Projection = Data.TaggedEnum<{
   /** P1 to P5 aren't all marked, so nothing can be counted yet. */
-  Unmarked: { readonly missing: ReadonlyArray<GradeRules.ExamSubject> };
+  Unmarked: {
+    readonly missing: ReadonlyArray<GradeRules.ExamSubject>;
+    /** The marked Prüfungsfächer's exams, whose results stay in reach while one mark changes. */
+    readonly exams: ReadonlyArray<Exam>;
+  };
   /**
    * Marked, but these Prüfungsfächer have no result yet, and with `others` no other course has
    * one either.
@@ -61,12 +78,16 @@ export type Projection = Data.TaggedEnum<{
       readonly subject: string;
     }>;
     readonly others: boolean;
+    /** P1 to P5's exams, in that order, whose results can be entered already. */
+    readonly exams: ReadonlyArray<Exam>;
   };
   Projected: {
     /** 40 × P ÷ S over the 32 results, rounded; estimated while one is an ≈ Stand or still to come. */
     readonly blockI: { readonly points: number; readonly estimated: boolean };
-    /** 4 × the five exams, each estimated from its subject's results, rounded. */
-    readonly blockII: number;
+    /** 4 × the five exams, rounded; estimated while one exam is. */
+    readonly blockII: { readonly points: number; readonly estimated: boolean };
+    /** P1 to P5's exams, in that order. */
+    readonly exams: ReadonlyArray<Exam>;
     readonly total: number;
     /** The Durchschnittsnote in tenths, 23 for 2,3. None when a shortfall fails the Abitur. */
     readonly grade: Option.Option<number>;
@@ -133,19 +154,35 @@ export const project = (input: Input): Projection => {
   const subjectOf = new Map([...input.examSubjects].map(([subject, mark]) => [mark, subject]));
   const missing = GradeRules.ExamSubject.literals.filter((mark) => !subjectOf.has(mark));
 
-  if (missing.length > 0) return Projection.Unmarked({ missing });
+  const marked = GradeRules.ExamSubject.literals.flatMap((examSubject) => {
+    const subject = subjectOf.get(examSubject);
 
-  const marked = GradeRules.ExamSubject.literals.map((examSubject) => {
-    const subject = subjectOf.get(examSubject) ?? "";
+    if (subject === undefined) return [];
 
-    return {
-      examSubject,
-      subject,
-      results: halbjahre.flatMap((halbjahr) =>
-        Option.toArray(Option.fromNullishOr(halbjahr.get(subject))),
-      ),
-    };
+    const entered = input.results.get(subject);
+
+    const results = halbjahre.flatMap((halbjahr) =>
+      Option.toArray(Option.fromNullishOr(halbjahr.get(subject))),
+    );
+
+    const exam: Exam =
+      entered === undefined
+        ? {
+            examSubject,
+            subject,
+            points: Arr.isReadonlyArrayNonEmpty(results)
+              ? Option.some(mean(Arr.map(results, (each) => each.value)))
+              : Option.none(),
+            estimated: true,
+          }
+        : { examSubject, subject, points: Option.some(decimal(entered)), estimated: false };
+
+    return [{ examSubject, subject, results, entered, exam }];
   });
+
+  const exams = marked.map(({ exam }) => exam);
+
+  if (missing.length > 0) return Projection.Unmarked({ missing, exams });
 
   // A result of 0 points may not count (§ 15 Abs. 2), and nothing makes a student bring one in.
   const best = Arr.sort(
@@ -157,9 +194,9 @@ export const project = (input: Input): Projection => {
     byValue,
   ).slice(0, others);
 
-  const counted = marked.flatMap(({ examSubject, results }) =>
+  const counted = marked.flatMap(({ examSubject, results, entered }) =>
     Arr.isReadonlyArrayNonEmpty(results)
-      ? [{ examSubject, results, ...filled(results, qualifying) }]
+      ? [{ examSubject, results, entered, ...filled(results, qualifying) }]
       : [],
   );
 
@@ -169,6 +206,7 @@ export const project = (input: Input): Projection => {
         results.length === 0 ? [{ examSubject, subject }] : [],
       ),
       others: best.length === 0,
+      exams,
     });
   }
 
@@ -191,14 +229,18 @@ export const project = (input: Input): Projection => {
     ),
   );
 
+  // An estimate is a mean, so it is summed over `common` as Block I's are.
   const blockII = round(
     BigDecimal.divideUnsafe(
-      BigDecimal.sumAll(counted.map(({ results }) => total(results, 4))),
+      BigDecimal.sumAll(
+        counted.map(({ results, entered }) =>
+          entered === undefined ? total(results, 4) : decimal(entered * 4 * common),
+        ),
+      ),
       decimal(common),
     ),
   );
 
-  const exams = counted.map((each) => each.mean);
   const results = [...counted.flatMap(({ values }) => values), ...rest.values];
 
   const atLeastFive = (value: BigDecimal.BigDecimal) =>
@@ -213,13 +255,18 @@ export const project = (input: Input): Projection => {
     ...(results.filter((value) => !atLeastFive(value)).length > 6 ? ["BelowFive" as const] : []),
     ...(firstThree.filter(atLeastFive).length < 9 ? ["FirstThreeBelowFive" as const] : []),
     ...(blockI < 200 ? ["BlockI" as const] : []),
-    ...(exams.filter(atLeastFive).length < 3 ? ["ExamsBelowFive" as const] : []),
+    ...(counted.filter(({ entered, mean: estimate }) =>
+      atLeastFive(entered === undefined ? estimate : decimal(entered)),
+    ).length < 3
+      ? ["ExamsBelowFive" as const]
+      : []),
     ...(blockII < 100 ? ["BlockII" as const] : []),
   ];
 
   return Projection.Projected({
     blockI: { points: blockI, estimated: rest.estimated || counted.some((each) => each.estimated) },
-    blockII,
+    blockII: { points: blockII, estimated: exams.some((each) => each.estimated) },
+    exams,
     total: blockI + blockII,
     grade: shortfalls.length === 0 ? grade(blockI + blockII) : Option.none(),
     shortfalls,

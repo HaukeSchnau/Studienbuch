@@ -1,13 +1,16 @@
 import { describe, expect, layer } from "@effect/vitest";
-import { School } from "@stu/core";
+import { School, Studienbuch } from "@stu/core";
+import { SyncServer } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import { Database } from "../infra/database/Database.ts";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { AccessCodes } from "./AccessCodes.ts";
 import { SchoolTesting } from "./SchoolTesting.ts";
@@ -128,6 +131,69 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
       }),
     );
 
+    it.effect("two students confirming one code during a publish are both admitted after it", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* Schools.publish(data, SchoolTesting.replacing);
+        const minted = yield* AccessCodes.mint({ school, kind: "student", maxUses: 30 });
+        const lou = yield* AccessCodes.reserve(minted.code);
+        const noa = yield* AccessCodes.reserve(minted.code);
+        yield* signUp("lou", lou.token);
+        yield* signUp("noa", noa.token);
+
+        // An earlier sign-up of Lou's, whose reservation lapsed with her password saved. A
+        // redemption clears such passwords, so it would wait for her if she held the row.
+        const lapsed = yield* AccessCodes.mint({ school, kind: "student", maxUses: 1 });
+        yield* signUp("lou", (yield* AccessCodes.reserve(lapsed.code)).token, Option.some("hash"));
+
+        yield* sql`
+          update access_reservation set expires_at = '2000-01-01' where code_id = ${lapsed.id}
+        `;
+        const { release } = yield* DatabaseTesting.holding(Schools.holdSpaces(school, "update"));
+
+        // On `serve`'s pool, with its limits. Both wait for the school, and each must outlast
+        // the pool's lock timeout, so a code locked across that wait would fail the second.
+        const confirming = (account: string, token: string) =>
+          AccessCodes.admitConfirmed(account, Option.some(token)).pipe(
+            Effect.provide(
+              SyncServer.writers(Studienbuch.schema).pipe(
+                Layer.provideMerge(DatabaseTesting.serving),
+              ),
+            ),
+            Effect.forkChild,
+          );
+
+        const first = yield* confirming("lou", lou.token);
+        yield* DatabaseTesting.someoneWaits;
+        const second = yield* confirming("noa", noa.token);
+        const both = Effect.all([Fiber.join(first), Fiber.join(second)], { concurrency: 2 });
+
+        // A confirmation that gave up fails the race with the pool's lock timeout.
+        yield* Effect.raceFirst(
+          DatabaseTesting.waitedFor(2, Database.limits.lock + 1_000),
+          Effect.asVoid(both),
+        );
+
+        // Another student of the class redeems the code meanwhile.
+        const late = yield* Effect.exit(
+          AccessCodes.reserve(minted.code).pipe(Effect.provide(DatabaseTesting.serving)),
+        );
+
+        yield* release;
+        const admitted = yield* both;
+
+        expect({
+          late: late._tag,
+          admitted: admitted.map(Option.isSome),
+          stored: yield* uses(minted.id),
+        }).toEqual({
+          late: "Success",
+          admitted: [true, true],
+          stored: { uses: 2, reserved: 3 },
+        });
+      }),
+    );
+
     it.effect(
       "a sign-up without an address takes the use before its account exists, and of two racing for the last one, one gets it",
       () =>
@@ -179,6 +245,47 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
             ada: ["school am-see reader"],
             stored: { uses: 1, reserved: 2 },
             after: [false, false],
+          });
+        }),
+    );
+
+    it.effect(
+      "admits a passkey sign-up's claimed account once, and gives back the use of one never made",
+      () =>
+        Effect.gen(function* () {
+          yield* Schools.publish(data, SchoolTesting.replacing);
+          const minted = yield* AccessCodes.mint({ school, kind: "student", maxUses: 5 });
+          const ida = yield* AccessCodes.reserve(minted.code);
+          const ghost = yield* AccessCodes.reserve(minted.code);
+
+          yield* AccessCodes.takeUse(ida.token);
+          yield* AccessCodes.takeUse(ghost.token);
+          yield* SchoolTesting.account("ida");
+          yield* AccessCodes.claim(ida.token, "ida");
+          // Better Auth's transaction never made this one.
+          yield* AccessCodes.claim(ghost.token, "ghost");
+
+          // A sign-up whose request failed after its account was made keeps the use.
+          yield* AccessCodes.returnUse(ida.token);
+          yield* AccessCodes.admitPending;
+          const again = yield* AccessCodes.admitSignedUp("ida", ida.token);
+          const beforeReturn = yield* uses(minted.id);
+          yield* AccessCodes.returnUse(ghost.token);
+
+          expect({
+            again,
+            ida: (yield* SchoolTesting.memberships("ida")).filter((line) =>
+              line.startsWith("school"),
+            ),
+            beforeReturn,
+            stored: yield* uses(minted.id),
+            usable: yield* AccessCodes.usable(ghost.token),
+          }).toEqual({
+            again: Option.none(),
+            ida: ["school am-see reader"],
+            beforeReturn: { uses: 2, reserved: 2 },
+            stored: { uses: 1, reserved: 2 },
+            usable: true,
           });
         }),
     );

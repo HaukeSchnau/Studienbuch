@@ -1,13 +1,14 @@
 # Use the only available class
 
-Status: accepted; not built yet: a Jahrgang with one class still waits for a tap on it. The parity sweep of 11.12.2026 proposes it for M3.8
-Platforms: Android, iOS
+Status: accepted
+Platforms: Android, iOS, Web
 Confidence: established
 
 ## Rule
 
-When a year has only one class, setup selects it automatically and does not require the student to
-make a redundant class or optional-course choice.
+When a Jahrgang has only one class, setup selects it automatically and shows no "Klasse" choice, in
+the first start and in "Profil & Kurse bearbeiten". The step is then headed "Kurse", as at a
+Jahrgang without classes. Its required courses come with it.
 
 ## Example
 
@@ -18,11 +19,11 @@ And the student can complete setup with the class's required courses
 
 ## Evidence contract
 
-| Outcome                                 | Executable evidence                                                               |
-| --------------------------------------- | --------------------------------------------------------------------------------- |
-| The sole class needs no manual choice   | `class-selector` is hidden and `selected-class-state` identifies the seeded class |
-| Optional courses are genuinely optional | `optional-course-list` is empty and `setup-continue-button` is enabled            |
-| Required courses are retained           | After completion, Noten's "Kurse" lists the seeded required course                |
+| Outcome                                 | Executable evidence                                                    |
+| --------------------------------------- | ---------------------------------------------------------------------- |
+| The sole class needs no manual choice   | No "Klasse" choice shows, and the saved choice names the seeded class  |
+| Optional courses are genuinely optional | `optional-course-list` is empty and `setup-continue-button` is enabled |
+| Required courses are retained           | After completion, Noten's "Kurse" lists the seeded required course     |
 
 ## State
 

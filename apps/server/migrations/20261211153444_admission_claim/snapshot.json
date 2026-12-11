@@ -1,0 +1,76 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "9260d718-9529-4d4f-8e76-50c24e5b2703",
+  "prevIds": ["938ae225-3268-4ee5-91ee-deef1b5ce820"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "access_reservation", "pending_account"],
+      "writes": [
+        "s|col|public.access_reservation.pending_account",
+        "n|col|public.access_reservation.pending_account",
+        "e|col|public.access_reservation.pending_account"
+      ],
+      "reads": ["n|tbl|public.access_reservation", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "access_reservation", "access_reservation_pending"],
+      "writes": [
+        "s|idx|public.access_reservation_pending",
+        "n|idx|public.access_reservation_pending",
+        "e|idx|public.access_reservation_pending",
+        "n|rel|public.access_reservation_pending"
+      ],
+      "reads": [
+        "n|tbl|public.access_reservation",
+        "n|sch|public",
+        "n|col|public.access_reservation.pending_account"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "access_reservation",
+        "name": "pending_account",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "access_reservation",
+        "name": "access_reservation_pending",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "pending_account",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "pending_account is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

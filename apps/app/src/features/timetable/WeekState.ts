@@ -94,7 +94,7 @@ export const screen = Atom.family((accountId: string) =>
                   return Card.NoTimetable();
                 }
 
-                const shown = Timetable.week(reading.plan, monday);
+                const shown = Timetable.week(reading.plan, monday, today);
 
                 return Card.Week({
                   week: WeekItem.week(shown, reading.names, now.value, homework),

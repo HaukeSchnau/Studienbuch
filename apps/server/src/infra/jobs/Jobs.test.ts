@@ -18,6 +18,7 @@ describe("Jobs.enabled", () => {
         "expiry",
         "compaction",
         "inactive-accounts",
+        "admissions",
       ]);
       assert.deepStrictEqual(yield* enabled({ STUDIENBUCH_JOBS: "none" }), []);
       assert.deepStrictEqual(yield* enabled({ STUDIENBUCH_JOBS: "heartbeat" }), ["heartbeat"]);

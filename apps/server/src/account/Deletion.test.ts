@@ -275,6 +275,8 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
             stale: stale._tag,
             nobody: nobody._tag,
             before: before.length > 8,
+            // So `after` shows the log's rows went with the devices' sync identities.
+            logged: before.some((line) => line.startsWith("command_log ")),
             after: yield* mentions(needles),
             toms: yield* mentions(["demo-tom"]),
             revoked: Option.map(
@@ -297,10 +299,15 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
                 bearer(`${rawOf(devices.phone)}.${btoa("not the server's signature")}`),
               ),
             },
+            endedBy: {
+              phone: yield* client["AccountDeletion.endedBy"](undefined, bearer(devices.phone)),
+              tom: yield* client["AccountDeletion.endedBy"](undefined, bearer(tom)),
+            },
           }).toEqual({
             stale: "AccountDeletion.NotFresh",
             nobody: "AccountDeletion.SignedOut",
             before: true,
+            logged: true,
             after: [],
             toms,
             revoked: Option.some(Arr.getSomes(sessions).toSorted()),
@@ -313,41 +320,56 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
               raw: false,
               forged: false,
             },
+            endedBy: { phone: "accountDeleted", tom: null },
           });
         }),
     );
 
-    // D98: every tester shares the personas, so none deletes one for the rest. The refusal comes
-    // before the sign-in check, so a stale sign-in isn't asked to confirm only to be refused.
-    it.effect("refuses to delete a demo persona's account and leaves every row in place", () =>
-      Effect.gen(function* () {
-        const client = yield* rpc;
-        const tom = (yield* client["Demo.signIn"]({ persona: "tom" })).token;
-        // His first request notes his day (`InactiveAccounts.seen`) before the refusal.
-        yield* sessionOf(tom);
-        const before = yield* mentions(["demo-tom"]);
-        const deleting = client["AccountDeletion.delete"](undefined, bearer(tom));
-        const fresh = yield* Effect.flip(deleting);
-        yield* ageSession(tom);
-        const stale = yield* Effect.flip(deleting);
+    // D98: every tester shares the personas, so none deletes one or removes another's device. The
+    // refusal comes before the sign-in check, so a stale sign-in isn't asked to confirm only to be
+    // refused.
+    it.effect(
+      "refuses to delete a demo persona's account or remove its devices, and leaves every row",
+      () =>
+        Effect.gen(function* () {
+          const client = yield* rpc;
+          const tom = (yield* client["Demo.signIn"]({ persona: "tom" })).token;
+          const other = (yield* client["Demo.signIn"]({ persona: "tom" })).token;
+          // His first requests note his day (`InactiveAccounts.seen`) before the refusal.
+          const otherId = Option.getOrElse(yield* sessionOf(other), () => "");
+          yield* sessionOf(tom);
+          const before = yield* mentions(["demo-tom"]);
+          const deleting = client["AccountDeletion.delete"](undefined, bearer(tom));
+          const removing = client["Devices.remove"]({ id: otherId }, bearer(tom));
+          const fresh = [yield* Effect.flip(deleting), yield* Effect.flip(removing)];
+          yield* ageSession(tom);
+          const stale = [yield* Effect.flip(deleting), yield* Effect.flip(removing)];
 
-        expect({
-          refused: [fresh._tag, stale._tag],
-          rows: before.length > 4,
-          after: yield* mentions(["demo-tom"]),
-          session: Option.isSome(yield* sessionOf(tom)),
-        }).toEqual({
-          refused: ["AccountDeletion.DemoAccount", "AccountDeletion.DemoAccount"],
-          rows: true,
-          after: before,
-          session: true,
-        });
-      }),
+          expect({
+            refused: [...fresh, ...stale].map((error) => error._tag),
+            rows: before.length > 4,
+            after: yield* mentions(["demo-tom"]),
+            sessions: [
+              Option.isSome(yield* sessionOf(tom)),
+              Option.isSome(yield* sessionOf(other)),
+            ],
+          }).toEqual({
+            refused: [
+              "AccountDeletion.DemoAccount",
+              "Devices.DemoAccount",
+              "AccountDeletion.DemoAccount",
+              "Devices.DemoAccount",
+            ],
+            rows: true,
+            after: before,
+            sessions: [true, true],
+          });
+        }),
     );
 
     // The question about an ended session meets a failing database. The device can't tell yet
     // whether the account was deleted, so the answer is an error it asks again after.
-    it.effect("a database failure answers whether an account was deleted with Unavailable", () =>
+    it.effect("a database failure answers why a session ended with Unavailable", () =>
       Effect.gen(function* () {
         const client = yield* rpc;
         const sql = yield* SqlClient.SqlClient;
@@ -355,11 +377,113 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
 
         const failed = yield* Effect.acquireUseRelease(
           sql`alter table deleted_session rename to deleted_session_away`,
-          () => Effect.flip(client["AccountDeletion.deleted"](undefined, bearer(tom))),
+          () =>
+            Effect.all(
+              [
+                Effect.flip(client["AccountDeletion.deleted"](undefined, bearer(tom))),
+                Effect.flip(client["AccountDeletion.endedBy"](undefined, bearer(tom))),
+              ],
+              { concurrency: 1 },
+            ),
           () => Effect.orDie(sql`alter table deleted_session_away rename to deleted_session`),
         );
 
-        expect(failed._tag).toBe("AccountDeletion.Unavailable");
+        expect(failed.map((error) => error._tag)).toEqual([
+          "AccountDeletion.Unavailable",
+          "AccountDeletion.Unavailable",
+        ]);
+      }),
+    );
+
+    // "Geräte" (ADR 0039): Tom lists his devices on his laptop and removes the phone he lost. The
+    // phone's session ends, and it learns why when it comes back, also as the release before
+    // `endedBy` asks. Nobody removes a device of another account, or their own.
+    it.effect("removes another device of the account, which wipes itself when it comes back", () =>
+      Effect.gen(function* () {
+        const client = yield* rpc;
+        const sql = yield* SqlClient.SqlClient;
+        const resolver = yield* Ports.SessionResolver;
+        const signIn = Effect.map(client["Demo.signIn"]({ persona: "tom" }), (in_) => in_.token);
+        const phone = yield* signIn;
+        const laptop = yield* signIn;
+        const old = yield* signIn;
+        // A shared persona's devices stay (D98), so Tom's account stands for a student's own.
+        yield* sql`delete from demo_account where account_id = 'demo-tom'`;
+
+        const idOf = (token: string) =>
+          Effect.map(
+            sessionOf(token),
+            Option.getOrElse(() => ""),
+          );
+
+        const [phoneId, laptopId] = [yield* idOf(phone), yield* idOf(laptop)];
+        yield* ageSession(old);
+
+        yield* sql`
+          insert into auth_user (id, name, email, "emailVerified")
+          values ('stranger', '', 'stranger@example.org', true)
+        `;
+
+        yield* sql`
+          insert into auth_session (id, "expiresAt", token, "userId")
+          values ('stranger-phone', now() + interval '1 day', 'token-stranger-phone', 'stranger')
+        `;
+
+        const listed = (yield* client["Devices.list"](undefined, bearer(laptop))).filter(
+          (device) => device.id === phoneId || device.id === laptopId,
+        );
+
+        const refused = {
+          stale: yield* Effect.flip(client["Devices.remove"]({ id: phoneId }, bearer(old))),
+          self: yield* Effect.flip(client["Devices.remove"]({ id: laptopId }, bearer(laptop))),
+          stranger: yield* Effect.flip(
+            client["Devices.remove"]({ id: "stranger-phone" }, bearer(laptop)),
+          ),
+          nobody: yield* Effect.flip(client["Devices.remove"]({ id: phoneId })),
+        };
+
+        const revoked = yield* Effect.forkChild(Stream.runHead(resolver.revoked), {
+          startImmediately: true,
+        });
+
+        yield* client["Devices.remove"]({ id: phoneId }, bearer(laptop));
+
+        const strangers = yield* sql`select 1 from auth_session where id = 'stranger-phone'`;
+        yield* sql`delete from auth_user where id = 'stranger'`;
+
+        expect({
+          listed: listed.map((device) => [device.id, device.current]),
+          refused: Object.fromEntries(
+            Object.entries(refused).map(([name, error]) => [name, error._tag]),
+          ),
+          revoked: Option.flatten(yield* Effect.timeoutOption(Fiber.join(revoked), "10 seconds")),
+          resolved: [yield* sessionOf(phone), yield* sessionOf(laptop)],
+          again: (yield* Effect.flip(client["Devices.remove"]({ id: phoneId }, bearer(laptop))))
+            ._tag,
+          deleted: yield* client["AccountDeletion.deleted"](undefined, bearer(phone)),
+          endedBy: {
+            phone: yield* client["AccountDeletion.endedBy"](undefined, bearer(phone)),
+            laptop: yield* client["AccountDeletion.endedBy"](undefined, bearer(laptop)),
+          },
+          strangers: strangers.length,
+        }).toEqual({
+          listed: [
+            [phoneId, false],
+            [laptopId, true],
+          ],
+          refused: {
+            stale: "Devices.NotFresh",
+            self: "Devices.NotFound",
+            stranger: "Devices.NotFound",
+            nobody: "Devices.SignedOut",
+          },
+          revoked: Option.some(phoneId),
+          resolved: [Option.none(), Option.some(laptopId)],
+          again: "Devices.NotFound",
+          deleted: true,
+          endedBy: { phone: "deviceRemoved", laptop: null },
+          strangers: 1,
+        });
       }),
     );
 
@@ -479,6 +603,40 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
             [...ids].toSorted(),
           ),
         ).toEqual(Option.some(["inactive-laptop", "inactive-phone"]));
+      }),
+    );
+
+    it.effect("waits out a publish that holds the account's school past the pool's limits", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`insert into space (id, kind) values ('held-school', 'school')`;
+
+        yield* sql`
+          insert into auth_user (id, name, email, "emailVerified")
+          values ('held-ida', '', 'held-ida@example.org', true)
+        `;
+
+        yield* sql`
+          insert into space_member (space_id, account_id, role) values ('held-school', 'held-ida', 'reader')
+        `;
+
+        // As a publish holds its school's space for its whole run.
+        const { release } = yield* DatabaseTesting.holding(
+          sql`select 1 from space where id = 'held-school' for no key update`,
+        );
+
+        const deleting = yield* Effect.forkChild(Deletion.run("held-ida"));
+
+        // A deletion that gave up fails the race with the pool's lock timeout.
+        yield* Effect.raceFirst(
+          DatabaseTesting.waitedFor(1, Database.limits.lock + 1_000),
+          Effect.asVoid(Fiber.join(deleting)),
+        );
+
+        yield* release;
+        yield* Fiber.join(deleting);
+
+        expect(yield* sql`select 1 from auth_user where id = 'held-ida'`).toEqual([]);
       }),
     );
 

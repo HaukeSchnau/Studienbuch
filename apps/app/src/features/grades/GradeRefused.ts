@@ -21,6 +21,7 @@ const decodeArgs = Schema.decodeUnknownOption(
       courseId: Schema.optional(Schema.String),
       subjectId: Schema.optional(Schema.String),
       value: Schema.optional(Schema.Finite),
+      points: Schema.optional(Schema.Finite),
     }),
   ),
 );
@@ -31,19 +32,16 @@ const verbs: ReadonlyMap<string, string> = new Map([
   [Grade.delete.name, "Gelöscht"],
 ]);
 
-/** "Prüfungsfach: Mathematik", "Prüfungsfach: ein Fach". */
-const examSubject = (
-  subjectId: string | undefined,
-  held: Pick<Gradebook.Source, "courses">,
-): string => {
-  const course = [...held.courses.values()].find((each) => each.subjectId === subjectId);
+const subjectName = (subjectId: string | undefined, held: Pick<Gradebook.Source, "courses">) =>
+  [...held.courses.values()].find((each) => each.subjectId === subjectId)?.subject;
 
-  return `Prüfungsfach: ${course?.subject ?? "ein Fach"}`;
-};
+/** "Prüfungsfach: Mathematik", "Prüfungsfach: ein Fach". */
+const examSubject = (subjectId: string | undefined, held: Pick<Gradebook.Source, "courses">) =>
+  `Prüfungsfach: ${subjectName(subjectId, held) ?? "ein Fach"}`;
 
 /**
  * "Neue Note: Mathematik, 12", "Gelöscht: eine Note in Deutsch", "Prüfungsfach: Mathematik",
- * "Eine Änderung".
+ * "Prüfungsergebnis: Mathematik, 11", "Eine Änderung".
  */
 export const change = (
   rejected: Pick<Outbox.Rejected, "name" | "args">,
@@ -56,10 +54,19 @@ export const change = (
     courseId: undefined,
     subjectId: undefined,
     value: undefined,
+    points: undefined,
   }));
 
   if (rejected.name === ExamSubjects.choose.name || rejected.name === ExamSubjects.mark.name) {
     return examSubject(args.subjectId, held);
+  }
+
+  if (rejected.name === ExamSubjects.enterResult.name) {
+    const name = subjectName(args.subjectId, held) ?? "ein Fach";
+
+    return args.points === undefined
+      ? `Prüfungsergebnis gelöscht: ${name}`
+      : `Prüfungsergebnis: ${name}, ${GradeText.value(args.points)}`;
   }
 
   if (verb === undefined) return "Eine Änderung";

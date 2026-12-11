@@ -1,0 +1,92 @@
+import { Absence, CivilTime, type Term } from "@stu/core";
+import type { AbsenceLine } from "@stu/domain-ui/absence/AbsenceList";
+import type { Counted } from "@stu/domain-ui/absence/AbsenceSummary";
+import type { Tx } from "@stu/sync";
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+import * as Order from "effect/Order";
+
+// The notebook's absences by term, as the Fehlzeiten screens and the Übersicht's card show them.
+
+export * as AbsenceBook from "./AbsenceBook.ts";
+
+/** One absence as the device holds it. */
+export interface Stored extends Absence.Row {
+  readonly id: string;
+  /** This device hasn't sent it yet. */
+  readonly waiting: boolean;
+}
+
+/** What the Fehlzeiten screens read from the device. */
+export interface Source {
+  readonly terms: ReadonlyArray<Tx.Entry<Term.Row>>;
+  readonly enrollments: ReadonlyArray<{
+    readonly termId: string;
+    readonly courseIds: ReadonlyArray<string>;
+  }>;
+  /** The school's courses' names by id, such as "Mathematik". */
+  readonly courses: ReadonlyMap<string, string>;
+  readonly absences: ReadonlyArray<Stored>;
+}
+
+/** One term the student chose courses for, with its absences. */
+export interface TermAbsences {
+  readonly id: string;
+  readonly name: string;
+  readonly dates: CivilTime.DateRange;
+  /** The term's course choice. */
+  readonly courseIds: ReadonlyArray<string>;
+  /** Newest first. */
+  readonly absences: ReadonlyArray<Stored>;
+  readonly counted: Counted;
+}
+
+const newestFirst: Order.Order<Stored> = Order.flip(
+  Order.combine(
+    Order.mapInput(CivilTime.order, (absence: Stored) => absence.days.start),
+    Order.mapInput(Order.String, (absence: Stored) => absence.id),
+  ),
+);
+
+/** Every term with a course choice, in the order of the school year. */
+export const terms = (source: Source): ReadonlyArray<TermAbsences> =>
+  source.terms
+    .flatMap((term) =>
+      Option.toArray(
+        Option.map(
+          Arr.findFirst(source.enrollments, (enrollment) => enrollment.termId === term.id),
+          ({ courseIds }) => {
+            const absences = Arr.sort(
+              source.absences.filter((absence) => absence.termId === term.id),
+              newestFirst,
+            );
+
+            return {
+              id: term.id,
+              name: term.row.name,
+              dates: term.row.dates,
+              courseIds,
+              absences,
+              counted: {
+                absences: absences.length,
+                days: Absence.days(absences),
+                lessons: absences.reduce((sum, absence) => sum + Absence.lessons(absence), 0),
+              },
+            };
+          },
+        ),
+      ),
+    )
+    .sort((a, b) => CivilTime.order(a.dates.start, b.dates.start));
+
+/** An absence as the list shows it, its courses by name in the order of the alphabet. */
+export const line = (absence: Stored, courses: ReadonlyMap<string, string>): AbsenceLine => ({
+  id: absence.id,
+  days: absence.days,
+  reason: absence.reason,
+  lessons: Absence.lessons(absence),
+  courses: absence.courses
+    .map(({ courseId }) => courses.get(courseId) ?? "Ein früherer Kurs")
+    .sort((a, b) => a.localeCompare(b, "de")),
+  waiting: absence.waiting,
+});

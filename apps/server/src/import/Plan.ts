@@ -17,16 +17,25 @@ export * as Plan from "./Plan.ts";
 export const windowDays = 28;
 
 /**
- * The WebUntis ids of the classes whose views a run reads: the directory's classes of the
- * profile's grade levels, and every class the import knew this school year, so a directory that
- * drops a class can't make its lessons look gone. WebUntis gives classes new ids each year, so
- * only this year's offerings and classes name them.
+ * Days from the day a run first misses a known class in the directory until its lessons may go.
+ * Two, so a directory that drops a class for a few hours deletes nothing even across a night,
+ * while a class WebUntis deleted keeps its lessons for two days at most.
+ */
+export const unlistedDays = 2;
+
+/**
+ * The WebUntis ids of the views a run reads: the directory's classes of the profile's grade levels
+ * and every other listed one the import knew this year (ids are a year's). A known class the
+ * directory lacks has no name to file its entries by, so it isn't read; it is `held`, and no lesson
+ * goes, until `unlistedDays` after a run first missed it, in case the directory only blinked.
  */
 export const classes = (input: {
   readonly profile: SchoolProfile.SchoolProfile;
   readonly previous: SchoolImport.ImportResult;
   readonly directory: ReadonlyArray<{ readonly id: number; readonly shortName: string }>;
   readonly schoolYear: SchoolYear.Id;
+  /** The window's first day. */
+  readonly today: CivilTime.PlainDate;
 }) => {
   const { profile, previous, schoolYear } = input;
 
@@ -55,7 +64,25 @@ export const classes = (input: {
     Option.isSome(SchoolProfile.gradeLevelRead(profile, profile.classify(shortName))) ? [id] : [],
   );
 
-  return Arr.dedupe([...listed, ...known]).toSorted((a, b) => a - b);
+  const inDirectory = new Set(input.directory.map(({ id }) => id));
+  const since = new Map(previous.unlisted.map((each) => [each.id, each.since]));
+  const today = CivilTime.format(input.today);
+  const released = CivilTime.format(CivilTime.addDays(input.today, -unlistedDays));
+
+  // A held class stays held while a run rebuilds its courses' links from the other classes' views.
+  const stillHeld = previous.unlisted.flatMap(({ id, since }) => (released < since ? [id] : []));
+
+  const unlisted = Arr.dedupe([...known, ...stillHeld].filter((id) => !inDirectory.has(id)))
+    .toSorted((a, b) => a - b)
+    .map((id) => ({ id, since: since.get(id) ?? today }));
+
+  return {
+    views: Arr.dedupe([...listed, ...known.filter((id) => inDirectory.has(id))]).toSorted(
+      (a, b) => a - b,
+    ),
+    unlisted,
+    held: unlisted.some((each) => released < each.since),
+  };
 };
 
 /** The WebUntis ids of the students whose own views the nightly run reads, in id order. */

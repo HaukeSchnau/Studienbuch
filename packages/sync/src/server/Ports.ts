@@ -27,7 +27,10 @@ export interface ResolvedSession {
 export class SessionResolver extends Context.Service<
   SessionResolver,
   {
-    /** The session behind a request's bearer token, or `None` without a valid one. */
+    /**
+     * The session behind a request's bearer token, or `None` without a valid one. Answers or dies
+     * within 10 s, so a session store that hangs ends a check instead of stopping it.
+     */
     readonly resolve: (headers: Headers.Headers) => Effect.Effect<Option.Option<ResolvedSession>>;
     /** The ids of sessions as they are revoked, such as at sign-out on another device. */
     readonly revoked: Stream.Stream<string>;
@@ -62,5 +65,10 @@ export class AccountKeys extends Context.Service<
     readonly newest: (
       accountId: string,
     ) => Effect.Effect<Option.Option<AccountKey.Record>, SqlError.SqlError>;
+    /**
+     * Whether a removal made the account's root key due for renewal. Its `Seal` commands wait
+     * (`Retry`) until a device renews the key, so nothing more is sealed under the old one.
+     */
+    readonly renewing: (accountId: string) => Effect.Effect<boolean, SqlError.SqlError>;
   }
 >()("@stu/sync/server/Ports/AccountKeys") {}

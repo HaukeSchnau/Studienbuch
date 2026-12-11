@@ -7,6 +7,7 @@ import * as Option from "effect/Option";
 import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
+import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { PanelScreen } from "../../ui/PanelScreen.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { HomeworkRefusals } from "./HomeworkRefusals.tsx";
@@ -41,7 +42,7 @@ function AccountList({ accountId }: { readonly accountId: string }) {
   return (
     <PanelScreen
       title="Hausaufgaben"
-      onBack={() => HomeworkRoutes.back(router, "/")}
+      onBack={() => Navigate.back(router, "/")}
       action={
         add === undefined
           ? undefined

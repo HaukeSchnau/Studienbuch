@@ -1717,8 +1717,9 @@ describe("Account", () => {
             persona: Option.some(true),
             otherAccount: "failed",
             afterOther: Option.none(),
-            // The session the device didn't keep ends at once.
-            ended: ["token-planted"],
+            // The passkey's session replaced the password's, which ends, and the session the device
+            // didn't keep ends at once.
+            ended: ["token-password", "token-planted"],
           },
         );
       }).pipe(

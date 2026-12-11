@@ -1,8 +1,8 @@
 /**
  * `Sync.pull`: everything a device receives, read in one `REPEATABLE READ READ ONLY` snapshot, so
  * the last mutation id never leads the rows and a commit that wrote two spaces arrives whole
- * (ADR 0019). Pages end at version boundaries, and the last mutation id and the refusals come with
- * the last page only.
+ * (ADR 0019). Pages end at version boundaries, and the last mutation id, the refusals and the ids
+ * the server forgot come with the last page only.
  */
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Protocol } from "../protocol/Protocol.ts";
 import { Refusal } from "../protocol/Refusal.ts";
+import { Compaction } from "./Compaction.ts";
 import { Contract } from "./Contract.ts";
 import { SealCommand } from "./SealCommand.ts";
 import { SyncEpoch } from "./SyncEpoch.ts";
@@ -255,7 +256,22 @@ export const make = Effect.fn("Pull.make")(function* (minimum: Contract.Minimum)
       more,
     } satisfies Protocol.PullResponse;
 
-    return { response, progress };
+    if (more) return { response, progress };
+
+    // `Compaction` deletes a client's entries as a prefix, so every id below the oldest entry left,
+    // or every id when none is left, has no record.
+    const [oldest] = yield* sql<{ readonly mutationId: number | null }>`
+        select min(mutation_id)::float8 as "mutationId" from command_log
+        where client_id = ${request.clientId}
+      `;
+
+    const first = oldest?.mutationId ?? null;
+    const through = first === null ? lastMutationId : first - 1;
+
+    if (through <= request.settledMutationId) return { response, progress };
+    const before = Compaction.forgottenBefore(yield* DateTime.now);
+
+    return { response: { ...response, forgotten: { through, before } }, progress };
   });
 
   /**

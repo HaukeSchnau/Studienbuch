@@ -6,7 +6,9 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import { DatabaseError } from "pg";
 import { Database } from "./Database.ts";
+import { DatabaseTesting } from "./DatabaseTesting.ts";
 
 const connections = (env: Record<string, string>) =>
   Effect.exit(
@@ -77,6 +79,49 @@ describe.skipIf(Postgres18.socket === null)("Database's pools", () => {
           unpinned: [{ day: "28.11.2026" }],
           server: [{ day: "2026-11-28" }],
           auth: [{ day: "2026-11-28", at: "2026-11-28T06:30:00.000Z" }],
+        });
+      }),
+    );
+
+    it.effect("a serve or auth session gives up on a row another transaction holds", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`create table held (id int primary key)`;
+        yield* sql`insert into held values (1)`;
+        const lock = "select id from held where id = 1 for no key update";
+        const { release } = yield* DatabaseTesting.holding(sql.unsafe(lock));
+
+        const serve = Effect.gen(function* () {
+          const serve = yield* SqlClient.SqlClient;
+          const waited = yield* Effect.flip(serve.unsafe(lock));
+
+          // The pool goes on after the timeout.
+          return { reason: waited.reason._tag, after: yield* serve`select 1 as one` };
+        }).pipe(Effect.provide(DatabaseTesting.serving));
+
+        const [row] = yield* sql<{ readonly name: string }>`select current_database() as name`;
+        const host = Postgres18.socket ?? "";
+        const env = { DATABASE_URL: `postgresql://postgres@localhost/${row?.name}?host=${host}` };
+
+        const auth = Effect.flatMap(Database.authPool, (pool) =>
+          Effect.flip(
+            Effect.tryPromise({
+              try: () => pool.query(lock),
+              catch: (error) => (error instanceof DatabaseError ? error.code : "not Postgres's"),
+            }),
+          ),
+        ).pipe(
+          Effect.scoped,
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+        );
+
+        const outcome = { serve: yield* serve, auth: yield* auth };
+
+        yield* release;
+
+        expect(outcome).toEqual({
+          serve: { reason: "LockTimeoutError", after: [{ one: 1 }] },
+          auth: "55P03",
         });
       }),
     );

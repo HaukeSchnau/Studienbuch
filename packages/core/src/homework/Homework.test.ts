@@ -58,17 +58,23 @@ describe("homework.create", () => {
     }),
   );
 
-  it.effect("refuses a course that no enrollment lists, and writes nothing", () =>
-    Effect.gen(function* () {
-      const db = yield* Fixture.make;
+  // The device checked its own course choice, which the server may refuse later. The replay that
+  // follows mustn't take the homework and what the student typed with it.
+  it.effect(
+    "adds homework for a course no enrollment lists, as once a course choice is refused",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Fixture.make;
+        const description = Homework.Description.make("Seite 42, nur die geraden");
 
-      yield* Fixture.enroll(db, [Fixture.mathG]);
-      const error = yield* Effect.flip(Fixture.run(db, Homework.create, created));
+        yield* Fixture.enroll(db, [Fixture.mathG]);
+        yield* Fixture.run(db, Homework.create, { ...created, description });
 
-      expect(error).toBeInstanceOf(Homework.CourseNotChosen);
-      expect(error).toMatchObject({ courseId: "demo-ma-e" });
-      expect(stored(db)).toBeUndefined();
-    }),
+        expect(stored(db)).toMatchObject({
+          courseId: "demo-ma-e",
+          description: "Seite 42, nur die geraden",
+        });
+      }),
   );
 
   it("takes random ids only, which tell the server nothing about when a row was made", () => {
@@ -145,17 +151,20 @@ describe("homework.update", () => {
     }),
   );
 
-  it.effect("refuses moving homework to a course that no enrollment lists", () =>
+  // As for a new homework: a course choice the server refuses after the edit mustn't take it.
+  it.effect("moves homework to a course no enrollment lists, with the rest of the edit", () =>
     Effect.gen(function* () {
       const db = yield* withHomework;
+      const description = Homework.Description.make("Nur die geraden");
 
-      const error = yield* Effect.flip(
-        Fixture.run(db, Homework.update, { notebook, id, courseId: Fixture.mathG }),
-      );
+      yield* Fixture.run(db, Homework.update, {
+        notebook,
+        id,
+        courseId: Fixture.mathG,
+        description,
+      });
 
-      expect(error).toBeInstanceOf(Homework.CourseNotChosen);
-      expect(error).toMatchObject({ courseId: "demo-ma-g" });
-      expect(stored(db)).toMatchObject({ courseId: "demo-ma-e" });
+      expect(stored(db)).toMatchObject({ courseId: "demo-ma-g", description: "Nur die geraden" });
     }),
   );
 });

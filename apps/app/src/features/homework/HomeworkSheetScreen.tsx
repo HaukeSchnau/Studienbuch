@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
+import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { useDropWhenGone } from "../../ui/useDropWhenGone.ts";
 import { KeysState } from "../keys/KeysState.ts";
@@ -62,7 +63,7 @@ function AccountSheet({
   const close = () => {
     reset(Atom.Reset);
 
-    if (id === undefined) HomeworkRoutes.back(router, HomeworkRoutes.list);
+    if (id === undefined) Navigate.back(router, HomeworkRoutes.list);
     else router.dismissTo(HomeworkRoutes.detail(id));
   };
 
@@ -123,11 +124,15 @@ function AccountSheet({
     HomeworkInput.prefilled(params, { today, offered }),
   );
 
-  const valid = HomeworkInput.decode(values, { today, offered, current });
+  const context = { today, offered, current };
+  const valid = HomeworkInput.decode(values, context);
 
+  // Gone while a save runs, so a save that fails again shows and reads its problem anew.
   const problem = AsyncResult.error(saved).pipe(
+    Option.filter(() => !saved.waiting),
     Option.filter(Schema.is(HomeworkState.Unsaved)),
     Option.map((unsaved) => RefusalText.sentence({ _tag: unsaved.reason })),
+    Option.orElse(() => Option.fromNullishOr(HomeworkInput.problem(values, context))),
   );
 
   const submit = async (ready: HomeworkInput.Valid) => {

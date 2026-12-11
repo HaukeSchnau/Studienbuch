@@ -86,8 +86,18 @@ export class IdTaken extends Schema.TaggedError<IdTaken, { readonly brand: uniqu
   { space: Ids.Id, id: Ids.Id, table: Ids.Name, heldBy: Ids.Name },
 ) {}
 
-/** The refusals a device gives a sealed command itself. */
-export const Device = Schema.Union([Unreadable, IdTaken]);
+/**
+ * A command the server ran or refused at least 89 days ago, as far as the device can tell, whose
+ * record the server has forgotten. Its rows don't hold the command's effect: another device may
+ * have changed them since, or the server refused it, so the device doesn't send it again.
+ */
+export class OutcomeUnknown extends Schema.TaggedError<
+  OutcomeUnknown,
+  { readonly brand: unique symbol }
+>()("SyncClient.OutcomeUnknown", {}) {}
+
+/** The refusals a device gives a command itself. The server never sends them. */
+export const Device = Schema.Union([Unreadable, IdTaken, OutcomeUnknown]);
 
 export type Device = typeof Device.Type;
 

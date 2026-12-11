@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { Abitur, CivilTime } from "@stu/core";
-import { AbiturCard } from "@stu/domain-ui/grade/AbiturCard";
+import { type CivilTime, Term } from "@stu/core";
+import { AbiturCard, type AbiturCardProps } from "@stu/domain-ui/grade/AbiturCard";
 import { CourseRows, SchnittCard } from "@stu/domain-ui/grade/GradeOverview";
+import { Card } from "@stu/ui/Card";
 import { PillChoice } from "@stu/ui/PillChoice";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -11,11 +12,11 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { locked, Notice } from "../../ui/Notice.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { Gradebook } from "./Gradebook.ts";
-import { GradeNotice, locked } from "./GradeNotice.tsx";
 import { GradeRefusals } from "./GradeRefusals.tsx";
 import { GradesRoutes } from "./GradesRoutes.ts";
 import { GradesState } from "./GradesState.ts";
@@ -46,13 +47,16 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
 
   const { today, offline, reading } = status.value;
   const books = Option.match(reading, { onNone: () => [], onSome: Gradebook.terms });
-  const term = Gradebook.shown(books, today, halbjahr);
+  const term = Term.shown(books, today, halbjahr);
 
   const abitur = Option.flatMap(reading, (held) =>
-    Option.map(Gradebook.abitur(books, held.examSubjects), (projection) => ({
+    Option.map(Gradebook.abitur(books, held), (projection) => ({
       projection,
       subject: (id: string) =>
         [...held.courses.values()].find((course) => course.subjectId === id)?.subject ?? id,
+      onExam: Gradebook.examsWritten(books, today)
+        ? (subjectId: string) => router.push(GradesRoutes.exam(subjectId))
+        : undefined,
     })),
   );
 
@@ -69,23 +73,25 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
         onSome: (value) => <GradeRefusals accountId={accountId} reading={value} />,
       })}
       {status.value.locked ? (
-        <GradeNotice title={locked.title} text={locked.text} />
+        <Notice {...locked("Deine Noten")} />
       ) : !status.value.readable ? null : Option.isNone(term) ? (
-        <GradeNotice
+        <Notice
           title="Noch keine Kurse"
           text="Sobald du deine Kurse gewählt hast, stehen hier deine Noten."
         />
       ) : (
         <View style={styles.content}>
           {books.length > 1 ? (
-            <PillChoice
-              label="Halbjahr"
-              options={books.map((each) => ({ value: each.id, label: each.name }))}
-              value={Option.some(term.value.id)}
-              onChange={(id) => router.setParams({ halbjahr: id })}
-            />
+            <Card padded>
+              <PillChoice
+                label="Halbjahr"
+                options={books.map((each) => ({ value: each.id, label: each.name }))}
+                value={Option.some(term.value.id)}
+                onChange={(id) => router.setParams({ halbjahr: id })}
+              />
+            </Card>
           ) : null}
-          <Term
+          <TermGrades
             term={term.value}
             abitur={abitur}
             today={today}
@@ -97,17 +103,14 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
   );
 }
 
-function Term({
+function TermGrades({
   term,
   abitur,
   today,
   onOpen,
 }: {
   readonly term: Gradebook.TermBook;
-  readonly abitur: Option.Option<{
-    readonly projection: Abitur.Projection;
-    readonly subject: (id: string) => string;
-  }>;
+  readonly abitur: Option.Option<AbiturCardProps>;
   readonly today: CivilTime.PlainDate;
   readonly onOpen: (courseId: string) => void;
 }) {
@@ -123,13 +126,17 @@ function Term({
       {Option.match(scale, {
         onNone: () => <Unscaled term={term} />,
         onSome: (each) => (
-          <SchnittCard scale={each} average={term.average} courses={term.courses} />
+          <SchnittCard
+            scale={each}
+            average={term.average}
+            courses={term.courses.filter((course) => course.chosen)}
+          />
         ),
       })}
       {term.examSubjects
         ? Option.match(abitur, {
             onNone: () => null,
-            onSome: (each) => <AbiturCard projection={each.projection} subject={each.subject} />,
+            onSome: (each) => <AbiturCard {...each} />,
           })
         : null}
       <Text
@@ -160,12 +167,12 @@ function Term({
 /** A term without a scale to enter grades on: a Lernentwicklungsbericht, or rules core lacks. */
 function Unscaled({ term }: { readonly term: Gradebook.TermBook }) {
   return Option.isSome(term.rules) ? (
-    <GradeNotice
+    <Notice
       title="Keine Noten in diesem Halbjahr"
       text={`In Jahrgang ${String(term.gradeLevel)} gibt es Lernentwicklungsberichte statt Noten.`}
     />
   ) : (
-    <GradeNotice
+    <Notice
       title="Notenregeln fehlen"
       text="Für deine Schule kennt Studienbuch die Notenregeln noch nicht. Sobald sie da sind, kannst du hier Noten eintragen."
     />

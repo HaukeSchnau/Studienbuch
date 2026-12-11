@@ -31,6 +31,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { Database } from "../infra/database/Database.ts";
 import type { LiveWebUntis } from "../infra/webuntis/LiveWebUntis.ts";
 import { RecordedWebUntis } from "../infra/webuntis/RecordedWebUntis.ts";
 import { Schools } from "../school/Schools.ts";
@@ -495,11 +496,12 @@ const readSnapshot = Effect.fn("ImportRun.readSnapshot")(function* (input: {
 
   if (classes === undefined || Option.isNone(classes)) return done;
 
-  const views = Plan.classes({
+  const { views } = Plan.classes({
     profile,
     previous,
     directory: classes.value.classes.map((each) => each.class),
     schoolYear,
+    today: input.today,
   });
 
   // Each view takes a request at least, so a plan larger than what is left can't complete.
@@ -658,6 +660,9 @@ export const trimCheckpoint = Effect.fn("ImportRun.trimCheckpoint")(
 
     return yield* sql.withTransaction(
       Effect.gen(function* () {
+        // A publish holds the row for its whole run, such as the one the sweep just waited for.
+        yield* Database.waitLonger;
+
         const [row] = yield* sql<{ readonly previous: unknown }>`
           select previous from import_school
           where school_id = ${school} and previous is not null

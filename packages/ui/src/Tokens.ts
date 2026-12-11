@@ -53,12 +53,14 @@ const light = {
   // The decorative blobs, drawn at 45 % opacity. Landing page, onboarding and empty states only.
   blobGreen: "#6DB868",
   blobBlue: "#76A6E5",
-  // The old web's grey pill field on a white card, and its focus and error rings.
+  // The old web's grey pill field on a white card, and its error ring.
   fieldFill: "rgba(229, 229, 229, 0.6)",
   // A text field's outline: 3:1 against the card and the field's fill, so an empty field shows
   // where it is (WCAG 1.4.11). The hairline is too faint for that.
   fieldEdge: "#7F8B9C",
-  fieldRing: "rgba(59, 127, 217, 0.4)",
+  // The focus ring of a pill field and a code box: the old web's blue at full strength. At its
+  // 40 % it read 1.65:1, and a focus indicator needs 3:1 against the card (WCAG 1.4.11).
+  fieldRing: "#3B7FD9",
   fieldRingInvalid: "rgba(164, 43, 51, 0.3)",
 } as const;
 
@@ -102,7 +104,7 @@ const dark = {
   blobBlue: "#1E4170",
   fieldFill: "rgba(255, 255, 255, 0.07)",
   fieldEdge: "#6B7787",
-  fieldRing: "rgba(119, 173, 245, 0.45)",
+  fieldRing: "#77ADF5",
   fieldRingInvalid: "rgba(242, 151, 155, 0.4)",
 } as const satisfies Palette;
 
@@ -266,9 +268,12 @@ export const layout = {
   contentMaxWidth: 720,
   // Meine Woche's grid, whose cells need the room for full names and details (m2-5-week.md).
   weekMaxWidth: 960,
-  weekGridListAtFontScale: 1.35,
+  // From this font scale on, rows stack their label above their value (useLargeText).
+  largeTextAtFontScale: 1.35,
   // The phone the screens are drawn for, 390 points wide.
   phoneWidth: 390,
+  // WCAG 1.4.10's width: 1280 px at 400 % zoom. At it or below, rows stack as at large text.
+  reflowWidth: 320,
 } as const;
 
 // Nested shapes subtract the padding: a card of 28 with padding 8 holds an inner shape of 20.

@@ -8,16 +8,26 @@ import * as Schema from "effect/Schema";
 
 export * as Demo from "./Demo.ts";
 
-/** The students the seed creates in the demo school. */
-export const Persona = Schema.Literals(["lena", "tom"]);
+/**
+ * The students the seed creates in the demo school: Lena in Jahrgang 11, Tom in 12 and Mia in 13,
+ * the Abitur's year.
+ */
+export const Persona = Schema.Literals(["lena", "tom", "mia"]);
 
 export type Persona = typeof Persona.Type;
+
+/** Each persona's first name, as the app and the notebook's profile show it. */
+export const names: Readonly<Record<Persona, string>> = { lena: "Lena", tom: "Tom", mia: "Mia" };
 
 /** The domain of the demo accounts' addresses, a domain of ours. */
 export const emailDomain = "demo.studienbuch.app";
 
 /** Each persona's account id. It is fixed, so every seed finds the account again. */
-export const accounts: Readonly<Record<Persona, string>> = { lena: "demo-lena", tom: "demo-tom" };
+export const accounts: Readonly<Record<Persona, string>> = {
+  lena: "demo-lena",
+  tom: "demo-tom",
+  mia: "demo-mia",
+};
 
 /**
  * A password sign-in typed at a demo account's address that the server answered with a persona's

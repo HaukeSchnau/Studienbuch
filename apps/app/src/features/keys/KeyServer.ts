@@ -56,6 +56,9 @@ export class Service extends Context.Service<
     readonly fetchSeals: (
       method: Keys.Method,
     ) => Effect.Effect<Keys.Seals, Unreachable | Keys.SignedOut | Keys.TooManyAttempts>;
+    readonly rotate: (
+      rotation: Keys.Rotation,
+    ) => Effect.Effect<void, Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale>;
     /** The root key the server derives for a demo account (ADR 0027). None for any other account. */
     readonly demoRootKey: Effect.Effect<
       Option.Option<Redacted.Redacted<Uint8Array>>,
@@ -95,6 +98,8 @@ export const layer = Layer.effect(Service)(
         ),
       fetchSeals: (method) =>
         client["Keys.fetchSeals"]({ method }).pipe(Effect.catchTags({ ...unreachable }), inTime),
+      rotate: (rotation) =>
+        client["Keys.rotate"]({ rotation }).pipe(Effect.catchTags({ ...unreachable }), inTime),
       demoRootKey: client["Demo.rootKey"]().pipe(
         Effect.map(({ rootKey }) => Option.some(Redacted.make(rootKey))),
         Effect.catchTags({

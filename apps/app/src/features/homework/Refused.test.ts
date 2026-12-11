@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { CivilTime, Homework, Notebook } from "@stu/core";
+import { CivilTime, Course, Homework, Notebook } from "@stu/core";
 import * as Schema from "effect/Schema";
 
 import { Refused } from "./Refused.ts";
@@ -12,6 +12,8 @@ const today = Schema.decodeSync(CivilTime.PlainDate)("2026-11-16");
 // The args as the outbox stores them: encoded by the mutator's own JSON codec.
 const encodeSetDone = Schema.encodeSync(Homework.setDone.args);
 const encodeUpdate = Schema.encodeSync(Homework.update.args);
+const encodeDelete = Schema.encodeSync(Homework.delete.args);
+const encodeCreate = Schema.encodeSync(Homework.create.args);
 
 describe("Refused.change", () => {
   it.each([
@@ -35,5 +37,71 @@ describe("Refused.change", () => {
     ],
   ])("names the homework for %s", (_, name, args, line) => {
     assert.strictEqual(Refused.change({ name, args }, titles), line);
+  });
+});
+
+describe("Refused.canRetry", () => {
+  const gone = Homework.Id.make("6f9619ff-8b86-4011-b42d-00c04fc964ff");
+
+  it.each([
+    [
+      "a tick of homework still here",
+      Homework.setDone.name,
+      encodeSetDone({ notebook, id, doneOn: today }),
+      true,
+    ],
+    [
+      "a tick of homework deleted since",
+      Homework.setDone.name,
+      encodeSetDone({ notebook, id: gone, doneOn: today }),
+      false,
+    ],
+    [
+      "an update of homework deleted since",
+      Homework.update.name,
+      encodeUpdate({ notebook, id: gone }),
+      false,
+    ],
+    [
+      "a delete of homework deleted since",
+      Homework.delete.name,
+      encodeDelete({ notebook, id: gone }),
+      false,
+    ],
+    [
+      "a new homework",
+      Homework.create.name,
+      encodeCreate({
+        notebook,
+        id: gone,
+        courseId: Course.Id.make("c-1"),
+        title: Homework.Title.make("Referat"),
+        dueOn: today,
+      }),
+      true,
+    ],
+  ])("offers a retry for %s: %s", (_, name, args, retryable) => {
+    assert.strictEqual(Refused.canRetry({ name, args }, titles), retryable);
+  });
+});
+
+describe("Refused.kept", () => {
+  const gone = Homework.Id.make("6f9619ff-8b86-4011-b42d-00c04fc964ff");
+  const description = Homework.Description.make("Seite 12, Aufgabe 3");
+
+  it.each([
+    [
+      "an edit of homework deleted since",
+      encodeUpdate({ notebook, id: gone, description }),
+      description,
+    ],
+    ["an edit of homework still here", encodeUpdate({ notebook, id, description }), undefined],
+    [
+      "an edit that removed the description",
+      encodeUpdate({ notebook, id: gone, description: null }),
+      undefined,
+    ],
+  ])("keeps the typed description for %s", (_, args, kept) => {
+    assert.strictEqual(Refused.kept({ name: Homework.update.name, args }, titles), kept);
   });
 });

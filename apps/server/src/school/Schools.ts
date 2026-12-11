@@ -32,6 +32,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { Database } from "../infra/database/Database.ts";
 
 export * as Schools from "./Schools.ts";
 
@@ -208,6 +209,9 @@ export const holdSpaces = Effect.fn("Schools.holdSpaces")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const key = `studienbuch.school:${school}`;
+
+  // Whoever waits for a publish, such as a sign-up's admission, waits it out.
+  yield* Database.waitLonger;
 
   yield* mode === "update"
     ? sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`
@@ -515,6 +519,10 @@ export interface SimpleSubject {
 /** The one course of a {@link simple} school's subject, such as `ma-1`. */
 export const simpleCourse = (subject: string) => Course.Id.make(`${subject}-1`);
 
+/** A {@link simple} school's term for a half of `year`, such as `2026-1`. */
+export const simpleTerm = (year: SchoolYear.Id, half: SchoolYear.Half) =>
+  Term.Id.make(`${year}-${half.number}`);
+
 /**
  * A school for the demo and the dev shortcuts: the usual school year around `today` with its two
  * halves as terms (`2026-1`, `2026-2`), no classes, and one course per subject offered in both
@@ -529,7 +537,7 @@ export const simple = Effect.fn("Schools.simple")(function* (options: {
   readonly subjects: ReadonlyArray<SimpleSubject>;
 }) {
   const year = SchoolYear.around(options.today);
-  const termId = (half: SchoolYear.Half) => Term.Id.make(`${year.id}-${half.number}`);
+  const termId = (half: SchoolYear.Half) => simpleTerm(year.id, half);
 
   const terms = yield* Effect.forEach(
     year.halves,

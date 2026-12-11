@@ -144,10 +144,19 @@ in
     exec = "exec node_modules/.bin/vp dev --host 127.0.0.1 --port ${port "web"} --strictPort";
   };
 
+  # Metro holds about 1 GB from its start, half of a dev instance, and up to eight agents share a
+  # host. So it starts only on request, `devenv processes start app && devenv processes wait`, and
+  # until then the server answers `/app` with that command (DevServers.ts).
   processes.app = {
+    start.enable = false;
     ports.http.allocate = block + 2;
     cwd = "${root}/apps/app";
     exec = "exec node_modules/.bin/expo start --port ${port "app"}";
+    # So `devenv processes wait` returns once Metro answers.
+    ready.http.get = {
+      port = config.processes.app.ports.http.value;
+      path = "/status";
+    };
     env = {
       EXPO_NO_TELEMETRY = "1";
       EXPO_OFFLINE = "1";

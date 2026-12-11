@@ -1,3 +1,5 @@
+export { Absence } from "./absences/Absence.ts";
+
 export { Inactivity } from "./account/Inactivity.ts";
 
 export { CivilTime } from "./civil-time/CivilTime.ts";
@@ -19,6 +21,8 @@ export { Homework } from "./homework/Homework.ts";
 export { HomeworkDates } from "./homework/HomeworkDates.ts";
 
 export { CourseHistory } from "./notebook/CourseHistory.ts";
+
+export { DeviceName } from "./notebook/DeviceName.ts";
 
 export { Enrollment } from "./notebook/Enrollment.ts";
 

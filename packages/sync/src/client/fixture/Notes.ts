@@ -23,6 +23,7 @@ export const School = Sync.spaceKind("school", {
 
 export const Note = Sync.table("Note", {
   class: "encrypted",
+  ids: "random",
   fields: { title: Schema.String, done: Schema.optional(Schema.Boolean) },
   indexes: ["title"],
   writableBy: { notebook: ["owner"] },
@@ -34,9 +35,15 @@ export const Note = Sync.table("Note", {
  */
 export const Pin = Sync.table("Pin", {
   class: "encrypted",
+  ids: "random",
   fields: { title: Schema.String },
   writableBy: { notebook: ["owner"] },
 });
+
+/** The fixture's random ids are short names such as `n1`, which the brands alone tell apart. */
+export const NoteId = Schema.String.pipe(Schema.brand("NoteId"));
+
+export const PinId = Schema.String.pipe(Schema.brand("PinId"));
 
 export const Choice = Sync.table("Choice", {
   class: "readable",
@@ -62,7 +69,7 @@ export class NotOffered extends Schema.TaggedError<NotOffered, { readonly brand:
   { course: Schema.String },
 ) {}
 
-const NoteArgs = Schema.Struct({ notebook: Schema.String, id: Schema.String });
+const NoteArgs = Schema.Struct({ notebook: Schema.String, id: NoteId });
 
 export const create = Sync.mutator("note.create", {
   version: 1,
@@ -100,7 +107,7 @@ export const remove = Sync.mutator("note.remove", {
 
 export const pin = Sync.mutator("pin.create", {
   version: 1,
-  args: Schema.Struct({ ...NoteArgs.fields, title: Schema.String }),
+  args: Schema.Struct({ notebook: Schema.String, id: PinId, title: Schema.String }),
   writes: [Pin],
   spaces: (args) => [args.notebook],
   run: Effect.fn("Notes.pin")(function* (args) {
@@ -161,7 +168,7 @@ export const comment = Sync.mutator("choice.comment", {
 /** Creates many notes at once: a sealed command that can write more rows than one may carry. */
 export const createMany = Sync.mutator("note.createMany", {
   version: 1,
-  args: Schema.Struct({ notebook: Schema.String, ids: Schema.Array(Schema.String) }),
+  args: Schema.Struct({ notebook: Schema.String, ids: Schema.Array(NoteId) }),
   writes: [Note],
   spaces: (args) => [args.notebook],
   run: Effect.fn("Notes.createMany")(function* (args) {
