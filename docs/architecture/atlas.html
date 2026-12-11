@@ -763,7 +763,7 @@ svg .st { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
   <h2><span class="n">17</span>Worth your attention</h2>
   <p>Things I found surprising while reading, with what I'd do about them.</p>
   <ul class="findings">
-    <li><b>On the web, a copied browser profile still opens the notebook.</b>The account's SQLite in OPFS is encrypted like the phones' (ADR 0033), and the keychain seals its key, the root key and the device seed under a non-extractable WebCrypto key in IndexedDB. Chromium and Firefox write that WebCrypto key into the profile as raw bytes, so a copy of the whole profile reads today's notebook, and through <code>sync_space_key</code> every row written later, because key rotation isn't built. The database files alone open nothing. Closing the rest needs a secret the student gives at each start, such as a passkey's PRF.</li>
+    <li><b>On the web, a copied browser profile still opens the notebook.</b>The account's SQLite in OPFS is encrypted like the phones' (ADR 0038), and the keychain seals its key, the root key and the device seed under a non-extractable WebCrypto key in IndexedDB. Chromium and Firefox write that WebCrypto key into the profile as raw bytes, so a copy of the whole profile reads today's notebook, and through <code>sync_space_key</code> every row written later, because key rotation isn't built. The database files alone open nothing. Closing the rest needs a secret the student gives at each start, such as a passkey's PRF.</li>
     <li><b>The simulation never seals.</b>It runs with <code>sealing = false</code>, so the engine's own encrypted path (sealing at push, Stale and re-seal, opening on pull) isn't exercised there, and the plaintext invariant only ever sees forged markers. The flag's comment still says the engine sends no <code>Seal</code> yet, which stopped being true when <code>Sealing.ts</code> landed. The encrypted path is the one that matters most for privacy.</li>
     <li><b>E2E doesn't run in CI.</b>No E2E runner exists yet although 74 scenario contracts are accepted. The browser tests run in CI (<code>test-app-browser</code>), in the CI shell's Chromium and Firefox, which an E2E job can use as well.</li>
     <li><b>Some security state lives only in memory.</b>Rate limits and session revocations are per process. A restart clears every limit. A second server process would miss revocations, so a revoked session's sockets there stay open until that connection checks its session again, 4 to 6 minutes later.</li>
@@ -1549,7 +1549,7 @@ const INFO = {
 
   "a-core": { i: "p-core" },
 
-  "i-sqlite": { t: "SQLite on every device", k: "infra", d: ["iOS and Android: SQLCipher through expo-sqlite, each database with its own random key in the keychain. The web: Effect's wasm client in a worker, each database in its own OPFS directory, encrypted in SQLCipher's format by SQLite3 Multiple Ciphers with a key from the keychain (ADR 0033); a public computer or a private window keeps it in memory.", "One tab owns a device's database (Web Locks); other tabs park until \"Hier verwenden\"."], f: ["apps/app/src/infra/sqlite/database.ts", "apps/app/src/infra/sqlite/database.web.ts", "apps/app/src/infra/sqlite/opfs.worker.ts", "apps/app/src/infra/device/TabOwner.ts"], a: [13, 14, 33] },
+  "i-sqlite": { t: "SQLite on every device", k: "infra", d: ["iOS and Android: SQLCipher through expo-sqlite, each database with its own random key in the keychain. The web: Effect's wasm client in a worker, each database in its own OPFS directory, encrypted in SQLCipher's format by SQLite3 Multiple Ciphers with a key from the keychain (ADR 0038); a public computer or a private window keeps it in memory.", "One tab owns a device's database (Web Locks); other tabs park until \"Hier verwenden\"."], f: ["apps/app/src/infra/sqlite/database.ts", "apps/app/src/infra/sqlite/database.web.ts", "apps/app/src/infra/sqlite/opfs.worker.ts", "apps/app/src/infra/device/TabOwner.ts"], a: [13, 14, 38] },
 
   "i-keychain": { t: "Keychain", k: "key", d: ["Secrets that never leave the device: the root key, the device seed, a pending key, the bearer tokens, and a card-first sign-up's card until its session is kept (<code>DeviceSessions</code>). iOS keychain and Android Keystore storage through SecureStore; in a browser, IndexedDB with each value sealed under a non-extractable WebCrypto key. The content security policy on <code>/app</code> keeps foreign scripts out."], f: ["apps/app/src/infra/keychain/Keychain.ts", "apps/app/src/infra/keychain/DeviceSessions.ts", "apps/app/src/infra/keychain/IndexedDbKeychain.ts", "apps/app/src/infra/keychain/SecureStoreKeychain.ts"], a: [22] },
 
@@ -1686,9 +1686,9 @@ const INFO = {
 
   "k-ask": { t: "ASK, the sealing key", k: "key", d: ["An X-Wing key pair (post-quantum hybrid KEM), derived from R. Other members box space keys to its public half; only this account's devices can open those boxes."], f: ["packages/e2ee/src/accounts/AccountKey.ts", "packages/e2ee/src/suite/Primitives.ts"], a: [24] },
 
-  "k-space": { t: "Space keys", k: "key", d: ["Each encrypted space has one 32-byte key per epoch. The device that writes a notebook first makes epoch 0 and boxes it to its own account. Opened keys live in <code>sync_space_key</code> in the account's database.", "On the web that database is encrypted, but a copied browser profile holds its key as well (ADR 0033)."], f: ["packages/e2ee/src/space-keys/SpaceKey.ts", "packages/sync/src/client/Keyring.ts", "packages/sync/src/client/EngineTables.ts"], a: [24] },
+  "k-space": { t: "Space keys", k: "key", d: ["Each encrypted space has one 32-byte key per epoch. The device that writes a notebook first makes epoch 0 and boxes it to its own account. Opened keys live in <code>sync_space_key</code> in the account's database.", "On the web that database is encrypted, but a copied browser profile holds its key as well (ADR 0038)."], f: ["packages/e2ee/src/space-keys/SpaceKey.ts", "packages/sync/src/client/Keyring.ts", "packages/sync/src/client/EngineTables.ts"], a: [24] },
 
-  "k-plain": { t: "Plaintext rows on the device", k: "read", d: ["Content exists in plaintext only on devices: in base_row, pending_row and the outbox. SQLCipher's format encrypts the file at rest on phones and in OPFS, but on the web a copy of the whole browser profile holds the key too."], f: ["packages/sync/src/client/DeviceSchema.ts", "packages/sync/src/client/EngineTables.ts"], a: [13, 22, 33] },
+  "k-plain": { t: "Plaintext rows on the device", k: "read", d: ["Content exists in plaintext only on devices: in base_row, pending_row and the outbox. SQLCipher's format encrypts the file at rest on phones and in OPFS, but on the web a copy of the whole browser profile holds the key too."], f: ["packages/sync/src/client/DeviceSchema.ts", "packages/sync/src/client/EngineTables.ts"], a: [13, 22, 38] },
 
   "k-seed": { t: "Device seed", k: "key", d: ["32 random bytes in the keychain (<code>device-seed</code>). They derive this device's own wrapper key pair, so the server keeps R sealed to this device too. A public computer has none."], f: ["packages/e2ee/src/recovery/Wrapper.ts"], a: [26] },
 
@@ -1884,7 +1884,7 @@ const WALK = {
     {
       at: "a-sqlite", form: "plain", token: "Arbeitsblatt S. 42",
       title: "One local transaction, and it shows at once",
-      text: ["The row lands in <code>pending_row</code> and the command in <code>sync_outbox</code> in the same transaction. The engine invalidates the Homework table, and every live query on it runs again. No network yet.", "At rest: SQLCipher on phones, SQLCipher's format in OPFS in a browser (ADR 0033)."],
+      text: ["The row lands in <code>pending_row</code> and the command in <code>sync_outbox</code> in the same transaction. The engine invalidates the Homework table, and every live query on it runs again. No network yet.", "At rest: SQLCipher on phones, SQLCipher's format in OPFS in a browser (ADR 0038)."],
       where: ["packages/sync/src/client/Outbox.ts", "packages/sync/src/client/DeviceSchema.ts"],
       tables: "pending_row, sync_outbox",
       data: 'pending_row: { tbl: "Homework", id: "c1a9…",\n  data: {"courseId":"ma-23","dueOn":"2026-11-12",\n         "title":"Arbeitsblatt S. 42"} }\nsync_outbox: { mutation_id: 7, mode: "Seal",\n  name: "homework.create", writes: [draft] }',
@@ -2000,7 +2000,7 @@ const ADR = {
   26: "0026-recovery-methods-are-key-pairs", 27: "0027-demo-accounts-have-server-derived-keys",
   28: "0028-sessions-and-the-sync-connection",
   31: "0031-account-deletion-leaves-token-hashes", 32: "0032-tsrs-type-checks",
-  33: "0033-the-web-database-encrypted-at-rest",
+  38: "0038-the-web-database-encrypted-at-rest",
 };
 const KIND = {
   read: "Readable: plaintext the server may read",
