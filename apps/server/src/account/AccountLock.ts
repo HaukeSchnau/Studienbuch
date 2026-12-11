@@ -1,7 +1,8 @@
 /**
- * An account's lock, taken first by every path that writes its rows: an advisory lock on its id,
- * shared, or exclusive to delete the account, replace a login or admit it to a school, so Better
- * Auth's own pool joins no cycle. Row locks follow in one order: logins, user row, newest key.
+ * An account's lock, taken before its rows by every path that writes them, in the order of
+ * `docs/internals/sign-up-locks.md`: an advisory lock on its id, shared, or exclusive to delete
+ * the account, replace a login or admit it to a school, so Better Auth's own pool joins no cycle.
+ * Row locks follow in one order: logins, user row, newest key.
  */
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

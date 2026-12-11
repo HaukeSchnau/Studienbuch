@@ -44,6 +44,7 @@ import { Database } from "../infra/database/Database.ts";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { Mail } from "../infra/mail/Mail.ts";
 import { Rpc } from "../routes/Rpc.ts";
+import { AccessCodes } from "../school/AccessCodes.ts";
 
 const publicUrl = "http://localhost:3000";
 
@@ -623,38 +624,72 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
       }),
     );
 
-    it.effect("waits out a publish that holds the account's school past the pool's limits", () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`insert into space (id, kind) values ('held-school', 'school')`;
+    it.effect(
+      "a deletion, and a reset of a sign-up that shares its reservation, wait out a publish past the pool's limits",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`insert into space (id, kind) values ('held-school', 'school')`;
 
-        yield* sql`
+          yield* sql`
           insert into auth_user (id, name, email, "emailVerified")
           values ('held-ida', '', 'held-ida@example.org', true)
         `;
 
-        yield* sql`
+          yield* sql`
           insert into space_member (space_id, account_id, role) values ('held-school', 'held-ida', 'reader')
         `;
 
-        // As a publish holds its school's space for its whole run.
-        const { release } = yield* DatabaseTesting.holding(
-          sql`select 1 from space where id = 'held-school' for no key update`,
-        );
+          // Ida's code use, with which Ole's unconfirmed sign-up of a mistyped address came too.
+          const [code] = yield* sql<{ readonly id: string }>`
+          insert into access_code (school_id, kind, secret_hash, max_uses, uses)
+          values ('held-school', 'student', 'held-code', 30, 1) returning id
+        `;
 
-        const deleting = yield* Effect.forkChild(Deletion.run("held-ida"));
+          const [reservation] = yield* sql<{ readonly id: string }>`
+          insert into access_reservation (code_id, token_hash, expires_at, spent_at, spent_by)
+          values (${code?.id}, 'held-token', now() + interval '1 hour', now(), 'held-ida')
+          returning id
+        `;
 
-        // A deletion that gave up fails the race with the pool's lock timeout.
-        yield* Effect.raceFirst(
-          DatabaseTesting.waitedFor(1, Database.limits.lock + 1_000),
-          Effect.asVoid(Fiber.join(deleting)),
-        );
+          yield* sql`
+          insert into auth_user (id, name, email, "emailVerified")
+          values ('held-ole', '', 'held-ole@example.org', false)
+        `;
 
-        yield* release;
-        yield* Fiber.join(deleting);
+          yield* sql`
+          insert into access_sign_up (account_id, reservation_id, password_hash)
+          values ('held-ole', ${reservation?.id}, 'hash-ole')
+        `;
 
-        expect(yield* sql`select 1 from auth_user where id = 'held-ida'`).toEqual([]);
-      }),
+          // As a publish holds its school's space for its whole run.
+          const { release } = yield* DatabaseTesting.holding(
+            sql`select 1 from space where id = 'held-school' for no key update`,
+          );
+
+          const deleting = yield* Effect.forkChild(Deletion.run("held-ida"));
+          yield* DatabaseTesting.someoneWaits;
+          // Ole asks for a reset meanwhile, which waits for the reservation the deletion holds.
+          const forgetting = yield* Effect.forkChild(AccessCodes.forgetSignUpPasswords("held-ole"));
+
+          const both = Effect.all([Fiber.join(deleting), Fiber.join(forgetting)], {
+            concurrency: 2,
+          });
+
+          // A path that gave up fails the race with the pool's lock timeout.
+          yield* Effect.raceFirst(
+            DatabaseTesting.waitedFor(2, Database.limits.lock + 1_000),
+            Effect.asVoid(both),
+          );
+
+          yield* release;
+          yield* both;
+
+          expect({
+            ida: yield* sql`select 1 from auth_user where id = 'held-ida'`,
+            ole: yield* sql`select password_hash as hash from access_sign_up where account_id = 'held-ole'`,
+          }).toEqual({ ida: [], ole: [{ hash: null }] });
+        }),
     );
 
     it.effect(
