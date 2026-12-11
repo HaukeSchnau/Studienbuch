@@ -65,6 +65,9 @@ export function Field({
   const hintId = useId();
   const readOnly = input.readOnly === true || input.editable === false;
 
+  // A focused pill field is ringed solid, in red when invalid; an invalid one keeps a faint red ring.
+  const ring = invalid ? color.danger : color.fieldRing;
+
   // A read-only field takes no input, so it keeps the faint hairline rather than a field's edge.
   const edge = invalid
     ? color.danger
@@ -103,11 +106,12 @@ export function Field({
                   styles.pill,
                   {
                     backgroundColor: color.fieldFill,
-                    borderColor: color.fieldEdge,
+                    borderColor: focus.focused ? ring : color.fieldEdge,
                     color: color.ink,
-                    boxShadow:
-                      invalid || focus.focused
-                        ? `0 0 0 3px ${invalid ? color.fieldRingInvalid : color.fieldRing}`
+                    boxShadow: focus.focused
+                      ? `0 0 0 3px ${ring}`
+                      : invalid
+                        ? `0 0 0 3px ${color.fieldRingInvalid}`
                         : "none",
                   },
                   focus.focused ? styles.pillFocused : null,

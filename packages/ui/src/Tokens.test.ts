@@ -52,6 +52,10 @@ const pairs = (palette: Tokens.Palette, scheme: Tokens.Scheme) =>
     // A field fills with the canvas and sits on a card.
     ["fieldEdge on surface", palette.fieldEdge, palette.surface, edge],
     ["fieldEdge on canvas", palette.fieldEdge, palette.canvas, edge],
+    // The focus ring around a pill field or a code box, red on an invalid field.
+    ["fieldRing on surface", palette.fieldRing, palette.surface, edge],
+    ["fieldRing on canvas", palette.fieldRing, palette.canvas, edge],
+    ["danger on surface", palette.danger, palette.surface, edge],
     ...Object.entries(Tokens.subject).flatMap(([slot, colors]) => {
       const [text, tint] =
         scheme === "light" ? [colors.text, colors.tint] : [colors.textDark, colors.tintDark];

@@ -66,7 +66,7 @@ export function CodeField({ value, onChangeText }: CodeFieldProps) {
                 styles.box,
                 {
                   backgroundColor: color.fieldFill,
-                  borderColor: color.fieldEdge,
+                  borderColor: active ? color.fieldRing : color.fieldEdge,
                   boxShadow: active ? `0 0 0 3px ${color.fieldRing}` : "none",
                 },
               ]}
