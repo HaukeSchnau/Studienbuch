@@ -236,8 +236,13 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
           );
         }
 
-        // A reset ends every session too. Its code answers as a wrong one, whenever it was mailed.
-        if (context.path === "/email-otp/reset-password") {
+        // A reset ends every session too. Its code answers as a wrong one, whenever it was mailed,
+        // and only after the password's length, which Better Auth checks alike for every address.
+        if (
+          context.path === "/email-otp/reset-password" &&
+          lengthProblem(textOf(context.body?.password), context.context.password.config) ===
+            undefined
+        ) {
           return callbacks.isDemoAddress(emailIn(context.body)).then((demo) =>
             demo
               ? // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.

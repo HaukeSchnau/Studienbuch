@@ -1037,6 +1037,16 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             body: { email, otp: code, password: "ganz-neu-4567" },
           });
 
+          // A password too short gets the same answer for every address, the demo's too.
+          const tooShort = yield* Effect.forEach(
+            [email, "nobody.here@example.org"],
+            (address) =>
+              call("POST", "/email-otp/reset-password", {
+                body: { email: address, otp: code, password: "kurz" },
+              }),
+            { concurrency: 1 },
+          );
+
           const signedOut = yield* call("POST", "/sign-out", { body: {}, token: first });
 
           const again = yield* call("POST", "/sign-in/email", { body: { email, password } });
@@ -1055,6 +1065,10 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           assert.strictEqual(
             `${reset.status} ${reset.text}`,
             `400 {"message":"Invalid OTP","code":"INVALID_OTP"}`,
+          );
+          assert.deepStrictEqual(
+            tooShort.map((answer) => `${answer.status} ${answer.text}`),
+            tooShort.map(() => `400 {"message":"Password too short","code":"PASSWORD_TOO_SHORT"}`),
           );
           assert.isTrue(Option.isSome(yield* resolver.resolve(bearer(second.token ?? ""))));
           assert.strictEqual(signedOut.status, 200);
