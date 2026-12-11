@@ -67,8 +67,8 @@ export interface Mutation {
 /**
  * Why a command never entered the outbox: the mutator's own refusal, a `Tx` error, a space the
  * device doesn't know or a role that may not write there, arguments its codec refuses, a bound of
- * `Bounds` the server would refuse it for, a sealed row larger than the server stores, or a sealed
- * row the device can't open.
+ * `Bounds` the server would refuse it for, a sealed row larger than the server stores, a sealed
+ * row the device can't open, or one under the id of another encrypted table's row.
  */
 export type MutateError<E> =
   | E
@@ -78,7 +78,7 @@ export type MutateError<E> =
   | Refusal.InvalidArgs
   | Refusal.TooLarge
   | Refusal.BadEnvelope
-  | Refusal.Unreadable;
+  | Refusal.Device;
 
 export interface Status {
   /** Whether the engine has a connection to the server. */
@@ -401,7 +401,8 @@ export const make = Effect.fnUntraced(function* (
 
     // A sealed command keeps its rows as drafts for the push, which seals them. The server checks
     // the bounds on their number and ids first and the size of each sealed row later.
-    const writes = entry.mode === "Seal" ? yield* Sealing.drafts(rows, Outbox.lastWriter) : null;
+    const writes =
+      entry.mode === "Seal" ? yield* Sealing.drafts(definition, rows, Outbox.lastWriter) : null;
 
     if (writes !== null) {
       yield* withinBounds(
