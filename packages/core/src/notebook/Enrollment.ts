@@ -184,23 +184,32 @@ export const unanswered = (
   );
 
 /**
- * Whether `term` ended before the school's day at its import's last read. The school's rows are the
- * one clock the device and the server read alike and no device sets: a date argument would be the
- * device's own claim, which the server runs again unchanged. Before an import published a Stand,
- * as at the dev shortcut's schools, every term stays open.
+ * The school's day at its import's last read, which {@link ended} compares a term's end with. The
+ * school's rows are the one clock the device and the server read alike and no device sets: a date
+ * argument would be the device's own claim. None before an import published a Stand.
  */
+export const lastRead = (
+  school: Pick<School.Row, "timeZone"> | undefined,
+  status: Option.Option<Pick<ImportStatus.Row, "observedAt">>,
+): Option.Option<CivilTime.PlainDate> =>
+  Option.map(status, ({ observedAt }) => School.today(school, DateTime.toEpochMillis(observedAt)));
+
+/**
+ * Whether `term` ended before the {@link lastRead} day. Without one, as at the dev shortcut's
+ * schools, every term stays open.
+ */
+export const endedBy = (
+  term: Pick<Term.Row, "dates">,
+  day: Option.Option<CivilTime.PlainDate>,
+): boolean => Option.exists(day, (each) => CivilTime.order(term.dates.end, each) < 0);
+
+/** Whether `term` ended before the school's {@link lastRead} day, as `set` and `record` read it. */
 export const ended = Effect.fn("Enrollment.ended")(function* (school: School.Id, term: Term.Row) {
   const tx = yield* Tx.Service;
   const status = yield* tx.get(ImportStatus.Row, school, school);
+  const row = yield* tx.get(School.Row, school, school);
 
-  if (Option.isNone(status)) return false;
-
-  const today = School.today(
-    Option.getOrUndefined(yield* tx.get(School.Row, school, school)),
-    DateTime.toEpochMillis(status.value.observedAt),
-  );
-
-  return CivilTime.order(term.dates.end, today) < 0;
+  return endedBy(term, lastRead(Option.getOrUndefined(row), status));
 });
 
 const Args = Schema.Struct({

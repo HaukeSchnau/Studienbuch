@@ -9,7 +9,12 @@ import { Tokens } from "./Tokens.ts";
 export interface PillChoiceProps<A extends string | number | boolean> {
   /** The question, such as "Jahrgang" or "Bist du volljährig?". */
   readonly label: string;
-  readonly options: ReadonlyArray<{ readonly value: A; readonly label: string }>;
+  readonly options: ReadonlyArray<{
+    readonly value: A;
+    readonly label: string;
+    /** A choice that holds nothing yet, such as a Halbjahr without courses: drawn as an outline. */
+    readonly outlined?: boolean;
+  }>;
   readonly value: Option.Option<A>;
   readonly onChange: (value: A) => void;
 }
@@ -43,14 +48,22 @@ export function PillChoice<A extends string | number | boolean>({
               onPress={() => onChange(option.value)}
               style={({ pressed }) => [
                 styles.pill,
-                { backgroundColor: chosen ? color.accent : color.fieldFill },
+                option.outlined === true
+                  ? [styles.outlined, { borderColor: chosen ? color.accent : color.inkSoft }]
+                  : { backgroundColor: chosen ? color.accent : color.fieldFill },
                 pressed ? styles.pressed : null,
               ]}
             >
               <Text
                 variant="callout"
                 weight={chosen ? "semibold" : "regular"}
-                style={{ color: chosen ? color.onAccent : color.ink }}
+                style={{
+                  color: !chosen
+                    ? color.ink
+                    : option.outlined === true
+                      ? color.accent
+                      : color.onAccent,
+                }}
               >
                 {option.label}
               </Text>
@@ -72,5 +85,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  outlined: { borderWidth: 1.5, borderStyle: "dashed" },
   pressed: { transform: [{ scale: Tokens.motion.press.scale }] },
 });

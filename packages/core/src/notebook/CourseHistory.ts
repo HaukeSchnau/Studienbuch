@@ -210,10 +210,10 @@ export const unkept = <A extends Kept>(
  * Each term's Kurswahl while the notebook holds it, and its copy in `kept` once the server deleted
  * it: the terms Noten and the Abitur projection count.
  */
-export const taken = <A extends { readonly termId: string }>(
+export const taken = <A extends { readonly termId: string }, K extends { readonly termId: string }>(
   enrollments: ReadonlyArray<A>,
-  kept: ReadonlyArray<Kept>,
-): ReadonlyArray<A | Kept> => [
+  kept: ReadonlyArray<K>,
+): ReadonlyArray<A | K> => [
   ...enrollments,
   ...kept.filter((each) => !enrollments.some(({ termId }) => termId === each.termId)),
 ];

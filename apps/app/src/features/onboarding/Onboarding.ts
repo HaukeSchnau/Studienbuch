@@ -1,6 +1,7 @@
 import {
   type CivilTime,
   type Course,
+  CourseHistory,
   type CourseOffering,
   Enrollment,
   ExamSubjects,
@@ -55,6 +56,8 @@ export interface SchoolRows {
   readonly subjects: ReadonlyMap<string, Subject.Row>;
   /** One per term at most. */
   readonly enrollments: ReadonlyArray<Enrollment.Row>;
+  /** The notebook's history (`CourseHistory`), which {@link past} starts from. */
+  readonly kept: ReadonlyArray<CourseHistory.Kept>;
 }
 
 /** A refused course choice, to show and then dismiss. */
@@ -96,27 +99,81 @@ export const on = (held: Held, today: CivilTime.PlainDate): Reading =>
       })
     : held;
 
-const termOn = (
+/** What can be chosen in `term`, starting from `enrollment`, else `previous`. */
+const choicesIn = (
   school: SchoolRows,
   { examSubjects }: Student,
+  term: Tx.Entry<Term.Row>,
+  enrollment: Option.Option<Enrollment.Row>,
+  previous: Option.Option<Enrollment.Row>,
+): TermChoices => ({
+  id: Term.Id.make(term.id),
+  name: term.row.name,
+  classes: school.classes.filter((each) => each.schoolYearId === term.row.schoolYearId),
+  offerings: school.offerings.filter((each) => each.termId === term.id),
+  courses: school.courses,
+  subjects: school.subjects,
+  settings: school.settings,
+  examSubjects,
+  enrollment,
+  previous,
+});
+
+const termOn = (
+  school: SchoolRows,
+  student: Student,
   today: CivilTime.PlainDate,
 ): Option.Option<TermChoices> =>
   Option.map(Term.containing(school.terms, today), (term) => {
     const choiceIn = (termId: string) =>
       Arr.findFirst(school.enrollments, (each) => each.termId === termId);
 
-    return {
-      id: Term.Id.make(term.id),
-      classes: school.classes.filter((each) => each.schoolYearId === term.row.schoolYearId),
-      offerings: school.offerings.filter((each) => each.termId === term.id),
-      courses: school.courses,
-      subjects: school.subjects,
-      settings: school.settings,
-      examSubjects,
-      enrollment: choiceIn(term.id),
-      previous: Option.flatMap(Term.previous(school.terms, term), (before) => choiceIn(before.id)),
-    };
+    return choicesIn(
+      school,
+      student,
+      term,
+      choiceIn(term.id),
+      Option.flatMap(Term.previous(school.terms, term), (before) => choiceIn(before.id)),
+    );
   });
+
+/**
+ * The steps for an ended term without a Kurswahl, as Noten's "Kurse eintragen" and "Kurse ändern"
+ * open them: from the courses recorded for it, else from its school year's other term's, as a new
+ * Halbjahr starts from the last one. `None` for a term the school doesn't have.
+ */
+export const past = (held: Held, termId: string): Option.Option<Snapshot> => {
+  if (held._tag !== "Ready") return Option.none();
+
+  const { school, student } = held;
+
+  const taken = CourseHistory.taken(school.enrollments, school.kept).filter(
+    (each) => each.courseIds.length > 0,
+  );
+
+  const choiceIn = (id: string) => Arr.findFirst(taken, (each) => each.termId === id);
+
+  return Option.map(
+    Arr.findFirst(school.terms, (each) => each.id === termId),
+    (term) => ({
+      ...student,
+      term: Option.some(
+        choicesIn(
+          school,
+          student,
+          term,
+          choiceIn(term.id),
+          Arr.findFirst(
+            school.terms.filter(
+              (each) => each.row.schoolYearId === term.row.schoolYearId && each.id !== term.id,
+            ),
+            (each) => Option.isSome(choiceIn(each.id)),
+          ).pipe(Option.flatMap((each) => choiceIn(each.id))),
+        ),
+      ),
+    }),
+  );
+};
 
 /**
  * The name the home greets with: `None` only while the first reading loads. A reading that failed
@@ -220,6 +277,8 @@ export const asksForCard = (snapshot: Snapshot, passed: boolean) =>
 
 export interface TermChoices {
   readonly id: Term.Id;
+  /** Such as "1. Halbjahr 2025/26". */
+  readonly name: string;
   readonly classes: ReadonlyArray<{ readonly id: SchoolClass.Id } & SchoolClass.Row>;
   readonly offerings: ReadonlyArray<CourseOffering.Row>;
   readonly courses: ReadonlyMap<string, Course.Row>;

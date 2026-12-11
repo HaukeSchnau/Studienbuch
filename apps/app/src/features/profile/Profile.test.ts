@@ -10,6 +10,7 @@ const term = Term.Id.make("winter");
 
 const choices = (classId?: string): Onboarding.TermChoices => ({
   id: term,
+  name: "1. Halbjahr 2026/27",
   classes: [
     {
       id: SchoolClass.Id.make("c11"),
