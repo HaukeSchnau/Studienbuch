@@ -36,7 +36,10 @@ export interface HeroProps {
    * can tell when the status bar has left the colour.
    */
   readonly onColourEnd?: ((y: number) => void) | undefined;
-  /** Content that starts on the band, such as cards. Whatever follows the hero starts below it. */
+  /**
+   * Content that starts on the band, such as cards. The colour runs under its top, so the first part
+   * paints its own background, as a card does. Whatever follows the hero starts below it.
+   */
   readonly children?: ReactNode;
 }
 

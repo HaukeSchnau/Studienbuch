@@ -2,6 +2,7 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Term } from "@stu/core";
 import { AbsenceList } from "@stu/domain-ui/absence/AbsenceList";
 import { Button } from "@stu/ui/Button";
+import { Card } from "@stu/ui/Card";
 import { PillChoice } from "@stu/ui/PillChoice";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -86,12 +87,14 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
       ) : (
         <View style={styles.content}>
           {books.length > 1 ? (
-            <PillChoice
-              label="Halbjahr"
-              options={books.map((each) => ({ value: each.id, label: each.name }))}
-              value={Option.some(term.value.id)}
-              onChange={(id) => router.setParams({ halbjahr: id })}
-            />
+            <Card padded>
+              <PillChoice
+                label="Halbjahr"
+                options={books.map((each) => ({ value: each.id, label: each.name }))}
+                value={Option.some(term.value.id)}
+                onChange={(id) => router.setParams({ halbjahr: id })}
+              />
+            </Card>
           ) : null}
           <AbsenceList
             absences={term.value.absences.map((each) =>
