@@ -1,4 +1,4 @@
-import { type CivilTime, type Notebook, Timetable } from "@stu/core";
+import { CivilTime, type Notebook, Timetable } from "@stu/core";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import * as Data from "effect/Data";
@@ -7,6 +7,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
 import { HomeworkState } from "../homework/HomeworkState.ts";
+import { LessonReport } from "./LessonReport.ts";
 import { TimetableState } from "./TimetableState.ts";
 
 // What the lesson sheet shows, put together from the lesson and the notebook's homework, so its
@@ -36,6 +37,8 @@ export type Sheet = Data.TaggedEnum<{
     readonly notebook: Notebook.Id | undefined;
     /** `undefined` while the notebook is locked. */
     readonly add: Add | undefined;
+    /** "Fehler melden": the `mailto:` address of a mail about this lesson (`LessonReport`). */
+    readonly report: string;
   };
 }>;
 
@@ -74,6 +77,10 @@ export const sheet = Atom.family((accountId: string) =>
         add: Option.isSome(notebook)
           ? { courseId: lesson.courseId, dueOn: Option.map(next, (each) => each.date) }
           : undefined,
+        report: LessonReport.mail(
+          lesson,
+          Option.fromNullishOr(reading.weekLabels.get(CivilTime.isoWeek(lesson.date))),
+        ),
       });
     }),
   ),
