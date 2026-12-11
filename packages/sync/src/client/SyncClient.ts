@@ -594,7 +594,17 @@ export const make = Effect.fnUntraced(function* (
       stored?.key_generation === keys.generation;
 
     if (installed) return;
-    yield* withSuite(keyring.unlock(keys));
+    const newer = keys.generation > (stored?.key_generation ?? 0);
+
+    // A newer root key drops the epoch-0 keys this device made for spaces nobody opened yet: an
+    // older generation boxed them, and a server that kept such a box opens it with that key. One
+    // transaction, so no seal falls between the drop and the install.
+    yield* sql.withTransaction(
+      Effect.andThen(
+        newer ? sql`delete from sync_space_key where made_here = 1` : Effect.void,
+        withSuite(keyring.unlock(keys)),
+      ),
+    );
     yield* SubscriptionRef.update(status, (current) => ({ ...current, behind: false }));
     yield* reopenAll;
 

@@ -1229,6 +1229,12 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           const renewed = yield* renewal(eva.keys, eva.record, before.wrappers, [notebook]);
           yield* KeyStore.rotate("eva", browser, renewed.rotation);
 
+          // An older build adds one again at its next sign-in: taken, and not kept.
+          yield* add(
+            browser,
+            Keys.Sealed.make(yield* EmptyPrfWrapper.make("eva-prf-again", "cred-2", renewed.next)),
+          );
+
           const stored = yield* sql<{ readonly id: string }>`
             select id from key_wrapper where account_id = 'eva' order by id
           `;

@@ -677,6 +677,10 @@ export const addWrapper = Effect.fn("KeyStore.addWrapper")(function* (
       yield* admit(account, session, wrapper, replacing ? "update" : "share");
       yield* verify(account, wrapper);
 
+      // An older build's wrapper from an empty PRF output, whose seal the server opens: taken, and
+      // not kept, so `listed` never hides one that `Keys.wrappersPerPasskey` doesn't count.
+      if (yield* Wrapper.fromEmptyPrf(wrapper.statement)) return [];
+
       return yield* store(account, session, wrapper, login, replacing);
     }),
   );

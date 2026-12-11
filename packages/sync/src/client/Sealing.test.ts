@@ -1595,6 +1595,59 @@ describe("Seal", () => {
     ),
   );
 
+  it.effect("a notebook's first key, boxed under an older root key, seals nothing after it", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+        const keys0 = yield* AccountKey.derive(Redacted.make(Devices.rootKey), Devices.actor, 0);
+        const record0 = yield* AccountKey.record(keys0, "first");
+        const keys1 = yield* AccountKey.generate(Devices.actor, 1);
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            const sync = yield* SyncClient.Service;
+            yield* Devices.space("nb-lena", "notebook", "owner");
+            yield* create("n1", "Vorher");
+
+            // The server holds the first write back, as while a renewal is due, and keeps its box.
+            const server = Scripted.scripted({
+              push: [Scripted.retryFirst, Scripted.applyAll],
+              pull: [
+                Scripted.page({ spaces: notebook(0, null), lastMutationId: 0 }),
+                Scripted.page({ spaces: notebook(1, 0), lastMutationId: 2 }),
+              ],
+            });
+
+            yield* replicate(server.remote);
+
+            const first = Option.flatMap(sealOf(server.pushes[0]), (seal) =>
+              Option.fromNullishOr(seal.boxes[0]),
+            );
+
+            if (Option.isNone(first)) return yield* Effect.die("No box");
+            const [kept] = yield* SpaceKey.openBox(first.value, "nb-lena", keys0, record0);
+            yield* sync.unlock(keys1);
+            yield* create("n2", "Danach");
+            yield* replicate(server.remote);
+
+            expect(server.pushes, driver).toHaveLength(2);
+            expect(
+              Option.isNone(
+                yield* openPushed(
+                  server.pushes[1]?.commands ?? [],
+                  "n2",
+                  kept?.key ?? keys0.rootKey,
+                ),
+              ),
+              driver,
+            ).toBe(true);
+          }),
+          a,
+        );
+      }).pipe(Effect.provide(TestCrypto.layer("first-key")), Effect.scoped),
+    ),
+  );
+
   it.effect("a rename behind a `Stale` seals again on the other device's newer row", () =>
     onEachDriver((driver) =>
       Effect.gen(function* () {
