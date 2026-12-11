@@ -63,6 +63,24 @@
       ]
     },
     {
+      "name": "libaegis",
+      "version": null,
+      "license": "MIT",
+      "author": "Frank Denis",
+      "platforms": ["web"],
+      "from": "mc-wa-sqlite.wasm: SQLite3 Multiple Ciphers compiles src/aegis in when HAVE_CIPHER_AEGIS is on, as by default",
+      "texts": ["https://raw.githubusercontent.com/jedisct1/libaegis/0.9.1/LICENSE"]
+    },
+    {
+      "name": "Argon2",
+      "version": "20190702",
+      "license": "CC0-1.0 OR Apache-2.0",
+      "author": "Daniel Dinu, Dmitry Khovratovich, Jean-Philippe Aumasson, Samuel Neves",
+      "platforms": ["web"],
+      "from": "mc-wa-sqlite.wasm: SQLite3 Multiple Ciphers compiles src/argon2 in with AEGIS",
+      "texts": ["https://raw.githubusercontent.com/P-H-C/phc-winner-argon2/20190702/LICENSE"]
+    },
+    {
       "name": "PowerSync SQLite Core",
       "version": "0.5.5",
       "license": "Apache-2.0",
@@ -201,8 +219,11 @@
       "license": "MIT OR NCSA",
       "author": "Emscripten authors",
       "platforms": ["web"],
-      "from": "mc-wa-sqlite.wasm's runtime and C library (EM_VERSION in powersync-ja/wa-sqlite's CI)",
-      "texts": ["https://raw.githubusercontent.com/emscripten-core/emscripten/4.0.9/LICENSE"]
+      "from": "mc-wa-sqlite.wasm's runtime and its C library, musl (EM_VERSION in powersync-ja/wa-sqlite's CI)",
+      "texts": [
+        "https://raw.githubusercontent.com/emscripten-core/emscripten/4.0.9/LICENSE",
+        "https://raw.githubusercontent.com/emscripten-core/emscripten/4.0.9/system/lib/libc/musl/COPYRIGHT"
+      ]
     },
     {
       "name": "react-helmet-async",
@@ -399,6 +420,17 @@
       "texts": ["https://raw.githubusercontent.com/ashleymills/Reachability.swift/v5.2.4/LICENSE"]
     },
     {
+      "name": "LLVM libc++",
+      "version": "NDK 27.1.12297006",
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "author": "LLVM Project",
+      "platforms": ["android"],
+      "from": "libc++_shared.so in the APK, from the NDK (ndkVersion in react-native/gradle/libs.versions.toml, LLVM 18)",
+      "texts": [
+        "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-18.1.0/libcxx/LICENSE.TXT"
+      ]
+    },
+    {
       "name": "AndroidX",
       "version": null,
       "license": "Apache-2.0",
@@ -520,11 +552,14 @@
     {
       "name": "OkHttp",
       "version": "4.9.2",
-      "license": "Apache-2.0",
+      "license": "Apache-2.0 AND MPL-2.0",
       "author": "Square, Inc.",
       "platforms": ["android"],
-      "from": "Gradle com.squareup.okhttp3:*",
-      "texts": ["https://raw.githubusercontent.com/square/okhttp/parent-4.9.2/LICENSE.txt"]
+      "from": "Gradle com.squareup.okhttp3:*; its publicsuffixes.gz is the Public Suffix List (MPL-2.0)",
+      "texts": [
+        "https://raw.githubusercontent.com/square/okhttp/parent-4.9.2/LICENSE.txt",
+        "https://raw.githubusercontent.com/square/okhttp/parent-4.9.2/okhttp/src/main/resources/okhttp3/internal/publicsuffix/NOTICE"
+      ]
     },
     {
       "name": "Okio",

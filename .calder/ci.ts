@@ -127,11 +127,13 @@ const tests = [
     tests: [
       "src/**/*.test.ts",
       "modules/**/*.test.ts",
+      "licenses/**/*.test.ts",
       "app.config.test.ts",
       "!src/**/*.browser.test.ts",
     ],
+    // The licence check reads native.json from disk and asks autolinking about the installed packages.
     inputs: Files.union(
-      Files.of("apps/app/vite.config.ts"),
+      Files.of("apps/app/vite.config.ts", "apps/app/licenses/native.json", "pnpm-lock.yaml"),
       Files.imports("apps/app/app.config.ts"),
       Files.glob("apps/app/src/app/**"),
     ),

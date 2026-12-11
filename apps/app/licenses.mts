@@ -81,11 +81,7 @@ for (const entry of NodeFS.readdirSync(out, { recursive: true, withFileTypes: tr
 
   const file = NodePath.join(entry.parentPath, entry.name);
 
-  if (entry.name.endsWith(".wasm")) {
-    const asset = NodePath.relative(NodePath.join(out, "assets"), file);
-
-    wasm.push(NodePath.join(root, asset.replace(/^__node_modules\//u, "node_modules/")));
-  }
+  if (entry.name.endsWith(".wasm")) wasm.push(NodePath.relative(out, file));
 
   if (!entry.name.endsWith(".map")) continue;
 
@@ -130,7 +126,14 @@ const readManifest = (dir: string) =>
 // goes unlisted. docs/internals/licenses.md says how to find what it compiles in.
 const unreviewed = NativeLicenses.unreviewed([
   ...modules.map((each) => each.name),
-  ...wasm.flatMap((file) => packageDir(file) ?? []).map((dir) => readManifest(dir).name),
+  ...wasm.map((asset) => {
+    const dir = asset.startsWith("assets/__node_modules/")
+      ? packageDir(NodePath.join(root, asset.slice("assets/__".length)))
+      : undefined;
+
+    // A wasm file of our own, from public/ or a workspace package, is reviewed by its path.
+    return dir === undefined ? asset : readManifest(dir).name;
+  }),
 ]);
 
 if (unreviewed.length > 0) {
