@@ -49,13 +49,9 @@ export class Service extends Context.Service<
       "added" | "staged",
       Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale | Keys.NotFresh
     >;
-    /**
-     * The read-back of the card this session staged with `login`, sent as `wrapper` under the
-     * device's current key (`Keys.confirmCard`).
-     */
+    /** The read-back of the card this session staged with `login` (`Keys.confirmCard`). */
     readonly confirmCard: (
       login: Redacted.Redacted,
-      wrapper: Keys.Sealed,
     ) => Effect.Effect<void, Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale>;
     readonly fetchSeals: (
       method: Keys.Method,
@@ -95,8 +91,8 @@ export const layer = Layer.effect(Service)(
           Effect.catchTags({ ...unreachable }),
           inTime,
         ),
-      confirmCard: (login, wrapper) =>
-        client["Keys.confirmCard"]({ login: Redacted.value(login), wrapper }).pipe(
+      confirmCard: (login) =>
+        client["Keys.confirmCard"]({ login: Redacted.value(login) }).pipe(
           Effect.catchTags({ ...unreachable }),
           inTime,
         ),

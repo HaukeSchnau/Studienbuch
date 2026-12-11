@@ -1,0 +1,18 @@
+{
+  "name": "@stu/sqlite-wasm",
+  "version": "2.0.11",
+  "private": true,
+  "description": "wa-sqlite with SQLite3 Multiple Ciphers for the web app, as nix/sqlite-wasm.nix builds it",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./mc-wa-sqlite.mjs": {
+      "types": "./mc-wa-sqlite.d.mts",
+      "default": "./mc-wa-sqlite.mjs"
+    },
+    "./mc-wa-sqlite.wasm": "./mc-wa-sqlite.wasm"
+  },
+  "scripts": {
+    "update": "out=$(nix build --no-link --print-out-paths ../..#packages.x86_64-linux.sqliteWasm) && install -m 644 \"$out\"/* ."
+  }
+}

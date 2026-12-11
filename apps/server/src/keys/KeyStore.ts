@@ -475,12 +475,49 @@ export const renewalDue = Effect.fn("KeyStore.renewalDue")(function* (account: s
   return due !== undefined;
 });
 
-/** What `Keys.state` answers: the chain, the wrappers a renewal seals to, and whether one is due. */
+/**
+ * The account's stagings of new cards that wait for their read-back, each with the session that
+ * staged it: every one (`all`), and the newest of each card (`newest`). A card staged again from a
+ * new session, as after "Kurz bestätigen", has two while the old session lasts.
+ */
+const stagedCards = Effect.fn("KeyStore.stagedCards")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{
+    readonly session: string;
+    readonly statement: typeof statementJson.Encoded;
+  }>`
+    select p.session_id as session, p.statement from pending_card p
+    join auth_session s on s.id = p.session_id
+    where s."userId" = ${account}
+    order by p.created_at, p.session_id
+  `;
+
+  const all = yield* Effect.forEach(
+    rows,
+    (row) => Effect.map(decodeStatement(row.statement), (statement) => ({ ...row, statement })),
+    { concurrency: 1 },
+  );
+
+  return { all, newest: [...new Map(all.map((card) => [card.statement.id, card])).values()] };
+});
+
+/**
+ * What `Keys.state` answers: the chain, the wrappers and staged cards a renewal seals to, and
+ * whether one is due. A card a renewal by an older server left under an older generation doesn't
+ * wait any more (`confirmCard`).
+ */
 export const state = Effect.fn("KeyStore.state")(function* (account: string) {
+  const chain = yield* records(account);
+  const newest = chain.at(-1)?.generation;
+
   return Keys.State.make({
-    records: yield* records(account),
+    records: chain,
     wrappers: yield* listed(account),
     renewal: yield* renewalDue(account),
+    staged: (yield* stagedCards(account)).newest
+      .map((card) => card.statement)
+      .filter((statement) => statement.endorsedGeneration === newest),
   });
 });
 
@@ -503,8 +540,21 @@ export const removed = Effect.fn("KeyStore.removed")(function* (account: string)
 
 /**
  * Takes the account (`AccountLock.hold`) and the caller's session (`holdSession`) in the caller's
- * transaction. A passkey or card also needs the session to be at most `Keys.freshSignInMinutes`
- * old, so a thief with an unlocked phone can't quietly add one.
+ * transaction, so a removal or a sign-out of that session waits for it or came first.
+ */
+const holdCaller = Effect.fn("KeyStore.holdCaller")(function* (
+  account: string,
+  session: string,
+  mode: AccountLock.Mode,
+) {
+  if (!(yield* AccountLock.hold(account, mode))) return yield* Keys.SignedOut.make();
+
+  if (!(yield* holdSession(account, session))) return yield* Keys.SignedOut.make();
+});
+
+/**
+ * Holds the caller (`holdCaller`) for a new wrapper. A passkey or card also needs the session to be
+ * at most `Keys.freshSignInMinutes` old, so a thief with an unlocked phone can't quietly add one.
  */
 const admit = Effect.fn("KeyStore.admit")(function* (
   account: string,
@@ -512,9 +562,7 @@ const admit = Effect.fn("KeyStore.admit")(function* (
   wrapper: Keys.Sealed,
   mode: AccountLock.Mode,
 ) {
-  if (!(yield* AccountLock.hold(account, mode))) return yield* Keys.SignedOut.make();
-
-  if (!(yield* holdSession(account, session))) return yield* Keys.SignedOut.make();
+  yield* holdCaller(account, session, mode);
 
   if (
     wrapper.statement.kind !== Wrapper.kindByte.device &&
@@ -524,22 +572,41 @@ const admit = Effect.fn("KeyStore.admit")(function* (
   }
 });
 
-/** Checks a wrapper for the newest generation, which it locks, in the caller's transaction. */
-const verify = Effect.fn("KeyStore.verify")(function* (account: string, wrapper: Keys.Sealed) {
-  const sql = yield* SqlClient.SqlClient;
+/**
+ * Checks, in the caller's transaction, what can change about a wrapper while it waits: the newest
+ * generation, which it locks, endorses it, and no newer card retired it. Answers the newest record.
+ */
+const verifyCurrent = Effect.fn("KeyStore.verifyCurrent")(function* (
+  account: string,
+  wrapper: Keys.Sealed,
+) {
   const { statement } = wrapper;
-
   const newest = yield* lockNewest(account);
 
   if (Option.isNone(newest) || statement.endorsedGeneration !== newest.value.generation) {
     return yield* Keys.Stale.make();
   }
 
-  if (!(yield* isStatement(account, statement, newest.value))) {
+  // A device that resends a card after a lost answer, when another device replaced it since,
+  // finds it retired. "statement" is what the app one release back knows.
+  if (statement.kind === Wrapper.kindByte.code && (yield* isRetired(account, statement))) {
     return yield* Keys.Invalid.make({ reason: "statement" });
   }
 
-  if (!isSeal(account, wrapper, newest.value.generation)) {
+  return newest.value;
+});
+
+/** Checks a new wrapper for the newest generation, which it locks, in the caller's transaction. */
+const verify = Effect.fn("KeyStore.verify")(function* (account: string, wrapper: Keys.Sealed) {
+  const sql = yield* SqlClient.SqlClient;
+  const { statement } = wrapper;
+  const newest = yield* verifyCurrent(account, wrapper);
+
+  if (!(yield* isStatement(account, statement, newest))) {
+    return yield* Keys.Invalid.make({ reason: "statement" });
+  }
+
+  if (!isSeal(account, wrapper, newest.generation)) {
     return yield* Keys.Invalid.make({ reason: "seal" });
   }
 
@@ -551,12 +618,6 @@ const verify = Effect.fn("KeyStore.verify")(function* (account: string, wrapper:
     `;
 
     if (count >= Keys.wrappersPerPasskey) return yield* Keys.Invalid.make({ reason: "limit" });
-  }
-
-  // A device that resends a card after a lost answer, when another device replaced it since,
-  // finds it retired. "statement" is what the app one release back knows.
-  if (statement.kind === Wrapper.kindByte.code && (yield* isRetired(account, statement))) {
-    return yield* Keys.Invalid.make({ reason: "statement" });
   }
 });
 
@@ -669,23 +730,23 @@ export const newCard = Effect.fn("KeyStore.newCard")(function* (
 });
 
 /**
- * The read-back of the card the session staged with this login (`Keys.confirmCard`), which `sent`
- * may carry under a newer key (ADR 0036): it becomes the account's only card and login. The staging
- * checked a fresh sign-in, so this doesn't. A resend after a lost answer changes nothing again.
+ * The read-back of the card the session staged with this login (`Keys.confirmCard`): it becomes
+ * the account's only card and login, sealed as the staging or a renewal since left it (`rotate`).
+ * The staging checked a fresh sign-in, so this doesn't. A resend after a lost answer changes
+ * nothing again.
  */
 export const confirmCard = Effect.fn("KeyStore.confirmCard")(function* (
   account: string,
   session: string,
   login: string,
-  sent: Option.Option<Keys.Sealed> = Option.none(),
 ) {
   const sql = yield* SqlClient.SqlClient;
   const digest = yield* CardLogins.digest(login);
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      // Under the account's lock, so a confirmation of another session can't end this one between.
-      if (!(yield* AccountLock.hold(account, "update"))) return yield* Keys.SignedOut.make();
+      // A confirmation of another session can't end this one between, nor a sign-out.
+      yield* holdCaller(account, session, "update");
 
       const [staged] = yield* sql<{
         readonly statement: typeof statementJson.Encoded;
@@ -706,32 +767,19 @@ export const confirmCard = Effect.fn("KeyStore.confirmCard")(function* (
         return yield* Keys.Invalid.make({ reason: "unstaged" });
       }
 
-      const stagedStatement = yield* decodeStatement(staged.statement);
-
-      const approved = Keys.Sealed.make({
-        statement: stagedStatement,
+      const wrapper = Keys.Sealed.make({
+        statement: yield* decodeStatement(staged.statement),
         seal: yield* decodeSeal(staged.seal),
       });
 
-      // No one can check that a seal opens the root key, so the one the fresh sign-in approved
-      // stays, unless a renewal left it under an older generation than the newest.
-      const renewed = Option.exists(
-        yield* lockNewest(account),
-        (newest) => stagedStatement.endorsedGeneration < newest.generation,
+      // The staging checked it as a new wrapper (`verify`), and a renewal since as a kept one. One a
+      // renewal by an older server left under an older generation doesn't wait any more, so the
+      // device stages it again within a fresh sign-in.
+      yield* verifyCurrent(account, wrapper).pipe(
+        Effect.catchTags({
+          "Keys.Stale": () => Effect.fail(Keys.Invalid.make({ reason: "unstaged" })),
+        }),
       );
-
-      const wrapper = renewed ? Option.getOrElse(sent, () => approved) : approved;
-
-      // The staging approved this card and no other.
-      if (
-        wrapper.statement.kind !== Wrapper.kindByte.code ||
-        wrapper.statement.id !== stagedStatement.id ||
-        !sameBytes(wrapper.statement.publicKey, stagedStatement.publicKey)
-      ) {
-        return yield* Keys.Invalid.make({ reason: "statement" });
-      }
-
-      yield* verify(account, wrapper);
       const ended = yield* store(account, session, wrapper, Option.some(login), true);
       yield* sql`delete from pending_card where session_id = ${session}`;
 
@@ -889,6 +937,30 @@ const isReendorsed = (
     : stored.anchor !== undefined && sameBytes(next.anchor, stored.anchor)) &&
   next.endorsedGeneration === record.generation;
 
+/** Checks that `wrapper` is `before` endorsed again by the next generation `record` and sealed to. */
+const checkRenewed = Effect.fn("KeyStore.checkRenewed")(function* (
+  account: string,
+  before: Wrapper.Statement | undefined,
+  wrapper: Keys.Sealed,
+  record: AccountKey.Record,
+) {
+  const reendorsed =
+    before !== undefined &&
+    isReendorsed(before, wrapper.statement, record) &&
+    (yield* Wrapper.verify(wrapper.statement, record).pipe(
+      Effect.catchTags({
+        "E2ee.Malformed": () => Effect.succeed(false),
+        "E2ee.Unsupported": () => Effect.succeed(false),
+      }),
+    ));
+
+  if (!reendorsed) return yield* Keys.Invalid.make({ reason: "statement" });
+
+  if (!isSeal(account, wrapper, record.generation)) {
+    return yield* Keys.Invalid.make({ reason: "seal" });
+  }
+});
+
 /** The listed wrappers the newest generation endorses: exactly those a renewal keeps. */
 const endorsed = Effect.fn("KeyStore.endorsed")(function* (
   account: string,
@@ -911,10 +983,10 @@ const endorsed = Effect.fn("KeyStore.endorsed")(function* (
 });
 
 /**
- * Renews the account's root key once a removal made that due (`Keys.rotate`), holding the account
- * exclusively, then the sealed spaces before the newest key as a `Seal` does. It keeps exactly the
- * listed wrappers the newest generation endorses, each with its new seal, deletes every other
- * wrapper and older seal, and opens the next key epoch of each sealed space (`Rekey`).
+ * Renews the root key once a removal made that due (`Keys.rotate`), holding the account, then the
+ * sealed spaces before the newest key as a `Seal` does. It keeps exactly the listed wrappers the
+ * newest generation endorses and the staged cards the device sealed to, deletes the other wrappers,
+ * staged cards and older seals, and opens the next key epoch of each sealed space (`Rekey`).
  */
 export const rotate = Effect.fn("KeyStore.rotate")(function* (
   account: string,
@@ -926,10 +998,8 @@ export const rotate = Effect.fn("KeyStore.rotate")(function* (
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      if (!(yield* AccountLock.hold(account, "update"))) return yield* Keys.SignedOut.make();
-
       // A request a removal overtook carries a session that ended.
-      if (!(yield* holdSession(account, session))) return yield* Keys.SignedOut.make();
+      yield* holdCaller(account, session, "update");
 
       // A demo account's root key is derived from the server's seed, and stays.
       if (yield* DemoAccounts.isDemo(account)) {
@@ -965,23 +1035,36 @@ export const rotate = Effect.fn("KeyStore.rotate")(function* (
       if (kept.length === 0) return yield* Keys.Invalid.make({ reason: "statement" });
 
       for (const wrapper of rotation.wrappers) {
-        const before = stored.get(wrapper.statement.id);
+        yield* checkRenewed(account, stored.get(wrapper.statement.id), wrapper, record);
+      }
 
-        const reendorsed =
-          before !== undefined &&
-          isReendorsed(before, wrapper.statement, record) &&
-          (yield* Wrapper.verify(wrapper.statement, record).pipe(
-            Effect.catchTags({
-              "E2ee.Malformed": () => Effect.succeed(false),
-              "E2ee.Unsupported": () => Effect.succeed(false),
-            }),
-          ));
+      // A card that waits for its read-back gets the new key too, so it opens the account once it
+      // counts. The release before sends no staged cards, and its renewal ends every staging: the
+      // read-back answers `unstaged`, and the old card keeps working.
+      const staged = yield* stagedCards(account);
+      const generation = newest.value.generation;
 
-        if (!reendorsed) return yield* Keys.Invalid.make({ reason: "statement" });
+      const waiting = staged.newest.filter(
+        (card) => card.statement.endorsedGeneration === generation,
+      );
 
-        if (!isSeal(account, wrapper, record.generation)) {
-          return yield* Keys.Invalid.make({ reason: "seal" });
-        }
+      const sealed = rotation.staged ?? [];
+      const sent = new Map(sealed.map((wrapper) => [wrapper.statement.id, wrapper]));
+
+      // The device read other staged cards than wait now, as when one was staged since.
+      if (
+        rotation.staged !== undefined &&
+        (sent.size !== sealed.length ||
+          sent.size !== waiting.length ||
+          !waiting.every((card) => sent.has(card.statement.id)))
+      ) {
+        return yield* Keys.Stale.make();
+      }
+
+      for (const card of waiting) {
+        const wrapper = sent.get(card.statement.id);
+
+        if (wrapper !== undefined) yield* checkRenewed(account, card.statement, wrapper, record);
       }
 
       yield* Rekey.open(account, spaces, rotation.boxes, record).pipe(
@@ -1016,6 +1099,22 @@ export const rotate = Effect.fn("KeyStore.rotate")(function* (
         delete from key_wrapper_seal
         where account_id = ${account} and generation < ${record.generation}
       `;
+
+      // Every other staging stops waiting: one under an older key, an older staging of the same
+      // card, and every one of a renewal by the release before.
+      for (const card of staged.all) {
+        const wrapper = waiting.includes(card) ? sent.get(card.statement.id) : undefined;
+
+        if (wrapper === undefined) {
+          yield* sql`delete from pending_card where session_id = ${card.session}`;
+        } else {
+          yield* sql`
+            update pending_card set statement = ${yield* statementText(wrapper.statement)},
+              seal = ${yield* sealText(wrapper.seal)}
+            where session_id = ${card.session}
+          `;
+        }
+      }
 
       yield* sql`delete from key_renewal where account_id = ${account}`;
     }),

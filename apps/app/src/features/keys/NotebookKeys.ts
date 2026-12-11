@@ -337,8 +337,9 @@ const ownWrapper = Effect.fn("NotebookKeys.ownWrapper")(function* (
 
 /**
  * Renews the account's root key once a removal made that due (recovery.md, "Renewing R after a
- * lost phone"). It seals to every listed wrapper `keys` endorses, so no way in has to be present. Another device renewing first, or older notebook keys that
- * haven't arrived, leave it to that device or the next start.
+ * lost phone"). It seals to every listed wrapper and staged card `keys` endorses, so no way in has
+ * to be present, and a card typed back later opens the new key. Another device renewing first, or
+ * older notebook keys that haven't arrived, leave it to that device or the next start.
  */
 const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) {
   const server = yield* KeyServer.Service;
@@ -348,27 +349,37 @@ const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) 
   if (!state.renewal || newest === undefined || !AccountKey.matches(keys, newest)) return;
   const next = yield* Effect.orDie(AccountKey.generate(keys.accountId, keys.generation + 1));
   const record = yield* Effect.orDie(AccountKey.record(next, { keys, record: newest }));
-  const wrappers: Array<Keys.Sealed> = [];
 
   // A statement the newest generation doesn't endorse gets no key; the server drops it too.
-  for (const { statement } of state.wrappers) {
-    const kept = yield* Effect.result(Wrapper.reendorse(statement, newest, next));
+  const sealTo = Effect.fn("NotebookKeys.sealTo")(function* (
+    statements: ReadonlyArray<Wrapper.Statement>,
+  ) {
+    const sealed: Array<Keys.Sealed> = [];
 
-    if (Result.isSuccess(kept)) {
-      const seal = yield* Effect.orDie(Wrapper.seal(kept.success, next));
-      wrappers.push(Keys.Sealed.make({ statement: kept.success, seal }));
-    } else if (kept.failure._tag === "E2ee.Unsupported") {
-      return yield* problem("update");
+    for (const statement of statements) {
+      const kept = yield* Effect.result(Wrapper.reendorse(statement, newest, next));
+
+      if (Result.isSuccess(kept)) {
+        const seal = yield* Effect.orDie(Wrapper.seal(kept.success, next));
+        sealed.push(Keys.Sealed.make({ statement: kept.success, seal }));
+      } else if (kept.failure._tag === "E2ee.Unsupported") {
+        return yield* problem("update");
+      }
     }
-  }
+
+    return sealed;
+  });
+
+  const wrappers = yield* sealTo(state.wrappers.map(({ statement }) => statement));
 
   if (wrappers.length === 0) return yield* Effect.logWarning("No way in would keep a renewed key");
+  const staged = yield* sealTo(state.staged);
   const boxes = yield* (yield* Keyring).rekey(next, record);
 
   if (Option.isNone(boxes))
     return yield* Effect.logWarning("The notebook's older keys are missing");
 
-  yield* server.rotate(Keys.Rotation.make({ record, wrappers, boxes: boxes.value })).pipe(
+  yield* server.rotate(Keys.Rotation.make({ record, wrappers, boxes: boxes.value, staged })).pipe(
     Effect.catchTags({
       ...fromServer,
       "Keys.Stale": () => Effect.fail(problem("stale")),
@@ -936,7 +947,7 @@ const makeCard = <R>(
         : (yield* RecoveryCode.generate).bytes;
 
       const card = { code, endsAtSaved: true, unsaved: true };
-      const id = yield* cardId(code, keys);
+      const id = yield* cardId(code, keys.accountId);
 
       yield* writeCard(card, true);
       yield* keepUnseen([...new Set([...(yield* unseenCards), id])]);
@@ -998,8 +1009,9 @@ export const confirmCard = (typed: string) =>
         return yield* problem("not-this-card");
       }
 
-      const { keys } = yield* current;
-      const id = yield* cardId(code, keys);
+      // The server holds the card as it waits, so a device behind a renewal elsewhere reads it back
+      // without the newest key; only staging it again needs that.
+      const id = yield* cardId(code, yield* accountId);
 
       // The student typed it back, so after a lost answer no step shows it again.
       if (Option.isSome(held)) {
@@ -1007,19 +1019,19 @@ export const confirmCard = (typed: string) =>
       }
 
       const login = yield* cardLogin(code);
-      // The card under this device's current key, which stands in for the staged one after a
-      // renewal of the root key (ADR 0036).
-      const wrapper = yield* wrap("code", code, keys, { place: "card", id });
-      const confirm = server.confirmCard(login, wrapper);
+      const confirm = server.confirmCard(login);
 
       // "Kurz bestätigen" ends the session it replaces, and the card that session staged goes
-      // with it. The fresh session stages this device's card again, as "Notfallkarte erstellen"
-      // would, so the code the student wrote down still counts.
-      const stagedAgain = Effect.flatMap(
-        server.newCard(wrapper, login),
+      // with it, as does one a renewal by an older server left under the old key. A fresh session
+      // stages this device's card again, as "Notfallkarte erstellen" would, so the code the
+      // student wrote down still counts.
+      const stagedAgain = Effect.gen(function* () {
+        const { keys } = yield* current;
+        const wrapper = yield* wrap("code", code, keys, { place: "card", id });
+
         // An account that has an address by now takes the card at once.
-        (made) => (made === "staged" ? confirm : Effect.void),
-      );
+        if ((yield* server.newCard(wrapper, login)) === "staged") yield* confirm;
+      });
 
       yield* confirm.pipe(
         Effect.catchTags({
@@ -1051,9 +1063,9 @@ const replaced = Effect.fn("NotebookKeys.replaced")(function* (card: CardIn, id:
 
 const cardId = Effect.fn("NotebookKeys.cardId")(function* (
   code: Redacted.Redacted<Uint8Array>,
-  keys: AccountKey.Keys,
+  account: string,
 ) {
-  const derived = yield* Effect.orDie(Wrapper.derive("code", code, keys.accountId));
+  const derived = yield* Effect.orDie(Wrapper.derive("code", code, account));
 
   return `card-${Hex.encode(derived.publicKey.slice(0, 16))}`;
 });
@@ -1084,7 +1096,7 @@ const sendCard = Effect.fn("NotebookKeys.sendCard")(function* (
   state: Keys.State,
 ) {
   if (yield* listed(code, keys, state)) return;
-  const id = yield* cardId(code, keys);
+  const id = yield* cardId(code, keys.accountId);
 
   yield* addCard(yield* wrap("code", code, keys, { place: "card", id }), yield* cardLogin(code));
 });
@@ -1223,7 +1235,9 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
 
     const checked = yield* Effect.flatMap(current, ({ keys, state }) =>
       Effect.flatMap(listed(card.code, keys, state), (held) =>
-        held ? Effect.flatMap(cardId(card.code, keys), (id) => replaced(card, id)) : Effect.void,
+        held
+          ? Effect.flatMap(cardId(card.code, keys.accountId), (id) => replaced(card, id))
+          : Effect.void,
       ),
     ).pipe(Effect.as(Option.none<Reason>()), Effect.catchTags({ "NotebookKeys.Problem": refusal }));
 

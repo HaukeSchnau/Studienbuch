@@ -24,6 +24,7 @@
     "@stu/core": "workspace:*",
     "@stu/domain-ui": "workspace:*",
     "@stu/e2ee": "workspace:*",
+    "@stu/sqlite-wasm": "workspace:*",
     "@stu/sync": "workspace:*",
     "@stu/ui": "workspace:*",
     "effect": "catalog:",

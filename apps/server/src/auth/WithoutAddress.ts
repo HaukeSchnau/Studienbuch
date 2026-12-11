@@ -197,11 +197,14 @@ const elsewhere = () =>
   // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth's adapter refuses by rejecting.
   Promise.reject(new Error("Only a card sign-up's rows are made in a transaction"));
 
-/** Admits a new account without an address, whose use is spent. A failure leaves it without a school. */
+/**
+ * Admits a new passkey account, whose use is spent and whose reservation claims it. A failure
+ * leaves the claim to the admissions job (`AccessCodes.layer`), which admits it within a minute.
+ */
 const admit = (account: string, reservation: string) =>
   AccessCodes.admitSignedUp(account, reservation).pipe(
     Effect.catchCause((cause) =>
-      Effect.logError("A sign-up without an address wasn't admitted", cause),
+      Effect.logError("A passkey sign-up waits for the admissions job", cause),
     ),
     Effect.asVoid,
   );
@@ -211,14 +214,15 @@ const admit = (account: string, reservation: string) =>
  * The plugin then drops its fresh-session check for everyone, so `plugin`'s hook puts it back for a
  * signed-in request, and lets one without a session through only with a reservation.
  */
-export const registration: PasskeyOptions["registration"] = {
+export const registration = (run: Callbacks["run"]): PasskeyOptions["registration"] => ({
   requireSession: false,
   // A stand-in: the account comes into being only once the passkey verifies.
   resolveUser: ({ ctx }) =>
     signingUp(ctx)
       ? Promise.resolve({ id: "sign-up", name: ctx.query?.name ?? passkeyName })
       : rejected("UNAUTHORIZED", signedOut),
-  // Runs in the transaction that stores the passkey and makes the session.
+  // Runs in the transaction that stores the passkey and makes the session. Better Auth's own, so
+  // the admission can't join it: the reservation claims the new account before it commits.
   afterVerification: ({ ctx }) =>
     getSessionFromCtx(ctx).then((session) =>
       session !== null
@@ -226,12 +230,17 @@ export const registration: PasskeyOptions["registration"] = {
           ? rejected("UNAUTHORIZED", signedOut)
           : undefined
         : signingUp(ctx) && ctx.body?.createSession === true
-          ? ctx.context.internalAdapter
-              .createUser(newUser(), { method: "passkey" })
-              .then((user) => ({ userId: user.id }))
+          ? ctx.context.internalAdapter.createUser(newUser(), { method: "passkey" }).then((user) =>
+              run(
+                AccessCodes.claim(
+                  Option.getOrElse(reservationOf(ctx), () => ""),
+                  user.id,
+                ),
+              ).then(() => ({ userId: user.id })),
+            )
           : rejected("UNAUTHORIZED", signedOut),
     ),
-};
+});
 
 type Context = Parameters<typeof setSessionCookie>[0];
 

@@ -16,18 +16,6 @@ declare module "@journeyapps/wa-sqlite/src/examples/AccessHandlePoolVFS.js" {
   };
 }
 
-// The `mc-` build's own export, which wraps a VFS in Multiple Ciphers' encrypting one.
-declare module "@journeyapps/wa-sqlite/dist/mc-wa-sqlite.mjs" {
-  export default function ModuleFactory(config: { readonly locateFile: () => string }): Promise<{
-    ccall(
-      name: "sqlite3mc_vfs_create",
-      returns: "number",
-      args: ["string", "number"],
-      values: [string, number],
-    ): number;
-  }>;
-}
-
 // Metro's registry behind `import.meta.url` (import-meta-shim.ts).
 declare var __ExpoImportMetaRegistry: { url: string } | undefined;
 

@@ -85,6 +85,8 @@ export default defineConfig({
           // worker, then reload the page under that test.
           include: [
             "@journeyapps/wa-sqlite",
+            "@stu/sqlite-wasm/mc-wa-sqlite.mjs",
+            // PowerSync's own build, which opfs.worker.browser.test.ts compares against.
             "@journeyapps/wa-sqlite/dist/mc-wa-sqlite.mjs",
             "@journeyapps/wa-sqlite/src/examples/AccessHandlePoolVFS.js",
           ],

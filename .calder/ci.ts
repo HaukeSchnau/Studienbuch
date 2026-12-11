@@ -216,6 +216,8 @@ const serverSmoke = Nix.build(Flake.attr("checks.aarch64-linux.serverSmoke"), {
 const flakeChecks = [
   Nix.build(Flake.attr("checks.aarch64-linux.closureGuard"), { name: "closureGuard" }),
   serverSmoke,
+  // That packages/sqlite-wasm is what nix/sqlite-wasm.nix builds, on an x86_64 builder like the bundle.
+  Nix.build(Flake.attr("checks.x86_64-linux.sqliteWasm"), { name: "sqliteWasm" }),
 ];
 
 /**

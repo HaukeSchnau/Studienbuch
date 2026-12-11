@@ -30,7 +30,6 @@ const options = Auth.options(
     requestReset: () => {},
     signingUp: () => Promise.resolve(true),
     signedUp: () => Promise.resolve(),
-    confirmed: () => Promise.resolve(),
     signUpPassword: () => Promise.resolve("a password nobody knows"),
     signedUpAgain: () => Promise.resolve(),
     proving: () => Promise.resolve(),
