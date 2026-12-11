@@ -33,12 +33,20 @@ const codes = (() => {
 })();
 
 describe("parse", () => {
-  it("accepts what people type: lower case, spaces, no dashes, O, I and L", () => {
+  it("accepts what people type: lower case, any separator, no dashes, O, I and L", () => {
     const typed = [
       text,
       text.toLowerCase(),
       text.replaceAll("-", " "),
       text.replaceAll("-", ""),
+      // As a screen reader reads the card, and as autocorrect or a notes app may write it.
+      text.replaceAll("-", ", "),
+      text.replaceAll("-", "."),
+      text.replaceAll("-", "–"),
+      // A keyboard set to full-width characters, as Japanese and Chinese ones offer.
+      text.replaceAll(/[0-9A-Z]/gu, (character) =>
+        String.fromCodePoint((character.codePointAt(0) ?? 0) + 0xfee0),
+      ),
       text.replaceAll("0", "O").replaceAll("1", "I"),
       text.replaceAll("1", "l"),
       `  ${bytes.pipe(RecoveryCode.text, RecoveryCode.qr, Redacted.value)}\n`,
@@ -46,13 +54,14 @@ describe("parse", () => {
 
     assert.isTrue(text.includes("0") && text.includes("1"));
 
-    assert.isTrue(
-      typed.every((input) =>
+    assert.deepStrictEqual(
+      typed.map((input) =>
         Result.match(RecoveryCode.parse(input), {
-          onFailure: () => false,
+          onFailure: (error) => error.reason,
           onSuccess: (parsed) => Redacted.value(parsed).every((byte) => byte === 0x08),
         }),
       ),
+      typed.map(() => true),
     );
   });
 
@@ -60,8 +69,16 @@ describe("parse", () => {
     const plain = text.replaceAll("-", "");
 
     assert.deepStrictEqual(
-      [reason(plain.slice(1)), reason(`${plain}0`), reason(`U${plain.slice(1)}`)],
-      ["length", "length", "character"],
+      [
+        reason(plain.slice(1)),
+        reason(`${plain}0`),
+        reason(`U${plain.slice(1)}`),
+        // A letter or digit from another script is a wrong character, not a separator.
+        reason(`Ä${plain.slice(1)}`),
+        reason(`Ä${plain.slice(1)}`),
+        reason(`٠${plain.slice(1)}`),
+      ],
+      ["length", "length", "character", "character", "character", "character"],
     );
   });
 

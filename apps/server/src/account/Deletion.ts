@@ -83,6 +83,7 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
   // A device's sync identity and the commands it sent, which no foreign key ties to the account.
   yield* sql`delete from command_log where account_id = ${account}`;
   yield* sql`delete from sync_client where account_id = ${account}`;
+  yield* sql`delete from sync_reset where account_id = ${account}`;
   // Its memberships, the course spaces its enrollments granted among them.
   yield* sql`delete from space_member where account_id = ${account}`;
   // Access names the notebook, which goes with its rows and key boxes.

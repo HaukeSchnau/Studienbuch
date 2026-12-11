@@ -243,12 +243,21 @@ export const plugin = (callbacks: Callbacks) => {
       run(
         Effect.gen(function* () {
           const { login } = ctx.body;
-          const known = yield* CardLogins.signingIn(login, (account) => signIn(ctx, account));
-
-          // A retry after a lost answer: the card already made its account.
-          if (Option.isSome(known)) return known.value;
-
           const reservation = Option.getOrNull(reservationOf(ctx));
+
+          // A retry after a lost answer: the card already made its account. Only that sign-up's
+          // reservation reaches it, as the app one release back sends a card it found on a shared
+          // device with whoever's reservation comes next.
+          const known = yield* CardLogins.signingIn(login, (account) =>
+            Effect.flatMap(
+              reservation === null
+                ? Effect.succeed(false)
+                : AccessCodes.madeWith(reservation, account),
+              (made) => (made ? signIn(ctx, account) : refused("BAD_REQUEST", reservationRefused)),
+            ),
+          );
+
+          if (Option.isSome(known)) return known.value;
 
           if (reservation === null || !(yield* AccessCodes.takeUse(reservation))) {
             return yield* refused("BAD_REQUEST", reservationRefused);

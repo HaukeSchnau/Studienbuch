@@ -48,7 +48,10 @@ export function LockScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.scroll,
-          { paddingTop: insets.top + 48, paddingBottom: insets.bottom + 48 },
+          {
+            paddingTop: insets.top + Tokens.space.xxxl,
+            paddingBottom: insets.bottom + Tokens.space.xxxl,
+          },
         ]}
       >
         <View style={styles.column}>
@@ -87,9 +90,9 @@ export function LockScreen() {
 }
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 1, justifyContent: "center", paddingHorizontal: 20 },
+  scroll: { flexGrow: 1, justifyContent: "center", paddingHorizontal: Tokens.layout.gutter },
   column: { width: "100%", maxWidth: 448, alignSelf: "center" },
-  wordmark: { alignItems: "center", marginBottom: 28 },
+  wordmark: { alignItems: "center", marginBottom: Tokens.space.xl },
   card: { gap: Tokens.space.md },
   signOut: { marginTop: Tokens.space.lg },
 });

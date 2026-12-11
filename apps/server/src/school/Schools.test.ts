@@ -107,6 +107,7 @@ const keepAll: Schools.Removals = {
   today: wednesday,
   lesson: () => false,
   exam: () => false,
+  weekLabel: () => false,
   closureDates: () => [],
 };
 
