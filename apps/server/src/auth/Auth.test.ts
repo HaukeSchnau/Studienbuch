@@ -41,6 +41,7 @@ import { AccessCodes } from "../school/AccessCodes.ts";
 import { Auth } from "./Auth.ts";
 import { AuthTesting } from "./AuthTesting.ts";
 import { CardLogins } from "./CardLogins.ts";
+import { Sessions } from "./Sessions.ts";
 import { AuthTables } from "./AuthTables.ts";
 import { Expiry } from "./Expiry.ts";
 
@@ -971,6 +972,25 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           const signedOut = yield* call("POST", "/sign-out", { body: {}, token });
 
           assert.strictEqual(signedOut.status, 200);
+          assert.deepStrictEqual(
+            [...(yield* Fiber.join(revoked))],
+            Option.toArray(Option.map(session, (found) => found.sessionId)),
+          );
+          assert.isTrue(Option.isNone(yield* resolver.resolve(bearer(token))));
+        }),
+      );
+
+      // The console runs in a process of its own, which only Postgres connects to this one.
+      it.effect("tells the resolver at once when an operator ends a session from the console", () =>
+        Effect.gen(function* () {
+          const resolver = yield* Ports.SessionResolver;
+          const token = yield* signUp("lena.contained@example.org");
+          const session = yield* resolver.resolve(bearer(token));
+          const user = yield* userOf("lena.contained@example.org");
+          const revoked = yield* revocations(1);
+
+          yield* Sessions.end(Sessions.Scope.Account({ account: user?.id ?? "" }));
+
           assert.deepStrictEqual(
             [...(yield* Fiber.join(revoked))],
             Option.toArray(Option.map(session, (found) => found.sessionId)),

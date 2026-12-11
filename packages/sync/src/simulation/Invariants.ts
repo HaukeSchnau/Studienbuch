@@ -15,6 +15,7 @@ import { Outbox } from "../client/Outbox.ts";
 import { Sealing } from "../client/Sealing.ts";
 import { SqliteTx } from "../client/SqliteTx.ts";
 import { Sync } from "../definition/Sync.ts";
+import { Command } from "../protocol/Command.ts";
 import { Refusal } from "../protocol/Refusal.ts";
 import { CanonicalJson } from "../transaction/CanonicalJson.ts";
 import { Tx } from "../transaction/Tx.ts";
@@ -31,7 +32,9 @@ export type Name =
   | "convergence"
   | "nothing-lost"
   | "exactly-once"
-  | "ran-once"
+  | "at-most-once"
+  | "stale-base"
+  | "snapshot"
   | "overwrite"
   | "id-clash"
   | "liveness";
@@ -779,7 +782,7 @@ const keyOf = (kind: string, said: Effect.Effect<string>, at: number) =>
     : Effect.map(said, (each) => `${each} ${madeAt(at)}`);
 
 /** A log entry's key, as `keyOf` names it. */
-const entryKey = (row: Entry) =>
+export const entryKey = (row: Entry) =>
   keyOf(
     row.kind,
     Effect.map(Effect.option(decodeDetail(row.detail)), (detail) =>
@@ -790,26 +793,69 @@ const entryKey = (row: Entry) =>
     row.at,
   );
 
+/** What names a command on the device and on the server alike. */
+type Said = Pick<Outbox.Command, "mode" | "name" | "version" | "args" | "at">;
+
 /** A device's command's key, as `keyOf` names it. */
-export const commandKey = (command: Outbox.Command) =>
+export const commandKey = (command: Said) =>
   keyOf(
     command.mode,
     Effect.orDie(contentOf(command.name, command.version, command.args)),
     command.at,
   );
 
+const decodeSaid = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      mode: Schema.Literals(["Mutate", "Seal"]),
+      name: Schema.String,
+      version: Schema.Int,
+      args: Schema.fromJsonString(Schema.Json),
+      at: Schema.Int,
+    }),
+  ),
+);
+
+/** The keys of the commands the device holds as settled, which it sends again after a restore. */
+export const settledKeys = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const commands = yield* decodeSaid(
+    yield* sql`select mode, name, version, args, at from sync_settled_command`,
+  );
+
+  return yield* Effect.forEach(commands, commandKey, { concurrency: 1 });
+}).pipe(Effect.orDie);
+
+/** The device's command under `mutationId`, waiting or settled. */
+export const madeCommand = Effect.fn("Invariants.madeCommand")(function* (mutationId: number) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [command] = yield* decodeSaid(
+    yield* sql`
+      select mode, name, version, args, at from sync_outbox where mutation_id = ${mutationId}
+      union all
+      select mode, name, version, args, at from sync_settled_command where mutation_id = ${mutationId}
+    `,
+  );
+
+  return Option.fromNullishOr(command);
+}, Effect.orDie);
+
 /**
  * Every command a device confirmed as applied is on the server: an entry of one of its `clients`
  * has its key, and was applied or forgotten, which the device decided by its rows. Renumbering drops
- * the device's own history of a client id, so the run keeps the keys the handles confirmed.
+ * the device's own history of a client id, so the run keeps the keys the handles confirmed. One a
+ * restore of the server lost runs again, and may then be refused: the device shows it, `refused`.
  */
 export const confirmedOnServer = Effect.fn("Invariants.confirmedOnServer")(function* (
   place: string,
   confirmed: ReadonlyArray<string>,
   clients: ReadonlySet<string>,
   forgotten: ReadonlyArray<Forgotten>,
+  refused: ReadonlySet<string>,
 ) {
-  const known = new Set<string>();
+  const known = new Set(refused);
   const applied = (yield* entries).filter((row) => row.reason === null);
 
   for (const row of [...forgotten, ...applied]) {
@@ -830,37 +876,36 @@ export const confirmedOnServer = Effect.fn("Invariants.confirmedOnServer")(funct
 }, Effect.orDie);
 
 /**
- * A command whose entry `Compaction` deleted never applies again under another of the device's
- * `clients`: no entry answered after the deletion says the same, made at the same time. The device
- * sends such a command again only when it was made after the server forgot, the rule that keeps an
- * old edit from replacing a newer one (ADR 0040).
+ * Each command a device made takes effect at most once, whatever client ids it went under: the
+ * server applied no more commands that say the same, made at the same time, than the device made.
+ * Entries `Compaction` deleted count from their copies. A command a restore of the server lost may
+ * apply again, since the restored log no longer holds it.
  */
-export const ranOnce = Effect.fn("Invariants.ranOnce")(function* (
+export const atMostOnce = Effect.fn("Invariants.atMostOnce")(function* (
   place: string,
+  made: ReadonlyMap<string, number>,
   clients: ReadonlySet<string>,
   forgotten: ReadonlyArray<Forgotten>,
 ) {
-  const mine = (row: Entry) => clients.has(row.client_id) && row.reason === null;
-  const found: Array<Violation> = [];
-  const applied = [...forgotten, ...(yield* entries)].filter(mine);
+  const applied = new Map<string, number>();
 
-  for (const gone of forgotten.filter(mine)) {
-    const what = yield* entryKey(gone);
-
-    for (const again of applied) {
-      if (again.client_id === gone.client_id || again.processed_at <= gone.forgotten_at) continue;
-
-      if ((yield* entryKey(again)) === what) {
-        found.push({
-          invariant: "ran-once",
-          place,
-          detail: `#${gone.mutation_id} of a forgotten client id applied again as #${again.mutation_id}: ${what}`,
-        });
-      }
-    }
+  for (const row of [...forgotten, ...(yield* entries)]) {
+    if (!clients.has(row.client_id) || row.reason !== null) continue;
+    const what = yield* entryKey(row);
+    applied.set(what, (applied.get(what) ?? 0) + 1);
   }
 
-  return found;
+  return [...applied].flatMap(([what, times]): Array<Violation> =>
+    times > (made.get(what) ?? 0)
+      ? [
+          {
+            invariant: "at-most-once",
+            place,
+            detail: `applied ${times} times, made ${made.get(what) ?? 0}: ${what}`,
+          },
+        ]
+      : [],
+  );
 }, Effect.orDie);
 
 /**
@@ -890,7 +935,8 @@ export const lastMutationId = Effect.fn("Invariants.lastMutationId")(function* (
 
 /**
  * A device's cursor covers its rows: no base row is newer than its space's cursor. A pull reads
- * one snapshot, so each page's rows end at the version it reports.
+ * one snapshot, so each page's rows end at the version it reports. A space whose cursor the device
+ * forgot, as after a restore of the server, keeps the rows it had until its snapshot replaces them.
  */
 export const cursors = Effect.fn("Invariants.cursors")(function* (place: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -898,19 +944,19 @@ export const cursors = Effect.fn("Invariants.cursors")(function* (place: string)
   const ahead = yield* sql<{
     readonly space: string;
     readonly newest: number;
-    readonly cursor: number | null;
+    readonly cursor: number;
   }>`
     select r.space, max(r.version) as newest, s.version as cursor
     from base_row r join sync_space s on s.id = r.space
     group by r.space, s.version
-    having s.version is null or max(r.version) > s.version
+    having max(r.version) > s.version
     order by r.space
   `;
 
   return ahead.map((row): Violation => ({
     invariant: "cursors",
     place,
-    detail: `${row.space}: a row at ${row.newest}, cursor ${row.cursor ?? "none"}`,
+    detail: `${row.space}: a row at ${row.newest}, cursor ${row.cursor}`,
   }));
 }, Effect.orDie);
 
@@ -1012,3 +1058,163 @@ export const sameSpaces = (
           detail: `knows spaces ${shown.join(", ") || "none"}, the server ${expected.join(", ") || "none"}`,
         },
       ];
+
+// Around a restore of the server's database.
+
+/** The part of a pull's answer that names the rows it carried. */
+const PulledFrame = Schema.TaggedStruct("Exit", {
+  exit: Schema.TaggedStruct("Success", {
+    value: Schema.Struct({
+      patches: Schema.Array(
+        Schema.Struct({
+          space: Schema.String,
+          ops: Schema.Array(Schema.Struct({ id: Schema.String, version: Schema.Finite })),
+        }),
+      ),
+    }),
+  }),
+});
+
+const decodePulled = Schema.decodeUnknownOption(PulledFrame);
+
+const decodeFrame = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
+
+/** A row at a version, as a pull's answer carries it and a `Seal`'s base names it. */
+const versionKey = (space: string, id: string, version: number) => `${space} ${id} v${version}`;
+
+/** Each row at each version that the answers of pulls in a frame a device received carried. */
+export const pulledIn = (text: string): ReadonlyArray<string> => {
+  // A frame holds one message or an array of them (`RpcSerialization.json`).
+  const messages = Option.match(decodeFrame(text), {
+    onNone: () => [],
+    onSome: (json) => (Array.isArray(json) ? json : [json]),
+  });
+
+  return messages.flatMap((message) =>
+    Option.match(decodePulled(message), {
+      onNone: () => [],
+      onSome: (answer) =>
+        answer.exit.value.patches.flatMap((patch) =>
+          patch.ops.map((op) => versionKey(patch.space, op.id, op.version)),
+        ),
+    }),
+  );
+};
+
+/** What the command log keeps of a `Seal`'s writes: the row and the base it was computed from. */
+const SealBases = Schema.fromJsonString(
+  Schema.Struct({
+    writes: Schema.Array(
+      Schema.Struct({ space: Schema.String, id: Schema.String, base: Command.Base }),
+    ),
+  }),
+);
+
+const decodeSealBases = Schema.decodeUnknownEffect(SealBases);
+
+/**
+ * After a restore of the server, a `Seal` the server applied names in each base a row version the
+ * device pulled since. A version from before the restore may name another row there now, as the
+ * restore rewound the space's versions, and the write would replace it unseen. `restored` holds
+ * the entries the restore brought back, and `received` what each client id's device pulled since.
+ */
+export const basesPulled = Effect.fn("Invariants.basesPulled")(function* (
+  restored: ReadonlySet<string>,
+  received: (clientId: string) => { readonly place: string; readonly rows: ReadonlySet<string> },
+) {
+  const found: Array<Violation> = [];
+
+  for (const row of yield* entries) {
+    if (row.kind !== "Seal" || row.reason !== null || restored.has(entryId(row))) continue;
+    const { place, rows } = received(row.client_id);
+
+    for (const write of (yield* decodeSealBases(row.detail)).writes) {
+      if (write.base._tag !== "AtVersion") continue;
+      const named = versionKey(write.space, write.id, write.base.version);
+
+      if (!rows.has(named)) {
+        found.push({
+          invariant: "stale-base",
+          place,
+          detail: `#${row.mutation_id} wrote ${write.space} ${write.id} over v${write.base.version}, a version it never pulled since the server's restore`,
+        });
+      }
+    }
+  }
+
+  return found;
+}, Effect.orDie);
+
+/** An entry of the command log by its client and mutation id. */
+export const entryId = (row: Pick<Entry, "client_id" | "mutation_id">) =>
+  `${row.client_id} ${row.mutation_id}`;
+
+/** A row by its space, table and id (an empty table for a sealed one), and what it holds. */
+export type Held = ReadonlyMap<string, string>;
+
+/** The live rows of the spaces `account` reads on the server, readable and sealed. */
+export const serverHeld = (account: string) =>
+  Effect.map(
+    Effect.all([serverRows(account), serverSealed(account)], { concurrency: 1 }),
+    ([rows, sealed]): Held =>
+      new Map([
+        ...rows.map((row) => [rowKey(row), rowValue(row)] as const),
+        ...sealed.map((row) => [`${row.space}  ${row.id}`, sealedValue(row)] as const),
+      ]),
+  );
+
+/** A device's base rows, readable and sealed, by key, and the spaces whose snapshot it waits for. */
+export interface DeviceHeld {
+  readonly rows: ReadonlySet<string>;
+  readonly waiting: ReadonlySet<string>;
+}
+
+/** What a device holds, read in one transaction. */
+export const deviceHeld = Effect.fn("Invariants.deviceHeld")(function* (
+  encrypted: ReadonlyArray<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const read = Effect.gen(function* () {
+    const rows = yield* deviceRows(encrypted);
+    const sealed = yield* deviceSealed;
+
+    const waiting = yield* sql<{ readonly id: string }>`
+      select id from sync_space where synced_at is null
+    `;
+
+    return {
+      rows: new Set([...rows.map(rowKey), ...sealed.map((row) => `${row.space}  ${row.id}`)]),
+      waiting: new Set(waiting.map((row) => row.id)),
+    } satisfies DeviceHeld;
+  });
+
+  return yield* sql.withTransaction(read);
+}, Effect.orDie);
+
+/**
+ * While a device waits for a space's snapshot, as after a restore of the server, it keeps showing
+ * the rows it had there until the snapshot replaces them: none goes while the server kept it
+ * unchanged. A snapshot spanning pages would otherwise show a part of the space in between.
+ */
+export const keptWhileWaiting = (
+  place: string,
+  before: { readonly device: ReadonlySet<string>; readonly server: Held },
+  after: { readonly device: DeviceHeld; readonly server: Held },
+): ReadonlyArray<Violation> =>
+  [...before.device].flatMap((row): Array<Violation> => {
+    const space = row.slice(0, row.indexOf(" "));
+    const kept = before.server.get(row);
+
+    if (!after.device.waiting.has(space) || after.device.rows.has(row)) return [];
+
+    if (kept === undefined || after.server.get(row) !== kept) return [];
+
+    return [
+      {
+        invariant: "snapshot",
+        place,
+        detail: `${row}: gone while its space waits for a snapshot, though the server kept ${kept.split(" ")[0]}`,
+      },
+    ];
+  });

@@ -1401,7 +1401,7 @@ describe("Seal", () => {
 
         // The outbox as a build without drafts left it, on a device that pulled before.
         yield* sql`update sync_outbox set writes = null`;
-        yield* sql`update sync_space set version = 1`;
+        yield* sql`update sync_space set version = 1, synced_at = 0`;
 
         const server = Scripted.scripted({
           push: [Scripted.applyAll],
@@ -1737,7 +1737,7 @@ describe("Seal", () => {
               ],
             });
 
-            yield* replicate(server.remote);
+            // One round: the pull brings the snapshot the note waits for, and the push follows.
             yield* replicate(server.remote);
 
             expect(

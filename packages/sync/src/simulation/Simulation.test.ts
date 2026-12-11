@@ -527,6 +527,112 @@ const cases = {
       '8 {"_tag":"CrashDuringSync","device":"a","statement":32} crashed before statement 32 in a transaction of a round',
     ],
   },
+  // b renamed the note after the server's backup, and a toggled it offline on b's version. The
+  // restore takes the notebook back a version, and b's rename, sent again, takes that number once
+  // more. a's toggle must wait for the snapshot instead of naming the version it saw before.
+  "after a restore of the server, an edit made on a row from before waits for the row's snapshot": {
+    seed: 25,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Rename.make({ device: "b", pick: 0 }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Toggle.make({ device: "a", pick: 0, done: true }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: ['13 {"_tag":"Sync","device":"a"} idle'],
+  },
+  // The phone's choice waited when it was backed up, and the old copy sent it and one more. The
+  // restored phone sends it again: the server answers it applied, and counts more commands than the
+  // phone made. The choice settles, and only what is left moves to a new client id.
+  "a restored phone's command the server confirmed settles instead of going again": {
+    seed: 26,
+    steps: [
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: ["settled a idle"],
+  },
+  // As above, but the restored phone chose again offline, under the id of the old copy's second
+  // choice. The server refuses the batch for that one; the first, which it holds as sent, settles,
+  // and only the new choice moves to a new client id.
+  "a restored phone's confirmed command settles though the next one reuses an id of the old copy": {
+    seed: 28,
+    steps: [
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Choose.make({ device: "a", courses: ["course-bio"] }),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: ['9 {"_tag":"Choose","device":"a","courses":["course-bio"]} queued #2'],
+  },
+  // The restored phone unpins a course it never pinned, which writes nothing, under the id of the
+  // old copy's pin, after the log forgot it. Made after every forgotten answer, it can't be the pin,
+  // so it goes again under a new client id rather than counting as what the server ran.
+  "a restored phone's empty command under a forgotten id goes again under a new client id": {
+    seed: 1,
+    steps: [
+      Simulation.Pin.make({ device: "a", course: "course-bio" }),
+      Simulation.Wait.make({ millis: 299_991 }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Forget.make({}),
+      Simulation.Unpin.make({ device: "a", course: "course-ma" }),
+    ],
+    reaches: ['3 {"_tag":"Forget"} forgot 1 commands', "settled a idle"],
+  },
+  // A restore of the server sends a its notebook again over several pages, which the latency spreads
+  // over seconds. Cut off after the first, a still shows every note until the last page lands, and
+  // an edit made meanwhile waits for it.
+  "a snapshot over several pages replaces the space's rows only with its last page": {
+    seed: 27,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Latency.make({ device: "a", millis: 1_000 }),
+      Simulation.ServerRestore.make({}),
+      // Steps of half a second let each answer land before the clock moves on.
+      ...Array.from({ length: 14 }, () => Simulation.Wait.make({ millis: 500 })),
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Toggle.make({ device: "a", pick: 0, done: true }),
+      Simulation.Toggle.make({ device: "a", pick: 1, done: true }),
+      Simulation.Toggle.make({ device: "a", pick: 2, done: true }),
+      Simulation.Wait.make({ millis: 10_000 }),
+      Simulation.Offline.make({ device: "a", offline: false }),
+    ],
+    reaches: [
+      '22 {"_tag":"Offline","device":"a","offline":true} offline, waiting for the snapshot of notebook-lena, school-1',
+      '23 {"_tag":"Toggle","device":"a","pick":0,"done":true} queued #5',
+      '24 {"_tag":"Toggle","device":"a","pick":1,"done":true} queued #6',
+    ],
+    timed: true,
+  },
 } satisfies Record<string, Case>;
 
 const runCases = (database: "pglite" | "postgres") =>
