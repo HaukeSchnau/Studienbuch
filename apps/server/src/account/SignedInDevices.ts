@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Auth } from "../auth/Auth.ts";
 import { FreshSignIn } from "../auth/FreshSignIn.ts";
+import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { KeyStore } from "../keys/KeyStore.ts";
 import { AccountLock } from "./AccountLock.ts";
 import { Deletion } from "./Deletion.ts";
@@ -56,6 +57,9 @@ export const remove = Effect.fn("SignedInDevices.remove")(function* (
 
   // A device leaves by signing out, which asks about its unsent changes first.
   if (id === session) return yield* Devices.NotFound.make();
+
+  // Before the sign-in check, so a tester isn't asked to confirm for a refusal.
+  if (yield* DemoAccounts.isDemo(account)) return yield* Devices.DemoAccount.make();
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
