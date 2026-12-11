@@ -1,14 +1,14 @@
 /**
- * The demo notebooks' profile, Prüfungsfächer, homework, grades, absences and copy of their
- * Kurswahl, sealed as the persona's first device would (D55, ADR 0027) and sent as one `Seal`
- * through the engine's own push, so the server stores them after every check a device's command
- * passes. Only a notebook without a key epoch gets them.
+ * The demo notebooks' Kurswahlen and content, sealed as the persona's device would (D55, ADR 0027)
+ * and checked by the engine's push as its commands. A new school week, or a seed that writes
+ * otherwise than the one that wrote them, replaces them, testers' changes and all (M6.6).
  */
 import { Demo } from "@stu/api/Demo";
 import {
   Absence,
   CivilTime,
   CourseHistory,
+  Enrollment,
   ExamSubjects,
   Grade,
   type GradeRules,
@@ -20,20 +20,23 @@ import {
   type Term,
   Timetable,
 } from "@stu/core";
-import { SealedRow, SpaceKey } from "@stu/e2ee";
-import { Bounds, Command, Sync, Tx } from "@stu/sync";
-import { Push, SyncServer } from "@stu/sync/server";
+import { CryptoSuite, SealedRow, SpaceKey } from "@stu/e2ee";
+import { Bounds, CanonicalJson, Command, Protocol, Sync, Tx } from "@stu/sync";
+import { Push, SyncServer, SyncWriter } from "@stu/sync/server";
 import * as Arr from "effect/Array";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { AccountLock } from "../account/AccountLock.ts";
 import { Deletion } from "../account/Deletion.ts";
 import type { Schools } from "../school/Schools.ts";
 import { Sync as ServerSync } from "../sync/Sync.ts";
+import { DemoAccounts } from "./DemoAccounts.ts";
 import { DemoKeys } from "./DemoKeys.ts";
 import { DemoSchool } from "./DemoSchool.ts";
 
@@ -340,6 +343,13 @@ const pastGrades = Effect.fn("DemoNotebooks.pastGrades")(function* (
   ).pipe(Effect.map(Arr.flatten));
 });
 
+/** A notebook row as a device's run writes it, before the push seals it. */
+interface Row {
+  readonly table: string;
+  readonly id: string;
+  readonly json: string;
+}
+
 /**
  * The persona's profile, Prüfungsfächer, homework, grades and absences in `term`, its grades in
  * `past` terms, and the copy of its Kurswahlen, as rows a device's run would write.
@@ -467,48 +477,141 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
   return [profile, ...exams, ...entries, ...marks, ...earlier, ...missed, history];
 }, Effect.orDie);
 
+/**
+ * What the seed writes for the persona on `day`: its Kurswahlen in the term that holds the day and
+ * in the terms before it since last school year, which stay readable, and its notebook's rows.
+ */
+export interface Content {
+  readonly choices: ReadonlyArray<Schools.Choice>;
+  readonly rows: ReadonlyArray<Row>;
+}
+
+export const content = Effect.fn("DemoNotebooks.content")(function* (
+  persona: Demo.Persona,
+  day: CivilTime.PlainDate,
+) {
+  const { term, past } = yield* DemoSchool.data(day);
+  const of = DemoSchool.personas[persona];
+
+  // Their terms ended, which a device's `enrollment.set` refuses, so the seed writes them itself.
+  const choices = [
+    ...past.map((each) => DemoSchool.pastChoice(of, each)),
+    DemoSchool.choice(of, term),
+  ];
+
+  return { choices, rows: yield* rows(persona, day, term, past, choices) } satisfies Content;
+});
+
+/** The SHA-256 of the content as canonical JSON, in hex. */
+export const fingerprint = Effect.fn("DemoNotebooks.fingerprint")(function* (content: Content) {
+  const crypto = yield* Crypto.Crypto;
+  const json = yield* Effect.fromResult(CanonicalJson.encode(content));
+
+  return Hex.encode(yield* crypto.digest("SHA-256", new TextEncoder().encode(json)));
+}, Effect.orDie);
+
 /** The seed's own client, which sends a notebook's content once, in as few commands as it can. */
 const clientOf = (persona: Demo.Persona) => `demo-seed-${persona}`;
 
+/** The server keeps a sealed row's table inside its ciphertext, and an empty one beside it. */
+const sealedTable = "";
+
+const decodeBox = Schema.decodeUnknownEffect(Schema.toCodecJson(SpaceKey.KeyBox));
+
 /**
- * Opens the persona's notebook at key epoch 0 and seals its content into it, with grades in the
- * `past` terms and `choices` as its Kurswahlen' copy, unless the notebook has an epoch already:
- * from an earlier seed, or from a device that wrote first.
+ * The key of the notebook's current epoch and the boxes a command sends with it: the persona's own
+ * box opened as its device would, or a new key for epoch 0 in a box to the persona. A demo
+ * account's root key never changes, so its box at any epoch opens with generation 0.
  */
-export const seal = Effect.fn("DemoNotebooks.seal")(function* (
+const keyOf = Effect.fn("DemoNotebooks.keyOf")(function* (
   persona: Demo.Persona,
-  today: CivilTime.PlainDate,
-  term: Term.Id,
-  past: ReadonlyArray<DemoSchool.PastTerm>,
-  choices: ReadonlyArray<Schools.Choice>,
+  epoch: number | null,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { account, notebook } = DemoSchool.personas[persona];
+  const { keys, record } = yield* DemoKeys.chain(account);
+
+  if (epoch === null) {
+    const key = yield* SpaceKey.generate;
+    const box = yield* SpaceKey.box(notebook, [{ epoch: 0, key }], record, keys);
+
+    return { epoch: 0, key, boxes: [box] };
+  }
+
+  const [stored] = yield* sql<{ readonly data: unknown }>`
+    select data from sync_row
+    where space_id = ${notebook} and tbl = ${Protocol.keyBoxTable}
+      and id = ${`${String(epoch)}:${account}`} and data is not null
+  `;
+
+  const [current] = yield* SpaceKey.openBox(yield* decodeBox(stored?.data), notebook, keys, record);
+
+  if (current === undefined) return yield* Effect.die(`No key opens ${notebook}'s epoch ${epoch}`);
+
+  return { epoch, key: current.key, boxes: [] };
+}, Effect.orDie);
+
+/**
+ * Makes the persona's sealed rows `wanted` and no others, as the persona's device would: each row
+ * sealed over the version it replaces, and a tombstone for every other live row, testers' own
+ * among them. A notebook without a key epoch gets epoch 0 with the first command. The caller's
+ * transaction holds the account and the notebook, so no device's command lands in between.
+ */
+const seal = Effect.fn("DemoNotebooks.seal")(function* (
+  persona: Demo.Persona,
+  wanted: ReadonlyArray<Row>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const push = yield* Push.Service;
   const { account, notebook } = DemoSchool.personas[persona];
 
+  // The account, then the notebook, in the order a device's command locks them.
+  yield* AccountLock.hold(account, "share");
+
   const [space] = yield* sql<{ readonly epoch: number | null }>`
-    select key_epoch as epoch from space where id = ${notebook}
+    select key_epoch as epoch from space where id = ${notebook} for no key update
   `;
 
   if (space === undefined) return yield* Effect.die(`The notebook ${notebook} doesn't exist`);
+  const { epoch, key, boxes } = yield* keyOf(persona, space.epoch);
 
-  if (space.epoch !== null) return;
+  const stored = yield* sql<{ readonly id: string; readonly version: number }>`
+    select id, version::float8 as version from sync_row
+    where space_id = ${notebook} and tbl = ${sealedTable} and ct is not null
+  `;
 
-  const { keys, record } = yield* DemoKeys.chain(account);
-  const key = yield* SpaceKey.generate;
-  const box = yield* SpaceKey.box(notebook, [{ epoch: 0, key }], record, keys);
+  const live = new Map(stored.map((row) => [row.id, row.version]));
 
-  const writes = yield* Effect.forEach(
-    yield* rows(persona, today, term, past, choices),
+  const over = (id: string) => {
+    const version = live.get(id);
+
+    return version === undefined ? Command.Absent.make({}) : Command.AtVersion.make({ version });
+  };
+
+  const puts = yield* Effect.forEach(
+    wanted,
     (row) =>
-      Effect.map(SealedRow.seal({ space: notebook, ...row }, account, 0, key), (sealed) => ({
+      Effect.map(SealedRow.seal({ space: notebook, ...row }, account, epoch, key), (sealed) => ({
         space: notebook,
         id: row.id,
-        base: Command.Absent.make({}),
+        base: over(row.id),
         ...sealed,
       })),
     { concurrency: 1 },
   );
+
+  const kept = new Set(wanted.map((row) => row.id));
+
+  const envelope = SealedRow.Envelope.make({
+    format: SealedRow.format,
+    suite: CryptoSuite.id,
+    keyEpoch: epoch,
+    author: account,
+  });
+
+  const tombstones = stored
+    .filter((row) => !kept.has(row.id))
+    .map((row) => ({ space: notebook, id: row.id, base: over(row.id), envelope, ct: null }));
 
   const [client] = yield* sql<{ readonly last: number }>`
     select last_mutation_id::float8 as last from sync_client where id = ${clientOf(persona)}
@@ -517,37 +620,108 @@ export const seal = Effect.fn("DemoNotebooks.seal")(function* (
   const last = client?.last ?? 0;
   const at = yield* DateTime.now;
 
-  // The first command opens the epoch, the rest write into it, as many rows as one may take.
-  const commands = Arr.chunksOf(writes, Bounds.maxSealedWrites).map((chunk, index) =>
-    Command.Seal.make({
-      mutationId: last + 1 + index,
-      at,
-      writes: chunk,
-      boxes: index === 0 ? [box] : [],
-      links: [],
-    }),
+  // The first command opens the epoch if it's new, the rest write into it, as many rows as one may
+  // take.
+  const commands = Arr.chunksOf([...puts, ...tombstones], Bounds.maxSealedWrites).map(
+    (chunk, index) =>
+      Command.Seal.make({
+        mutationId: last + 1 + index,
+        at,
+        writes: chunk,
+        boxes: index === 0 ? boxes : [],
+        links: [],
+      }),
   );
 
-  // In one transaction, so a command the server refuses takes the epoch back with it, and the
-  // next seed seals the notebook again instead of finding it opened and skipping it.
-  yield* sql.withTransaction(
+  const { outcomes } = yield* push.push(account, {
+    clientId: clientOf(persona),
+    syncEpoch: null,
+    contract: Studienbuch.schema.contract,
+    commands,
+  });
+
+  const declined = outcomes.find((outcome) => outcome._tag !== "Applied");
+
+  if (declined !== undefined || outcomes.length !== commands.length) {
+    return yield* Effect.die(
+      `The server didn't apply ${notebook}'s demo content: ${declined?._tag ?? "no outcome"}`,
+    );
+  }
+});
+
+/**
+ * Makes the persona's Kurswahlen `choices` and no others, with `enrollment.set`'s rules in one
+ * write, so its course memberships change once.
+ */
+const enroll = Effect.fn("DemoNotebooks.enroll")(function* (
+  persona: Demo.Persona,
+  choices: ReadonlyArray<Schools.Choice>,
+) {
+  const writer = yield* SyncWriter.Service;
+  const { notebook } = DemoSchool.personas[persona];
+
+  yield* writer.write(
+    notebook,
+    Enrollment.set.writes,
     Effect.gen(function* () {
-      const { outcomes } = yield* push.push(account, {
-        clientId: clientOf(persona),
-        syncEpoch: null,
-        contract: Studienbuch.schema.contract,
-        commands,
-      });
+      const tx = yield* Tx.Service;
+      const terms = new Set<string>(choices.map((choice) => choice.termId));
 
-      const declined = outcomes.find((outcome) => outcome._tag !== "Applied");
+      for (const { id } of yield* tx.list(Enrollment.Row, notebook)) {
+        if (!terms.has(id)) yield* tx.remove(Enrollment.Row, notebook, id);
+      }
 
-      if (declined !== undefined || outcomes.length !== commands.length) {
-        return yield* Effect.die(
-          `The server didn't apply ${notebook}'s demo content: ${declined?._tag ?? "no outcome"}`,
-        );
+      // Past terms have ended, which only the server's own history may choose for.
+      for (const choice of choices) {
+        yield* Enrollment.choose({ notebook, ...choice }, Enrollment.any);
       }
     }),
   );
+});
+
+/**
+ * Whether the persona still holds what the seed wrote: written in `today`'s school week, by a seed
+ * that writes the same content for that day as this one. Testers' changes don't count.
+ */
+const current = Effect.fn("DemoNotebooks.current")(function* (
+  persona: Demo.Persona,
+  today: CivilTime.PlainDate,
+) {
+  const seeded = yield* DemoAccounts.seeded(persona);
+
+  if (Option.isNone(seeded)) return false;
+  const { sha256, on } = seeded.value;
+
+  if (CivilTime.order(Timetable.schoolWeek(on), Timetable.schoolWeek(today)) !== 0) return false;
+
+  return (yield* fingerprint(yield* content(persona, on))) === sha256;
+});
+
+/**
+ * Brings the persona's notebook to the seed (M6.6). Unless it is {@link current}, its Kurswahlen
+ * and content become what the seed writes `today`, in one transaction, and testers' changes go.
+ * Its sessions stay, and its devices pull the new rows and tombstones. Answers whether it wrote.
+ */
+export const follow = Effect.fn("DemoNotebooks.follow")(function* (
+  persona: Demo.Persona,
+  today: CivilTime.PlainDate,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  if (yield* current(persona, today)) return false;
+  const now = yield* content(persona, today);
+  const sha256 = yield* fingerprint(now);
+
+  // A command the server refuses takes everything back, so the next seed tries again whole.
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* seal(persona, now.rows);
+      yield* enroll(persona, now.choices);
+      yield* DemoAccounts.markSeeded(persona, sha256, today);
+    }),
+  );
+
+  return true;
 });
 
 /**
