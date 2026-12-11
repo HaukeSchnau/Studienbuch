@@ -17,6 +17,7 @@
     "@expo-google-fonts/nunito": "catalog:",
     "@expo/metro-runtime": "catalog:",
     "@fontsource-variable/nunito": "catalog:",
+    "@journeyapps/wa-sqlite": "catalog:",
     "@noble/hashes": "catalog:",
     "@simplewebauthn/browser": "catalog:",
     "@stu/api": "workspace:*",

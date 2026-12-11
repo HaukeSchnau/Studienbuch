@@ -28,18 +28,21 @@ const metroForTheWeb: Plugin = {
 
     return this.resolve(source.replace(/\.(tsx?)$/u, ".web.$1"), importer, { skipSelf: true });
   },
-  transform: (code, id) => {
+  transform(code, id) {
     if (id.endsWith(".sql")) return { code: `export default ${JSON.stringify(code)};`, map: null };
 
     if (!id.endsWith("/infra/sqlite/database.web.ts")) return null;
 
+    const metro = 'new Worker(new URL("./opfs.worker", window.location.href), {';
+
+    if (!code.includes(metro))
+      this.error(`database.web.ts no longer starts its worker with ${metro}`);
+
     return {
-      code: code
-        .replace(
-          'new URL("./opfs.worker", window.location.href)',
-          'new URL("./opfs.worker.ts", import.meta.url)',
-        )
-        .replace("name: workerName(", 'type: "module", name: workerName('),
+      code: code.replace(
+        metro,
+        'new Worker(new URL("./opfs.worker.ts", import.meta.url), { type: "module",',
+      ),
       map: null,
     };
   },
@@ -71,9 +74,9 @@ export default defineConfig({
           // The SQLite worker imports these. Vite would find them only when a test starts the
           // worker, then reload the page under that test.
           include: [
-            "@effect/wa-sqlite",
-            "@effect/wa-sqlite/dist/wa-sqlite.mjs",
-            "@effect/wa-sqlite/src/examples/AccessHandlePoolVFS.js",
+            "@journeyapps/wa-sqlite",
+            "@journeyapps/wa-sqlite/dist/mc-wa-sqlite.mjs",
+            "@journeyapps/wa-sqlite/src/examples/AccessHandlePoolVFS.js",
           ],
           rolldownOptions: {
             resolve: { alias: webAlias, extensions: webExtensions },

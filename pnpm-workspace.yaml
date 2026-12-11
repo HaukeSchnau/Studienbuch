@@ -25,8 +25,12 @@ catalog:
   "@effect/sql-pglite": 4.0.7
   "@effect/sql-sqlite-node": 4.0.7
   "@effect/sql-sqlite-wasm": 4.0.7
-  # The wasm SQLite build behind @effect/sql-sqlite-wasm, which bundles SQLite 3.50.4.
+  # The wasm SQLite build behind @effect/sql-sqlite-wasm, which bundles SQLite 3.50.4. The app's
+  # worker uses @journeyapps/wa-sqlite; the app lists this one as the page-side driver's peer.
   "@effect/wa-sqlite": 0.2.1
+  # PowerSync's wa-sqlite fork, whose `mc-` build adds SQLite3 Multiple Ciphers, so the web app's
+  # database is encrypted at rest. It bundles SQLite 3.53.0 and PowerSync's unused core extension.
+  "@journeyapps/wa-sqlite": 2.0.11
   "@electric-sql/pglite": 0.5.13
   # Drizzle's Effect driver exists only in the 1.0 release candidates. Its pin moves together with
   # Effect's (ADR 0012).
