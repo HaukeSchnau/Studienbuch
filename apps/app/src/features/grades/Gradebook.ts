@@ -306,7 +306,10 @@ export const abitur = (
   books: ReadonlyArray<TermBook>,
   { examSubjects, examResults, courses }: Pick<Source, "examSubjects" | "examResults" | "courses">,
 ): Option.Option<Abitur.Projection> => {
-  const qualifying = books.filter((book) => book.examSubjects);
+  // A term whose courses were all removed but that keeps a grade is still missing, not taken.
+  const qualifying = books.filter(
+    (book) => book.examSubjects && book.courses.some(({ chosen }) => chosen),
+  );
 
   return qualifying.length === 0
     ? Option.none()

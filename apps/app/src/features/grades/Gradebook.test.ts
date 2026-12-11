@@ -353,24 +353,33 @@ describe("Gradebook.abitur", () => {
         endOfTerm: true,
       }));
 
+    const projection = (
+      kept: Gradebook.Source["kept"],
+      {
+        grades = [...zeugnisnoten(q1.id, "25", 15), ...zeugnisnoten(q2.id, "25", 15)],
+        known = courses,
+        examSubjects = marks,
+      }: {
+        readonly grades?: ReadonlyArray<Gradebook.Stored>;
+        readonly known?: Gradebook.Source["courses"];
+        readonly examSubjects?: Gradebook.Source["examSubjects"];
+      } = {},
+    ) =>
+      Gradebook.abitur(
+        Gradebook.terms({
+          ...source,
+          terms: [q1, q2, winter],
+          enrollments: [{ termId: winter.id, gradeLevel: 13, courseIds: ids("26") }],
+          kept,
+          courses: known,
+          grades: [...grades, ...zeugnisnoten(winter.id, "26", 6)],
+        }),
+        { courses: known, examSubjects, examResults: new Map() },
+      );
+
     const projected = (kept: Gradebook.Source["kept"]) =>
-      Option.map(
-        Gradebook.abitur(
-          Gradebook.terms({
-            ...source,
-            terms: [q1, q2, winter],
-            enrollments: [{ termId: winter.id, gradeLevel: 13, courseIds: ids("26") }],
-            kept,
-            courses,
-            grades: [
-              ...zeugnisnoten(q1.id, "25", 15),
-              ...zeugnisnoten(q2.id, "25", 15),
-              ...zeugnisnoten(winter.id, "26", 6),
-            ],
-          }),
-          { courses, examSubjects: marks, examResults: new Map() },
-        ),
-        (each) => (each._tag === "Projected" ? [each.halbjahre, each.blockI.points] : each._tag),
+      Option.map(projection(kept), (each) =>
+        each._tag === "Projected" ? [each.halbjahre, each.blockI.points] : each._tag,
       );
 
     // Each Prüfungsfach has 15, 15 and 6, which a fourth Halbjahr fills with their mean, 12.
@@ -381,6 +390,58 @@ describe("Gradebook.abitur", () => {
       ]),
     ).toEqual(Option.some([3, 480]));
     expect(projected([])).toEqual(Option.some([1, 240]));
+
+    // A Halbjahr whose courses were removed but that keeps a grade is still to come, as if missing:
+    // Biologie, taken only since Jahrgang 13, can still get a third of its four results in it.
+    const kinds = new Map<string, Subject.Kind>([
+      ["ma", "Mathematics"],
+      ["de", "German"],
+      ["en", "English"],
+      ["bi", "Biology"],
+      ["ge", "History"],
+      ["ku", "Art"],
+    ]);
+
+    const known = new Map(
+      ["25", "26"].flatMap((year) =>
+        subjects.map((each) => {
+          const id = `${each}-${year}`;
+
+          return [id, course(id, each, each.toUpperCase(), kinds.get(each))] as const;
+        }),
+      ),
+    );
+
+    const examSubjects = new Map<string, GradeRules.ExamSubject>([
+      ["ma", 1],
+      ["de", 2],
+      ["en", 3],
+      ["ge", 4],
+      ["ku", 5],
+    ]);
+
+    const second = {
+      termId: q2.id,
+      gradeLevel: 12,
+      courseIds: ids("25").filter((id) => id !== "bi-25"),
+    };
+
+    const grades = zeugnisnoten(q2.id, "25", 15);
+
+    const science = (kept: Gradebook.Source["kept"], extra: ReadonlyArray<Gradebook.Stored>) =>
+      Option.map(projection(kept, { grades: [...grades, ...extra], known, examSubjects }), (each) =>
+        each._tag === "Projected"
+          ? each.unmet.filter(({ requirement }) => requirement === "Science")
+          : [],
+      );
+
+    expect(science([second], [])).toEqual(Option.some([{ requirement: "Science", missing: 1 }]));
+    expect(
+      science(
+        [{ termId: q1.id, gradeLevel: 12, courseIds: [] }, second],
+        [grade("kept", "ma-25", "Written", 9, "2025-10-01", q1.id)],
+      ),
+    ).toEqual(Option.some([{ requirement: "Science", missing: 1 }]));
   });
 
   it("gives the projection each subject's kind under the subject it counts by", () => {
