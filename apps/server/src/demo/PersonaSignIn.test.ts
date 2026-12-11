@@ -342,6 +342,7 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
                       record: miaKeys.record,
                       wrappers: [],
                       boxes: [],
+                      staged: [],
                     }),
                   },
                   bearer(mia),

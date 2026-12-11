@@ -84,10 +84,9 @@ export const handlers = Keys.Rpcs.toLayer(
         Effect.catchTags({ SqlError: Effect.die }),
       ),
       "Keys.confirmCard": Effect.fn("KeyCalls.confirmCard")(
-        function* ({ login, wrapper }, { headers }) {
+        function* ({ login }, { headers }) {
           const session = yield* caller(headers);
-          const sent = Option.fromNullishOr(wrapper);
-          yield* ending(KeyStore.confirmCard(session.accountId, session.sessionId, login, sent));
+          yield* ending(KeyStore.confirmCard(session.accountId, session.sessionId, login));
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),
