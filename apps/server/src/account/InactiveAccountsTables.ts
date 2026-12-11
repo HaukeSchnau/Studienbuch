@@ -1,4 +1,4 @@
-import { date, foreignKey, integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, date, foreignKey, integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import { AuthTables } from "../auth/AuthTables.ts";
 
 export * as InactiveAccountsTables from "./InactiveAccountsTables.ts";
@@ -14,6 +14,8 @@ export const accountActivity = pgTable(
     activeOn: date("active_on", { mode: "string" }).notNull(),
     /** The deletion day the last warning mail named, which may be later than the rule's. */
     warnedFor: date("warned_for", { mode: "string" }),
+    /** The mail server turned down the recipient of that mail, so it goes again until that day. */
+    warningRefused: boolean("warning_refused").notNull().default(false),
   },
   (table) => [
     foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(

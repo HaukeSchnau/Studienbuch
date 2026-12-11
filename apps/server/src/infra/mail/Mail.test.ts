@@ -108,6 +108,31 @@ describe("Mail", () => {
     ),
   );
 
+  // Only a refused recipient may count as the address's doing; the sender is ours.
+  it.live("tells a refused recipient from a refused sender", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const refusals = yield* Effect.forEach(
+          ["refuse recipient", "refuse sender"] as const,
+          (greeting) =>
+            Effect.flatMap(
+              smtpServer(() => greeting),
+              (server) => Effect.flip(send(server)),
+            ),
+          { concurrency: 1 },
+        );
+
+        assert.deepStrictEqual(
+          refusals.map((error) => [error.responseCode, Mail.refusedRecipient(error)]),
+          [
+            [550, true],
+            [550, false],
+          ],
+        );
+      }),
+    ),
+  );
+
   it.live(
     "closes the connection to a server that greets and then stalls within the send timeout",
     () =>
@@ -125,13 +150,13 @@ describe("Mail", () => {
   );
 });
 
-type Greeting = "busy" | "accept" | "stall";
+type Greeting = "busy" | "accept" | "stall" | "refuse recipient" | "refuse sender";
 
 const decodeAddress = Schema.decodeUnknownEffect(Schema.Struct({ port: Schema.Int }));
 
 /**
  * An SMTP server on a free local port. `greet` decides per connection, counted from 1: answer
- * `421` and hang up, take one mail, or greet and then never answer. `closed` completes when the
+ * `421` and hang up, take one mail, refuse its recipient or sender, or greet and never answer. `closed` completes when the
  * client hangs up a connection.
  */
 const smtpServer = Effect.fnUntraced(function* (greet: (connection: number) => Greeting) {
@@ -198,6 +223,10 @@ const speak = (socket: NodeNet.Socket, greeting: Greeting, delivered: () => void
       } else if (line.startsWith("DATA")) {
         inData = true;
         socket.write("354 Go ahead\r\n");
+      } else if (greeting === "refuse recipient" && line.startsWith("RCPT TO")) {
+        socket.write("550 5.1.1 No such mailbox\r\n");
+      } else if (greeting === "refuse sender" && line.startsWith("MAIL FROM")) {
+        socket.write("550 5.7.1 Sender refused\r\n");
       } else if (line.startsWith("QUIT")) {
         socket.end("221 Bye\r\n");
       } else {

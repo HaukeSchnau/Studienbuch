@@ -27,12 +27,16 @@ export interface Message {
 }
 
 /**
- * A mail didn't go out. It keeps only the kind of failure and the SMTP reply code, because the
- * error itself may carry the recipient or the message.
+ * A mail didn't go out. It keeps only the kind of failure, the SMTP reply code and the command the
+ * server answered, because the error itself may carry the recipient or the message.
  */
 export class SendFailed extends Schema.TaggedError<SendFailed, { readonly brand: unique symbol }>()(
   "Mail.SendFailed",
-  { code: Schema.String, responseCode: Schema.optional(Schema.Int) },
+  {
+    code: Schema.String,
+    responseCode: Schema.optional(Schema.Int),
+    command: Schema.optional(Schema.String),
+  },
 ) {}
 
 /** `MAIL_URL=capture:` outside development and preview, where real people expect their mail. */
@@ -41,11 +45,13 @@ export class CaptureNotAllowed extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Mail.CaptureNotAllowed", { environment: Schema.String }) {}
 
-// What nodemailer's errors say about themselves: `code` such as EAUTH, and the server's reply.
+// What nodemailer's errors say about themselves: `code` such as EAUTH, the server's reply, and the
+// command it answered, such as "RCPT TO".
 const decodeSmtpError = Schema.decodeUnknownOption(
   Schema.Struct({
     code: Schema.optional(Schema.String),
     responseCode: Schema.optional(Schema.Int),
+    command: Schema.optional(Schema.String),
   }),
 );
 
@@ -116,6 +122,12 @@ const isTransient = (error: SendFailed) =>
     ? error.code === "ECONNECTION" || error.code === "ESOCKET"
     : error.responseCode >= 400 && error.responseCode < 500;
 
+/**
+ * The server turned down the recipient (its reply to RCPT TO), for now or for good. After any other
+ * failure the mail never left us.
+ */
+export const refusedRecipient = (error: SendFailed) => error.command === "RCPT TO";
+
 /** Tries `attempt` up to three times while it fails transiently, and gives up after `sendTimeout`. */
 export const retried = (attempt: Effect.Effect<void, SendFailed>) =>
   attempt.pipe(
@@ -157,6 +169,7 @@ export const layerSmtp = (url: Redacted.Redacted, from: string) =>
                 return SendFailed.make({
                   code: read?.code ?? "unknown",
                   responseCode: read?.responseCode,
+                  command: read?.command,
                 });
               },
             }),
