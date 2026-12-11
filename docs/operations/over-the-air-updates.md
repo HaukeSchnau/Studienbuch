@@ -26,6 +26,10 @@ JavaScript its store build was installed with. Its data stays: only the code cha
 - The next deploy of beta ends the rollback by itself, because the row names the revision it rolled
   back, and its update is newer than the directive. If that release is bad too, roll it back again.
 
+An update that crashes the app as it starts needs the rollback too: in our test expo-updates didn't
+drop such an update by itself, but each launch still asked the server before the crash, so the
+directive reached the phone, and the launch after ran the store build's code.
+
 Rolling beta itself back to an older release doesn't move phones: its signatures are older than the
 update they run, and so is its directive. A release that changes the native fingerprint answers the
 old builds "no update", so a bad update stays on them until testers install the new build. In both
