@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { type CivilTime, Term } from "@stu/core";
 import { AbiturCard, type AbiturCardProps } from "@stu/domain-ui/grade/AbiturCard";
 import { CourseRows, SchnittCard } from "@stu/domain-ui/grade/GradeOverview";
+import { Card } from "@stu/ui/Card";
 import { PillChoice } from "@stu/ui/PillChoice";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -81,12 +82,14 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
       ) : (
         <View style={styles.content}>
           {books.length > 1 ? (
-            <PillChoice
-              label="Halbjahr"
-              options={books.map((each) => ({ value: each.id, label: each.name }))}
-              value={Option.some(term.value.id)}
-              onChange={(id) => router.setParams({ halbjahr: id })}
-            />
+            <Card padded>
+              <PillChoice
+                label="Halbjahr"
+                options={books.map((each) => ({ value: each.id, label: each.name }))}
+                value={Option.some(term.value.id)}
+                onChange={(id) => router.setParams({ halbjahr: id })}
+              />
+            </Card>
           ) : null}
           <TermGrades
             term={term.value}
