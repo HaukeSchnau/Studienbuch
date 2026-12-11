@@ -18,6 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { Access } from "./Access.ts";
 import { AccessCodes } from "./AccessCodes.ts";
 import { ProcessingAgreement } from "./ProcessingAgreement.ts";
+import { SchoolExit } from "./SchoolExit.ts";
 import { Schools } from "./Schools.ts";
 
 export * as AccessCommand from "./AccessCommand.ts";
@@ -123,6 +124,7 @@ const admit = Effect.fn("AccessCommand.admit")(
         // The school before the account (docs/internals/sign-up-locks.md), so a publish keeps
         // this admission waiting before it holds what the account's pushes wait for.
         yield* Schools.holdSpaces(school, "share");
+        yield* SchoolExit.refuseRecorded(school);
 
         const signed = yield* ProcessingAgreement.covers(school);
 
@@ -297,7 +299,8 @@ export class NobodyNamed extends Schema.TaggedError<
 
 const decodeOperator = Schema.decodeUnknownOption(Schema.Trim.check(Schema.isNonEmpty()));
 
-const operator = (by: string) =>
+/** The operator `--by` names, which every console write records. */
+export const operator = (by: string) =>
   Option.match(decodeOperator(by), {
     onNone: () => NobodyNamed.make(),
     onSome: (named) => Effect.succeed(named),
@@ -438,7 +441,7 @@ export const command = Command.make("access").pipe(
       admit,
     ).pipe(
       Command.withDescription(
-        "Admits the account of --email or --account to the school with a notebook there, and the courses for today's term. Needs the school's AVV on record, or --owner",
+        "Admits the account of --email or --account to the school with a notebook there, and the courses for today's term. Needs the school's AVV on record, or --owner, and no exit on record",
       ),
     ),
     codes,

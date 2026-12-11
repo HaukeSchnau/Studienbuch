@@ -48,6 +48,8 @@ export { School } from "./school/School.ts";
 
 export { SchoolClass } from "./school/SchoolClass.ts";
 
+export { SchoolEnd } from "./school/SchoolEnd.ts";
+
 export { SchoolYear } from "./school/SchoolYear.ts";
 
 export { Subject } from "./school/Subject.ts";

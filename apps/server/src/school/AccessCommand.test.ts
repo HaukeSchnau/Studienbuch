@@ -9,6 +9,8 @@ import { AccountLock } from "../account/AccountLock.ts";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { AccessCodes } from "./AccessCodes.ts";
 import { AccessCommand } from "./AccessCommand.ts";
+import { SchoolExit } from "./SchoolExit.ts";
+import { SchoolExitTesting } from "./SchoolExitTesting.ts";
 import { SchoolTesting } from "./SchoolTesting.ts";
 import { Schools } from "./Schools.ts";
 
@@ -219,6 +221,30 @@ describe.skipIf(Postgres18.socket === null)("AccessCommand on PostgreSQL 18", ()
             ],
           });
         }),
+    );
+
+    it.effect("admits nobody, not even --owner, to a school with an exit on record", () =>
+      Effect.gen(function* () {
+        const school = "am-see-ending";
+        yield* publish(school, "Europe/Berlin");
+        yield* record(school, "1970-01-01");
+        yield* SchoolTesting.account("tom-ending");
+
+        yield* SchoolExitTesting.record(School.Id.make(school));
+
+        const recorded = {
+          admit: yield* admit("tom-ending", school),
+          owner: yield* admit("tom-ending", school, "--owner"),
+          tom: yield* SchoolTesting.memberships("tom-ending"),
+        };
+
+        yield* SchoolExit.cancel(School.Id.make(school));
+
+        expect({ recorded, cancelled: yield* admit("tom-ending", school) }).toEqual({
+          recorded: { admit: "SchoolExit.Recorded", owner: "SchoolExit.Recorded", tom: [] },
+          cancelled: "ok",
+        });
+      }),
     );
   });
 });
