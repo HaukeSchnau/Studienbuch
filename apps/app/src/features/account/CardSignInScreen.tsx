@@ -5,8 +5,8 @@ import * as Option from "effect/Option";
 import { Keyboard } from "react-native";
 
 import { PublicComputerChoice } from "../keys/PublicComputerChoice.tsx";
-import { CardCodeField, KeyProblemBox, keyReasonOf } from "../keys/KeysUi.tsx";
-import { FetchFromPasswordManager } from "../keys/PasswordManagerButtons.tsx";
+import { CardCodeField } from "../keys/CardCodeField.tsx";
+import { KeyProblemBox, keyReasonOf } from "../keys/KeysUi.tsx";
 import { useTypedCode } from "../keys/RecoveryCodeScreen.tsx";
 import { Form, Lead, OtherWay, ProblemText, reasonOf } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
@@ -47,7 +47,6 @@ export function CardSignInScreen() {
           readOnly={attempting}
           invalid={Option.isSome(keyReason) || Option.isSome(reason)}
         />
-        <FetchFromPasswordManager onCard={setCode} />
         <KeyProblemBox reason={keyReason} />
         <ProblemText reason={reason} />
         <Button
