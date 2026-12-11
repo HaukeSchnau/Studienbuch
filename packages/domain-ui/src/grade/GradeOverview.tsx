@@ -35,6 +35,9 @@ export type Graded = Exclude<GradeRules.Scale, "Report">;
 
 const blob = 30;
 
+// The width of a label under the axis, centred on its point.
+const tick = 24;
+
 /** Blobs closer than this share of the line stack upwards. */
 const crowded = 0.09;
 
@@ -323,7 +326,13 @@ const styles = StyleSheet.create({
   of: { textAlign: "right", maxWidth: 150 },
   line: { marginHorizontal: blob / 2 },
   axis: { position: "absolute", left: 0, right: 0, bottom: 20, height: 2, borderRadius: 1 },
-  tick: { position: "absolute", bottom: 0, width: 24, marginLeft: -12, textAlign: "center" },
+  tick: {
+    position: "absolute",
+    bottom: 0,
+    width: tick,
+    marginLeft: -tick / 2,
+    textAlign: "center",
+  },
   mean: { position: "absolute", bottom: 14, top: 0, width: 2, marginLeft: -1, opacity: 0.6 },
   dot: { position: "absolute", marginLeft: -blob / 2 },
   row: {

@@ -93,7 +93,7 @@ function Lesson({
   const content = (
     <>
       <View style={past ? styles.dim : undefined}>
-        <SubjectMarker mark={lesson.mark} size={40} />
+        <SubjectMarker mark={lesson.mark} size={marker} />
       </View>
       <View style={[styles.text, past ? styles.dim : null]}>
         {running && lesson.remaining !== undefined ? (
@@ -188,6 +188,8 @@ function Lesson({
   );
 }
 
+const marker = 40;
+
 const styles = StyleSheet.create({
   divider: { borderTopWidth: StyleSheet.hairlineWidth },
   row: {
@@ -196,8 +198,7 @@ const styles = StyleSheet.create({
     gap: Tokens.space.md,
     minHeight: 76,
     paddingVertical: Tokens.space.md,
-    paddingLeft: 14,
-    paddingRight: Tokens.space.lg,
+    paddingHorizontal: Tokens.layout.cardPadding,
   },
   // Lined up with the lessons' text, past their markers.
   free: {
@@ -205,13 +206,13 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     gap: 0,
     minHeight: 64,
-    paddingLeft: 66,
+    paddingLeft: Tokens.layout.cardPadding + marker + Tokens.space.md,
   },
   italic: { fontStyle: "italic" },
   pressable: { cursor: "pointer" },
   text: { flex: 1, minWidth: 0, gap: 1 },
   dim: { opacity: 0.5 },
-  running: { flexDirection: "row", alignItems: "center", gap: 6 },
+  running: { flexDirection: "row", alignItems: "center", gap: Tokens.space.xs },
   dot: { width: 8, height: 8, borderRadius: 4 },
   struck: { textDecorationLine: "line-through", textDecorationStyle: "solid" },
   note: {
@@ -230,10 +231,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
-    gap: 5,
-    paddingLeft: 7,
-    paddingRight: 9,
-    paddingVertical: 3,
+    gap: Tokens.space.xs,
+    paddingHorizontal: Tokens.space.sm,
+    paddingVertical: Tokens.space.xxs,
     borderRadius: Tokens.radius.pill,
   },
   notice: {

@@ -185,11 +185,18 @@ function Label({
 
 const glyph = 38;
 
+// The pressed row's tint stays this far inside the card's edge.
+const inset = Tokens.space.xs;
+
+// The heading, glyphs and text start where a padded card's content does, so the cards on Profil
+// share one left edge.
+const indent = Tokens.layout.cardPadding - inset;
+
 const styles = StyleSheet.create({
-  group: { paddingHorizontal: Tokens.space.sm - 2, paddingVertical: Tokens.space.sm },
+  group: { paddingHorizontal: inset, paddingVertical: Tokens.space.sm },
   heading: {
-    marginHorizontal: Tokens.space.md,
-    marginTop: Tokens.space.xs + 2,
+    marginHorizontal: indent,
+    marginTop: Tokens.space.xs,
     marginBottom: Tokens.space.xxs,
   },
   row: {
@@ -198,8 +205,9 @@ const styles = StyleSheet.create({
     gap: Tokens.space.md,
     minHeight: 56,
     paddingVertical: Tokens.space.sm,
-    paddingHorizontal: Tokens.space.sm + 2,
-    borderRadius: Tokens.radius.tile - 2,
+    paddingHorizontal: indent,
+    // Nested shapes subtract the padding (Tokens.radius).
+    borderRadius: Tokens.radius.card - inset,
     cursor: "pointer",
   },
   pressed: { opacity: 0.85 },

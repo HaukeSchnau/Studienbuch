@@ -36,9 +36,6 @@ const minute = 60_000;
 // Cells grow with the text size up to this, as their text does, so a single period keeps two lines.
 const { maxScale } = Tokens.type.caption;
 
-// A cell's padding above its subject.
-const cellTop = 3;
-
 // A week without lessons still draws its closures and unpublished days this tall.
 const emptyHeight = 280;
 
@@ -463,9 +460,8 @@ const styles = StyleSheet.create({
   day: {
     flex: 1,
     alignItems: "center",
-    marginHorizontal: 2,
-    paddingTop: Tokens.space.xs,
-    paddingBottom: 5,
+    marginHorizontal: Tokens.space.xxs,
+    paddingVertical: Tokens.space.xs,
     borderRadius: 14,
   },
   body: { flexDirection: "row", marginHorizontal: inset, marginBottom: Tokens.space.sm },
@@ -473,15 +469,15 @@ const styles = StyleSheet.create({
   columns: { flex: 1 },
   line: { position: "absolute", left: -4, right: 0, height: StyleSheet.hairlineWidth },
   today: { position: "absolute", top: 0, bottom: 0, borderRadius: Tokens.radius.cell },
-  slot: { position: "absolute", padding: 1.5 },
+  slot: { position: "absolute", padding: Tokens.space.xxs },
   cell: { flex: 1 },
   pressable: { cursor: "pointer" },
   pressed: { opacity: 0.8 },
   fill: {
     flex: 1,
     borderRadius: Tokens.radius.cell,
-    paddingTop: cellTop,
-    paddingLeft: 4,
+    paddingTop: Tokens.space.xxs,
+    paddingLeft: Tokens.space.xs,
     paddingRight: 1,
     overflow: "hidden",
   },
@@ -497,7 +493,7 @@ const styles = StyleSheet.create({
   was: { opacity: 0.75 },
   note: { position: "absolute" },
   notePaper: {
-    paddingHorizontal: 6,
+    paddingHorizontal: Tokens.space.xs,
     paddingBottom: 1,
     borderTopLeftRadius: 2,
     borderTopRightRadius: 2,
@@ -507,7 +503,7 @@ const styles = StyleSheet.create({
     boxShadow: "0 2px 5px rgba(32, 55, 85, 0.22)",
   },
   noteLow: { right: -4, bottom: 6 },
-  noteInLine: { alignSelf: "flex-start", marginTop: 1, marginLeft: -3 },
+  noteInLine: { alignSelf: "flex-start", marginTop: 1, marginLeft: -Tokens.space.xxs },
   // The amber of the exam's pill on the Übersicht, with its pencil.
   exam: {
     position: "absolute",
@@ -530,7 +526,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
   },
   besideExam: { right: 12 },
-  spanSlot: { position: "absolute", top: 0, bottom: 0, padding: 2 },
+  spanSlot: { position: "absolute", top: 0, bottom: 0, padding: Tokens.space.xxs },
   span: {
     flex: 1,
     borderRadius: 12,
@@ -544,7 +540,12 @@ const styles = StyleSheet.create({
   centred: { textAlign: "center" },
   upright: { alignItems: "center", transform: [{ rotate: "-90deg" }] },
   // Over the cells, so taps on the line reach the lesson under it.
-  now: { position: "absolute", height: 2, paddingHorizontal: 2, pointerEvents: "none" },
+  now: {
+    position: "absolute",
+    height: 2,
+    paddingHorizontal: Tokens.space.xxs,
+    pointerEvents: "none",
+  },
   nowLine: { flex: 1 },
   nowDot: { position: "absolute", left: -2, top: -4, width: 10, height: 10, borderRadius: 5 },
 });
