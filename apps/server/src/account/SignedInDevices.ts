@@ -1,10 +1,9 @@
 /**
  * "Geräte" on the server: an account's devices are its sessions (ADR 0033). Removing one ends its
  * session as a deletion would (`Deletion.endSessions`), so the device wipes itself when it comes
- * back, and drops the device wrapper that session made.
+ * back.
  */
 import { Devices } from "@stu/api/Devices";
-import { Wrapper } from "@stu/e2ee";
 import { Ports } from "@stu/sync/server";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -44,8 +43,8 @@ export const list = Effect.fn("SignedInDevices.list")(function* (account: string
 
 /**
  * Ends the session `id` of the account, which `session` asks for with a sign-in at most
- * `Keys.freshSignInMinutes` old, and deletes the device wrapper it made with its seals. Answers
- * the session that ended, which the caller tells the resolver after the commit.
+ * `Keys.freshSignInMinutes` old. Answers the session that ended, which the caller tells the
+ * resolver after the commit.
  */
 export const remove = Effect.fn("SignedInDevices.remove")(function* (
   account: string,
@@ -66,12 +65,6 @@ export const remove = Effect.fn("SignedInDevices.remove")(function* (
       const ended = yield* Deletion.endSessions(account, "deviceRemoved", Option.some(id));
 
       if (ended.length === 0) return yield* Devices.NotFound.make();
-
-      yield* sql`
-        delete from key_wrapper
-        where account_id = ${account} and kind = ${Wrapper.kindByte.device}
-          and created_by_session = ${id}
-      `;
 
       return ended;
     }),

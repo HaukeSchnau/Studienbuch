@@ -18,6 +18,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { useEffect } from "react";
 
 import { ApiProtocol } from "../../infra/api/ApiProtocol.ts";
+import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { layer as signUpStore } from "../../infra/auth/sign-up-store.ts";
 import { publicComputer } from "../../infra/device/public-computer.ts";
@@ -399,13 +400,28 @@ const leftDeleted = (why: AccountDeletion.Ending) =>
   );
 
 /**
+ * Ends the session a removed device signed in with while it asked why its old one ended, which the
+ * server would otherwise list for 90 days after the device forgot it.
+ */
+const endLive = Effect.fn("AccountState.endLive")(function* (accountId: string) {
+  const store = yield* SessionStore.Service;
+
+  const live = Option.flatMap(
+    Option.filter(yield* store.current, (signed) => signed.accountId === accountId),
+    (signed) => signed.token,
+  );
+
+  if (Option.isSome(live)) yield* Effect.ignore((yield* AuthApi.Service).signOut(live.value));
+});
+
+/**
  * Leaves the account by its id after a deletion or this device's removal, without asking about
  * unsent changes the server won't take (`AccountEngine.forgetIfHeld`), and forgets it in this tab.
  * A failure before the point of no return is `Deletion.Unchanged` and can run again; one after it
  * is "forget-failed" and finishes at the next start.
  */
 export const leaveDeleted = (accountId: string, why: AccountDeletion.Ending) =>
-  AccountEngine.forgetIfHeld(accountId, leftDeleted(why)).pipe(
+  AccountEngine.forgetIfHeld(accountId, Effect.andThen(endLive(accountId), leftDeleted(why))).pipe(
     Effect.catchTags({
       // `Engines.forget` fails with these before it writes the note, its point of no return.
       "AccountEngine.MoreUnsent": () => unchanged,

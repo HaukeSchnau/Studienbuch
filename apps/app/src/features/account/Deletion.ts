@@ -1,8 +1,7 @@
 import type { AccountDeletion } from "@stu/api/AccountDeletion";
 import * as Effect from "effect/Effect";
-import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
-import type * as Redacted from "effect/Redacted";
+import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -175,10 +174,41 @@ const endedOf = (
   );
 
 /**
- * `leave`s the account whose session ended if the server says the account was deleted or this
- * device removed (`AccountDeletion.endedBy`), asking with the ended session's token. The question,
- * and a `leave` that changed nothing, wait for a reachable server and a keychain that works, and
- * stop once another account or none holds the device. Any other end keeps the data (D27).
+ * The ending to ask about once `now` arrived. A new sign-in of the same account keeps the question
+ * under way, whose answer may still wipe the device; another account, or none, drops it.
+ */
+const askingAbout = (
+  asking: Option.Option<Ended>,
+  before: Option.Option<SessionStore.Signed>,
+  now: Option.Option<SessionStore.Signed>,
+): Option.Option<Ended> => {
+  const kept = Option.filter(asking, (ended) =>
+    Option.exists(now, (signed) => signed.accountId === ended.accountId),
+  );
+
+  // A token this run saw end is a new question; an ending without one is the question kept.
+  return Option.orElse(
+    Option.filter(
+      endedOf(before, now),
+      (ended) => Option.isSome(ended.token) || Option.isNone(kept),
+    ),
+    () => kept,
+  );
+};
+
+/** What tells two questions apart: the account and the token asked with. */
+const questionOf = (ended: Option.Option<Ended>) =>
+  Option.match(ended, {
+    onNone: () => "",
+    onSome: ({ accountId, token }) =>
+      `${accountId} ${Option.match(token, { onNone: () => "", onSome: (value) => Redacted.value(value) })}`,
+  });
+
+/**
+ * `leave`s the account whose session ended if the server says it was deleted or this device removed
+ * (`AccountDeletion.endedBy`), asking with the ended session's token. The question and a `leave`
+ * that changed nothing wait for the server and the keychain, until another account or none holds
+ * the device (`askingAbout`). Any other end keeps the data (D27).
  */
 export const forgetWhenDeleted = Effect.fn("Deletion.forgetWhenDeleted")(function* <R>(
   leave: Leave<R>,
@@ -214,15 +244,14 @@ export const forgetWhenDeleted = Effect.fn("Deletion.forgetWhenDeleted")(functio
 
   yield* store.changes.pipe(
     Stream.mapAccum(
-      () => Option.none<SessionStore.Signed>(),
-      (before, now) => [now, [endedOf(before, now)]] as const,
+      () => ({ before: Option.none<SessionStore.Signed>(), asking: Option.none<Ended>() }),
+      ({ before, asking }, now) => {
+        const next = askingAbout(asking, before, now);
+
+        return [{ before: now, asking: next }, [next]] as const;
+      },
     ),
-    Stream.changesWith((a, b) =>
-      Equal.equals(
-        Option.map(a, (ended) => ended.accountId),
-        Option.map(b, (ended) => ended.accountId),
-      ),
-    ),
+    Stream.changesWith((a, b) => questionOf(a) === questionOf(b)),
     Stream.switchMap((ended) =>
       Option.match(ended, {
         onNone: () => Stream.empty,

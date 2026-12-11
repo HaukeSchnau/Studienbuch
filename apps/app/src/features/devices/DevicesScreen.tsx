@@ -44,7 +44,7 @@ const isNotFound = Schema.is(Api.NotFound);
 const isSignedOut = Schema.is(Api.SignedOut);
 
 /** What a removal that failed says; a fresh sign-in shows its own step instead. */
-const sentenceOf = (error: unknown): Option.Option<string> =>
+const sentenceOf = (error: { readonly _tag: string }): Option.Option<string> =>
   isNotFresh(error)
     ? Option.none()
     : Option.some(
@@ -61,7 +61,7 @@ function DeviceList({ accountId }: { readonly accountId: string }) {
   const { color } = Theme.useTheme();
   const confirm = useConfirm();
   const listed = useAtomValue(DevicesState.devices(accountId));
-  const refresh = useAtomRefresh(DevicesState.devices(accountId));
+  const refresh = useAtomRefresh(DevicesState.listed(accountId));
   const locked = useAtomValue(DevicesState.locked(accountId));
   const [removal, remove] = useAtom(DevicesState.remove(accountId), { mode: "promiseExit" });
   const [waiting, setWaiting] = useWaitingDevice();
@@ -82,7 +82,7 @@ function DeviceList({ accountId }: { readonly accountId: string }) {
     const answer = await confirm.ask({
       title: `${device.name} entfernen?`,
       paragraphs: [
-        `${device.name} wird abgemeldet und bekommt keine neuen Einträge mehr. Sobald es wieder online ist, löscht es alles, was darauf von deinem Konto liegt. Bis dahin schützt es seine Displaysperre.`,
+        `${device.name}, angemeldet am ${device.signedIn}, wird abgemeldet und bekommt keine neuen Einträge mehr. Sobald es wieder online ist, löscht es alles, was darauf von deinem Konto liegt. Bis dahin schützt es seine Displaysperre.`,
         "Deine Notfallkarten, Passkeys und anderen Geräte funktionieren weiter.",
         ...(locked
           ? [

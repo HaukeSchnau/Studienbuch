@@ -46,8 +46,7 @@ export const Rpcs = RpcGroup.make(
   Rpc.make("Devices.list", { success: Schema.Array(Device), error: SignedOut }),
   /**
    * Ends another device's session. The device wipes itself when it next reaches the server
-   * (`AccountDeletion.endedBy`), and its device wrapper goes, so no seal of a later root key
-   * reaches it.
+   * (`AccountDeletion.endedBy`).
    */
   Rpc.make("Devices.remove", {
     payload: { id: Schema.String },

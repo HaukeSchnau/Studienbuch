@@ -16,6 +16,8 @@ export interface Shown {
   readonly id: string;
   readonly name: string;
   readonly current: boolean;
+  /** "11.12.2026 um 14:02", to the minute, so two phones of one day differ. */
+  readonly signedIn: string;
   /** When it signed in, and for another device when it was last in use. */
   readonly detail: string;
 }
@@ -43,14 +45,19 @@ export const shown = (
 ): ReadonlyArray<Shown> =>
   [...devices]
     .sort((a, b) => Number(b.current) - Number(a.current))
-    .map((device) => ({
-      id: device.id,
-      current: device.current,
-      name: device.current ? here : (names.get(device.id) ?? unnamed),
-      detail: device.current
-        ? `Dieses Gerät, angemeldet am ${Dates.day(device.signedInAt)}`
-        : `Angemeldet am ${Dates.day(device.signedInAt)}, zuletzt aktiv ${lastUse(device.renewedAt, now)}`,
-    }));
+    .map((device) => {
+      const signedIn = `${Dates.day(device.signedInAt)} um ${Dates.time(device.signedInAt)}`;
+
+      return {
+        id: device.id,
+        current: device.current,
+        name: device.current ? here : (names.get(device.id) ?? unnamed),
+        signedIn,
+        detail: device.current
+          ? `Dieses Gerät, angemeldet am ${signedIn}`
+          : `Angemeldet am ${signedIn}, zuletzt aktiv ${lastUse(device.renewedAt, now)}`,
+      };
+    });
 
 const decodeName = Schema.decodeUnknownOption(DeviceName.Name);
 

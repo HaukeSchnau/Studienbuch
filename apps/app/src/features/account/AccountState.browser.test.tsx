@@ -663,6 +663,7 @@ const refusesFirstNote = AccountEngine.engines.pipe(
     ),
   ),
   Layer.provideMerge(Layers.device({ name: "refuses-first-note" })),
+  Layer.provideMerge(AuthApiTesting.layer({ signOut: () => Effect.void })),
   Layer.provideMerge(
     Layer.succeed(DeletionServer.Service)({
       delete: () => Effect.void,

@@ -178,6 +178,40 @@ describe("Deletion", () => {
       }).pipe(Effect.provide(device)),
   );
 
+  // The removed device signs in again while the server is slow to say why its session ended. The
+  // new session keeps the question, and the answer still wipes the device.
+  it.effect(
+    "a new sign-in of the same account keeps the question about the session that ended",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* SessionStore.Service;
+        const asked = yield* Queue.unbounded<string>();
+        const { left, why, leave } = yield* leaving;
+        const answer = yield* Deferred.make<void>();
+
+        const slow = server(new Set(), asked, {
+          endedBy: () =>
+            Effect.as(Deferred.await(answer), Option.some<AccountDeletion.Ending>("deviceRemoved")),
+        });
+
+        yield* Effect.gen(function* () {
+          yield* Effect.forkChild(Deletion.forgetWhenDeleted(leave), { startImmediately: true });
+          yield* signIn("tom", "token-removed");
+          yield* store.ended(Redacted.make("token-removed"));
+          const question = yield* Queue.take(asked);
+          yield* signIn("tom", "token-again");
+          yield* Deferred.succeed(answer, undefined);
+          yield* Stream.runHead(Stream.filter(store.changes, Option.isNone));
+
+          expect({ question, left: yield* Ref.get(left), why: yield* Ref.get(why) }).toEqual({
+            question: "token-removed",
+            left: ["tom"],
+            why: ["deviceRemoved"],
+          });
+        }).pipe(Effect.provide(slow));
+      }).pipe(Effect.provide(device)),
+  );
+
   // The laptop's session ended while the app was closed. At the next start the session store
   // holds Lena with no token before the watcher runs, and only the device's keychain has it.
   it.effect(

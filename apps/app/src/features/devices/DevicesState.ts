@@ -14,13 +14,14 @@ import { ApiProtocol } from "../../infra/api/ApiProtocol.ts";
 import { thisDeviceName } from "../../infra/device/this-device.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Tables } from "../../infra/sqlite/Schema.ts";
+import { AccountState } from "../account/AccountState.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Devices } from "./Devices.ts";
 import { DeviceServer } from "./DeviceServer.ts";
 
 // "Geräte" as atoms for its screen, on the account's engine, and the step that names this device
-// in the notebook so the student's other devices can tell it apart.
+// in the notebook so the student's other devices can tell it apart. Only that step writes the name.
 
 export * as DevicesState from "./DevicesState.ts";
 
@@ -85,33 +86,27 @@ const nameHere = Effect.fn("DevicesState.nameHere")(function* (
 const holdsKey = (status: Parameters<typeof NotebookKeys.unlocked>[0]) =>
   Option.getOrElse(NotebookKeys.unlocked(status), () => false);
 
-/** What `nameHere` needs, once the device holds the key and the notebook is here. */
-const ready = (get: Atom.FnContext, accountId: string) =>
-  Option.filter(
-    AsyncResult.value(get(stored(accountId))),
-    ({ notebook }) => holdsKey(get(KeysState.status(accountId))) && Option.isSome(notebook),
-  );
+/** The account's sessions as the server lists them, and when it answered. */
+export const listed = Atom.family((accountId: string) =>
+  runtime(accountId).atom(
+    Effect.all(
+      { devices: Effect.flatMap(DeviceServer.Service, (server) => server.list), at: DateTime.now },
+      { concurrency: 1 },
+    ),
+  ),
+);
 
-/**
- * The account's devices for "Geräte", this one first, named. Reading it asks the server, again
- * when a name arrives, and names this device in the notebook when its name isn't there yet.
- */
+/** The account's devices for "Geräte", this one first, named by what each wrote (`listed`). */
 export const devices = Atom.family((accountId: string) =>
-  runtime(accountId).atom((get) => {
-    const local = ready(get, accountId);
-
+  Atom.make((get) => {
     const names = Option.match(AsyncResult.value(get(stored(accountId))), {
       onNone: () => new Map<string, string>(),
       onSome: (found) => found.names,
     });
 
-    return Effect.gen(function* () {
-      const listed = yield* (yield* DeviceServer.Service).list;
-
-      if (Option.isSome(local)) yield* nameHere(listed, local.value);
-
-      return Devices.shown(listed, names, thisDeviceName(), yield* DateTime.now);
-    });
+    return AsyncResult.map(get(listed(accountId)), ({ devices, at }) =>
+      Devices.shown(devices, names, thisDeviceName(), at),
+    );
   }),
 );
 
@@ -127,7 +122,7 @@ export const remove = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()((id, get) =>
     Effect.ensuring(
       Effect.flatMap(DeviceServer.Service, (server) => server.remove(id)),
-      Effect.sync(() => get.registry.refresh(devices(accountId))),
+      Effect.sync(() => get.registry.refresh(listed(accountId))),
     ),
   ),
 );
@@ -138,19 +133,28 @@ const isUnreachable = Schema.is(DeviceServer.Unreachable);
 const askAgain = Schedule.min([Schedule.exponential("2 seconds"), Schedule.spaced("5 minutes")]);
 
 /**
- * Names this device in the notebook at each start, once it holds the key and the notebook arrived,
- * so a device the student loses later already has its name on the others. The tabs mount it.
+ * Names this device in the notebook once it holds the key and the notebook arrived, at each start
+ * and after each new session, so a device the student loses later already has its name on the
+ * others. The tabs mount it.
  */
 export const naming = Atom.family((accountId: string) =>
-  runtime(accountId).atom((get) =>
-    Option.match(ready(get, accountId), {
-      onNone: () => Effect.void,
-      onSome: (local) =>
-        Effect.flatMap(DeviceServer.Service, (server) => server.list).pipe(
+  runtime(accountId).atom((get) => {
+    const session = AsyncResult.value(get(AccountState.current)).pipe(
+      Option.flatten,
+      Option.flatMap((signed) => (signed.accountId === accountId ? signed.token : Option.none())),
+    );
+
+    const local = Option.filter(
+      AsyncResult.value(get(stored(accountId))),
+      ({ notebook }) => holdsKey(get(KeysState.status(accountId))) && Option.isSome(notebook),
+    );
+
+    return Option.isNone(session) || Option.isNone(local)
+      ? Effect.void
+      : Effect.flatMap(DeviceServer.Service, (server) => server.list).pipe(
           Effect.retry({ schedule: askAgain, while: isUnreachable }),
-          Effect.flatMap((listed) => nameHere(listed, local)),
+          Effect.flatMap((devices) => nameHere(devices, local.value)),
           Effect.catchCause((cause) => Effect.logWarning("This device didn't name itself", cause)),
-        ),
-    }),
-  ),
+        );
+  }),
 );

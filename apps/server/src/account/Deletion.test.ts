@@ -376,8 +376,8 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
     );
 
     // "Geräte" (ADR 0033): Tom lists his devices on his laptop and removes the phone he lost. The
-    // phone's session ends, its device wrapper goes, and it learns why when it comes back, also as
-    // the release before `endedBy` asks. Nobody removes a device of another account, or their own.
+    // phone's session ends, and it learns why when it comes back, also as the release before
+    // `endedBy` asks. Nobody removes a device of another account, or their own.
     it.effect("removes another device of the account, which wipes itself when it comes back", () =>
       Effect.gen(function* () {
         const client = yield* rpc;
@@ -407,19 +407,6 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
           values ('stranger-phone', now() + interval '1 day', 'token-stranger-phone', 'stranger')
         `;
 
-        // What a device wrapper holds doesn't matter here, only the session that made it.
-        yield* sql`
-          insert into key_wrapper (account_id, id, kind, credential_id, statement, created_by_session)
-          values
-            ('demo-tom', 'tom-phone', ${Wrapper.kindByte.device}, '', '{}', ${phoneId}),
-            ('demo-tom', 'tom-laptop', ${Wrapper.kindByte.device}, '', '{}', ${laptopId})
-        `;
-
-        yield* sql`
-          insert into key_wrapper_seal (account_id, wrapper_id, generation, seal)
-          values ('demo-tom', 'tom-phone', 0, '{}')
-        `;
-
         const listed = (yield* client["Devices.list"](undefined, bearer(laptop))).filter(
           (device) => device.id === phoneId || device.id === laptopId,
         );
@@ -439,13 +426,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
 
         yield* client["Devices.remove"]({ id: phoneId }, bearer(laptop));
 
-        const wrappers = yield* sql<{ readonly id: string }>`
-          select id from key_wrapper where account_id = 'demo-tom' and id like 'tom-%' order by id
-        `;
-
-        const seals = yield* sql`select 1 from key_wrapper_seal where wrapper_id = 'tom-phone'`;
         const strangers = yield* sql`select 1 from auth_session where id = 'stranger-phone'`;
-        yield* sql`delete from key_wrapper where account_id = 'demo-tom' and id like 'tom-%'`;
         yield* sql`delete from auth_user where id = 'stranger'`;
 
         expect({
@@ -462,8 +443,6 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
             phone: yield* client["AccountDeletion.endedBy"](undefined, bearer(phone)),
             laptop: yield* client["AccountDeletion.endedBy"](undefined, bearer(laptop)),
           },
-          wrappers: wrappers.map((row) => row.id),
-          seals: seals.length,
           strangers: strangers.length,
         }).toEqual({
           listed: [
@@ -481,8 +460,6 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
           again: "Devices.NotFound",
           deleted: true,
           endedBy: { phone: "deviceRemoved", laptop: null },
-          wrappers: ["tom-laptop"],
-          seals: 0,
           strangers: 1,
         });
       }),
