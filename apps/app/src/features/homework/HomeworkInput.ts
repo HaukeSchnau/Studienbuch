@@ -173,7 +173,7 @@ export const problem = (values: Values, context: Context): string | undefined =>
   }
 
   if (values.dueOn !== null && !dayAllowed(values.dueOn, context)) {
-    return "Dieser Abgabetermin ist schon vorbei. Wähl einen neuen.";
+    return "Diesen Abgabetermin kannst du nicht mehr wählen. Wähl einen neuen.";
   }
 
   return undefined;

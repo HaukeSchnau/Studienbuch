@@ -198,7 +198,7 @@ describe("HomeworkInput.problem", () => {
     [
       "a day that has passed",
       { ...filled, dueOn: date("2026-11-15") },
-      "Dieser Abgabetermin ist schon vorbei. Wähl einen neuen.",
+      "Diesen Abgabetermin kannst du nicht mehr wählen. Wähl einen neuen.",
     ],
   ])("says why Speichern stays disabled for %s", (_, values, problem) => {
     assert.strictEqual(HomeworkInput.problem(values, context), problem);

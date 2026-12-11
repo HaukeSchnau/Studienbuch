@@ -151,17 +151,20 @@ describe("homework.update", () => {
     }),
   );
 
-  it.effect("refuses moving homework to a course that no enrollment lists", () =>
+  // As for a new homework: a course choice the server refuses after the edit mustn't take it.
+  it.effect("moves homework to a course no enrollment lists, with the rest of the edit", () =>
     Effect.gen(function* () {
       const db = yield* withHomework;
+      const description = Homework.Description.make("Nur die geraden");
 
-      const error = yield* Effect.flip(
-        Fixture.run(db, Homework.update, { notebook, id, courseId: Fixture.mathG }),
-      );
+      yield* Fixture.run(db, Homework.update, {
+        notebook,
+        id,
+        courseId: Fixture.mathG,
+        description,
+      });
 
-      expect(error).toBeInstanceOf(Homework.CourseNotChosen);
-      expect(error).toMatchObject({ courseId: "demo-ma-g" });
-      expect(stored(db)).toMatchObject({ courseId: "demo-ma-e" });
+      expect(stored(db)).toMatchObject({ courseId: "demo-ma-g", description: "Nur die geraden" });
     }),
   );
 });

@@ -265,12 +265,6 @@ export const chosenOn = <C extends string>(
       ),
   });
 
-/** Whether any of the notebook's enrollments lists the course, in whichever term. */
-export const isChosen = (notebook: Notebook.Id, courseId: Course.Id) =>
-  Effect.flatMap(Tx.Service, (tx) => tx.list(Row, notebook)).pipe(
-    Effect.map((entries) => entries.some(({ row }) => row.courseIds.includes(courseId))),
-  );
-
 /**
  * The members of a notebook read the Course space of every course its enrollments list. The server
  * applies the difference in every write of an enrollment, by a command or a publish, so a course

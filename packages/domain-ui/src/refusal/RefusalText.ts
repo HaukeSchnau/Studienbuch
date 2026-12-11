@@ -17,8 +17,6 @@ export const retryFailed = "Auch der neue Versuch wurde nicht übernommen.";
 // Every refusal a command can end with, so a new or renamed tag doesn't compile until it has its
 // sentence.
 const sentences = {
-  "Homework.CourseNotChosen":
-    "Dieser Kurs ist nicht mehr in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
   "Homework.NotFound": "Diese Hausaufgabe wurde auf einem anderen Gerät gelöscht.",
   "Grade.CourseNotChosen":
     "Dieser Kurs ist in diesem Halbjahr nicht in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",

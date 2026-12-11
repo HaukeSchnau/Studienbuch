@@ -18,7 +18,6 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { CivilTime } from "../civil-time/CivilTime.ts";
-import { Enrollment } from "../notebook/Enrollment.ts";
 import { Notebook } from "../notebook/Notebook.ts";
 import { Course } from "../school/Course.ts";
 import { Text } from "../text/Text.ts";
@@ -64,26 +63,11 @@ export const Row = Sync.table("Homework", {
 
 export type Row = Sync.Row<typeof Row>;
 
-/** The course isn't in any of the notebook's enrollments. */
-export class CourseNotChosen extends Schema.TaggedError<
-  CourseNotChosen,
-  { readonly brand: unique symbol }
->()("Homework.CourseNotChosen", { courseId: Course.Id }) {}
-
 /** The homework doesn't exist, as when another device deleted it first. */
 export class NotFound extends Schema.TaggedError<NotFound, { readonly brand: unique symbol }>()(
   "Homework.NotFound",
   { id: Id },
 ) {}
-
-export const Refusal = Schema.Union([CourseNotChosen, NotFound]);
-
-export type Refusal = typeof Refusal.Type;
-
-const requireChosen = (notebook: Notebook.Id, courseId: Course.Id) =>
-  Effect.flatMap(Enrollment.isChosen(notebook, courseId), (chosen) =>
-    chosen ? Effect.void : Effect.fail(CourseNotChosen.make({ courseId })),
-  );
 
 const requireExisting = (notebook: Notebook.Id, id: Id) =>
   Effect.flatMap(Tx.Service, (tx) => tx.get(Row, notebook, id)).pipe(
@@ -92,10 +76,10 @@ const requireExisting = (notebook: Notebook.Id, id: Id) =>
     ),
   );
 
-/**
- * Takes any course. The sheet offers only chosen ones, and checking here again would refuse the
- * homework with what the student typed once the server refuses a course choice it was based on.
- */
+// `create` and `update` take any course. The sheet offers only chosen ones, and checking here again
+// would refuse the homework with what the student typed once the server refuses a course choice
+// made offline.
+
 export const create = Sync.mutator("homework.create", {
   version: 1,
   args: Schema.Struct({
@@ -115,10 +99,7 @@ export const create = Sync.mutator("homework.create", {
   }),
 });
 
-/**
- * Changes the fields it is given and keeps the others. Only a different course is checked, so
- * homework of a course the student dropped can still be edited.
- */
+/** Changes the fields it is given and keeps the others. */
 export const update = Sync.mutator("homework.update", {
   version: 1,
   args: Schema.Struct({
@@ -133,15 +114,11 @@ export const update = Sync.mutator("homework.update", {
     description: Description.pipe(Schema.NullOr, Schema.optionalKey),
     dueOn: Schema.optional(CivilTime.PlainDate),
   }),
-  error: Refusal,
+  error: NotFound,
   writes: [Row],
   spaces: (args) => [args.notebook],
   run: Effect.fn("Homework.update")(function* (args) {
-    const current = yield* requireExisting(args.notebook, args.id);
-
-    if (args.courseId !== undefined && args.courseId !== current.courseId) {
-      yield* requireChosen(args.notebook, args.courseId);
-    }
+    yield* requireExisting(args.notebook, args.id);
 
     // `Tx.patch` removes a field given as `undefined`, so only given fields get a key.
     const changes: { -readonly [Field in keyof Row]?: Row[Field] } = {};

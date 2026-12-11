@@ -386,7 +386,8 @@ const encodeUpdate = Schema.encodeSync(Homework.update.args);
 const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const encodeBadEnvelope = Schema.encodeSync(Refusal.BadEnvelope);
 
-// The card's retry can still fail, as for a move to a course the student has since dropped.
+// The card offers a retry while the homework is on the device; another device may delete it before
+// the tap lands.
 it.effect("a retry refused again fails with the new reason, and its card stays", () =>
   Effect.gen(function* () {
     const accountId = "retry-refused-again";
@@ -399,7 +400,7 @@ it.effect("a retry refused again fails with the new reason, and its card stays",
       mutationId: 7,
       name: Homework.update.name,
       version: 1,
-      args: encodeUpdate({ notebook, id, courseId: Course.Id.make("c-dropped") }),
+      args: encodeUpdate({ notebook, id, title: valid.title }),
       at: 0,
       reason: encodeBadEnvelope(Refusal.BadEnvelope.make({ space: notebook, id })),
     };
@@ -407,10 +408,8 @@ it.effect("a retry refused again fails with the new reason, and its card stays",
     yield* result(
       engine.atom(
         Effect.gen(function* () {
-          const sync = yield* SyncClient.Service;
           const sql = yield* SqlClient.SqlClient;
 
-          yield* sync.mutate(Homework.create, { notebook, id, ...valid });
           yield* sql`
             insert into sync_rejected_command (client_id, mutation_id, name, version, args, at, reason)
             values (${rejected.clientId}, ${rejected.mutationId}, ${rejected.name}, 1,
@@ -426,10 +425,7 @@ it.effect("a retry refused again fails with the new reason, and its card stays",
     registry.set(retry, HomeworkState.Retry.Rejected({ rejected }));
     const failed = yield* Effect.flip(result(retry));
 
-    assert.deepStrictEqual(
-      failed,
-      HomeworkState.RetryFailed.make({ reason: "Homework.CourseNotChosen" }),
-    );
+    assert.deepStrictEqual(failed, HomeworkState.RetryFailed.make({ reason: "Homework.NotFound" }));
     assert.lengthOf(yield* result(engine.atom(SyncClient.refusals.run())), 1);
     leave();
   }),
