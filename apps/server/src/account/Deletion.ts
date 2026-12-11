@@ -6,6 +6,7 @@
  */
 import { AccountDeletion } from "@stu/api/AccountDeletion";
 import { Ports } from "@stu/sync/server";
+import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -197,12 +198,38 @@ const bearerOf = (headers: Headers.Headers) =>
 const encoder = new TextEncoder();
 
 /**
- * The session token of a bearer whose signature `AUTH_SECRET` made, as the bearer plugin checks it
- * (`requireSignature`): a raw token from a dump or a backup answers nothing.
+ * At least 32 characters, as `AUTH_SECRET` was, so an empty secret file can't let anyone sign a raw
+ * token from a dump.
+ */
+const OldSecret = Schema.String.check(Schema.isMinLength(32));
+
+/**
+ * `AUTH_SECRET` before its last rotation, and the time it stops counting
+ * (`AUTH_SECRET_PREVIOUS_UNTIL`). Only the question why a session ended reads it, so a device a
+ * student removed still wipes itself when it comes back with a bearer the old secret signed. No
+ * session resolves under it.
+ */
+const previousSecret = Config.option(
+  Config.schema(Schema.Redacted(OldSecret), "AUTH_SECRET_PREVIOUS"),
+).pipe(
+  Config.flatMap(
+    Option.match({
+      onNone: () => Config.succeed(Option.none()),
+      onSome: (secret) =>
+        Config.map(Config.Date("AUTH_SECRET_PREVIOUS_UNTIL"), (until) =>
+          Option.some({ secret, until }),
+        ),
+    }),
+  ),
+);
+
+/**
+ * The session token of a bearer whose signature one of `secrets` made, as the bearer plugin checks
+ * it (`requireSignature`): a raw token from a dump or a backup answers nothing.
  */
 const signedToken = Effect.fn("Deletion.signedToken")(function* (
   headers: Headers.Headers,
-  secret: Redacted.Redacted,
+  secrets: ReadonlyArray<Redacted.Redacted>,
 ) {
   const bearer = bearerOf(headers);
 
@@ -212,21 +239,23 @@ const signedToken = Effect.fn("Deletion.signedToken")(function* (
 
   if (Result.isFailure(bytes)) return Option.none<string>();
 
-  const valid = yield* Effect.tryPromise(() =>
-    crypto.subtle
-      .importKey(
-        "raw",
-        encoder.encode(Redacted.value(secret)),
-        { name: "HMAC", hash: "SHA-256" },
-        false,
-        ["verify"],
-      )
-      .then((key) =>
-        crypto.subtle.verify("HMAC", key, new Uint8Array(bytes.success), encoder.encode(token)),
-      ),
-  ).pipe(Effect.orElseSucceed(() => false));
+  const signer = yield* Effect.findFirst(secrets, (secret) =>
+    Effect.tryPromise(() =>
+      crypto.subtle
+        .importKey(
+          "raw",
+          encoder.encode(Redacted.value(secret)),
+          { name: "HMAC", hash: "SHA-256" },
+          false,
+          ["verify"],
+        )
+        .then((key) =>
+          crypto.subtle.verify("HMAC", key, new Uint8Array(bytes.success), encoder.encode(token)),
+        ),
+    ).pipe(Effect.orElseSucceed(() => false)),
+  );
 
-  return valid ? Option.some(token) : Option.none<string>();
+  return Option.as(signer, token);
 });
 
 const decodeEnding = Schema.decodeUnknownEffect(AccountDeletion.Ending);
@@ -249,9 +278,9 @@ export const endedBy = Effect.fn("Deletion.endedBy")(function* (token: string) {
 /** `endedBy` for the request's signed bearer token: none for a token the server didn't sign. */
 const endedFor = Effect.fn("Deletion.endedFor")(function* (
   headers: Headers.Headers,
-  secret: Redacted.Redacted,
+  secrets: ReadonlyArray<Redacted.Redacted>,
 ) {
-  const token = yield* signedToken(headers, secret);
+  const token = yield* signedToken(headers, secrets);
 
   return Option.isNone(token) ? Option.none<AccountDeletion.Ending>() : yield* endedBy(token.value);
 });
@@ -274,6 +303,18 @@ export const handlers = AccountDeletion.Rpcs.toLayer(
     const sql = yield* SqlClient.SqlClient;
     const pubsub = yield* Ended;
     const secret = yield* Config.Redacted("AUTH_SECRET");
+    const previous = yield* previousSecret;
+
+    /** The secrets whose signature tells a device why its session ended, now. */
+    const signers = Effect.map(Clock.currentTimeMillis, (now) =>
+      Option.match(
+        Option.filter(previous, ({ until }) => now < until.getTime()),
+        {
+          onNone: () => [secret],
+          onSome: ({ secret: old }) => [secret, old],
+        },
+      ),
+    );
 
     // A failing database fails "delete" as a defect, without a reason the device could act on.
     return AccountDeletion.Rpcs.of({
@@ -307,10 +348,10 @@ export const handlers = AccountDeletion.Rpcs.toLayer(
       ),
       // The release before `endedBy` wipes itself on `true`, also after a removal.
       "AccountDeletion.deleted": Effect.fn("Deletion.deleted")(function* (_, { headers }) {
-        return Option.isSome(yield* endedFor(headers, secret));
+        return Option.isSome(yield* endedFor(headers, yield* signers));
       }, unanswered),
       "AccountDeletion.endedBy": Effect.fn("Deletion.endedBy")(function* (_, { headers }) {
-        return Option.getOrNull(yield* endedFor(headers, secret));
+        return Option.getOrNull(yield* endedFor(headers, yield* signers));
       }, unanswered),
     });
   }),

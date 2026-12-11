@@ -188,10 +188,26 @@ Each lever writes to production and needs the Geschäftsführer's go.
     reset. Wipes that were already pending still happen.
 - **Rotate `AUTH_SECRET`** only when the secret itself may have leaked. It ends every session,
   because every bearer token carries its signature: each device signs in again, and codes already
-  mailed stop working. Before rotating, weigh what it breaks:
-  - A device whose account was deleted, or that a student removed, wipes itself when it next comes
-    online. The server finds that out by checking the device's token under the current secret, so
-    after a rotation a device that hasn't come back yet keeps its data.
+  mailed stop working. The old secret keeps one job for 90 days: it still tells a device whose
+  account was deleted, or that a student removed, to wipe itself when it comes back. Rotate in this
+  order, so that no deploy runs the new secret without the old one, and none names a SOPS key that
+  doesn't exist yet:
+  1. In fleet's SOPS under `projects/studienbuch/<stage>/`, add `auth-secret-previous` with the
+     current secret.
+  2. In a pull request, set the stage's `previousAuthSecretUntil` in `deploy/environments.ts` to
+     the day 90 days after the rotation, as `YYYY-MM-DD`, and merge it. By that day every session
+     the old secret signed has expired.
+  3. Put a new secret of at least 32 bytes in `auth-secret`, and redeploy beta.
+  4. After that day, remove `previousAuthSecretUntil` in a pull request, then the SOPS key.
+
+  Before rotating, weigh what it breaks:
+  - A device whose account was deleted, or that a student removed before the rotation or in
+    "Geräte" after it, wipes itself if it comes back before `previousAuthSecretUntil` begins
+    (UTC). After that it keeps its data. Rotating without steps 1 and 2 leaves every such device
+    that hasn't come back yet with its data.
+  - Until that day, whoever holds the old secret and a copy of the database from before the
+    rotation can learn which of those sessions a deletion or a removal ended. The old secret opens
+    nothing else: no session and no sign-in.
   - The old sessions stay in the database until they expire, up to 90 days. Rotating back to the
     old secret brings every one of them back, the stolen ones included. Until they expire,
     "Geräte" lists each device twice. Never rotate back to a secret that may have leaked.

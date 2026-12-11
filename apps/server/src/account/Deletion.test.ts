@@ -70,7 +70,9 @@ const watchedMail = Layer.effect(Mail.Service)(
 const authSecret = "a test secret that is long enough for Better Auth";
 
 /** A development server's environment on the test's database, with `secrets` over the defaults. */
-const envOf = Effect.fn(function* (secrets: Readonly<Record<string, string>> = {}) {
+const envOf = Effect.fn("DeletionTest.envOf")(function* (
+  secrets: Readonly<Record<string, string>> = {},
+) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ readonly name: string }>`select current_database() as name`;
   const socket = encodeURIComponent(Postgres18.socket ?? "");
@@ -813,7 +815,9 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
           const phoneId = Option.getOrElse(yield* sessionOf(phone), () => "");
           yield* client["Devices.remove"]({ id: phoneId }, bearer(laptop));
 
-          const tagOf = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
+          const tagOf = <A, E extends { readonly _tag: string }, R>(
+            effect: Effect.Effect<A, E, R>,
+          ) =>
             Effect.match(effect, { onFailure: (error) => error._tag, onSuccess: () => "answered" });
 
           /** `effect` against a second server on this database, under `secrets`. */
@@ -896,10 +900,25 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
             ),
           );
 
+          // Nor does a server start with an old secret anyone could sign with, or without its day.
+          const starts = (secrets: Readonly<Record<string, string>>) =>
+            Effect.map(Effect.exit(under(secrets, rpc)), Exit.isSuccess);
+
           expect({
             deleting,
             account: (yield* sql`select 1 from auth_user where id = 'demo-tom'`).length,
-          }).toEqual({ deleting: "AccountDeletion.SignedOut", account: 1 });
+            short: yield* starts({
+              ...rotation,
+              AUTH_SECRET_PREVIOUS: "guessable",
+              AUTH_SECRET_PREVIOUS_UNTIL: "2999-01-01",
+            }),
+            undated: yield* starts(rotation),
+          }).toEqual({
+            deleting: "AccountDeletion.SignedOut",
+            account: 1,
+            short: false,
+            undated: false,
+          });
         }),
     );
   });

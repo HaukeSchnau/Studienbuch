@@ -98,6 +98,16 @@ describe("Platform.spec", () => {
     );
   });
 
+  it("reads the old AUTH_SECRET from SOPS during a rotation, with the day it stops counting", () => {
+    const beta = { ...environment("beta"), previousAuthSecretUntil: Option.some("2027-03-12") };
+    const spec = Platform.spec(beta, release, Platform.sopsSecrets(beta));
+
+    assert.deepStrictEqual(
+      [spec.secrets.AUTH_SECRET_PREVIOUS, spec.env.AUTH_SECRET_PREVIOUS_UNTIL],
+      [{ sops: "projects/studienbuch/beta/auth-secret-previous" }, "2027-03-12"],
+    );
+  });
+
   it("gives production neither the WebUntis account, the school nor the corpus token", () => {
     const prod = environment("prod");
     const spec = Platform.spec(prod, release, Platform.sopsSecrets(prod));
