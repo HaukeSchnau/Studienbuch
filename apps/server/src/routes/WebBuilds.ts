@@ -17,6 +17,7 @@ import * as HttpStaticServer from "effect/http/HttpStaticServer";
 import * as Order from "effect/Order";
 import * as Path from "effect/Path";
 import { Deployment } from "../infra/config/Deployment.ts";
+import { ContentSecurityPolicy } from "./ContentSecurityPolicy.ts";
 
 /** Where the two web builds live: `apps/web`'s static output and `apps/app`'s Expo web export. */
 export interface Roots {
@@ -32,19 +33,18 @@ const revalidate = "no-cache";
 // and style attributes. A script injected into any page of this origin could use the browser's keys
 // (IndexedDbKeychain.ts) and database, which every page shares, so every page gets a policy.
 const policy = (sources: { readonly script: string; readonly img: string }) =>
-  [
-    "default-src 'self'",
-    `script-src ${sources.script}`,
-    "style-src 'self' 'unsafe-inline'",
-    `img-src ${sources.img}`,
-    "font-src 'self' data:",
-    "connect-src 'self'",
-    "worker-src 'self'",
-    "object-src 'none'",
-    "base-uri 'none'",
-    "form-action 'self'",
-    "frame-ancestors 'self'",
-  ].join("; ");
+  ContentSecurityPolicy.make({
+    "default-src": "'self'",
+    "script-src": sources.script,
+    "style-src": "'self' 'unsafe-inline'",
+    "img-src": sources.img,
+    "font-src": "'self' data:",
+    "connect-src": "'self'",
+    "worker-src": "'self'",
+    "object-src": "'none'",
+    "form-action": "'self'",
+    "frame-ancestors": "'self'",
+  });
 
 // The database's wasm needs `wasm-unsafe-eval`.
 const appPolicy = policy({ script: "'self' 'wasm-unsafe-eval'", img: "'self' data: blob:" });
@@ -84,11 +84,6 @@ const webPolicy = Effect.fnUntraced(function* (root: string) {
     img: "'self' data:",
   });
 });
-
-const withPolicy =
-  (csp: string) =>
-  <E, R>(serve: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>
-    Effect.map(serve, HttpServerResponse.setHeader("content-security-policy", csp));
 
 const isNotFound = (error: HttpServerError.HttpServerError) =>
   error.reason._tag === "RouteNotFound";
@@ -154,7 +149,7 @@ export const layer = (roots: Roots) =>
         );
 
       const app = router.prefixed("/app");
-      const withAppPolicy = withPolicy(appPolicy);
+      const withAppPolicy = ContentSecurityPolicy.set(appPolicy);
       const appAssets = withAppPolicy(yield* files({ root: roots.app, cacheControl: immutable }));
       yield* app.add("GET", "/_expo/static/*", appAssets);
       yield* app.add("GET", "/assets/*", appAssets);
@@ -194,7 +189,7 @@ export const layer = (roots: Roots) =>
         cacheControl: revalidate,
       };
 
-      const withWebPolicy = withPolicy(yield* webPolicy(roots.web));
+      const withWebPolicy = ContentSecurityPolicy.set(yield* webPolicy(roots.web));
       yield* router.add("GET", "/console/*", withWebPolicy(yield* files(consoleShell)));
       yield* router.add(
         "GET",

@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Fiber from "effect/Fiber";
 import * as Headers from "effect/http/Headers";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -825,6 +826,19 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
           assert.deepStrictEqual(statuses, [404, 404, 404, 404, 404, 404, 404, 404]);
         }),
+      );
+
+      it.effect("sends its error page with a policy that loads nothing and runs no script", () =>
+        Effect.gen(function* () {
+          const client = yield* HttpClient.HttpClient;
+          // Better Auth redirects to `/` instead when NODE_ENV is "production".
+          const page = yield* client.get(`${Accounts.path}/error`);
+
+          assert.strictEqual(
+            page.headers["content-security-policy"],
+            "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; style-src 'unsafe-inline'",
+          );
+        }).pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" })),
       );
 
       it.effect("tells the resolver when a session ends at sign-out", () =>

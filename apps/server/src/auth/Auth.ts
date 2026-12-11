@@ -38,6 +38,7 @@ import { Deployment } from "../infra/config/Deployment.ts";
 import { Database } from "../infra/database/Database.ts";
 import { Mail } from "../infra/mail/Mail.ts";
 import { Limits } from "../limits/Limits.ts";
+import { ContentSecurityPolicy } from "../routes/ContentSecurityPolicy.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
 import { NativeApps } from "./NativeApps.ts";
 import { WithoutAddress } from "./WithoutAddress.ts";
@@ -1088,6 +1089,10 @@ export const layer = Layer.effect(Ports.SessionResolver)(
   })),
 ).pipe(Layer.provideMerge(Layer.effect(Service)(make)), Layer.provideMerge(Deletion.ended));
 
+// Better Auth's `/error` answers with an HTML page that has inline styles and nothing else. Every
+// answer gets the policy, whatever spelling of the path reached Better Auth.
+const policy = ContentSecurityPolicy.make({ "style-src": "'unsafe-inline'" });
+
 /**
  * Better Auth at `Accounts.path`. Devices keep no cookies: a session is a bearer token in the device's
  * secrets, so the virtual devices of one browser can be different accounts and native needs no
@@ -1128,5 +1133,5 @@ export const route = HttpRouter.add("*", `${Accounts.path}/*`, (request) =>
       onSome: (cookie) =>
         HttpServerResponse.setHeader(withoutCookies, Accounts.challengeHeader, cookie.value),
     });
-  }),
+  }).pipe(ContentSecurityPolicy.set(policy)),
 );
