@@ -43,6 +43,7 @@ const grade = (
   date: date(on),
   note: undefined,
   endOfTerm: false,
+  scale: undefined,
   waiting: false,
 });
 
@@ -103,6 +104,30 @@ describe("Gradebook.terms", () => {
     expect(
       counts([{ termId: winter.id, gradeLevel: 11, courseIds: ["ma-1", "de-1", "ku-1"] }]),
     ).toEqual([Option.some([3, 3])]);
+  });
+
+  it("shows a grade on its own scale and leaves it out of the Stand after a Jahrgang change", () => {
+    // Points entered in Jahrgang 11, then a mark after the student corrected it to 10.
+    const [book] = Gradebook.terms({
+      ...source,
+      enrollments: [{ termId: winter.id, gradeLevel: 10, courseIds: ["ma-1"] }],
+      grades: [
+        { ...grade("a", "ma-1", "Written", 2, "2026-09-18"), scale: "Points" },
+        grade("b", "ma-1", "Written", 12, "2026-09-25"),
+        grade("c", "ma-1", "Written", 3, "2026-10-09"),
+      ],
+    });
+
+    const [math] = book?.courses ?? [];
+
+    expect(math?.entries.map(({ id, otherScale }) => [id, otherScale])).toEqual([
+      ["c", undefined],
+      ["b", "Points"],
+      ["a", "Points"],
+    ]);
+    expect(Option.map(math?.parts.written ?? Option.none(), BigDecimal.format)).toEqual(
+      Option.some("3"),
+    );
   });
 
   it("gives each chosen course its exams in the term, in order of time", () => {

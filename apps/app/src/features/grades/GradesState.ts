@@ -113,6 +113,7 @@ const read = Effect.gen(function* () {
               date: row.date,
               note: row.note,
               endOfTerm: row.endOfTerm === true,
+              scale: row.scale,
               waiting: waiting.has(row.id),
             },
           ]

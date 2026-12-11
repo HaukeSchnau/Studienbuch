@@ -189,17 +189,19 @@ it("brings the course step back when the server refused the course choice", () =
 
 const lena = Schema.decodeSync(NotebookProfile.DisplayName)("Lena");
 
-it("writes the name and the age only where they changed, a missing age reading as Nein", () => {
+it("writes only the answers that changed, both on the first start, a missing age reading as Nein", () => {
   assert.deepStrictEqual(
     [
       Onboarding.profileChange({}, lena, false),
       Onboarding.profileChange({ displayName: "Lena" }, lena, false),
       Onboarding.profileChange({ displayName: "Lena", adult: false }, lena, true),
+      Onboarding.profileChange({ displayName: "Lea", adult: true }, lena, true),
     ],
     [
       Option.some({ displayName: lena, adult: false }),
       Option.none(),
-      Option.some({ displayName: lena, adult: true }),
+      Option.some({ adult: true }),
+      Option.some({ displayName: lena }),
     ],
   );
 });

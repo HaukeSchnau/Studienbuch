@@ -1,7 +1,7 @@
 /**
  * Profil: what the student says about themself in one notebook. It is encrypted, so the display
- * name never reaches the server, and the account's own name stays empty. The onboarding writes it
- * with `notebookProfile.set`.
+ * name never reaches the server, and the account's own name stays empty. The onboarding and Profil
+ * write it with `notebookProfile.update`.
  */
 import { Sync, Tx } from "@stu/sync";
 import * as Effect from "effect/Effect";
@@ -31,7 +31,44 @@ export const Row = Sync.table("NotebookProfile", {
 
 export type Row = Sync.Row<typeof Row>;
 
-/** Sets both answers of the onboarding's profile step. Fields a newer app added stay. */
+/** Only the given answers have a key, as `Tx.patch` removes a field given as `undefined`. */
+const Changes = Schema.Struct({
+  notebook: Notebook.Id,
+  displayName: Schema.optionalKey(DisplayName),
+  adult: Schema.optionalKey(Schema.Boolean),
+});
+
+/**
+ * Writes the given answers and keeps the rest, also fields a newer app added. A device that
+ * rebases reruns it on the new base, so a change another device made meanwhile to a field this
+ * one didn't give survives.
+ */
+const write = Effect.fn("NotebookProfile.write")(function* ({
+  notebook,
+  ...given
+}: typeof Changes.Type) {
+  const tx = yield* Tx.Service;
+  const id = Sync.idIn(Row, notebook);
+  const existing = yield* tx.get(Row, notebook, id);
+
+  yield* Option.isNone(existing)
+    ? tx.insert(Row, notebook, id, given)
+    : tx.patch(Row, notebook, id, given);
+});
+
+/** Sets the profile's answers the student changed: the first start's, or an edit's from Profil. */
+export const update = Sync.mutator("notebookProfile.update", {
+  version: 1,
+  args: Changes,
+  writes: [Row],
+  spaces: (args) => [args.notebook],
+  run: write,
+});
+
+/**
+ * Sets both answers. The app writes with {@link update} now; this one stays so commands the
+ * previous release queued still replay, until the engine can upgrade a queued command.
+ */
 export const set = Sync.mutator("notebookProfile.set", {
   version: 1,
   args: Schema.Struct({
@@ -41,13 +78,5 @@ export const set = Sync.mutator("notebookProfile.set", {
   }),
   writes: [Row],
   spaces: (args) => [args.notebook],
-  run: Effect.fn("NotebookProfile.set")(function* ({ notebook, ...profile }) {
-    const tx = yield* Tx.Service;
-    const id = Sync.idIn(Row, notebook);
-    const existing = yield* tx.get(Row, notebook, id);
-
-    yield* Option.isNone(existing)
-      ? tx.insert(Row, notebook, id, profile)
-      : tx.patch(Row, notebook, id, profile);
-  }),
+  run: write,
 });

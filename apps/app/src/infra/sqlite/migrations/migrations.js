@@ -13,6 +13,7 @@ import m0009 from "./20261210190716_exam_subjects/migration.sql";
 import m0010 from "./20261211001727_exam_subjects_p3_p5/migration.sql";
 import m0011 from "./20261211100223_course_history/migration.sql";
 import m0012 from "./20261211123359_absences/migration.sql";
+import m0013 from "./20261211132038_skinny_bullseye/migration.sql";
 
 export default {
   migrations: {
@@ -29,5 +30,6 @@ export default {
     "20261211001727_exam_subjects_p3_p5": m0010,
     "20261211100223_course_history": m0011,
     "20261211123359_absences": m0012,
+    "20261211132038_skinny_bullseye": m0013,
   },
 };
