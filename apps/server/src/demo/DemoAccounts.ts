@@ -139,6 +139,18 @@ export const isDemo = Effect.fn("DemoAccounts.isDemo")(function* (account: strin
   return rows.length > 0;
 });
 
+/** Whether the seed made the account with this address, which Better Auth keeps in lowercase. */
+export const isDemoAddress = Effect.fn("DemoAccounts.isDemoAddress")(function* (email: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql`
+    select 1 from demo_account d join auth_user u on u.id = d.account_id
+    where u.email = ${email.toLowerCase()}
+  `;
+
+  return rows.length > 0;
+});
+
 /** The persona's account, once the seed made it. */
 export const accountOf = Effect.fn("DemoAccounts.accountOf")(function* (persona: Demo.Persona) {
   const sql = yield* SqlClient.SqlClient;
