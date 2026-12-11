@@ -1,0 +1,75 @@
+import { assert, it } from "@effect/vitest";
+import { Devices as Api } from "@stu/api/Devices";
+import { Notebook } from "@stu/core";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+
+import { Devices } from "./Devices.ts";
+
+const at = (iso: string) => DateTime.makeUnsafe(iso);
+
+const device = (id: string, current: boolean, signedIn: string, renewed: string) =>
+  Api.Device.make({ id, current, signedInAt: at(signedIn), renewedAt: at(renewed) });
+
+const phone = device("phone", false, "2026-11-03T08:00:00Z", "2026-12-10T12:00:00Z");
+const laptop = device("laptop", true, "2026-12-01T08:00:00Z", "2026-12-11T09:00:00Z");
+const tablet = device("tablet", false, "2026-10-20T08:00:00Z", "2026-11-28T12:00:00Z");
+
+it("lists this device first under its own name, the others by what they wrote", () => {
+  const shown = Devices.shown(
+    [phone, laptop, tablet],
+    new Map([
+      ["phone", "iPhone"],
+      ["laptop", "a name this device wrote before"],
+    ]),
+    "Chrome auf macOS",
+    at("2026-12-11T12:00:00Z"),
+  );
+
+  assert.deepStrictEqual(
+    shown.map(({ id, name, current }) => [id, name, current]),
+    [
+      ["laptop", "Chrome auf macOS", true],
+      ["phone", "iPhone", false],
+      ["tablet", Devices.unnamed, false],
+    ],
+  );
+
+  // The times read by this device's calendar, which the test can't fix, so only the words.
+  assert.match(shown[0]?.detail ?? "", /^Dieses Gerät, angemeldet am /u);
+  assert.match(shown[1]?.detail ?? "", /, zuletzt aktiv gestern$/u);
+  assert.match(shown[2]?.detail ?? "", /, zuletzt aktiv am /u);
+});
+
+it("writes this device's name only where the notebook lacks it", () => {
+  const notebook = Option.some(Notebook.Id.make("notebook"));
+
+  const named = (names: ReadonlyMap<string, string>, here: string) =>
+    Option.map(
+      Devices.naming([phone, laptop], names, notebook, here),
+      ({ session, name }) => `${session} ${name}`,
+    );
+
+  assert.deepStrictEqual(
+    [
+      named(new Map(), "Chrome auf macOS"),
+      named(new Map([["laptop", "Chrome auf macOS"]]), "Chrome auf macOS"),
+      named(new Map([["laptop", "Safari auf macOS"]]), "Chrome auf macOS"),
+      named(new Map([["phone", "Chrome auf macOS"]]), "Chrome auf macOS"),
+      named(new Map(), "   "),
+      Option.map(Devices.naming([phone], new Map(), notebook, "iPhone"), () => "written"),
+      Option.map(Devices.naming([laptop], new Map(), Option.none(), "iPhone"), () => "written"),
+    ],
+    [
+      Option.some("laptop Chrome auf macOS"),
+      Option.none(),
+      Option.some("laptop Chrome auf macOS"),
+      Option.some("laptop Chrome auf macOS"),
+      // A blank name isn't one.
+      Option.none(),
+      // No session of the list is this device's, or the device holds no notebook yet.
+      Option.none(),
+      Option.none(),
+    ],
+  );
+});

@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as RpcServer from "effect/rpc/RpcServer";
 import { Deletion } from "../account/Deletion.ts";
+import { SignedInDevices } from "../account/SignedInDevices.ts";
 import { PersonaSignIn } from "../demo/PersonaSignIn.ts";
 import { Shortcuts } from "../dev/Shortcuts.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
@@ -39,6 +40,7 @@ export const layer = RpcServer.layerHttp({
     PersonaSignIn.handlers,
     KeyCalls.handlers,
     Deletion.handlers,
+    SignedInDevices.handlers,
     Redemption.handlers,
     Api.serialization,
   ]),

@@ -21,6 +21,10 @@ import { useForgetAnswer } from "./CodeField.tsx";
 import { Steps } from "./Steps.ts";
 import { TypedCode } from "./TypedCode.ts";
 
+/** What the start says after another device removed this one ("Gerät entfernen"). */
+const removedSentence =
+  "Dieses Gerät wurde auf einem anderen Gerät aus deinem Konto entfernt, und was dein Konto hier gespeichert hatte, ist gelöscht. War das ein Versehen, melde dich wieder an und öffne dein Notizbuch mit deinem Passkey oder deiner Notfallkarte.";
+
 /**
  * "Willkommen!": the access code from the school, the old web's first step. A whole code earns a
  * tick before the server is asked, and a code the server takes leads to "Konto anlegen" with its
@@ -39,6 +43,7 @@ export function WelcomeScreen() {
   const code = useAccessCode(typed, forgetResult);
   const complete = Access.isCode(code.value);
   const reason = reasonOf(result);
+  const removed = useAtomValue(AccountState.removed);
 
   const submit = async () => {
     if (!complete || redeeming()) return;
@@ -60,6 +65,7 @@ export function WelcomeScreen() {
     <>
       <AuthHeading>Willkommen!</AuthHeading>
       <Lead>Gib den Zugangscode ein, den du von deiner Schule bekommen hast.</Lead>
+      {removed ? <ProblemBox>{removedSentence}</ProblemBox> : null}
       <Form>
         <Field
           pill

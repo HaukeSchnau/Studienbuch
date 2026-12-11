@@ -52,8 +52,9 @@ const deletionServer = Layer.effect(DeletionServer.Service)(
         client["AccountDeletion.delete"](undefined, bearer(token)).pipe(
           Effect.catchTags({ RpcClientError: () => unreachable }),
         ),
-      deleted: (token) =>
-        client["AccountDeletion.deleted"](undefined, bearer(token)).pipe(
+      endedBy: (token) =>
+        client["AccountDeletion.endedBy"](undefined, bearer(token)).pipe(
+          Effect.map(Option.fromNullishOr),
           Effect.catchTags({
             RpcClientError: () => unreachable,
             "AccountDeletion.Unavailable": () => unreachable,
@@ -349,6 +350,7 @@ export const signOut = runtime
       const signedOutHere = Effect.andThen(
         Effect.sync(() => {
           get.set(signedOut, true);
+          get.set(removed, false);
           get.set(Offered.prf, Option.none());
           get.set(Offered.card, Option.none());
         }),
@@ -376,25 +378,34 @@ export const signOut = runtime
   .pipe(Atom.keepAlive);
 
 /**
- * What this tab forgets of an account that was deleted, before its session goes. The gates then
- * lead to the start, not to "Anmelden", also when another account signed out here before.
+ * Whether another device removed this one ("Gerät entfernen"), so the start says why everything
+ * is gone. Memory only, like `signedOut`: the next sign-out or a reload clears it.
  */
-const leftDeleted = Effect.flatMap(AtomRegistry.AtomRegistry, (registry) =>
-  Effect.sync(() => {
-    registry.set(signedOut, false);
-    registry.set(Offered.prf, Option.none());
-    registry.set(Offered.card, Option.none());
-  }),
-);
+export const removed = Atom.make(false).pipe(Atom.keepAlive);
 
 /**
- * Leaves the deleted account by its id, without asking about its unsent changes, which went with it
- * on the server (`AccountEngine.forgetIfHeld`), and forgets it in this tab (`leftDeleted`). A
- * failure before the point of no return is `Deletion.Unchanged` and can run again; one after it
+ * What this tab forgets of an account that was deleted, or that removed this device, before its
+ * session goes. The gates then lead to the start, not to "Anmelden", also when another account
+ * signed out here before.
+ */
+const leftDeleted = (why: AccountDeletion.Ending) =>
+  Effect.flatMap(AtomRegistry.AtomRegistry, (registry) =>
+    Effect.sync(() => {
+      registry.set(signedOut, false);
+      registry.set(removed, why === "deviceRemoved");
+      registry.set(Offered.prf, Option.none());
+      registry.set(Offered.card, Option.none());
+    }),
+  );
+
+/**
+ * Leaves the account by its id after a deletion or this device's removal, without asking about
+ * unsent changes the server won't take (`AccountEngine.forgetIfHeld`), and forgets it in this tab.
+ * A failure before the point of no return is `Deletion.Unchanged` and can run again; one after it
  * is "forget-failed" and finishes at the next start.
  */
-export const leaveDeleted = (accountId: string) =>
-  AccountEngine.forgetIfHeld(accountId, leftDeleted).pipe(
+export const leaveDeleted = (accountId: string, why: AccountDeletion.Ending) =>
+  AccountEngine.forgetIfHeld(accountId, leftDeleted(why)).pipe(
     Effect.catchTags({
       // `Engines.forget` fails with these before it writes the note, its point of no return.
       "AccountEngine.MoreUnsent": () => unchanged,
