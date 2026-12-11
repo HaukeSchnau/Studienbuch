@@ -30,9 +30,8 @@ import { Onboarding } from "./Onboarding.ts";
 
 export * as OnboardingState from "./OnboardingState.ts";
 
-// The drafts live in the account's own database, encrypted at rest on phones; on the web the
-// account database is plain OPFS, like every decrypted row. A public computer keeps it in memory,
-// and sign-out deletes it with the account.
+// The drafts live in the account's own database, encrypted at rest like every decrypted row
+// (ADR 0038). A public computer keeps it in memory, and sign-out deletes it with the account.
 const runtime = Atom.family((accountId: string) =>
   Atom.runtime(KeyValueStore.layerSql().pipe(Layer.provideMerge(AccountEngine.app(accountId)))),
 );

@@ -3,6 +3,7 @@ import { AuthHeading } from "@stu/ui/AuthHeading";
 import { Button } from "@stu/ui/Button";
 import { Field } from "@stu/ui/Field";
 import { Link } from "@stu/ui/Link";
+import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
 import { useRouter } from "expo-router";
 import { Keyboard, StyleSheet, View } from "react-native";
@@ -138,8 +139,7 @@ export function SignInScreen() {
 }
 
 const styles = StyleSheet.create({
-  // mt-4, centred
-  forgot: { alignItems: "center", marginTop: 4 },
-  passkeyProblem: { marginTop: 12 },
-  card: { marginTop: 12 },
+  forgot: { alignItems: "center", marginTop: Tokens.space.xs },
+  passkeyProblem: { marginTop: Tokens.space.md },
+  card: { marginTop: Tokens.space.md },
 });

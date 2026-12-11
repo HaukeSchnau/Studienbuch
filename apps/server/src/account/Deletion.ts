@@ -83,6 +83,7 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
   // A device's sync identity and the commands it sent, which no foreign key ties to the account.
   yield* sql`delete from command_log where account_id = ${account}`;
   yield* sql`delete from sync_client where account_id = ${account}`;
+  yield* sql`delete from sync_reset where account_id = ${account}`;
   // Its memberships, the course spaces its enrollments granted among them.
   yield* sql`delete from space_member where account_id = ${account}`;
   // Access names the notebook, which goes with its rows and key boxes.
@@ -99,8 +100,8 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
       `;
   // Only development and preview keep mail.
   yield* sql`delete from captured_mail where lower("to") = ${email.toLowerCase()}`;
-  // Cascades to its passwords, passkeys, key records, wrappers with their seals, retired cards,
-  // recovery events, sign-ups and demo row.
+  // Cascades to its sessions with their staged cards, passwords, passkeys, key records, wrappers
+  // with their seals, retired cards, recovery events, sign-ups and demo row.
   yield* sql`delete from auth_user where id = ${account}`;
 
   return sessions.map((row) => row.id);

@@ -1,0 +1,46 @@
+/**
+ * docs/product/scenarios/sign-in-with-the-notfallkarte.md: "One entry signs in and unlocks", "Only
+ * the read-back replaces", "A replaced card is refused" and "Other devices are signed out". Each
+ * device is a browser context of its own.
+ */
+import { type BrowserContext, expect } from "playwright/test";
+import { RunSchool } from "../school/RunSchool.ts";
+import { Student } from "../student/Student.ts";
+
+RunSchool.test(
+  "a new card replaces the old one only once the student typed it back",
+  async ({ page: a, browser, baseURL, locale, timezoneId, school }) => {
+    const contexts: Array<BrowserContext> = [];
+
+    const device = async () => {
+      const context = await browser.newContext({ baseURL, locale, timezoneId });
+      contexts.push(context);
+
+      return context.newPage();
+    };
+
+    const old = await Student.signUp(a, school.code, "Mila");
+    const b = await device();
+    await Student.signInWithCard(b, old, "Mila");
+
+    // The student leaves the new card before typing it back: nothing changes.
+    const left = await Student.newCard(b);
+    await b.goto("/app/");
+    await Student.cardRefused(await device(), left);
+    await Student.signInWithCard(await device(), old, "Mila");
+
+    // The same card shows again, and its read-back makes it count.
+    const card = await Student.newCard(b);
+    expect(card).toBe(left);
+    await b.getByRole("button", { name: "Ich habe ihn gesichert" }).click();
+    await Student.readBack(b, card);
+    await expect(b.getByRole("button", { name: "Notfallkarte erstellen" })).toBeVisible();
+
+    await a.reload();
+    await expect(a.getByText("Deine Anmeldung ist abgelaufen")).toBeVisible();
+    await Student.cardRefused(await device(), old);
+    await Student.signInWithCard(await device(), card, "Mila");
+
+    for (const context of contexts) await context.close();
+  },
+);

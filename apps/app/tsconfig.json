@@ -9,6 +9,7 @@
   "include": [
     "src",
     "modules",
+    "licenses",
     "index.ts",
     "app.config.ts",
     "app.config.test.ts",

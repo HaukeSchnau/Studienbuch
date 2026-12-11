@@ -66,12 +66,31 @@ export const signUp = async (page: Page, code: string, name: string): Promise<Ca
   return card;
 };
 
-/** "Mit Notfallkarte anmelden" on a signed-out device, which also opens the notebook. */
-export const signInWithCard = async (page: Page, card: Card, name: string) => {
+/** Types `card` under "Mit Notfallkarte anmelden" on a signed-out device. */
+const typeCard = async (page: Page, card: Card) => {
   await page.goto("/app/");
   await page.getByRole("link", { name: "Anmelden" }).first().click();
   await page.getByRole("button", { name: "Mit Notfallkarte anmelden" }).click();
   await page.getByRole("textbox", { name: "Code von deiner Notfallkarte" }).fill(card);
   await page.getByRole("button", { name: "Anmelden" }).click();
+};
+
+/** "Mit Notfallkarte anmelden" on a signed-out device, which also opens the notebook. */
+export const signInWithCard = async (page: Page, card: Card, name: string) => {
+  await typeCard(page, card);
   await expect(page.getByRole("heading", { name: `Moin, ${name}!` })).toBeVisible();
+};
+
+/** `card` signs in to no account on a signed-out device. */
+export const cardRefused = async (page: Page, card: Card) => {
+  await typeCard(page, card);
+  await expect(page.getByText("Diese Notfallkarte gehört zu keinem Konto")).toBeVisible();
+};
+
+/** "Notfallkarte erstellen" on "Notizbuch-Schlüssel", within a fresh sign-in. Answers the new card. */
+export const newCard = async (page: Page): Promise<Card> => {
+  await page.goto("/app/notizbuch-schluessel");
+  await page.getByRole("button", { name: "Notfallkarte erstellen" }).click();
+
+  return shownCard(page);
 };

@@ -1,0 +1,18 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+// Expo's autolinking refuses a module without a version.
+group = 'dev.schnau.studienbuch'
+version = '1.0.0'
+
+android {
+  namespace "dev.schnau.studienbuch.recoverycode"
+}
+
+dependencies {
+  // The app forces one release of these for every module (src/infra/passkeys/plugin.ts).
+  implementation "androidx.credentials:credentials:1.6.0"
+  implementation "androidx.credentials:credentials-play-services-auth:1.6.0"
+}

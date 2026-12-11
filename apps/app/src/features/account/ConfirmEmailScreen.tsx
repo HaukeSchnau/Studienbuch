@@ -20,12 +20,13 @@ import {
   PasskeyLead,
   ProblemText,
   reasonOf,
+  reasonOfExit,
   Strong,
   useCredentials,
   useRunning,
 } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
-import { CodeField, ResendCode, useCode, useForgetAnswer } from "./CodeField.tsx";
+import { CodeField, ResendCode, useCode, useForgetAnswer, useUnanswered } from "./CodeField.tsx";
 import { Steps } from "./Steps.ts";
 
 /**
@@ -53,7 +54,9 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
   const [result, confirm] = useAtom(AccountState.confirmEmail, { mode: "promiseExit" });
   const confirming = useRunning(AccountState.confirmEmail);
   const forgetResult = useForgetAnswer(AccountState.confirmEmail);
-  const code = useCode(forgetResult);
+  const [checked, check] = useAtom(AccountState.confirmBySignIn, { mode: "promiseExit" });
+  const checking = useRunning(AccountState.confirmBySignIn);
+  const forgetCheck = useForgetAnswer(AccountState.confirmBySignIn);
   const { password, setPassword } = useCredentials();
   const [resent, sendCode] = useAtom(AccountState.sendCode, { mode: "promiseExit" });
   const cancel = useAtomSet(AccountState.cancelSignUp);
@@ -61,27 +64,58 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
   const keepEmail = useAtomSet(Steps.signUpEmail);
   const keepCode = useAtomSet(Steps.accessCode);
 
+  const forgetAnswers = () => {
+    forgetResult();
+    forgetCheck();
+  };
+
+  const code = useCode(forgetAnswers);
+
   // After a reload or a restart the device no longer holds the password it signed up with.
   const asksPassword = Option.isNone(waiting.password);
   const complete = code.complete && (!asksPassword || password.length > 0);
+
+  // A confirmation without an answer may have spent its code on a confirmed address: signing in
+  // with the password it sent tells, and works either way.
+  const unanswered = useUnanswered<string | undefined>();
+  const offering = Option.isSome(unanswered.sent);
+
+  const reason = Option.orElse(reasonOf(checked), () =>
+    Option.orElse(reasonOf(result), () =>
+      offering ? Option.some<Account.Reason>("confirm-unanswered") : Option.none(),
+    ),
+  );
+
+  const confirmed = () => {
+    keepReservation(Option.none());
+    keepEmail(Option.none());
+    keepCode(Option.none());
+    router.push("/geschafft");
+  };
 
   const submit = async () => {
     if (!complete || confirming()) return;
 
     Keyboard.dismiss();
+    forgetCheck();
 
-    const exit = await confirm({
-      email,
-      code: code.value,
-      password: asksPassword ? password : undefined,
-    });
+    const sent = asksPassword ? password : undefined;
+    const exit = await confirm({ email, code: code.value, password: sent });
 
-    if (Exit.isSuccess(exit)) {
-      keepReservation(Option.none());
-      keepEmail(Option.none());
-      keepCode(Option.none());
-      router.push("/geschafft");
-    }
+    if (Exit.isSuccess(exit)) confirmed();
+    else if (Option.contains(reasonOfExit(exit), "confirm-unanswered")) unanswered.keep(sent);
+  };
+
+  const signIn = async () => {
+    if (checking() || Option.isNone(unanswered.sent)) return;
+
+    Keyboard.dismiss();
+
+    const exit = await check({ email, password: unanswered.sent.value });
+
+    if (Exit.isSuccess(exit)) confirmed();
+    // Not confirmed yet: the code may still confirm the address.
+    else if (Option.contains(reasonOfExit(exit), "not-confirmed")) unanswered.settle();
   };
 
   // Another address, or this one with a typo fixed, takes the same code's reservation back to
@@ -110,7 +144,7 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
             value={password}
             onChangeText={(text) => {
               setPassword(text);
-              forgetResult();
+              forgetAnswers();
             }}
             autoComplete="current-password"
             textContentType="password"
@@ -118,25 +152,37 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="go"
-            onSubmitEditing={() => void submit()}
+            onSubmitEditing={() => void (offering ? signIn() : submit())}
           />
         ) : null}
-        <ProblemText reason={reasonOf(result)} />
-        <Button
-          kind="action"
-          label="Bestätigen"
-          block
-          disabled={!complete}
-          busy={result.waiting}
-          onPress={() => void submit()}
-        />
+        <ProblemText reason={reason} />
+        {offering ? (
+          <Button
+            kind="action"
+            label="Mit Passwort anmelden"
+            block
+            busy={checked.waiting}
+            onPress={() => void signIn()}
+          />
+        ) : (
+          <Button
+            kind="action"
+            label="Bestätigen"
+            block
+            disabled={!complete}
+            busy={result.waiting}
+            onPress={() => void submit()}
+          />
+        )}
+        {/* A spent code's address gets no new one, so only the sign-in tells, or leaving ends it. */}
         <ResendCode
           result={resent}
           send={() => sendCode(email).then(Exit.isSuccess)}
           onSent={() => {
             code.clear();
-            forgetResult();
+            forgetAnswers();
           }}
+          hidden={offering}
         />
         <Button
           kind="secondary"

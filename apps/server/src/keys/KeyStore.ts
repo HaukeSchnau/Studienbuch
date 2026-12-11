@@ -438,9 +438,92 @@ export const state = Effect.fn("KeyStore.state")(function* (account: string) {
 });
 
 /**
+ * Takes the account (`AccountLock.hold`) in the caller's transaction. A passkey or card also needs
+ * the session to be at most `Keys.freshSignInMinutes` old, so a thief with an unlocked phone can't
+ * quietly add one.
+ */
+const admit = Effect.fn("KeyStore.admit")(function* (
+  account: string,
+  session: string,
+  wrapper: Keys.Sealed,
+  mode: AccountLock.Mode,
+) {
+  if (!(yield* AccountLock.hold(account, mode))) return yield* Keys.SignedOut.make();
+
+  if (
+    wrapper.statement.kind !== Wrapper.kindByte.device &&
+    !(yield* FreshSignIn.isFresh(account, session))
+  ) {
+    return yield* Keys.NotFresh.make();
+  }
+});
+
+/** Checks a wrapper for the newest generation, which it locks, in the caller's transaction. */
+const verify = Effect.fn("KeyStore.verify")(function* (account: string, wrapper: Keys.Sealed) {
+  const sql = yield* SqlClient.SqlClient;
+  const { statement } = wrapper;
+
+  const newest = yield* lockNewest(account);
+
+  if (Option.isNone(newest) || statement.endorsedGeneration !== newest.value.generation) {
+    return yield* Keys.Stale.make();
+  }
+
+  if (!(yield* isStatement(account, statement, newest.value))) {
+    return yield* Keys.Invalid.make({ reason: "statement" });
+  }
+
+  if (!isSeal(account, wrapper, newest.value.generation)) {
+    return yield* Keys.Invalid.make({ reason: "seal" });
+  }
+
+  if (statement.kind === Wrapper.kindByte.prf) {
+    const [{ count } = { count: 0 }] = yield* sql<{ readonly count: number }>`
+      select count(*)::int as count from key_wrapper
+      where account_id = ${account} and kind = ${statement.kind}
+        and credential_id = ${statement.credentialId} and id <> ${statement.id}
+    `;
+
+    if (count >= Keys.wrappersPerPasskey) return yield* Keys.Invalid.make({ reason: "limit" });
+  }
+
+  // A device that resends a card after a lost answer, when another device replaced it since,
+  // finds it retired. "statement" is what the app one release back knows.
+  if (statement.kind === Wrapper.kindByte.code && (yield* isRetired(account, statement))) {
+    return yield* Keys.Invalid.make({ reason: "statement" });
+  }
+});
+
+/**
+ * Stores a checked wrapper, and answers the other sessions a new card ended. A new card retires the
+ * old one for every account, and replaces its login only when `replacing`.
+ */
+const store = Effect.fn("KeyStore.store")(function* (
+  account: string,
+  session: string,
+  wrapper: Keys.Sealed,
+  login: Option.Option<string>,
+  replacing: boolean,
+) {
+  const { statement } = wrapper;
+
+  const ended: ReadonlyArray<string> =
+    statement.kind !== Wrapper.kindByte.code
+      ? []
+      : replacing
+        ? yield* replaceCard(account, session, statement, login)
+        : yield* Effect.as(retireOtherCards(account, statement), []);
+
+  yield* insertWrapper(account, wrapper, session);
+
+  return ended;
+});
+
+/**
  * Adds a wrapper at the newest generation, and answers the other sessions a new card ended. A
  * passkey or Notfallkarte needs the session to be at most `Keys.freshSignInMinutes` old, so a thief
- * with an unlocked phone can't quietly add one. A new card makes the old one useless.
+ * with an unlocked phone can't quietly add one. A new card makes the old one useless. The app one
+ * release back sends every new card here, the current app only the first one (later: `newCard`).
  */
 export const addWrapper = Effect.fn("KeyStore.addWrapper")(function* (
   account: string,
@@ -449,66 +532,122 @@ export const addWrapper = Effect.fn("KeyStore.addWrapper")(function* (
   login: Option.Option<string>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const { statement } = wrapper;
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       // An email account's card never signs in, so only an account without an address replaces its
       // card's login, and takes its logins for update up front.
       const replacing =
-        statement.kind === Wrapper.kindByte.code && !(yield* CardLogins.hasAddress(account));
+        wrapper.statement.kind === Wrapper.kindByte.code &&
+        !(yield* CardLogins.hasAddress(account));
 
-      if (!(yield* AccountLock.hold(account, replacing ? "update" : "share"))) {
-        return yield* Keys.SignedOut.make();
+      yield* admit(account, session, wrapper, replacing ? "update" : "share");
+      yield* verify(account, wrapper);
+
+      return yield* store(account, session, wrapper, login, replacing);
+    }),
+  );
+});
+
+/**
+ * "Notfallkarte erstellen" (`Keys.newCard`). An email account's card is added at once (D60). An
+ * account without an address stages it for this session, and it signs in nowhere, opens nothing and
+ * retires nothing until `confirmCard`. A newer card of the session takes its place.
+ */
+export const newCard = Effect.fn("KeyStore.newCard")(function* (
+  account: string,
+  session: string,
+  wrapper: Keys.Sealed,
+  login: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  if (wrapper.statement.kind !== Wrapper.kindByte.code) {
+    return yield* Keys.Invalid.make({ reason: "statement" });
+  }
+
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* admit(account, session, wrapper, "share");
+      yield* verify(account, wrapper);
+
+      if (yield* CardLogins.hasAddress(account)) {
+        yield* store(account, session, wrapper, Option.none(), false);
+
+        return "added" as const;
       }
 
-      if (
-        statement.kind !== Wrapper.kindByte.device &&
-        !(yield* FreshSignIn.isFresh(account, session))
-      ) {
-        return yield* Keys.NotFresh.make();
-      }
+      const digest = yield* CardLogins.digest(login);
 
-      const newest = yield* lockNewest(account);
+      // Another account's card login can't become this one's (`CardLogins.replace`).
+      const [taken] = yield* sql`
+        select 1 from auth_account
+        where "providerId" = ${CardLogins.provider} and "accountId" = ${digest}
+          and "userId" <> ${account}
+      `;
 
-      if (Option.isNone(newest) || statement.endorsedGeneration !== newest.value.generation) {
-        return yield* Keys.Stale.make();
-      }
+      if (taken !== undefined) return yield* Keys.Invalid.make({ reason: "statement" });
 
-      if (!(yield* isStatement(account, statement, newest.value))) {
-        return yield* Keys.Invalid.make({ reason: "statement" });
-      }
+      yield* sql`
+        insert into pending_card (session_id, login, statement, seal)
+        values (${session}, ${digest}, ${yield* statementText(wrapper.statement)},
+          ${yield* sealText(wrapper.seal)})
+        on conflict (session_id) do update
+          set login = excluded.login, statement = excluded.statement, seal = excluded.seal,
+            created_at = now()
+      `;
 
-      if (!isSeal(account, wrapper, newest.value.generation)) {
-        return yield* Keys.Invalid.make({ reason: "seal" });
-      }
+      return "staged" as const;
+    }),
+  );
+});
 
-      if (statement.kind === Wrapper.kindByte.prf) {
-        const [{ count } = { count: 0 }] = yield* sql<{ readonly count: number }>`
-          select count(*)::int as count from key_wrapper
-          where account_id = ${account} and kind = ${statement.kind}
-            and credential_id = ${statement.credentialId} and id <> ${statement.id}
+/**
+ * The read-back confirmed the card the session staged with this login (`Keys.confirmCard`): it
+ * becomes the account's only card and login, and answers the other sessions that ended. The
+ * staging checked a fresh sign-in, so this doesn't. The card whose login is the account's already
+ * changes nothing again, so a resend after a lost answer ends nobody.
+ */
+export const confirmCard = Effect.fn("KeyStore.confirmCard")(function* (
+  account: string,
+  session: string,
+  login: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const digest = yield* CardLogins.digest(login);
+
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      // Under the account's lock, so a confirmation of another session can't end this one between.
+      if (!(yield* AccountLock.hold(account, "update"))) return yield* Keys.SignedOut.make();
+
+      const [staged] = yield* sql<{
+        readonly statement: typeof statementJson.Encoded;
+        readonly seal: typeof sealJson.Encoded;
+      }>`
+        select statement, seal from pending_card where session_id = ${session} and login = ${digest}
+      `;
+
+      if (staged === undefined) {
+        const [held] = yield* sql`
+          select 1 from auth_account
+          where "providerId" = ${CardLogins.provider} and "accountId" = ${digest}
+            and "userId" = ${account}
         `;
 
-        if (count >= Keys.wrappersPerPasskey) return yield* Keys.Invalid.make({ reason: "limit" });
+        if (held !== undefined) return [];
+
+        return yield* Keys.Invalid.make({ reason: "unstaged" });
       }
 
-      // A device that resends a card after a lost answer, when another device replaced it since,
-      // finds it retired. "statement" is what the app one release back knows.
-      if (statement.kind === Wrapper.kindByte.code && (yield* isRetired(account, statement))) {
-        return yield* Keys.Invalid.make({ reason: "statement" });
-      }
+      const wrapper = Keys.Sealed.make({
+        statement: yield* decodeStatement(staged.statement),
+        seal: yield* decodeSeal(staged.seal),
+      });
 
-      // A new card retires the old one for every account, and replaces its login only when the
-      // account has no address.
-      const ended: ReadonlyArray<string> =
-        statement.kind !== Wrapper.kindByte.code
-          ? []
-          : replacing
-            ? yield* replaceCard(account, session, statement, login)
-            : yield* Effect.as(retireOtherCards(account, statement), []);
-
-      yield* insertWrapper(account, wrapper, session);
+      yield* verify(account, wrapper);
+      const ended = yield* store(account, session, wrapper, Option.some(login), true);
+      yield* sql`delete from pending_card where session_id = ${session}`;
 
       return ended;
     }),

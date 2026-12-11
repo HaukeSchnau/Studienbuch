@@ -15,7 +15,7 @@ import { SchoolImport } from "./SchoolImport.ts";
 const { list, object, planted } = NamedSchoolTesting;
 const school = TinySchool.profile.id;
 const year = SchoolYear.Id.make("2026");
-const course = (key: string) => ImportIds.course(school, key);
+const course = (key: string) => ImportIds.course(school, year, key);
 const entriesOf = (resource: number) => RecordedWebUntis.paths.entries(10, "CLASS", resource);
 const classes = RecordedWebUntis.paths.filter(10, "CLASS");
 
@@ -602,6 +602,54 @@ describe("NaiveImport", () => {
         result.covers.filter(({ rows }) => rows === "closures").length;
 
       assert.deepStrictEqual([closureCovers(ofYear.result), closureCovers(other.result)], [1, 0]);
+    }),
+  );
+
+  it.effect("files a year WebUntis starts in July under the profile's calendar, in its dates", () =>
+    Effect.gen(function* () {
+      const years = RecordedWebUntis.paths.schoolYears;
+      const dateRange = { start: "2026-07-27", end: "2027-07-07" };
+
+      const fromJuly = {
+        ...TinySchool.corpus,
+        reads: new Map([
+          ...TinySchool.corpus.reads,
+          [
+            years,
+            {
+              versions: (TinySchool.corpus.reads.get(years)?.versions ?? []).map((version) => ({
+                ...version,
+                body: [{ id: 10, name: "2026/2027", dateRange }],
+              })),
+            },
+          ],
+        ]),
+      };
+
+      // An invented second school: its year turns on 20 July, its Halbjahr on 15 February.
+      const profile: SchoolProfile.SchoolProfile = {
+        ...TinySchool.profile,
+        calendar: { start: { month: 7, day: 20 }, secondHalf: { month: 2, day: 15 } },
+      };
+
+      const { result } = yield* ImportTesting.naive(fromJuly, { profile });
+
+      assert.deepStrictEqual(
+        {
+          years: result.schoolYears.map(({ id, start, end }) => ({ id, start, end })),
+          terms: result.terms.map(({ id, start, end }) => ({ id, start, end })),
+          offeredIn: [...new Set(result.offerings.map(({ termId }) => termId))],
+        },
+        {
+          // The calendar splits the year, and WebUntis's first and last school day bound it.
+          years: [{ id: year, ...dateRange }],
+          terms: [
+            { id: "2026-1", start: "2026-07-27", end: "2027-02-14" },
+            { id: "2026-2", start: "2027-02-15", end: "2027-07-07" },
+          ],
+          offeredIn: ["2026-1"],
+        },
+      );
     }),
   );
 });

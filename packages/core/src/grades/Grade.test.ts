@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { CivilTime } from "../civil-time/CivilTime.ts";
+import { CourseHistory } from "../notebook/CourseHistory.ts";
 import { Enrollment } from "../notebook/Enrollment.ts";
 import { School } from "../school/School.ts";
 import { Fixture } from "../testing/Fixture.ts";
@@ -101,6 +102,29 @@ describe("grade.record", () => {
       expect(otherTerm).toBeInstanceOf(Grade.CourseNotChosen);
       expect(otherTerm).toMatchObject({ termId: Fixture.nextTerm });
       expect(stored(db)).toBeUndefined();
+    }),
+  );
+
+  it.effect("takes a past term from the notebook's copy once the server deleted its Kurswahl", () =>
+    Effect.gen(function* () {
+      const db = yield* Fixture.make;
+
+      yield* graded(db, {});
+      // Jahrgang 10, Sek I's marks: 12 points don't fit, a 2 does.
+      yield* db.seed(notebook, CourseHistory.Row, CourseHistory.id, {
+        enrollments: [{ termId: term, gradeLevel: 10, courseIds: [Fixture.mathE, Fixture.german] }],
+      });
+
+      const offScale = yield* Effect.flip(Fixture.run(db, Grade.record, recorded));
+
+      const notChosen = yield* Effect.flip(
+        Fixture.run(db, Grade.record, { ...recorded, courseId: Fixture.mathG, value: 2 }),
+      );
+
+      yield* Fixture.run(db, Grade.record, { ...recorded, value: 2 });
+
+      expect([offScale._tag, notChosen._tag]).toEqual(["Grade.OffScale", "Grade.CourseNotChosen"]);
+      expect(stored(db)).toMatchObject({ courseId: "demo-ma-e", value: 2 });
     }),
   );
 
