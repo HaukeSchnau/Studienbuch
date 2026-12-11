@@ -256,7 +256,7 @@ const apply = Effect.fn("InactiveAccounts.apply")(function* (
     Effect.catchIf(Mail.refusedRecipient, (error) =>
       Effect.as(
         Effect.logWarning(
-          "An inactive account's address takes no mail, and the day its mail named stays",
+          "An inactive account's address takes no mail, and it goes on the day the first refusal fixed",
         ).pipe(Effect.annotateLogs({ account, status: error.status })),
         true,
       ),
