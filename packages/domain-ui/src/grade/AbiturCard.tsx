@@ -24,13 +24,42 @@ export interface AbiturCardProps {
 const listed = (items: ReadonlyArray<string>) =>
   items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} und ${items.at(-1) ?? ""}`;
 
-const shortfalls: Record<Abitur.Shortfall, string> = {
-  ZeroPoints: "Ein Ergebnis hat 0 Punkte.",
-  BelowFive: "Mehr als 6 Ergebnisse liegen unter 5 Punkten.",
-  FirstThreeBelowFive: "Weniger als 9 Ergebnisse in P1 bis P3 haben 5 Punkte oder mehr.",
-  BlockI: "Block I hat weniger als 200 Punkte.",
-  ExamsBelowFive: "Weniger als drei Prüfungen haben 5 Punkte oder mehr.",
-  BlockII: "Block II hat weniger als 100 Punkte.",
+/** What each rule of § 15 says is broken, with the count of results Block I holds. */
+const shortfalls: Record<Abitur.Shortfall, (counted: number) => string> = {
+  ZeroPoints: () => "Ein Ergebnis hat 0 Punkte.",
+  BelowFive: (counted) =>
+    `Mehr als ${String(Abitur.belowFiveAllowed(counted))} von ${String(counted)} Ergebnissen liegen unter 5 Punkten.`,
+  FirstThreeBelowFive: () => "Weniger als 9 Ergebnisse in P1 bis P3 haben 5 Punkte oder mehr.",
+  BlockI: () => "Block I hat weniger als 200 Punkte.",
+  ExamsBelowFive: () => "Weniger als drei Prüfungen haben 5 Punkte oder mehr.",
+  BlockII: () => "Block II hat weniger als 100 Punkte.",
+  MoreThan36: () =>
+    "Mit diesen Prüfungsfächern verlangt Anlage 3 mehr als die 36 Ergebnisse, die zählen dürfen.",
+};
+
+/** Where Anlage 3 asks for results: "Es fehlen 2 Halbjahre im Seminarfach." */
+const requirements: Record<Abitur.Requirement, string> = {
+  German: "in Deutsch",
+  Language: "in einer Fremdsprache",
+  SecondLanguage: "in einer zweiten Fremdsprache",
+  Arts: "in Kunst, Musik oder Darstellendem Spiel",
+  SecondArts: "in einem zweiten Fach aus Kunst, Musik und Darstellendem Spiel",
+  Politics: "in Politik-Wirtschaft",
+  History: "in Geschichte",
+  Religion: "in Religion, Werte und Normen oder Philosophie",
+  Mathematics: "in Mathematik",
+  Science: "in einer Naturwissenschaft",
+  SecondScience: "in einer zweiten Naturwissenschaft oder Informatik",
+  Seminar: "im Seminarfach",
+  Further: "in einer weiteren Fremdsprache, Naturwissenschaft oder Informatik",
+};
+
+const schwerpunkte: Record<Abitur.Schwerpunkt, string> = {
+  Languages: "sprachlichen",
+  Arts: "musisch-künstlerischen",
+  SocialSciences: "gesellschaftswissenschaftlichen",
+  Sciences: "mathematisch-naturwissenschaftlichen",
+  Sport: "sportlichen",
 };
 
 /** "2,3" from a Durchschnittsnote in tenths. */
@@ -58,11 +87,12 @@ export function AbiturCard({ projection, subject, onExam }: AbiturCardProps) {
             <Exams exams={exams} subject={subject} onExam={onExam} />
           </>
         ),
-        Waiting: ({ subjects, others, exams }) => {
+        Waiting: ({ subjects, required, others, exams }) => {
           const items = [
             ...subjects.map(
               (each) => `${subject(each.subject)} (${GradeText.examSubject(each.examSubject)})`,
             ),
+            ...required.map(subject),
             ...(others ? ["ein Kurs außer deinen Prüfungsfächern"] : []),
           ];
 
@@ -102,6 +132,43 @@ const examsDetail = (exams: ReadonlyArray<Abitur.Exam>) => {
       : `${String(entered)} von ${String(exams.length)} Prüfungen eingetragen`;
 };
 
+/** What the selection takes for granted, and why the student should know. */
+const assumptions: Record<Abitur.Assumption, string> = {
+  Facharbeit:
+    "Im Seminarfach zählen deine besten Halbjahre. Hast du die Facharbeit in einem anderen geschrieben, zählt dieses statt des schwächsten.",
+  Sportarten:
+    "Mehr als ein Halbjahr Sport zählt nur aus zwei Sportarten, darunter einer Individualsportart.",
+  NewLanguage:
+    "Musstest du in Jahrgang 11 eine Fremdsprache neu beginnen, müssen 2 Halbjahre davon zählen, auch wenn sie schwächer sind.",
+};
+
+/** What the projection counted, and where it can't be sure. */
+const counting = ({
+  schwerpunkt,
+  assumptions: taken,
+  unchecked,
+  subject,
+}: Pick<Projection, "schwerpunkt" | "assumptions" | "unchecked"> &
+  Pick<AbiturCardProps, "subject">) =>
+  [
+    `Gezählt sind alle Halbjahre deiner Prüfungsfächer, P1 und P2 doppelt, was Anlage 3${Option.match(
+      schwerpunkt,
+      { onNone: () => "", onSome: (each) => ` im ${schwerpunkte[each]} Schwerpunkt` },
+    )} verlangt, und deine besten weiteren Ergebnisse. Ein Halbjahr, das noch fehlt, zählt mit deinem bisherigen Schnitt im Fach.`,
+    ...taken.map((each) => assumptions[each]),
+    ...(unchecked.length > 0
+      ? [
+          `Bei ${listed(unchecked.map(subject))} weiß Studienbuch nicht, welche Art Fach ${unchecked.length === 1 ? "es ist" : "sie sind"}, daher prüft es Anlage 3 nur zum Teil.`,
+        ]
+      : Option.isNone(schwerpunkt)
+        ? [
+            "P1 und P2 ergeben keinen Schwerpunkt, daher prüft Studienbuch nur, was Anlage 3 in jedem verlangt.",
+          ]
+        : []),
+  ].join(" ");
+
+type Projection = Extract<Abitur.Projection, { readonly _tag: "Projected" }>;
+
 function Projected({
   blockI,
   blockII,
@@ -109,13 +176,34 @@ function Projected({
   total,
   grade: tenths,
   shortfalls: broken,
+  unmet,
+  counted,
   halbjahre,
+  schwerpunkt,
+  assumptions: taken,
+  unchecked,
   subject,
   onExam,
-}: Extract<Abitur.Projection, { readonly _tag: "Projected" }> &
-  Pick<AbiturCardProps, "subject" | "onExam">) {
+}: Projection & Pick<AbiturCardProps, "subject" | "onExam">) {
   const { color } = Theme.useTheme();
   const shown = Option.map(tenths, grade);
+
+  const failing = [
+    ...unmet.map(({ requirement, missing }) =>
+      [
+        missing === 1
+          ? `Es fehlt 1 Halbjahr ${requirements[requirement]}.`
+          : `Es fehlen ${String(missing)} Halbjahre ${requirements[requirement]}.`,
+        // Anlage 3 footnote 5.
+        ...(requirement === "Religion"
+          ? [
+              "Wird deine Religion nicht unterrichtet und hast du weder Werte und Normen noch Philosophie, zählen stattdessen 2 aufeinanderfolgende Halbjahre eines weiteren gesellschaftswissenschaftlichen Fachs außer deinen Prüfungsfächern.",
+            ]
+          : []),
+      ].join(" "),
+    ),
+    ...broken.map((each) => shortfalls[each](counted)),
+  ];
 
   return (
     <>
@@ -149,7 +237,7 @@ function Projected({
         <Block
           name="Block I"
           text={`${blockI.estimated ? "≈ " : ""}${String(blockI.points)} von 600`}
-          detail={`aus ${String(halbjahre)} von 4 Halbjahren`}
+          detail={`${String(counted)} Ergebnisse aus ${String(halbjahre)} von 4 Halbjahren`}
         />
         <Block
           name="Block II"
@@ -158,23 +246,20 @@ function Projected({
         />
       </View>
       <Exams exams={exams} subject={subject} onExam={onExam} />
-      {broken.length > 0 ? (
+      {failing.length > 0 ? (
         <View style={styles.broken}>
           <Text variant="callout" weight="semibold" style={{ color: color.warning }}>
             So wäre das Abitur nicht bestanden:
           </Text>
-          {broken.map((each) => (
+          {failing.map((each) => (
             <Text key={each} variant="callout" style={{ color: color.warning }}>
-              {shortfalls[each]}
+              {each}
             </Text>
           ))}
         </View>
       ) : null}
       <Text variant="footnote" style={{ color: color.inkSoft }}>
-        Gezählt sind alle Halbjahre deiner Prüfungsfächer, P1 und P2 doppelt, und deine 12 besten
-        anderen Ergebnisse. Ein Halbjahr, das noch fehlt, zählt mit deinem bisherigen Schnitt im
-        Fach. Welche anderen Kurse du einbringen musst oder darfst, etwa Seminarfach oder Sport,
-        prüft Studienbuch nicht.
+        {counting({ schwerpunkt, assumptions: taken, unchecked, subject })}
       </Text>
     </>
   );

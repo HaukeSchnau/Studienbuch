@@ -26,6 +26,7 @@ const held = {
       {
         id: "ma-1",
         subjectId: "ma",
+        kind: Option.none(),
         ...SubjectMark.named("MA-1", Option.some({ name: "Mathematik", shortName: "MA" })),
       },
     ],
