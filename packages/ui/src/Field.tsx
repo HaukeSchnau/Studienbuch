@@ -64,7 +64,15 @@ export function Field({
   const focus = useFocused(input);
   const hintId = useId();
   const readOnly = input.readOnly === true || input.editable === false;
-  const edge = invalid ? color.danger : focus.focused ? color.accent : color.hairline;
+
+  // A read-only field takes no input, so it keeps the faint hairline rather than a field's edge.
+  const edge = invalid
+    ? color.danger
+    : focus.focused
+      ? color.accent
+      : readOnly
+        ? color.hairline
+        : color.fieldEdge;
 
   return (
     <View style={[styles.field, pill ? styles.pillField : null]}>
@@ -95,6 +103,7 @@ export function Field({
                   styles.pill,
                   {
                     backgroundColor: color.fieldFill,
+                    borderColor: color.fieldEdge,
                     color: color.ink,
                     boxShadow:
                       invalid || focus.focused
@@ -204,7 +213,6 @@ const styles = StyleSheet.create({
   pill: {
     minHeight: Tokens.layout.minTarget,
     borderRadius: Tokens.radius.pill,
-    borderWidth: 0,
     paddingHorizontal: Tokens.space.lg,
     fontSize: 16,
   },

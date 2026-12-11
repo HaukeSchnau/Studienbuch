@@ -65,6 +65,7 @@ export function CodeField({ value, onChangeText }: CodeFieldProps) {
                 styles.box,
                 {
                   backgroundColor: color.fieldFill,
+                  borderColor: color.fieldEdge,
                   boxShadow: active ? `0 0 0 3px ${color.fieldRing}` : "none",
                 },
               ]}
@@ -194,6 +195,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 56,
     borderRadius: Tokens.radius.field,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
