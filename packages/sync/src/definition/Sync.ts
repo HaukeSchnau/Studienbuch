@@ -26,10 +26,14 @@
  */
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import * as Arr from "effect/Array";
 import type * as Brand from "effect/Brand";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as SqlError from "effect/sql/SqlError";
 import { Ids } from "../protocol/Ids.ts";
 import { Protocol } from "../protocol/Protocol.ts";
 import { Refusal } from "../protocol/Refusal.ts";
@@ -386,11 +390,69 @@ const decodeReason = Schema.decodeUnknownEffect(Refusal.Reason);
  * A refusal a mutator's run ended with, its own or `Tx`'s, as the server sends it and the device
  * keeps it. Any other error is the mutator's bug and fails the encoding.
  */
-export const encodeRefusal = (
+const encodeRefusal = (
   mutator: AnyMutator,
   error: { readonly _tag: string },
 ): Effect.Effect<Refusal.Reason, Schema.SchemaError> =>
   Effect.flatMap(Schema.encodeUnknownEffect(mutator.refusal)(error), decodeReason);
+
+/** The refusals the engines make: `Refusal.Engine`'s, and the device's own from a replay's drafts. */
+const Engines = Schema.toCodecJson(Schema.Union([Refusal.Engine, Refusal.Device]));
+
+const isEngines = Schema.is(Engines);
+const encodeEngines = Schema.encodeEffect(Engines);
+const isOlder = Schema.is(OlderVersion);
+
+/**
+ * The database's failure in `cause`. A savepoint whose rollback failed, as after SQLite rolled the
+ * whole transaction back on SQLITE_IOERR, ends with it as a defect.
+ */
+export const databaseFailure = (cause: Cause.Cause<unknown>) =>
+  Arr.findFirst(cause.reasons, (reason) => {
+    if (Cause.isFailReason(reason) && SqlError.isSqlError(reason.error)) {
+      return Option.some(reason.error);
+    }
+
+    if (Cause.isDieReason(reason) && SqlError.isSqlError(reason.defect)) {
+      return Option.some(reason.defect);
+    }
+
+    return Option.none();
+  });
+
+/**
+ * What a command's failed invocation or run says about it, on the device and the server alike:
+ * the refusal it ended with, or `None` for no verdict, and the command waits for a build that
+ * gives one. A defect, an interruption and an error outside the codecs, as a newer app's version,
+ * are no verdict. The database failing is none either, and fails the caller.
+ */
+export const verdict = Effect.fnUntraced(function* (
+  mutator: AnyMutator,
+  version: number,
+  cause: Cause.Cause<{ readonly _tag: string }>,
+) {
+  const database = databaseFailure(cause);
+
+  if (Option.isSome(database)) return yield* database.value;
+
+  const error = Cause.findErrorOption(cause);
+
+  if (Cause.hasDies(cause) || Cause.hasInterrupts(cause) || Option.isNone(error)) {
+    return Option.none<Refusal.Reason>();
+  }
+
+  // Only decoding the arguments fails with a `SchemaError`: `Tx` reports a row's as `InvalidRow`.
+  const refusal =
+    isOlder(error.value) || Schema.isSchemaError(error.value)
+      ? Refusal.InvalidArgs.make({ mutator: mutator.name, version })
+      : error.value;
+
+  return yield* (
+    isEngines(refusal)
+      ? Effect.flatMap(encodeEngines(refusal), decodeReason)
+      : encodeRefusal(mutator, refusal)
+  ).pipe(Effect.option);
+});
 
 /**
  * Every refusal tag a command of `Mutators` can end with, which a screen names: each mutator's
