@@ -4,7 +4,8 @@
  * A device's database and secrets outlive its engine, so a crash interrupts the engine and its
  * calls wherever they are, and a restart resumes on the same database.
  */
-import type { AccountKey, CryptoSuite, SpaceKey } from "@stu/e2ee";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { AccountKey, type CryptoSuite, type SpaceKey } from "@stu/e2ee";
 import { NobleCrypto } from "@stu/e2ee/testing";
 import { eq } from "drizzle-orm";
 import * as Context from "effect/Context";
@@ -743,6 +744,30 @@ export const make = Effect.gen(function* () {
     generation: (account: Account) => chains.get(account)?.at(-1)?.generation ?? 0,
     /** The account's newest keys and the chain of its key records, oldest first. */
     holding: (account: Account) => holding(account)(),
+    /**
+     * The account's next root key, new each time as a renewing device makes one, so a generation a
+     * restore took back never comes again. Its record links from the newest.
+     */
+    successor: Effect.fn("World.successor")(function* (account: Account) {
+      const { keys: current, chain } = holding(account)();
+      const newest = chain.at(-1);
+
+      if (newest === undefined) return yield* Effect.die(`${account} has no key record`);
+      const generation = current.generation + 1;
+      const rootKey = sha256(new TextEncoder().encode(`${account}/${generation}/${yield* uuid}`));
+
+      return yield* Effect.provide(
+        Effect.gen(function* () {
+          const keys = yield* AccountKey.derive(Redacted.make(rootKey), account, generation);
+
+          return {
+            keys,
+            record: yield* AccountKey.record(keys, { keys: current, record: newest }),
+          };
+        }),
+        server,
+      ).pipe(Effect.orDie);
+    }),
     /**
      * Takes a renewal of the account's root key to `next`, opening the next key epoch of each of
      * its sealed spaces with `boxes`, as `Keys.rotate` does. `false` when the boxes are stale.

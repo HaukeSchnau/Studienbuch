@@ -16,6 +16,7 @@ import type * as Scope from "effect/Scope";
 import type * as Socket from "effect/socket/Socket";
 import type { Ports } from "../client/Ports.ts";
 import { WebSocketTransport } from "../client/WebSocketTransport.ts";
+import { Faults } from "../lab/Faults.ts";
 import { Connections } from "../server/Connections.ts";
 import type { Ports as ServerPorts } from "../server/Ports.ts";
 import { Link } from "./Link.ts";
@@ -143,7 +144,8 @@ export const make = Effect.fnUntraced(function* (
 
     /**
      * Sends `request`, which the device sent before, again on a connection of its own, as a copy
-     * that arrives late, and waits for its answer, which goes nowhere.
+     * that arrives late, and waits for its answer, which goes nowhere. The copy was on its way
+     * already, so the device's faults, such as being offline now, don't hold it back.
      */
     replay: (device: Device, request: RpcMessage.RequestEncoded) =>
       Effect.scoped(
@@ -151,18 +153,8 @@ export const make = Effect.fnUntraced(function* (
           const ready = yield* Deferred.make<Link>();
           yield* accept(device, ready);
           const side = yield* WebSocketTransport.fromSocket((yield* Deferred.await(ready)).device);
-          const answered = yield* Deferred.make<void>();
 
-          yield* Effect.forkScoped(
-            side.protocol.run(0, (message) =>
-              message._tag === "Exit" && message.requestId === String(request.id)
-                ? Deferred.succeed(answered, undefined)
-                : Effect.void,
-            ),
-          );
-
-          yield* side.protocol.send(0, request);
-          yield* Effect.raceFirst(Deferred.await(answered), side.closed);
+          yield* Faults.sendAside(side, request, yield* Deferred.make<void>());
         }),
       ).pipe(Effect.ignore),
 

@@ -130,11 +130,14 @@ export const make = Effect.fnUntraced(function* (accounts: ReadonlyMap<string, s
       return true;
     }),
 
-    /** Signs the device in with a new session. `false` when it held one already. */
+    /** Signs the device in with a new session. `false` when it holds one the server takes. */
     signIn: Effect.fn("Sessions.signIn")(function* (id: string) {
       const ref = yield* tokenOf(id);
 
-      if (Option.isSome(yield* SubscriptionRef.get(ref))) return false;
+      const held = yield* SubscriptionRef.get(ref);
+
+      // A token the server ended is as good as none, though the device hasn't heard yet.
+      if (Option.exists(held, (token) => !ended.has(Redacted.value(token)))) return false;
       const next = (signIns.get(id) ?? 1) + 1;
       signIns.set(id, next);
       yield* SubscriptionRef.set(ref, Option.some(Redacted.make(`token-${id}-${next}`)));

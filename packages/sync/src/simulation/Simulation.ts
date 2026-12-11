@@ -25,7 +25,6 @@ import * as TestClock from "effect/testing/TestClock";
 import { Outbox } from "../client/Outbox.ts";
 import { SyncClient } from "../client/SyncClient.ts";
 import { Faults } from "../lab/Faults.ts";
-import { Fixture } from "../testing/Fixture.ts";
 import { Compaction } from "../server/Compaction.ts";
 import type { Listener } from "../server/Listener.ts";
 import { Pokes } from "../server/Pokes.ts";
@@ -1020,12 +1019,8 @@ export const run = (workload: Workload) =>
           }
 
           if (!(yield* holdsNewest(on))) return "without the newest key, no renewal";
-          const generation = world.generation(on.account) + 1;
-
-          const next = {
-            keys: yield* world.server(Fixture.keysOf(on.account, generation)),
-            record: yield* world.server(Fixture.recordOf(on.account, generation)),
-          };
+          const next = yield* world.successor(on.account);
+          const generation = next.keys.generation;
 
           const boxes = yield* on.engine(
             Effect.flatMap(SyncClient.Service, (sync) => sync.rekey(next.keys, next.record)),
