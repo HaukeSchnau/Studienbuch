@@ -194,7 +194,7 @@ layer(Engines.layer)("Tx conformance", (it) => {
     () =>
       Effect.gen(function* () {
         const Undeclared = Sync.table("Undeclared", { class: "readable", fields: {} });
-        const Secret = Sync.table("Secret", { class: "encrypted", fields: {} });
+        const Secret = Sync.table("Secret", { class: "encrypted", ids: "onePerSpace", fields: {} });
 
         const dies = <A, E>(effect: Effect.Effect<A, E, Tx.Service>, engine: Engines.Engine) =>
           Effect.map(
@@ -209,7 +209,9 @@ layer(Engines.layer)("Tx conformance", (it) => {
               engine,
             ),
             yield* dies(
-              Effect.flatMap(Tx.Service, (tx) => tx.get(Secret, "guard", "a")),
+              Effect.flatMap(Tx.Service, (tx) =>
+                tx.get(Secret, "guard", Sync.idIn(Secret, "guard")),
+              ),
               engine,
             ),
           ];

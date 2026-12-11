@@ -62,10 +62,9 @@ const pseudonymKey = Effect.gen(function* () {
     : yield* Refused.make({ reason: "CORPUS_PSEUDONYM_KEY must be 32 bytes in base64" });
 });
 
-const home = Config.String("HOME");
-
-const identityFile = Config.String("SOPS_AGE_KEY_FILE").pipe(
-  Config.orElse(() => Config.map(home, (dir) => `${dir}/.config/sops/age/keys.txt`)),
+/** The corpus key, where fleet's services/studienbuch-corpus-key puts it on the hosts that decrypt. */
+const identityFile = Config.String("CORPUS_AGE_KEY_FILE").pipe(
+  Config.withDefault("/etc/studienbuch-corpus/age-key.txt"),
 );
 
 const identities = Effect.fn("Corpus.identities")(function* (file: Option.Option<string>) {
@@ -103,7 +102,6 @@ const finish = Effect.fn("Corpus.finish")(function* (input: {
   readonly raw: string;
   readonly work: string;
   readonly out: string;
-  readonly recipients: ReadonlyArray<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -127,7 +125,7 @@ const finish = Effect.fn("Corpus.finish")(function* (input: {
   const archive = path.join(input.out, `corpus-${manifest.id}.tar.zst.age`);
   const report = path.join(input.out, `corpus-${manifest.id}.report.md`);
 
-  yield* Archive.pack(corpus, archive, [Archive.owner, Archive.admin, ...input.recipients]);
+  yield* Archive.pack(corpus, archive);
   yield* fs.writeFileString(
     report,
     yield* CaptureReport.make({ manifest, reads: Corpus.readEach(corpus) }),
@@ -180,23 +178,19 @@ const capture = Command.make(
       Flag.optional,
     ),
     rawArchive: Flag.String("raw-archive").pipe(
-      Flag.withDescription("Where the raw capture goes, for the agents' and admin key only"),
+      Flag.withDescription("Where the raw capture goes, for the corpus key"),
       Flag.optional,
     ),
     out: Flag.String("out").pipe(
       Flag.withDescription("The directory for the corpus archive and its report"),
       Flag.optional,
     ),
-    recipient: Flag.String("recipient").pipe(
-      Flag.withDescription("Another age recipient of the corpus archive, such as CI's"),
-      Flag.atLeast(0),
-    ),
     work: Flag.String("work").pipe(
       Flag.withDescription("A tmpfs directory for the plaintext, deleted at the end"),
       Flag.withDefault("/dev/shm"),
     ),
     identity: Flag.String("identity").pipe(
-      Flag.withDescription("The age key file that opens --raw (default: SOPS's)"),
+      Flag.withDescription("The age key file that opens --raw (default: the corpus key)"),
       Flag.optional,
     ),
   },
@@ -248,11 +242,11 @@ const capture = Command.make(
           }
 
           yield* Capture.run({ directory: raw, onPlan: printPlan }).pipe(Effect.provide(live));
-          yield* Archive.pack(raw, flags.rawArchive.value, [Archive.owner, Archive.admin]);
-          yield* Console.log(`Raw capture ${flags.rawArchive.value}, for agents and admin`);
+          yield* Archive.pack(raw, flags.rawArchive.value);
+          yield* Console.log(`Raw capture ${flags.rawArchive.value}, for the corpus key`);
         }
 
-        yield* finish({ raw, work: flags.work, out, recipients: flags.recipient });
+        yield* finish({ raw, work: flags.work, out });
       }),
     );
   }, sanitized),
@@ -295,7 +289,7 @@ const fetch = Command.make(
       Flag.optional,
     ),
     identity: Flag.String("identity").pipe(
-      Flag.withDescription("The age key file that opens the archive (default: SOPS's)"),
+      Flag.withDescription("The age key file that opens the archive (default: the corpus key)"),
       Flag.optional,
     ),
   },

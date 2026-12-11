@@ -6,5 +6,5 @@ expo-env.d.ts
 /ios/
 /android/
 
-# build-ios-simulator.sh's logs and Xcode output
+# The native build scripts' logs and outputs
 /build/

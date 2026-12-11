@@ -1,0 +1,1 @@
+CREATE VIEW `CourseHistory` AS select space, id, data -> '$."enrollments"' as "enrollments" from sync_row_view where tbl = 'CourseHistory';

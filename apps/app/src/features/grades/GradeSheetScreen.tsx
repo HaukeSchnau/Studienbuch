@@ -1,4 +1,5 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
+import { Term } from "@stu/core";
 import { GradeForm } from "@stu/domain-ui/grade/GradeForm";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
 import { Button } from "@stu/ui/Button";
@@ -12,10 +13,10 @@ import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
 import { useDropWhenGone } from "../../ui/useDropWhenGone.ts";
+import { locked, Notice } from "../../ui/Notice.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { Gradebook } from "./Gradebook.ts";
 import { GradeInput } from "./GradeInput.ts";
-import { GradeNotice, locked } from "./GradeNotice.tsx";
 import { GradesRoutes } from "./GradesRoutes.ts";
 import { GradesState } from "./GradesState.ts";
 
@@ -87,7 +88,7 @@ function AccountSheet({
   if (Option.exists(status, (current) => current.locked)) {
     return (
       <Sheet label={heading} onClose={close}>
-        <GradeNotice title={locked.title} text={locked.text} action={<Close onPress={close} />} />
+        <Notice {...locked("Deine Noten")} action={<Close onPress={close} />} />
       </Sheet>
     );
   }
@@ -104,7 +105,7 @@ function AccountSheet({
   if (gone) {
     return (
       <Sheet label={heading} onClose={close}>
-        <GradeNotice
+        <Notice
           title="Diese Note gibt es nicht mehr"
           text="Vielleicht wurde sie auf einem anderen Gerät gelöscht."
           action={<Close onPress={close} />}
@@ -114,13 +115,20 @@ function AccountSheet({
   }
 
   const { today } = status.value;
-  const term = Gradebook.shown(Gradebook.terms(reading.value), today, sheetTerm);
+  const term = Term.shown(Gradebook.terms(reading.value), today, sheetTerm);
 
   const course = Option.flatMap(term, (each) =>
     Option.fromNullishOr(each.courses.find((one) => one.id === courseId)),
   );
 
-  const scale = Option.flatMap(term, Gradebook.scale);
+  // A grade on another scale than the term's is corrected on its own.
+  const scale = Option.firstSomeOf([
+    Option.flatMapNullishOr(
+      course,
+      (each) => each.entries.find((one) => one.id === id)?.otherScale,
+    ),
+    Option.flatMap(term, Gradebook.scale),
+  ]);
 
   // A new grade needs the course in the term's choice; a dropped course's grades stay editable.
   const enterable = Option.exists(course, (each) => id !== undefined || each.chosen);
@@ -128,7 +136,7 @@ function AccountSheet({
   if (Option.isNone(term) || Option.isNone(course) || Option.isNone(scale) || !enterable) {
     return (
       <Sheet label={heading} onClose={close}>
-        <GradeNotice
+        <Notice
           title="Hier lässt sich keine Note eintragen"
           text="Der Kurs ist in diesem Halbjahr nicht in deiner Kurswahl, oder das Halbjahr hat keine Noten."
           action={<Close onPress={close} />}

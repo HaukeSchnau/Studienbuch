@@ -13,6 +13,7 @@ const definitionWith = (
 ) => {
   const Homework = Sync.table("Homework", {
     class: "encrypted",
+    ids: "random",
     fields,
     writableBy: { notebook: ["owner"] },
   });

@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { Arrive } from "./Arrive.tsx";
 import { Text } from "./Text.tsx";
 import { Theme } from "./Theme.ts";
+import { Tokens } from "./Tokens.ts";
 import { useFocusOnMount } from "./useFocusOnMount.ts";
 import { Underline } from "./Underline.tsx";
 import { useLastLine } from "./useLastLine.ts";
@@ -53,7 +54,7 @@ function Title({ children }: AuthHeadingProps) {
 const styles = StyleSheet.create({
   // A title may reach 8 points into the card's padding, so "Passwort vergessen?" stays on one
   // line at 390 points, as on the old web.
-  heading: { alignSelf: "center", marginHorizontal: -8 },
+  heading: { alignSelf: "center", marginHorizontal: -Tokens.space.sm },
   // The old web's text-3xl, Nunito Bold.
   title: { fontSize: 30, lineHeight: 36, fontWeight: "700", textAlign: "center" },
   // The focus moves here by script, so the browser's ring would only flash.

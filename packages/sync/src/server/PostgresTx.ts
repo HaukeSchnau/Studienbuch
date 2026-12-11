@@ -9,6 +9,7 @@
  * sql.withTransaction(mutator.run(args).pipe(Effect.provide(PostgresTx.layer(runner))))
  * ```
  */
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -117,12 +118,15 @@ const store = Effect.fnUntraced(function* (runner: Runner) {
 
     write: (space, table, id, data) =>
       Effect.flatMap(
-        version(space),
-        (bumped) => sql`
-          insert into sync_row (space_id, tbl, id, version, data)
-          values (${space}, ${table}, ${id}, ${bumped}, ${data}::jsonb)
+        Effect.zip(version(space), DateTime.now),
+        ([bumped, now]) => sql`
+          insert into sync_row (space_id, tbl, id, version, data, deleted_on)
+          values (
+            ${space}, ${table}, ${id}, ${bumped}, ${data}::jsonb,
+            ${data === null ? DateTime.formatIsoDateUtc(now) : null}::date
+          )
           on conflict (space_id, tbl, id) do update
-          set version = excluded.version, data = excluded.data,
+          set version = excluded.version, data = excluded.data, deleted_on = excluded.deleted_on,
             written_by_client = null, written_by_mutation = null
         `,
       ).pipe(Effect.asVoid),

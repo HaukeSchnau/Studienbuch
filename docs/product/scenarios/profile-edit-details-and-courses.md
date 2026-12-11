@@ -1,29 +1,36 @@
 # Edit profile details and courses
 
 Status: accepted
-Platforms: Android, iOS
+Platforms: Android, iOS, Web
 Confidence: established
 
 ## Rule
 
-A configured student can update profile details and current courses from Settings, then return to
-My Profile with the committed changes visible.
+A configured student can change their name, "volljährig", Jahrgang, Klasse and this term's courses
+from Profil's "Profil & Kurse bearbeiten", then return to Profil with the changes visible. The edit
+runs the first start's two steps, starting from what the notebook holds, and "Abbrechen" leaves
+without a change. "Fertig" writes only what changed, on the device first, so an edit made offline
+shows at once and waits to be sent; a refused course choice brings the course step back with its
+reason. A dropped course leaves the timetable, and its grades and homework stay under its name; added
+back, its grades count again. When the term's choice lacks a required elective, as after a term
+change made offline before the term's courses arrived, the row says "Noch zu wählen:" with the
+missing choice.
 
 ## Example
 
-Given a configured online student is viewing My Profile
-When the student changes the name, age status, class, and one elective and completes the edit flow
-Then My Profile shows the updated identity and school context
-And the current-semester course grid reflects the new course selection
+Given a configured student is viewing Profil
+When the student changes the name, "volljährig", the class and one elective and presses "Fertig"
+Then Profil shows the new name and class
+And Meine Woche shows the new elective's lessons instead of the old one's
 
 ## Evidence contract
 
-| Outcome                                                                   | Executable evidence                                                                            |
-| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `PROFILE_EDIT_REACHED` — editing starts from the accepted settings action | The profile form is visible with the existing seeded name and year                             |
-| `PROFILE_DETAILS_UPDATED` — committed identity changes are visible        | `profile-screen` shows the updated initials and first-name profile heading                     |
-| `COURSE_SELECTION_UPDATED` — committed course changes are visible         | The new elective is visible and the replaced elective is absent from the current-semester grid |
-| `EDIT_FLOW_CLOSED` — completion returns to Profile                        | `profile-screen` is visible and `profile-edit-screen` is hidden                                |
+| Outcome                                                                   | Executable evidence                                                                 |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `PROFILE_EDIT_REACHED` — editing starts from the accepted settings action | "Profil bearbeiten" shows the seeded name and Jahrgang                              |
+| `PROFILE_DETAILS_UPDATED` — committed identity changes are visible        | `profile-screen` shows the updated initials and first-name profile heading          |
+| `COURSE_SELECTION_UPDATED` — committed course changes are visible         | The new elective's lessons show in Meine Woche and the replaced elective's are gone |
+| `EDIT_FLOW_CLOSED` — completion returns to Profile                        | Profil is visible and "Profil bearbeiten" is not                                    |
 
 ## State
 

@@ -2,24 +2,19 @@
  * Which views a run reads (m2-import-path.md, section 1). The run's reader and the import ask the
  * same question here, so an import over a run's snapshot never asks for a view the run didn't read.
  */
-import { CivilTime, type School, type SchoolYear } from "@stu/core";
+import { CivilTime, SchoolYear } from "@stu/core";
 import * as Arr from "effect/Array";
-import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import { SchoolProfile } from "./profiles/SchoolProfile.ts";
 import type { SchoolImport } from "./SchoolImport.ts";
 
 export * as Plan from "./Plan.ts";
 
-/** Days a run reads: today and the 27 after it, at the school. */
+/** Days a run reads of its school year: four weeks. */
 export const windowDays = 28;
-
-/** Today to four weeks ahead at the school, when `now` is the run's first read. */
-export const window = (school: School.Row, now: DateTime.Utc): CivilTime.DateRange => {
-  const today = CivilTime.dateIn(DateTime.toEpochMillis(now), school.timeZone);
-
-  return { start: today, end: CivilTime.addDays(today, windowDays - 1) };
-};
 
 /**
  * Days from the day a run first misses a known class in the directory until its lessons may go.
@@ -106,26 +101,64 @@ export const students = (
   ).toSorted((a, b) => a - b);
 
 /**
- * The WebUntis school year that holds the window's first day, its dates, and the window's last day
- * within it: a run's window ends with its school year, whose successor its own runs read.
+ * Two WebUntis years fall into one year of the profile's calendar, one spans two of them, or one's
+ * dates don't read, so their rows could share ids.
+ */
+export class CalendarMismatch extends Schema.TaggedError<
+  CalendarMismatch,
+  { readonly brand: unique symbol }
+>()("Plan.CalendarMismatch", {}) {}
+
+const decodeDate = Schema.decodeOption(CivilTime.PlainDate);
+const later = Order.max(CivilTime.order);
+const earlier = Order.min(CivilTime.order);
+
+/**
+ * The WebUntis school year a run reads: the one that holds `today`, else the first that starts
+ * after it, so the coming year is read as soon as WebUntis lists it. It reads `windowDays` from
+ * the later of `today` and the year's first day, within the year. None between years when
+ * WebUntis lists no coming one yet. Every listed year must fall into its own year of `calendar`.
  */
 export const schoolYear = <
   Year extends { readonly dateRange: { readonly start: string; readonly end: string } },
 >(
   years: ReadonlyArray<Year>,
-  window: CivilTime.DateRange,
+  today: CivilTime.PlainDate,
+  calendar: SchoolYear.Calendar,
 ) => {
-  const first = CivilTime.format(window.start);
+  const dated = years.flatMap((year) => {
+    const start = decodeDate(year.dateRange.start.slice(0, 10));
+    const end = decodeDate(year.dateRange.end.slice(0, 10));
 
-  const year = years.find(
-    ({ dateRange }) => dateRange.start.slice(0, 10) <= first && first <= dateRange.end.slice(0, 10),
-  );
-
-  return Option.map(Option.fromUndefinedOr(year), (found) => {
-    const start = found.dateRange.start.slice(0, 10);
-    const end = found.dateRange.end.slice(0, 10);
-    const windowEnd = CivilTime.format(window.end);
-
-    return { year: found, start, end, last: windowEnd <= end ? windowEnd : end };
+    return Option.isSome(start) && Option.isSome(end)
+      ? [{ year, start: start.value, end: end.value }]
+      : [];
   });
+
+  const ids = dated.map(({ start }) => SchoolYear.around(start, calendar).id);
+
+  const fits =
+    dated.length === years.length &&
+    new Set(ids).size === ids.length &&
+    dated.every(({ end }, index) => SchoolYear.around(end, calendar).id === ids[index]);
+
+  if (!fits) return Result.fail(CalendarMismatch.make());
+
+  const coming = dated
+    .filter(({ end }) => CivilTime.order(today, end) <= 0)
+    .toSorted((a, b) => CivilTime.order(a.start, b.start));
+
+  return Result.succeed(
+    Option.map(Arr.head(coming), ({ year, start, end }) => {
+      const first = later(today, start);
+
+      return {
+        year,
+        id: SchoolYear.around(start, calendar).id,
+        dates: { start, end },
+        first,
+        last: earlier(CivilTime.addDays(first, windowDays - 1), end),
+      };
+    }),
+  );
 };

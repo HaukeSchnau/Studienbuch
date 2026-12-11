@@ -4,6 +4,10 @@
   "license": "BUSL-1.1",
   "type": "module",
   "exports": {
+    "./absence/AbsenceForm": "./src/absence/AbsenceForm.tsx",
+    "./absence/AbsenceList": "./src/absence/AbsenceList.tsx",
+    "./absence/AbsenceSummary": "./src/absence/AbsenceSummary.tsx",
+    "./absence/AbsenceText": "./src/absence/AbsenceText.ts",
     "./calendar/DateText": "./src/calendar/DateText.ts",
     "./calendar/Pickable": "./src/calendar/Pickable.ts",
     "./exam/ExamLine": "./src/exam/ExamLine.ts",

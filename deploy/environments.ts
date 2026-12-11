@@ -136,7 +136,7 @@ export const noRoomFor = (
   return previews.includes(preview) || previews.length < maxPreviews
     ? Option.none()
     : Option.some(
-        `${previews.length} running (${previews.join(", ")}); rerun preview once one of them closes`,
+        `${previews.length} running (${previews.join(", ")}); rerun preview once one of them closes. A closed PR's stage goes nightly, or now with calder trigger studienbuch --inputs '{"reconcile":"previews"}'`,
       );
 };
 

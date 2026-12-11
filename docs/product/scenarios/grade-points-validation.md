@@ -6,9 +6,10 @@ Confidence: corroborated
 
 ## Rule
 
-A student can save a grade only when its value is on the term's scale (D84): in the Oberstufe 0 to
-15 points, with a half point for a Mitarbeit or a Zwischenstand but not for a Klausur or the
-Zeugnisnote at the term's end, and below it whole marks from 1 to 6.
+A student can save a new grade only when its value is on the term's scale (D84): in the Oberstufe 0
+to 15 points, with a half point for a Mitarbeit or a Zwischenstand but not for a Klausur or the
+Zeugnisnote at the term's end, and below it whole marks from 1 to 6. A grade keeps the scale it was
+entered on: after the student corrects the Jahrgang, it is corrected on that scale.
 
 ## Example
 

@@ -18,7 +18,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 // The answers of the first start after sign-up, in the Flutter app's order: name, Jahrgang and
 // "volljährig", then Klasse and the elective courses. The name and "volljährig" go to the encrypted
-// profile (`notebookProfile.set`), Jahrgang, Klasse and courses to the readable course choice
+// profile (`notebookProfile.update`), Jahrgang, Klasse and courses to the readable course choice
 // (`enrollment.set`), whose checks the server runs again.
 
 export * as Onboarding from "./Onboarding.ts";
@@ -123,18 +123,44 @@ export const greeting = (reading: AsyncResult.AsyncResult<Reading, unknown>) =>
       );
 
 /**
- * The name and "volljährig" to write, unless the notebook holds them already, as at a term's
- * change: written again, they could undo a change made on another device meanwhile. A profile
- * without "volljährig" reads as "Nein", as the first step shows it.
+ * The answers to write: both for a notebook without a profile, else only those that changed. An
+ * answer the notebook holds, written again, could undo a change made on another device meanwhile.
+ * A profile without "volljährig" reads as "Nein", as the first step shows it.
  */
 export const profileChange = (
   profile: Snapshot["profile"],
   displayName: NotebookProfile.DisplayName,
   adult: boolean,
-) =>
-  displayName === profile.displayName && adult === (profile.adult ?? false)
+) => {
+  const first = profile.displayName === undefined;
+
+  const changes: { -readonly [Field in keyof NotebookProfile.Row]?: NotebookProfile.Row[Field] } =
+    {};
+
+  if (first || displayName !== profile.displayName) changes.displayName = displayName;
+
+  if (first || adult !== (profile.adult ?? false)) changes.adult = adult;
+
+  return Object.keys(changes).length === 0 ? Option.none() : Option.some(changes);
+};
+
+/**
+ * The course choice to write, unless the term holds it already, as when an edit in Profil changed
+ * only the name: written again, it could undo a change made on another device meanwhile.
+ */
+export const choiceChange = <C extends Omit<Enrollment.Row, "termId">>(
+  term: TermChoices,
+  choice: C,
+): Option.Option<C> =>
+  Option.exists(
+    term.enrollment,
+    (stored) =>
+      stored.gradeLevel === choice.gradeLevel &&
+      stored.classId === choice.classId &&
+      stored.courseIds.join() === choice.courseIds.join(),
+  )
     ? Option.none()
-    : Option.some({ displayName, adult });
+    : Option.some(choice);
 
 /** The id of the term the reading's day is in. */
 export const termOf = (reading: Reading): Option.Option<Term.Id> =>
@@ -218,18 +244,36 @@ export const classesOf = (term: TermChoices, gradeLevel: School.GradeLevel) =>
 /**
  * Who chooses in the term: the grade level, and the class answered for it if that is one of its
  * classes. A class answered for another grade level, such as the earlier choice's, doesn't count.
+ * A grade level with one class takes that one unasked, as legacy did.
  */
 export const chooser = (
   term: TermChoices,
   gradeLevel: School.GradeLevel,
   classId: Option.Option<SchoolClass.Id>,
-): CourseOffering.Chooser => ({
-  termId: term.id,
-  gradeLevel,
-  classId: Option.getOrUndefined(
-    Option.filter(classId, (id) => classesOf(term, gradeLevel).some((each) => each.id === id)),
-  ),
-});
+): CourseOffering.Chooser => {
+  const classes = classesOf(term, gradeLevel);
+  const answered = Option.filter(classId, (id) => classes.some((each) => each.id === id));
+  const only = classes.length === 1 ? Option.fromNullishOr(classes[0]?.id) : Option.none();
+
+  return {
+    termId: term.id,
+    gradeLevel,
+    classId: Option.getOrUndefined(Option.orElse(answered, () => only)),
+  };
+};
+
+/**
+ * The required elective groups a course choice leaves open, by name, as after a term change made
+ * offline before the term's courses arrived: the class came along, the electives couldn't.
+ */
+export const missing = (term: TermChoices, enrollment: Enrollment.Row): ReadonlyArray<string> => {
+  const of = chooser(term, enrollment.gradeLevel, Option.fromNullishOr(enrollment.classId));
+  const open = new Set(Enrollment.unanswered(term.offerings, of, new Set(enrollment.courseIds)));
+
+  return electiveGroups(term, of)
+    .filter((group) => open.has(group.key))
+    .map(groupLabel);
+};
 
 /** Whether the chooser's class is answered, as `enrollment.set` requires. */
 export const classAnswered = (term: TermChoices, chooser: CourseOffering.Chooser) =>

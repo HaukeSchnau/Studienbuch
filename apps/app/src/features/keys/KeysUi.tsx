@@ -1,4 +1,3 @@
-import { Field, type FieldProps } from "@stu/ui/Field";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -6,7 +5,6 @@ import { Tokens } from "@stu/ui/Tokens";
 import { Vector } from "@stu/ui/Vector";
 import { Ports } from "@stu/sync/client";
 import * as Cause from "effect/Cause";
-import * as DateTime from "effect/DateTime";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -27,17 +25,10 @@ export type Glyph = "passkey" | "code" | "device";
 export const newCardLead =
   "Damit öffnest du dein Notizbuch auf einem neuen Gerät. Hast du keine E-Mail-Adresse angegeben, meldest du dich damit auch an.";
 
-/** A day as the key screens and the card write it, in the device's zone: "10.12.2026". */
-export const day = (at: DateTime.Utc) =>
-  DateTime.formatLocal(at, { locale: "de-DE", day: "2-digit", month: "2-digit", year: "numeric" });
-
-// A card with dots for a code, and a phone, in the stroke of @stu/ui's glyphs. They move into its
-// Icon if another screen needs them.
-const strokes: Record<Exclude<Glyph, "passkey">, string> = {
-  code: "M4 6.5h16a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 16V8A1.5 1.5 0 0 1 4 6.5zM7 12h.01M10.33 12h.01M13.67 12h.01M17 12h.01",
-  device:
-    "M8.5 2.5h7A1.5 1.5 0 0 1 17 4v16a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 20V4a1.5 1.5 0 0 1 1.5-1.5zM11 18.5h2",
-};
+// A card with dots for a code, in the stroke of @stu/ui's glyphs. It moves into its Icon if another
+// screen needs it.
+const card =
+  "M4 6.5h16a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 16V8A1.5 1.5 0 0 1 4 6.5zM7 12h.01M10.33 12h.01M13.67 12h.01M17 12h.01";
 
 /** A method's glyph in its green tile. */
 export function MethodTile({ glyph }: { readonly glyph: Glyph }) {
@@ -45,15 +36,15 @@ export function MethodTile({ glyph }: { readonly glyph: Glyph }) {
 
   return (
     <View style={[styles.tile, { backgroundColor: color.accentTint }]}>
-      {glyph === "passkey" ? (
-        <Icon name="passkey" color={color.accent} />
-      ) : (
+      {glyph === "code" ? (
         <Vector
           width={24}
           height={24}
           viewBox="0 0 24 24"
-          paths={[{ d: strokes[glyph], stroke: color.accent, strokeWidth: 2.4 }]}
+          paths={[{ d: card, stroke: color.accent, strokeWidth: 2.4 }]}
         />
+      ) : (
+        <Icon name={glyph === "device" ? "phone" : "passkey"} color={color.accent} />
       )}
     </View>
   );
@@ -152,28 +143,6 @@ export function KeyProblemBox({ reason }: { readonly reason: Option.Option<Noteb
 }
 
 /**
- * Where the student types a Notfallkarte's code: 28 characters in a type small enough to show
- * whole at 390 px. Case, spaces and dashes don't matter (`RecoveryCode.parse`).
- */
-export function CardCodeField(
-  props: Omit<FieldProps, "label" | "placeholder" | "inputStyle"> & { readonly label?: string },
-) {
-  return (
-    <Field
-      label="Code von deiner Notfallkarte"
-      placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
-      autoCapitalize="characters"
-      autoCorrect={false}
-      autoComplete="off"
-      spellCheck={false}
-      returnKeyType="go"
-      {...props}
-      inputStyle={styles.typed}
-    />
-  );
-}
-
-/**
  * A Notfallkarte's code as its seven groups of four, which wrap between groups and never inside
  * one, however wide the phone's monospaced font is. Screen readers read the groups one by one.
  */
@@ -195,7 +164,8 @@ export function CardCode({ text }: { readonly text: Redacted.Redacted }) {
         ))}
       </View>
       <Text variant="footnote" style={{ color: color.inkSoft }}>
-        Studienbuch fragt nie nach diesem Code. Gib ihn nur in der Studienbuch-App ein.
+        Studienbuch fragt dich nie per E-Mail, Nachricht oder Telefon nach diesem Code. Gib ihn nur
+        in der Studienbuch-App ein.
       </Text>
     </View>
   );
@@ -207,10 +177,14 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radius.field,
     padding: Tokens.space.lg,
   },
-  groups: { flexDirection: "row", flexWrap: "wrap", columnGap: Tokens.space.md, rowGap: 2 },
+  groups: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: Tokens.space.md,
+    rowGap: Tokens.space.xxs,
+  },
   // No letterSpacing: Android measured a group too narrow with it and broke its last letter off.
   code: { fontVariant: ["tabular-nums"], fontFamily: Theme.codeFontFamily },
-  typed: { fontFamily: Theme.codeFontFamily, fontSize: 15, letterSpacing: 0 },
   tile: {
     width: 40,
     height: 40,
@@ -225,5 +199,5 @@ const styles = StyleSheet.create({
     minHeight: Tokens.layout.minTarget,
     paddingVertical: Tokens.space.md,
   },
-  grow: { flex: 1, gap: 2 },
+  grow: { flex: 1, gap: Tokens.space.xxs },
 });

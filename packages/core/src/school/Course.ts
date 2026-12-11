@@ -1,5 +1,5 @@
 /**
- * Kurs: a lasting teaching group such as "MA23", which can span classes and school years. Its row
+ * Kurs: a lasting teaching group of one school year such as "MA23", which can span classes. Its row
  * lives in the School space, and `CourseOffering` rows say who may choose it in which term. Its own
  * space holds its lessons, and choosing it makes the student a reader there.
  */

@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
@@ -25,9 +25,9 @@ import { Feedback } from "./Feedback.ts";
 import { Profile } from "./Profile.ts";
 
 /**
- * "Profil", D83's slim profile: who the student is, the notebook's key, the app lock and the app's
- * own pages (about, feedback, diagnostics), and signing out or deleting the account. Settings that
- * have no feature yet stay out.
+ * "Profil", D83's slim profile: who the student is and the way to change it, the notebook's key,
+ * the app lock and the app's own pages (about, feedback, diagnostics), and signing out or deleting
+ * the account. Settings that have no feature yet stay out.
  */
 export function ProfileScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -56,8 +56,21 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
       leading={<Avatar name={facts.name} />}
     >
       <FactsCard facts={facts} />
+      {Option.isSome(facts.name) ? (
+        <SettingsGroup title="Deine Angaben">
+          <EditRow accountId={accountId} missing={facts.missing} />
+        </SettingsGroup>
+      ) : null}
       <SettingsGroup title="Notizbuch">
         <NotebookKeyRow accountId={accountId} />
+        <SettingsRow
+          icon="phone"
+          tint="teal"
+          seed={4}
+          title="Geräte"
+          detail="Wo du angemeldet bist, und ein verlorenes Gerät entfernen"
+          onPress={() => router.push("/geraete")}
+        />
       </SettingsGroup>
       <SettingsGroup title="App">
         <AppLockRow accountId={accountId} />
@@ -75,7 +88,7 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
           seed={3}
           title="Feedback"
           detail={`Per E-Mail an ${Links.email}`}
-          onPress={() => Links.open(Feedback.mail)}
+          {...Links.press(Feedback.mail)}
         />
         <DiagnosticsRow accountId={accountId} />
       </SettingsGroup>
@@ -132,6 +145,40 @@ function FactsCard({ facts }: { readonly facts: Profile.Facts }) {
         </View>
       ))}
     </Card>
+  );
+}
+
+/**
+ * The way to legacy's "Profil & Kurse bearbeiten", which starts each edit afresh. It names a
+ * required elective the course choice lacks, as after a term change made offline.
+ */
+function EditRow({
+  accountId,
+  missing,
+}: {
+  readonly accountId: string;
+  readonly missing: ReadonlyArray<string>;
+}) {
+  const router = useRouter();
+  const reset = useAtomSet(OnboardingState.editDraft(accountId));
+
+  return (
+    <SettingsRow
+      icon="edit"
+      tint="blue"
+      seed={5}
+      title="Profil & Kurse bearbeiten"
+      detail={
+        missing.length === 0
+          ? "Name, Jahrgang, Klasse und Kurse"
+          : `Noch zu wählen: ${missing.join("; ")}`
+      }
+      attention={missing.length > 0}
+      onPress={() => {
+        reset(OnboardingState.emptyDraft);
+        router.push("/profil-bearbeiten");
+      }}
+    />
   );
 }
 
