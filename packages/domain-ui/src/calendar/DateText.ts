@@ -62,6 +62,10 @@ export const span = (first: CivilTime.PlainDate, last: CivilTime.PlainDate) =>
     ? `${String(first.day)}.–${String(last.day)}. ${month(last)}`
     : `${String(first.day)}. ${month(first)} – ${String(last.day)}. ${month(last)}`;
 
+/** "3. Dezember 2025", as a notice dates a day. */
+export const formal = (date: CivilTime.PlainDate) =>
+  `${String(date.day)}. ${month(date)} ${String(date.year)}`;
+
 /** "Mittwoch, 11. November", as the Übersicht's hero names today. */
 export const long = (date: CivilTime.PlainDate) =>
   `${weekday(date)}, ${String(date.day)}. ${month(date)}`;

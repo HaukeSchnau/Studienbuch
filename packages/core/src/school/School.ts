@@ -4,6 +4,7 @@
  * it.
  */
 import { Ids, Sync } from "@stu/sync";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { CivilTime } from "../civil-time/CivilTime.ts";
 import { WrittenShare } from "../grades/WrittenShare.ts";
@@ -85,3 +86,21 @@ export const now = (school: Pick<Row, "timeZone"> | undefined, at: number): Now 
 /** The date at the school at the instant `at` ({@link now}). */
 export const today = (school: Pick<Row, "timeZone"> | undefined, at: number): CivilTime.PlainDate =>
   now(school, at).date;
+
+/**
+ * Whether a daily job is due at the instant `at`: past `hour` on the school's clock, on a date it
+ * didn't run on yet. Hourly slots then run it in the first from `hour`, so a restart across the
+ * hour, or a clock change that skips or repeats it, moves that day's run but never drops or doubles it.
+ */
+export const dailyDue = (
+  school: Pick<Row, "timeZone"> | undefined,
+  at: number,
+  hour: number,
+  lastRun: Option.Option<CivilTime.PlainDate>,
+) => {
+  const { date, time } = now(school, at);
+
+  return (
+    time >= hour * 3_600_000 && !Option.exists(lastRun, (last) => CivilTime.order(last, date) === 0)
+  );
+};

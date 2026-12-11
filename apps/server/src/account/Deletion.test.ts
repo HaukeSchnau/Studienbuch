@@ -323,6 +323,8 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
       Effect.gen(function* () {
         const client = yield* rpc;
         const tom = (yield* client["Demo.signIn"]({ persona: "tom" })).token;
+        // His first request notes his day (`InactiveAccounts.seen`) before the refusal.
+        yield* sessionOf(tom);
         const before = yield* mentions(["demo-tom"]);
         const deleting = client["AccountDeletion.delete"](undefined, bearer(tom));
         const fresh = yield* Effect.flip(deleting);
