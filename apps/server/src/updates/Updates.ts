@@ -15,7 +15,7 @@ import { UpdatesTables } from "./UpdatesTables.ts";
 export * as Updates from "./Updates.ts";
 
 /**
- * The Expo Updates protocol's server (ADR 0040): native builds ask `/api/updates/manifest` at
+ * The Expo Updates protocol's server (ADR 0041): native builds ask `/api/updates/manifest` at
  * launch and download what it names from `/api/updates/assets/<key>`. It serves the signed release
  * `serve --updates` names, and answers "no update" without one, as previews and dev instances do.
  * It reads two headers, `expo-platform` and `expo-runtime-version`, and keeps none.

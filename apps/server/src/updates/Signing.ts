@@ -15,7 +15,7 @@ import { Release } from "./Release.ts";
 export * as Signing from "./Signing.ts";
 
 /**
- * Turns `expo export --platform ios --platform android`'s output into a signed release (ADR 0040).
+ * Turns `expo export --platform ios --platform android`'s output into a signed release (ADR 0041).
  * Only main's `sign-updates` step runs it, with the key no server holds.
  */
 

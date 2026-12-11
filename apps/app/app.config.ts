@@ -14,7 +14,7 @@ const identity = "dev.schnau.studienbuch";
 const { IOS_BUILD_NUMBER, ANDROID_VERSION_CODE } = process.env;
 
 // A native build's server (AGENTS.md, "Baking in an origin"), which its JavaScript updates come
-// from too, signed by main's CI (ADR 0040). The web export has none.
+// from too, signed by main's CI (ADR 0041). The web export has none.
 const server = process.env.EXPO_PUBLIC_API_URL;
 
 // The server host whose passkeys and saved passwords a store build may use. Its App ID needs the

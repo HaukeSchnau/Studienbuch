@@ -1,7 +1,7 @@
 # Over-the-air updates
 
 Beta serves the JavaScript of its release to the native builds that point at it, signed by main's CI
-([ADR 0040](../adr/0040-over-the-air-updates-signed-by-main.md)). A phone asks at each launch, keeps
+([ADR 0041](../adr/0041-over-the-air-updates-signed-by-main.md)). A phone asks at each launch, keeps
 running what it has, downloads a newer update in the background and runs it from its next launch.
 Previews and dev instances serve no updates.
 

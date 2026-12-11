@@ -1,5 +1,5 @@
 // `node src/updates/main.ts sign`: main's `sign-updates` step in .calder/ci.ts, which signs the
-// native export for beta's release (ADR 0040). The key comes from `UPDATES_SIGNING_KEY`, or the file
+// native export for beta's release (ADR 0041). The key comes from `UPDATES_SIGNING_KEY`, or the file
 // `UPDATES_SIGNING_KEY_FILE` names.
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";

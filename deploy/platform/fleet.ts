@@ -9,7 +9,7 @@ export interface Release {
   readonly revision: Input<string>;
   readonly bundle: Input<string>;
   readonly node: Input<string>;
-  /** The signed over-the-air updates, which only main's beta deploy has (ADR 0040). */
+  /** The signed over-the-air updates, which only main's beta deploy has (ADR 0041). */
   readonly updates?: string;
 }
 

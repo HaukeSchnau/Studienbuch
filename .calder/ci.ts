@@ -458,7 +458,7 @@ const storeBuilds = (ready: Step.Any) => [
 ];
 
 /**
- * Beta's over-the-air updates (ADR 0040): the native export on the tower, where hermesc runs, with the
+ * Beta's over-the-air updates (ADR 0041): the native export on the tower, where hermesc runs, with the
  * store builds' env, signed for the runtime versions those builds embed. Only pushes to main get the
  * key (a `defaultBranchSecret` in fleet), and only beta's deploy gets the result, so no branch can
  * sign and no preview serves an update. Each run signs anew, so its update is newer than every

@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 export * as Release from "./Release.ts";
 
 // A release's over-the-air updates as `sign-updates` writes them and `serve --updates` reads them
-// (ADR 0040): every file of either update in `assets/<key>`, and per platform the manifest and the
+// (ADR 0041): every file of either update in `assets/<key>`, and per platform the manifest and the
 // rollBackToEmbedded directive as the exact bytes their signatures cover (`files`).
 
 export const Platform = Schema.Literals(["ios", "android"]);

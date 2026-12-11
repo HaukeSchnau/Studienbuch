@@ -217,7 +217,7 @@ const cli = Command.make("studienbuch-server", {}, () => serve(Option.none())).p
       "serve",
       {
         updates: Flag.Directory("updates", { mustExist: true }).pipe(
-          Flag.withDescription("The release's signed over-the-air updates (ADR 0040), beta's only"),
+          Flag.withDescription("The release's signed over-the-air updates (ADR 0041), beta's only"),
           Flag.optional,
         ),
       },
