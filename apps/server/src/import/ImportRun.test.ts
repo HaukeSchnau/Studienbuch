@@ -406,6 +406,107 @@ const yearsAndTerms = (school: string) =>
     `,
   ).pipe(Effect.map((rows) => rows.map(({ line }) => line)));
 
+/** 41 weeks, which take the invented school's weeks from W44 of 2026 to W03 of 2026, weekdays kept. */
+const pastShift = -287;
+
+const shiftDay = (day: string) =>
+  DateTime.formatIso(
+    DateTime.add(DateTime.makeUnsafe(`${day.slice(0, 10)}T12:00:00Z`), { days: pastShift }),
+  ).slice(0, 10);
+
+/**
+ * The invented school with `lastYear` listed, and year 10's directories and views again as year 7's
+ * from 12 January to 15 February 2026, so its Halbjahr change on 1 February falls in their middle.
+ */
+const withLastYear: Corpus.Corpus = (() => {
+  const current: ListedYear = {
+    id: 10,
+    name: "2026/2027",
+    dateRange: { start: "2026-08-13", end: "2027-07-07" },
+  };
+
+  const listed = listing(lastYear, current);
+
+  const past = [...listed.reads].flatMap(([path, read]) =>
+    path.startsWith("10/")
+      ? [
+          [
+            `7/${path.slice(3)}`,
+            {
+              versions: read.versions.map((version) => {
+                const body = JSON.parse(
+                  JSON.stringify(version.body).replaceAll(/\d{4}-\d{2}-\d{2}/gu, shiftDay),
+                );
+
+                return version.start === undefined || version.end === undefined
+                  ? { ...version, body }
+                  : {
+                      ...version,
+                      body,
+                      start: shiftDay(version.start),
+                      end: shiftDay(version.end),
+                    };
+              }),
+            },
+          ] as const,
+        ]
+      : [],
+  );
+
+  return { ...listed, reads: new Map([...listed.reads, ...past]) };
+})();
+
+/** Whether a class view reads a day before the current year's. */
+const ofLastYear = (input: { readonly start: string }) => input.start < "2026-08-13";
+
+/** Counts the class views of last year a run sends. */
+const countingLastYear = (count: Ref.Ref<number>) =>
+  withBatch(
+    (client) => (input, batchOptions) =>
+      Effect.andThen(
+        ofLastYear(input) ? Ref.update(count, (n) => n + 1) : Effect.void,
+        client.timetable.getEntriesForResources(input, batchOptions),
+      ),
+  );
+
+/** Last year's class views fail, each as one resource of a batch can, after `before` happened. */
+const failingLastYear = (before: Effect.Effect<void> = Effect.void) =>
+  withBatch(
+    (client) => (input, batchOptions) =>
+      ofLastYear(input)
+        ? Effect.as(
+            before,
+            input.resources.map((resource) => ({
+              resource,
+              result: Result.fail(
+                TransportError.make({ method: "GET", path: "timetable", message: "unavailable" }),
+              ),
+            })),
+          )
+        : client.timetable.getEntriesForResources(input, batchOptions),
+  );
+
+/** The school's offerings, as `<term> <course>`. */
+const offeringsOf = (school: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ readonly termId: string; readonly courseId: string }>`
+      select r.data->>'termId' as "termId", r.data->>'courseId' as "courseId"
+      from sync_row r
+      where r.space_id = ${school} and r.tbl = 'CourseOffering' and r.data is not null
+    `,
+  );
+
+const decodeCheckpointRead = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ pastRead: Schema.Array(Schema.String) })),
+);
+
+/** The past years the school's checkpoint records as read. */
+const pastRead = (school: string) =>
+  Effect.flatMap(checkpoint(school), (row) =>
+    Effect.map(decodeCheckpointRead(row?.previous ?? ""), ({ pastRead: years }) => years),
+  );
+
 describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => {
   // The live clock, moved to the invented school's dates for each run (`ImportTesting.at`).
   layer(Pull.layer(Studienbuch.schema.contract).pipe(Layer.provideMerge(SchoolTesting.database)), {
@@ -1616,6 +1717,142 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
             ],
             spaces: [1, held.length],
             monday: false,
+          });
+        }),
+    );
+
+    it.effect(
+      "the first night reads last year's Halbjahre after its publish, and keeps their courses",
+      () =>
+        Effect.gen(function* () {
+          const school = "tiny-past";
+          const views = yield* Ref.make(0);
+
+          // The invented school's views end before a run a day later would need them.
+          const night = (minutes: number) =>
+            runAt(
+              minutesAfter(minutes),
+              options(school, { source: recorded(withLastYear, countingLastYear(views)) }),
+            ).pipe(
+              Effect.zipWith(
+                Ref.getAndSet(views, 0),
+                (ran, count) => [ran.outcome, count] as const,
+              ),
+            );
+
+          const first = yield* night(0);
+          const offerings = yield* offeringsOf(school);
+          const second = yield* night(60);
+
+          const coursesOf = (year: string) =>
+            new Set(
+              offerings.flatMap((each) => (each.termId.startsWith(year) ? [each.courseId] : [])),
+            );
+
+          const lastYearsCourses = coursesOf("2025-");
+
+          expect({
+            views: [first, second],
+            read: yield* pastRead(school),
+            terms: (yield* yearsAndTerms(school)).filter((line) => line.includes("2025")),
+            offered: [...new Set(offerings.map(({ termId }) => termId))].toSorted(),
+            shared: [...coursesOf("2026-")].filter((id) => lastYearsCourses.has(id)),
+            lessons: [...(yield* lessonsOf(school)).values()].filter((date) => date < "2026-08-13"),
+          }).toEqual({
+            // The views of 11.1, 12 and 13, once.
+            views: [
+              ["Published", 3],
+              ["Published", 0],
+            ],
+            read: ["2025"],
+            terms: [
+              "SchoolYear 2025 2025-08-14 2026-07-01",
+              "Term 2025-1 2025-08-14 2026-01-31",
+              "Term 2025-2 2026-02-01 2026-07-01",
+            ],
+            offered: ["2025-1", "2025-2", "2026-1"],
+            // The same keys, a year apart.
+            shared: [],
+            lessons: [],
+          });
+          assert.isAbove(lastYearsCourses.size, 0);
+        }),
+    );
+
+    it.effect(
+      "a failed read of last year leaves the night's publish and reads it again next night",
+      () =>
+        Effect.gen(function* () {
+          const school = "tiny-past-failed";
+
+          const failed = yield* runAt(
+            morning,
+            options(school, { source: recorded(withLastYear, failingLastYear()) }),
+          );
+
+          const lessons = (yield* lessonsOf(school)).size;
+          const terms = yield* yearsAndTerms(school);
+          const read = yield* pastRead(school);
+
+          // The invented school's views end before a run a day later would need them.
+          const next = yield* runAt(
+            minutesAfter(60),
+            options(school, { source: recorded(withLastYear) }),
+          );
+
+          expect({
+            outcomes: [failed.outcome, next.outcome],
+            published: lessons > 0,
+            terms: terms.filter((line) => line.includes("2025")),
+            read,
+            next: yield* pastRead(school),
+          }).toEqual({
+            outcomes: ["Published", "Published"],
+            published: true,
+            terms: [],
+            read: [],
+            next: ["2025"],
+          });
+        }),
+    );
+
+    it.effect(
+      "a session lost reading last year leaves the publish and the self-check, and counts",
+      () =>
+        Effect.gen(function* () {
+          const school = "tiny-past-lost";
+          const sql = yield* SqlClient.SqlClient;
+
+          const ran = yield* runAt(
+            morning,
+            options(school, {
+              source: (gate) =>
+                Layer.effect(WebUntisClient)(
+                  Effect.map(
+                    RecordedWebUntis.make(withLastYear.reads, { asOf: morning }),
+                    ({ client }) => failingLastYear(gate.lose)(client),
+                  ),
+                ),
+            }),
+          );
+
+          const [row] = yield* sql<{ readonly lost: boolean; readonly checked: string }>`
+          select report->>'sessionLost' = 'true' as lost, self_check->>'_tag' as checked
+          from import_run where school_id = ${school}
+        `;
+
+          expect({
+            outcome: ran.outcome,
+            row,
+            published: (yield* lessonsOf(school)).size > 0,
+            terms: (yield* yearsAndTerms(school)).filter((line) => line.includes("2025")),
+            read: yield* pastRead(school),
+          }).toEqual({
+            outcome: "Published",
+            row: { lost: true, checked: "Measured" },
+            published: true,
+            terms: [],
+            read: [],
           });
         }),
     );

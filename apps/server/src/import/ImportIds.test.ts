@@ -26,13 +26,13 @@ describe("ImportIds", () => {
     assert.strictEqual(ids[0], ids[1]);
   });
 
-  it("gives a course key a new id each school year from 2027/28 on, and keeps 2026/27's", () => {
+  it("gives a course key a new id each school year, and keeps 2026/27's", () => {
     const school = School.Id.make("igs-lilienthal");
     const of = (year: string) => ImportIds.course(school, SchoolYear.Id.make(year), "MA/12/BAU");
 
     // The id IGS's course has had since its first publish, which homework and grades name.
     assert.strictEqual(of("2026"), "c577f363-c541-5099-b045-f137cd4d0b0c");
-    assert.strictEqual(new Set([of("2026"), of("2027"), of("2028")]).size, 3);
+    assert.strictEqual(new Set([of("2024"), of("2025"), of("2026"), of("2027")]).size, 4);
   });
 
   it.each([

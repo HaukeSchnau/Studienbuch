@@ -730,6 +730,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
           ...rooms.map(({ id }) => ({ id: roomId(id), refs: [resource("ROOM", id)] })),
         ],
         unlisted: plan.unlisted,
+        pastRead: [],
         covers,
         unattributed,
         diagnostics,

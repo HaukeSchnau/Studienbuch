@@ -92,10 +92,10 @@ const pauseAfter = Effect.fn("ImportJob.pauseAfter")(
     const { outcome } = ran;
 
     if (outcome !== "CredentialsRefused") {
-      // A session the nightly self-check lost after its publish counts as the run's own.
+      // A session the nightly run lost after its publish counts as the run's own.
       const [own] = Option.isSome(ran.run)
         ? yield* sql<{ readonly lost: boolean }>`
-            select self_check->>'reason' = 'SessionLost' as lost from import_run
+            select report->>'sessionLost' = 'true' as lost from import_run
             where id = ${ran.run.value}::uuid
           `
         : [];
@@ -103,7 +103,7 @@ const pauseAfter = Effect.fn("ImportJob.pauseAfter")(
       if (outcome !== "SessionLost" && own?.lost !== true) return;
 
       const recent = yield* sql<{ readonly outcome: string | null }>`
-        select case when self_check->>'reason' = 'SessionLost' then 'SessionLost' else outcome end
+        select case when report->>'sessionLost' = 'true' then 'SessionLost' else outcome end
           as outcome
         from import_run
         where school_id = ${school} and sent > 0
