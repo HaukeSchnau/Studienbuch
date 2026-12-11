@@ -268,7 +268,8 @@ export const layout = {
   contentMaxWidth: 720,
   // Meine Woche's grid, whose cells need the room for full names and details (m2-5-week.md).
   weekMaxWidth: 960,
-  weekGridListAtFontScale: 1.35,
+  // From this font scale on, rows stack their label above their value (useLargeText).
+  largeTextAtFontScale: 1.35,
   // The phone the screens are drawn for, 390 points wide.
   phoneWidth: 390,
 } as const;

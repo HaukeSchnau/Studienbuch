@@ -14,7 +14,9 @@ export interface DaySwitchProps {
 
 /**
  * The week's days as buttons above the day list, which takes the grid's place at large text sizes
- * (design-language rule 7). The chosen day is green.
+ * (design-language rule 7). The chosen day is green. Five chips share a phone's width, so their
+ * text is a step smaller than the list's, and at the largest sizes it shrinks to fit on iOS and
+ * Android rather than break between letters.
  */
 export function DaySwitch({ days, selected, onSelect }: DaySwitchProps) {
   const { color, elevation } = Theme.useTheme();
@@ -41,12 +43,19 @@ export function DaySwitch({ days, selected, onSelect }: DaySwitchProps) {
               pressed ? styles.pressed : null,
             ]}
           >
-            <Text variant="headline" style={{ color: chosen ? color.onAccent : color.inkSoft }}>
+            <Text
+              variant="subhead"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              style={{ color: chosen ? color.onAccent : color.inkSoft }}
+            >
               {day.short}
             </Text>
             <Text
-              variant="title3"
+              variant="headline"
               weight="bold"
+              numberOfLines={1}
+              adjustsFontSizeToFit
               style={{ color: chosen ? color.onAccent : color.ink }}
             >
               {day.date}

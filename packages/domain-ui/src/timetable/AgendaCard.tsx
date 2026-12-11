@@ -1,8 +1,10 @@
 import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
+import { StackingRow } from "@stu/ui/StackingRow";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLargeText } from "@stu/ui/useLargeText";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { SubjectMarker } from "../subject/SubjectMarker.tsx";
@@ -30,6 +32,7 @@ export interface AgendaCardProps {
  */
 export function AgendaCard({ items, notice, stand, onOpen }: AgendaCardProps) {
   const { color } = Theme.useTheme();
+  const large = useLargeText();
 
   return (
     <Card>
@@ -39,7 +42,7 @@ export function AgendaCard({ items, notice, stand, onOpen }: AgendaCardProps) {
           style={index === 0 ? undefined : [styles.divider, { borderTopColor: color.hairline }]}
         >
           {item.kind === "free" ? (
-            <View accessible style={[styles.row, styles.free]}>
+            <View accessible style={[styles.free, large ? null : styles.indent]}>
               <Text variant="footnote" style={{ color: color.inkSoft }}>
                 {item.time}
               </Text>
@@ -92,76 +95,83 @@ function Lesson({
 
   const content = (
     <>
-      <View style={past ? styles.dim : undefined}>
-        <SubjectMarker mark={lesson.mark} size={marker} />
-      </View>
-      <View style={styles.text}>
-        {running && lesson.remaining !== undefined ? (
-          <View style={styles.running}>
-            <View style={[styles.dot, { backgroundColor: color.accent }]} />
-            <Text variant="footnote" style={{ color: color.ink }}>
-              {lesson.remaining}
-            </Text>
+      <StackingRow
+        lead={
+          <View style={past ? styles.dim : undefined}>
+            <SubjectMarker mark={lesson.mark} size={marker} />
           </View>
-        ) : (
-          <Text variant="footnote" style={{ color: color.inkSoft }}>
-            {lesson.time}
-          </Text>
-        )}
-        <Text variant="title3">
-          <Text
-            variant="title3"
-            style={[
-              past ? { color: color.inkSoft } : null,
-              lesson.off === undefined
-                ? null
-                : [styles.struck, { textDecorationColor: color.danger }],
-            ]}
-          >
-            {lesson.subject}
-          </Text>
-          {lesson.off === undefined ? null : (
-            <Text variant="subhead" weight="bold" style={{ color: color.danger }}>
-              {`  ${lesson.off}`}
+        }
+        trail={
+          past ? (
+            <Icon color={color.accent} name="check" />
+          ) : onOpen === undefined ? null : (
+            <Icon color={color.inkSoft} name="chevron" />
+          )
+        }
+      >
+        <View style={styles.text}>
+          {running && lesson.remaining !== undefined ? (
+            <View style={styles.running}>
+              <View style={[styles.dot, { backgroundColor: color.accent }]} />
+              <Text variant="footnote" style={{ color: color.ink }}>
+                {lesson.remaining}
+              </Text>
+            </View>
+          ) : (
+            <Text variant="footnote" style={{ color: color.inkSoft }}>
+              {lesson.time}
             </Text>
           )}
-        </Text>
-        {details.length === 0 ? null : (
-          <Text variant="subhead" style={{ color: color.inkSoft }}>
-            {details.map((named, index) => (
-              <Text key={index === 0 ? "teacher" : "room"} variant="subhead">
-                {index === 0 ? null : " · "}
-                <NamedText named={named} />
+          <Text variant="title3">
+            <Text
+              variant="title3"
+              style={[
+                past ? { color: color.inkSoft } : null,
+                lesson.off === undefined
+                  ? null
+                  : [styles.struck, { textDecorationColor: color.danger }],
+              ]}
+            >
+              {lesson.subject}
+            </Text>
+            {lesson.off === undefined ? null : (
+              <Text variant="subhead" weight="bold" style={{ color: color.danger }}>
+                {`  ${lesson.off}`}
               </Text>
-            ))}
-          </Text>
-        )}
-        {lesson.exam === undefined && lesson.homework !== true ? null : (
-          <View style={styles.pills}>
-            {lesson.exam === undefined ? null : (
-              <View style={[styles.pill, { backgroundColor: color.warningTint }]}>
-                <Icon name="edit" color={color.warning} size={14} />
-                <Text variant="caption" weight="bold" style={{ color: color.warning }}>
-                  {lesson.exam}
-                </Text>
-              </View>
             )}
-            {lesson.homework === true ? (
-              <View style={[styles.pill, { backgroundColor: color.homework }]}>
-                <Icon name="book" color={color.onHomework} size={14} />
-                <Text variant="caption" weight="bold" style={{ color: color.onHomework }}>
-                  {Spoken.homeworkOpen}
+          </Text>
+          {details.length === 0 ? null : (
+            <Text variant="subhead" style={{ color: color.inkSoft }}>
+              {details.map((named, index) => (
+                <Text key={index === 0 ? "teacher" : "room"} variant="subhead">
+                  {index === 0 ? null : " · "}
+                  <NamedText named={named} />
                 </Text>
-              </View>
-            ) : null}
-          </View>
-        )}
-      </View>
-      {past ? (
-        <Icon color={color.accent} name="check" />
-      ) : onOpen === undefined ? null : (
-        <Icon color={color.inkSoft} name="chevron" />
-      )}
+              ))}
+            </Text>
+          )}
+          {lesson.exam === undefined && lesson.homework !== true ? null : (
+            <View style={styles.pills}>
+              {lesson.exam === undefined ? null : (
+                <View style={[styles.pill, { backgroundColor: color.warningTint }]}>
+                  <Icon name="edit" color={color.warning} size={14} />
+                  <Text variant="caption" weight="bold" style={{ color: color.warning }}>
+                    {lesson.exam}
+                  </Text>
+                </View>
+              )}
+              {lesson.homework === true ? (
+                <View style={[styles.pill, { backgroundColor: color.homework }]}>
+                  <Icon name="book" color={color.onHomework} size={14} />
+                  <Text variant="caption" weight="bold" style={{ color: color.onHomework }}>
+                    {Spoken.homeworkOpen}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          )}
+        </View>
+      </StackingRow>
       {lesson.note === undefined ? null : <ChangeNote text={lesson.note} style={styles.note} />}
     </>
   );
@@ -194,24 +204,22 @@ const marker = 40;
 const styles = StyleSheet.create({
   divider: { borderTopWidth: StyleSheet.hairlineWidth },
   row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Tokens.space.md,
+    justifyContent: "center",
     minHeight: 76,
     paddingVertical: Tokens.space.md,
     paddingHorizontal: Tokens.layout.cardPadding,
   },
   // Lined up with the lessons' text, past their markers.
   free: {
-    flexDirection: "column",
-    alignItems: "flex-start",
-    gap: 0,
+    justifyContent: "center",
     minHeight: 64,
-    paddingLeft: Tokens.layout.cardPadding + marker + Tokens.space.md,
+    paddingVertical: Tokens.space.md,
+    paddingHorizontal: Tokens.layout.cardPadding,
   },
+  indent: { paddingLeft: Tokens.layout.cardPadding + marker + Tokens.space.md },
   italic: { fontStyle: "italic" },
   pressable: { cursor: "pointer" },
-  text: { flex: 1, minWidth: 0, gap: 1 },
+  text: { gap: 1 },
   // Only the art: opacity would take the text below 4.5:1, so a past subject greys by colour.
   dim: { opacity: 0.5 },
   running: { flexDirection: "row", alignItems: "center", gap: Tokens.space.xs },
