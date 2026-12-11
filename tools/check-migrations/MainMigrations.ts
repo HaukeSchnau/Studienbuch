@@ -28,6 +28,79 @@ const decodeEntries = HttpIncomingMessage.schemaBodyJson(
 const get = (path: string) =>
   HttpClient.get(`${repository}/${path}`).pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
 
+const PullRequest = Schema.Struct({
+  merged: Schema.Boolean,
+  base: Schema.Struct({ ref: Schema.String }),
+  merge_commit_sha: Schema.NullOr(Schema.String),
+});
+
+const Commits = Schema.Array(Schema.Struct({ sha: Schema.String }));
+const Status = Schema.Struct({ context: Schema.String, status: Schema.String });
+const CombinedStatus = Schema.Struct({ statuses: Schema.Array(Status) });
+const Comparison = Schema.Struct({ total_commits: Schema.Finite });
+
+const decoded = <S extends Schema.Top>(path: string, schema: S) =>
+  get(path).pipe(Effect.flatMap(HttpIncomingMessage.schemaBodyJson(schema)));
+
+// Calder marks each commit it deployed to beta with this status. Beta itself can't be asked: from
+// srv-2's CI workers it resolves to a private address, which their egress refuses.
+const deployedToBeta = ({ statuses }: typeof CombinedStatus.Type) =>
+  statuses.some(({ context, status }) => context === "calder/deploy-beta" && status === "success");
+
+/** The newest of main's last 50 commits that Calder deployed to beta. */
+const betaRevision = Effect.gen(function* () {
+  const commits = yield* decoded(`commits?sha=main&limit=50&stat=false&files=false`, Commits);
+
+  for (const { sha } of commits) {
+    if (deployedToBeta(yield* decoded(`commits/${sha}/status?limit=100`, CombinedStatus))) {
+      return sha;
+    }
+  }
+
+  return yield* Effect.die(new Error("None of main's last 50 commits is deployed to beta"));
+});
+
+/** Whether `commit` merged into `revision`, or is it. */
+const contains = (revision: string, commit: string) =>
+  decoded(`compare/${revision}...${commit}`, Comparison).pipe(
+    Effect.map(({ total_commits }) => total_commits === 0),
+  );
+
+/**
+ * The pull requests of `numbers` that merged into main in a release beta got. Prod joins here once
+ * it exists, since a rollback there lands on its own release before.
+ */
+export const deployed = Effect.fn("MainMigrations.deployed")(
+  function* (numbers: ReadonlyArray<number>) {
+    if (numbers.length === 0) return new Set<number>();
+    const revision = yield* betaRevision;
+
+    const shipped = yield* Effect.forEach(
+      numbers,
+      Effect.fnUntraced(function* (number) {
+        const response = yield* HttpClient.get(`${repository}/pulls/${number}`);
+
+        if (response.status === 404) return [];
+
+        const pull = yield* HttpClientResponse.filterStatusOk(response).pipe(
+          Effect.flatMap(HttpIncomingMessage.schemaBodyJson(PullRequest)),
+        );
+
+        const commit = pull.merge_commit_sha;
+
+        if (!pull.merged || pull.base.ref !== "main" || commit === null) return [];
+
+        return (yield* contains(revision, commit)) ? [number] : [];
+      }),
+      { concurrency: "unbounded" },
+    );
+
+    return new Set(shipped.flat());
+  },
+  Effect.timeout("60 seconds"),
+  Effect.provide(FetchHttpClient.layer),
+);
+
 /** The migration folders on main, and the name and snapshot id of the newest. */
 const readMain = Effect.gen(function* () {
   const entries = yield* get(`contents/${folder}?ref=main`).pipe(Effect.flatMap(decodeEntries));

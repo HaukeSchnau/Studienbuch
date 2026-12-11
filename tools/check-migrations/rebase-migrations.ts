@@ -1,5 +1,6 @@
 // Regenerates the server migrations this tree adds on top of main's newest, and checks that the SQL
-// stayed the same. Run it after bringing main in, when check:migrations fails.
+// stayed the same. Run it after bringing main in, when check:migrations fails. drizzle-kit writes no
+// comments, so the old migration.sql, comments and contract markers included, replaces its output.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -8,14 +9,14 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
 import { MainMigrations } from "./MainMigrations.ts";
+import { MigrationSql } from "./MigrationSql.ts";
 
 const { folder, root } = MainMigrations;
 
-// drizzle-kit joins a migration's statements with this line, and ends some files with a newline.
 const statements = (name: string) =>
-  MainMigrations.readSql(name)
-    .split("\n--> statement-breakpoint\n")
-    .map((it) => it.trim());
+  MigrationSql.chunks(MainMigrations.readSql(name)).flatMap(({ code }) =>
+    code === "" ? [] : [code],
+  );
 
 const order = await Effect.runPromiseExit(MainMigrations.read);
 
@@ -40,6 +41,12 @@ if (late.length === 0 && detached === null) {
 }
 
 const before = added.flatMap(statements);
+
+// drizzle-kit ends some files with a newline, and joins statements with a breakpoint.
+const sql = added
+  .map((it) => MainMigrations.readSql(it).trimEnd())
+  .join("--> statement-breakpoint\n");
+
 const name = added.map((it) => it.replace(/^\d{14}_/u, "")).join("_");
 const at = (dir: string, it: string) => NodePath.join(dir, it);
 const migrations = NodePath.join(root, folder);
@@ -101,6 +108,17 @@ if (now.join("\n") !== before.join("\n")) {
     `  vp run db:generate --name ${name}`,
   ]);
 }
+
+NodeFS.writeFileSync(NodePath.join(migrations, after, "migration.sql"), sql);
+
+// drizzle-kit's snapshot.json fails the format check as written.
+const format = NodeChildProcess.spawnSync(
+  NodePath.join(root, "node_modules/.bin/vp"),
+  ["fmt", NodePath.join(migrations, after)],
+  { cwd: root, stdio: "inherit" },
+);
+
+if (format.status !== 0) restore(["vp fmt failed on the regenerated migration."]);
 
 NodeFS.rmSync(backup, { recursive: true });
 

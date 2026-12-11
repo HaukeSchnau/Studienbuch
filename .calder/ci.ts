@@ -41,13 +41,14 @@ const appEnv = Object.entries(app.env)
  * The checks that take seconds each, in one task: as eight tasks, each queued for an agent's slot for
  * minutes (agent-notes bottlenecks-1210, ci.md). They are the checks of `tools/check-changed` over the
  * whole repository (format, type-aware lint, knip, the atlas's paths, a typecheck of every project
- * that has a tsconfig.json), the migration order and the native fingerprints, so a pull request shows
+ * that has a tsconfig.json), the new migrations and the native fingerprints, so a pull request shows
  * a change to the native layer before merging. Each runs even after another failed, and the log ends
  * with the last lines of each that failed, which the run's excerpt and the pull request's comment show.
  *
- * A migration that doesn't follow main's newest fails, naming `vp run migrations:rebase`. It reads
- * main from Gitea, because a sibling may have merged after this branch's base, so the task runs
- * every time.
+ * A migration that doesn't follow main's newest fails, naming `vp run migrations:rebase`, and so
+ * does one that drops or tightens what the release before uses (docs/internals/migrations.md). It
+ * reads main from Gitea, because a sibling may have merged after this branch's base, so the task
+ * runs every time.
  */
 const quickChecks = Task.make("quick-checks", {
   shell,
@@ -77,7 +78,7 @@ const quickChecks = Task.make("quick-checks", {
     "check knip knip",
     "check atlas vp run check:atlas",
     "check typecheck typecheck",
-    "check migration-order vp run check:migrations",
+    "check migrations vp run check:migrations",
     "check runtime-ios runtime ios",
     "check runtime-android runtime android",
     '[ "${#failed[@]}" -eq 0 ] && exit 0',
