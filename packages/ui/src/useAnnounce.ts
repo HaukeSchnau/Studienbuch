@@ -2,12 +2,15 @@ import { useEffect } from "react";
 import { AccessibilityInfo, Platform } from "react-native";
 
 /**
- * Reads `text` out on the phones once it shows, and again when it changes. It does nothing on the
- * web, so a box that must be read out uses `Alert`, which calls this and adds the web's alert role.
+ * Reads `text` out on the phones once it is given, and again when it changes, after what the
+ * screen reader is saying, so two that come at once are both heard. `undefined` reads nothing. It
+ * does nothing on the web, so a box that must be read out uses `Alert`, which adds the alert role.
  */
-export function useAnnounce(text: string) {
+export function useAnnounce(text: string | undefined) {
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(text);
+    if (text !== undefined) {
+      AccessibilityInfo.announceForAccessibilityWithOptions(text, { queue: true });
+    }
   }, [text]);
 }
 
