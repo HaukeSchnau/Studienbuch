@@ -51,6 +51,7 @@ const meets = (dates: ReadonlyArray<string>, subject: string, teacher: number, s
     rooms: [],
     previousTeachers: [],
     plannedTeachers: [teacher],
+    plannedTeacherNames: [],
     previousRooms: [],
     subjects: [subject],
     classes: ["12"],
