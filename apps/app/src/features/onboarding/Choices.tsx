@@ -112,7 +112,9 @@ export function LeftOutNotes({ leftOut }: { readonly leftOut: ReadonlyArray<Onbo
   return leftOut.map(({ examSubject, subject, addable }) => (
     <Text key={examSubject} variant="footnote" style={{ color: color.warning }}>
       {`${subject} ist dein Prüfungsfach (${GradeText.examSubject(examSubject)}), aber nicht belegt. ${
-        addable ? "Tippe darauf, um es zu wählen." : "Ändern kannst du das unter Noten."
+        addable
+          ? "Tippe darauf, um es zu wählen."
+          : "Sobald du auf Fertig getippt hast, kannst du dein Prüfungsfach unter Noten ändern."
       }`}
     </Text>
   ));
