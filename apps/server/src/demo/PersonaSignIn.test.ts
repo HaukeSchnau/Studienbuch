@@ -358,6 +358,13 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "Devices.remove": Effect.exit(
                 client["Devices.remove"]({ id: "no-such-session" }, bearer(mia)),
               ),
+              "WaysIn.list": Effect.exit(client["WaysIn.list"](undefined, bearer(mia))),
+              "WaysIn.remove": Effect.exit(
+                client["WaysIn.remove"](
+                  { sessions: ["no-such-session"], passkeys: [], card: false },
+                  bearer(mia),
+                ),
+              ),
               // Without a session, so Mia stays for the calls below.
               "AccountDeletion.delete": Effect.exit(client["AccountDeletion.delete"](undefined)),
             },
@@ -429,6 +436,8 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "Devices.list": "Success",
               // No session of Mia's has this id.
               "Devices.remove": "Failure",
+              "WaysIn.list": "Success",
+              "WaysIn.remove": "Failure",
               "AccountDeletion.delete": "Failure",
             },
             unstaged: "unstaged",

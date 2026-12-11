@@ -15,7 +15,8 @@
     "./Devices": "./src/Devices.ts",
     "./Dev": "./src/Dev.ts",
     "./Mail": "./src/Mail.ts",
-    "./Keys": "./src/Keys.ts"
+    "./Keys": "./src/Keys.ts",
+    "./WaysIn": "./src/WaysIn.ts"
   },
   "dependencies": {
     "@stu/e2ee": "workspace:*",

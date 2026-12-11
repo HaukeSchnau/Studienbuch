@@ -7,6 +7,7 @@ import { Dev } from "./Dev.ts";
 import { Keys } from "./Keys.ts";
 import { Mail } from "./Mail.ts";
 import { System } from "./System.ts";
+import { WaysIn } from "./WaysIn.ts";
 
 /** Clients post RPC requests here, on the server's own origin (or `EXPO_PUBLIC_API_URL` on native). */
 export const path = "/api/rpc";
@@ -20,6 +21,7 @@ export const Rpcs = System.Rpcs.merge(
   Access.Rpcs,
   AccountDeletion.Rpcs,
   Devices.Rpcs,
+  WaysIn.Rpcs,
 );
 
 /** The wire format of `path`. Client and server provide this same layer. */
