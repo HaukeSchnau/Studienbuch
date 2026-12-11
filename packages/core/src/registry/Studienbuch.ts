@@ -32,7 +32,7 @@ import { WeekLabel } from "../school/WeekLabel.ts";
 
 export * as Studienbuch from "./Studienbuch.ts";
 
-export const version = 13;
+export const version = 14;
 
 export const tables = [
   School.Row,
@@ -77,6 +77,7 @@ export const mutators = [
   CourseHistory.keep,
   Absence.record,
   Absence.delete,
+  ExamSubjects.enterResult,
 ] as const;
 
 /**

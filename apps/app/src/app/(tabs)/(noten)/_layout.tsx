@@ -5,7 +5,10 @@ import { StackOptions } from "../../../ui/navigation/StackOptions.ts";
 // A link straight to a course or a grade still opens on top of Noten, so back leads somewhere.
 export const unstable_settings = { anchor: "noten/index" };
 
-/** Noten's stack: the tab, a course's page over it, and the grade sheet over that. */
+/**
+ * Noten's stack: the tab, a course's page over it, and the grade sheet over that. An exam result's
+ * sheet opens over the tab.
+ */
 export default function GradesLayout() {
   const sheet = StackOptions.useSheet();
 
@@ -18,6 +21,7 @@ export default function GradesLayout() {
       />
       <Stack.Screen name="noten/[courseId]/neu" options={sheet("Note eintragen")} />
       <Stack.Screen name="noten/[courseId]/[id]" options={sheet("Note bearbeiten")} />
+      <Stack.Screen name="noten/pruefung/[subjectId]" options={sheet("Prüfungsergebnis")} />
     </Stack>
   );
 }

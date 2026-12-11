@@ -58,6 +58,8 @@ export interface Source {
   readonly exams: ReadonlyArray<ExamLine & { readonly courseId: string }>;
   /** The Prüfungsfach of each subject the student marked (`ExamSubjects.bySubject`). */
   readonly examSubjects: ReadonlyMap<string, GradeRules.ExamSubject>;
+  /** The Abitur exam results the student entered, by subject (`ExamSubjects.results`). */
+  readonly examResults: ReadonlyMap<string, number>;
 }
 
 export interface Course {
@@ -209,7 +211,7 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
  */
 export const abitur = (
   books: ReadonlyArray<TermBook>,
-  examSubjects: Source["examSubjects"],
+  { examSubjects, examResults }: Pick<Source, "examSubjects" | "examResults">,
 ): Option.Option<Abitur.Projection> => {
   const qualifying = books.filter((book) => book.examSubjects);
 
@@ -233,9 +235,17 @@ export const abitur = (
             ),
           })),
           examSubjects,
+          results: examResults,
         }),
       );
 };
+
+/** The Abitur's exams are written in Jahrgang 13, so its Halbjahre take their results. */
+export const examsWritten = (books: ReadonlyArray<TermBook>, today: CivilTime.PlainDate) =>
+  books.some(
+    (book) =>
+      book.examSubjects && book.gradeLevel === 13 && CivilTime.order(book.dates.start, today) <= 0,
+  );
 
 const zeugnisnote = ({ standing, entries }: CourseBook) =>
   standing._tag === "Entered" &&

@@ -1,14 +1,15 @@
 /**
- * The demo notebooks' profile, homework, grades, absences and copy of their Kurswahl, sealed as the
- * persona's first device would (D55, ADR 0027) and sent as one `Seal` through the engine's own push,
- * so the server stores them after every check a device's command passes. Only a notebook without a
- * key epoch gets them.
+ * The demo notebooks' profile, Prüfungsfächer, homework, grades, absences and copy of their
+ * Kurswahl, sealed as the persona's first device would (D55, ADR 0027) and sent as one `Seal`
+ * through the engine's own push, so the server stores them after every check a device's command
+ * passes. Only a notebook without a key epoch gets them.
  */
-import type { Demo } from "@stu/api/Demo";
+import { Demo } from "@stu/api/Demo";
 import {
   Absence,
   CivilTime,
   CourseHistory,
+  ExamSubjects,
   Grade,
   type GradeRules,
   Homework,
@@ -75,6 +76,12 @@ const homework: Readonly<Record<Demo.Persona, ReadonlyArray<Entry>>> = {
     { course: "mu-1", title: "Referat über Filmmusik vorbereiten", due: 8 },
     { course: "de-1", title: "Gedichtanalyse überarbeiten", due: -1, done: true },
   ],
+  mia: [
+    { course: "ma-1", title: "Abiturklausur 2024, Aufgabe 2", due: 1 },
+    { course: "en-1", title: "Comment zu Brave New World", due: 3 },
+    { course: "bi-1", title: "Lernzettel Neurobiologie", due: 5 },
+    { course: "ge-1", title: "Referat Kalter Krieg", due: -1, done: true },
+  ],
 };
 
 /** A grade from `ago` days before the seed's day, or the term's first day if that is later. */
@@ -112,6 +119,19 @@ const grades: Readonly<Record<Demo.Persona, ReadonlyArray<Mark>>> = {
     { course: "de-1", kind: "Overall", value: 10.5, ago: 8 },
     { course: "en-1", kind: "Written", value: 12, ago: 30 },
     { course: "ch-1", kind: "Oral", value: 8, ago: 18 },
+  ],
+  mia: [
+    { course: "ma-1", kind: "Written", value: 11, ago: 45, note: "Analysis" },
+    { course: "ma-1", kind: "Oral", value: 12, ago: 15 },
+    { course: "en-1", kind: "Written", value: 13, ago: 40 },
+    { course: "en-1", kind: "Oral", value: 14, ago: 12 },
+    { course: "bi-1", kind: "Written", value: 9, ago: 35, note: "Genetik" },
+    { course: "bi-1", kind: "Oral", value: 10, ago: 14 },
+    { course: "de-1", kind: "Overall", value: 10, ago: 9 },
+    { course: "ge-1", kind: "Written", value: 7, ago: 30 },
+    { course: "ge-1", kind: "Oral", value: 8, ago: 11 },
+    { course: "ku-1", kind: "Written", value: 12, ago: 25 },
+    { course: "sp-1", kind: "Oral", value: 13, ago: 10 },
   ],
 };
 
@@ -172,9 +192,15 @@ const absences: Readonly<Record<Demo.Persona, ReadonlyArray<Missed>>> = {
       ],
     },
   ],
+  mia: [],
 };
 
-const displayNames: Readonly<Record<Demo.Persona, string>> = { lena: "Lena", tom: "Tom" };
+/** The Prüfungsfächer, by subject id, of a persona in the Qualifikationsphase's last year. */
+const examSubjects: Partial<
+  Record<Demo.Persona, Schema.Struct.Encoded<(typeof ExamSubjects.Row)["fields"]>>
+> = {
+  mia: { p1: "ma", p2: "en", p3: "bi", p4: "de", p5: "ge" },
+};
 
 /**
  * A fixed id in the form of a random UUID, as `Homework.Id` requires, so every seed names an entry
@@ -220,8 +246,8 @@ type HomeworkFields = Schema.Struct.Encoded<(typeof Homework.Row)["fields"]>;
 type HomeworkJson = { -readonly [Field in keyof HomeworkFields]: HomeworkFields[Field] };
 
 /**
- * The persona's profile, homework, grades and absences in `term` and the copy of its Kurswahlen,
- * as rows a device's run would write.
+ * The persona's profile, Prüfungsfächer, homework, grades and absences in `term` and the copy of
+ * its Kurswahlen, as rows a device's run would write.
  */
 const rows = Effect.fn("DemoNotebooks.rows")(function* (
   persona: Demo.Persona,
@@ -236,8 +262,21 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
   const profile = {
     table: NotebookProfile.Row.name,
     id: notebook,
-    json: yield* json(NotebookProfile.Row, { displayName: displayNames[persona] }),
+    json: yield* json(NotebookProfile.Row, { displayName: Demo.names[persona] }),
   };
+
+  const marked = examSubjects[persona];
+
+  const exams =
+    marked === undefined
+      ? []
+      : [
+          {
+            table: ExamSubjects.Row.name,
+            id: Sync.idIn(ExamSubjects.Row, notebook),
+            json: yield* json(ExamSubjects.Row, marked),
+          },
+        ];
 
   const entries = yield* Effect.forEach(
     homework[persona],
@@ -331,7 +370,7 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
     }),
   };
 
-  return [profile, ...entries, ...marks, ...missed, history];
+  return [profile, ...exams, ...entries, ...marks, ...missed, history];
 }, Effect.orDie);
 
 /** The seed's own client, which only ever sends one command per notebook. */
