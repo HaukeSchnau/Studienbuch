@@ -1272,7 +1272,15 @@ const readPastYear = Effect.fn("ImportRun.readPastYear")(function* (input: {
     Effect.provide(
       NaiveImport.layer.pipe(Layer.provide(Layer.succeed(WebUntisClient)(recorded.client))),
     ),
-    Effect.catchTags({ "SchoolImport.ImportFailed": () => Effect.succeed(SchoolImport.empty) }),
+    Effect.catchTags({
+      "SchoolImport.ImportFailed": () =>
+        Effect.as(
+          Effect.logWarning(
+            "A past school year's import failed over complete reads; it counts as read",
+          ),
+          SchoolImport.empty,
+        ),
+    }),
   );
 
   const projection = Projection.project({
