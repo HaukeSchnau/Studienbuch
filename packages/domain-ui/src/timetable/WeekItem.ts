@@ -217,6 +217,9 @@ export const day = (
       items: [],
       notice: AgendaItem.unpublished(DateText.weekday(date)),
     }),
-    Expired: () => ({ items: [], notice: { lines: ["Ältere Tage hebt Studienbuch nicht auf."] } }),
+    Expired: () => ({
+      items: [],
+      notice: { lines: ["Ältere Stunden hebt Studienbuch nicht auf."] },
+    }),
   });
 };
