@@ -138,10 +138,10 @@ const routes = (release: Option.Option<Release.Loaded>) =>
 
         if (Option.isNone(found)) return HttpServerResponse.empty({ status: 404 });
 
-        // Named by content, so a cached copy never goes stale.
+        // No cache lifetime, so the server's no-store applies: expo-updates keeps each file itself,
+        // and an HTTP cache would keep bytes a taken-over server once sent under a key for a year.
         return yield* HttpServerResponse.file(found.value.path, {
           contentType: found.value.contentType,
-          headers: { "cache-control": "public, max-age=31536000, immutable" },
         });
       }),
     ),
