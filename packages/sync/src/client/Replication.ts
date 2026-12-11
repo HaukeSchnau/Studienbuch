@@ -113,9 +113,10 @@ type Step =
 /**
  * Why the server didn't take a `Seal`. `no-key-record`: the account has no key record there yet,
  * which publishing one (`Keys.init`) fixes. `keys-behind`: the server and the device hold
- * different newest generations, and the device's own seal didn't reconcile them.
+ * different newest generations, and the device's own seal didn't reconcile them. `retry`: the
+ * server asked for them again later, as while a removal's renewal of the root key is due.
  */
-export type Held = "no-key-record" | "keys-behind";
+export type Held = "no-key-record" | "keys-behind" | "retry";
 
 /** Where a round's push stands: what the server confirmed, and the generation it asked for. */
 interface Fence {
@@ -315,7 +316,11 @@ export const make = (device: Device) => {
         return "again";
       }
 
-      if (response.outcomes.some((outcome) => outcome._tag === "Retry")) return "retry";
+      if (response.outcomes.some((outcome) => outcome._tag === "Retry")) {
+        yield* hold(Option.some("retry"));
+
+        return "retry";
+      }
 
       if (response.outcomes.some((outcome) => outcome._tag === "Stale")) return "stale";
 

@@ -7,6 +7,7 @@ import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -19,6 +20,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Pool } from "pg";
+import { AccountLock } from "../account/AccountLock.ts";
 import { Deletion } from "../account/Deletion.ts";
 import { CardLogins } from "../auth/CardLogins.ts";
 import { FreshSignIn } from "../auth/FreshSignIn.ts";
@@ -919,6 +921,48 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             ole: yield* records("ole"),
           }).toEqual({ second: "Keys.KeysLost", afterSecond: 0, back: true, uta: 1, ole: 1 });
         }),
+    );
+
+    // A push holds the account for share while it decides. A removal that didn't wait for it could
+    // make the renewal due while the push still commits under the old key.
+    it.effect("a removal waits for a push under way", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* SchoolTesting.account("uli");
+        const uli = yield* firstDevice("uli", 180);
+        const browser = yield* signedIn("uli", 0);
+        const phone = yield* signedIn("uli", 2);
+        const first = Option.some({ wrapper: uli.device, session: browser });
+        yield* sql.withTransaction(KeyStore.publishFirst("uli", uli.record, first));
+        const holding = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+
+        const push = yield* Effect.forkChild(
+          sql.withTransaction(
+            AccountLock.hold("uli", "share").pipe(
+              Effect.andThen(Deferred.succeed(holding, undefined)),
+              Effect.andThen(Deferred.await(release)),
+            ),
+          ),
+        );
+
+        yield* Deferred.await(holding);
+        const removal = yield* Effect.forkChild(SignedInDevices.remove("uli", browser, phone));
+
+        const order = yield* Effect.raceFirst(
+          Effect.as(DatabaseTesting.waiting(1), "the removal waits"),
+          Effect.as(Fiber.join(removal), "the removal went ahead"),
+        );
+
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(push);
+        yield* Fiber.join(removal);
+
+        expect({ order, due: yield* KeyStore.renewalDue("uli") }).toEqual({
+          order: "the removal waits",
+          due: true,
+        });
+      }),
     );
 
     // recovery.md section 8, "Rotation": Rena's phone is lost. Her browser removes it and renews

@@ -110,11 +110,13 @@ export const locked = Atom.family((accountId: string) =>
  */
 export const remove = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()((id, get) =>
+    // Also after a failure: the removal may have happened with its answer lost.
     Effect.ensuring(
-      Effect.flatMap(DeviceServer.Service, (server) => server.remove(id)).pipe(
-        Effect.tap(() => Effect.sync(() => get.registry.refresh(KeysState.reconciled(accountId)))),
-      ),
-      Effect.sync(() => get.registry.refresh(listed(accountId))),
+      Effect.flatMap(DeviceServer.Service, (server) => server.remove(id)),
+      Effect.sync(() => {
+        get.registry.refresh(listed(accountId));
+        get.registry.refresh(KeysState.reconciled(accountId));
+      }),
     ),
   ),
 );

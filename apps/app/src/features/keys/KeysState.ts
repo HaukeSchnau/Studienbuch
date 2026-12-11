@@ -161,10 +161,9 @@ const holdsKey = Atom.family((accountId: string) =>
 );
 
 /**
- * `NotebookKeys.reconcile` while the device holds the key, and again each time the account's
- * engine reaches the server: the device's own wrapper and generation 0 go out after a lost answer,
- * the device catches up after a renewal elsewhere, and renews the root key once a removal made
- * that due. It runs in the engine's scope, so sign-out stops it. The tabs mount it.
+ * `NotebookKeys.reconcile` while the device holds the key, again whenever the engine reaches the
+ * server or the server holds its entries for later, as while a removal's renewal is due. It runs
+ * in the engine's scope, so sign-out stops it. The tabs mount it.
  */
 export const reconciled = Atom.family((accountId: string) =>
   runtime(accountId).atom((get) =>
@@ -172,6 +171,8 @@ export const reconciled = Atom.family((accountId: string) =>
       const online = Option.contains(AsyncResult.value(get(connected(accountId))), true);
 
       if (!online || !Option.contains(get(holdsKey(accountId)), true)) return;
+      // Read to run again whenever the server starts holding entries back.
+      get(retrying(accountId));
 
       const flag = (stands: NotebookKeys.Reconciled) =>
         Effect.sync(() => {
@@ -201,6 +202,27 @@ export const held = Atom.family((accountId: string) =>
   ),
 );
 
+/** Whether the server holds this device's entries for later (`Replication.Held` `retry`). */
+const retrying = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    get(held(accountId)).pipe(
+      AsyncResult.value,
+      Option.flatten,
+      Option.exists((reason) => reason === "retry"),
+    ),
+  ),
+);
+
+/** The engine found a newer root key its own seal didn't bring (`SyncClient.Status.behind`). */
+const engineBehind = Atom.family((accountId: string) =>
+  runtime(accountId).atom(
+    Stream.unwrap(Effect.map(SyncClient.Service, (sync) => sync.status.changes)).pipe(
+      Stream.map((status) => status.behind),
+      Stream.changes,
+    ),
+  ),
+);
+
 /**
  * While the server has no key record for the account, as after a restore, publishes this device's
  * own again. The engine then sends what it held on its next round.
@@ -215,12 +237,16 @@ export const republish = Atom.family((accountId: string) =>
 
 /**
  * Why the engine holds this account's encrypted changes back, while it does, or `keys-behind` while
- * the device's root key is an older one it couldn't renew.
+ * the device's root key is an older one its own seal didn't renew.
  */
 export const useHeld = (accountId: string) => {
   const engine = useAtomValue(held(accountId)).pipe(AsyncResult.value, Option.flatten);
 
-  return useAtomValue(behind) ? Option.some("keys-behind" as const) : engine;
+  const reconciledBehind = useAtomValue(behind);
+  const engine2 = useAtomValue(engineBehind(accountId));
+  const renewedElsewhere = reconciledBehind || Option.contains(AsyncResult.value(engine2), true);
+
+  return renewedElsewhere ? Option.some("keys-behind" as const) : engine;
 };
 
 /** "Notizbuch-Schlüssel": the methods the server holds, and whether one survives this device. */

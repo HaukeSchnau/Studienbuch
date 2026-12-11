@@ -11,8 +11,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 export * as AccountLock from "./AccountLock.ts";
 
 /**
- * Shared, or exclusive for a path that deletes the account, changes or deletes a login, renews its
- * root key, or admits it to a school, since admissions of one account run one at a time.
+ * Shared, or exclusive for a path that deletes the account, changes or deletes a login, removes a
+ * device or renews its root key, or admits it to a school, since admissions of one account run one
+ * at a time.
  */
 export type Mode = "share" | "update";
 

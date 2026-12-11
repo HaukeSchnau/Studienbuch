@@ -96,6 +96,11 @@ export interface Status {
   readonly held: Option.Option<Replication.Held>;
   /** Another device removed this one, and the engine wiped its data and keys. */
   readonly revoked: boolean;
+  /**
+   * The account renewed its root key past this device's, and the device's own seal didn't bring
+   * the new one, so newer boxes and rows wait until it unlocks again.
+   */
+  readonly behind: boolean;
 }
 
 export interface Interface {
@@ -351,6 +356,7 @@ export const make = Effect.fnUntraced(function* (
     updateRequired: Option.none(),
     held: Option.none(),
     revoked: false,
+    behind: false,
   });
 
   /**
@@ -580,8 +586,18 @@ export const make = Effect.fnUntraced(function* (
   const unlock = Effect.fn("SyncClient.unlock")(function* (keys: AccountKey.Keys) {
     const held = yield* withSuite(keyring.account);
 
-    if (Option.exists(held, (own) => AccountKey.matches(keys, own.record))) return;
+    const [stored] = yield* sql<{ readonly key_generation: number }>`
+      select key_generation from sync_meta where id = 1
+    `;
+
+    // An install that finished changes nothing; one a crash or a failed write cut short runs again.
+    const installed =
+      Option.exists(held, (own) => AccountKey.matches(keys, own.record)) &&
+      stored?.key_generation === keys.generation;
+
+    if (installed) return;
     yield* withSuite(keyring.unlock(keys));
+    yield* SubscriptionRef.update(status, (current) => ({ ...current, behind: false }));
     yield* reopenAll;
 
     // Sealed commands that waited for a key can go out now.
@@ -642,7 +658,9 @@ export const make = Effect.fnUntraced(function* (
     const generation = newest?.generation ?? null;
 
     if (generation !== null && generation > own.value.keys.generation) {
-      yield* renewTo(generation);
+      const renewed = yield* renewTo(generation);
+
+      yield* SubscriptionRef.update(status, (current) => ({ ...current, behind: !renewed }));
     }
   }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 

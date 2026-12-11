@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "11a43fa5-5e38-4c43-a1f3-44a038a4ce40",
+  "id": "938ae225-3268-4ee5-91ee-deef1b5ce820",
   "prevIds": ["ba33229e-c96d-4397-8da7-b9e59d9f9ad5"],
   "footprints": [
     {
@@ -59,22 +59,6 @@
         "notNull": true,
         "dimensions": 0,
         "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "key_renewal",
-        "name": "due_since",
-        "type": "timestamp with time zone",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": "now()",
         "generated": null,
         "identity": null,
         "entityType": "columns"

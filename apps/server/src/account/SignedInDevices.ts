@@ -59,7 +59,9 @@ export const remove = Effect.fn("SignedInDevices.remove")(function* (
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      if (!(yield* AccountLock.hold(account, "share"))) return yield* Devices.SignedOut.make();
+      // Exclusive, so a push under way commits before the renewal is due, and none after it
+      // seals under the old key.
+      if (!(yield* AccountLock.hold(account, "update"))) return yield* Devices.SignedOut.make();
 
       if (!(yield* FreshSignIn.isFresh(account, session))) return yield* Devices.NotFresh.make();
 

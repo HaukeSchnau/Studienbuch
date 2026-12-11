@@ -937,7 +937,13 @@ describe("Seal", () => {
               );
 
               // A refuses the box of a generation it doesn't hold, keeps it, and the row waits.
+              const behind = Effect.map(
+                Effect.flatMap(SyncClient.Service, (sync) => sync.status.get),
+                (status) => status.behind,
+              );
+
               expect(yield* notes, driver).toEqual([]);
+              expect(yield* behind, driver).toBe(true);
               expect(
                 yield* sql`select id from base_row where tbl = ${Protocol.keyBoxTable}`,
                 driver,
@@ -952,6 +958,7 @@ describe("Seal", () => {
               expect(yield* notes, driver).toEqual([
                 { space: "nb-lena", id: "n1", title: "Erneuert", done: null },
               ]);
+              expect(yield* behind, driver).toBe(false);
             }),
             a,
           );

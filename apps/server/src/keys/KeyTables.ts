@@ -81,7 +81,6 @@ export const keyRenewal = pgTable(
   "key_renewal",
   {
     accountId: text("account_id").primaryKey(),
-    dueSince: timestamp("due_since", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
   },
   (table) => [
     foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(

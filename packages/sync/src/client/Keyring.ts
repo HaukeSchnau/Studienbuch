@@ -192,15 +192,22 @@ export const make = Effect.fnUntraced(function* (actor: string) {
       return yield* Effect.die(`Keys of ${keys.accountId} can't unlock ${actor}'s device`);
     }
 
-    yield* SynchronizedRef.updateEffect(
+    const installed = yield* SynchronizedRef.modifyEffect(
       state,
-      Effect.fnUntraced(function* () {
+      Effect.fnUntraced(function* (current) {
+        // A newer key the device picked up meanwhile stays: keys only ever move forward.
+        if (current.generation > keys.generation) return [false, current] as const;
         yield* secrets.set("root-key", Redacted.value(keys.rootKey));
 
-        return { generation: keys.generation, account: Option.some(yield* withRecord(keys)) };
+        const next = { generation: keys.generation, account: Option.some(yield* withRecord(keys)) };
+
+        return [true, next] as const;
       }),
     );
-    yield* sql`update sync_meta set key_generation = ${keys.generation} where id = 1`;
+
+    if (installed) {
+      yield* sql`update sync_meta set key_generation = ${keys.generation} where id = 1`;
+    }
   });
 
   /**
