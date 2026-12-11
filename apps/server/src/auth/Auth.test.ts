@@ -1013,6 +1013,10 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             )}
           `;
 
+          // A code mailed before the account became one counts as little as any other.
+          yield* call("POST", "/email-otp/request-password-reset", { body: { email } });
+          const code = yield* resetCodeFor(email);
+
           yield* sql`insert into demo_account (account_id, persona) values (${user?.id ?? ""}, 'auth-test')`;
 
           const refused = yield* Effect.forEach(
@@ -1029,13 +1033,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             { concurrency: 1 },
           );
 
-          // The jobs run in order; once this one mailed, the demo account's is done.
-          yield* call("POST", "/email-otp/request-password-reset", { body: { email } });
-          yield* signUp("lena.notdemo@example.org");
-          yield* call("POST", "/email-otp/request-password-reset", {
-            body: { email: "lena.notdemo@example.org" },
+          const reset = yield* call("POST", "/email-otp/reset-password", {
+            body: { email, otp: code, password: "ganz-neu-4567" },
           });
-          yield* resetMailTo("lena.notdemo@example.org");
 
           const signedOut = yield* call("POST", "/sign-out", { body: {}, token: first });
 
@@ -1052,8 +1052,10 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               },
             })),
           );
-          // Only the sign-up's code.
-          assert.strictEqual(yield* mailCount(email), 1);
+          assert.strictEqual(
+            `${reset.status} ${reset.text}`,
+            `400 {"message":"Invalid OTP","code":"INVALID_OTP"}`,
+          );
           assert.isTrue(Option.isSome(yield* resolver.resolve(bearer(second.token ?? ""))));
           assert.strictEqual(signedOut.status, 200);
           assert.isTrue(Option.isNone(yield* resolver.resolve(bearer(first))));

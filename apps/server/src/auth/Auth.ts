@@ -105,6 +105,7 @@ export interface Callbacks {
   readonly sessionDeleted: (sessionId: string) => void;
   /** Whether the request's session belongs to a demo account. */
   readonly isDemo: (headers: Headers | undefined) => Promise<boolean>;
+  readonly isDemoAddress: (email: string) => Promise<boolean>;
   readonly log: (level: "debug" | "info" | "success" | "warn" | "error") => void;
   readonly withoutAddress: WithoutAddress.Callbacks;
 }
@@ -232,6 +233,16 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
               : context.path === "/change-password"
                 ? { context: { body: { ...context.body, revokeOtherSessions: true } } }
                 : undefined,
+          );
+        }
+
+        // A reset ends every session too. Its code answers as a wrong one, whenever it was mailed.
+        if (context.path === "/email-otp/reset-password") {
+          return callbacks.isDemoAddress(emailIn(context.body)).then((demo) =>
+            demo
+              ? // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+                Promise.reject(APIError.from("BAD_REQUEST", wrongCode))
+              : undefined,
           );
         }
 
@@ -372,6 +383,8 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
   }) satisfies BetterAuthOptions;
 
 const alreadyConfirmed = { code: "EMAIL_ALREADY_VERIFIED", message: "Email already verified" };
+
+const wrongCode = { code: "INVALID_OTP", message: "Invalid OTP" };
 
 const demoRefused = {
   code: "DEMO_ACCOUNT",
@@ -827,8 +840,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
     const code = yield* freshCode("forget-password", address);
     const user = yield* Effect.promise(() => context.internalAdapter.findUserByEmail(address));
 
-    // A reset would end every session of an account all testers share, so its code goes nowhere.
-    if (user === null || (yield* isDemo(user.user.id))) return;
+    if (user === null) return;
 
     // A reset would confirm the address without `beforeEmailVerification`, which admits the
     // account to its school, so an unconfirmed address gets the sign-up's confirmation code. Its
@@ -1072,6 +1084,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
         PubSub.publishUnsafe(deleted, sessionId);
       },
       isDemo: demoSession,
+      isDemoAddress: (email) => run(DemoAccounts.isDemoAddress(email).pipe(Effect.orDie)),
       withoutAddress: { run, session: sessionOf },
       // Better Auth formats its messages itself, and they can quote a request's values, such as a
       // callback URL with an address in it. Only that it logged reaches the logs.

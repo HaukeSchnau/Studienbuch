@@ -183,11 +183,7 @@ const card = (rootKey: Uint8Array) =>
     return Keys.Sealed.make(made);
   }).pipe(Effect.provide(TestCrypto.layer("Deletion.test")));
 
-/**
- * Lena on two devices, with a passkey, a Notfallkarte she used once and a reset code waiting. A
- * shared persona can't be deleted or reset (D98), so from her reset on her account stands for a
- * student's own.
- */
+/** Lena on two devices, with a passkey, a Notfallkarte she used once and a reset code waiting. */
 const lenaEverywhere = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const client = yield* rpc;
@@ -202,8 +198,6 @@ const lenaEverywhere = Effect.gen(function* () {
       (id, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp", "createdAt")
     values ('lena-passkey', 'key', 'demo-lena', 'lena-credential', 0, 'multiDevice', true, now())
   `;
-
-  yield* sql`delete from demo_account where account_id = 'demo-lena'`;
 
   yield* (yield* HttpClient.HttpClient).execute(
     HttpClientRequest.post(`${Accounts.path}/email-otp/request-password-reset`, {
@@ -250,8 +244,11 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
       () =>
         Effect.gen(function* () {
           const client = yield* rpc;
+          const sql = yield* SqlClient.SqlClient;
           const resolver = yield* Ports.SessionResolver;
           const devices = yield* lenaEverywhere;
+          // A shared persona can't delete itself (D98), so Lena's account stands for a student's own.
+          yield* sql`delete from demo_account where account_id = 'demo-lena'`;
           const tom = (yield* client["Demo.signIn"]({ persona: "tom" })).token;
           const needles = yield* lena;
           const before = yield* mentions(needles);
