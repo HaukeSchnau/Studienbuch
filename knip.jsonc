@@ -36,6 +36,10 @@
       // `fonts.css` imports the font, and `vp` runs the tests without a config file.
       "ignoreDependencies": ["@fontsource-variable/nunito", "vite-plus"],
     },
+    "packages/sqlite-wasm": {
+      // `vp run update` builds the wasm with Nix and copies it with coreutils, which npm doesn't install.
+      "ignoreBinaries": ["nix", "install"],
+    },
     "packages/domain-ui": {
       // `vp` runs the tests without a config file.
       "ignoreDependencies": ["vite-plus"],

@@ -61,6 +61,36 @@ const earlierBuild = (name: string, sql: string) =>
     (worker) => Effect.sync(() => worker.terminate()),
   );
 
+type Rows = ReadonlyArray<ReadonlyArray<unknown>>;
+
+/** Runs SQL on a kept database with PowerSync's build of wa-sqlite (powersync-build.worker.ts). */
+const powerSyncBuild = (name: string, sql: string) =>
+  Effect.flatMap(
+    Effect.flatMap(Keychain.storedDatabaseKey(keyName(name)), Effect.fromOption),
+    (key) =>
+      Effect.acquireUseRelease(
+        Effect.sync(
+          () =>
+            new Worker(new URL("./powersync-build.worker.ts", import.meta.url), {
+              type: "module",
+              name: `studienbuch/${device}/${name}`,
+            }),
+        ),
+        (worker) =>
+          Effect.callback<Rows, string>((resume) => {
+            worker.addEventListener(
+              "message",
+              ({ data }: MessageEvent<{ rows: Rows } | { failure: string }>) =>
+                resume("rows" in data ? Effect.succeed(data.rows) : Effect.fail(data.failure)),
+              { once: true },
+            );
+            // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a worker takes no target origin
+            worker.postMessage([key, sql]);
+          }),
+        (worker) => Effect.sync(() => worker.terminate()),
+      ),
+  );
+
 const query = <A extends object>(
   name: string,
   sql: (client: SqlClient.SqlClient) => Effect.Effect<ReadonlyArray<A>, SqlError.SqlError>,
@@ -103,6 +133,49 @@ describe("a kept database in a browser", () => {
 
         assert.isTrue(Option.isNone(yield* Keychain.storedDatabaseKey(keyName(name))));
       }).pipe(Effect.provide(keychain)),
+  );
+
+  // Builds since M5.9 encrypted with PowerSync's build of wa-sqlite, and packages/sqlite-wasm is
+  // the same release without PowerSync's extension. Each opens what the other wrote: enough rows for
+  // many pages, and a WAL each close checkpoints.
+  const many = `with recursive n (i) as (select 1 union all select i + 1 from n where i < 2000)
+    insert into homework select 'h' || i, 'Hausaufgabe ' || i from n`;
+
+  it.effect("opens a database that PowerSync's build wrote", () =>
+    Effect.gen(function* () {
+      const name = "written-by-powersync";
+
+      yield* Keychain.storeDatabaseKey(keyName(name), Keychain.newDatabaseKey());
+      yield* powerSyncBuild(
+        name,
+        `create table homework (id text primary key, title text); ${many}`,
+      );
+
+      assert.deepStrictEqual(
+        {
+          header: yield* readable(name, "SQLite format 3"),
+          ours: yield* query(
+            name,
+            (sql) => sql`select count(*) as rows, sum(length(title)) as length from homework`,
+          ),
+        },
+        { header: false, ours: [{ rows: 2000, length: 30_893 }] },
+      );
+    }).pipe(Effect.provide(keychain)),
+  );
+
+  it.effect("writes a database that PowerSync's build opens", () =>
+    Effect.gen(function* () {
+      const name = "read-by-powersync";
+
+      yield* query(name, (sql) => sql`create table homework (id text primary key, title text)`);
+      yield* query(name, (sql) => sql.unsafe(many));
+
+      assert.deepStrictEqual(
+        yield* powerSyncBuild(name, "select count(*), sum(length(title)) from homework"),
+        [[2000, 30_893]],
+      );
+    }).pipe(Effect.provide(keychain)),
   );
 
   // What an earlier build left holds the device's unsent changes, so it moves over, then goes. The
