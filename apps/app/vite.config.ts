@@ -50,6 +50,10 @@ const metroForTheWeb: Plugin = {
 
 export default defineConfig({
   test: {
+    // Firefox serves every page's storage from its parent process, where pages queue: at 12 pages
+    // a file's first test took 9 to 13 s and hit the timeout on a loaded host, at 4 at most 8 s.
+    // Every project gets the same cap, because Vitest refuses projects that differ in it.
+    maxWorkers: 4,
     projects: [
       {
         extends: true,
