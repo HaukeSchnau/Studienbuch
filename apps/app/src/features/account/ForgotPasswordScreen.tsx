@@ -10,18 +10,20 @@ import * as Option from "effect/Option";
 import { Keyboard } from "react-native";
 
 import { PublicComputerChoice } from "../keys/PublicComputerChoice.tsx";
+import type { Account } from "./Account.ts";
 import {
   Done,
   Form,
   OtherWay,
   ProblemText,
   reasonOf,
+  reasonOfExit,
   Strong,
   useCredentials,
   useRunning,
 } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
-import { CodeField, ResendCode, useCode, useForgetAnswer } from "./CodeField.tsx";
+import { CodeField, ResendCode, useCode, useForgetAnswer, useUnanswered } from "./CodeField.tsx";
 import { Steps } from "./Steps.ts";
 
 /**
@@ -96,29 +98,66 @@ function Address() {
 function NewPassword({ email }: { readonly email: string }) {
   const { color } = Theme.useTheme();
   const [result, reset] = useAtom(AccountState.resetPassword, { mode: "promiseExit" });
+  const [checked, check] = useAtom(AccountState.signInAfterReset, { mode: "promiseExit" });
   const keepSentTo = useAtomSet(Steps.resetSentTo);
   const keepTyped = useAtomSet(Steps.forgotten);
   const forgetResult = useForgetAnswer(AccountState.resetPassword);
-  const code = useCode(forgetResult);
+  const forgetCheck = useForgetAnswer(AccountState.signInAfterReset);
+
+  const forgetAnswers = () => {
+    forgetResult();
+    forgetCheck();
+  };
+
+  const code = useCode(forgetAnswers);
   const { password, setPassword } = useCredentials();
   const [resent, request] = useAtom(AccountState.requestPasswordReset, { mode: "promiseExit" });
   const short = password.length < Accounts.minPasswordLength;
   const complete = code.complete && !short;
   const attempting = AccountState.useAttempting();
   const saving = AccountState.useSigningIn(result);
+  const signingIn = AccountState.useSigningIn(checked);
+
+  // A save without an answer, or whose sign-in failed, may have spent its code on the new
+  // password: signing in with the password it sent tells, and works either way.
+  const unanswered = useUnanswered<string>();
+  const offering = Option.isSome(unanswered.sent);
+
+  const reason = Option.orElse(reasonOf(checked), () =>
+    Option.orElse(reasonOf(result), () =>
+      offering ? Option.some<Account.Reason>("reset-unanswered") : Option.none(),
+    ),
+  );
+
+  // Signed in: the address leaves memory.
+  const done = () => {
+    keepSentTo(Option.none());
+    keepTyped(Option.none());
+  };
 
   const submit = async () => {
     if (!complete || attempting) return;
 
     Keyboard.dismiss();
+    forgetCheck();
 
-    const exit = await reset({ email, code: code.value, password });
+    const sent = password;
+    const exit = await reset({ email, code: code.value, password: sent });
 
-    // Signed in: the address leaves memory.
-    if (Exit.isSuccess(exit)) {
-      keepSentTo(Option.none());
-      keepTyped(Option.none());
-    }
+    if (Exit.isSuccess(exit)) done();
+    else if (Option.contains(reasonOfExit(exit), "reset-unanswered")) unanswered.keep(sent);
+  };
+
+  const signIn = async () => {
+    if (attempting || Option.isNone(unanswered.sent)) return;
+
+    Keyboard.dismiss();
+
+    const exit = await check({ email, password: unanswered.sent.value });
+
+    if (Exit.isSuccess(exit)) done();
+    // Not saved: the code may still set the password.
+    else if (Option.contains(reasonOfExit(exit), "not-reset")) unanswered.settle();
   };
 
   return (
@@ -148,28 +187,41 @@ function NewPassword({ email }: { readonly email: string }) {
           autoCapitalize="none"
           autoCorrect={false}
           returnKeyType="go"
-          onSubmitEditing={() => void submit()}
+          onSubmitEditing={() => void (offering ? signIn() : submit())}
         />
         <Text variant="subhead" style={{ color: color.inkSoft }}>
           Ein neues Passwort öffnet dein Notizbuch nicht. Danach entsperrst du es auf diesem Gerät
           mit deinem Passkey oder deiner Notfallkarte.
         </Text>
-        <ProblemText reason={reasonOf(result)} />
-        <Button
-          kind="action"
-          label="Passwort speichern"
-          block
-          disabled={!complete || attempting}
-          busy={saving}
-          onPress={() => void submit()}
-        />
+        <ProblemText reason={reason} />
+        {offering ? (
+          <Button
+            kind="action"
+            label="Mit neuem Passwort anmelden"
+            block
+            disabled={attempting}
+            busy={signingIn}
+            onPress={() => void signIn()}
+          />
+        ) : (
+          <Button
+            kind="action"
+            label="Passwort speichern"
+            block
+            disabled={!complete || attempting}
+            busy={saving}
+            onPress={() => void submit()}
+          />
+        )}
+        {/* A spent code's address gets no new one, so only the sign-in tells, or leaving ends it. */}
         <ResendCode
           result={resent}
           send={() => request(email).then(Exit.isSuccess)}
           onSent={() => {
             code.clear();
-            forgetResult();
+            forgetAnswers();
           }}
+          hidden={offering}
         />
       </Form>
       <OtherWay label="Zurück zur Anmeldung" href="/anmelden" back />

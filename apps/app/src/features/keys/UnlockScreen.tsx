@@ -8,6 +8,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Redirect, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
+import { passwordManager } from "../../infra/password-manager/platform.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { ProblemText, reasonOf } from "../account/AccountForm.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
@@ -56,7 +57,11 @@ function Unlock({ accountId }: { readonly accountId: string }) {
           <MethodRow
             glyph="code"
             title="Mit der Notfallkarte"
-            detail="Den Code von deiner Karte eintippen"
+            detail={
+              Option.isSome(passwordManager)
+                ? "Den Code eintippen oder aus dem Passwortmanager holen"
+                : "Den Code von deiner Karte eintippen"
+            }
             onPress={() => router.push("/notfallkarte")}
           />
         </View>

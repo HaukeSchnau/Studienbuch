@@ -15,7 +15,7 @@ declare module "react-native" {
   // react-native-web writes them to the DOM; native ignores them.
   interface AccessibilityProps {
     readonly "aria-pressed"?: boolean | undefined;
-    readonly "aria-current"?: "date" | undefined;
+    readonly "aria-current"?: "date" | "page" | undefined;
   }
 }
 

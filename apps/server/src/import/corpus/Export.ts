@@ -1,11 +1,10 @@
 /**
  * The weekly export (m2-import-path.md, section 7): what beta's source store saw in a week, as a
  * corpus version made with corpus v1's policy under a key drawn for this export alone (D111),
- * checked like a capture, packed for the agents', Hauke's admin and CI's age keys, and committed
- * to the private corpus repository. The store's bodies never leave the server.
+ * checked like a capture, packed for the corpus key alone, and committed to the private corpus
+ * repository. The store's bodies never leave the server.
  */
 import { CivilTime, type School } from "@stu/core";
-import type * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Crypto from "effect/Crypto";
@@ -42,9 +41,6 @@ export const repository: Gitea.Repository = {
 
 /** Days of the store's observations one export holds. */
 export const days = 7;
-
-/** The agents', Hauke's admin and CI's age recipients. */
-export const recipients = [Archive.owner, Archive.admin, Archive.ci] as const;
 
 /**
  * A token of the one Gitea user who may write the corpus repository. Exports run where it is set,
@@ -176,7 +172,8 @@ export interface Options {
   readonly profile: SchoolProfile.SchoolProfile;
   /** The end of the observations it holds: the cron's slot, or now. */
   readonly until: DateTime.Utc;
-  readonly recipients: Arr.NonEmptyReadonlyArray<string>;
+  /** A test's own age recipient; beta seals for the corpus key, whose identity it never holds. */
+  readonly recipient?: string;
 }
 
 /** Makes, checks and commits one export, and returns what it pushed. */
@@ -232,7 +229,7 @@ const make = Effect.fn("Export.make")(function* (input: Options) {
   const archive = `corpus-${id}.tar.zst.age`;
   const file = path.join(work, archive);
 
-  yield* Archive.pack(directory, file, input.recipients);
+  yield* Archive.pack(directory, file, input.recipient);
 
   const content = yield* fs.readFile(file);
   const sha256 = yield* Archive.sha256(file);

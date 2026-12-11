@@ -64,6 +64,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  text: { flex: 1, gap: 2 },
+  text: { flex: 1, gap: Tokens.space.xxs },
   pressed: { opacity: 0.6 },
 });

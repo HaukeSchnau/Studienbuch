@@ -2,8 +2,8 @@ import { playwright } from "vite-plus/test/browser-playwright";
 import { defineConfig, type Plugin } from "vite-plus";
 
 // Logic tests run in Node. Code that needs a browser's own APIs (IndexedDB, WebCrypto keys, OPFS)
-// or renders components runs as `*.browser.test.ts(x)` in Chromium and Firefox through Playwright,
-// with the browsers from nixpkgs' `playwright-driver.browsers` in PLAYWRIGHT_BROWSERS_PATH.
+// or renders components runs as `*.browser.test.ts(x)` through Playwright, with the browsers from
+// nixpkgs' `playwright-driver.browsers` in PLAYWRIGHT_BROWSERS_PATH.
 
 // What Metro does for the web build and Vite doesn't: our imports of `x.ts` get `x.web.ts` where
 // one exists (metro.config.js), a wasm import is the file's URL, SQL migrations are text modules
@@ -28,18 +28,21 @@ const metroForTheWeb: Plugin = {
 
     return this.resolve(source.replace(/\.(tsx?)$/u, ".web.$1"), importer, { skipSelf: true });
   },
-  transform: (code, id) => {
+  transform(code, id) {
     if (id.endsWith(".sql")) return { code: `export default ${JSON.stringify(code)};`, map: null };
 
     if (!id.endsWith("/infra/sqlite/database.web.ts")) return null;
 
+    const metro = 'new Worker(new URL("./opfs.worker", window.location.href), {';
+
+    if (!code.includes(metro))
+      this.error(`database.web.ts no longer starts its worker with ${metro}`);
+
     return {
-      code: code
-        .replace(
-          'new URL("./opfs.worker", window.location.href)',
-          'new URL("./opfs.worker.ts", import.meta.url)',
-        )
-        .replace("name: workerName(", 'type: "module", name: workerName('),
+      code: code.replace(
+        metro,
+        'new Worker(new URL("./opfs.worker.ts", import.meta.url), { type: "module",',
+      ),
       map: null,
     };
   },
@@ -47,12 +50,22 @@ const metroForTheWeb: Plugin = {
 
 export default defineConfig({
   test: {
+    // Firefox serves every page's storage from its parent process, where pages queue: at 12 pages
+    // a file's first test took 9 to 13 s and hit the timeout on a loaded host, at 4 at most 8 s.
+    // Every project gets the same cap, because Vitest refuses projects that differ in it.
+    maxWorkers: 4,
     projects: [
       {
         extends: true,
         test: {
           name: "node",
-          include: ["src/**/*.test.ts", "modules/**/*.test.ts", "app.config.test.ts", "sw.test.ts"],
+          include: [
+            "src/**/*.test.ts",
+            "modules/**/*.test.ts",
+            "licenses/**/*.test.ts",
+            "app.config.test.ts",
+            "sw.test.ts",
+          ],
           exclude: ["src/**/*.browser.test.ts"],
         },
       },
@@ -71,9 +84,9 @@ export default defineConfig({
           // The SQLite worker imports these. Vite would find them only when a test starts the
           // worker, then reload the page under that test.
           include: [
-            "@effect/wa-sqlite",
-            "@effect/wa-sqlite/dist/wa-sqlite.mjs",
-            "@effect/wa-sqlite/src/examples/AccessHandlePoolVFS.js",
+            "@journeyapps/wa-sqlite",
+            "@journeyapps/wa-sqlite/dist/mc-wa-sqlite.mjs",
+            "@journeyapps/wa-sqlite/src/examples/AccessHandlePoolVFS.js",
           ],
           rolldownOptions: {
             resolve: { alias: webAlias, extensions: webExtensions },
@@ -93,7 +106,12 @@ export default defineConfig({
             enabled: true,
             headless: true,
             provider: playwright(),
-            instances: [{ browser: "chromium" }, { browser: "firefox" }],
+            // CI (Calder sets `CI=true`) runs them in Chromium and Firefox, other machines in Chromium
+            // only: each browser adds workers, and agents share a host. `CI=true` adds Firefox locally.
+            instances:
+              process.env.CI === "true"
+                ? [{ browser: "chromium" }, { browser: "firefox" }]
+                : [{ browser: "chromium" }],
             screenshotFailures: false,
           },
         },

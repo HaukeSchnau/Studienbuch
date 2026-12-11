@@ -67,7 +67,7 @@ export const layer = Layer.effect(Passkeys.Authenticator)(
         }).pipe(
           Effect.map(({ clientExtensionResults, response, ...credential }) => ({
             credential: { ...credential, response: { ...response }, clientExtensionResults: {} },
-            prf: bytes(clientExtensionResults.prf?.results?.first),
+            prf: Passkeys.assertedPrf(bytes(clientExtensionResults.prf?.results?.first)),
           })),
         ),
       available: Effect.tryPromise(platformAuthenticatorIsAvailable).pipe(
