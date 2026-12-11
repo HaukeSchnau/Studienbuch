@@ -1,7 +1,7 @@
 # Gerät koppeln: design (M3.keys PR 3)
 
-Draft of 11.12.2026 for Hauke, revised the same day after two review rounds (see "Changes after
-review round 1" and "round 2"). It designs "Gerät koppeln": a student whose notebook is open on
+Draft of 11.12.2026 for Hauke, revised the same day after two review rounds and a check of the
+second round's fixes (see "Changes after review round 1", "round 2" and "the check"). It designs "Gerät koppeln": a student whose notebook is open on
 one device opens it on a new one by reading a code off the new device's screen, without the
 Notfallkarte or a passkey. It builds on #229 (Geräte, "Gerät entfernen", ADR 0033), #245
 (renewing R after a removal, ADR 0036), read at `m3/key-renewal` 1db2df9b, and #215 (the app lock,
@@ -25,7 +25,8 @@ questions. The ADR draft is `m3-keys-pairing-adr.md`; it takes the next free num
   identity key, and the server relays it. Whoever serves the app's code can still take R, which
   is `encryption.md`'s code-delivery limit and holds for every unlock.
 - **The server learns no key, and can't swap or plant one except by guessing:** 2^-30 per try,
-  about one in a billion, and a code typed once gives it two tries. A wrong guess burns the code
+  about one in a billion, and a code typed once gives it two tries; each retype on another device
+  or after an app restart adds one. A wrong guess burns the code
   where the student sees it. A captured transcript is safe against a later quantum computer,
   because X-Wing's ML-KEM half protects it.
 - **Only the device that opened a pairing, or the clock, ends it.** Another sign-in to the account
@@ -42,9 +43,9 @@ questions. The ADR draft is `m3-keys-pairing-adr.md`; it takes the next free num
 - **Removing a device also removes the devices it paired** in its last seven days, unless the
   student unticks them, in the same step and with one renewal, so a stolen phone's pairings go
   with it.
-- **Two PRs.** 3a pairs by code with the QR shown and typed, and the owner check (JS only, so it
-  reaches every installed app over the air). 3b adds the camera (a native module, so a store
-  build).
+- **Two PRs.** 3a pairs by code with the QR shown and typed, and the owner check. It changes JS
+  only, but the app has no over-the-air updates until our own update server (D94, M5.16), so it
+  reaches phones with the next store build and the web at deploy. 3b adds the camera.
 
 ## Questions for Hauke
 
@@ -56,10 +57,11 @@ Each is built as recommended unless he says otherwise.
    it two tries, instead of the 2^-128 that `recovery.md`'s 56-byte QR code gave. A server that
    also has a photo of the code needs about 60 GPU-hours inside the ten minutes a code can be
    checked to swap the key (a 1% chance takes about 4 GPUs for those ten minutes), or can plant a
-   fake key. Everything else stays, including the protection against a later quantum computer.
+   fake key; a code the student types long after it left the screen gives it that whole time. Everything else stays, including the protection against a later quantum computer.
    The alternative: a long QR code for scanning, and the 13-character code only when the student
    asks for it on the new device because the old one can't scan. The mode is bound into the
-   pairing, so a scanned pairing never accepts a typed code, and scanned pairings hold at 2^-128.
+   pairing, so a scanned pairing never accepts a typed code, and scanned pairings hold at 2^-128
+   per try.
    It costs a second code format and a button, and matters only from 3b on, because 3a has no
    scanner. **Recommendation: one 13-character code.** Bluetooth pairing works at one in a
    million per attempt, and WhatsApp's typed linking code is 8 characters. Decide before 3b.
@@ -74,8 +76,8 @@ Each is built as recommended unless he says otherwise.
    The new device sends a label from a fixed list with `Pairing.open`: "<Browser> auf
    <Betriebssystem>" on the web, "Studienbuch-App auf iOS" or "auf Android" in the app. The server
    accepts only labels from that list and keeps it five minutes, and the label is inside the
-   code's fingerprint, so the server can't change it. Better Auth already stores each session's
-   user agent, which says as much, so the label tells the server nothing new. It proves nothing
+   code's fingerprint, so the server can't change it. The server receives this coarse label as the
+   device chose it; Better Auth's stored user agent says about as much. It proves nothing
    against a modified app, but it stops the likely phishing case: someone who knows Lena's
    password sends her a code from their laptop, and her phone asks about Windows while she holds
    her iPad. WhatsApp shows the name and place of the device it links.
@@ -88,8 +90,9 @@ Each is built as recommended unless he says otherwise.
 5. **"Gerät entfernen" removes the devices that device paired, too.** When Lena removes her lost
    phone, the sheet lists every device the phone paired in its last seven days, and the devices
    those paired, ticked: "Auch entfernen: Chrome auf Windows, von diesem Gerät gekoppelt am
-   11.12." The server removes all of them in the same step, except the ones she unticked,
-   including one the phone paired after the sheet opened. Without it, a thief who paired their
+   11.12." The server removes them in the same step, except the ones she unticked; if the phone
+   paired another device after the sheet opened, the sheet refreshes first. The device Lena is
+   holding is never on the list: if the phone paired it, it stays, and she signs it out herself. Without it, a thief who paired their
    laptop from the stolen phone keeps the notebook through the renewal, because the renewal seals
    to every device still signed in. `recovery.md` already does the same for Notfallkarten and
    passkeys the lost device added. Two limits: the list comes from the server, so it helps only
@@ -97,6 +100,43 @@ Each is built as recommended unless he says otherwise.
    ("Kurz bestätigen") has a session the server can't link to the pairing, as ADR 0036 concedes
    for a thief who holds R and signs in again. Alternatives: list them unticked, or don't list
    them and rely on the alert. **Recommendation: list them, ticked.**
+
+## Changes after the check of round 2's fixes
+
+A check of the round-2 fix commit (GPT 6.2 Sol at high, `reviews/pairing-design-r2-check.md`)
+found two more blockers, six shoulds and a nit, all in that commit's new mechanisms. Fixed:
+
+- **The ten minutes rested on the server's expiry (blocker).** The new device took its display
+  deadline from `open`'s answer, so an operator could keep a code on screen for an hour. Now the
+  new device hides a code five minutes after it made it, by its own clock, whatever the server
+  says, and the old device checks its five minutes before the comparison and again before it
+  seals or retries.
+- **A paired device could survive through a signed-out one (blocker).** With A pairing B and B
+  pairing C, B signing out cut the chain. The removal now walks the account's seven-day pairing
+  events through ended sessions, then ends the live ones.
+- **The removal could end a device the student never saw, or her own (should).** It now compares
+  the live candidates with the list the sheet showed and answers `Changed` so the sheet refreshes,
+  and it never ends the caller's own session, as `SignedInDevices.remove` already refuses.
+- **`Keys.state` could mix two moments (should).** It reads the records and the renewal flag
+  separately, so a rotation between the reads looks like "newest is g, nothing due". 3a makes it
+  read in one transaction under the account lock for share.
+- **After "Gesendet", nobody re-offers (should).** When a renewal clears an offer the new device
+  hadn't received, `wait` tells it, and it asks for a new code; an old device still on its screen
+  retries with the same code after `Stale`.
+- **3a doesn't ship over the air (should).** `apps/app/app.config.ts` sets `updates.enabled: false`
+  until D94's update server (M5.16). 3a is a store release, and it needs #215 from main as well as
+  #245.
+- **Restarts were left out of the counts (should).** A restarted app forgets its attempts and their
+  start time, so each retype after a restart, or on another device, is one more try. The summary,
+  section 1 and section 10 now say so.
+- **Real entries don't reliably reveal a plant (should).** The server can feed a planted device a
+  consistent empty notebook whatever the real one holds. Section 10 now says detection isn't
+  guaranteed.
+- **The label is the device's choice (nit).** The design says the server receives a coarse label
+  the device chose.
+
+The check confirmed the signed offer, the scan and typed modes, and the search figures (four GPUs
+for ten minutes give 1.1%, one GPU for a day 33%).
 
 ## Changes after review round 2
 
@@ -315,7 +355,8 @@ the native app would take 256 to 512 MiB, which the browser path can't afford: n
 browser sets the bound. 64 MiB with one pass is above OWASP's minimum (46 MiB, one pass).
 
 What a search for a matching key costs at 64 MiB, inside the ten minutes a code can be checked
-(five on the new device's screen, then five from its first entry on the old device):
+(five on the new device's screen by its own clock, then five from its first entry on the old
+device):
 
 - **CPU:** about 40 ms per evaluation per core (the M1 simulator's native figure), so 2^30
   evaluations take about 12,000 core-hours: 72,000 cores for ten minutes, or 720 cores for a 1%
@@ -363,7 +404,8 @@ sequenceDiagram
   `packages/sync/src/server/Events.ts` does for pokes, and each wait takes its own pairing's
   notifications. It first sends an offer that's already there, so a device that reconnects misses
   nothing. It sends an offer only while its generation is the newest, no renewal is due, and both
-  sessions last.
+  sessions last. When a renewal clears an offer the new device hadn't received, it tells the new
+  device, which asks for a new code.
 - **Only the opener or the clock ends a pairing.** The session that opened it can replace it with
   a new code ("Neuen Code zeigen") or close it; nothing else frees the slot before it expires.
   Another session's `open` gets `Busy` with the time the slot frees. A removal or sign-out of the
@@ -373,20 +415,23 @@ sequenceDiagram
   opener is still signed in and isn't the caller. A code from a classmate's device finds no
   pairing of Lena's account with a matching fingerprint, so her phone can't give her key to
   someone else by mistake. The server enforces the same account on `offer`.
-- **The old device checks a code once, and only while it's fresh.** It runs one attempt per code:
+- **The old device checks a code once, and only while it's fresh.** It runs one attempt per code,
+  keyed by the parsed code and kept for the app's lifetime, across leaving and reopening the screen:
   a second submission of the same code, at the same moment or later, joins that attempt or is
   refused once it compared. Network retries of `find` are fine until the comparison; afterwards,
   retries of the offer reuse the checked key and pairing id and never call `find` again. The
-  attempt ends five minutes after the code's first entry on that device, by its own clock; after
-  that it refuses the code. A mismatch ends the code on that device and asks for a new code on
-  the new device. The attempts live in memory, so an app restart inside those five minutes can
-  give a swapping server one more 2^-30 try for that code, which we accept rather than store codes
-  on the device.
+  attempt ends five minutes after the code's first entry on that device, by its own clock, checked
+  before the comparison and again before it seals or retries; after that it refuses the code. A
+  mismatch ends the code on that device and asks for a new code on the new device. The attempts
+  live in memory, so a restarted app has forgotten them and their start time: a student who types
+  the same code again after a restart gives a swapping server one more 2^-30 try, as does typing it
+  on a second device. We accept that rather than store codes on the device.
 - **The old device catches up first.** It runs `NotebookKeys.reconcile` (#245): it renews R if a
   removal made that due and picks up a newer generation from its own seal. It offers only at the
   newest generation, signed with that generation's AIK, and the server refuses any other (`Stale`).
 - **The new device checks what it received, once.** It marks its one opening before it starts,
-  opens the offer with `dk` and `psk`, reads `Keys.state`, and accepts R only if the offer's
+  opens the offer with `dk` and `psk`, reads `Keys.state` (one consistent read, see section 6),
+  and accepts R only if the offer's
   generation is the newest, no renewal is due, and R derives that record's identity and sealing
   keys. A device that already holds a key record, as one behind a renewal does, also requires the
   chain of links from that record to the new one (`recovery.md` section 1). If any of that fails,
@@ -408,9 +453,9 @@ already says. That is activity metadata of the kind the privacy claim already na
 | The server tries to | It needs | What happens |
 | --- | --- | --- |
 | read R from an offer sealed to the new device's key | `dk` | impossible: `dk` never leaves the new device's memory |
-| swap in its own key and read R | a key whose fingerprint matches `commit` without knowing `psk` | 2^-30 per comparison on each old device the code is typed into; a miss shows "Dieser Code passt nicht" and burns the code; a hit gives R after an offline search for `psk` |
+| swap in its own key and read R | a key whose fingerprint matches `commit` without knowing `psk` | 2^-30 per comparison: one per running app on each old device the code is typed into; a miss shows "Dieser Code passt nicht" and burns the code there; a hit gives R after an offline search for `psk` |
 | plant its own R on the new device | `psk` | 2^-30 for the new device's one opening per code; a miss ends the code and the new device asks for a new one |
-| both on the same code | | a code typed once on one old device gives two tries, about 2^-29 |
+| both on the same code | | a code typed once on one old device gives two tries, about 2^-29; each retype after an app restart or on another device adds one |
 | relabel the new device | to change the label | the old device's check fails: the label is in the fingerprint |
 | replay an earlier offer | `dk` and `psk` of that pairing | fails: every pairing has its own `ek`, `psk` and id |
 | hand over an older generation | the old device to be behind | the new device refuses any generation but the newest it sees, and a device that holds a record follows the chain from it; hiding the newest from both devices is the rollback `recovery.md` concedes until key transparency |
@@ -422,7 +467,7 @@ already says. That is activity metadata of the kind the privacy claim already na
 | --- | --- | --- |
 | someone who sees the code, without the password | anything | nothing: every call needs a session of Lena's account |
 | someone with the password who sees the code | open their own pairing in its place | `Busy`, even after signing the new device out or removing another device to force a renewal |
-| the same, if the slot rule had a bug, or Lena typed the code after its screen closed | grind a key that matches | 2^30 Argon2id evaluations before the old device checks the code |
+| the same, if the slot rule had a bug, or Lena typed the code after its screen closed | grind a key that matches | 2^30 Argon2id evaluations before the old device checks the code; a late-typed code gives them the time until then |
 | someone with the password, without the code | post an offer, or open a pairing before Lena's new device | an offer needs the AIK signature, so it's refused; an early pairing makes Lena's new device show "busy" and no code, and changing the password ends it within five minutes |
 | someone with the password who finds Lena's unlocked phone | type their laptop's code into it | the phone asks for Face ID or the screen lock first; a browser has no such check (question 2) |
 | the operator with a photo of the code | plant its own R | works without a search; whether Lena notices depends on her notebook (section 10) |
@@ -493,7 +538,7 @@ protocol, and the device that gives the key is the one that looks at the other's
 
 | Case | Old device shows | New device shows | Why it's safe |
 | --- | --- | --- | --- |
-| **Expired code** (over five minutes, or the new device left the screen) | "Kein Gerät wartet aufs Koppeln. Zeig auf dem neuen Gerät einen neuen Code." | "Der Code ist abgelaufen." [Neuen Code zeigen] | the pairing is gone; a new code is a new `ek`, `psk` and pairing. The new device hides the code a few seconds before the server's expiry, timed by its own clock from `open`'s answer |
+| **Expired code** (over five minutes, or the new device left the screen) | "Kein Gerät wartet aufs Koppeln. Zeig auf dem neuen Gerät einen neuen Code." | "Der Code ist abgelaufen." [Neuen Code zeigen] | the pairing is gone; a new code is a new `ek`, `psk` and pairing. The new device hides the code five minutes after it made it, by its own clock, or earlier if the server's expiry comes first |
 | **A code entered on the old device over five minutes ago** | "Dieser Code ist zu alt. Zeig auf dem neuen Gerät einen neuen Code." | | the old device's own clock bounds how long a server can stall it while it searches |
 | **Code from another account** (a classmate's device, or the new device signed in to the wrong account) | "Auf deinem Konto wartet kein Gerät aufs Koppeln. Ist das neue Gerät mit deinem Konto angemeldet?" | keeps waiting, with "Angemeldet als …" under the code | `find` answers only the old device's own account, and `offer` checks it again; nothing was compared, so the code isn't burned |
 | **A typo** | "Prüf die Zeichen." | keeps waiting | the check symbol fails on the old device, which sends nothing |
@@ -511,7 +556,8 @@ protocol, and the device that gives the key is the one that looks at the other's
 | **A forged or garbage offer** | | | the server refuses an offer without the generation's AIK signature, so it never reaches the new device |
 | **An offer that doesn't open** (an operator's plant attempt) | | "Das hat nicht geklappt. Zeig einen neuen Code." | the new device wipes `dk` and `psk` first, then closes the pairing, and never opens a second offer for that code |
 | **The offering device is removed before the new device got the offer** | | keeps waiting until the code expires | an offer counts only while the session that made it lasts; the `paired` event already names the new device, so the removal takes it too |
-| **A device was removed meanwhile** (renewal due) | reconciles, renews, offers again at g+1 with the same code | waits on, then gets the g+1 offer | `offer` refuses and `wait` holds back an offer while a renewal is due; `rotate` clears the older offer and keeps the pairing. If the new device had already opened the g offer, it finds g+1 newest and asks for a new code |
+| **The device being removed pairs another one while the sheet is open** | the sheet refreshes and shows it, ticked | | `Devices.remove` answers `Changed` when the live candidates differ from what the sheet showed |
+| **A device was removed meanwhile** (renewal due) | if still on its screen: reconciles, renews, offers again at g+1 with the same code | gets the g+1 offer; or, if the old device had already left, "Dein Notizbuch hat gerade einen neuen Schlüssel bekommen. Zeig einen neuen Code." | `offer` refuses and `wait` holds back an offer while a renewal is due; `rotate` clears the older offer, keeps the pairing and tells the waiting new device. If the new device had already opened the g offer, it finds g+1 newest and asks for a new code |
 | **The old device is behind** (renewed elsewhere, couldn't catch up) | "Öffne zuerst dein Notizbuch auf diesem Gerät." | waits | an old device offers only R it can show to be the newest |
 | **Renewal between the new device's claim and its wrapper** | | "Dein Notizbuch hat auf einem anderen Gerät einen neuen Schlüssel bekommen" (existing notice), unlock again | `addWrapper` refuses a wrapper of an older generation; the window is one round trip, and only a removal opens it |
 
@@ -572,8 +618,8 @@ The server deploys first, and the app one release back must keep working.
 | An app one release back removes a device | `keep` in `Devices.remove` | the server removes only the device it names, as before; the alert and Geräte still show a paired device, which can be removed on its own |
 | Either, against the new server | | the `Pairing` group and `pairing_session` are new; `Devices.Device` gains an optional `pairedBy` and `Devices.remove` an optional `keep`, which old apps don't send; `Keys.State` doesn't change; `recovery_event` gains a kind and two columns that no client reads yet, so PR 4 must decode unknown kinds as "other" |
 | The new app against a rolled-back server | | the `Pairing` calls fail as unknown, and both screens say "Koppeln geht gerade nicht"; a rolled-back server ignores `keep` and removes only the device, which the app then shows by listing the paired devices still in Geräte; the migration only adds a table and two nullable columns |
-| A binary without 3b | the camera | the app fingerprint changes with `expo-camera`, so 3b's JS reaches only new binaries; older ones keep 3a's typed path |
-| A binary without quick-crypto's Argon2id or #215's owner check | | none: quick-crypto 1.1.9, which has Argon2id, is in every build since M0-WP-12 (28.10.), #215 is on main, and an update reaches only binaries with the same native modules; the crypto self-test (`CryptoSelfTest.ts`) gains an Argon2id vector all the same |
+| A binary without 3b | the camera | it keeps 3a's typed path; 3b is a store build anyway |
+| A binary without quick-crypto's Argon2id or #215's owner check | | none: the app has no over-the-air updates (`updates.enabled: false` until D94's update server, M5.16), so 3a reaches phones only in a store build, which has quick-crypto 1.1.9 (in every build since M0-WP-12, 28.10.) and #215 (on main); the crypto self-test (`CryptoSelfTest.ts`) gains an Argon2id vector all the same |
 
 ## 6. Server: table and calls
 
@@ -593,6 +639,10 @@ The server deploys first, and the app one release back must keep working.
 "Lasts" means what `KeyStore.listed` already means for device wrappers: an `auth_session` row with
 that id whose `expiresAt` is in the future, read in the transaction that relies on it.
 
+`Keys.state` (#245's `KeyStore.state`) reads the records, the wrappers and the renewal flag in one
+transaction under the account lock for share, so a rotation can't land between them and make "g
+is newest, nothing due" look true after g+1 committed.
+
 `recovery_event` gains `by_session` and `for_session` (nullable text). A `paired` event
 (method `pairing`) sets both: the offering session and the opening one. Since only a device
 holding R can make an offer, the event means that such a device authorized one; the new device
@@ -605,11 +655,11 @@ may still fail before it opens the notebook.
 | `Pairing.open({ ephemeralKey, label })` → `{ id, expiresAt }` | new | live session; signed in during the last `Keys.freshSignInMinutes` (`NotFresh`); the label is on the list (`Invalid`); if the account has an unexpired pairing that another session opened, whether that session lasts or not: `Busy { until }`; if the caller opened it: replaces it (new id, key, label and expiry, offer cleared); otherwise inserts |
 | `Pairing.find()` → `{ id, ephemeralKey, label, expiresAt } \| null` | old | live session; the account's unexpired pairing whose opener lasts and isn't the caller, without an offer that counts |
 | `Pairing.offer({ id, offer })` | old | live session of the same account, not the opener; unexpired and its opener lasts (`Expired`); no offer that counts from another session (`Taken`; the same session's repeat succeeds); `offer.generation` is the newest and no renewal is due (`Stale`); `sig` verifies under that generation's AIK over `info` rebuilt from the account, the pairing id, the generation, the stored key and label (`Invalid`); lengths and format; writes the offer, `offered_by_session` and the `paired` event, and notifies, in one transaction |
-| `Pairing.wait({ id })` → stream of `Offer` | new | the caller opened it; sends the offer once one counts and, in the same read, its generation is the newest, no renewal is due and both sessions last, also one that came first; ends at expiry or when the row goes |
+| `Pairing.wait({ id })` → stream of `Offer \| Withdrawn` | new | the caller opened it; sends the offer once one counts and, in the same read, its generation is the newest, no renewal is due and both sessions last, also one that came first; sends `Withdrawn` when a renewal cleared an offer it hadn't sent; ends at expiry or when the row goes |
 | `Pairing.close({ id })` | new | the caller opened it; deletes it |
-| `Keys.rotate` (changed) | | clears the account's pairing offer in its transaction, and keeps the pairing |
+| `Keys.rotate` (changed) | | clears the account's pairing offer in its transaction, keeps the pairing, and notifies its wait |
 | `Devices.list` (changed) | | each device gains `pairedBy`: the session that paired it and when, from `paired` events of the last seven days |
-| `Devices.remove({ id, keep? })` (changed) | | as today, and when `keep` is present: in the same transaction under the exclusive account lock, also ends every live session that `id` paired in its last seven days, and the sessions those paired, except those in `keep`; one renewal due for all of them |
+| `Devices.remove({ id, shown?, keep? })` (changed) | | as today, and when `shown` is present: in the same transaction under the exclusive account lock, follows the account's `paired` events of the last seven days from `id`, through sessions that have ended, to the live sessions they reach, without the caller's own; if one of those isn't in `shown`, answers `Changed { candidates }` and ends nothing; otherwise ends `id` and the candidates not in `keep`, with one renewal due for all of them |
 
 `offer` takes the account lock and the newest key for share, as `addWrapper` does, so it queues
 behind `Keys.rotate` and `Devices.remove`, which hold the lock exclusively. Better Auth's own
@@ -629,13 +679,15 @@ offline, and an offer needs a device that holds R. `fetchSeals`'s limit counts o
   sign-in is older than ten minutes. `Busy` shows the time the slot frees.
 - **Old device.** Geräte gains "Gerät koppeln". Its screen has the field `XXXX-XXXX-XXXXX`
   everywhere and the scanner on iOS and Android (3b), then the question with the device's label,
-  the owner check (native, from 3a on), and "Gesendet. Das neue Gerät öffnet jetzt dein
+  the owner check (native, from 3a on; nothing is sent without it passing), a check that the
+  attempt's five minutes haven't run out, and "Gesendet. Das neue Gerät öffnet jetzt dein
   Notizbuch." Geräte lists the new device by its name once it has written it, with "gekoppelt von
   …" for seven days.
 - **Gerät entfernen.** The sheet lists the devices the device being removed paired in its last
-  seven days, and the devices those paired, ticked (question 5). One `Devices.remove` sends the
-  device and the unticked ones as `keep`; the server removes the rest, including any paired after
-  the sheet opened, and the renewal that follows runs once and seals to none of them.
+  seven days, and the devices those paired, ticked (question 5); the device in hand is never on
+  it. One `Devices.remove` sends what the sheet showed (`shown`) and what the student unticked
+  (`keep`). On `Changed` the sheet refreshes with the new device ticked; otherwise the server
+  removes them in one step, and the renewal that follows runs once and seals to none of them.
 - **Where the code lives.**
   - `packages/e2ee/src/pairing/Pairing.ts`: the code, the check symbol, the fingerprint, sealing,
     signing and opening the offer; `wire/Pairing.ts`; `format/Base32.ts` (Crockford, shared with
@@ -674,14 +726,19 @@ Each guards behavior someone relies on, at the lowest layer that fails without i
   nor sent by `wait`, and `wait` holds back an offer while a renewal is due; `rotate` clears the
   offer and keeps the pairing; `wait` sends an offer that came first and one that comes later,
   driven by a `Deferred`, and ends at expiry on the `TestClock`; `Devices.list` answers
-  `pairedBy` for seven days; `Devices.remove` with `keep` ends a session paired after the caller
-  listed them, follows a second pairing, spares the kept ones and makes one renewal due.
+  `pairedBy` for seven days; `Devices.remove` with `shown` follows a chain of three pairings,
+  also through a signed-out middle device, answers `Changed` for a device paired after the sheet
+  was read, never ends the caller's session, spares the kept ones and makes one renewal due;
+  `Keys.state` gives a consistent answer when a rotation commits during it; `rotate` makes `wait`
+  send `Withdrawn`.
 - **App (`NotebookKeys` with `KeyServerTesting`).** Pairing adopts R at the newest generation;
   an offer one generation behind, or a state with a renewal due, leaves the device locked and
   asks for a new code; a second offer after a failed one is never opened, and `dk` and `psk` are
   gone before the next call; a device that holds a record refuses a key whose chain doesn't link
   from it; a typo makes no call; the same code submitted twice at once compares once; a code
-  entered over five minutes ago is refused; a second `find` with a compared code never happens,
+  entered over five minutes ago is refused, also when the five minutes run out during the
+  question; the new device hides its code after five minutes even when the server's expiry is
+  later; a second `find` with a compared code never happens,
   and an offer retry reuses the checked key; a public computer adopts without a seed; a device
   behind a renewal pairs and sends its wrapper again.
 - **Mutation checks.** Dropping `psk` from `k` fails the forged-offer test; skipping the
@@ -705,9 +762,11 @@ Each guards behavior someone relies on, at the lowest layer that fails without i
    `rotate` clearing offers, the expiry sweep deleting pairings, the event, `pairedBy`, `keep`
    and the removal sheet's list, both screens with the QR code shown and typed, the owner check
    through #215's module, `QrCode`, the scenario and its E2E test, the atlas, this ADR, and
-   `recovery.md`'s and `encryption.md`'s pairing text. JS only: it ships over the air to every
-   installed app. Stacked on #245 (it needs `key_renewal`, the wrapper binding and `rotate`).
-   Effort xhigh, review budget 5 (encryption).
+   `recovery.md`'s and `encryption.md`'s pairing text, and `Keys.state`'s one-transaction read.
+   JS only, but a store release: the app has no over-the-air updates until M5.16 (D94), so phones
+   get it with the next store build and the web at deploy. Stacked on #245 (it needs
+   `key_renewal`, the wrapper binding and `rotate`), with #215 from main. Effort xhigh, review
+   budget 5 (encryption).
 2. **3b, `m3/pairing-scan`: scan with the camera.** `expo-camera` and its config plugin with the
    permission text ("Studienbuch liest mit der Kamera den Code zum Koppeln. Kein Bild verlässt
    dein Gerät."), the scanner adapter. A store build. Before it starts, Hauke's answer to question
@@ -722,7 +781,8 @@ scanner.
 ## 10. What this leaves out
 
 - **A server that attacks actively** gets one 2^-30 try per comparison on an old device and one
-  per opening on the new device, two for a code typed once, and can still withhold the newest
+  per opening on the new device, two for a code typed once, one more for each retype after an app
+  restart or on another device, and can still withhold the newest
   generation from both devices (rollback), as `recovery.md` concedes. Key transparency remains
   the fix.
 - **The server with a photo of the code** can plant its own R and key chain on the new device
@@ -730,22 +790,25 @@ scanner.
   `Keys.state`, which that server answers. A device that already held a key record refuses a
   chain that doesn't link from it, but a first device has nothing to check against. Whether the
   student notices depends on her notebook: with real entries the new device can't read them and
-  shows a broken notebook; with an empty one, as after a fresh start, it looks like a normal
-  unlock, and what she writes there goes to the operator until her other devices or a renewal
-  show the split. Swapping the key instead, which gives the operator the real R, costs 2^30
+  shows a broken notebook, unless the operator also withholds them and serves a consistent empty
+  one, which it can. So detection isn't guaranteed: an unreadable or missing entry may give the
+  plant away, and otherwise what she writes there goes to the operator. Swapping the key instead, which gives the operator the real R, costs 2^30
   Argon2id evaluations inside about ten minutes (section 1). Both need the operator and a camera
   in the room.
 - **A code typed after its screen closed** gives someone who copied it the whole time until then
-  to search for a matching key, about 1.7% per GPU-hour. The old device's question tells the
-  student to type only what's on the new device's screen.
+  to search for a matching key, about 1.7% per GPU-hour. The new device takes a code off its
+  screen after five minutes by its own clock, and the old device's question tells the student to
+  type only what's on the new device's screen.
 - **Whoever ships the app's code can take R.** On the web the code is typed into JavaScript the
-  operator serves, and over-the-air updates do the same for the native app. That is
+  operator serves, and a store build, or later an over-the-air update (D94), does the same for the
+  native app. That is
   `encryption.md` section 1's code-delivery limit, which holds for every unlock.
 - **Someone with the password can block pairing** by opening a pairing first, five minutes at a
   time. Lena's new device says so and suggests changing the password, which ends their session.
 - **The removal's list of paired devices** comes from the server, so it helps only while the
   server is honest (ADR 0026's caveat), and it loses a paired device that signed in again, whose
-  new session the server can't link to the pairing. That is ADR 0036's limit for anyone who holds
+  new session the server can't link to the pairing. A device the removed one paired that is the
+  student's own device in hand is never removed by it. That is ADR 0036's limit for anyone who holds
   R and a login: they can come back on a fresh session before the renewal. The `paired` alert
   and Geräte still show the device.
 - **A student who approves someone else's device** after the question, the owner check and the
@@ -768,8 +831,9 @@ scanner.
 
 ## Sources
 
-- Review rounds: `agent-notes/rewrite/reviews/pairing-design-r1.md` (Opus 5.5) and
-  `pairing-design-r2.md` (GPT 6.2 Sol).
+- Review rounds: `agent-notes/rewrite/reviews/pairing-design-r1.md` (Opus 5.5),
+  `pairing-design-r2.md` and `pairing-design-r2-check.md` (GPT 6.2 Sol).
+- `apps/app/app.config.ts` on main: `updates: { enabled: false }` until D94's update server.
 - Argon2id measurements: `/srv/agent-share/pairing-argon2/measurements.md` on dev-hauke, with the
   Hermes entry (`argon2-bench.js`) that ran inside the a11y-alerts release builds on the pool's
   Pixel 7a emulator and iPhone 16 simulator, and the browser page above. The check symbol's

@@ -155,14 +155,14 @@
 <body>
 
 <h1>Gerät koppeln</h1>
-<p class="lead">M3.keys PR 3, design for Hauke, revised after two review rounds. The new device shows a 13-character code; a device that already holds the notebook's key scans it or types it, and sends the key through our server, which can't read it.</p>
+<p class="lead">M3.keys PR 3, design for Hauke, revised after two review rounds and a check of the second round's fixes. The new device shows a 13-character code; a device that already holds the notebook's key scans it or types it, and sends the key through our server, which can't read it.</p>
 
 <div class="summary">
   <div class="box"><b>One code, two ways to read it</b><span>QR and text are the same 13 characters. Phones scan, browsers type. The last one catches typos.</span></div>
-  <div class="box"><b>The server relays, and learns no key</b><span>It sees a one-time public key and a signed offer it can't open. An attack is about 1 in a billion per try, two tries for a code typed once, and a miss burns the code.</span></div>
+  <div class="box"><b>The server relays, and learns no key</b><span>It sees a one-time public key and a signed offer it can't open. An attack is about 1 in a billion per try, two tries for a code typed once (one more per retype), and a miss burns the code.</span></div>
   <div class="box"><b>Only the opener or the clock ends a pairing</b><span>Someone with the password and a view of the code gets "busy", and a matching key costs 2<sup>30</sup> Argon2id hashes.</span></div>
   <div class="box"><b>Only R moves</b><span>R at the newest generation; the new device makes its own wrapper, as after a card unlock.</span></div>
-  <div class="box"><b>Two PRs</b><span>3a: shown and typed, with the owner check, JS only. 3b: camera, a store build.</span></div>
+  <div class="box"><b>Two PRs</b><span>3a: shown and typed, with the owner check, in the next store build (no over-the-air updates yet). 3b: camera.</span></div>
 </div>
 
 <div class="tabs" id="tabs">
@@ -268,7 +268,7 @@
 <section data-tab="prs">
 <h2>PR split</h2>
 <div class="prs">
-  <div class="box"><b>3a · Gerät koppeln by code <span class="pill">JS only</span></b><span class="small">e2ee code, check character, Argon2id fingerprint and offer with vectors, shared Crockford module, <code>Pairing</code> API, <code>pairing_session</code> with its one-slot rule, <code>rotate</code> clearing offers, waits on <code>LISTEN</code>, <code>pairedBy</code>, <code>keep</code> and the removal sheet's list, the offer signature, the owner check through #215's module, both screens with the QR shown and typed, <code>QrCode</code> in packages/ui, E2E with <code>?device=a/b</code>, ADR, atlas. Stacked on #245. Review budget 5.</span></div>
+  <div class="box"><b>3a · Gerät koppeln by code <span class="pill">store build</span></b><span class="small">A store release (no over-the-air updates until M5.16). e2ee code, check character, Argon2id fingerprint and offer with vectors, shared Crockford module, <code>Pairing</code> API, <code>pairing_session</code> with its one-slot rule, <code>rotate</code> clearing offers, waits on <code>LISTEN</code>, <code>pairedBy</code>, <code>keep</code> and the removal sheet's list, the offer signature, the owner check through #215's module, both screens with the QR shown and typed, <code>QrCode</code> in packages/ui, E2E with <code>?device=a/b</code>, ADR, atlas. Stacked on #245. Review budget 5.</span></div>
   <div class="box"><b>3b · Scan with the camera <span class="pill">store build</span></b><span class="small"><code>expo-camera</code> and its permission text, scanner adapter in <code>infra/camera</code>. Question 1 decides what the QR carries. Legal thread: does the notice need a camera line? Device check on a real phone.</span></div>
   <div class="box"><b>PR 4 · Alerts and mail</b><span class="small">Shows the <code>paired</code> event on the other devices and in the email. Decodes unknown event kinds as "other".</span></div>
 </div>
@@ -277,7 +277,7 @@
 
 <section data-tab="review">
 <h2>Changes after review round 2</h2>
-<p class="small">GPT 6.2 Sol at high asked for changes: four blockers, four shoulds, a nit. All fixed.</p>
+<p class="small">GPT 6.2 Sol at high asked for changes: four blockers, four shoulds, a nit. All fixed. A check of those fixes (Sol again) found two more blockers and six shoulds in the new mechanisms, also fixed: the PC's five minutes no longer rest on the server's clock, the removal follows pairings through signed-out devices and refreshes the sheet instead of removing unseen devices, <code>Keys.state</code> reads in one transaction, a withdrawn offer asks for a new code, and 3a is a store release because the app has no over-the-air updates yet.</p>
 <div class="fx">
   <div class="box"><b class="id">B1</b><b style="display:inline">A copied code had no authenticated expiry</b><span class="sev block">blocker</span>
     <p class="small">The old device checks a code only within five minutes of its first entry, by its own clock, so a stalling server gets about ten minutes in all. A code typed after its screen closed gives a copier the time until then, which the design says. No clock-based deadline in the code: it would fail pairings between devices whose clocks differ.</p></div>
@@ -509,11 +509,11 @@
     { tag: 'attack', label: 'Password and a photo of the code', odds: 'closed',
       needs: 'Lena\'s password, a view of the code, and their own device where the iPhone looks for it.',
       O: '"Dieser Code passt nicht" or "Kein Gerät wartet", depending on what they tried.', N: 'Keeps waiting.',
-      why: 'Their open gets "busy": only the PC\'s session or the clock ends the pairing. Signing the PC out or removing another device to force a key renewal doesn\'t free the slot. If the slot rule ever failed, a key matching the code still costs 2<sup>30</sup> Argon2id hashes inside five minutes.' },
+      why: 'Their open gets "busy": only the PC\'s session or the clock ends the pairing. Signing the PC out or removing another device to force a key renewal doesn\'t free the slot. If the slot rule ever failed, a key matching the code still costs 2<sup>30</sup> Argon2id hashes within about ten minutes.' },
     { tag: 'attack', label: 'Server swaps the key', odds: '2^-30 per try',
       needs: 'A one-time key of its own whose fingerprint matches the code. It doesn\'t know psk, so it can\'t compute any fingerprint.',
       O: '"Dieser Code passt nicht zum wartenden Gerät. Zeig auf dem neuen Gerät einen neuen Code." Nothing leaves the iPhone.', N: 'Keeps waiting; Lena shows a new code.',
-      why: 'The iPhone compares a code once, within five minutes of its entry. The check character already ruled out a typo, so a mismatch burns the code where Lena sees it. Together with a plant attempt on the PC, a code typed once gives the server two tries, about 2<sup>-29</sup>. A swap that passed would give it R.' },
+      why: 'The iPhone compares a code once, within five minutes of its entry. The check character already ruled out a typo, so a mismatch burns the code where Lena sees it. Together with a plant attempt on the PC, a code typed once gives the server two tries, about 2<sup>-29</sup>; typing it again after an app restart or on another device adds one each. A swap that passed would give it R.' },
     { tag: 'attack', label: 'Server fakes an offer', odds: '2^-30 per try',
       needs: 'psk, to derive the key that protects R. It can encrypt to the public key, but that isn\'t enough.',
       O: 'Nothing.', N: '"Das hat nicht geklappt. Zeig einen neuen Code." The key and psk are wiped first.',
@@ -524,16 +524,16 @@
       why: 'Brute-forcing psk doesn\'t help without the X-Wing shared secret. A later quantum computer doesn\'t help either: X-Wing holds while ML-KEM holds.' },
     { tag: 'attack', label: 'Server with a photo of the code', odds: 'plant, or 60 GPU-h',
       needs: 'Someone in the room with a camera, working for the operator.',
-      O: '', N: 'A planted key: a broken notebook if it had entries, a normal-looking one if it was empty.',
-      why: 'With psk it can plant its own R on a first device; a device that already held a key record refuses a chain that doesn\'t link from it. Swapping in its own key to get the real R costs 2<sup>30</sup> Argon2id hashes within about ten minutes. Whoever ships the app\'s code can take R anyway (encryption.md\'s code-delivery limit).' },
+      O: '', N: 'A planted key: perhaps a broken notebook, perhaps a normal-looking empty one.',
+      why: 'With psk it can plant its own R on a first device; a device that already held a key record refuses a chain that doesn\'t link from it. It can serve the planted device a consistent empty notebook, so missing entries may give it away but needn\'t. Swapping in its own key to get the real R costs 2<sup>30</sup> Argon2id hashes within about ten minutes; a code typed long after it left the screen gives it that whole time. Whoever ships the app\'s code can take R anyway (encryption.md\'s code-delivery limit).' },
     { tag: 'attack', label: 'Stolen phone pairs a laptop', odds: 'listed on removal',
       needs: 'Lena\'s unlocked phone, and the thief\'s laptop signed in with her password.',
       O: 'The thief approves on the phone.', N: 'The laptop gets the notebook.',
-      why: 'When Lena removes the phone, the server also removes every device the phone paired in its last seven days, and the devices those paired, in the same step, unless she unticks them; one renewal seals to none of them. An offer the laptop hadn\'t picked up yet stops counting the moment the phone\'s session ends. Limit: a laptop that signed in again since has a session the server can\'t link to the pairing (ADR 0036).' },
+      why: 'When Lena removes the phone, the server also removes every device the phone paired in its last seven days, and the devices those paired, even through a device that signed out, in the same step, unless she unticks them; one renewal seals to none of them. If the phone paired another device while the sheet was open, the sheet refreshes first. The device in her hand is never removed this way. An offer the laptop hadn\'t picked up yet stops counting the moment the phone\'s session ends. Limit: a laptop that signed in again since has a session the server can\'t link to the pairing (ADR 0036).' },
     { tag: 'attack', label: 'Password and Lena\'s unlocked phone', odds: 'owner check',
       needs: 'Lena\'s password for their laptop, and her phone unlocked in front of them.',
       O: 'Face ID or the screen lock before "Hinzufügen".', N: '',
-      why: 'The owner check ships in 3a with #215\'s module. A browser has no such check (question 2).' },
+      why: 'The owner check ships in 3a with #215\'s module, and nothing is sent until it passes. A browser has no such check (question 2).' },
     { tag: 'attack', label: 'Code sent by someone else', odds: 'needs Lena to approve',
       needs: 'Lena\'s password (to sign their laptop in fresh) and Lena to type their code into her phone.',
       O: '"Chrome auf Windows hinzufügen?" while she holds her iPad; then Face ID.', N: 'Their laptop would get the notebook if she approves.',
@@ -545,7 +545,7 @@
     { tag: 'failure', label: 'Code entered long ago', odds: '5 minutes',
       needs: '',
       O: '"Dieser Code ist zu alt. Zeig auf dem neuen Gerät einen neuen Code."', N: '',
-      why: 'The iPhone checks a code only within five minutes of its first entry, by its own clock, so a server can\'t stall it while it searches for a matching key.' },
+      why: 'The iPhone checks a code only within five minutes of its first entry, by its own clock, before comparing and again before sending, so a server can\'t stall it while it searches for a matching key. The PC takes a code off its screen after five minutes by its own clock, whatever the server says.' },
     { tag: 'failure', label: 'Another device is pairing', odds: 'up to 5 minutes',
       needs: '',
       O: '', N: '"Auf deinem Konto wartet schon ein anderes Gerät aufs Koppeln. Versuch es nach 14:07 nochmal. Warst du das nicht, ändere dein Passwort."',
@@ -564,7 +564,7 @@
       why: 'The offer stays in the pairing until it is closed or expires, and offer is idempotent per session. If the new device restarts, its private key is gone, and it shows a new code.' },
     { tag: 'failure', label: 'A device was removed meanwhile', odds: 'renew first',
       needs: '',
-      O: 'Reconciles, renews R to generation 1, offers again with the same code.', N: 'Keeps waiting, then gets the generation-1 offer.',
+      O: 'If still on its screen: reconciles, renews R to generation 1, offers again with the same code.', N: 'Gets the generation-1 offer; or, if the iPhone already left, "Dein Notizbuch hat gerade einen neuen Schlüssel bekommen. Zeig einen neuen Code."',
       why: 'The server refuses an offer, and wait holds one back, while a renewal is due or at an older generation. Keys.rotate clears offers but keeps the slot, so a forced renewal can\'t free it for someone else. If the PC had already opened the older offer, it asks for a new code.' },
     { tag: 'compat', label: 'Old app on the new device', odds: 'one release back',
       needs: '',
@@ -573,7 +573,7 @@
     { tag: 'compat', label: 'Old app on the old device', odds: 'one release back',
       needs: '',
       O: 'No "Gerät koppeln" in Geräte.', N: 'The code screen says where to look, and to update the app there if it\'s missing.',
-      why: '3a is JS only and reaches installed apps over the air; 3b\'s camera needs the new store build.' }
+      why: 'The app has no over-the-air updates until M5.16, so 3a reaches phones with the next store build, and the web at deploy.' }
   ];
   var current = 0;
   function renderCases() {
@@ -598,7 +598,7 @@
   /* Questions */
   var questions = [
     { id: 'Q1', title: '1. One short code for scanning and typing?',
-      body: 'The QR code holds the same 13 characters a person can type: 12 for the secret and the fingerprint, one that catches typos. Against the server each try succeeds with about one in a billion, and a code typed once gives it two tries, instead of 2<sup>-128</sup> with recovery.md\'s 56-byte QR code. A server that also has a photo of the code needs about 60 GPU-hours inside the ten minutes a code can be checked to swap the key, or plants a fake one. The quantum-computer protection stays. 3a has no scanner, so this only matters from 3b on.',
+      body: 'The QR code holds the same 13 characters a person can type: 12 for the secret and the fingerprint, one that catches typos. Against the server each try succeeds with about one in a billion, and a code typed once gives it two tries, instead of 2<sup>-128</sup> per try with recovery.md\'s 56-byte QR code. A server that also has a photo of the code needs about 60 GPU-hours inside the ten minutes a code can be checked to swap the key, or plants a fake one; a code typed long after it left the screen gives it that whole time. The quantum-computer protection stays. 3a has no scanner, so this only matters from 3b on.',
       opts: [
         { t: 'One 13-character code for both', d: 'Every pair of devices pairs, with or without a camera, with one format. Bluetooth pairing works at one in a million per try; WhatsApp\'s typed code has 8 characters.', rec: true },
         { t: 'Long QR for scanning, the short code on request', d: 'Scanned pairings hold at 2<sup>-128</sup>; the student taps "Code zum Abtippen" on the new device when the old one can\'t scan, which switches the pairing to typed mode. A second format and a button.' }
@@ -611,7 +611,7 @@
         { t: 'Fresh sign-in on the new device only', d: 'No owner check on the old device.' }
       ] },
     { id: 'Q3', title: '3. Does the question on the old device name the new device?',
-      body: 'The new device sends a label from a fixed list with Pairing.open: "Chrome auf Windows" on the web, "Studienbuch-App auf iOS" or "auf Android" in the app. The server accepts only that list and keeps it five minutes, and the label is inside the code\'s fingerprint, so the server can\'t change it. Better Auth already stores each session\'s user agent, which says as much. It proves nothing against a modified app, but catches the likely phishing case.',
+      body: 'The new device picks a coarse label from a fixed list and sends it with Pairing.open: "Chrome auf Windows" on the web, "Studienbuch-App auf iOS" or "auf Android" in the app. The server accepts only that list and keeps it five minutes, and the label is inside the code\'s fingerprint, so the server can\'t change it. Better Auth\'s stored user agent says about as much. It proves nothing against a modified app, but catches the likely phishing case.',
       opts: [
         { t: 'Name it: "Chrome auf Windows hinzufügen?"', d: 'As WhatsApp names the device it links.', rec: true },
         { t: 'No name: "Neues Gerät hinzufügen?"', d: 'Keeps ADR 0033\'s "the server keeps ids and times only" to the letter.' }
@@ -623,7 +623,7 @@
         { t: 'Scan on the web too', d: 'Adds the polyfill and the browser\'s camera permission to 3b.' }
       ] },
     { id: 'Q5', title: '5. Does "Gerät entfernen" remove the devices that device paired, too?',
-      body: 'Removing Lena\'s lost phone also lists every device the phone paired in its last seven days, and the devices those paired: "Auch entfernen: Chrome auf Windows, von diesem Gerät gekoppelt am 11.12." The server removes them in the same step, except those she unticks, including one paired after the sheet opened. Without it, a laptop a thief paired from the stolen phone keeps the notebook through the renewal. recovery.md does the same for Notfallkarten and passkeys the lost device added. Limits: the list comes from the server, and a paired device that signed in again since can\'t be linked to the pairing (ADR 0036).',
+      body: 'Removing Lena\'s lost phone also lists every device the phone paired in its last seven days, and the devices those paired: "Auch entfernen: Chrome auf Windows, von diesem Gerät gekoppelt am 11.12." The server removes them in the same step, except those she unticks; if one was paired after the sheet opened, the sheet refreshes first. The device in her hand is never on the list. Without it, a laptop a thief paired from the stolen phone keeps the notebook through the renewal. recovery.md does the same for Notfallkarten and passkeys the lost device added. Limits: the list comes from the server, and a paired device that signed in again since can\'t be linked to the pairing (ADR 0036).',
       opts: [
         { t: 'List them, ticked', d: 'Removing the phone removes its recent pairings unless Lena unticks them.', rec: true },
         { t: 'List them, unticked', d: 'Lena decides each one; a hurried student may leave the thief\'s laptop in.' },
