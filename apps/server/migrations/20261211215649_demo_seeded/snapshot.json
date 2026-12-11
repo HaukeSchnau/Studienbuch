@@ -1,0 +1,63 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "65e97182-d6a0-406e-b3fb-db83c7ff1fbe",
+  "prevIds": ["25627dcb-612c-452b-9df7-6a5ea54fab95"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "demo_account", "seeded_sha256"],
+      "writes": [
+        "s|col|public.demo_account.seeded_sha256",
+        "n|col|public.demo_account.seeded_sha256",
+        "e|col|public.demo_account.seeded_sha256"
+      ],
+      "reads": ["n|tbl|public.demo_account", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "demo_account", "seeded_on"],
+      "writes": [
+        "s|col|public.demo_account.seeded_on",
+        "n|col|public.demo_account.seeded_on",
+        "e|col|public.demo_account.seeded_on"
+      ],
+      "reads": ["n|tbl|public.demo_account", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "demo_account",
+        "name": "seeded_sha256",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "demo_account",
+        "name": "seeded_on",
+        "type": "date",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}
