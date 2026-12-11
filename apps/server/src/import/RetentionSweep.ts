@@ -4,7 +4,7 @@
  * whether the import runs, is paused, has failed for days or was never set up. A publish removes
  * the same lessons when it runs; the sweep keeps the notice's promise when none does.
  */
-import { CivilTime, School, Studienbuch } from "@stu/core";
+import { CivilTime, School, Studienbuch, Timetable } from "@stu/core";
 import { SyncServer } from "@stu/sync/server";
 import * as ClusterCron from "effect/cluster/ClusterCron";
 import * as Cron from "effect/Cron";
@@ -45,7 +45,7 @@ export const sweep = Effect.fn("RetentionSweep.sweep")(function* (
     lessons: yield* Schools.removeLessons(school, Retention.expired(today)),
     checkpoint: yield* ImportRun.trimCheckpoint(
       school,
-      CivilTime.format(Retention.oldestKept(today)),
+      CivilTime.format(Timetable.oldestKept(today)),
     ),
     versions: yield* SourceStore.prune(school, now),
   };

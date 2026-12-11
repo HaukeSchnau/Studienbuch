@@ -42,6 +42,7 @@ const isNotFresh = Schema.is(Api.NotFresh);
 const isUnreachable = Schema.is(DeviceServer.Unreachable);
 const isNotFound = Schema.is(Api.NotFound);
 const isSignedOut = Schema.is(Api.SignedOut);
+const isDemoAccount = Schema.is(Api.DemoAccount);
 
 /** What a removal that failed says; a fresh sign-in shows its own step instead. */
 const sentenceOf = (error: { readonly _tag: string }): Option.Option<string> =>
@@ -54,7 +55,9 @@ const sentenceOf = (error: { readonly _tag: string }): Option.Option<string> =>
             ? "Dieses Gerät ist schon abgemeldet."
             : isSignedOut(error)
               ? "Deine Anmeldung ist abgelaufen. Melde dich neu an, dann kannst du Geräte entfernen."
-              : "Das hat nicht geklappt. Versuch es noch einmal.",
+              : isDemoAccount(error)
+                ? "Dieses Demo-Konto teilen sich alle Tester, darum lässt sich hier kein Gerät entfernen."
+                : "Das hat nicht geklappt. Versuch es noch einmal.",
       );
 
 function DeviceList({ accountId }: { readonly accountId: string }) {

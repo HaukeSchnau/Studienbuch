@@ -550,6 +550,8 @@ const describeWeek = (week: Timetable.Week<Listed>) => {
         return `${name}: ${column.name} until ${CivilTime.format(column.until)}`;
       case "Unpublished":
         return `${name}: unpublished`;
+      case "Expired":
+        return `${name}: expired`;
     }
   });
 
@@ -566,7 +568,7 @@ describe("Timetable.week", () => {
   const monday = date("2026-11-16");
 
   it("draws Monday to Friday with the week's hours, labelled at each start", () => {
-    expect(describeWeek(Timetable.week(plan(), monday))).toEqual([
+    expect(describeWeek(Timetable.week(plan(), monday, monday))).toEqual([
       "Mo: ma 08:00-09:30, de 09:50-11:20",
       "Di: en 08:00-09:30, sf 13:50-14:35",
       "Mi: de 08:00-09:30, ma 09:50-11:20, bi 11:40-13:10, sp 13:50-15:20",
@@ -662,14 +664,66 @@ describe("Timetable.week", () => {
         "no hours",
       ],
     },
-  ])("$name", ({ plan, week }) => {
-    expect(describeWeek(Timetable.week(plan, monday))).toEqual(week);
+    {
+      // Four weeks on, the server has removed Monday and Tuesday. A Wednesday without school
+      // inside the four weeks stays an open day.
+      name: "tells a closure, a day the server no longer keeps and a day without lessons apart",
+      today: "2026-12-16",
+      plan: plan({
+        lessons: week.filter((each) => CivilTime.order(each.date, date("2026-11-19")) >= 0),
+        closures: [
+          { name: "Brückentag", dates: [{ start: date("2026-11-17"), end: date("2026-11-17") }] },
+        ],
+      }),
+      week: [
+        "Mo: expired",
+        "Di: Brückentag until 2026-11-17",
+        "Mi: ",
+        "Do: ku 08:00-09:30, ge 11:40-13:10",
+        "Fr: ma 08:00-09:30",
+        "08:00-13:10 at 08:00 11:40",
+      ],
+    },
+    {
+      name: "shows what the device still holds from before the oldest day kept, as after a week offline",
+      today: "2026-12-30",
+      plan: plan(),
+      week: [
+        "Mo: ma 08:00-09:30, de 09:50-11:20",
+        "Di: en 08:00-09:30, sf 13:50-14:35",
+        "Mi: de 08:00-09:30, ma 09:50-11:20, bi 11:40-13:10, sp 13:50-15:20",
+        "Do: ku 08:00-09:30, ge 11:40-13:10",
+        "Fr: ma 08:00-09:30",
+        "08:00-15:20 at 08:00 09:50 11:40 13:50",
+      ],
+    },
+    {
+      name: "expires a whole week the device no longer holds, also after an old Stand of a device offline for weeks",
+      today: "2026-12-30",
+      plan: plan({ lessons: [], coveredUntil: date("2026-11-13") }),
+      week: ["Mo: expired", "Di: expired", "Mi: expired", "Do: expired", "Fr: expired", "no hours"],
+    },
+    {
+      name: "keeps a day unpublished while the device holds lessons for it after its old Stand",
+      today: "2026-12-30",
+      plan: plan({ coveredUntil: date("2026-11-17") }),
+      week: [
+        "Mo: ma 08:00-09:30, de 09:50-11:20",
+        "Di: en 08:00-09:30, sf 13:50-14:35",
+        "Mi: unpublished",
+        "Do: unpublished",
+        "Fr: unpublished",
+        "08:00-14:35 at 08:00 09:50 13:50",
+      ],
+    },
+  ])("$name", ({ plan, week, today = "2026-11-16" }) => {
+    expect(describeWeek(Timetable.week(plan, monday, date(today)))).toEqual(week);
   });
 
   it("keeps the halves of double periods apart for the day list's free periods", () => {
     const halves = [lesson("2026-11-16 08:00-08:45 ma"), lesson("2026-11-16 08:45-09:30 ma")];
 
-    expect(Timetable.week(plan({ lessons: halves }), monday).published).toEqual(halves);
+    expect(Timetable.week(plan({ lessons: halves }), monday, monday).published).toEqual(halves);
   });
 });
 

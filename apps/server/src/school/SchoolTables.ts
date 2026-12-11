@@ -37,6 +37,8 @@ export const schoolAccess = pgTable(
       "cascade",
     ),
     foreignKey({ columns: [table.schoolId], foreignColumns: [Tables.space.id] }),
+    // Deleting any space, such as a deleted account's notebook, looks up rows naming it here.
+    index("school_access_school").on(table.schoolId),
     foreignKey({ columns: [table.notebookId], foreignColumns: [Tables.space.id] }),
   ],
 );
@@ -87,6 +89,10 @@ export const accessReservation = pgTable(
   },
   (table) => [
     index("access_reservation_code").on(table.codeId),
+    // Reservations stay as long as their code, and an account's deletion clears its spends.
+    index("access_reservation_spent_by")
+      .on(table.spentBy)
+      .where(sql`spent_by is not null`),
     index("access_reservation_pending")
       .on(table.pendingAccount)
       .where(sql`pending_account is not null`),

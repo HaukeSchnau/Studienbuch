@@ -24,7 +24,10 @@ export class Service extends Context.Service<
     readonly list: Effect.Effect<ReadonlyArray<Devices.Device>, Unreachable | Devices.SignedOut>;
     readonly remove: (
       id: string,
-    ) => Effect.Effect<void, Unreachable | Devices.SignedOut | Devices.NotFresh | Devices.NotFound>;
+    ) => Effect.Effect<
+      void,
+      Unreachable | Devices.SignedOut | Devices.NotFresh | Devices.NotFound | Devices.DemoAccount
+    >;
   }
 >()("@stu/app/features/devices/DeviceServer/Service") {}
 
