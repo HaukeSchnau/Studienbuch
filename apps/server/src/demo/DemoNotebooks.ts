@@ -122,6 +122,13 @@ const grades: Readonly<Record<Demo.Persona, ReadonlyArray<Mark>>> = {
     { course: "de-1", kind: "Overall", value: 10.5, ago: 8 },
     { course: "en-1", kind: "Written", value: 12, ago: 30 },
     { course: "ch-1", kind: "Oral", value: 8, ago: 18 },
+    { course: "ph-1", kind: "Written", value: 7, ago: 33, note: "Mechanik" },
+    { course: "ge-1", kind: "Written", value: 9, ago: 26 },
+    { course: "pw-1", kind: "Oral", value: 10, ago: 16 },
+    { course: "wn-1", kind: "Oral", value: 11, ago: 13 },
+    { course: "mu-1", kind: "Oral", value: 12, ago: 22 },
+    { course: "sp-1", kind: "Oral", value: 14, ago: 9 },
+    { course: "sf-1", kind: "Written", value: 13, ago: 19, note: "Exposé" },
   ],
   mia: [
     { course: "ma-1", kind: "Written", value: 11, ago: 45, note: "Analysis" },
@@ -135,6 +142,10 @@ const grades: Readonly<Record<Demo.Persona, ReadonlyArray<Mark>>> = {
     { course: "ge-1", kind: "Oral", value: 8, ago: 11 },
     { course: "ku-1", kind: "Written", value: 12, ago: 25 },
     { course: "sp-1", kind: "Oral", value: 13, ago: 10 },
+    { course: "ph-1", kind: "Written", value: 8, ago: 32, note: "Optik" },
+    { course: "pw-1", kind: "Oral", value: 10, ago: 17 },
+    { course: "wn-1", kind: "Written", value: 11, ago: 24 },
+    { course: "sf-1", kind: "Oral", value: 12, ago: 13 },
   ],
 };
 
@@ -148,12 +159,60 @@ const reports: Partial<
   Record<Demo.Persona, Readonly<Record<string, Readonly<Record<string, number>>>>>
 > = {
   mia: {
-    "12/1": { "ma-1": 10, "de-1": 9, "en-1": 12, "bi-1": 8, "ge-1": 7, "ku-1": 12, "sp-1": 13 },
-    "12/2": { "ma-1": 11, "de-1": 10, "en-1": 13, "bi-1": 9, "ge-1": 8, "ku-1": 13, "sp-1": 14 },
-    "13/1": { "ma-1": 11, "de-1": 10, "en-1": 14, "bi-1": 10, "ge-1": 8, "ku-1": 12, "sp-1": 13 },
+    "12/1": {
+      "ma-1": 10,
+      "de-1": 9,
+      "en-1": 12,
+      "bi-1": 8,
+      "ge-1": 7,
+      "ku-1": 12,
+      "sp-1": 13,
+      "ph-1": 7,
+      "pw-1": 9,
+      "wn-1": 11,
+      "sf-1": 12,
+    },
+    "12/2": {
+      "ma-1": 11,
+      "de-1": 10,
+      "en-1": 13,
+      "bi-1": 9,
+      "ge-1": 8,
+      "ku-1": 13,
+      "sp-1": 14,
+      "ph-1": 8,
+      "pw-1": 10,
+      "wn-1": 12,
+      "sf-1": 11,
+    },
+    "13/1": {
+      "ma-1": 11,
+      "de-1": 10,
+      "en-1": 14,
+      "bi-1": 10,
+      "ge-1": 8,
+      "ku-1": 12,
+      "sp-1": 13,
+      "ph-1": 8,
+      "pw-1": 10,
+      "wn-1": 11,
+      "sf-1": 12,
+    },
   },
   tom: {
-    "12/1": { "ma-1": 8, "de-1": 10, "en-1": 12, "ch-1": 9, "pw-1": 10, "mu-1": 11, "sp-1": 14 },
+    "12/1": {
+      "ma-1": 8,
+      "de-1": 10,
+      "en-1": 12,
+      "ch-1": 9,
+      "pw-1": 10,
+      "mu-1": 11,
+      "sp-1": 14,
+      "ph-1": 8,
+      "ge-1": 9,
+      "wn-1": 11,
+      "sf-1": 12,
+    },
   },
 };
 
@@ -217,11 +276,16 @@ const absences: Readonly<Record<Demo.Persona, ReadonlyArray<Missed>>> = {
   mia: [],
 };
 
-/** The Prüfungsfächer, by subject id, of a persona in the Qualifikationsphase's last year. */
+/**
+ * The Prüfungsfächer, by subject id, of the personas in the Qualifikationsphase. P1 and P2 make
+ * the mathematisch-naturwissenschaftliche Schwerpunkt (VO-GO § 10 Abs. 2), whose second science
+ * is Physik.
+ */
 const examSubjects: Partial<
   Record<Demo.Persona, Schema.Struct.Encoded<(typeof ExamSubjects.Row)["fields"]>>
 > = {
-  mia: { p1: "ma", p2: "en", p3: "bi", p4: "de", p5: "ge" },
+  tom: { p1: "ma", p2: "ch", p3: "en", p4: "pw", p5: "de" },
+  mia: { p1: "ma", p2: "bi", p3: "en", p4: "ge", p5: "de" },
 };
 
 /**
