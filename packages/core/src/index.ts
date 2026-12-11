@@ -12,6 +12,8 @@ export { Homework } from "./homework/Homework.ts";
 
 export { HomeworkDates } from "./homework/HomeworkDates.ts";
 
+export { CourseHistory } from "./notebook/CourseHistory.ts";
+
 export { Enrollment } from "./notebook/Enrollment.ts";
 
 export { Notebook } from "./notebook/Notebook.ts";

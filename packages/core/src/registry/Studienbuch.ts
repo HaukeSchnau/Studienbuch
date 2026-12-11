@@ -8,6 +8,7 @@
 import { Sync } from "@stu/sync";
 import { Grade } from "../grades/Grade.ts";
 import { Homework } from "../homework/Homework.ts";
+import { CourseHistory } from "../notebook/CourseHistory.ts";
 import { Enrollment } from "../notebook/Enrollment.ts";
 import { Notebook } from "../notebook/Notebook.ts";
 import { NotebookProfile } from "../notebook/NotebookProfile.ts";
@@ -28,7 +29,7 @@ import { WeekLabel } from "../school/WeekLabel.ts";
 
 export * as Studienbuch from "./Studienbuch.ts";
 
-export const version = 7;
+export const version = 8;
 
 export const tables = [
   School.Row,
@@ -50,6 +51,7 @@ export const tables = [
   Enrollment.Row,
   Homework.Row,
   Grade.Row,
+  CourseHistory.Row,
 ] as const;
 
 export const mutators = [
@@ -62,6 +64,7 @@ export const mutators = [
   Grade.record,
   Grade.update,
   Grade.delete,
+  CourseHistory.keep,
 ] as const;
 
 /**
