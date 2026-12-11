@@ -14,9 +14,7 @@ CREATE TABLE "inactivity_sweep" (
 );
 --> statement-breakpoint
 ALTER TABLE "account_activity" ADD CONSTRAINT "account_activity_account_id_auth_user_id_fkey" FOREIGN KEY ("account_id") REFERENCES "auth_user"("id") ON DELETE CASCADE;--> statement-breakpoint
--- Each account starts from its newest session, or from the day it was created, in core's
--- `School.defaultTimeZone`, as `InactiveAccounts.seen` dates it.
+-- Expired sessions are gone, so no row says when an existing account was last used. Each starts
+-- counting today, in core's `School.defaultTimeZone`, as `InactiveAccounts.seen` dates a day.
 INSERT INTO "account_activity" ("account_id", "active_on")
-SELECT u."id", (greatest(u."createdAt", max(s."updatedAt")) AT TIME ZONE 'Europe/Berlin')::date
-FROM "auth_user" u LEFT JOIN "auth_session" s ON s."userId" = u."id"
-GROUP BY u."id", u."createdAt";
+SELECT "id", (now() AT TIME ZONE 'Europe/Berlin')::date FROM "auth_user";

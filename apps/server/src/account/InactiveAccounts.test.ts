@@ -153,7 +153,7 @@ const exists = (account: string) =>
   );
 
 describe.skipIf(Postgres18.socket === null)("Inactive accounts on PostgreSQL 18", () => {
-  // The live clock: a sign-in and a sync note the real day.
+  // The live clock: a sync notes the real day.
   layer(server, { excludeTestServices: true })((it) => {
     it.effect("a sign-in or a sync before the day keeps the account, and on the day it goes", () =>
       Effect.gen(function* () {
@@ -167,65 +167,53 @@ describe.skipIf(Postgres18.socket === null)("Inactive accounts on PostgreSQL 18"
           CivilTime.format,
         );
 
-        // Lena as a student without an address, whom only her devices warn.
-        yield* sql`update auth_user set "emailVerified" = false where id = 'demo-lena'`;
-        const token = yield* auth.signInDemo("demo-lena");
-        const signedIn = yield* activeOn("demo-lena");
-        yield* sql`delete from demo_account where account_id = 'demo-lena'`;
-
-        const lastSeen = (date: string) =>
-          sql`update account_activity set active_on = ${date}::date where account_id = 'demo-lena'`;
-
-        // Her last day was 10 June 2025, so she goes on 10 July 2026.
-        yield* lastSeen("2025-06-10");
-        const dayBefore = yield* InactiveAccounts.sweep(day("2026-07-09"));
-        const keptTheDayBefore = yield* exists("demo-lena");
-
-        // A sync checks her session the day before, as a connection does every few minutes.
-        yield* resolver.resolve(bearer(token));
-        const synced = yield* activeOn("demo-lena");
-        const afterSync = yield* InactiveAccounts.sweep(day("2026-07-10"));
-        const keptAfterSync = yield* exists("demo-lena");
-
-        // A sign-in counts as much. Tom stays a persona, which the sweep never deletes.
-        yield* sql`
-          insert into account_activity (account_id, active_on) values ('demo-tom', '2025-06-10')
+        const lastSeen = (date: string) => sql`
+          insert into account_activity (account_id, active_on) values ('demo-lena', ${date}::date)
           on conflict (account_id) do update set active_on = excluded.active_on
         `;
-        yield* auth.signInDemo("demo-tom");
-        const tomSignedIn = yield* activeOn("demo-tom");
+
+        // Lena as a student without an address, whom only her devices warn. Her last day was 10
+        // June 2025, so she goes on 10 July 2026.
+        yield* sql`update auth_user set "emailVerified" = false where id = 'demo-lena'`;
+        const token = yield* auth.signInDemo("demo-lena");
+        yield* sql`delete from demo_account where account_id = 'demo-lena'`;
+        yield* lastSeen("2025-06-10");
+
+        // She signed in on the day, and the sweep came before her first request noted it.
+        const signedIn = yield* InactiveAccounts.sweep(day("2026-07-10"));
+
+        // A sync checks her session, as a connection does every few minutes, and notes today.
+        yield* resolver.resolve(bearer(token));
+        const synced = yield* activeOn("demo-lena");
+
+        // Then her session expires unused, as it does 90 days after its last request.
+        yield* sql`update auth_session set "expiresAt" = now() - interval '1 minute' where "userId" = 'demo-lena'`;
+        const afterSync = yield* InactiveAccounts.sweep(day("2026-07-10"));
 
         yield* lastSeen("2025-06-10");
+        const dayBefore = yield* InactiveAccounts.sweep(day("2026-07-09"));
         const onTheDay = yield* InactiveAccounts.sweep(day("2026-07-10"));
 
         expect({
           signedIn,
-          dayBefore,
-          keptTheDayBefore,
           synced,
           afterSync,
-          keptAfterSync,
-          tomSignedIn,
+          dayBefore,
           onTheDay,
           gone: !(yield* exists("demo-lena")),
           activity: yield* activeOn("demo-lena"),
           sessions: yield* resolver.resolve(bearer(token)),
           school: (yield* sql`select 1 from space where id = 'demo-schule'`).length,
-          tom: yield* exists("demo-tom"),
         }).toEqual({
-          signedIn: today,
-          dayBefore: { deleted: 0, warned: 0, failed: 0 },
-          keptTheDayBefore: true,
+          signedIn: { deleted: 0, warned: 0, failed: 0 },
           synced: today,
           afterSync: { deleted: 0, warned: 0, failed: 0 },
-          keptAfterSync: true,
-          tomSignedIn: today,
+          dayBefore: { deleted: 0, warned: 0, failed: 0 },
           onTheDay: { deleted: 1, warned: 0, failed: 0 },
           gone: true,
           activity: undefined,
           sessions: Option.none(),
           school: 1,
-          tom: true,
         });
       }),
     );
@@ -251,10 +239,10 @@ describe.skipIf(Postgres18.socket === null)("Inactive accounts on PostgreSQL 18"
         expect({
           before,
           warningDay,
+          // The days it names, the last one and the deletion's.
           mail: {
             to: mail.to,
-            subject: mail.subject,
-            mentions: mail.text.includes("10. Juni 2025"),
+            days: [mail.text.includes("10. Juni 2025"), mail.subject.includes("10. Juli 2026")],
           },
           nextDay,
           dayBefore,
@@ -264,11 +252,7 @@ describe.skipIf(Postgres18.socket === null)("Inactive accounts on PostgreSQL 18"
         }).toEqual({
           before: { deleted: 0, warned: 0, failed: 0 },
           warningDay: { deleted: 0, warned: 1, failed: 0 },
-          mail: {
-            to: "tom@demo.studienbuch.app",
-            subject: "Dein Studienbuch-Konto wird am 10. Juli 2026 gelöscht",
-            mentions: true,
-          },
+          mail: { to: "tom@demo.studienbuch.app", days: [true, true] },
           nextDay: { deleted: 0, warned: 0, failed: 0 },
           dayBefore: { deleted: 0, warned: 0, failed: 0 },
           onTheDay: { deleted: 1, warned: 0, failed: 0 },

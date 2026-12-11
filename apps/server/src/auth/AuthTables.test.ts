@@ -33,7 +33,6 @@ const options = Auth.options(
     confirmed: () => Promise.resolve(),
     signUpPassword: () => Promise.resolve("a password nobody knows"),
     signedUpAgain: () => Promise.resolve(),
-    sessionCreated: () => Promise.resolve(),
     proving: () => Promise.resolve(),
     proven: () => Promise.resolve(true),
     sessionDeleted: () => {},

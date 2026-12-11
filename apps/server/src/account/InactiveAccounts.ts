@@ -25,8 +25,8 @@ export * as InactiveAccounts from "./InactiveAccounts.ts";
 const decodeDate = Schema.decodeUnknownOption(CivilTime.PlainDate);
 
 /**
- * Notes that the account signed in or used its session today. A day already noted writes nothing,
- * so the row changes at most once a day.
+ * Notes that a request with the account's session came today, as every sync and every request
+ * after a sign-in does. A day already noted writes nothing, so the row changes at most once a day.
  */
 export const seen = Effect.fn("InactiveAccounts.seen")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -146,8 +146,10 @@ export class Kept extends Schema.TaggedError<Kept, { readonly brand: unique symb
 ) {}
 
 /**
- * Under the deletion's account lock: the account's row, locked against a sign-in or a sync noting
- * its day, still says it goes today. A sign-in that came first keeps the account.
+ * Under the deletion's account lock: the account has no session that hasn't expired, and its row
+ * still says it goes today. A quiet account's sessions expired 90 days after their last use, so a
+ * sign-in that committed first keeps it, before any request notes its day, and one that comes
+ * later finds the account gone.
  */
 const stillDue = Effect.fn("InactiveAccounts.stillDue")(function* (
   account: string,
@@ -155,10 +157,13 @@ const stillDue = Effect.fn("InactiveAccounts.stillDue")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`select 1 from account_activity where account_id = ${account} for update`;
+  const live = yield* sql`
+    select 1 from auth_session where "userId" = ${account} and "expiresAt" >= now() limit 1
+  `;
+
   const [standing] = yield* standings(today, account);
 
-  if (standing === undefined || step(standing, today)._tag !== "Delete") {
+  if (live.length > 0 || standing === undefined || step(standing, today)._tag !== "Delete") {
     return yield* Kept.make();
   }
 });

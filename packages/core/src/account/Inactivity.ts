@@ -31,11 +31,14 @@ export const warningDay = (deletion: CivilTime.PlainDate): CivilTime.PlainDate =
 export interface Notice {
   readonly lastDay: CivilTime.PlainDate;
   readonly deletion: CivilTime.PlainDate;
-  /** The deletion day came, so the account is gone unless another device kept it. */
+  /** The deletion day is over, so the account is gone unless another device kept it. */
   readonly passed: boolean;
 }
 
-/** Nothing before the warning day, then the coming deletion, and from its day on that it passed. */
+/**
+ * Nothing before the warning day, then the coming deletion, and from the day after it that it
+ * passed: the server deletes during its day.
+ */
 export const notice = (
   lastDay: CivilTime.PlainDate,
   today: CivilTime.PlainDate,
@@ -44,5 +47,5 @@ export const notice = (
 
   return CivilTime.order(today, warningDay(deletion)) < 0
     ? Option.none()
-    : Option.some({ lastDay, deletion, passed: CivilTime.order(today, deletion) >= 0 });
+    : Option.some({ lastDay, deletion, passed: CivilTime.order(today, deletion) > 0 });
 };

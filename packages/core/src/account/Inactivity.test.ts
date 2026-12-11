@@ -13,7 +13,7 @@ describe("Inactivity", () => {
     ).toEqual(["2027-01-03", "2026-02-28", "2027-02-28", "2027-03-28"]);
   });
 
-  it("warns a device from 30 days before the deletion, and says from its day that it passed", () => {
+  it("warns a device from 30 days before the deletion, and says from the day after that it passed", () => {
     const lastDay = Fixture.date("2025-12-03");
 
     const shown = (today: string) =>
@@ -21,7 +21,7 @@ describe("Inactivity", () => {
         notice.passed ? "passed" : `coming on ${CivilTime.format(notice.deletion)}`,
       );
 
-    expect(["2026-12-03", "2026-12-04", "2027-01-02", "2027-01-03"].map(shown)).toEqual([
+    expect(["2026-12-03", "2026-12-04", "2027-01-03", "2027-01-04"].map(shown)).toEqual([
       Option.none(),
       Option.some("coming on 2027-01-03"),
       Option.some("coming on 2027-01-03"),

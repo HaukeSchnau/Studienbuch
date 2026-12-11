@@ -99,8 +99,6 @@ export interface Callbacks {
   /** Admits the account to the school of the reservation the confirming device carries. */
   readonly confirmed: (account: string, reservation: Option.Option<string>) => Promise<void>;
   readonly sessionDeleted: (sessionId: string) => void;
-  /** A sign-in started a session for `account`, which counts as its day (`InactiveAccounts`). */
-  readonly sessionCreated: (account: string) => Promise<void>;
   readonly log: (level: "debug" | "info" | "success" | "warn" | "error") => void;
   readonly withoutAddress: WithoutAddress.Callbacks;
 }
@@ -285,10 +283,7 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       },
       session: {
         // The privacy claim lists what the server sees, and a client's IP address isn't on it.
-        create: {
-          before: () => Promise.resolve({ data: { ipAddress: null } }),
-          after: (session) => callbacks.sessionCreated(session.userId),
-        },
+        create: { before: () => Promise.resolve({ data: { ipAddress: null } }) },
         delete: { after: (session) => Promise.resolve(callbacks.sessionDeleted(session.id)) },
       },
     },
@@ -1016,7 +1011,6 @@ const make = Effect.gen(function* () {
       sessionDeleted: (sessionId) => {
         PubSub.publishUnsafe(deleted, sessionId);
       },
-      sessionCreated: (account) => run(InactiveAccounts.seen(account)),
       withoutAddress: { run, session: sessionOf },
       // Better Auth formats its messages itself, and they can quote a request's values, such as a
       // callback URL with an address in it. Only that it logged reaches the logs.
