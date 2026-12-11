@@ -202,18 +202,28 @@ export const make = Effect.gen(function* () {
         ),
       );
     }),
-    confirmCard: Effect.fn("KeyServerTesting.confirmCard")(function* (login: Redacted.Redacted) {
+    confirmCard: Effect.fn("KeyServerTesting.confirmCard")(function* (
+      login: Redacted.Redacted,
+      wrapper: Keys.Sealed,
+    ) {
       const card = Option.filter(
         yield* Ref.get(staged),
         (each) => each.login === Redacted.value(login),
       );
 
       if (Option.isSome(card)) {
+        // The staging approved this card and no other.
+        const { statement } = card.value.wrapper;
+
+        if (
+          wrapper.statement.id !== statement.id ||
+          !sameKey(wrapper.statement.publicKey, statement.publicKey)
+        ) {
+          return yield* Keys.Invalid.make({ reason: "statement" });
+        }
+
         return yield* answer(
-          Effect.andThen(
-            add(card.value.wrapper, Option.some(login)),
-            Ref.set(staged, Option.none()),
-          ),
+          Effect.andThen(add(wrapper, Option.some(login)), Ref.set(staged, Option.none())),
         );
       }
 

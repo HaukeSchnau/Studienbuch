@@ -1007,13 +1007,16 @@ export const confirmCard = (typed: string) =>
       }
 
       const login = yield* cardLogin(code);
-      const confirm = server.confirmCard(login);
+      // The card under this device's current key, which stands in for the staged one after a
+      // renewal of the root key (ADR 0036).
+      const wrapper = yield* wrap("code", code, keys, { place: "card", id });
+      const confirm = server.confirmCard(login, wrapper);
 
       // "Kurz bestätigen" ends the session it replaces, and the card that session staged goes
       // with it. The fresh session stages this device's card again, as "Notfallkarte erstellen"
       // would, so the code the student wrote down still counts.
       const stagedAgain = Effect.flatMap(
-        server.newCard(yield* wrap("code", code, keys, { place: "card", id }), login),
+        server.newCard(wrapper, login),
         // An account that has an address by now takes the card at once.
         (made) => (made === "staged" ? confirm : Effect.void),
       );

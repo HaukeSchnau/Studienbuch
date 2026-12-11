@@ -1247,7 +1247,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
       () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* SchoolTesting.account("ivo");
+          yield* withoutAddress("ivo");
           const ivo = yield* firstDevice("ivo", 170);
           const replaced = yield* signedIn("ivo", 0);
           const first = Option.some({ wrapper: ivo.device, session: replaced });
@@ -1272,6 +1272,14 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           yield* KeyStore.addWrapper("ivo", session, Keys.Sealed.make(again), Option.none());
           const rebound = yield* ids;
           const ownSeal = Option.isSome(yield* KeyStore.ownSeal("ivo", session));
+
+          // A new card waits for its read-back under the old key.
+          yield* KeyStore.newCard(
+            "ivo",
+            session,
+            yield* cardFrom("ivo-card", 174, ivo.keys),
+            loginOf(174),
+          );
 
           // A public computer holds the key without a wrapper; removing it makes a renewal due too.
           const publicComputer = yield* signedIn("ivo", 2);
@@ -1302,6 +1310,22 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             select id from key_wrapper where account_id = 'ivo' order by id
           `;
 
+          // The read-back comes long after the sign-in and sends the card under the new key
+          // (`NotebookKeys.confirmCard`): the staging stands for the same card only.
+          yield* sql`update auth_session set "createdAt" = now() - interval '1 hour' where id = ${session}`;
+
+          const readBack = (sent: Option.Option<Keys.Sealed>) =>
+            KeyStore.confirmCard("ivo", session, loginOf(174), sent);
+
+          const oldKey = yield* Effect.flip(readBack(Option.none()));
+          const other = yield* cardFrom("ivo-other", 175, renewed.next);
+          const otherCard = yield* Effect.flip(readBack(Option.some(other)));
+          yield* readBack(Option.some(yield* cardFrom("ivo-card", 174, renewed.next)));
+
+          const cards = yield* sql<{ readonly id: string }>`
+            select id from key_wrapper where account_id = 'ivo' and kind = ${Wrapper.kindByte.code}
+          `;
+
           expect({
             unbound,
             noSeal,
@@ -1310,6 +1334,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             due: [dueBefore, dueAfter, (yield* KeyStore.state("ivo")).renewal],
             fromRemoved: fromRemoved._tag,
             rows: rows.map((row) => row.id),
+            readBack: {
+              oldKey: reason(oldKey),
+              otherCard: reason(otherCard),
+              cards: cards.map((row) => row.id),
+            },
           }).toEqual({
             unbound: [],
             noSeal: true,
@@ -1318,6 +1347,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             due: [false, true, false],
             fromRemoved: "Keys.SignedOut",
             rows: ["ivo-device-2"],
+            readBack: { oldKey: "Keys.Stale", otherCard: "statement", cards: ["ivo-card"] },
           });
         }),
     );

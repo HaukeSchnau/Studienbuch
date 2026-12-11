@@ -669,15 +669,15 @@ export const newCard = Effect.fn("KeyStore.newCard")(function* (
 });
 
 /**
- * The read-back confirmed the card the session staged with this login (`Keys.confirmCard`): it
- * becomes the account's only card and login, and answers the other sessions that ended. The
- * staging checked a fresh sign-in, so this doesn't. The card whose login is the account's already
- * changes nothing again, so a resend after a lost answer ends nobody.
+ * The read-back of the card the session staged with this login (`Keys.confirmCard`), which `sent`
+ * may carry under a newer key (ADR 0036): it becomes the account's only card and login. The staging
+ * checked a fresh sign-in, so this doesn't. A resend after a lost answer changes nothing again.
  */
 export const confirmCard = Effect.fn("KeyStore.confirmCard")(function* (
   account: string,
   session: string,
   login: string,
+  sent: Option.Option<Keys.Sealed> = Option.none(),
 ) {
   const sql = yield* SqlClient.SqlClient;
   const digest = yield* CardLogins.digest(login);
@@ -706,10 +706,21 @@ export const confirmCard = Effect.fn("KeyStore.confirmCard")(function* (
         return yield* Keys.Invalid.make({ reason: "unstaged" });
       }
 
-      const wrapper = Keys.Sealed.make({
-        statement: yield* decodeStatement(staged.statement),
-        seal: yield* decodeSeal(staged.seal),
-      });
+      const stagedStatement = yield* decodeStatement(staged.statement);
+      const stagedSeal = yield* decodeSeal(staged.seal);
+
+      const wrapper = Option.getOrElse(sent, () =>
+        Keys.Sealed.make({ statement: stagedStatement, seal: stagedSeal }),
+      );
+
+      // The staging approved this card and no other.
+      if (
+        wrapper.statement.kind !== Wrapper.kindByte.code ||
+        wrapper.statement.id !== stagedStatement.id ||
+        !sameBytes(wrapper.statement.publicKey, stagedStatement.publicKey)
+      ) {
+        return yield* Keys.Invalid.make({ reason: "statement" });
+      }
 
       yield* verify(account, wrapper);
       const ended = yield* store(account, session, wrapper, Option.some(login), true);

@@ -183,10 +183,11 @@ export const Rpcs = RpcGroup.make(
   /**
    * The read-back of the card this session staged with `login`: it becomes the account's card, the
    * old one retires, and every other session ends. The same card once more succeeds and changes
-   * nothing, so a device can send it again after a lost answer.
+   * nothing, so a device can send it again after a lost answer. `wrapper` is that card under the
+   * device's current key, which replaces the staged one after a renewal of the root key.
    */
   Rpc.make("Keys.confirmCard", {
-    payload: { login: Accounts.Login },
+    payload: { login: Accounts.Login, wrapper: Schema.optional(Sealed) },
     error: Schema.Union([SignedOut, Invalid, Stale]),
   }),
   /**
