@@ -33,6 +33,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import { Pool } from "pg";
 import { Auth } from "../auth/Auth.ts";
+import { AuthTesting } from "../auth/AuthTesting.ts";
 import { CardLogins } from "../auth/CardLogins.ts";
 import { Deletion } from "./Deletion.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
@@ -93,7 +94,7 @@ const server = Layer.unwrap(
       disableListenLog: true,
     }).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
-      Layer.provideMerge(Auth.layer),
+      Layer.provideMerge(Auth.layer({ password: AuthTesting.password })),
       Layer.provideMerge(watchedMail),
       Layer.provideMerge(Database.layer),
       Layer.provideMerge(Deployment.layer),

@@ -35,7 +35,7 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     gap: Tokens.space.sm,
     paddingHorizontal: Tokens.layout.cardPadding,
-    paddingTop: 10,
+    paddingTop: Tokens.space.sm,
     paddingBottom: Tokens.space.md,
   },
   grow: { flex: 1 },

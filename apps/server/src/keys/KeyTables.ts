@@ -92,6 +92,24 @@ export const retiredCard = pgTable(
   ],
 );
 
+/**
+ * A new card of an account without an address that waits for its read-back (`KeyStore.newCard`),
+ * checked as `key_wrapper` would take it. It signs in nowhere and retires nothing until the session
+ * that made it confirms it, and goes with that session.
+ */
+export const pendingCard = pgTable("pending_card", {
+  sessionId: text("session_id")
+    .primaryKey()
+    .references(() => AuthTables.session.id, { onDelete: "cascade" }),
+  /** The card login's SHA-256, as `auth_account` keeps it once confirmed (`CardLogins.digest`). */
+  login: text("login").notNull(),
+  /** `Wrapper.Statement`. */
+  statement: jsonb("statement").notNull(),
+  /** `Wrapper.Seal`. */
+  seal: jsonb("seal").notNull(),
+  createdAt: createdAt(),
+});
+
 /** The root key of one generation, sealed to one wrapper's public key. */
 export const keyWrapperSeal = pgTable(
   "key_wrapper_seal",

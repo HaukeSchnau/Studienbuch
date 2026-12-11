@@ -1,22 +1,27 @@
 import { Stack } from "expo-router";
-import { Platform } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
 import { SignedIn } from "../../features/account/AccountGates.tsx";
 
 // The notebook's key screens, for a signed-in device. The hero carries each title; on iOS the
-// header only adds a back button over it, as on the sign-in screens.
+// header only adds a back button over it, as on the sign-in screens. They sit outside the tabs, so
+// they bring their own main landmark for the web.
 export default function KeysLayout() {
   return (
     <SignedIn>
-      <Stack
-        screenOptions={{
-          headerShown: Platform.OS === "ios",
-          headerTransparent: true,
-          headerTitle: "",
-          headerTintColor: "#FFFFFF",
-          headerBackButtonDisplayMode: "minimal",
-        }}
-      />
+      <View role="main" style={styles.main}>
+        <Stack
+          screenOptions={{
+            headerShown: Platform.OS === "ios",
+            headerTransparent: true,
+            headerTitle: "",
+            headerTintColor: "#FFFFFF",
+            headerBackButtonDisplayMode: "minimal",
+          }}
+        />
+      </View>
     </SignedIn>
   );
 }
+
+const styles = StyleSheet.create({ main: { flex: 1 } });

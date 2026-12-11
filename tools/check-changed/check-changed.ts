@@ -227,10 +227,12 @@ if (repositoryWide || code.length > 0) {
 
 if (runKnip) steps.push({ name: "knip", args: ["exec", "knip"] });
 
-// The atlas can name a path that was moved or removed, so a deleted file runs its check too.
+// The atlas can name a path that was moved or removed, so a deleted file runs its check too. The
+// same check fails on two ADRs with one number.
 const runAtlas = files.some(
   (file) =>
     file === "docs/architecture/atlas.html" ||
+    file.startsWith("docs/adr/") ||
     file.startsWith("tools/check-atlas/") ||
     !exists(file),
 );
@@ -242,14 +244,24 @@ if (migrationsChanged || files.some((file) => file.startsWith("tools/check-migra
   steps.push({ name: "migration order", args: ["run", "check:migrations"] });
 }
 
+// A typecheck of a project with its dependencies' sources takes up to 4 GB, and agents in other
+// worktrees run check:changed on the same host. The dev shell names one lock file for all of them.
+const typecheckLock = process.env.STUDIENBUCH_TYPECHECK_LOCK;
+
 for (const dir of affected) {
-  steps.push({ name: `typecheck ${dir}`, args: ["exec", "tsrs", "--noEmit", "-p", dir] });
+  const typecheck = ["exec", "tsrs", "--noEmit", "-p", dir];
+
+  steps.push(
+    typecheckLock === undefined
+      ? { name: `typecheck ${dir}`, args: typecheck }
+      : { name: `typecheck ${dir}`, command: "flock", args: [typecheckLock, "vp", ...typecheck] },
+  );
 }
 
-// apps/app's "browser" project runs `src/**/*.browser.test.ts(x)` once in each of these Playwright
-// browsers (apps/app/vite.config.ts). CI's shell has them all; another shell or machine may lack one.
+// Outside CI, apps/app's "browser" project runs `src/**/*.browser.test.ts(x)` in this Playwright
+// browser only (apps/app/vite.config.ts). Another shell or machine may lack it.
 const APP = "apps/app";
-const APP_BROWSERS = { chromium: "Chromium", firefox: "Firefox" };
+const APP_BROWSERS = { chromium: "Chromium" };
 const BROWSER_TEST = /^apps\/app\/src\/.+\.browser\.test\.tsx?$/u;
 
 // Launches the browser its argument names headless, through apps/app's Playwright as the app's tests

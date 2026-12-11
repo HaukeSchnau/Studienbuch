@@ -1,6 +1,6 @@
 # Use the only available class
 
-Status: accepted
+Status: accepted; not built yet: a Jahrgang with one class still waits for a tap on it. The parity sweep of 11.12.2026 proposes it for M3.8
 Platforms: Android, iOS
 Confidence: established
 
@@ -22,13 +22,13 @@ And the student can complete setup with the class's required courses
 | --------------------------------------- | --------------------------------------------------------------------------------- |
 | The sole class needs no manual choice   | `class-selector` is hidden and `selected-class-state` identifies the seeded class |
 | Optional courses are genuinely optional | `optional-course-list` is empty and `setup-continue-button` is enabled            |
-| Required courses are retained           | After completion, `profile-course-list` contains the seeded required course       |
+| Required courses are retained           | After completion, Noten's "Kurse" lists the seeded required course                |
 
 ## State
 
 Initial state: Setup has a valid profile and the selected year contains exactly one class with required courses only
 Final state: Setup is complete with the sole class and its required courses persisted
-Side effects: Activates the deterministic licence fixture and persists the student setup
+Side effects: Uses a new account per run, which spends one use of an access code
 
 ## Sources
 

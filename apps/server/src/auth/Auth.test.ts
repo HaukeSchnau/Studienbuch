@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Fiber from "effect/Fiber";
 import * as Headers from "effect/http/Headers";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -37,6 +38,7 @@ import { MailTables } from "../infra/mail/MailTables.ts";
 import { Limits } from "../limits/Limits.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
 import { Auth } from "./Auth.ts";
+import { AuthTesting } from "./AuthTesting.ts";
 import { CardLogins } from "./CardLogins.ts";
 import { AuthTables } from "./AuthTables.ts";
 import { Expiry } from "./Expiry.ts";
@@ -77,6 +79,30 @@ const accessCodesGone = Effect.orDie(
   ),
 );
 
+/**
+ * Runs `effect` while the database refuses every admission to a school, after the account exists:
+ * `Access.admit` has made the notebook and fails to record the access.
+ */
+const admissionsFail = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    Effect.acquireUseRelease(
+      Effect.orDie(
+        Effect.andThen(
+          sql.unsafe(`
+            create function admission_fails() returns trigger language plpgsql
+            as $$ begin raise exception 'the database went away'; end $$
+          `),
+          sql`
+            create trigger admission_fails before insert on school_access
+            for each row execute function admission_fails()
+          `,
+        ),
+      ),
+      () => effect,
+      () => Effect.orDie(sql`drop function admission_fails() cascade`),
+    ),
+  );
+
 const school = School.Id.make("auth-school");
 
 const schoolCode = "A7H5-0000-0000-0001";
@@ -89,12 +115,14 @@ const migrations = NodeURL.fileURLToPath(new URL("../../migrations/", import.met
 
 /**
  * The auth route on a fresh database with every migration, in one environment. Beta sends mail
- * over SMTP, which its tests never reach.
+ * over SMTP, which its tests never reach. Passwords take the cheap test hasher unless `hashing`
+ * names none, which leaves Better Auth's scrypt.
  */
 const server = (
   environment: string,
   overrides: Record<string, string> = {},
   afterSend: Effect.Effect<void, never, SqlClient.SqlClient> = Effect.void,
+  hashing: { readonly password?: Auth.Hasher } = { password: AuthTesting.password },
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
@@ -124,7 +152,7 @@ const server = (
 
       return HttpRouter.serve(Auth.route, { disableLogger: true, disableListenLog: true }).pipe(
         Layer.provideMerge(NodeHttpServer.layerTest),
-        Layer.provideMerge(Auth.layer),
+        Layer.provideMerge(Auth.layer(hashing)),
         Layer.provideMerge(watchedMail(afterSend)),
         Layer.provideMerge(Database.layer),
         Layer.provideMerge(Deployment.layer),
@@ -874,6 +902,19 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
           assert.deepStrictEqual(statuses, [404, 404, 404, 404, 404, 404, 404, 404]);
         }),
+      );
+
+      it.effect("sends its error page with a policy that loads nothing and runs no script", () =>
+        Effect.gen(function* () {
+          const client = yield* HttpClient.HttpClient;
+          // Better Auth redirects to `/` instead when NODE_ENV is "production".
+          const page = yield* client.get(`${Accounts.path}/error`);
+
+          assert.strictEqual(
+            page.headers["content-security-policy"],
+            "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; style-src 'unsafe-inline'",
+          );
+        }).pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" })),
       );
 
       it.effect("tells the resolver when a session ends at sign-out", () =>
@@ -2029,6 +2070,25 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               reservation,
             });
 
+            // The app one release back sends a card it found staged on a shared device with the
+            // next student's reservation, fresh or taken by a sign-up that never finished. That
+            // student's use stays theirs.
+            const theirs = yield* code.reserve;
+            const unfinished = yield* code.reserve;
+            yield* AccessCodes.takeUse(unfinished);
+
+            const elsewhere = yield* call("POST", Accounts.cardSignUpPath, {
+              body: { login },
+              reservation: theirs,
+            });
+
+            const taken = yield* call("POST", Accounts.cardSignUpPath, {
+              body: { login },
+              reservation: unfinished,
+            });
+
+            const bare = yield* call("POST", Accounts.cardSignUpPath, { body: { login } });
+
             const signedIn = yield* call("POST", Accounts.cardSignInPath, { body: { login } });
 
             const wrong = yield* call("POST", Accounts.cardSignInPath, {
@@ -2046,6 +2106,13 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 refused: [none.status, yield* decodeCode(none.json), forged.status],
                 created: [created.status, created.cookies, Option.isSome(account)],
                 again: yield* accountOf(again.token),
+                elsewhere: [
+                  elsewhere.status,
+                  yield* decodeCode(elsewhere.json),
+                  taken.status,
+                  bare.status,
+                  yield* AccessCodes.usable(theirs),
+                ],
                 signedIn: yield* accountOf(signedIn.token),
                 wrong: [wrong.status, yield* decodeCode(wrong.json), wrong.text === other.text],
                 kept: yield* kept(account),
@@ -2055,8 +2122,59 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 refused: [400, { code: Access.reservationRefused }, 400],
                 created: [200, null, true],
                 again: account,
+                elsewhere: [400, { code: Access.reservationRefused }, 400, 400, true],
                 signedIn: account,
                 wrong: [401, { code: Accounts.unknownCard }, true],
+                kept: { placeholder: true, name: "", schools: 1 },
+                uses: 2,
+              },
+            );
+          }),
+      );
+      it.effect(
+        "makes no account and spends no use when a card sign-up's admission fails, and its retry signs up once",
+        () =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const code = yield* freshCode;
+            const login = loginOf(10);
+            const reservation = yield* code.reserve;
+            const users = sql<{ readonly count: number }>`select count(*)::int from auth_user`;
+            const [before] = yield* users;
+
+            const failed = yield* admissionsFail(
+              call("POST", Accounts.cardSignUpPath, { body: { login }, reservation }),
+            );
+
+            const [after] = yield* users;
+
+            const left = {
+              owner: yield* CardLogins.owner(login),
+              users: (after?.count ?? 0) - (before?.count ?? 0),
+              uses: yield* code.uses,
+            };
+
+            const retried = yield* call("POST", Accounts.cardSignUpPath, {
+              body: { login },
+              reservation,
+            });
+
+            const account = yield* accountOf(retried.token);
+
+            assert.deepStrictEqual(
+              {
+                failed: failed.status,
+                left,
+                retried: retried.status,
+                owner: yield* CardLogins.owner(login),
+                kept: yield* kept(account),
+                uses: yield* code.uses,
+              },
+              {
+                failed: 500,
+                left: { owner: Option.none(), users: 0, uses: 0 },
+                retried: 200,
+                owner: account,
                 kept: { placeholder: true, name: "", schools: 1 },
                 uses: 1,
               },
@@ -2337,7 +2455,36 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
       );
     });
 
-    it.layer(server("beta"))((it) => {
+    // Beta hashes passwords as production does.
+    it.layer(server("beta", {}, Effect.void, {}))((it) => {
+      it.effect("signs in with a password stored before, and refuses a wrong one", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const email = "lena.stored@example.org";
+
+          // `password` as Better Auth 1.7's scrypt stored it, so a change of parameters fails here.
+          const stored =
+            "946867e1e5360a75d69d36dbfcebaecf:8095cf7a98b09e67894cce101ba02b8de07dc1a321387071b9c542b627817316c2d5c18a18d9fecf335b22ad2c25374779fae152ee7bd6c3d20e8e8fdd80c299";
+
+          yield* sql`
+            insert into auth_user (id, name, email, "emailVerified")
+            values ('lena-stored', '', ${email}, true)
+          `;
+          yield* sql`
+            insert into auth_account (id, "accountId", "providerId", "userId", password)
+            values ('lena-stored-credential', 'lena-stored', 'credential', 'lena-stored', ${stored})
+          `;
+
+          const right = yield* call("POST", "/sign-in/email", { body: { email, password } });
+
+          const wrong = yield* call("POST", "/sign-in/email", {
+            body: { email, password: `${password}x` },
+          });
+
+          assert.deepStrictEqual([right.status, wrong.status], [200, 401]);
+        }),
+      );
+
       it.effect("refuses a sign-up without a school's access code, as everywhere", () =>
         Effect.gen(function* () {
           const created = yield* call("POST", "/sign-up/email", {

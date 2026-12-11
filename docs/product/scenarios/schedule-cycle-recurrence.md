@@ -1,8 +1,13 @@
 # Set a course's A/B-week recurrence
 
-Status: accepted
+Status: rejected by Hauke's decision D12 (28.10.2026), which dropped timetable editing
 Platforms: Android, iOS
 Confidence: established
+
+## Rejected
+
+Students no longer edit the timetable. A and B weeks come from the import, which labels each week as
+the school does. The rest of this file records legacy's behavior and is no rewrite requirement.
 
 ## Rule
 
