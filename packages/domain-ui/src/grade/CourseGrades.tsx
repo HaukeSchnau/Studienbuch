@@ -109,6 +109,8 @@ export interface GradeLine {
   readonly endOfTerm: boolean;
   /** This device hasn't sent it yet, shown while it is offline. */
   readonly waiting: boolean;
+  /** The grade's scale when the term's is another: it shows on its own and doesn't count. */
+  readonly otherScale: GradeRules.Graded | undefined;
 }
 
 export interface GradeListProps {
@@ -163,6 +165,7 @@ function GradeRow({
   const title = [GradeText.title(grade), ...(grade.note === undefined ? [] : [grade.note])];
   const when = DateText.short(grade.date, today);
   const value = GradeText.value(grade.value);
+  const apart = grade.otherScale === undefined ? undefined : GradeText.apart(grade.otherScale);
 
   const content = (
     <>
@@ -185,6 +188,11 @@ function GradeRow({
             </Text>
           ) : null}
         </View>
+        {apart === undefined ? null : (
+          <Text variant="footnote" style={{ color: color.inkSoft }}>
+            {apart}
+          </Text>
+        )}
       </View>
       {onOpen === undefined ? null : <Icon name="chevron" color={color.inkSoft} size={18} />}
     </>
@@ -200,7 +208,12 @@ function GradeRow({
   ) : (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${title.join(", ")}: ${value}, ${when}${grade.waiting ? ", wartet auf Verbindung" : ""}`}
+      accessibilityLabel={[
+        `${title.join(", ")}: ${value}`,
+        when,
+        ...(grade.waiting ? ["wartet auf Verbindung"] : []),
+        ...(apart === undefined ? [] : [apart]),
+      ].join(", ")}
       onPress={() => onOpen(grade.id)}
       style={({ pressed }) => [...rowStyle, styles.pressable, pressed ? styles.pressed : null]}
     >

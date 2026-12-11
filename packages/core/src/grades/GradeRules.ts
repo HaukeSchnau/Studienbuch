@@ -34,11 +34,13 @@ export const Settings = Schema.Struct({
 
 export type Settings = typeof Settings.Type;
 
-/**
- * `Points`: 0 to 15 Notenpunkte, higher is better. `Marks`: 1 to 6, lower is better. `Report`: a
- * Lernentwicklungsbericht, with no grades to enter.
- */
-export type Scale = "Points" | "Marks" | "Report";
+/** A scale with grades: `Points`, 0 to 15 Notenpunkte, higher is better, or `Marks`, 1 to 6. */
+export const Graded = Schema.Literals(["Points", "Marks"]);
+
+export type Graded = typeof Graded.Type;
+
+/** A {@link Graded} scale, or `Report`: a Lernentwicklungsbericht, with no grades to enter. */
+export type Scale = Graded | "Report";
 
 /** `BlockI` counts P1 and P2 twice in an average, as the Abitur's Block I does. */
 export type Weighting = "Plain" | "BlockI";

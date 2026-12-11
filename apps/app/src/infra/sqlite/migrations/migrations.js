@@ -9,6 +9,7 @@ import m0005 from "./20261118185501_lessons/migration.sql";
 import m0006 from "./20261118231419_gifted_moonstone/migration.sql";
 import m0007 from "./20261210080643_exams/migration.sql";
 import m0008 from "./20261210143121_outgoing_makkari/migration.sql";
+import m0009 from "./20261211062924_skinny_bullseye/migration.sql";
 
 export default {
   migrations: {
@@ -21,5 +22,6 @@ export default {
     "20261118231419_gifted_moonstone": m0006,
     "20261210080643_exams": m0007,
     "20261210143121_outgoing_makkari": m0008,
+    "20261211062924_skinny_bullseye": m0009,
   },
 };

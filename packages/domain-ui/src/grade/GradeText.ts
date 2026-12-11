@@ -68,6 +68,10 @@ export const newer = (result: Standing.Result, today: CivilTime.PlainDate): Opti
 export const counted = (average: Standing.Average) =>
   `aus ${String(average.counted)} von ${String(average.of)} ${average.of === 1 ? "Kurs" : "Kursen"}`;
 
+/** Under a grade on another scale than its term's, after the student corrected the Jahrgang. */
+export const apart = (scale: GradeRules.Graded) =>
+  `Auf der Skala ${scale === "Points" ? "0 bis 15" : "1 bis 6"}, zählt hier nicht mit`;
+
 /** The ends and marks of a scale's line, worst on the left. */
 export interface Axis {
   readonly from: number;

@@ -257,7 +257,7 @@ const write = Effect.fn("OnboardingState.write")(function* (answers: Answers) {
   if (Option.isSome(answers.choice)) yield* sync.mutate(Enrollment.set, answers.choice.value);
 
   if (Option.isSome(answers.profile)) {
-    yield* sync.mutate(NotebookProfile.set, {
+    yield* sync.mutate(NotebookProfile.update, {
       notebook: answers.notebook,
       ...answers.profile.value,
     });

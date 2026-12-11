@@ -28,7 +28,7 @@ import { WeekLabel } from "../school/WeekLabel.ts";
 
 export * as Studienbuch from "./Studienbuch.ts";
 
-export const version = 7;
+export const version = 8;
 
 export const tables = [
   School.Row,
@@ -59,6 +59,7 @@ export const mutators = [
   Homework.delete,
   Enrollment.set,
   NotebookProfile.set,
+  NotebookProfile.update,
   Grade.record,
   Grade.update,
   Grade.delete,

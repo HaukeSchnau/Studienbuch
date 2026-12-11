@@ -23,8 +23,19 @@ export interface Stored {
   readonly note: string | undefined;
   /** An `Overall` that is the term's Zeugnisnote. */
   readonly endOfTerm: boolean;
+  /** Absent in rows from before grades kept their scale (`Grade.scaleOf`). */
+  readonly scale: GradeRules.Graded | undefined;
   /** This device hasn't sent it yet. */
   readonly waiting: boolean;
+}
+
+/** A grade in its course's list. */
+export interface Entry extends Stored {
+  /**
+   * The grade's scale when the term's is another, after the student corrected the Jahrgang: the
+   * grade shows on its own scale and doesn't count in the term's Stand and Schnitt.
+   */
+  readonly otherScale: GradeRules.Graded | undefined;
 }
 
 /** An enrollment as the device holds it: one term's grade level and courses. */
@@ -53,7 +64,7 @@ export interface Course {
 
 /** A course in one term: what its row shows, and its grades newest first. */
 export interface CourseBook extends CourseLine {
-  readonly entries: ReadonlyArray<Stored>;
+  readonly entries: ReadonlyArray<Entry>;
   /** In the term's course choice, so a new grade may be entered. A dropped course keeps its grades. */
   readonly chosen: boolean;
 }
@@ -101,6 +112,7 @@ export const terms = (source: Source): ReadonlyArray<TermBook> =>
 
 const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): TermBook => {
   const rules = GradeRules.forTerm(source.settings, enrollment.gradeLevel);
+  const today = Grade.termScale(rules);
   const ofTerm = source.grades.filter((grade) => grade.termId === term.id);
   const ids = Arr.dedupe([...enrollment.courseIds, ...ofTerm.map((grade) => grade.courseId)]);
 
@@ -110,9 +122,20 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
       const entries = Arr.sort(
         ofTerm.filter((grade) => grade.courseId === course.id),
         newestFirst,
-      );
+      ).map((grade): Entry => {
+        const own = Grade.scaleOf(grade, today);
 
-      const counted = entries.map((entry) => Grade.counted(entry.id, entry));
+        return {
+          ...grade,
+          otherScale: Option.getOrUndefined(
+            Option.filter(own, (each) => !Option.contains(today, each)),
+          ),
+        };
+      });
+
+      const counted = entries
+        .filter((entry) => entry.otherScale === undefined)
+        .map((entry) => Grade.counted(entry.id, entry));
 
       return {
         id: course.id,
@@ -167,11 +190,7 @@ export const shown = (
  * The scale grades are entered on in the term. None for a Lernentwicklungsbericht, and at a school
  * whose rules core doesn't know.
  */
-export const scale = (term: TermBook) =>
-  Option.filter(
-    Option.map(term.rules, (rules) => rules.scale),
-    (each): each is Exclude<GradeRules.Scale, "Report"> => each !== "Report",
-  );
+export const scale = (term: TermBook) => Grade.termScale(term.rules);
 
 /**
  * The dates a grade of the term may have: from the term's start to today, or to its end once it is
