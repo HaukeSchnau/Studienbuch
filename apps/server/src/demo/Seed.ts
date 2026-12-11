@@ -5,6 +5,7 @@
  * past lessons that expired in between.
  */
 import { Demo } from "@stu/api/Demo";
+import { Enrollment } from "@stu/core";
 import { Dev } from "@stu/api/Dev";
 import { CryptoSuite } from "@stu/e2ee";
 import { System } from "@stu/api/System";
@@ -67,7 +68,7 @@ export const run = Effect.gen(function* () {
 
       // The past terms' choices, so Noten has Halbjahre to switch between. Their terms ended,
       // which a device's `enrollment.set` refuses.
-      for (const earlier of pastChoices) yield* Access.enroll(notebook, earlier, "ended too");
+      for (const earlier of pastChoices) yield* Access.enroll(notebook, earlier, Enrollment.any);
 
       yield* DemoNotebooks.seal(persona, today, term, past, [...pastChoices, choice]);
     }
