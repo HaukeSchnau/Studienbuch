@@ -1,5 +1,5 @@
 /** Grades as the Noten screens write them: "12,5", "≈ 10,3", "Klausur", "aus 7 von 8 Kursen". */
-import { type CivilTime, type GradeRules, Standing } from "@stu/core";
+import { type CivilTime, GradeRules, Standing } from "@stu/core";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 
@@ -63,6 +63,31 @@ export const newer = (result: Standing.Result, today: CivilTime.PlainDate): Opti
         ].join(" · "),
       )
     : Option.none();
+
+/** "P1" */
+export const examSubject = (examSubject: GradeRules.ExamSubject) => `P${String(examSubject)}`;
+
+/**
+ * "Mathematik (P1) und Deutsch (P2) zählen doppelt.": the courses the Schnitt weighs twice. None
+ * when it weighs every course once.
+ */
+export const doubled = (
+  courses: ReadonlyArray<{
+    readonly subject: string;
+    readonly examSubject: GradeRules.ExamSubject | undefined;
+  }>,
+): Option.Option<string> => {
+  const marked = courses
+    .flatMap(({ subject, examSubject: mark }) =>
+      mark !== undefined && GradeRules.weight("BlockI", mark) > 1 ? [{ subject, mark }] : [],
+    )
+    .sort((a, b) => a.mark - b.mark)
+    .map(({ subject, mark }) => `${subject} (${examSubject(mark)})`);
+
+  return marked.length === 0
+    ? Option.none()
+    : Option.some(`${marked.join(" und ")} ${marked.length === 1 ? "zählt" : "zählen"} doppelt.`);
+};
 
 /** "aus 7 von 8 Kursen" */
 export const counted = (average: Standing.Average) =>
