@@ -1,6 +1,6 @@
 # Keep the app usable when notifications are declined
 
-Status: accepted
+Status: accepted; the app asks for no notification permission yet, so this holds trivially until push notifications come (roadmap item Later.3)
 Platforms: Android, iOS
 Confidence: inferred
 
@@ -14,14 +14,14 @@ workflow.
 Given setup is complete and notification permission has not been decided
 When the student declines the system notification request
 Then the Overview destination remains ready for use
-And the three primary destinations remain available
+And all four tabs remain available
 
 ## Evidence contract
 
-| Outcome                                           | Executable evidence                                                       |
-| ------------------------------------------------- | ------------------------------------------------------------------------- |
-| Permission denial does not replace the product UI | `overview-screen` is visible after the system prompt closes               |
-| Core navigation remains usable                    | `overview-tab`, `schedule-tab`, and `profile-tab` are visible and enabled |
+| Outcome                                           | Executable evidence                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------------ |
+| Permission denial does not replace the product UI | `overview-screen` is visible after the system prompt closes              |
+| Core navigation remains usable                    | "Übersicht", "Meine Woche", "Noten" and "Profil" are visible and enabled |
 
 ## State
 

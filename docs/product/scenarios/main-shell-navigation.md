@@ -1,37 +1,40 @@
 # Navigate between the main destinations
 
 Status: accepted
-Platforms: Android, iOS
+Platforms: Android, iOS, Web
 Confidence: established
 
 ## Rule
 
-A configured student can move directly between Overview, My Week, and My Profile, with exactly one
-of those destinations selected at a time.
+A signed-in student who finished the first start moves directly between four tabs: Übersicht, Meine
+Woche, Noten and Profil (D83). Exactly one of them is selected at a time.
 
 ## Example
 
-Given a configured student is on Overview
-When the student opens My Week and then My Profile
-Then each requested destination is shown
-And the previously selected destination is no longer selected
+Given a student on the Übersicht
+When the student opens Meine Woche, then Noten, then Profil
+Then each tab's screen shows
+And only the tab last opened is selected
 
 ## Evidence contract
 
-| Outcome                                                                | Executable evidence                                                               |
-| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `MAIN_DESTINATIONS_AVAILABLE` — all primary destinations are available | The semantic targets `main-overview`, `main-week`, and `main-profile` are visible |
-| `WEEK_DESTINATION_REACHED` — My Week is reached                        | `week-screen` is visible and `main-week` exposes its selected state               |
-| `PROFILE_DESTINATION_REACHED` — My Profile is reached                  | `profile-screen` is visible and `main-profile` exposes its selected state         |
-| `ONLY_PROFILE_SELECTED` — the old destination is no longer selected    | `main-profile` is selected while `main-week` and `main-overview` are not selected |
+| Outcome                       | Executable evidence                                                       |
+| ----------------------------- | ------------------------------------------------------------------------- |
+| All four tabs are there       | Tabs labelled "Übersicht", "Meine Woche", "Noten" and "Profil" show       |
+| Meine Woche is reached        | The heading "Meine Woche" shows and "Meine Woche" is selected             |
+| Noten is reached              | The heading "Noten" shows and "Noten" is selected                         |
+| Profil is reached             | The student's name heads the screen and "Profil" is selected              |
+| Only the open tab is selected | "Profil" is selected while "Übersicht", "Meine Woche" and "Noten" are not |
 
 ## State
 
-Initial state: A configured student with a completed schedule tutorial is on Overview
-Final state: The same student is on My Profile with application data unchanged
+Initial state: A demo student (Lena) signed in on the Übersicht
+Final state: The same student on Profil, with data unchanged
 Side effects: Navigation state only
 
 ## Sources
 
+- `apps/app/src/ui/navigation/AppTabs.tsx`
+- `apps/app/src/ui/navigation/AppTabs.web.tsx`
+- Hauke's decision D83: grades live in a Noten tab, and the profile stays slim
 - `flutter:Stubu-legacy-flutter/apps/flutter/lib/root_page.dart:24`
-- `flutter:Stubu-legacy-flutter/apps/flutter/lib/root_page.dart:56`

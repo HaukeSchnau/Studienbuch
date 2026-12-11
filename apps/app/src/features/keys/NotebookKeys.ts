@@ -632,6 +632,14 @@ const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (now: St
   const settled = (status: Status, reason = Option.none<Reason>()) => ({ status, passkey: reason });
 
   if (Option.isNone(waiting)) return settled(now);
+
+  // An older build kept a PRF output of any length. One no wrapper takes would fail every step.
+  if (waiting.value.prf.length !== Wrapper.secretLength.prf) {
+    yield* dropPasskey;
+
+    return settled(now);
+  }
+
   const { credentialId } = waiting.value;
   const prf = Redacted.make(waiting.value.prf);
 

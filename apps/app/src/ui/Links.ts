@@ -1,7 +1,8 @@
 import * as Option from "effect/Option";
-import { Linking } from "react-native";
+import { Linking, Platform } from "react-native";
 
 import { ServerOrigin } from "../infra/api/ServerOrigin.ts";
+import { BuildInfo } from "../infra/updates/BuildInfo.ts";
 
 // Ways out of the app: pages of the server's own site, opened in the browser, and mails to us,
 // written in the device's mail app. A mail's text never passes our server, so nothing of it is
@@ -24,6 +25,13 @@ export const url = (path: string): Option.Option<string> =>
  */
 export const open = (href: string) => void Linking.openURL(href);
 
+/**
+ * A pressable's props that leave the app for `href`: an anchor on the web, which the browser follows
+ * as any link and whose address a student can copy, and `open` on the phones.
+ */
+export const press = (href: string) =>
+  Platform.OS === "web" ? { href } : { onPress: () => open(href) };
+
 /** Urbs UG's address, as on the landing page (apps/web, `Site.email`) and in the Impressum. */
 export const email = "info@urbs.one";
 
@@ -33,3 +41,14 @@ export const mail = (subject: string, body?: string) =>
     `subject=${encodeURIComponent(subject)}`,
     ...(body === undefined ? [] : [`body=${encodeURIComponent(body)}`]),
   ].join("&")}`;
+
+/**
+ * A mail to us about the app: the subject, a greeting to start from, room for the student's own
+ * words, then `facts` and which app it is about, as "Studienbuch 2.0.0 (12), iOS 18.2", so a reply
+ * knows which app the student means.
+ */
+export const supportMail = (subject: string, opening: string, facts: ReadonlyArray<string> = []) =>
+  mail(
+    subject,
+    `${opening}\n\n\n\n${[...facts, `Studienbuch ${BuildInfo.label}, ${BuildInfo.system}`].join("\n")}`,
+  );

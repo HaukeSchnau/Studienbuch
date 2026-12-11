@@ -1,7 +1,7 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { GradeRules } from "@stu/core";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
-import { ExamList, GradeList, StandTiles } from "@stu/domain-ui/grade/CourseGrades";
+import { ExamList, GradeList, StandRows } from "@stu/domain-ui/grade/CourseGrades";
 import { SubjectMarker } from "@stu/domain-ui/subject/SubjectMarker";
 import { Button } from "@stu/ui/Button";
 import { PillChoice } from "@stu/ui/PillChoice";
@@ -116,7 +116,7 @@ function AccountCourse({
       ) : (
         <View style={styles.content}>
           {Option.isSome(scale) ? (
-            <StandTiles
+            <StandRows
               standing={course.value.standing}
               parts={course.value.parts}
               slot={course.value.mark.slot}

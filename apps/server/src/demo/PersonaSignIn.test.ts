@@ -91,7 +91,7 @@ const server = (environment: string, options: { readonly keySeed?: boolean } = {
       }).pipe(
         Layer.provideMerge(NodeHttpServer.layerTest),
         Layer.provide(counted),
-        Layer.provideMerge(Auth.layer),
+        Layer.provideMerge(Auth.layer()),
         Layer.provideMerge(Mail.layer),
         Layer.provideMerge(Database.layer),
         Layer.provideMerge(Deployment.layer),
