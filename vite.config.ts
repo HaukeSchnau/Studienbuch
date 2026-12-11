@@ -66,6 +66,8 @@ export default defineConfig({
           "**/migrations/migrations.{js,d.ts}",
           // The declaration of a text module such as `cases.jsonl`, whose loaders export the text.
           "**/*.d.*.ts",
+          // Playwright loads its global setup from the default export.
+          "apps/e2e/src/server/AppServed.setup.ts",
         ],
         configModules: [
           // Expo inlines `process.env.EXPO_PUBLIC_*` and `EXPO_BASE_URL` at build time, and only

@@ -15,6 +15,7 @@ const use = {
 export default defineConfig({
   testDir: "src/scenarios",
   testMatch: "*.e2e.ts",
+  globalSetup: "./src/server/AppServed.setup.ts",
   // One browser at a time: CI's agents and dev-hauke are shared.
   workers: 1,
   fullyParallel: false,

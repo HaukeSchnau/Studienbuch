@@ -22,6 +22,9 @@ export interface Origins {
 const metroPath =
   /^\/(app(\/|$)|hot$|message$|events$|symbolicate$|status$|assets\/|_expo\/|\.expo\/)|\.(bundle|map)$/;
 
+const metroOff =
+  "Metro doesn't answer. devenv starts it only on request: run `devenv processes start app && devenv processes wait` in this worktree, and `devenv processes stop app` when you're done.";
+
 // Headers about one hop: Node sets its own on each side.
 const hopByHop = ["connection", "keep-alive", "transfer-encoding", "upgrade", "host"];
 
@@ -95,20 +98,28 @@ export const layer = (origins: Origins) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
           const [path = "/"] = request.url.split("?");
-          const target = (metroPath.test(path) ? origins.app : origins.web) + request.url;
+          const toMetro = metroPath.test(path);
+          const target = (toMetro ? origins.app : origins.web) + request.url;
 
-          if (request.headers.upgrade?.toLowerCase() === "websocket") {
-            return yield* webSocket(request, target);
-          }
+          return yield* Effect.gen(function* () {
+            if (request.headers.upgrade?.toLowerCase() === "websocket") {
+              return yield* webSocket(request, target);
+            }
 
-          return yield* http(request, target);
-        }).pipe(
-          // Vite and Metro start beside the server and may not listen yet.
-          Effect.catch((error) =>
-            Effect.succeed(HttpServerResponse.text(error.message, { status: 502 })),
-          ),
-          Effect.provideContext(clients),
-        ),
+            return yield* http(request, target);
+          }).pipe(
+            // Vite starts beside the server and may not listen yet. devenv starts Metro only
+            // on request.
+            Effect.catch((error) =>
+              Effect.succeed(
+                HttpServerResponse.text(
+                  toMetro ? `${error.message}\n\n${metroOff}` : error.message,
+                  { status: 502 },
+                ),
+              ),
+            ),
+          );
+        }).pipe(Effect.provideContext(clients)),
       );
     }),
   ).pipe(Layer.provide([FetchHttpClient.layer, Socket.layerWebSocketConstructorGlobal]));
