@@ -1,7 +1,7 @@
 /**
- * How long a run waits for the browser. CI runs on srv-2 beside the orchestrators, where headless
- * Chromium sent nothing for 18 s at load 84, so it waits longer there until e2e runs on an agent of
- * its own. Local runs keep short waits, so a slow screen still fails where it's built.
+ * How long a run waits for the browser. CI waits longer: on srv-2, beside the orchestrators, headless
+ * Chromium once sent nothing for 18 s at load 84, and CI's agents are shared too. Local runs keep
+ * short waits, so a slow screen still fails where it's built.
  */
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
