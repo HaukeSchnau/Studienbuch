@@ -28,6 +28,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Deletion } from "../account/Deletion.ts";
+import type { Schools } from "../school/Schools.ts";
 import { Sync as ServerSync } from "../sync/Sync.ts";
 import { DemoKeys } from "./DemoKeys.ts";
 import { DemoSchool } from "./DemoSchool.ts";
@@ -155,13 +156,14 @@ type HomeworkFields = Schema.Struct.Encoded<(typeof Homework.Row)["fields"]>;
 type HomeworkJson = { -readonly [Field in keyof HomeworkFields]: HomeworkFields[Field] };
 
 /**
- * The persona's profile, homework, grades in `term` and the copy of its Kurswahl, as rows a
+ * The persona's profile, homework, grades in `term` and the copy of its Kurswahlen, as rows a
  * device's run would write.
  */
 const rows = Effect.fn("DemoNotebooks.rows")(function* (
   persona: Demo.Persona,
   today: CivilTime.PlainDate,
   term: Term.Id,
+  choices: ReadonlyArray<Schools.Choice>,
 ) {
   const { notebook } = DemoSchool.personas[persona];
 
@@ -227,7 +229,7 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
     table: CourseHistory.Row.name,
     id: Sync.idIn(CourseHistory.Row, notebook),
     json: yield* json(CourseHistory.Row, {
-      enrollments: [DemoSchool.choice(DemoSchool.personas[persona], term)],
+      enrollments: choices.toSorted((a, b) => a.termId.localeCompare(b.termId)),
     }),
   };
 
@@ -238,13 +240,15 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
 const clientOf = (persona: Demo.Persona) => `demo-seed-${persona}`;
 
 /**
- * Opens the persona's notebook at key epoch 0 and seals its profile and homework into it, unless
- * the notebook has an epoch already: from an earlier seed, or from a device that wrote first.
+ * Opens the persona's notebook at key epoch 0 and seals its content into it, with `choices` as its
+ * Kurswahlen' copy, unless the notebook has an epoch already: from an earlier seed, or from a
+ * device that wrote first.
  */
 export const seal = Effect.fn("DemoNotebooks.seal")(function* (
   persona: Demo.Persona,
   today: CivilTime.PlainDate,
   term: Term.Id,
+  choices: ReadonlyArray<Schools.Choice>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const push = yield* Push.Service;
@@ -263,7 +267,7 @@ export const seal = Effect.fn("DemoNotebooks.seal")(function* (
   const box = yield* SpaceKey.box(notebook, [{ epoch: 0, key }], record, keys);
 
   const writes = yield* Effect.forEach(
-    yield* rows(persona, today, term),
+    yield* rows(persona, today, term, choices),
     (row) =>
       Effect.map(SealedRow.seal({ space: notebook, ...row }, account, 0, key), (sealed) => ({
         space: notebook,
