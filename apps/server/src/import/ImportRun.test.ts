@@ -870,7 +870,8 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         yield* runAt(morning, options(school));
         yield* SchoolTesting.account("lena-replanned");
         const { notebook } = yield* Access.admit("lena-replanned", school, Option.none());
-        const choice = Option.getOrThrow(yield* Schools.offered(school, 11));
+        const offered = yield* ImportTesting.at(morning)(Schools.offered(school, 11));
+        const choice = Option.getOrThrow(offered);
         yield* Access.enroll(notebook, choice);
 
         const daytime = yield* runAt(
