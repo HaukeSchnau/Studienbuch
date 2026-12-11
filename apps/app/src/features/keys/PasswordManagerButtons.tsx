@@ -1,4 +1,5 @@
 import { useAtom } from "@effect/atom-react";
+import { Alert } from "@stu/ui/Alert";
 import { Button } from "@stu/ui/Button";
 import { Icon } from "@stu/ui/Icon";
 import { Link } from "@stu/ui/Link";
@@ -90,14 +91,11 @@ function Problem({ text }: { readonly text: Option.Option<string> }) {
   return Option.match(text, {
     onNone: () => null,
     onSome: (said) => (
-      <Text
-        variant="subhead"
-        role="alert"
-        accessibilityLiveRegion="polite"
-        style={[styles.center, { color: color.danger }]}
-      >
-        {said}
-      </Text>
+      <Alert announcement={said}>
+        <Text variant="subhead" style={[styles.center, { color: color.danger }]}>
+          {said}
+        </Text>
+      </Alert>
     ),
   });
 }

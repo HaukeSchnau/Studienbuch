@@ -1,20 +1,21 @@
+import { Alert } from "@stu/ui/Alert";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 
 /** Why this device refused a sheet's last save, above its buttons. */
 export function FormProblem({ problem }: { readonly problem: string }) {
   const { color } = Theme.useTheme();
 
   return (
-    <View role="alert" style={[styles.problem, { backgroundColor: color.dangerTint }]}>
+    <Alert announcement={problem} style={[styles.problem, { backgroundColor: color.dangerTint }]}>
       <Icon name="alertCircle" color={color.danger} size={22} />
       <Text variant="callout" style={[styles.shrink, { color: color.danger }]}>
         {problem}
       </Text>
-    </View>
+    </Alert>
   );
 }
 

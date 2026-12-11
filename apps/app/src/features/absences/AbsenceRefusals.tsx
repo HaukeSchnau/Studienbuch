@@ -1,6 +1,7 @@
 import { useAtomSet } from "@effect/atom-react";
 import type { CivilTime } from "@stu/core";
 import { RefusalCard } from "@stu/domain-ui/refusal/RefusalCard";
+import { useIsFocused } from "expo-router";
 
 import { AbsenceRefused } from "./AbsenceRefused.ts";
 import { AbsencesState } from "./AbsencesState.ts";
@@ -21,6 +22,8 @@ export function AbsenceRefusals({
 }) {
   const redo = useAtomSet(AbsencesState.redo(accountId));
   const dismiss = useAtomSet(AbsencesState.dismiss(accountId));
+  // Übersicht stays mounted under the pushed Fehlzeiten page, and both show these cards.
+  const focused = useIsFocused();
 
   return reading.refusals.map((rejected) => (
     <RefusalCard
@@ -29,6 +32,7 @@ export function AbsenceRefusals({
       reason={rejected.reason}
       onRetry={() => redo(rejected)}
       onDismiss={() => dismiss(rejected)}
+      announce={focused}
     />
   ));
 }

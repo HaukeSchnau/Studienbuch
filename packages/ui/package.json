@@ -4,6 +4,7 @@
   "license": "BUSL-1.1",
   "type": "module",
   "exports": {
+    "./Alert": "./src/Alert.tsx",
     "./Arrive": {
       "react-native": "./src/Arrive.tsx",
       "default": "./src/Arrive.web.tsx"

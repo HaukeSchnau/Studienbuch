@@ -1,3 +1,4 @@
+import { Alert } from "@stu/ui/Alert";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -122,14 +123,11 @@ export function KeyProblem({ reason }: { readonly reason: Option.Option<Notebook
   return Option.match(reason, {
     onNone: () => null,
     onSome: (found) => (
-      <Text
-        variant="subhead"
-        role="alert"
-        accessibilityLiveRegion="polite"
-        style={{ color: color.danger }}
-      >
-        {NotebookKeys.sentence[found]}
-      </Text>
+      <Alert announcement={NotebookKeys.sentence[found]}>
+        <Text variant="subhead" style={{ color: color.danger }}>
+          {NotebookKeys.sentence[found]}
+        </Text>
+      </Alert>
     ),
   });
 }

@@ -2,13 +2,16 @@ import { useEffect } from "react";
 import { AccessibilityInfo, Platform } from "react-native";
 
 /**
- * Reads `text` out on the phones once it shows, and again when it changes, as an error that
- * appears under the button that failed. On the web, where this does nothing, give the text
- * `role="alert"`, which reads it out.
+ * Reads `text` out on the phones once it is given, and again when it changes, after what the
+ * screen reader is saying, so two that come at once are both heard. `undefined` reads nothing. It
+ * does nothing on the web, so a box that must be read out uses `Alert`, which adds the alert role.
  */
-export function useAnnounce(text: string) {
+export function useAnnounce(text: string | undefined) {
   useEffect(() => {
-    if (Platform.OS !== "web") AccessibilityInfo.announceForAccessibility(text);
+    // react-native-web has no announceForAccessibilityWithOptions, though the types say it has.
+    if (text !== undefined && Platform.OS !== "web") {
+      AccessibilityInfo.announceForAccessibilityWithOptions(text, { queue: true });
+    }
   }, [text]);
 }
 
