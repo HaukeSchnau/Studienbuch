@@ -2,6 +2,7 @@ import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { CivilTime, Term } from "@stu/core";
 import { AbsenceForm } from "@stu/domain-ui/absence/AbsenceForm";
 import { DateText } from "@stu/domain-ui/calendar/DateText";
+import type { Pickable } from "@stu/domain-ui/calendar/Pickable";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
 import { Button } from "@stu/ui/Button";
 import * as Exit from "effect/Exit";
@@ -39,7 +40,6 @@ export function AbsenceSheetScreen() {
 
 function AccountSheet({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
-  const navigation = useNavigation();
   const { halbjahr } = useLocalSearchParams<{ halbjahr?: string }>();
   const status = useAtomValue(AbsencesState.screen(accountId));
 
@@ -49,11 +49,7 @@ function AccountSheet({ accountId }: { readonly accountId: string }) {
 
   const books = Option.match(reading, { onNone: () => [], onSome: AbsenceBook.terms });
   const term = Option.flatMap(status, ({ today }) => Term.shown(books, today, halbjahr));
-  const termId = Option.match(term, { onNone: () => "", onSome: (each) => each.id });
-  const [draft, setDraft] = useAtom(AbsencesState.draft(accountId)(termId));
-  const [saved, reset] = useAtom(AbsencesState.save(accountId));
-  const save = useAtomSet(AbsencesState.save(accountId), { mode: "promiseExit" });
-  const discard = useAtomSet(AbsencesState.discard(accountId), { mode: "promise" });
+  const reset = useAtomSet(AbsencesState.save(accountId));
   const lessons = AbsencesState.useLessons(accountId, books);
 
   // The sheet ends on the list, also when it was opened by its address.
@@ -74,12 +70,7 @@ function AccountSheet({ accountId }: { readonly accountId: string }) {
 
   // Until the notebook and its lessons are read, a way out only: an empty sheet would trap the
   // focus on nothing.
-  if (
-    Option.isNone(status) ||
-    Option.isNone(reading) ||
-    !AsyncResult.isSuccess(draft) ||
-    Option.isNone(lessons)
-  ) {
+  if (Option.isNone(status) || Option.isNone(reading) || Option.isNone(lessons)) {
     return (
       <Sheet label={heading} onClose={close}>
         {closeButton}
@@ -114,21 +105,63 @@ function AccountSheet({ accountId }: { readonly accountId: string }) {
     );
   }
 
-  const { today } = status.value;
-  const { days } = reach;
+  return (
+    <TermSheet
+      accountId={accountId}
+      term={term.value}
+      days={reach.days}
+      plan={lessons.value.plan}
+      reading={reading.value}
+      today={status.value.today}
+      close={close}
+    />
+  );
+}
+
+/** The form for a term the sheet can take a day of, with the term's draft. */
+function TermSheet({
+  accountId,
+  term,
+  days,
+  plan,
+  reading,
+  today,
+  close,
+}: {
+  readonly accountId: string;
+  readonly term: AbsenceBook.TermAbsences;
+  readonly days: Pickable.Days;
+  readonly plan: AbsencesState.Lessons["plan"];
+  readonly reading: AbsencesState.Reading;
+  readonly today: CivilTime.PlainDate;
+  readonly close: () => void;
+}) {
+  const navigation = useNavigation();
+  const [draft, setDraft] = useAtom(AbsencesState.draft(accountId)(term.id));
+  const saved = useAtomValue(AbsencesState.save(accountId));
+  const save = useAtomSet(AbsencesState.save(accountId), { mode: "promiseExit" });
+  const discard = useAtomSet(AbsencesState.discard(accountId), { mode: "promise" });
+
+  if (!AsyncResult.isSuccess(draft)) {
+    return (
+      <Sheet label={heading} onClose={close}>
+        <Button small kind="secondary" label="Schließen" onPress={close} />
+      </Sheet>
+    );
+  }
+
   const touched = draft.value;
   const values = AbsenceInput.values(touched, today, days);
   // The day shown is kept with the first edit, so a draft reopened another day keeps its day.
   const edited = { start: values.start, ...touched };
   const { start: oldest } = days.range;
 
-  const courses = Option.match(lessons.value.plan, {
+  const courses = Option.match(plan, {
     onNone: () => [],
-    onSome: (plan) =>
-      AbsenceInput.offered(plan, term.value, values, touched, reading.value.courses),
+    onSome: (held) => AbsenceInput.offered(held, term, values, touched, reading.courses),
   });
 
-  const valid = AbsenceInput.decode(values, days, term.value, courses);
+  const valid = AbsenceInput.decode(values, days, term, courses);
 
   // Gone while a save runs, so a save that fails again shows and reads its problem anew.
   const problem = AsyncResult.error(saved).pipe(
@@ -139,7 +172,7 @@ function AccountSheet({ accountId }: { readonly accountId: string }) {
 
   const submit = async (ready: AbsenceInput.Valid) => {
     const exit = await save({
-      notebook: reading.value.notebook,
+      notebook: reading.notebook,
       id: crypto.randomUUID(),
       valid: ready,
       touched,
@@ -163,13 +196,11 @@ function AccountSheet({ accountId }: { readonly accountId: string }) {
               : { ...edited, ...changes },
           )
         }
-        term={term.value.name}
+        term={term.name}
         // A draft's day outside them still shows, so the student sees what to change.
         startDays={{ ...days, kept: values.start }}
         oldest={
-          CivilTime.order(oldest, term.value.dates.start) > 0
-            ? DateText.short(oldest, today)
-            : undefined
+          CivilTime.order(oldest, term.dates.start) > 0 ? DateText.short(oldest, today) : undefined
         }
         endDays={AbsenceInput.endDays(values.start, days)}
         today={today}
@@ -187,7 +218,7 @@ function AccountSheet({ accountId }: { readonly accountId: string }) {
         onSave={() => {
           if (!saved.waiting) Option.map(valid, (ready) => void submit(ready));
         }}
-        onCancel={() => void discard(term.value.id).then(close)}
+        onCancel={() => void discard(term.id).then(close)}
       />
     </Sheet>
   );
