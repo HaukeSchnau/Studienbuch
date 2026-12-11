@@ -24,6 +24,8 @@
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
         inherit sdk;
       };
+      # The web app's SQLite, built on x86_64 too and checked in (packages/sqlite-wasm).
+      sqliteWasm = import ./nix/sqlite-wasm.nix { pkgs = nixpkgs.legacyPackages.x86_64-linux; };
     in
     {
       # `node` is what a host runs the bundle with.
@@ -32,19 +34,27 @@
         {
           node = (toolchain pkgs).nodejs;
         }
-        // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") release
+        // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") (
+          release // { sqliteWasm = sqliteWasm.build; }
+        )
       );
 
-      checks = forEach linux (pkgs: {
-        serverSmoke = import ./nix/server-smoke.nix {
-          inherit pkgs sdk;
-          inherit (release) bundle;
-        };
-        closureGuard = import ./nix/closure-guard.nix {
-          inherit pkgs sdk;
-          inherit (release) bundle;
-        };
-      });
+      checks = forEach linux (
+        pkgs:
+        {
+          serverSmoke = import ./nix/server-smoke.nix {
+            inherit pkgs sdk;
+            inherit (release) bundle;
+          };
+          closureGuard = import ./nix/closure-guard.nix {
+            inherit pkgs sdk;
+            inherit (release) bundle;
+          };
+        }
+        // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+          sqliteWasm = sqliteWasm.check;
+        }
+      );
 
       devShells = forEach (linux ++ [ "aarch64-darwin" ]) (pkgs: {
         ci = pkgs.mkShellNoCC (

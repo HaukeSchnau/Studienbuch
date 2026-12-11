@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import { useNavigation, useRouter } from "expo-router";
 
+import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { KeysState } from "../keys/KeysState.ts";
@@ -57,7 +58,7 @@ function AccountSheet({ accountId }: { readonly accountId: string }) {
   // The sheet ends on the list, also when it was opened by its address.
   const close = () => {
     reset(Atom.Reset);
-    AbsencesRoutes.back(router, AbsencesRoutes.list);
+    Navigate.back(router, AbsencesRoutes.list);
   };
 
   const closeButton = <Button small kind="secondary" label="Schließen" onPress={close} />;

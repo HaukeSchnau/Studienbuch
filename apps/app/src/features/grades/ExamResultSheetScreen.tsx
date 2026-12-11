@@ -11,6 +11,7 @@ import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 
+import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { Gradebook } from "./Gradebook.ts";
@@ -48,7 +49,7 @@ function AccountSheet({
 
   const close = () => {
     reset(Atom.Reset);
-    GradesRoutes.back(router, GradesRoutes.tab);
+    Navigate.back(router, GradesRoutes.tab);
   };
 
   if (Option.exists(status, (current) => current.locked)) {

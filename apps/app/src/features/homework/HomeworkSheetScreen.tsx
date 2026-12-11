@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
+import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { useDropWhenGone } from "../../ui/useDropWhenGone.ts";
 import { KeysState } from "../keys/KeysState.ts";
@@ -62,7 +63,7 @@ function AccountSheet({
   const close = () => {
     reset(Atom.Reset);
 
-    if (id === undefined) HomeworkRoutes.back(router, HomeworkRoutes.list);
+    if (id === undefined) Navigate.back(router, HomeworkRoutes.list);
     else router.dismissTo(HomeworkRoutes.detail(id));
   };
 

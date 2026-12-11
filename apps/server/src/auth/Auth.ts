@@ -130,6 +130,10 @@ const reservedRoutes = new Set([
 
 const passwordRoutes = new Set(["/sign-in/email", "/change-password"]);
 
+// Routes with a parameter, which `disabledPaths` can't name because it compares the request's path.
+// The `before` hook sees the declared route. Both only ever end on Better Auth's `/error` page.
+const closedRoutes = new Set(["/callback/:id", "/reset-password/:token"]);
+
 /** Better Auth's configuration without its database. `AuthTables.test.ts` reads its tables. */
 export const options = (settings: Settings, callbacks: Callbacks) =>
   ({
@@ -204,6 +208,11 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       // reset request answers at once and runs in `requestReset`, after the rate limit, so known
       // and unknown addresses take the same time.
       before: createAuthMiddleware((context) => {
+        if (closedRoutes.has(context.path)) {
+          // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+          return Promise.reject(new APIError("NOT_FOUND"));
+        }
+
         if (context.path === "/sign-up/email") {
           const reservation = context.headers?.get(Access.reservationHeader) ?? null;
 
@@ -304,6 +313,10 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       "/forget-password/email-otp",
       "/email-otp/request-email-change",
       "/email-otp/change-email",
+      // There is no OAuth provider, and reset links are codes, so nothing redirects to `/error`.
+      "/sign-in/social",
+      "/link-social",
+      "/error",
     ],
     plugins: [
       // Devices hold the signed token from `set-auth-token`, which a raw token from a dump can't be.
@@ -1122,9 +1135,9 @@ export const layer = (options: { readonly password?: Hasher } = {}) =>
     Layer.provideMerge(Deletion.ended),
   );
 
-// Better Auth's `/error` answers with an HTML page that has inline styles and nothing else. Every
-// answer gets the policy, whatever spelling of the path reached Better Auth.
-const policy = ContentSecurityPolicy.make({ "style-src": "'unsafe-inline'" });
+// With `/error` closed, no Better Auth answer is a page. Every answer gets the policy anyway,
+// whatever spelling of the path reached Better Auth.
+const policy = ContentSecurityPolicy.make({});
 
 /**
  * Better Auth at `Accounts.path`. Devices keep no cookies: a session is a bearer token in the device's

@@ -52,7 +52,7 @@ export interface SchoolRows {
   readonly enrollments: ReadonlyArray<Enrollment.Row>;
 }
 
-/** A refused `enrollment.set`, to show and then dismiss. */
+/** A refused course choice, to show and then dismiss. */
 export interface Refused {
   readonly clientId: string;
   readonly mutationId: number;

@@ -30,7 +30,7 @@ export function TodayScreen({ onOpen }: { onOpen?: (id: string) => void }) {
   return (
     <PhoneScreen subtitle="Das steht heute an:" title={`Moin, ${Demo.student}!`}>
       <AgendaCard items={Demo.today} onOpen={onOpen} />
-      <AbsenceCard days={1} unexcused={2} />
+      <AbsenceCard entries={Demo.absences} />
     </PhoneScreen>
   );
 }

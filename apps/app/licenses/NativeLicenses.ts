@@ -60,12 +60,22 @@ export const packageDir = (path: string) => {
   return NodePath.join(path.slice(0, at), "node_modules", ...parts.slice(0, length));
 };
 
+// "…/packages/sqlite-wasm/a.wasm" is in the workspace package "…/packages/sqlite-wasm".
+const workspaceDir = (path: string) => {
+  const [parent, name] = NodePath.relative(root, path).split(NodePath.sep);
+
+  return parent === "packages" && name !== undefined
+    ? NodePath.join(root, parent, name)
+    : undefined;
+};
+
 const Named = Schema.fromJsonString(Schema.Struct({ name: Schema.String }));
 
 /**
  * Who brings each wasm file of a web export: its package, which Metro names in the asset's path
- * ("assets/__node_modules/.pnpm/…/node_modules/@journeyapps/wa-sqlite/dist/…"), or for a file of
- * our own, such as one in public/, its path in the export.
+ * ("assets/__node_modules/.pnpm/…/node_modules/@journeyapps/wa-sqlite/dist/…", or
+ * "assets/__packages/sqlite-wasm/…" for a workspace package), or for a file of the app's own, such
+ * as one in public/, its path in the export.
  */
 export const wasmOwners = (exported: string) =>
   NodeFS.readdirSync(exported, { recursive: true, withFileTypes: true })
@@ -73,9 +83,11 @@ export const wasmOwners = (exported: string) =>
     .map((entry) => {
       const asset = NodePath.relative(exported, NodePath.join(entry.parentPath, entry.name));
 
-      const dir = asset.startsWith("assets/__node_modules/")
-        ? packageDir(NodePath.join(root, asset.slice("assets/__".length)))
+      const source = asset.startsWith("assets/__")
+        ? NodePath.join(root, asset.slice("assets/__".length))
         : undefined;
+
+      const dir = source === undefined ? undefined : (packageDir(source) ?? workspaceDir(source));
 
       return dir === undefined
         ? asset

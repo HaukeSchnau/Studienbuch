@@ -27,7 +27,8 @@ const remove = (accountId: string) =>
   Effect.andThen(AccountDatabase.remove(accountId), clearUrlCache);
 
 // Before anyone signs in: finish the sign-outs an earlier run left, drop a sign-up's card an older
-// build staged, delete what M0 builds kept, and empty the URL cache.
+// build staged, delete what M0 builds kept, and empty the URL cache. Every screen shares the
+// device's one build, so a step that fails leaves its work to a later start instead of failing it.
 const start = Effect.all(
   [Forgetting.resume(remove), DeviceSessions.tidy, removeLeftovers, clearUrlCache],
   { concurrency: 1 },

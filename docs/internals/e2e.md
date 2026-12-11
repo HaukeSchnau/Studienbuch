@@ -14,12 +14,16 @@ E2E_ORIGIN=$(dev-url) vp run e2e create-task   # one file, against this worktree
 ```
 
 `E2E_ORIGIN` is any server that answers the `Dev` RPCs: a preview or a dev instance. A dev instance
-serves the app from Metro without a service worker, so `Device.restartOffline` fails there at once;
-run those scenarios against a preview. Keep to one worker on shared hosts, which the config already
-does. On failure, `test-results/` holds each test's trace and the page it ended on.
+serves the app from Metro, which devenv starts only on request
+(`devenv processes start app && devenv processes wait`); until then the run stops before its first
+scenario and names that command. Metro serves no service worker, so `Device.restartOffline` fails
+there at once; run those scenarios against a preview. Keep to one worker on shared hosts, which the
+config already does. On failure, `test-results/` holds each test's trace and the page it ended on.
 
 CI runs the suite as `e2e` once a pull request's preview reports its revision (`.calder/ci.ts`).
-When a pull request gets no preview, `e2e` is skipped with it. The scenarios find buttons by their
+It runs on one of Calder's agents in the pull request's sandbox, which reaches the previews through
+Calder's egress proxy (the task's `reach`, which fleet's project config covers); Playwright takes the
+proxy from `HTTPS_PROXY`. When a pull request gets no preview, `e2e` is skipped with it. The scenarios find buttons by their
 German copy, so a pull request that renames one updates the step that presses it; its own `e2e`
 run shows which.
 

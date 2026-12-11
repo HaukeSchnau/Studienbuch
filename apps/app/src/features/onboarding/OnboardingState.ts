@@ -6,10 +6,12 @@ import {
   NotebookProfile,
   School,
   SchoolClass,
+  Studienbuch,
   Subject,
   Term,
 } from "@stu/core";
 import { DeviceDatabase, DeviceSchema, SyncClient, SyncQuery } from "@stu/sync/client";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -92,7 +94,7 @@ const read = Effect.gen(function* () {
       id: Notebook.Id.make(notebook.id),
       schoolName: schoolRow?.name ?? "",
       profile: { displayName: profile?.displayName, adult: profile?.adult },
-      refused: yield* SyncClient.latestRefusal.run(Enrollment.set.name),
+      refused: Arr.findLast(yield* SyncClient.refusals.run(), Studienbuch.shownIn("courseChoice")),
     },
     school: {
       terms: inSchool(yield* Effect.flatMap(db.select().from(Device.Term), decode.term)).map(
@@ -139,7 +141,7 @@ export const query = SyncQuery.read({
     Subject.Row,
     Enrollment.Row,
   ],
-  queries: [SyncClient.spaces, SyncClient.latestRefusal],
+  queries: [SyncClient.spaces, SyncClient.refusals],
   run: () => read.pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
 
