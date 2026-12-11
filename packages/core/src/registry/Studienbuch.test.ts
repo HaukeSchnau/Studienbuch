@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type { Absence } from "../absences/Absence.ts";
+import type { ExamSubjects } from "../grades/ExamSubjects.ts";
 import type { Grade } from "../grades/Grade.ts";
 import { Homework } from "../homework/Homework.ts";
 import type { Enrollment } from "../notebook/Enrollment.ts";
@@ -27,6 +28,7 @@ import v10 from "./schema.v10.json" with { type: "json" };
 import v11 from "./schema.v11.json" with { type: "json" };
 import v12 from "./schema.v12.json" with { type: "json" };
 import v13 from "./schema.v13.json" with { type: "json" };
+import v14 from "./schema.v14.json" with { type: "json" };
 
 const Document = Schema.Struct({
   dialect: Schema.Literal("draft-2020-12"),
@@ -50,7 +52,7 @@ const Snapshot = Schema.Struct({
 const decodeSnapshot = Schema.decodeUnknownEffect(Snapshot);
 
 const committed = Effect.forEach(
-  [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13],
+  [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14],
   (snapshot) => decodeSnapshot(snapshot),
   {
     concurrency: 1,
@@ -115,6 +117,7 @@ describe("Studienbuch.RefusalTag", () => {
       | Homework.Refusal["_tag"]
       | Grade.Refusal["_tag"]
       | Absence.Refusal["_tag"]
+      | ExamSubjects.Refusal["_tag"]
       | Enrollment.Refusal["_tag"]
       | Tx.Refused["_tag"]
       | Refusal.Engine["_tag"]

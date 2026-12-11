@@ -1,9 +1,9 @@
+import { Demo } from "@stu/api/Demo";
 import type { Inspect } from "@stu/sync";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { LabAccounts } from "./LabAccounts.ts";
 import { LabDevice } from "./LabDevice.ts";
 
 // What the server panel shows: the server's spaces, its command log and the rows of each notebook,
@@ -74,7 +74,7 @@ const nameOf = (space: Inspect.Space, devices: ReadonlyArray<Device>) => {
 
     return owner === undefined
       ? `Notizbuch ${short(space.id)}`
-      : `Notizbuch ${LabAccounts.names[LabDevice.specs[owner.id].persona]}`;
+      : `Notizbuch ${Demo.names[LabDevice.specs[owner.id].persona]}`;
   }
 
   if (space.kind === "school") return "Schule";
