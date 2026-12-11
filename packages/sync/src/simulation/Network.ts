@@ -5,10 +5,13 @@
  */
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import type * as Rpc from "effect/rpc/Rpc";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
+import type * as RpcMessage from "effect/rpc/RpcMessage";
 import * as RpcServer from "effect/rpc/RpcServer";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as Socket from "effect/socket/Socket";
 import type { Ports } from "../client/Ports.ts";
@@ -42,6 +45,34 @@ export interface Device {
  * between them. The device asks for `Replication.pageRows`, and the network rewrites the limit.
  */
 export const pageRows = 2;
+
+const PushRequest = Schema.TaggedStruct("Request", {
+  id: Schema.Union([Schema.String, Schema.Finite]),
+  tag: Schema.Literal("Sync.push"),
+  payload: Schema.Unknown,
+  headers: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
+});
+
+const decodeFrame = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
+
+const decodePush = Schema.decodeUnknownOption(PushRequest);
+
+/** The push requests a frame carries. A frame holds one message or an array of them. */
+export const pushRequests = (
+  data: string | Uint8Array,
+): ReadonlyArray<RpcMessage.RequestEncoded> => {
+  const messages = Option.match(decodeFrame(Predicate.isString(data) ? data : ""), {
+    onNone: () => [],
+    onSome: (json) => (Array.isArray(json) ? json : [json]),
+  });
+
+  return messages.flatMap((message) =>
+    Option.match(decodePush(message), {
+      onNone: () => [],
+      onSome: (push) => [{ ...push, headers: push.headers.map(([key, value]) => [key, value]) }],
+    }),
+  );
+};
 
 /** The device's pulls ask for pages of `pageRows`, as a device built with that page size would. */
 const smallPages = (connected: Ports.Connected): Ports.Connected => ({
@@ -109,6 +140,31 @@ export const make = Effect.fnUntraced(function* (
         return smallPages(yield* WebSocketTransport.fromSocket(link.device));
       }),
     }),
+
+    /**
+     * Sends `request`, which the device sent before, again on a connection of its own, as a copy
+     * that arrives late, and waits for its answer, which goes nowhere.
+     */
+    replay: (device: Device, request: RpcMessage.RequestEncoded) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const ready = yield* Deferred.make<Link>();
+          yield* accept(device, ready);
+          const side = yield* WebSocketTransport.fromSocket((yield* Deferred.await(ready)).device);
+          const answered = yield* Deferred.make<void>();
+
+          yield* Effect.forkScoped(
+            side.protocol.run(0, (message) =>
+              message._tag === "Exit" && message.requestId === String(request.id)
+                ? Deferred.succeed(answered, undefined)
+                : Effect.void,
+            ),
+          );
+
+          yield* side.protocol.send(0, request);
+          yield* Effect.raceFirst(Deferred.await(answered), side.closed);
+        }),
+      ).pipe(Effect.ignore),
 
     /** Drops every open connection of a device at once, as when its network goes away. */
     sever: (device: string) =>

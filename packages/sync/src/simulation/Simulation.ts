@@ -25,6 +25,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { Outbox } from "../client/Outbox.ts";
 import { SyncClient } from "../client/SyncClient.ts";
 import { Faults } from "../lab/Faults.ts";
+import { Fixture } from "../testing/Fixture.ts";
 import { Compaction } from "../server/Compaction.ts";
 import type { Listener } from "../server/Listener.ts";
 import { Pokes } from "../server/Pokes.ts";
@@ -34,6 +35,7 @@ import { SyncWriter } from "../server/SyncWriter.ts";
 import { Invariants } from "./Invariants.ts";
 import { Leaks } from "./Leaks.ts";
 import { Model } from "./Model.ts";
+import { Network } from "./Network.ts";
 import { Planner } from "./Planner.ts";
 import { World } from "./World.ts";
 
@@ -228,6 +230,40 @@ export const Unpin = Schema.TaggedStruct("Unpin", {
  */
 export const Misplace = Schema.TaggedStruct("Misplace", { device: Device });
 
+/**
+ * The device renews the account's root key, as after removing another device: the next key epoch of
+ * each sealed space opens on the server, sealed to the new key. The account's other devices read
+ * what goes out under it only once they unlock again.
+ */
+export const Renew = Schema.TaggedStruct("Renew", { device: Device });
+
+/**
+ * A push the device sent `back` pushes before its last reaches the server again, late, on a
+ * connection of its own, as a copy held up on the way would. Its answer goes nowhere.
+ */
+export const LateDuplicate = Schema.TaggedStruct("LateDuplicate", {
+  device: Device,
+  back: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 })),
+});
+
+/** The user signs out on the device, which ends its session. Its data and outbox stay. */
+export const SignOut = Schema.TaggedStruct("SignOut", { device: Device });
+
+/** The user signs in on the device again, under a new session. */
+export const SignIn = Schema.TaggedStruct("SignIn", { device: Device });
+
+/**
+ * The device's session ends as its next push reaches the server, as at its expiry: the server
+ * closes the connection with 4401 and turns the token away until the user signs in again.
+ */
+export const EndSession = Schema.TaggedStruct("EndSession", { device: Device });
+
+/**
+ * The server's `LISTEN` loses its connection, as when the database restarts. What commits before it
+ * listens again a second later pokes nobody, and then every device hears that pokes were missed.
+ */
+export const LoseListen = Schema.TaggedStruct("LoseListen", {});
+
 const noteSteps = [
   Add,
   Rename,
@@ -240,6 +276,7 @@ const noteSteps = [
   NewerFormat,
   Lock,
   Unlock,
+  Renew,
 ] as const;
 
 const readableSteps = [
@@ -262,10 +299,14 @@ const readableSteps = [
   Backup,
   Restore,
   Wait,
+  LateDuplicate,
+  SignOut,
+  SignIn,
+  EndSession,
 ] as const;
 
 /** What happens to the server's database as a whole. */
-const serverSteps = [Forget, ServerBackup, ServerRestore] as const;
+const serverSteps = [Forget, ServerBackup, ServerRestore, LoseListen] as const;
 
 /** One thing that happens. */
 export const Step = Schema.Union([...noteSteps, ...readableSteps, ...serverSteps]);
@@ -697,6 +738,8 @@ export const run = (workload: Workload) =>
     const traceEvents = Effect.gen(function* () {
       for (const close of yield* world.closed) trace.push(`  closed ${close}`);
 
+      for (const event of yield* world.sessions.events) trace.push(`  ${event}`);
+
       for (const each of world.devices.values()) {
         for (const event of yield* each.fired) {
           if (!isCounted(event.fault)) continue;
@@ -715,6 +758,10 @@ export const run = (workload: Workload) =>
 
       return found === undefined ? Effect.die(`No device ${id}`) : Effect.succeed(found);
     };
+
+    /** Whether the device holds the account's newest root key. */
+    const holdsNewest = (on: World.Device) =>
+      Effect.map(on.generation, Option.contains(world.generation(on.account)));
 
     /** The keys of the commands each device's `confirmed` handles counted as applied. */
     const confirmed = new Map<World.DeviceId, Array<string>>();
@@ -957,9 +1004,86 @@ export const run = (workload: Workload) =>
         case "Unlock": {
           const on = yield* device(step.device);
 
-          if (yield* on.unlocked) return "unlocked already";
+          if (yield* holdsNewest(on)) return "unlocked already";
 
           return describe(yield* on.unlock, () => "unlocked");
+        }
+
+        case "Renew": {
+          const on = yield* device(step.device);
+
+          if ((yield* SubscriptionRef.get(on.faults.settings)).offline)
+            return "offline, no renewal";
+
+          if (Option.isNone(yield* world.sessions.current(on.id))) {
+            return "signed out, no renewal";
+          }
+
+          if (!(yield* holdsNewest(on))) return "without the newest key, no renewal";
+          const generation = world.generation(on.account) + 1;
+
+          const next = {
+            keys: yield* world.server(Fixture.keysOf(on.account, generation)),
+            record: yield* world.server(Fixture.recordOf(on.account, generation)),
+          };
+
+          const boxes = yield* on.engine(
+            Effect.flatMap(SyncClient.Service, (sync) => sync.rekey(next.keys, next.record)),
+          );
+
+          if (Exit.isFailure(boxes)) return describe(boxes, () => "");
+          const made = boxes.value;
+
+          if (Option.isNone(made)) return "keys missing, no renewal";
+
+          if (!(yield* world.renew(on.account, next, made.value))) return "stale, no renewal";
+
+          const kept = yield* on.engine(
+            Effect.flatMap(SyncClient.Service, (sync) =>
+              Effect.andThen(
+                sync.opened(made.value, next.keys, next.record),
+                sync.unlock(next.keys),
+              ),
+            ),
+          );
+
+          return describe(kept, () => `renewed to generation ${generation}`);
+        }
+
+        case "LateDuplicate": {
+          const pushes = world
+            .frames()
+            .flatMap((frame) =>
+              frame.device === step.device && frame.direction === "up"
+                ? Network.pushRequests(frame.data)
+                : [],
+            );
+
+          const request = pushes[pushes.length - 1 - step.back];
+
+          if (request === undefined) return "no push to copy";
+
+          return (yield* world.replay(step.device, request))
+            ? `sent push request ${request.id} again`
+            : "signed out, nothing sent";
+        }
+
+        case "SignOut":
+          return (yield* world.sessions.signOut(step.device)) ? "signed out" : "signed out already";
+
+        case "SignIn":
+          return (yield* world.sessions.signIn(step.device)) ? "signed in" : "signed in already";
+
+        case "EndSession": {
+          yield* world.sessions.endOnPush(step.device);
+
+          return "armed";
+        }
+
+        case "LoseListen": {
+          yield* world.loseListen;
+
+          return "lost LISTEN";
         }
 
         case "Choose":
@@ -1561,13 +1685,16 @@ export const run = (workload: Workload) =>
       if (violations.length > 0) return result();
     }
 
-    // Every device back online at full speed and unlocked, however late. What is armed stays
-    // armed.
+    // Every device back online at full speed, signed in and holding the newest key, however late.
+    // What is armed stays armed, but a session no longer ends: nobody would sign in again.
     for (const each of devices) {
       yield* each.faults.setOffline(false);
       yield* each.faults.setLatency(Duration.zero);
+      yield* world.sessions.disarm(each.id);
 
-      if (!(yield* each.unlocked)) {
+      if (yield* world.sessions.signIn(each.id)) trace.push(`sign in ${each.id}`);
+
+      if (!(yield* holdsNewest(each))) {
         trace.push(`unlock ${each.id} ${describe(yield* each.unlock, () => "unlocked")}`);
       }
     }
