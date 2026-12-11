@@ -9,6 +9,7 @@ import {
   type GradeRules,
   Notebook,
   School,
+  Studienbuch,
   Subject,
   Term,
 } from "@stu/core";
@@ -143,9 +144,7 @@ const read = Effect.gen(function* () {
     (row) => row.space === notebook.id && row.id === Sync.idIn(ExamSubjects.Row, notebook.id),
   );
 
-  const refusals = (yield* SyncClient.refusals.run()).filter((refusal) =>
-    Grade.mutatorNames.has(refusal.name),
-  );
+  const refusals = (yield* SyncClient.refusals.run()).filter(Studienbuch.shownIn("grades"));
 
   return Option.some<Reading>({
     notebook: Notebook.Id.make(notebook.id),

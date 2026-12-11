@@ -1,11 +1,10 @@
 import {
-  Absence,
   type CivilTime,
   Course,
   Enrollment,
-  Grade,
   Homework,
   Notebook,
+  Studienbuch,
   Subject,
   Term,
 } from "@stu/core";
@@ -75,14 +74,6 @@ const decode = {
   ),
 };
 
-// The first start shows refused course choices itself (OnboardingState), Noten its grades
-// (GradesState), and the Fehlzeiten card and list their absences (AbsencesState).
-const shownElsewhere: ReadonlySet<string> = new Set([
-  Enrollment.set.name,
-  ...Grade.mutatorNames,
-  ...Absence.mutatorNames,
-]);
-
 /** The device holds a handful of rows per table here, so each is read whole and picked in memory. */
 const read = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -146,9 +137,7 @@ const read = Effect.gen(function* () {
     decode.enrollment,
   )).filter((row) => row.space === notebook.id);
 
-  const refusals = (yield* SyncClient.refusals.run()).filter(
-    (refusal) => !shownElsewhere.has(refusal.name),
-  );
+  const refusals = (yield* SyncClient.refusals.run()).filter(Studienbuch.shownIn("homework"));
 
   return Option.some<Reading>({
     notebook: Notebook.Id.make(notebook.id),

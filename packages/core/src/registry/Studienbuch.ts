@@ -76,6 +76,43 @@ export const mutators = [
   Absence.delete,
 ] as const;
 
+/** A part of the app whose screens show the refused changes of its mutators, and no others. */
+export type RefusalArea = "homework" | "grades" | "absences" | "courseChoice";
+
+/**
+ * The area that shows each mutator's refusals. A new mutator fails the typecheck until it names
+ * one. The student's name and the kept Kurswahl have no screen of their own, so the homework
+ * shows theirs. A refused course choice shows on the first start, which asks for it.
+ */
+const refusalAreas = {
+  [Homework.create.name]: "homework",
+  [Homework.update.name]: "homework",
+  [Homework.setDone.name]: "homework",
+  [Homework.delete.name]: "homework",
+  [NotebookProfile.set.name]: "homework",
+  [NotebookProfile.update.name]: "homework",
+  [CourseHistory.keep.name]: "homework",
+  [Enrollment.set.name]: "courseChoice",
+  [Grade.record.name]: "grades",
+  [Grade.update.name]: "grades",
+  [Grade.delete.name]: "grades",
+  [ExamSubjects.mark.name]: "grades",
+  [ExamSubjects.choose.name]: "grades",
+  [Absence.record.name]: "absences",
+  [Absence.delete.name]: "absences",
+} satisfies Record<(typeof mutators)[number]["name"], RefusalArea>;
+
+const areaByName: ReadonlyMap<string, RefusalArea> = new Map(Object.entries(refusalAreas));
+
+/**
+ * Whether `area`'s screens show a refused command. A name this app doesn't know shows with the
+ * homework, so no refusal goes unseen.
+ */
+export const shownIn =
+  (area: RefusalArea) =>
+  (refused: { readonly name: string }): boolean =>
+    (areaByName.get(refused.name) ?? "homework") === area;
+
 /**
  * Every refusal tag a Studienbuch command can end with, such as `"Homework.NotFound"` or
  * `"Sync.NotAllowed"`. A mutator added to `mutators` adds its tags here, and so does the engine.
