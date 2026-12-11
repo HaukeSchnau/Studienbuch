@@ -16,22 +16,19 @@ export interface StackingRowProps {
 /**
  * A row of art, text and a closing mark. At large text the art and the mark share a first line and
  * the text takes the whole width below them, so a word never breaks across lines for want of room.
+ * The art and the mark stay mounted when the text size changes, so a focused button keeps focus.
  */
 export function StackingRow({ lead, children, trail }: StackingRowProps) {
-  return useLargeText() ? (
-    <View style={styles.stacked}>
+  const large = useLargeText();
+
+  return (
+    <View style={large ? styles.stacked : null}>
       <View style={styles.row}>
         {lead}
-        <View style={styles.fill} />
+        <View style={styles.fill}>{large ? null : children}</View>
         {trail}
       </View>
-      {children}
-    </View>
-  ) : (
-    <View style={styles.row}>
-      {lead}
-      <View style={styles.fill}>{children}</View>
-      {trail}
+      {large ? children : null}
     </View>
   );
 }

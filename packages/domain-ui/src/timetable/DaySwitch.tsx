@@ -15,8 +15,8 @@ export interface DaySwitchProps {
 /**
  * The week's days as buttons above the day list, which takes the grid's place at large text sizes
  * (design-language rule 7). The chosen day is green. Five chips share a phone's width, so their
- * text is a step smaller than the list's, and at the largest sizes it shrinks to fit on iOS and
- * Android rather than break between letters.
+ * text is a step smaller than the list's. At the largest sizes it shrinks to fit on iOS and Android,
+ * and on a very narrow web page the chips wrap, rather than break a date between letters.
  */
 export function DaySwitch({ days, selected, onSelect }: DaySwitchProps) {
   const { color, elevation } = Theme.useTheme();
@@ -68,9 +68,12 @@ export function DaySwitch({ days, selected, onSelect }: DaySwitchProps) {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", gap: Tokens.space.xs },
+  row: { flexDirection: "row", flexWrap: "wrap", gap: Tokens.space.xs },
+  // Five to a row while each keeps room for "10." in its type, else fewer rows wrap.
   day: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: "15%",
+    minWidth: 28,
     minHeight: Tokens.layout.minTarget,
     alignItems: "center",
     justifyContent: "center",

@@ -86,6 +86,7 @@ function Lesson({
   readonly onOpen: ((id: string) => void) | undefined;
 }) {
   const { color } = Theme.useTheme();
+  const large = useLargeText();
   const past = lesson.phase === "past";
   const running = lesson.phase === "now";
 
@@ -172,7 +173,9 @@ function Lesson({
           )}
         </View>
       </StackingRow>
-      {lesson.note === undefined ? null : <ChangeNote text={lesson.note} style={styles.note} />}
+      {lesson.note === undefined ? null : (
+        <ChangeNote text={lesson.note} style={large ? styles.noteBelow : styles.note} />
+      )}
     </>
   );
 
@@ -225,6 +228,12 @@ const styles = StyleSheet.create({
   running: { flexDirection: "row", alignItems: "center", gap: Tokens.space.xs },
   dot: { width: 8, height: 8, borderRadius: 4 },
   struck: { textDecorationLine: "line-through", textDecorationStyle: "solid" },
+  // A stacked row has no free corner, so the note follows the text.
+  noteBelow: {
+    alignSelf: "flex-start",
+    marginTop: Tokens.space.sm,
+    transform: [{ rotate: "-1.5deg" }],
+  },
   note: {
     position: "absolute",
     top: Tokens.space.sm,
