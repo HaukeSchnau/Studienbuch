@@ -26,6 +26,9 @@ const outcome = (args: ReadonlyArray<string>) =>
     Effect.catch((error) => Effect.succeed(error._tag)),
   );
 
+const tomsCard =
+  "1 account signs in again only with its Notfallkarte, having no address and no passkey";
+
 /** The ids of the sessions left, sorted. */
 const left = Effect.flatMap(
   SqlClient.SqlClient,
@@ -44,8 +47,20 @@ describe.skipIf(Postgres18.socket === null)("SessionsCommand on PostgreSQL 18", 
 
           yield* sql`insert into space (id, kind) values (${amSee}, 'school'), (${imWald}, 'school')`;
 
-          for (const account of ["lena", "tom", "mia", "ben"])
-            yield* SchoolTesting.account(account);
+          yield* SchoolTesting.account("lena");
+          yield* SchoolTesting.account("ben");
+
+          // Tom and Mia have no address. Mia signs in again with her passkey, Tom only with his card.
+          yield* sql`
+            insert into auth_user (id, name, email, "emailVerified") values
+              ('tom', '', 'tom@konto.placeholder.invalid', false),
+              ('mia', '', 'mia@konto.placeholder.invalid', false)
+          `;
+
+          yield* sql`
+            insert into auth_passkey (id, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp")
+            values ('mia-passkey', 'key', 'mia', 'mia-credential', 0, 'multiDevice', true)
+          `;
 
           yield* Access.admit("lena", amSee, Option.none());
           yield* Access.admit("tom", amSee, Option.none());
@@ -121,15 +136,15 @@ describe.skipIf(Postgres18.socket === null)("SessionsCommand on PostgreSQL 18", 
             // No session ended this way tells its device to wipe itself.
             wipes: [],
             printed: [
-              "Ending them ends 3 sessions of 2 accounts at am-see.",
+              `Ending them ends 3 sessions of 2 accounts at am-see. ${tomsCard}.`,
               ...[
-                "3 sessions of 2 accounts at am-see",
-                "1 sessions of 1 accounts (account mia)",
-                "1 sessions of 1 accounts, every account's",
+                `3 sessions of 2 accounts at am-see. ${tomsCard}`,
+                "1 session of 1 account (account mia)",
+                "1 session of 1 account, every account's",
               ].map((ended) =>
                 [
                   `Ended ${ended}.`,
-                  "Their open connections close now. Each device keeps its entries and unsent changes, stops syncing and asks to sign in again, then sends what waited.",
+                  "Their open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each device keeps its entries and unsent changes, stops syncing and asks to sign in again, then sends what waited.",
                 ].join("\n"),
               ),
             ],

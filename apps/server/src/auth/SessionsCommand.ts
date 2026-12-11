@@ -72,12 +72,21 @@ const scopeOf = Effect.fn("SessionsCommand.scopeOf")(function* (options: {
   return Sessions.Scope.All();
 });
 
-const described = (scope: Sessions.Scope, { sessions, accounts }: Sessions.Counted) =>
-  `${sessions} sessions of ${accounts} accounts${Sessions.Scope.$match(scope, {
-    Account: ({ account }) => ` (account ${account})`,
-    School: ({ school }) => ` at ${school}`,
-    All: () => ", every account's",
-  })}`;
+const counting = (count: number, one: string, many: string) =>
+  `${count} ${count === 1 ? one : many}`;
+
+const described = (scope: Sessions.Scope, { sessions, accounts, cardOnly }: Sessions.Counted) =>
+  [
+    `${counting(sessions, "session", "sessions")} of ${counting(accounts, "account", "accounts")}`,
+    Sessions.Scope.$match(scope, {
+      Account: ({ account }) => ` (account ${account})`,
+      School: ({ school }) => ` at ${school}`,
+      All: () => ", every account's",
+    }),
+    cardOnly === 0
+      ? ""
+      : `. ${counting(cardOnly, "account signs in again only with its", "accounts sign in again only with their")} Notfallkarte, having no address and no passkey`,
+  ].join("");
 
 const end = Effect.fn("SessionsCommand.end")(function* (options: {
   readonly account: Option.Option<string>;
@@ -96,7 +105,7 @@ const end = Effect.fn("SessionsCommand.end")(function* (options: {
   yield* Console.log(
     [
       `Ended ${described(scope, yield* Sessions.end(scope))}.`,
-      "Their open connections close now. Each device keeps its entries and unsent changes, stops syncing and asks to sign in again, then sends what waited.",
+      "Their open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each device keeps its entries and unsent changes, stops syncing and asks to sign in again, then sends what waited.",
     ].join("\n"),
   );
 });

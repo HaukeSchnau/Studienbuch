@@ -4,6 +4,7 @@
  * The console runs in a process of its own, so the ids reach the serving one by `NOTIFY`.
  */
 import * as PgClient from "@effect/sql-pg/PgClient";
+import { Accounts } from "@stu/api/Accounts";
 import type { School } from "@stu/core";
 import * as Data from "effect/Data";
 import * as Deferred from "effect/Deferred";
@@ -27,10 +28,21 @@ export const Scope = Data.taggedEnum<Scope>();
 /** The `LISTEN` channel, whose payload is one ended session's id. */
 const channel = "stu_session_ended";
 
-/** How many sessions, and of how many accounts. */
+/**
+ * How many sessions, of how many accounts, and how many of those accounts can sign in again only
+ * with their Notfallkarte: no address and no passkey.
+ */
 export interface Counted {
   readonly sessions: number;
   readonly accounts: number;
+  readonly cardOnly: number;
+}
+
+/** A session's account, as `counted` reads it. */
+interface Found {
+  readonly account: string;
+  readonly email: string;
+  readonly hasPasskey: boolean;
 }
 
 /** The sessions of `scope` that still count, by Better Auth's test: `expiresAt` isn't past. */
@@ -49,9 +61,18 @@ const inScope = (sql: SqlClient.SqlClient, scope: Scope) => {
   `;
 };
 
-const counted = (rows: ReadonlyArray<{ readonly account: string }>): Counted => ({
+/** The columns of `Found` beside `account`, from `u`, the session's `auth_user` row. */
+const signIn = (sql: SqlClient.SqlClient) =>
+  sql`u.email, exists (select 1 from auth_passkey p where p."userId" = u.id) as "hasPasskey"`;
+
+const counted = (rows: ReadonlyArray<Found>): Counted => ({
   sessions: rows.length,
   accounts: new Set(rows.map((row) => row.account)).size,
+  cardOnly: new Set(
+    rows.flatMap((row) =>
+      Accounts.isPlaceholder(row.email) && !row.hasPasskey ? [row.account] : [],
+    ),
+  ).size,
 });
 
 /** The sessions `end` would end now. */
@@ -59,30 +80,31 @@ export const count = Effect.fn("Sessions.count")(function* (scope: Scope) {
   const sql = yield* SqlClient.SqlClient;
 
   return counted(
-    yield* sql<{ readonly account: string }>`
-      select "userId" as account from auth_session where ${inScope(sql, scope)}
+    yield* sql<Found>`
+      select u.id as account, ${signIn(sql)}
+      from auth_session join auth_user u on u.id = "userId"
+      where ${inScope(sql, scope)}
     `,
   );
 });
 
 /**
- * Deletes the sessions of `scope` in one transaction and notifies each id on `channel`, which
- * Postgres delivers to every listening process once the deletion commits.
+ * Deletes the sessions of `scope` and notifies each id on `channel` in one statement, whose
+ * notifications Postgres delivers to every listening process once it commits.
  */
 export const end = Effect.fn("Sessions.end")(function* (scope: Scope) {
   const sql = yield* SqlClient.SqlClient;
 
-  const ended = yield* sql.withTransaction(
-    sql<{ readonly account: string }>`
+  return counted(
+    yield* sql<Found>`
       with ended as (
         delete from auth_session where ${inScope(sql, scope)}
         returning id, "userId"
       )
-      select "userId" as account, pg_notify(${channel}, id) from ended
+      select u.id as account, ${signIn(sql)}, pg_notify(${channel}, ended.id)
+      from ended join auth_user u on u.id = ended."userId"
     `,
   );
-
-  return counted(ended);
 });
 
 /**
