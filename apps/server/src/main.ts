@@ -111,7 +111,7 @@ const http = HttpRouter.serve(
     Worktree.layer,
   ),
 ).pipe(
-  Layer.provide(Auth.layer.pipe(Layer.provide(Mail.layer))),
+  Layer.provide(Auth.layer().pipe(Layer.provide(Mail.layer))),
   Layer.provide(
     NodeHttpServer.layerConfig(NodeHttp.createServer, {
       host: Config.String("HOST"),
