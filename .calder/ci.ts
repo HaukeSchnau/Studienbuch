@@ -232,11 +232,11 @@ const deployChecks = [
  * headless Chromium at a time, from the CI shell like the browser tests. A pull request without a
  * preview skips them with it. Beta has no `Dev` RPCs, so they can't make a school there.
  *
- * They hold the pull request's deploy lease, so no newer push's preview replaces the one under test
- * while they run; Calder grants it only to the pull request's current head. With it held, the
- * preview must report this run's revision, or the step fails. Holding the lease also makes them a
- * preview's trusted job on srv-2, whose network reaches the previews; a pull request's sandbox
- * reaches no private address.
+ * They reach the previews on the Tailnet through their agent's egress proxy (`reach`, which the
+ * project's reach in fleet covers), so they stay in the pull request's sandbox, without the deploy
+ * lease or secrets, and run on an agent rather than on srv-2 beside the orchestrators, where one
+ * scenario starved under load (#206). The preview must report this run's revision, or the step fails:
+ * a newer push's preview that replaced it is the newer run's to test.
  */
 const e2e = (
   deployed: Step.Step<{ readonly url: string; readonly readiness: string }, any, any, any, any>,
@@ -258,7 +258,7 @@ const e2e = (
       shell,
       setup: install,
       reuse: "never",
-      lease: true,
+      reach: ["*.studienbuch.schnau.dev"],
       run: cmd`bash -c ${[
         "set -uo pipefail",
         // Only a ready preview's well-formed revision answers; anything else fails the step.
