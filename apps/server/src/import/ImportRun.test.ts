@@ -1277,6 +1277,34 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
 
     // The live run is a daytime one, which creates no course, two days after the dark nightly run,
     // as beta's first publish is.
+    // An outing ahead in the dark checkpoint, at a first publish whose snapshot lacks it because
+    // WebUntis withdrew it, and at a daytime one, which offers no course, whose snapshot has it.
+    it.effect.each([
+      { name: "a first publish writes no outing's course its snapshot lacks", has: false },
+      { name: "a daytime first publish writes the outing's course its snapshot has", has: true },
+    ])("$name", ({ has }) =>
+      Effect.gen(function* () {
+        const school = `tiny-first-outing-${has}`;
+        const outing = ImportIds.course(School.Id.make(school), "?/11.1/LZ");
+        const dark = options(school, { profile: { ...options(school).profile, publish: false } });
+
+        yield* runAt(morning, { ...dark, source: recorded(withOuting) });
+
+        const live = yield* runAt(
+          minutesAfter(10),
+          options(school, {
+            nightly: !has,
+            source: recorded(has ? withOuting : TinySchool.corpus),
+          }),
+        );
+
+        expect({
+          live: live.outcome,
+          published: (yield* published(school)).some((line) => line.includes(outing)),
+        }).toEqual({ live: "Published", published: has });
+      }),
+    );
+
     it.effect(
       "a dark run keeps its checkpoint and writes no row, and a live run builds on it",
       () =>
