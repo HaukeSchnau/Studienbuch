@@ -942,13 +942,13 @@ DIAGRAMS.repo = {
 
 /* 3. Inside the app */
 DIAGRAMS.app = {
-  w: 1160, h: 800, label: "Inside the app",
+  w: 1160, h: 880, label: "Inside the app",
   groups: [
     { x: 20, y: 10, w: 1120, h: 116, t: "src/app: routes, shaped by Expo Router (German URLs)" },
     { x: 20, y: 150, w: 1120, h: 122, t: "src/features: one directory per domain area" },
     { x: 20, y: 296, w: 620, h: 270, t: "src/infra/runtime: the layers a device and an account run on", k: "wire" },
     { x: 36, y: 420, w: 590, h: 132, t: "per signed-in account, built on first use", k: "dash" },
-    { x: 20, y: 590, w: 1120, h: 196, t: "src/infra: adapters, each a native file and a .web file where the platforms differ" },
+    { x: 20, y: 590, w: 1120, h: 276, t: "src/infra: adapters, each a native file and a .web file where the platforms differ" },
   ],
   nodes: [
     { id: "r-nf", x: 40, y: 42, w: 110, h: 70, t: "+not-found", s: "any other\naddress" },
@@ -958,17 +958,18 @@ DIAGRAMS.app = {
     { id: "r-check", x: 835, y: 42, w: 120, h: 70, t: "(check)", s: "passkey-test" },
     { id: "r-lab", x: 970, y: 42, w: 150, h: 70, t: "dev/sync-lab", s: "web, dev and\npreview only" },
 
-    { id: "f-account", x: 40, y: 184, w: 135, h: 72, t: "account", s: "gates, sign-in, sign-up\nsign-out" },
-    { id: "f-keys", x: 185, y: 184, w: 135, h: 72, t: "keys", s: "NotebookKeys, unlock\nNotfallkarte" },
-    { id: "f-onb", x: 330, y: 184, w: 125, h: 72, t: "onboarding", s: "first start: name\nJahrgang, Kurse" },
-    { id: "f-over", x: 465, y: 184, w: 95, h: 72, t: "overview", s: "Übersicht, its\ncard and panel" },
-    { id: "f-tt", x: 568, y: 184, w: 70, h: 72, t: "timetable", s: "lessons,\nlesson sheet,\nMeine Woche" },
-    { id: "f-prof", x: 643, y: 184, w: 64, h: 72, t: "profile", s: "Profil" },
-    { id: "f-diag", x: 715, y: 184, w: 88, h: 72, t: "diagnostics", s: "self tests" },
-    { id: "f-dev", x: 810, y: 184, w: 96, h: 72, t: "device-status", s: "today and now,\nkey, connection" },
+    { id: "f-account", x: 40, y: 184, w: 130, h: 72, t: "account", s: "gates, sign-in, sign-up\nsign-out" },
+    { id: "f-keys", x: 175, y: 184, w: 120, h: 72, t: "keys", s: "NotebookKeys, unlock\nNotfallkarte" },
+    { id: "f-onb", x: 300, y: 184, w: 105, h: 72, t: "onboarding", s: "first start: name\nJahrgang, Kurse" },
+    { id: "f-over", x: 410, y: 184, w: 88, h: 72, t: "overview", s: "Übersicht, its\ncard and panel" },
+    { id: "f-tt", x: 503, y: 184, w: 70, h: 72, t: "timetable", s: "lessons,\nlesson sheet,\nMeine Woche" },
+    { id: "f-prof", x: 578, y: 184, w: 64, h: 72, t: "profile", s: "Profil" },
+    { id: "f-lock", x: 647, y: 184, w: 70, h: 72, t: "app-lock", s: "lock screen,\nApp-Sperre" },
+    { id: "f-diag", x: 722, y: 184, w: 84, h: 72, t: "diagnostics", s: "self tests" },
+    { id: "f-dev", x: 811, y: 184, w: 96, h: 72, t: "device-status", s: "today and now,\nkey, connection" },
     { id: "f-lab", x: 912, y: 184, w: 62, h: 72, t: "sync-lab", s: "3 virtual\ndevices" },
-    { id: "f-hw", x: 980, y: 184, w: 78, h: 72, t: "homework", s: "list, page\nand sheet" },
-    { id: "f-grades", x: 1064, y: 184, w: 66, h: 72, t: "grades", s: "Noten, a\ncourse,\nthe sheet" },
+    { id: "f-hw", x: 979, y: 184, w: 78, h: 72, t: "homework", s: "list, page\nand sheet" },
+    { id: "f-grades", x: 1062, y: 184, w: 66, h: 72, t: "grades", s: "Noten, a\ncourse,\nthe sheet" },
 
     { id: "a-devlayers", x: 40, y: 330, w: 280, h: 74, t: "Layers.device", s: "one per device: lifecycle, HTTP, WebSocket,\nsessions, server origin, keychain", k: "wire" },
     { id: "a-engines", x: 340, y: 330, w: 280, h: 74, t: "AccountEngine.Engines", s: "an engine per signed-in account; sign-out\nstops and deletes it in one turn", k: "wire" },
@@ -991,6 +992,7 @@ DIAGRAMS.app = {
     { id: "i-life", x: 480, y: 708, w: 200, h: 64, t: "Lifecycle", s: "AppState, expo-network\nor browser events", k: "infra" },
     { id: "i-offline", x: 695, y: 708, w: 200, h: 64, t: "Offline start", s: "service worker\nweb only", k: "infra" },
     { id: "i-origin", x: 910, y: 708, w: 210, h: 64, t: "Server origin", s: "web: its own origin\nnative: EXPO_PUBLIC_API_URL", k: "infra" },
+    { id: "i-owner", x: 910, y: 786, w: 210, h: 64, t: "Device owner", s: "native: Face ID, fingerprint\nor screen lock · web: none", k: "infra" },
   ],
   edges: [
     { a: "r-nf", b: "f-account", as: "b", bs: "t", bo: -30 },
@@ -999,30 +1001,32 @@ DIAGRAMS.app = {
     { a: "r-tabs", b: "f-over", ao: 0 },
     { a: "r-tabs", b: "f-prof", as: "b", bs: "t", ao: -30, bo: 0 },
     { a: "r-tabs", b: "f-diag", as: "b", bs: "t", ao: 50, bo: 0 },
-    { a: "r-tabs", b: "f-hw", as: "b", bs: "t", ao: 70, via: [[802, 146], [1019, 146]], bo: 0 },
-    { a: "r-tabs", b: "f-grades", as: "b", bs: "t", ao: 80, via: [[812, 142], [1097, 142]], bo: 0 },
-    { a: "r-check", b: "f-account", as: "b", bs: "t", ao: -40, bo: 45, via: [[855, 138], [162.5, 138]] },
+    { a: "r-tabs", b: "f-hw", as: "b", bs: "t", ao: 70, via: [[802, 146], [1018, 146]], bo: 0 },
+    { a: "r-tabs", b: "f-grades", as: "b", bs: "t", ao: 80, via: [[812, 142], [1095, 142]], bo: 0 },
+    { a: "r-check", b: "f-account", as: "b", bs: "t", ao: -40, bo: 45, via: [[855, 138], [150, 138]] },
     { a: "r-lab", b: "f-lab" },
-    { a: "f-account", b: "a-atoms", as: "b", bs: "t", via: [[107.5, 284], [720, 284]], bo: -60 },
-    { a: "f-keys", b: "a-atoms", as: "b", bs: "t", via: [[252.5, 280], [760, 280]], bo: -20 },
-    { a: "f-onb", b: "a-atoms", as: "b", bs: "t", via: [[392.5, 276], [800, 276]], bo: 20 },
+    { a: "f-account", b: "a-atoms", as: "b", bs: "t", via: [[105, 284], [720, 284]], bo: -60 },
+    { a: "f-keys", b: "a-atoms", as: "b", bs: "t", via: [[235, 280], [760, 280]], bo: -20 },
+    { a: "f-onb", b: "a-atoms", as: "b", bs: "t", via: [[352.5, 276], [800, 276]], bo: 20 },
     { a: "f-over", b: "a-atoms", as: "b", bs: "t", ao: 35, bo: -80 },
     { a: "f-tt", b: "a-atoms", as: "b", bs: "t", ao: 0, bo: -100, ey: 270 },
     { a: "f-prof", b: "a-atoms", as: "b", bs: "t", ao: 0, bo: -40 },
+    { a: "f-lock", b: "a-atoms", as: "b", bs: "t", ao: -20, bo: 0 },
+    { a: "f-lock", b: "i-owner", as: "b", bs: "l", ao: 20, via: [[702, 300], [900, 300], [900, 818]] },
     { a: "f-dev", b: "a-atoms", as: "b", bs: "t", ao: -10, bo: 75 },
-    { a: "f-hw", b: "a-atoms", as: "b", bs: "t", via: [[1019, 294], [870, 294]], bo: 90 },
-    { a: "f-grades", b: "a-atoms", as: "b", bs: "t", via: [[1097, 290], [880, 290]], bo: 100 },
+    { a: "f-hw", b: "a-atoms", as: "b", bs: "t", via: [[1018, 294], [870, 294]], bo: 90 },
+    { a: "f-grades", b: "a-atoms", as: "b", bs: "t", via: [[1095, 290], [880, 290]], bo: 100 },
     { a: "a-atoms", b: "a-engines" },
     { a: "a-engines", b: "a-devlayers" },
     { a: "a-engines", b: "a-sync", l: "builds", as: "b", bs: "t", ao: -60, bo: 30 },
     { a: "a-sync", b: "a-acct" },
     { a: "a-sync", b: "a-transport" },
     { a: "a-sync", b: "a-core", l: "Studienbuch.schema", as: "b", bs: "b", ey: 580, la: [700, 576] },
-    { a: "f-lab", b: "a-engines", as: "b", bs: "r", ao: 0, via: [[980, 290], [650, 290], [650, 350]] },
+    { a: "f-lab", b: "a-engines", as: "b", bs: "r", ao: 0, via: [[943, 290], [650, 290], [650, 350]] },
     { a: "a-acct", b: "i-sqlite", as: "b", bs: "t", ao: -40, bo: 0 },
     { a: "a-acct", b: "i-keychain", as: "b", bs: "t", ao: 40, bo: -40 },
     { a: "a-devlayers", b: "i-keychain", as: "l", bs: "t", via: [[28, 367], [28, 606], [380, 606]] },
-    { a: "f-keys", b: "i-passkeys", as: "b", bs: "t", ao: 60, via: [[312.5, 292], [656, 292], [656, 600], [580, 600]] },
+    { a: "f-keys", b: "i-passkeys", as: "b", bs: "t", ao: 50, via: [[285, 292], [656, 292], [656, 600], [580, 600]] },
     { a: "a-ui", b: "f-over", as: "t", bs: "b", ao: 0, via: [[1020, 280], [550, 280]], k: "dash" },
     { a: "a-dui", b: "a-ui", k: "dash" },
   ],
@@ -1518,7 +1522,9 @@ const INFO = {
 
   "f-tt": { t: "features/timetable", d: ["<code>TimetableState</code> reads the school's timetable from the device: the lessons from a date on with their courses, subjects and exams, or one lesson by its id with the lessons from its day on, and the school's teachers, rooms, closures, week labels and Stand. A teacher shows by <code>displayName</code>, else the short name. Meine Woche (<code>WeekScreen</code>, put together by <code>WeekState</code>) shows a week's grid, or at a text size of 1.35 and above a day list with a day switch, and a card at a school without a timetable. Like the Übersicht, it marks a lesson's open homework from homework's <code>HomeworkState.screen</code>. Today and now come from device-status's <code>DeviceStatus.now</code>, as the Übersicht's do. Which day and week to show and how to word them are <code>Timetable</code>'s in core and <code>AgendaItem</code>'s and <code>WeekItem</code>'s in domain-ui.", "The lesson sheet opens over the Übersicht or Meine Woche at <code>/stunden/[id]</code>, from a lesson's row, a cell or the week's day list. <code>LessonState</code> puts it together from one lesson, the course's next one (<code>Timetable.nextLesson</code>) and homework's <code>HomeworkState.screen</code>: the course's homework, and \"Hausaufgabe eintragen\", which replaces the sheet with homework's add sheet, its course and due date set by route params. It depends on homework, never the other way."], f: ["apps/app/src/features/timetable/TimetableState.ts", "apps/app/src/features/timetable/LessonState.ts", "apps/app/src/features/timetable/LessonSheetScreen.tsx", "apps/app/src/features/timetable/WeekState.ts", "apps/app/src/features/timetable/WeekScreen.tsx"] },
 
-  "f-prof": { t: "features/profile", d: ["Profil, D83's slim profile: the name, Jahrgang, Klasse and school the device holds, read from onboarding's reading, then the Notizbuch-Schlüssel row, Über die App, Feedback, the way to the diagnostics, Abmelden and Konto löschen. A fact the device doesn't hold stays out.", "Feedback is a mail from the student's own mail app to <code>ui/Links</code>' address, so its text never passes the server. Über die App opens the Impressum and the Datenschutzerklärung on the server's site and lists the open-source licences of every package the builds ship. <code>vp run licenses</code> writes that list from the bundles' source maps, the natively linked modules and the files <code>app.config.ts</code> embeds."], f: ["apps/app/src/features/profile/ProfileScreen.tsx", "apps/app/src/features/profile/Profile.ts", "apps/app/src/features/profile/AboutScreen.tsx", "apps/app/src/features/profile/Licenses.ts", "apps/app/licenses.mts", "apps/app/src/ui/Links.ts"] },
+  "f-prof": { t: "features/profile", d: ["Profil, D83's slim profile: the name, Jahrgang, Klasse and school the device holds, read from onboarding's reading, then the Notizbuch-Schlüssel row, the App-Sperre switch, Über die App, Feedback, the way to the diagnostics, Abmelden and Konto löschen. A fact the device doesn't hold stays out.", "Feedback is a mail from the student's own mail app to <code>ui/Links</code>' address, so its text never passes the server. Über die App opens the Impressum and the Datenschutzerklärung on the server's site and lists the open-source licences of every package the builds ship. <code>vp run licenses</code> writes that list from the bundles' source maps, the natively linked modules and the files <code>app.config.ts</code> embeds."], f: ["apps/app/src/features/profile/ProfileScreen.tsx", "apps/app/src/features/profile/Profile.ts", "apps/app/src/features/profile/AboutScreen.tsx", "apps/app/src/features/profile/Licenses.ts", "apps/app/licenses.mts", "apps/app/src/ui/Links.ts"] },
+
+  "f-lock": { t: "features/app-lock", d: ["D61's optional app lock, off until the student turns it on, on this device only, kept in the account's own database so sign-out deletes it. Turning it on or off asks the device's owner first. While it's on, the root layout mounts no route until the owner confirms, at every start and after more than a minute away, and while it is on, <code>modules/app-cover</code> covers the app from the moment it leaves until a mark beside the gate's views reports, in the very mount that creates them, that what its return shows is on screen. Android also keeps no picture for its recent apps, which before Android 13 blocks screenshots too.", "It locks this device's screens and is no key: the notebook's encryption is unchanged, so it adds no recovery path. A student who can't unlock signs out. Browsers have no app lock."], f: ["apps/app/src/features/app-lock/AppLock.ts", "apps/app/src/features/app-lock/AppLockState.ts", "apps/app/src/features/app-lock/AppLockGate.tsx", "apps/app/src/features/app-lock/AppLockRow.tsx", "apps/app/src/infra/device/Cover.ts", "apps/app/src/infra/device/CoverMark.tsx", "apps/app/modules/app-cover/ios/AppCoverModule.swift"] },
 
   "f-diag": { t: "features/diagnostics", d: ["Diagnose and Selbsttest, behind Profil: the crypto test vectors on this platform's WebCrypto with timings, the conformance replay on its SQLite, storage persistence and the server's revision. The start counter and the self-test open where <code>AccountState.keepsNothing</code> says, so a public computer keeps nothing of them."], f: ["apps/app/src/features/diagnostics/CryptoSelfTest.ts", "apps/app/src/features/diagnostics/SqliteSelfTest.ts"] },
 
@@ -1563,6 +1569,8 @@ const INFO = {
   "i-device": { t: "Device", k: "infra", d: ["Which device a set of layers runs as. In a browser <code>?device=a</code> and <code>?device=b</code> are two devices side by side. The tab's \"Öffentlicher Computer\" choice for the next sign-in lives here, in sessionStorage."], f: ["apps/app/src/infra/device/VirtualDevice.ts", "apps/app/src/infra/device/public-computer.web.ts", "apps/app/src/infra/device/DeviceGate.web.tsx"], a: [14] },
 
   "i-life": { t: "Lifecycle", k: "infra", d: ["Foreground and background from React Native's AppState (the tab's visibility on the web), and the network from expo-network or the browser's events. The supervisor connects only when the device may."], f: ["apps/app/src/infra/lifecycle/AppLifecycle.ts", "apps/app/src/infra/lifecycle/network.web.ts"] },
+
+  "i-owner": { t: "Device owner", k: "infra", d: ["The platform's own check that the owner holds the device: Face ID or Touch ID on iOS, a fingerprint or face on Android, each falling back to the device's screen lock, through expo-local-authentication. A browser has none without a passkey made only for it, and its profile keeps the notebook where the developer tools read it, so the web offers no app lock."], f: ["apps/app/src/infra/device-owner/DeviceOwner.ts", "apps/app/src/infra/device-owner/platform.ts", "apps/app/src/infra/device-owner/platform.web.ts"] },
 
   "i-offline": { t: "Offline start", k: "infra", d: ["On the web the service worker serves the last build of <code>/app</code> when the network is gone, so the app starts offline with its local data. Development builds run without one."], f: ["apps/app/src/infra/offline/ServiceWorker.ts", "apps/app/public/sw.js", "docs/operations/service-worker.md"], a: [16] },
 
