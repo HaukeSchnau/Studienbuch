@@ -76,6 +76,22 @@ export class Unreadable extends Schema.TaggedError<Unreadable, { readonly brand:
 ) {}
 
 /**
+ * A sealed row of `table` under the id of a live row of `heldBy` in its space, which the device
+ * refuses itself: the server keeps a space's encrypted rows under one set of ids, blind to their
+ * tables, and would replace that row. It is a mutator's bug, such as a single-row table under the
+ * notebook's id, which its profile holds. Give such a table a fixed id of its own.
+ */
+export class IdTaken extends Schema.TaggedError<IdTaken, { readonly brand: unique symbol }>()(
+  "SyncClient.IdTaken",
+  { space: Ids.Id, id: Ids.Id, table: Ids.Name, heldBy: Ids.Name },
+) {}
+
+/** The refusals a device gives a sealed command itself. */
+export const Device = Schema.Union([Unreadable, IdTaken]);
+
+export type Device = typeof Device.Type;
+
+/**
  * Any refusal as it travels: its tag and its encoded fields. A device decodes the tags it knows
  * and shows a general sentence for a tag from a newer server.
  */

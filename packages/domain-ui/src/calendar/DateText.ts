@@ -49,6 +49,9 @@ export const time = (millis: number) => {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 };
 
+/** "08:00–09:30" */
+export const range = (start: number, end: number) => `${time(start)}–${time(end)}`;
+
 /** "Sa, 9. Januar" */
 export const medium = (date: CivilTime.PlainDate) =>
   `${shortWeekday(date)}, ${String(date.day)}. ${month(date)}`;

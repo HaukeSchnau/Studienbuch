@@ -31,3 +31,21 @@ export const containing = (
   date: CivilTime.PlainDate,
 ): Option.Option<Tx.Entry<Row>> =>
   Arr.findFirst(terms, ({ row }) => CivilTime.contains(row.dates, date));
+
+/**
+ * The term of `term`'s school year that ended last before it began, such as the first Halbjahr for
+ * the second, whose course choice the second starts from. `None` for a school year's first term.
+ */
+export const previous = (
+  terms: ReadonlyArray<Tx.Entry<Row>>,
+  term: Tx.Entry<Row>,
+): Option.Option<Tx.Entry<Row>> =>
+  Arr.last(
+    terms
+      .filter(
+        ({ row }) =>
+          row.schoolYearId === term.row.schoolYearId &&
+          CivilTime.order(row.dates.end, term.row.dates.start) < 0,
+      )
+      .sort((a, b) => CivilTime.order(a.row.dates.end, b.row.dates.end)),
+  );

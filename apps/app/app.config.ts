@@ -68,6 +68,12 @@ export default ({ config }: ConfigContext): ExpoConfig =>
         ["expo-sqlite", { useSQLCipher: true }],
         // The backup rules of modules/device-files also leave out the secure store's entries.
         ["expo-secure-store", { configureAndroidBackup: false }],
+        [
+          "expo-local-authentication",
+          {
+            faceIDPermission: "Mit Face ID entsperrst du Studienbuch, wenn die App-Sperre an ist.",
+          },
+        ],
         "react-native-quick-crypto",
         [
           "expo-font",
