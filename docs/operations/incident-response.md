@@ -201,7 +201,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
      session stays listed in "Geräte", where a student can still remove it.
   3. Put a new secret of at least 32 bytes in `auth-secret`, run `just sync-secrets`, merge the
      fleet pull request, and redeploy beta.
-  4. After that day, remove `previousAuthSecretUntil` in a pull request, then the SOPS key.
+  4. After that day, remove `previousAuthSecretUntil` in a pull request, then the SOPS key: run
+     `just sync-secrets` and merge the fleet pull request.
 
   Before rotating, weigh what it breaks:
   - A device whose account was deleted, or that a student removed before the rotation or in
