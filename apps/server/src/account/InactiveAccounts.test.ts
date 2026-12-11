@@ -26,6 +26,7 @@ import { Database } from "../infra/database/Database.ts";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { Mail } from "../infra/mail/Mail.ts";
 import { InactiveAccounts } from "./InactiveAccounts.ts";
+import { KeyStore } from "../keys/KeyStore.ts";
 
 /** A date written out, such as "2026-07-10", as the sweep reads it at noon that day. */
 const day = (iso: string) => Inactivity.dateAt(Date.parse(`${iso}T12:00:00Z`));
@@ -166,7 +167,7 @@ const server = Layer.unwrap(
 
     return HttpRouter.serve(Auth.route, { disableLogger: true, disableListenLog: true }).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
-      Layer.provideMerge(Auth.layer()),
+      Layer.provideMerge(Auth.layer({ keys: KeyStore.authSteps })),
       Layer.provideMerge(outbox),
       Layer.provideMerge(Database.layer),
       Layer.provideMerge(Deployment.layer),

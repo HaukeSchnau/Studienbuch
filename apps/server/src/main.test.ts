@@ -43,6 +43,7 @@ import { Mail } from "./infra/mail/Mail.ts";
 import { MailTables } from "./infra/mail/MailTables.ts";
 import { WebUntisTesting } from "./infra/webuntis/WebUntisTesting.ts";
 import { TelemetryTesting } from "./infra/telemetry/TelemetryTesting.ts";
+import { KeyStore } from "./keys/KeyStore.ts";
 
 const school = School.Id.make("benannte-schule");
 
@@ -97,7 +98,7 @@ const server = Layer.unwrap(
 
     return Layer.merge(HttpRouter.serve(Auth.route, { disableListenLog: true }), engine).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
-      Layer.provideMerge(Auth.layer({ password: AuthTesting.password })),
+      Layer.provideMerge(Auth.layer({ password: AuthTesting.password, keys: KeyStore.authSteps })),
       Layer.provideMerge(Mail.layer),
       Layer.provideMerge(Database.layer),
       Layer.provideMerge(Deployment.layer),

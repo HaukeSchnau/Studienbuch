@@ -34,6 +34,7 @@ import { Mail } from "../infra/mail/Mail.ts";
 import { Rpc } from "../routes/Rpc.ts";
 import { DemoAccounts } from "./DemoAccounts.ts";
 import { Seed } from "./Seed.ts";
+import { KeyStore } from "../keys/KeyStore.ts";
 
 const publicUrl = "http://localhost:3000";
 
@@ -92,7 +93,7 @@ const server = (environment: string, options: { readonly keySeed?: boolean } = {
       }).pipe(
         Layer.provideMerge(NodeHttpServer.layerTest),
         Layer.provide(counted),
-        Layer.provideMerge(Auth.layer()),
+        Layer.provideMerge(Auth.layer({ keys: KeyStore.authSteps })),
         Layer.provideMerge(Mail.layer),
         Layer.provideMerge(Database.layer),
         Layer.provideMerge(Deployment.layer),
