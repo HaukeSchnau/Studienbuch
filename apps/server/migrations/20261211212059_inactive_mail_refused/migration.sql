@@ -1,0 +1,1 @@
+ALTER TABLE "account_activity" ADD COLUMN "refused_for" date;

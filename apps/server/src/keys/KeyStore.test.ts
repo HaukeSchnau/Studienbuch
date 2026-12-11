@@ -1,7 +1,7 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { Keys } from "@stu/api/Keys";
 import { AccountKey, SpaceKey, Wrapper } from "@stu/e2ee";
-import { TestCrypto } from "@stu/e2ee/testing";
+import { EmptyPrfWrapper, TestCrypto } from "@stu/e2ee/testing";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -1192,6 +1192,83 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             thief: "E2ee.Untrusted",
             keyEpoch: 1,
           });
+        }),
+    );
+
+    // The server derives the key pair of a passkey wrapper an empty PRF output made, so it opens
+    // every seal to it (`scan-empty-prf`). A renewal must leave that wrapper behind.
+    it.effect(
+      "lists no passkey wrapper made from an empty PRF output and leaves it out of the passkey's cap, so a renewal seals nothing to it and deletes it",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* SchoolTesting.account("eva");
+          const eva = yield* firstDevice("eva", 230);
+          const browser = yield* signedIn("eva", 0);
+          const phone = yield* signedIn("eva", 2);
+          yield* sql.withTransaction(KeyStore.publishFirst("eva", eva.record, Option.none()));
+
+          const add = (session: string, wrapper: Keys.Sealed) =>
+            KeyStore.addWrapper("eva", session, wrapper, Option.none());
+
+          yield* add(
+            browser,
+            Keys.Sealed.make(yield* EmptyPrfWrapper.make("eva-prf", "cred", eva.keys)),
+          );
+          yield* add(browser, yield* cardFrom("eva-card", 231, eva.keys));
+          const fills = [232, 233, 234, 235];
+
+          // As many wrappers of the passkey's real output as `Keys.wrappersPerPasskey` allows.
+          for (const fill of fills) {
+            yield* add(browser, yield* passkey(`eva-prf-${fill}`, "cred", fill, eva.keys));
+          }
+
+          const notebook = yield* sealedNotebook("eva", eva.keys, eva.record);
+          yield* SignedInDevices.remove("eva", browser, phone);
+          const before = yield* KeyStore.state("eva");
+          const renewed = yield* renewal(eva.keys, eva.record, before.wrappers, [notebook]);
+          yield* KeyStore.rotate("eva", browser, renewed.rotation);
+
+          // An older build adds one again at its next sign-in: taken, and not kept.
+          yield* add(
+            browser,
+            Keys.Sealed.make(yield* EmptyPrfWrapper.make("eva-prf-again", "cred-2", renewed.next)),
+          );
+
+          const stored = yield* sql<{ readonly id: string }>`
+            select id from key_wrapper where account_id = 'eva' order by id
+          `;
+
+          const found = yield* KeyStore.fetchSeals(
+            "eva",
+            Keys.Passkey.make({ credentialId: "cred" }),
+          );
+
+          const opens = yield* Effect.forEach(
+            found.wrappers,
+            ({ statement, seal }) =>
+              Effect.map(
+                Wrapper.recover(
+                  "prf",
+                  secret(Number(statement.id.slice("eva-prf-".length))),
+                  "eva",
+                  statement,
+                  seal,
+                  found.records,
+                ),
+                (keys) => AccountKey.matches(keys, renewed.record),
+              ),
+            { concurrency: 1 },
+          );
+
+          const kept = ["eva-card", ...fills.map((fill) => `eva-prf-${fill}`)];
+
+          expect({
+            listed: before.wrappers.map((wrapper) => wrapper.statement.id),
+            sealedTo: renewed.rotation.wrappers.map((wrapper) => wrapper.statement.id),
+            stored: stored.map((row) => row.id),
+            opens,
+          }).toEqual({ listed: kept, sealedTo: kept, stored: kept, opens: fills.map(() => true) });
         }),
     );
 

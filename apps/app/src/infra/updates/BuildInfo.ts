@@ -56,8 +56,8 @@ export interface Update {
   readonly channel: Option.Option<string>;
 }
 
-/** The running update. None wherever expo-updates is off: on the web, in development and, until
- * our update server runs, in store builds too (app.config.ts). */
+/** The running update. None wherever expo-updates is off: on the web, in development and in builds
+ * without a server (app.config.ts). */
 export const update: Option.Option<Update> = Option.map(
   Option.fromNullishOr(Updates.isEnabled ? Updates.updateId : null),
   (id) => ({

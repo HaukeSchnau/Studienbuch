@@ -34,6 +34,9 @@ describe("Platform.spec", () => {
         PASSKEY_RP_ID: "pr-7.studienbuch.schnau.dev",
         MAIL_FROM: "Studienbuch <konto@studienbuch.app>",
         MAIL_URL: "capture:",
+        OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:4318",
+        OTEL_LOGS_EXPORTER: "none",
+        OTEL_RESOURCE_ATTRIBUTES: "service.instance.id=studienbuch-pr-7",
       },
       secrets: generated,
       memory: { max: "512M" },
@@ -79,6 +82,20 @@ describe("Platform.spec", () => {
         },
       ],
     });
+  });
+
+  it("serves the signed updates only when the deploy has them", () => {
+    const beta = environment("beta");
+    const updates = "/nix/store/cccc-studienbuch-updates";
+    const spec = Platform.spec(beta, { ...release, updates }, Platform.sopsSecrets(beta));
+
+    assert.deepStrictEqual(
+      [spec.release.paths, spec.command],
+      [
+        { bundle: release.bundle, node: release.node, updates },
+        ["{node}/bin/node", "{bundle}/server/main.mjs", "serve", "--updates", "{updates}"],
+      ],
+    );
   });
 
   it("gives production neither the WebUntis account, the school nor the corpus token", () => {

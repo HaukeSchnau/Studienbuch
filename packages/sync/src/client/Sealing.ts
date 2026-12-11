@@ -96,11 +96,12 @@ export const drafts = Effect.fnUntraced(function* <E, R>(
 });
 
 /**
- * Why a sealed command can't go out yet: no account keys, no key for the space's epoch, or no
- * drafts, while its space comes back whole or until a run gives a verdict on it. The push stops
- * before it, and the round retries.
+ * Why a sealed command can't go out yet: no account keys, no key for the space's epoch, no drafts
+ * while its space comes back whole or until a run gives a verdict on it, or the server lists an
+ * older epoch than a key the device holds (`old-epoch`). The push stops before it, and the round
+ * retries.
  */
-export type Blocked = "locked" | "key-missing" | "held";
+export type Blocked = "locked" | "key-missing" | "held" | "old-epoch";
 
 /**
  * Seals a command's drafts for the push. `opening` holds the spaces this batch already opens epoch
@@ -128,8 +129,17 @@ export const seal = Effect.fnUntraced(function* (
       select key_epoch from sync_space where id = ${draft.space}
     `;
 
+    const [held] = yield* sql<{ readonly newest: number | null }>`
+      select max(key_epoch) as newest from sync_space_key
+      where space = ${draft.space} and made_here = 0
+    `;
+
     const epoch = space?.key_epoch ?? 0;
     const opened = space !== undefined && space.key_epoch !== null;
+
+    // A renewal opened a newer epoch than the server lists. Whoever holds an older one, as a lost
+    // phone does, could read what goes out under it, so nothing does until it lists the newest.
+    if ((held?.newest ?? 0) > epoch) return "old-epoch" satisfies Blocked;
 
     const stored = opened
       ? yield* Keyring.confirmedKey(draft.space, epoch)

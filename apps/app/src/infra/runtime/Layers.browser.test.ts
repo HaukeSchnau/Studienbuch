@@ -5,10 +5,13 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { SessionStore } from "../auth/SessionStore.ts";
 import { Names } from "../device/Names.ts";
 import { DeviceSessions } from "../keychain/DeviceSessions.ts";
+import { Keychain } from "../keychain/Keychain.ts";
 import { Forgetting } from "./Forgetting.ts";
 import { Layers } from "./Layers.ts";
 
@@ -86,8 +89,12 @@ it.effect("a public computer's account keeps nothing in IndexedDB or OPFS", () =
 /**
  * The next `times` opens of the keychain's database fail with a VersionError, as one does while a
  * browser is busy. They open a newer database of another name, so other test files keep theirs.
+ * `throws` makes them throw instead, as a browser that blocks the site's storage does.
  */
-const failKeychainOpens = Effect.fn("Test.failKeychainOpens")(function* (times: number) {
+const failKeychainOpens = Effect.fn("Test.failKeychainOpens")(function* (
+  times: number,
+  throws: boolean = false,
+) {
   const newer = "keychain-test-newer";
 
   yield* Effect.callback<void>((resume) => {
@@ -108,6 +115,9 @@ const failKeychainOpens = Effect.fn("Test.failKeychainOpens")(function* (times: 
         if (name !== "studienbuch-keychain" || left === 0) return open(name, version);
 
         left -= 1;
+
+        // oxlint-disable-next-line schnau/no-throwing-errors -- it plays a browser that throws at `open`
+        if (throws) throw new DOMException("The operation is insecure.", "SecurityError");
 
         return open(newer, version);
       };
@@ -158,6 +168,48 @@ it.effect.each([
         failedStart: Option.some(started),
         nextStart: { sessions: ["lena"], pending: [] },
       },
+    );
+  }),
+);
+
+const isKeychainFailure = Schema.is(Keychain.Unavailable);
+
+// A keychain that fails every open fails the device's start with `Keychain.Unavailable`, also where
+// the browser throws at `open`: the app tells that from signed out (`Account.access`), and a defect
+// would leave it empty tabs. Once the keychain works again, the next start ("Neu laden") finds the
+// account.
+it.effect.each([
+  { failing: "refuses", throws: false },
+  { failing: "throws at", throws: true },
+])("a keychain that $failing every open while the device starts", ({ throws }) =>
+  Effect.gen(function* () {
+    const layer = SessionStore.layer.pipe(
+      Layer.provideMerge(Layers.device({ name: `keychain-${String(throws)}` })),
+    );
+
+    const current = Effect.flatMap(SessionStore.Service, (store) => store.current);
+
+    const signIn = Effect.flatMap(DeviceSessions.Service, (sessions) =>
+      sessions.set({ accountId: "lena", token: Redacted.make("lena"), demo: false }),
+    );
+
+    yield* Effect.provide(signIn, layer);
+
+    const failedStart = yield* Effect.scoped(
+      Effect.andThen(
+        failKeychainOpens(Infinity, throws),
+        Effect.exit(Effect.provide(current, layer)),
+      ),
+    );
+
+    const nextStart = yield* Effect.provide(current, layer);
+
+    assert.deepStrictEqual(
+      {
+        failedStart: Exit.findErrorOption(failedStart).pipe(Option.map(isKeychainFailure)),
+        nextStart: Option.map(nextStart, (signed) => signed.accountId),
+      },
+      { failedStart: Option.some(true), nextStart: Option.some("lena") },
     );
   }),
 );

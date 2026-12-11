@@ -11,7 +11,7 @@ import {
   Task,
   cmd,
 } from "@calder-ci/core";
-import { Environments, Expo, Pnpm, Vitest } from "@calder-ci/std";
+import { Alchemy, Environments, Expo, Pnpm, Vitest } from "@calder-ci/std";
 import { Effect, Option, Schema } from "effect";
 import { flake } from "./flake.ts";
 
@@ -416,11 +416,11 @@ const runtimeIos = Expo.runtimeVersion("ios", { ...app, shell, setup: install })
 const runtimeAndroid = Expo.runtimeVersion("android", { ...app, shell, setup: install });
 
 /**
- * The store builds are keyed by the fingerprint and, while there are no over-the-air updates (D94),
- * by everything the app bundles too: a new build is then the only way new JavaScript reaches testers.
- * Once M5.16's update server ships JavaScript, drop `inputs` so only a native change rebuilds. A push
- * that leaves the key as the last upload's takes that result and uploads nothing; any other key,
- * a revert's included, builds and uploads.
+ * The store builds are keyed by the fingerprint and by everything the app bundles too, so new
+ * JavaScript still reaches testers as a new build while over-the-air updates prove themselves on beta
+ * (M5.16). Once an update has reached a TestFlight build, drop `inputs` so only a native change
+ * rebuilds. A push that leaves the key as the last upload's takes that result and uploads nothing; any
+ * other key, a revert's included, builds and uploads.
  */
 const store = { ...app, shell, inputs: Files.workspace("apps/app") };
 
@@ -457,6 +457,33 @@ const storeBuilds = (ready: Step.Any) => [
     after: [ready],
   }).pipe(Step.timeout("90 minutes")),
 ];
+
+/**
+ * Beta's over-the-air updates (ADR 0041): the native export on the tower, where hermesc runs, with the
+ * store builds' env, signed for the runtime versions those builds embed. Only pushes to main get the
+ * key (a `defaultBranchSecret` in fleet), and only beta's deploy gets the result, so no branch can
+ * sign and no preview serves an update. Each run signs anew, so its update is newer than every
+ * earlier one, a revert included.
+ */
+const towerInstall = Pnpm.install({ shell, platform: "x86_64-linux", name: "install-x86_64" });
+const otaExport = Expo.exportUpdate({ ...app, shell, setup: towerInstall });
+
+const signUpdates = Task.make("sign-updates", {
+  shell,
+  setup: install,
+  env: app.env,
+  secrets: { UPDATES_SIGNING_KEY_FILE: Secret.file("updates-signing-key") },
+  reuse: "never",
+  outputs: { updates: ".calder-updates" },
+  run: cmd`bash -c ${[
+    "set -euo pipefail",
+    'out="$PWD/.calder-updates" config=$(mktemp)',
+    'rm -rf "$out"',
+    `(cd ${app.dir} && node_modules/.bin/expo config --json --type public) >"$config"`,
+    "cd apps/server",
+    'node src/updates/main.ts sign --export "$1" --out "$out" --runtime-ios "$2" --runtime-android "$3" --expo-config "$config" --certificate ../app/updates/certificate.pem',
+  ].join("\n")} sign-updates ${otaExport.outputs.update} ${runtimeIos} ${runtimeAndroid}`,
+});
 
 const stack = {
   shell,
@@ -510,21 +537,34 @@ const reconcilePreviews = Task.make("reconcile-previews", {
   ].join("\n")}`,
 });
 
+const artifacts = { CALDER_BUNDLE: bundle, CALDER_NODE: node };
+const readiness = (outputs: Schema.Schema.Type<typeof stack.outputs.schema>) => outputs.readiness;
+
+// Beta's deploy, by hand rather than in `environments`, because only it gets the signed updates.
+const beta = Environments.deploy(
+  { stack, artifacts: { ...artifacts, CALDER_UPDATES: signUpdates.outputs.updates }, readiness },
+  "beta",
+  { after: checks },
+);
+
 export default Environments.project({
   stack,
   checks,
-  artifacts: { CALDER_BUNDLE: bundle, CALDER_NODE: node },
-  readiness: (outputs) => outputs.readiness,
+  artifacts,
+  readiness,
   // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
   // stack exits with the skip code (`noPreviewCode` in deploy/alchemy.run.ts) when six previews run
   // or the pull request changes nothing a preview deploys, and the run passes without it (ADR 0033).
   previews: { url: (_pr, outputs) => outputs.url, after: [serverSmoke], skipCode: 75, then: e2e },
-  environments: { beta: { on: { push: "main" }, after: checks, then: storeBuilds } },
+  environments: {},
   nightly,
   // The corpus gate runs on pushes to main and every night, not on pull requests, where it held a
   // run's critical path and one of srv-2's task slots for 12 to 27 minutes (Hauke, 10.12.). Pull
   // requests measure the synthetic school, which needs no secret.
   rules: [
+    On.push("main", [beta.deployed, beta.last, ...storeBuilds(beta.last)]),
+    // The plan `environments` would add for beta, so a pull request whose deploy can't work fails.
+    On.preview([Alchemy.plan(stack, { stage: "beta", artifacts })]),
     On.pullRequest([pnpmDeps, importEvalSynthetic, importEvalSyntheticGate]),
     On.schedule(nightly, { reuse: "none" }, [importEval, importEvalGate, simulationSoak]),
     On.push("main", [

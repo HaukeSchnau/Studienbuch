@@ -14,12 +14,20 @@ import { VirtualDevice } from "./VirtualDevice.ts";
 /**
  * Renders the app only in the tab that owns this device's database (ADR 0014). Every other tab of
  * the device waits here until someone presses "Hier verwenden", and shows why when the owner
- * stays. Suspends while the browser decides.
+ * stays. A browser that refuses the lock gets `blocked`. Suspends while the browser decides.
  */
-export function DeviceGate({ children }: { readonly children: ReactNode }) {
+export function DeviceGate({
+  children,
+  blocked,
+}: {
+  readonly children: ReactNode;
+  readonly blocked: ReactNode;
+}) {
   const { state, refused, takeOver } = TabOwner.useOwnership(VirtualDevice.current);
 
   if (state === "owner") return children;
+
+  if (state === "blocked") return blocked;
 
   return (
     <View role="main" style={styles.main}>

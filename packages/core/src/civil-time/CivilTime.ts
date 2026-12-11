@@ -53,6 +53,8 @@ export const addDays = CivilDate.addDays;
 
 export const addMonths = CivilDate.addMonths;
 
+export const daysUntil = CivilDate.daysUntil;
+
 export const dayOfWeek = CivilDate.dayOfWeek;
 
 export const isoWeek = CivilDate.isoWeek;

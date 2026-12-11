@@ -1,0 +1,76 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "da249e20-b96e-4efa-8f20-ab7030461213",
+  "prevIds": ["a281e437-b250-461b-bf19-1040c77e1215"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "update_rollback"],
+      "writes": [
+        "s|tbl|public.update_rollback",
+        "n|tbl|public.update_rollback",
+        "e|tbl|public.update_rollback",
+        "n|rel|public.update_rollback",
+        "n|type|public.update_rollback",
+        "n|rel|public.update_rollback_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "update_rollback",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "update_rollback",
+        "name": "revision",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "update_rollback",
+        "name": "rolled_back_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "update_rollback",
+        "name": "update_rollback_pkey",
+        "columns": ["revision"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

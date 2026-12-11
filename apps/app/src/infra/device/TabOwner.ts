@@ -16,7 +16,11 @@ export class InUse extends Schema.TaggedError<InUse, { readonly brand: unique sy
   { device: Schema.String },
 ) {}
 
-export type Ownership = "owner" | "parked";
+/**
+ * "blocked": the browser refuses the device's lock, as one that blocks the site's storage does.
+ * Without the lock no tab may open the device's database.
+ */
+export type Ownership = "owner" | "parked" | "blocked";
 
 const lockName = (device: string) => `studienbuch:${device}`;
 const parkedKey = (device: string) => `studienbuch:${device}:parked`;
@@ -54,6 +58,11 @@ const releaseWhenAsked = (device: string) => {
   });
 };
 
+// A browser that blocks the site's storage throws at `sessionStorage`, where nothing was parked.
+const parked = Option.liftThrowable(
+  (device: string) => sessionStorage.getItem(parkedKey(device)) !== null,
+);
+
 const claims = new Map<string, Promise<Ownership>>();
 
 /** Whether this tab may open the device's database. Asks once per document. */
@@ -62,10 +71,11 @@ export const claim = (device: string) => {
 
   if (existing !== undefined) return existing;
 
-  const claimed =
-    sessionStorage.getItem(parkedKey(device)) === null
-      ? new Promise<Ownership>((resolve) => {
-          void navigator.locks.request(lockName(device), { ifAvailable: true }, (lock) => {
+  const claimed = Option.getOrElse(parked(device), () => false)
+    ? Promise.resolve<Ownership>("parked")
+    : new Promise<Ownership>((resolve, reject) => {
+        navigator.locks
+          .request(lockName(device), { ifAvailable: true }, (lock) => {
             if (lock === null) {
               resolve("parked");
 
@@ -76,9 +86,9 @@ export const claim = (device: string) => {
             resolve("owner");
 
             return holdUntilTheDocumentDies();
-          });
-        })
-      : Promise.resolve<Ownership>("parked");
+          })
+          .catch(reject);
+      }).catch((): Ownership => "blocked");
 
   claims.set(device, claimed);
 

@@ -16,6 +16,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Auth } from "../auth/Auth.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
@@ -32,11 +33,13 @@ const day = (iso: string) => Inactivity.dateAt(Date.parse(`${iso}T12:00:00Z`));
 const standing = (fields: {
   readonly activeOn: string;
   readonly warnedFor?: string;
+  readonly refusedFor?: string;
   readonly email?: string;
 }): InactiveAccounts.Standing => ({
   account: "someone",
   activeOn: day(fields.activeOn),
   warnedFor: Option.map(Option.fromNullishOr(fields.warnedFor), day),
+  refusedFor: Option.map(Option.fromNullishOr(fields.refusedFor), day),
   email: Option.fromNullishOr(fields.email),
 });
 
@@ -59,6 +62,7 @@ describe("InactiveAccounts.step", () => {
   it("mails an address 30 days ahead, and deletes on the day the mail named", () => {
     const address = { activeOn: "2025-12-03", email: "tom@example.org" };
     const mailed = standing({ ...address, warnedFor: "2027-01-03" });
+    const refused = standing({ ...address, refusedFor: "2027-01-03" });
 
     expect({
       before: stepOn(standing(address), "2026-12-03"),
@@ -67,12 +71,16 @@ describe("InactiveAccounts.step", () => {
       late: stepOn(standing(address), "2027-01-10"),
       mailed: ["2026-12-05", "2027-01-02", "2027-01-03"].map((today) => stepOn(mailed, today)),
       mailedLate: stepOn(standing({ ...address, warnedFor: "2027-02-09" }), "2027-01-10"),
+      // Its address took no mail: the mail goes again daily and still gives 30 days if a server
+      // takes it, and otherwise the day stays.
+      refused: ["2026-12-05", "2027-01-02", "2027-01-03"].map((today) => stepOn(refused, today)),
     }).toEqual({
       before: "Wait",
       warningDay: "Warn for 2027-01-03",
       late: "Warn for 2027-02-09",
       mailed: ["Wait", "Wait", "Delete"],
       mailedLate: "Wait",
+      refused: ["Warn for 2027-01-04", "Warn for 2027-02-01", "Delete"],
     });
   });
 
@@ -93,16 +101,40 @@ describe("InactiveAccounts.step", () => {
   });
 });
 
-/** Every mail the sweep hands to `Mail`. */
-class Outbox extends Context.Service<Outbox, Queue.Queue<Mail.Message>>()(
-  "@stu/server/account/InactiveAccounts.test/Outbox",
-) {}
+/** Every mail the mail server took, and how it fails for an address, by address. */
+class Outbox extends Context.Service<
+  Outbox,
+  {
+    readonly sent: Queue.Queue<Mail.Message>;
+    readonly failing: Ref.Ref<ReadonlyMap<string, Mail.SendFailed>>;
+  }
+>()("@stu/server/account/InactiveAccounts.test/Outbox") {}
 
 const outbox = Layer.effect(Mail.Service)(
-  Effect.map(Outbox, (queue) =>
-    Mail.Service.of({ send: (message) => Queue.offer(queue, message) }),
+  Effect.map(Outbox, ({ sent, failing }) =>
+    Mail.Service.of({
+      send: (message) =>
+        Effect.flatMap(Ref.get(failing), (failures) =>
+          Option.match(Option.fromNullishOr(failures.get(message.to)), {
+            onNone: () => Queue.offer(sent, message),
+            onSome: Effect.fail,
+          }),
+        ),
+    }),
   ),
-).pipe(Layer.provideMerge(Layer.effect(Outbox)(Queue.unbounded<Mail.Message>())));
+).pipe(
+  Layer.provideMerge(
+    Layer.effect(Outbox)(
+      Effect.all(
+        {
+          sent: Queue.unbounded<Mail.Message>(),
+          failing: Ref.make<ReadonlyMap<string, Mail.SendFailed>>(new Map()),
+        },
+        { concurrency: 1 },
+      ),
+    ),
+  ),
+);
 
 const publicUrl = "http://localhost:3000";
 
@@ -247,7 +279,7 @@ describe.skipIf(Postgres18.socket === null)("Inactive accounts on PostgreSQL 18"
     it.effect("mails a confirmed address once, 30 days before its day, and deletes then", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const mails = yield* Outbox;
+        const mails = (yield* Outbox).sent;
 
         yield* sql`delete from demo_account where account_id = 'demo-tom'`;
         yield* sql`
@@ -286,6 +318,98 @@ describe.skipIf(Postgres18.socket === null)("Inactive accounts on PostgreSQL 18"
           gone: true,
         });
       }),
+    );
+  });
+});
+
+/** The sweep on `days` days from `first`, in turn, and what it did on all of them together. */
+const sweepDaily = (first: string, days: number) =>
+  Effect.reduce(
+    Array.from({ length: days }, (_, offset) => CivilTime.addDays(day(first), offset)),
+    () => ({ deleted: 0, warned: 0, failed: 0, days: 0 }),
+    (total, today) =>
+      Effect.map(InactiveAccounts.sweep(today), (counts) => ({
+        deleted: total.deleted + counts.deleted,
+        warned: total.warned + counts.warned,
+        failed: total.failed + counts.failed,
+        days: total.days + 1,
+      })),
+  );
+
+describe.skipIf(Postgres18.socket === null)("A warning mail that fails every day", () => {
+  layer(server, { excludeTestServices: true })((it) => {
+    it.effect(
+      "goes on the day it named if the server turns the address down, and waits while no mail can leave",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const { sent, failing } = yield* Outbox;
+
+          // Lena and Tom as students with addresses, last seen on 10 June 2025: due 10 July 2026.
+          yield* sql`delete from demo_account where account_id in ('demo-lena', 'demo-tom')`;
+          yield* sql`
+            insert into account_activity (account_id, active_on)
+            values ('demo-lena', '2025-06-10'), ('demo-tom', '2025-06-10')
+            on conflict (account_id) do update set active_on = excluded.active_on
+          `;
+
+          // Tom's address takes no mail, and the server doesn't answer at all for Lena's.
+          yield* Ref.set(
+            failing,
+            new Map([
+              [
+                "tom@demo.studienbuch.app",
+                Mail.SendFailed.make({
+                  code: "EENVELOPE",
+                  responseCode: 550,
+                  status: "5.1.1",
+                  command: "RCPT TO",
+                }),
+              ],
+              ["lena@demo.studienbuch.app", Mail.SendFailed.make({ code: "ECONNECTION" })],
+            ]),
+          );
+
+          // Both fail on every day from their warning day; Tom goes on the day his first mail named.
+          const untilTomsDay = yield* sweepDaily("2026-06-10", 30);
+          const tomsDay = yield* InactiveAccounts.sweep(day("2026-07-10"));
+          const tomGone = !(yield* exists("demo-tom"));
+
+          // No mail leaves for Lena for two more months, and she stays.
+          const lenaWaits = yield* sweepDaily("2026-07-11", 52);
+          const lenaStays = yield* exists("demo-lena");
+
+          // The server answers again: her mail gives her 30 days from then.
+          yield* Ref.set(failing, new Map());
+          const mailed = yield* InactiveAccounts.sweep(day("2026-09-01"));
+          const mail = yield* Queue.take(sent);
+          const quiet = yield* sweepDaily("2026-09-02", 29);
+          const lenasDay = yield* InactiveAccounts.sweep(day("2026-10-01"));
+
+          expect({
+            untilTomsDay,
+            tomsDay,
+            tomGone,
+            lenaWaits,
+            lenaStays,
+            mailed,
+            mail: { to: mail.to, day: mail.subject.includes("1. Oktober 2026") },
+            quiet,
+            lenasDay,
+            lenaGone: !(yield* exists("demo-lena")),
+          }).toEqual({
+            untilTomsDay: { deleted: 0, warned: 0, failed: 60, days: 30 },
+            tomsDay: { deleted: 1, warned: 0, failed: 1 },
+            tomGone: true,
+            lenaWaits: { deleted: 0, warned: 0, failed: 52, days: 52 },
+            lenaStays: true,
+            mailed: { deleted: 0, warned: 1, failed: 0 },
+            mail: { to: "lena@demo.studienbuch.app", day: true },
+            quiet: { deleted: 0, warned: 0, failed: 0, days: 29 },
+            lenasDay: { deleted: 1, warned: 0, failed: 0 },
+            lenaGone: true,
+          });
+        }),
     );
   });
 });

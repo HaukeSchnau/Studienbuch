@@ -52,6 +52,12 @@ export class Keyring extends Context.Service<
       keys: AccountKey.Keys,
       record: AccountKey.Record,
     ) => Effect.Effect<Option.Option<ReadonlyArray<SpaceKey.KeyBox>>>;
+    /** Keeps the notebook keys a renewal the server took opened (`SyncClient.opened`). */
+    readonly opened: (
+      boxes: ReadonlyArray<SpaceKey.KeyBox>,
+      keys: AccountKey.Keys,
+      record: AccountKey.Record,
+    ) => Effect.Effect<void>;
   }
 >()("@stu/app/features/keys/NotebookKeys/Keyring") {}
 
@@ -65,6 +71,8 @@ export const keyring = Layer.effect(Keyring)(
         Effect.andThen(sync.refresh, sync.rekey(keys, record)).pipe(
           Effect.catchTags({ SqlError: Effect.die }),
         ),
+      opened: (boxes, keys, record) =>
+        sync.opened(boxes, keys, record).pipe(Effect.catchTags({ SqlError: Effect.die })),
     }),
   ),
 );
@@ -357,6 +365,8 @@ const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) 
     const sealed: Array<Keys.Sealed> = [];
 
     for (const statement of statements) {
+      // The server opens a seal to it too, so it gets none, even from a server that lists it.
+      if (yield* Wrapper.fromEmptyPrf(statement)) continue;
       const kept = yield* Effect.result(Wrapper.reendorse(statement, newest, next));
 
       if (Result.isSuccess(kept)) {
@@ -387,7 +397,9 @@ const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) 
     }),
   );
 
-  yield* (yield* Keyring).unlock(next);
+  const keyring = yield* Keyring;
+  yield* keyring.opened(boxes.value, next, record);
+  yield* keyring.unlock(next);
 });
 
 /**
