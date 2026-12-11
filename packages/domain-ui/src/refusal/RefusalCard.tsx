@@ -1,3 +1,4 @@
+import { Alert } from "@stu/ui/Alert";
 import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
@@ -17,37 +18,42 @@ export interface RefusalCardProps {
   /** Runs the change again from its stored arguments. */
   readonly onRetry: () => void;
   readonly onDismiss: () => void;
+  /** False while the card's screen is behind another one, which reads the same refusal out. */
+  readonly announce: boolean;
 }
 
 /**
  * A change that was refused. Its effect has already left the screen, so this card keeps it, with
  * the reason, until the student tries again or lets it go (sync.md, "Refusals stay visible").
  */
-export function RefusalCard({ change, reason, onRetry, onDismiss }: RefusalCardProps) {
+export function RefusalCard({ change, reason, onRetry, onDismiss, announce }: RefusalCardProps) {
   const { color } = Theme.useTheme();
+  const sentence = RefusalText.sentence(reason);
 
   return (
-    <Card padded role="alert" style={styles.card}>
-      <View style={[styles.bar, { backgroundColor: color.danger }]} />
-      <View style={styles.title}>
-        <Icon name="alertCircle" color={color.danger} size={22} />
-        <Text variant="headline" weight="bold" style={{ color: color.danger }}>
-          {RefusalText.title}
-        </Text>
-      </View>
-      <View style={styles.text}>
-        <Text variant="callout" weight="semibold">
-          {change}
-        </Text>
-        <Text variant="callout" style={{ color: color.inkSoft }}>
-          {RefusalText.sentence(reason)}
-        </Text>
-      </View>
-      <View style={styles.actions}>
-        <Button small kind="outline" icon="retry" label="Nochmal versuchen" onPress={onRetry} />
-        <Link label="Verwerfen" onPress={onDismiss} />
-      </View>
-    </Card>
+    <Alert announcement={`${RefusalText.title}. ${change}. ${sentence}`} announce={announce}>
+      <Card padded style={styles.card}>
+        <View style={[styles.bar, { backgroundColor: color.danger }]} />
+        <View style={styles.title}>
+          <Icon name="alertCircle" color={color.danger} size={22} />
+          <Text variant="headline" weight="bold" style={{ color: color.danger }}>
+            {RefusalText.title}
+          </Text>
+        </View>
+        <View style={styles.text}>
+          <Text variant="callout" weight="semibold">
+            {change}
+          </Text>
+          <Text variant="callout" style={{ color: color.inkSoft }}>
+            {sentence}
+          </Text>
+        </View>
+        <View style={styles.actions}>
+          <Button small kind="outline" icon="retry" label="Nochmal versuchen" onPress={onRetry} />
+          <Link label="Verwerfen" onPress={onDismiss} />
+        </View>
+      </Card>
+    </Alert>
   );
 }
 

@@ -1,5 +1,6 @@
 import { useAtomSet } from "@effect/atom-react";
 import { RefusalCard } from "@stu/domain-ui/refusal/RefusalCard";
+import { useIsFocused } from "expo-router";
 
 import { GradeRefused } from "./GradeRefused.ts";
 import { GradesState } from "./GradesState.ts";
@@ -18,6 +19,8 @@ export function GradeRefusals({
 }) {
   const redo = useAtomSet(GradesState.redo(accountId));
   const dismiss = useAtomSet(GradesState.dismiss(accountId));
+  // Noten stays mounted under a pushed course, and both show these cards.
+  const focused = useIsFocused();
 
   return reading.refusals.map((rejected) => (
     <RefusalCard
@@ -26,6 +29,7 @@ export function GradeRefusals({
       reason={rejected.reason}
       onRetry={() => redo(rejected)}
       onDismiss={() => dismiss(rejected)}
+      announce={focused}
     />
   ));
 }

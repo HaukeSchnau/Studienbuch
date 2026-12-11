@@ -132,7 +132,9 @@ function AccountSheet({ accountId }: { readonly accountId: string }) {
 
   const valid = AbsenceInput.decode(values, days.value, term, courses);
 
+  // Gone while a save runs, so a save that fails again shows and reads its problem anew.
   const problem = AsyncResult.error(saved).pipe(
+    Option.filter(() => !saved.waiting),
     Option.filter(Schema.is(AbsencesState.Unsaved)),
     Option.map((unsaved) => RefusalText.sentence({ _tag: unsaved.reason })),
   );
