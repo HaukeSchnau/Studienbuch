@@ -5,17 +5,22 @@
  * past its uses. Only SHA-256 digests are stored.
  */
 import { Access as Api } from "@stu/api/Access";
-import { School } from "@stu/core";
+import { School, Studienbuch } from "@stu/core";
+import { SyncServer } from "@stu/sync/server";
 import * as Arr from "effect/Array";
+import * as ClusterCron from "effect/cluster/ClusterCron";
+import * as Cron from "effect/Cron";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Hex from "effect/encoding/Hex";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { AccountLock } from "../account/AccountLock.ts";
+import { Jobs } from "../infra/jobs/Jobs.ts";
 import type * as Statement from "effect/sql/Statement";
 import { Access } from "./Access.ts";
 
@@ -292,12 +297,14 @@ interface Held extends Locked {
   readonly expires: Date;
   readonly spentAt: Date | null;
   readonly spentBy: string | null;
+  readonly pendingAccount: string | null;
 }
 
 const lockHeld = (sql: SqlClient.SqlClient, which: Statement.Fragment) => sql<Held>`
   select r.id as reservation, r.expires_at as expires, r.spent_at as "spentAt",
-    r.spent_by as "spentBy", c.id, c.school_id as "schoolId", c.kind, c.max_uses as "maxUses",
-    c.uses, c.expires_at as "expiresAt", c.revoked_at as "revokedAt"
+    r.spent_by as "spentBy", r.pending_account as "pendingAccount", c.id,
+    c.school_id as "schoolId", c.kind, c.max_uses as "maxUses", c.uses,
+    c.expires_at as "expiresAt", c.revoked_at as "revokedAt"
   from access_reservation r join access_code c on c.id = r.code_id
   where ${which}
   for update of r, c
@@ -463,7 +470,24 @@ export const madeWith = Effect.fn("AccessCodes.madeWith")(function* (
   return row?.made === true;
 });
 
-/** Gives a taken use back when the sign-up made no account. One that admitted an account stays. */
+/**
+ * Names the account a passkey sign-up is making with the use `takeUse` took, inside Better Auth's
+ * transaction that makes it, so that if the admission after it fails, the admissions job knows
+ * whom to admit.
+ */
+export const claim = Effect.fn("AccessCodes.claim")(function* (token: string, account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`
+    update access_reservation set pending_account = ${account}
+    where token_hash = ${yield* digest(token)} and spent_at is not null and spent_by is null
+  `;
+});
+
+/**
+ * Gives a taken use back when the sign-up made no account. One that admitted an account stays, and
+ * so does one whose claimed account exists, which the admissions job admits.
+ */
 export const returnUse = Effect.fn("AccessCodes.returnUse")(function* (token: string) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -473,19 +497,28 @@ export const returnUse = Effect.fn("AccessCodes.returnUse")(function* (token: st
 
       if (held === undefined || held.spentAt === null || held.spentBy !== null) return;
 
+      if (held.pendingAccount !== null) {
+        const made = yield* sql`select 1 from auth_user where id = ${held.pendingAccount}`;
+
+        if (made.length > 0) return;
+      }
+
       yield* sql`update access_code set uses = uses - 1 where id = ${held.id}`;
-      yield* sql`update access_reservation set spent_at = null where id = ${held.reservation}`;
+      yield* sql`
+        update access_reservation set spent_at = null, pending_account = null
+        where id = ${held.reservation}
+      `;
     }),
   );
 });
 
 /**
- * Admits an account without an address, which a sign-up just created with the use `takeUse`
- * spent, to the code's school. The reservation then names the account, and admits nobody else.
+ * Admits an account without an address, which a sign-up made with the use `takeUse` spent, to the
+ * code's school, once: the reservation then names the account, and admits nobody again.
  */
-export const admitSignedUp = Effect.fn("AccessCodes.admitSignedUp")(function* (
+const admitWith = Effect.fn("AccessCodes.admitWith")(function* (
   account: string,
-  token: string,
+  which: Statement.Fragment,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -495,15 +528,68 @@ export const admitSignedUp = Effect.fn("AccessCodes.admitSignedUp")(function* (
       // card sign-up holds that lock already, from taking the use for an account nobody else sees.
       if (!(yield* AccountLock.hold(account, "update"))) return Option.none<Access.Admission>();
 
-      const [held] = yield* heldBy(sql, token);
+      const [held] = yield* lockHeld(sql, which);
 
-      if (held === undefined || held.spentAt === null || held.spentBy !== null) {
+      if (
+        held === undefined ||
+        held.spentAt === null ||
+        held.spentBy !== null ||
+        (held.pendingAccount !== null && held.pendingAccount !== account)
+      ) {
         return Option.none<Access.Admission>();
       }
 
-      yield* sql`update access_reservation set spent_by = ${account} where id = ${held.reservation}`;
+      yield* sql`
+        update access_reservation set spent_by = ${account}, pending_account = null
+        where id = ${held.reservation}
+      `;
 
       return yield* admitTo(account, held);
     }),
   );
 });
+
+/** `admitWith` for the sign-up that carries the reservation's token. */
+export const admitSignedUp = Effect.fn("AccessCodes.admitSignedUp")(function* (
+  account: string,
+  token: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* admitWith(account, sql`r.token_hash = ${yield* digest(token)}`);
+});
+
+/**
+ * Admits every account a passkey sign-up claimed and whose admission failed after Better Auth made
+ * it. A claim of an account that doesn't exist (yet) waits, and one that fails again stays for the
+ * next run.
+ */
+export const admitPending = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const pending = yield* sql<{ readonly reservation: string; readonly account: string }>`
+    select r.id as reservation, r.pending_account as account
+    from access_reservation r join auth_user u on u.id = r.pending_account
+    where r.pending_account is not null and r.spent_at is not null and r.spent_by is null
+  `;
+
+  yield* Effect.forEach(
+    pending,
+    ({ reservation, account }) =>
+      admitWith(account, sql`r.id = ${reservation}`).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("A pending admission failed, and the next run tries again").pipe(
+            Effect.annotateLogs({ failure: Jobs.failureTag(cause) }),
+          ),
+        ),
+      ),
+    { concurrency: 1, discard: true },
+  );
+}).pipe(Effect.withSpan("AccessCodes.admitPending"));
+
+/** Every minute, `admitPending`, so a student whose admission failed waits a minute at most. */
+export const layer = ClusterCron.make({
+  name: "admissions",
+  cron: Cron.parseUnsafe("* * * * *"),
+  execute: admitPending.pipe(Effect.andThen(Jobs.recordRun("admissions"))),
+}).pipe(Layer.provide(SyncServer.writers(Studienbuch.schema)));

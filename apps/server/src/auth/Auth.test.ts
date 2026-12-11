@@ -3,8 +3,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, layer } from "@effect/vitest";
 import { Access } from "@stu/api/Access";
 import { Accounts } from "@stu/api/Accounts";
-import { School } from "@stu/core";
-import { Ports } from "@stu/sync/server";
+import { School, Studienbuch } from "@stu/core";
+import { Ports, SyncServer } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
 import { desc, eq } from "drizzle-orm";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -2021,6 +2021,91 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             );
           }),
       );
+      it.effect(
+        "confirms nothing when a confirmation's admission fails, and the same code then admits the account",
+        () =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const email = "lena.admission@example.org";
+            const code = yield* freshCode;
+            const held = yield* code.reserve;
+
+            yield* call("POST", "/sign-up/email", {
+              body: { email, password, name: "" },
+              reservation: held,
+            });
+
+            const confirm = Effect.flatMap(codeFor(email), (otp) =>
+              call("POST", "/email-otp/verify-email", {
+                body: { email, otp, password },
+                reservation: held,
+              }),
+            );
+
+            const state = Effect.flatMap(
+              sql<{ readonly confirmed: boolean; readonly schools: number }>`
+                select u."emailVerified" as confirmed,
+                  (select count(*)::int from school_access a where a.account_id = u.id) as schools
+                from auth_user u where u.email = ${email}
+              `,
+              ([user]) => Effect.map(code.uses, (uses) => ({ ...user, uses })),
+            );
+
+            const failed = yield* admissionsFail(confirm);
+            const left = yield* state;
+
+            // The app asks after an error: only a confirmed address takes the sign-up's password.
+            const signedIn = yield* call("POST", "/sign-in/email", { body: { email, password } });
+            const retried = yield* confirm;
+
+            assert.deepStrictEqual(
+              {
+                failed: failed.status,
+                left,
+                signedIn: signedIn.status,
+                retried: retried.status,
+                admitted: yield* state,
+              },
+              {
+                failed: 500,
+                left: { confirmed: false, schools: 0, uses: 0 },
+                signedIn: 401,
+                retried: 200,
+                admitted: { confirmed: true, schools: 1, uses: 1 },
+              },
+            );
+          }),
+      );
+      it.effect(
+        "admits a passkey sign-up whose admission failed on the admissions job's next run",
+        () =>
+          Effect.gen(function* () {
+            const code = yield* freshCode;
+            const reservation = yield* code.reserve;
+            const { registered } = yield* admissionsFail(passkeySignUp(reservation));
+            const account = yield* accountOf(registered.token);
+            const left = { schools: (yield* kept(account)).schools, uses: yield* code.uses };
+
+            yield* Effect.provide(AccessCodes.admitPending, SyncServer.writers(Studienbuch.schema));
+
+            assert.deepStrictEqual(
+              {
+                registered: registered.status,
+                signedIn: Option.isSome(account),
+                left,
+                kept: yield* kept(account),
+                uses: yield* code.uses,
+              },
+              {
+                registered: 200,
+                signedIn: true,
+                left: { schools: 0, uses: 1 },
+                kept: { placeholder: true, name: "", schools: 1 },
+                uses: 1,
+              },
+            );
+          }),
+      );
       it.effect("makes one account of a code's last use, however many sign-ups race for it", () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -2349,10 +2434,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
     });
 
     // Giving a client's count back reads the access code after Better Auth answered, and failing
-    // to give it back mustn't turn that answer into an error the student tries again after.
+    // to give it back mustn't turn that answer into an error the student tries again after. A
+    // confirmation reads the code to admit the account, so without it nothing is confirmed.
     it.layer(server("development", {}, accessCodesGone))((it) => {
       it.effect(
-        "answers a sign-up and its confirmation that went through, though the database fails after the mail",
+        "answers a sign-up that went through though the database fails after the mail, and confirms no address it can't admit",
         () =>
           Effect.gen(function* () {
             const email = "lena.ausfall@example.org";
@@ -2374,7 +2460,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 confirmed: confirmed.status,
                 signedIn: confirmed.token !== undefined,
               },
-              { signedUp: 200, confirmed: 200, signedIn: true },
+              { signedUp: 200, confirmed: 500, signedIn: false },
             );
           }),
       );

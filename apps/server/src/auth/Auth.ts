@@ -96,14 +96,12 @@ export interface Callbacks {
    */
   readonly proving: (request: Request, email: string, password: string) => Promise<void>;
   /**
-   * The request's code was right: sets the password it carried and ends whatever the account
-   * picked up before, its sessions and passkeys. Answers false, and gives the code back, for
-   * another password than the one the sign-up with the request's reservation chose. Rejects a
-   * request that carried none.
+   * The request's code was right: confirms the address with its password, ends the account's
+   * sessions and passkeys and admits it to the school of the device's reservation. Answers false,
+   * with the code back, for another password than the sign-up with that reservation chose. Rejects
+   * a request without one, and, with the code back, one that failed.
    */
   readonly proven: (account: string, request: Request | undefined) => Promise<boolean>;
-  /** Admits the account to the school of the reservation the confirming device carries. */
-  readonly confirmed: (account: string, reservation: Option.Option<string>) => Promise<void>;
   readonly sessionDeleted: (sessionId: string) => void;
   readonly log: (level: "debug" | "info" | "success" | "warn" | "error") => void;
   readonly withoutAddress: WithoutAddress.Callbacks;
@@ -190,8 +188,10 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       sendOnSignIn: true,
       // The code signs the device in, so it may only ever confirm an address once.
       autoSignInAfterVerification: true,
-      // Runs once the code is checked and before the address counts as confirmed, so a password
-      // set before the proof never survives it, and a failure here leaves the address unconfirmed.
+      // Runs once the code is checked, and confirms the address with the proven password and the
+      // admission in one transaction, so a password set before the proof never survives it and a
+      // failure leaves the address unconfirmed. The confirming device names its own reservation,
+      // so a later sign-up of the address by someone else can't choose the school.
       beforeEmailVerification: (user, request) =>
         user.emailVerified
           ? // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
@@ -202,13 +202,6 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
                 : // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
                   Promise.reject(APIError.from("UNAUTHORIZED", otherPassword)),
             ),
-      // The confirming device names its own reservation, so a later sign-up of the address by
-      // someone else can't choose the school.
-      afterEmailVerification: (user, request) =>
-        callbacks.confirmed(
-          user.id,
-          Option.fromNullishOr(request?.headers.get(Access.reservationHeader)),
-        ),
     },
     hooks: {
       // A new password ends the session on every other device, whatever the request asks for. A
@@ -352,7 +345,7 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
         authenticatorSelection: { residentKey: "required", userVerification: "required" },
         advanced: { webAuthnChallengeCookie: challengeCookie },
         schema: { passkey: { modelName: "auth_passkey" } },
-        registration: WithoutAddress.registration,
+        registration: WithoutAddress.registration(callbacks.withoutAddress.run),
       }),
       WithoutAddress.plugin(callbacks.withoutAddress),
     ],
@@ -897,6 +890,24 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
     });
   });
 
+  // Puts back the code the confirmation used up, with `spent` more of its tries gone.
+  const giveCodeBack = (proof: Proof, spent: number) =>
+    Option.match(proof.code, {
+      onNone: () => Effect.void,
+      onSome: ({ identifier, value, expiresAt }) => {
+        const at = value.lastIndexOf(":");
+        const tries = Number(value.slice(at + 1)) + spent;
+
+        return Effect.promise(() =>
+          context.internalAdapter.createVerificationValue({
+            identifier,
+            value: `${value.slice(0, at)}:${tries}`,
+            expiresAt,
+          }),
+        );
+      },
+    });
+
   // Runs after Better Auth used up the code, so only the code's holder learns that a password is
   // wrong. A wrong one gives the code back with one try less, as a wrong code would. Only the
   // sign-up with the confirming device's own reservation decides, so nobody else's sign-up of the
@@ -915,31 +926,25 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
     });
 
     if (!matches) {
-      yield* Option.match(proof.code, {
-        onNone: () => Effect.void,
-        onSome: ({ identifier, value, expiresAt }) => {
-          const at = value.lastIndexOf(":");
-          const tries = Number(value.slice(at + 1)) + 1;
-
-          return Effect.promise(() =>
-            context.internalAdapter.createVerificationValue({
-              identifier,
-              value: `${value.slice(0, at)}:${tries}`,
-              expiresAt,
-            }),
-          );
-        },
-      });
+      yield* giveCodeBack(proof, 1);
 
       return false;
     }
 
+    // The address, its password and its school in one transaction: a failure leaves the address
+    // unconfirmed with a password nobody knows, as before the try. Better Auth's own write of
+    // `emailVerified` after it then changes nothing.
     const ended = yield* sql
       .withTransaction(
         Effect.gen(function* () {
+          // First, as it takes the account's lock before any of the account's rows.
+          yield* AccessCodes.admitConfirmed(account, proof.reservation);
           yield* sql`
             update auth_account set password = ${proof.hash}, "updatedAt" = now()
             where "userId" = ${account} and "providerId" = 'credential'
+          `;
+          yield* sql`
+            update auth_user set "emailVerified" = true, "updatedAt" = now() where id = ${account}
           `;
           yield* sql`delete from auth_passkey where "userId" = ${account}`;
 
@@ -1018,19 +1023,9 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
           return Promise.reject(APIError.from("BAD_REQUEST", passwordRequired));
         }
 
-        return run(prove(account, proof));
+        // Better Auth used up the code, which a failure gives back for the device's retry.
+        return run(prove(account, proof).pipe(Effect.tapCause(() => giveCodeBack(proof, 0))));
       },
-      // A failed admission leaves an account without a school, which still works, so the
-      // confirmation succeeds whatever happens here.
-      confirmed: (account, reservation) =>
-        run(
-          AccessCodes.admitConfirmed(account, reservation).pipe(
-            Effect.catchCause((cause) =>
-              Effect.logError("A confirmed sign-up wasn't admitted", cause),
-            ),
-            Effect.asVoid,
-          ),
-        ),
       sessionDeleted: (sessionId) => {
         PubSub.publishUnsafe(deleted, sessionId);
       },

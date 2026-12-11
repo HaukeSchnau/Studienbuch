@@ -110,8 +110,11 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
   // Access names the notebook, which goes with its rows and key boxes.
   yield* sql`delete from school_access where account_id = ${account}`;
   yield* sql`delete from space where id = any(${notebooks.map((row) => row.id)})`;
-  // The code's use stays spent.
-  yield* sql`update access_reservation set spent_by = null where spent_by = ${account}`;
+  // The code's use stays spent, and names the account no more.
+  yield* sql`
+        update access_reservation set spent_by = null, pending_account = null
+        where spent_by = ${account} or pending_account = ${account}
+      `;
   // Codes for the address, by Better Auth's identifiers for them, and passkey challenges, which
   // carry the account's id.
   yield* sql`

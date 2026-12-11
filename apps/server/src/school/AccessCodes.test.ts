@@ -184,6 +184,47 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
     );
 
     it.effect(
+      "admits a passkey sign-up's claimed account once, and gives back the use of one never made",
+      () =>
+        Effect.gen(function* () {
+          yield* Schools.publish(data, SchoolTesting.replacing);
+          const minted = yield* AccessCodes.mint({ school, kind: "student", maxUses: 5 });
+          const ida = yield* AccessCodes.reserve(minted.code);
+          const ghost = yield* AccessCodes.reserve(minted.code);
+
+          yield* AccessCodes.takeUse(ida.token);
+          yield* AccessCodes.takeUse(ghost.token);
+          yield* SchoolTesting.account("ida");
+          yield* AccessCodes.claim(ida.token, "ida");
+          // Better Auth's transaction never made this one.
+          yield* AccessCodes.claim(ghost.token, "ghost");
+
+          // A sign-up whose request failed after its account was made keeps the use.
+          yield* AccessCodes.returnUse(ida.token);
+          yield* AccessCodes.admitPending;
+          const again = yield* AccessCodes.admitSignedUp("ida", ida.token);
+          const beforeReturn = yield* uses(minted.id);
+          yield* AccessCodes.returnUse(ghost.token);
+
+          expect({
+            again,
+            ida: (yield* SchoolTesting.memberships("ida")).filter((line) =>
+              line.startsWith("school"),
+            ),
+            beforeReturn,
+            stored: yield* uses(minted.id),
+            usable: yield* AccessCodes.usable(ghost.token),
+          }).toEqual({
+            again: Option.none(),
+            ida: ["school am-see reader"],
+            beforeReturn: { uses: 2, reserved: 2 },
+            stored: { uses: 1, reserved: 2 },
+            usable: true,
+          });
+        }),
+    );
+
+    it.effect(
       "admits through the confirming device's reservation, if this address carried it",
       () =>
         Effect.gen(function* () {
