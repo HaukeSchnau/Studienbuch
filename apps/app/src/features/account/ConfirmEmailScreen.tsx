@@ -175,16 +175,15 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
           />
         )}
         {/* A spent code's address gets no new one, so only the sign-in tells, or leaving ends it. */}
-        {offering ? null : (
-          <ResendCode
-            result={resent}
-            send={() => sendCode(email).then(Exit.isSuccess)}
-            onSent={() => {
-              code.clear();
-              forgetAnswers();
-            }}
-          />
-        )}
+        <ResendCode
+          result={resent}
+          send={() => sendCode(email).then(Exit.isSuccess)}
+          onSent={() => {
+            code.clear();
+            forgetAnswers();
+          }}
+          hidden={offering}
+        />
         <Button
           kind="secondary"
           label="Andere E-Mail-Adresse verwenden"

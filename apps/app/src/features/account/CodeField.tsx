@@ -156,13 +156,15 @@ export interface ResendCodeProps {
   readonly send: () => Promise<boolean>;
   /** Runs once a new code went out, to empty what was typed for the old one. */
   readonly onSent: () => void;
+  /** Hides the link while the screen offers only a sign-in. The wait runs on meanwhile. */
+  readonly hidden?: boolean;
 }
 
 /**
  * "Neuen Code schicken" under the code. It waits as long as the server does between two codes and
  * counts down meanwhile. A new code replaces the last (D90), which the line under it says.
  */
-export function ResendCode({ result, send, onSent }: ResendCodeProps) {
+export function ResendCode({ result, send, onSent, hidden = false }: ResendCodeProps) {
   const { color } = Theme.useTheme();
   const wait = useResendWait();
   const sent = AsyncResult.isSuccess(result);
@@ -172,6 +174,8 @@ export function ResendCode({ result, send, onSent }: ResendCodeProps) {
     : "";
 
   useAnnounceStatus(sent ? status : undefined);
+
+  if (hidden) return null;
 
   return (
     <>
