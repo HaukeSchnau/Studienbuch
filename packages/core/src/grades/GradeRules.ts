@@ -121,6 +121,13 @@ export const outsideRange = (rules: Rules, ratio: WrittenShare.Ratio): boolean =
 const compare = (self: WrittenShare.Ratio, that: WrittenShare.Ratio): number =>
   self.written * (that.written + that.other) - that.written * (self.written + self.other);
 
+/**
+ * Whether a term's Prüfungsfächer count, as in the Qualifikationsphase, whose Halbjahre make the
+ * Abitur and whose Schnitt weighs them (Block I). None for a school whose rules core doesn't know.
+ */
+export const countsExamSubjects = (rules: Option.Option<Rules>): boolean =>
+  Option.exists(rules, (each) => each.weighting === "BlockI");
+
 /** How often a course counts in an average: twice for P1 and P2 under Block I. */
 export const weight = (weighting: Weighting, examSubject: ExamSubject | undefined): number =>
   weighting === "BlockI" && examSubject !== undefined && examSubject <= 2 ? 2 : 1;
