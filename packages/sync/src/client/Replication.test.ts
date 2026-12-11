@@ -377,7 +377,10 @@ describe("SyncClient.replicate", () => {
 
         const server = Scripted.scripted({
           push: [() => Effect.fail(Protocol.ClientUnknown.make()), Scripted.applyAll],
-          pull: [Scripted.page({ lastMutationId: 1 })],
+          pull: [
+            () => Effect.fail(Protocol.ClientUnknown.make()),
+            Scripted.page({ lastMutationId: 1 }),
+          ],
         });
 
         expect(yield* sync.replicate(server.remote), driver).toBe("idle");
@@ -739,6 +742,7 @@ describe("SyncClient.replicate client ids", () => {
                 outcomes: [Protocol.Forgotten.make({ mutationId: 1 })],
               }),
             () => Effect.fail(Protocol.ClientUnknown.make()),
+            () => Effect.fail(Protocol.ClientUnknown.make()),
             Scripted.applyAll,
           ],
           pull: [
@@ -755,14 +759,18 @@ describe("SyncClient.replicate client ids", () => {
               lastMutationId: 2,
               forgotten: { through: 1, before },
             }),
+            Scripted.page({ spaces: Scripted.listed(2), lastMutationId: 2 }),
+            Scripted.page({ spaces: Scripted.listed(2), lastMutationId: 2 }),
             Scripted.page({ spaces: Scripted.listed(2), lastMutationId: 1 }),
           ],
         });
 
+        // The pull after the first `ClientUnknown` tells how far the server counts, and the next
+        // pass compares #2 again up to there.
         expect(yield* sync.replicate(server.remote), driver).toBe("idle");
-        expect(server.pushes.map(Scripted.ids), driver).toEqual([[1, 2], [2], [1]]);
-        expect(server.pushes[2]?.clientId, driver).not.toBe(clientId);
-        expect(server.pushes[2]?.commands.map(courseOf), driver).toEqual(["de"]);
+        expect(server.pushes.map(Scripted.ids), driver).toEqual([[1, 2], [2], [2], [1]]);
+        expect(server.pushes[3]?.clientId, driver).not.toBe(clientId);
+        expect(server.pushes[3]?.commands.map(courseOf), driver).toEqual(["de"]);
         expect(yield* mine.confirmed, driver).toBeUndefined();
       }),
     ),
