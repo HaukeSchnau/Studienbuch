@@ -357,6 +357,8 @@ const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) 
     const sealed: Array<Keys.Sealed> = [];
 
     for (const statement of statements) {
+      // The server opens a seal to it too, so it gets none, even from a server that lists it.
+      if (yield* Wrapper.fromEmptyPrf(statement)) continue;
       const kept = yield* Effect.result(Wrapper.reendorse(statement, newest, next));
 
       if (Result.isSuccess(kept)) {

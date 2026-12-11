@@ -437,7 +437,8 @@ export const newest = Effect.fn("KeyStore.newest")(function* (account: string) {
 /**
  * The wrappers a renewal seals to, oldest first: a device's only while the session it's bound to
  * lasts, as "Geräte" lists it. A device that isn't listed can't be removed, so it gets no new root
- * key.
+ * key. Neither does a passkey wrapper an empty PRF output made, whose seals the server opens
+ * (`scanEmptyPrf`), so the next renewal deletes it.
  */
 const listed = Effect.fn("KeyStore.listed")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -454,13 +455,17 @@ const listed = Effect.fn("KeyStore.listed")(function* (account: string) {
     order by w.created_at, w.id
   `;
 
-  return yield* Effect.forEach(
+  const all = yield* Effect.forEach(
     rows,
     (row) =>
       Effect.map(decodeStatement(row.statement), (statement) =>
         Keys.Listed.make({ statement, createdAt: DateTime.fromDateUnsafe(row.createdAt) }),
       ),
     { concurrency: 1 },
+  );
+
+  return yield* Effect.filter(all, ({ statement }) =>
+    Effect.map(Wrapper.fromEmptyPrf(statement), (empty) => !empty),
   );
 });
 
@@ -801,7 +806,8 @@ export const sweepFetches = Effect.fn("KeyStore.sweepFetches")(function* (now: D
 
 /**
  * Checks every passkey wrapper against the public key an empty PRF output derives for its account.
- * The server can open every seal to a match, so its account needs a key renewal. It only reads.
+ * The server can open every seal to a match. `listed` leaves a match out, so the account's next
+ * key renewal deletes it and seals it nothing. It only reads.
  */
 export const scanEmptyPrf = Effect.fn("KeyStore.scanEmptyPrf")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -815,11 +821,7 @@ export const scanEmptyPrf = Effect.fn("KeyStore.scanEmptyPrf")(function* () {
   `;
 
   const matching = yield* Effect.filter(rows, (row) =>
-    Effect.gen(function* () {
-      const { publicKey } = yield* decodeStatement(row.statement);
-
-      return sameBytes(publicKey, yield* Wrapper.emptyPrfPublicKey(row.accountId));
-    }),
+    Effect.flatMap(decodeStatement(row.statement), Wrapper.fromEmptyPrf),
   );
 
   const accountsOf = (of: ReadonlyArray<{ readonly accountId: string }>) => [

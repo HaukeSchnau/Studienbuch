@@ -116,12 +116,11 @@ type Step =
   | Exclude<Outcome, "idle" | "retry">;
 
 /**
- * Why the server didn't take a `Seal`. `no-key-record`: the account has no key record there yet,
- * which publishing one (`Keys.init`) fixes. `keys-behind`: the server and the device hold
- * different newest generations, and the device's own seal didn't reconcile them. `retry`: the
- * server asked for them again later, as while a removal's renewal of the root key is due.
+ * Why `Seal`s wait: the account has no key record on the server (`no-key-record`), the server and
+ * the device hold different newest generations (`keys-behind`), the server asked for them later
+ * (`retry`), or it lists an older key epoch than the device holds (`old-epoch`, `Sealing.Blocked`).
  */
-export type Held = "no-key-record" | "keys-behind" | "retry";
+export type Held = "no-key-record" | "keys-behind" | "retry" | "old-epoch";
 
 /** Where a round's push stands: what the server confirmed, and the generation it asked for. */
 interface Fence {
@@ -225,6 +224,7 @@ export const make = (device: Device) => {
         // A sealed command seals only now, under the space's current key epoch. One that can't
         // yet, on a locked device or without its space's key, holds back every command after it.
         const commands: Array<Command.Any> = [];
+        let blocked = Option.none<Sealing.Blocked>();
 
         for (const command of waiting) {
           if (command.mode === "Mutate") {
@@ -240,12 +240,21 @@ export const make = (device: Device) => {
 
           const sealed = yield* Sealing.seal(command, actor, device.keyring, opening);
 
-          if (sealed === "locked" || sealed === "key-missing" || sealed === "held") break;
+          if (
+            sealed === "locked" ||
+            sealed === "key-missing" ||
+            sealed === "held" ||
+            sealed === "old-epoch"
+          ) {
+            blocked = Option.some(sealed);
+            break;
+          }
+
           yield* Outbox.keepSealed(sealed);
           commands.push(sealed);
         }
 
-        return { meta, waiting: waiting.length, commands };
+        return { meta, waiting: waiting.length, commands, blocked };
       }),
     );
   });
@@ -257,7 +266,7 @@ export const make = (device: Device) => {
    */
   const push = Effect.fnUntraced(function* (remote: Remote, fence: Fence) {
     for (;;) {
-      const { meta, waiting, commands } = yield* batch(fence.pushedUpTo);
+      const { meta, waiting, commands, blocked } = yield* batch(fence.pushedUpTo);
 
       // The server took every command up to here, held ones included.
       if (waiting === 0) {
@@ -266,7 +275,12 @@ export const make = (device: Device) => {
         return "done";
       }
 
-      if (commands.length === 0) return "retry";
+      if (commands.length === 0) {
+        // No step of the device's brings the newer epoch back, so the student learns why.
+        if (Option.contains(blocked, "old-epoch")) yield* hold(Option.some("old-epoch"));
+
+        return "retry";
+      }
 
       const result = yield* Effect.result(
         remote.push({

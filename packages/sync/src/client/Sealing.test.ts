@@ -1460,6 +1460,74 @@ describe("Seal", () => {
     ),
   );
 
+  it.effect("new notes wait while the server lists an older key epoch than the device holds", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+
+        // A renewal at this generation opened epoch 1, and its box carries epoch 0 too.
+        const keys0 = yield* AccountKey.derive(Redacted.make(Devices.rootKey), Devices.actor, 0);
+        const record0 = yield* AccountKey.record(keys0, "first");
+        const epoch0 = yield* SpaceKey.generate;
+        const epoch1 = yield* SpaceKey.generate;
+
+        const box = yield* SpaceKey.box(
+          "nb-lena",
+          [
+            { epoch: 1, key: epoch1 },
+            { epoch: 0, key: epoch0 },
+          ],
+          record0,
+          keys0,
+        );
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            const sync = yield* SyncClient.Service;
+            const held = Effect.map(sync.status.get, (status) => status.held);
+            yield* Devices.space("nb-lena", "notebook", "owner");
+
+            // Then the server lists epoch 0 again, whose key a lost phone holds, and later 1.
+            const server = Scripted.scripted({
+              push: [Scripted.applyAll],
+              pull: [
+                Scripted.page({
+                  spaces: notebook(1, 1),
+                  patches: [{ space: "nb-lena", reset: true, to: 1, ops: [yield* boxOp(box, 1)] }],
+                  lastMutationId: 0,
+                }),
+                Scripted.page({ spaces: notebook(1, 0), lastMutationId: 0 }),
+                Scripted.page({ spaces: notebook(1, 0), lastMutationId: 0 }),
+                Scripted.page({ spaces: notebook(1, 1), lastMutationId: 0 }),
+                Scripted.page({ spaces: notebook(2, 1), lastMutationId: 1 }),
+              ],
+            });
+
+            yield* replicate(server.remote);
+            yield* replicate(server.remote);
+            yield* create("n1", "Mathe");
+
+            expect(yield* replicate(server.remote), driver).toBe("retry");
+            expect(server.pushes, driver).toEqual([]);
+            expect(yield* held, driver).toEqual(Option.some("old-epoch"));
+
+            // The round that brings epoch 1 back pushes before it pulls; the next one sends.
+            yield* replicate(server.remote);
+            expect(yield* replicate(server.remote), driver).toBe("idle");
+            expect(server.pushes, driver).toHaveLength(1);
+
+            expect(
+              Option.isSome(yield* openPushed(server.pushes[0]?.commands ?? [], "n1", epoch1)),
+              driver,
+            ).toBe(true);
+            expect(yield* held, driver).toEqual(Option.none());
+          }),
+          a,
+        );
+      }).pipe(Effect.provide(TestCrypto.layer("old-epoch")), Effect.scoped),
+    ),
+  );
+
   it.effect("a rename behind a `Stale` seals again on the other device's newer row", () =>
     onEachDriver((driver) =>
       Effect.gen(function* () {

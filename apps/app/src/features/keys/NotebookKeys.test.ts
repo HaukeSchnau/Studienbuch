@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Keys } from "@stu/api/Keys";
 import { AccountKey, CryptoSuite, RecoveryCode, Wrapper } from "@stu/e2ee";
-import { TestCrypto } from "@stu/e2ee/testing";
+import { EmptyPrfWrapper, TestCrypto } from "@stu/e2ee/testing";
 import { Ports } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -1036,6 +1036,51 @@ describe("NotebookKeys", () => {
           },
         );
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  // The server opens a seal to such a wrapper. `KeyStore.listed` leaves it out, and a server that
+  // lists it anyway gets no new key through it.
+  it.effect("a renewal seals nothing to a passkey wrapper an empty PRF output made", () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeServer;
+      const sealedTo = yield* Ref.make<ReadonlyArray<string>>([]);
+
+      const server = {
+        ...fake,
+        server: KeyServer.Service.of({
+          ...fake.server,
+          rotate: (rotation) =>
+            Effect.andThen(
+              Ref.update(sealedTo, (ids) => [
+                ...ids,
+                ...rotation.wrappers.map(({ statement }) => statement.id),
+              ]),
+              fake.server.rotate(rotation),
+            ),
+        }),
+      };
+
+      const phone = yield* device(server);
+      yield* phone.run(NotebookKeys.status);
+      const [keys] = yield* Ref.get(phone.unlocked);
+
+      if (keys === undefined) return yield* Effect.die("The phone holds no key");
+      const empty = Keys.Sealed.make(yield* EmptyPrfWrapper.make("empty-prf", "cred", keys));
+
+      yield* Ref.update(server.stored, (stored) => ({
+        ...stored,
+        wrappers: [...stored.wrappers, empty],
+      }));
+
+      yield* Ref.set(server.due, true);
+      yield* Effect.exit(phone.run(NotebookKeys.reconcile));
+      const ids = yield* Ref.get(sealedTo);
+
+      assert.deepStrictEqual(
+        { renewed: ids.length > 0, empty: ids.includes("empty-prf") },
+        { renewed: true, empty: false },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
   // ADR 0036: the laptop renews the key while the phone's new card waits for its read-back.
