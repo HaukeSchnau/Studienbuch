@@ -10,6 +10,8 @@
     "./absence/AbsenceText": "./src/absence/AbsenceText.ts",
     "./calendar/DateText": "./src/calendar/DateText.ts",
     "./calendar/Pickable": "./src/calendar/Pickable.ts",
+    "./exam/ExamLine": "./src/exam/ExamLine.ts",
+    "./grade/AbiturCard": "./src/grade/AbiturCard.tsx",
     "./grade/CourseGrades": "./src/grade/CourseGrades.tsx",
     "./grade/GradeForm": "./src/grade/GradeForm.tsx",
     "./grade/GradeMarker": "./src/grade/GradeMarker.tsx",

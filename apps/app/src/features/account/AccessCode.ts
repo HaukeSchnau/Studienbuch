@@ -3,8 +3,8 @@ import * as AtomRpc from "effect/reactivity/AtomRpc";
 
 import { ApiProtocol } from "../../infra/api/ApiProtocol.ts";
 
-// The school's access code on "Willkommen": `Access.redeem` holds one use of it for the sign-up
-// that follows, and names the school.
+// The school's access code on "Willkommen": `Access.redeem` checks it and answers a reservation for
+// the sign-up that follows, with the school's name. Redeeming holds none of the code's uses.
 
 export * as AccessCode from "./AccessCode.ts";
 
@@ -13,7 +13,7 @@ class Client extends AtomRpc.Service<Client>()("AccessCode.Client", {
   protocol: ApiProtocol.layer,
 }) {}
 
-/** Holds one use of the code for the sign-up, and names its school. */
+/** Checks the code and answers the sign-up's reservation, which names the school. */
 export const redeem = Client.mutation("Access.redeem");
 
 /** Why a code didn't open the way, in words the screen shows. */

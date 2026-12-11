@@ -30,7 +30,7 @@ srv-2 is different. Previews, beta and later prod share it, and separate users, 
 
 ## Architecture and Effect
 
-AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/import-boundaries` enforces the package boundaries it knows, and `vp run check:atlas` proves only that the paths and ADR numbers the atlas names exist. Review checks the rest:
+AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/import-boundaries` enforces the package boundaries it knows, and `vp run check:atlas` proves only that the paths and ADR numbers the atlas names exist, and that no two ADRs share a number. Review checks the rest:
 
 - Read the diff's new imports against the [atlas](../architecture/atlas.html). A dependency the atlas doesn't draw, or one that points against its direction, is a finding.
 - A PR that adds a module, moves a responsibility or adds a data flow and leaves the atlas as it was is a finding. So is a box or arrow the atlas still draws after the PR removed its code.
@@ -108,7 +108,7 @@ AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/im
 
 - Variant B (D46): the operating system draws navigation, the tab bar, toolbar buttons, sheets, menus, pickers and alerts. Studienbuch draws the content with tokens from `packages/ui`. Custom chrome on iOS or Android is a finding. On the web we draw the chrome too, from the same tokens.
 - Compare the PR's screenshots with the B boards of the [design mocks](https://files.schnau.dev/html/studienbuch-roadmap/design/mocks/index.html?board=today-B) (`today-B`, `week-B`, `grades-B`) and with the legacy Flutter app, which is the behavioral reference.
-- Colors, radii, spacing and type come from tokens. Content uses Nunito and native chrome the system font (D47). Android uses our static colors, not the wallpaper's (D48). Subject colors come from the curated palette by subject (D49).
+- Colors, radii and type come from tokens, as spacing does; lint checks margins, paddings and gaps. Content uses Nunito and native chrome the system font (D47). Android uses our static colors, not the wallpaper's (D48). Subject colors come from the curated palette by subject (D49).
 - Text scales with the system font size. A dense layout switches at large sizes instead of shrinking or clipping, as the week grid does.
 - A visible change shows light and dark mode (D51), links its preview, and has before and after screenshots.
 

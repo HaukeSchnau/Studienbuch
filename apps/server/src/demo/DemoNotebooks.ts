@@ -1,12 +1,14 @@
 /**
- * The demo notebooks' profile, homework, grades and absences, sealed as the persona's first device
- * would (D55, ADR 0027) and sent as one `Seal` through the engine's own push, so the server stores
- * them after every check a device's command passes. Only a notebook without a key epoch gets them.
+ * The demo notebooks' profile, homework, grades, absences and copy of their Kurswahl, sealed as the
+ * persona's first device would (D55, ADR 0027) and sent as one `Seal` through the engine's own push,
+ * so the server stores them after every check a device's command passes. Only a notebook without a
+ * key epoch gets them.
  */
 import type { Demo } from "@stu/api/Demo";
 import {
   Absence,
   CivilTime,
+  CourseHistory,
   Grade,
   type GradeRules,
   Homework,
@@ -217,8 +219,8 @@ type HomeworkFields = Schema.Struct.Encoded<(typeof Homework.Row)["fields"]>;
 type HomeworkJson = { -readonly [Field in keyof HomeworkFields]: HomeworkFields[Field] };
 
 /**
- * The persona's profile, homework, grades and absences in `term`, as rows a device's run would
- * write.
+ * The persona's profile, homework, grades and absences in `term` and the copy of its Kurswahl, as
+ * rows a device's run would write.
  */
 const rows = Effect.fn("DemoNotebooks.rows")(function* (
   persona: Demo.Persona,
@@ -317,7 +319,15 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
     { concurrency: 1 },
   );
 
-  return [profile, ...entries, ...marks, ...missed];
+  const history = {
+    table: CourseHistory.Row.name,
+    id: CourseHistory.id,
+    json: yield* json(CourseHistory.Row, {
+      enrollments: [DemoSchool.choice(DemoSchool.personas[persona], term)],
+    }),
+  };
+
+  return [profile, ...entries, ...marks, ...missed, history];
 }, Effect.orDie);
 
 /** The seed's own client, which only ever sends one command per notebook. */

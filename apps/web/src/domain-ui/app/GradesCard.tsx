@@ -193,7 +193,12 @@ const styles = StyleSheet.create({
   summary: { flexDirection: "row", alignItems: "center", gap: Tokens.space.lg },
   grow: { flex: 1 },
   divider: { height: StyleSheet.hairlineWidth },
-  status: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: Tokens.space.xs },
+  status: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Tokens.space.xs,
+    marginTop: Tokens.space.xs,
+  },
   exams: { gap: Tokens.space.sm },
   tile: {
     flexDirection: "row",

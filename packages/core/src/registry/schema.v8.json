@@ -1334,141 +1334,55 @@
       },
       "required": ["courseId", "date", "kind", "termId", "value"]
     },
-    "Absence": {
+    "ExamSubjects": {
       "class": "encrypted",
       "fields": {
-        "termId": {
+        "p1": {
           "dialect": "draft-2020-12",
           "schema": {
             "type": "object",
             "properties": {
-              "termId": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 64
-              }
-            },
-            "required": ["termId"],
-            "additionalProperties": true
-          },
-          "definitions": {}
-        },
-        "days": {
-          "dialect": "draft-2020-12",
-          "schema": {
-            "type": "object",
-            "properties": {
-              "days": {
-                "type": "object",
-                "properties": {
-                  "start": {
-                    "$ref": "#/$defs/PlainDateEncoded"
-                  },
-                  "end": {
-                    "$ref": "#/$defs/PlainDateEncoded"
-                  }
-                },
-                "required": ["start", "end"],
-                "additionalProperties": true
-              }
-            },
-            "required": ["days"],
-            "additionalProperties": true
-          },
-          "definitions": {
-            "PlainDateEncoded": {
-              "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-            }
-          }
-        },
-        "reason": {
-          "dialect": "draft-2020-12",
-          "schema": {
-            "type": "object",
-            "properties": {
-              "reason": {
-                "type": "string",
-                "maxLength": 200
-              }
-            },
-            "required": ["reason"],
-            "additionalProperties": true
-          },
-          "definitions": {}
-        },
-        "courses": {
-          "dialect": "draft-2020-12",
-          "schema": {
-            "type": "object",
-            "properties": {
-              "courses": {
-                "type": "array",
-                "prefixItems": [
+              "p1": {
+                "anyOf": [
                   {
-                    "type": "object",
-                    "properties": {
-                      "courseId": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 64
-                      },
-                      "lessons": {
-                        "type": "array",
-                        "prefixItems": [
-                          {
-                            "$ref": "#/$defs/PlainDateEncoded"
-                          }
-                        ],
-                        "minItems": 1,
-                        "items": {
-                          "$ref": "#/$defs/PlainDateEncoded"
-                        }
-                      }
-                    },
-                    "required": ["courseId", "lessons"],
-                    "additionalProperties": true
-                  }
-                ],
-                "minItems": 1,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "courseId": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 64
-                    },
-                    "lessons": {
-                      "type": "array",
-                      "prefixItems": [
-                        {
-                          "$ref": "#/$defs/PlainDateEncoded"
-                        }
-                      ],
-                      "minItems": 1,
-                      "items": {
-                        "$ref": "#/$defs/PlainDateEncoded"
-                      }
-                    }
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
                   },
-                  "required": ["courseId", "lessons"],
-                  "additionalProperties": true
-                }
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
-            "required": ["courses"],
             "additionalProperties": true
           },
-          "definitions": {
-            "PlainDateEncoded": {
-              "type": "string",
-              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-            }
-          }
+          "definitions": {}
+        },
+        "p2": {
+          "dialect": "draft-2020-12",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "p2": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "additionalProperties": true
+          },
+          "definitions": {}
         }
       },
-      "required": ["courses", "days", "reason", "termId"]
+      "required": []
     }
   },
   "mutators": {
@@ -1883,7 +1797,7 @@
       },
       "definitions": {}
     },
-    "absence.record@1": {
+    "examSubjects.mark@1": {
       "dialect": "draft-2020-12",
       "schema": {
         "type": "object",
@@ -1893,115 +1807,24 @@
             "minLength": 1,
             "maxLength": 64
           },
-          "id": {
-            "type": "string",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-            "format": "uuid"
-          },
-          "termId": {
+          "subjectId": {
             "type": "string",
             "minLength": 1,
             "maxLength": 64
           },
-          "days": {
-            "type": "object",
-            "properties": {
-              "start": {
-                "$ref": "#/$defs/PlainDateEncoded"
-              },
-              "end": {
-                "$ref": "#/$defs/PlainDateEncoded"
-              }
-            },
-            "required": ["start", "end"],
-            "additionalProperties": true
-          },
-          "reason": {
-            "type": "string",
-            "maxLength": 200
-          },
-          "courses": {
-            "type": "array",
-            "prefixItems": [
+          "examSubject": {
+            "anyOf": [
               {
-                "type": "object",
-                "properties": {
-                  "courseId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
-                  },
-                  "lessons": {
-                    "type": "array",
-                    "prefixItems": [
-                      {
-                        "$ref": "#/$defs/PlainDateEncoded"
-                      }
-                    ],
-                    "minItems": 1,
-                    "items": {
-                      "$ref": "#/$defs/PlainDateEncoded"
-                    }
-                  }
-                },
-                "required": ["courseId", "lessons"],
-                "additionalProperties": true
-              }
-            ],
-            "minItems": 1,
-            "items": {
-              "type": "object",
-              "properties": {
-                "courseId": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 64
-                },
-                "lessons": {
-                  "type": "array",
-                  "prefixItems": [
-                    {
-                      "$ref": "#/$defs/PlainDateEncoded"
-                    }
-                  ],
-                  "minItems": 1,
-                  "items": {
-                    "$ref": "#/$defs/PlainDateEncoded"
-                  }
-                }
+                "type": "number",
+                "enum": [1, 2]
               },
-              "required": ["courseId", "lessons"],
-              "additionalProperties": true
-            }
+              {
+                "type": "null"
+              }
+            ]
           }
         },
-        "required": ["notebook", "id", "termId", "days", "reason", "courses"],
-        "additionalProperties": true
-      },
-      "definitions": {
-        "PlainDateEncoded": {
-          "type": "string",
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-        }
-      }
-    },
-    "absence.delete@1": {
-      "dialect": "draft-2020-12",
-      "schema": {
-        "type": "object",
-        "properties": {
-          "notebook": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "id": {
-            "type": "string",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-            "format": "uuid"
-          }
-        },
-        "required": ["notebook", "id"],
+        "required": ["notebook", "subjectId", "examSubject"],
         "additionalProperties": true
       },
       "definitions": {}

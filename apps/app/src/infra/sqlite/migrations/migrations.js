@@ -9,7 +9,10 @@ import m0005 from "./20261118185501_lessons/migration.sql";
 import m0006 from "./20261118231419_gifted_moonstone/migration.sql";
 import m0007 from "./20261210080643_exams/migration.sql";
 import m0008 from "./20261210143121_outgoing_makkari/migration.sql";
-import m0009 from "./20261210171710_absences/migration.sql";
+import m0009 from "./20261210190716_exam_subjects/migration.sql";
+import m0010 from "./20261211001727_exam_subjects_p3_p5/migration.sql";
+import m0011 from "./20261211100223_course_history/migration.sql";
+import m0012 from "./20261211123359_absences/migration.sql";
 
 export default {
   migrations: {
@@ -22,6 +25,9 @@ export default {
     "20261118231419_gifted_moonstone": m0006,
     "20261210080643_exams": m0007,
     "20261210143121_outgoing_makkari": m0008,
-    "20261210171710_absences": m0009,
+    "20261210190716_exam_subjects": m0009,
+    "20261211001727_exam_subjects_p3_p5": m0010,
+    "20261211100223_course_history": m0011,
+    "20261211123359_absences": m0012,
   },
 };

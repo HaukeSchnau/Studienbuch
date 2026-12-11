@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 import { Fixture } from "../testing/Fixture.ts";
+import { SchoolYear } from "./SchoolYear.ts";
 import { Term } from "./Term.ts";
 
 const { date } = Fixture;
@@ -48,5 +49,26 @@ describe("Term.shown", () => {
     { rule: "the first, before any began", today: "2026-07-01", is: "winter" },
   ])("$rule", ({ today, wanted, is }) => {
     expect(shown(today, wanted)).toEqual(Option.some(is));
+  });
+});
+
+describe("Term.previous", () => {
+  const nextYear = {
+    id: "next-winter",
+    row: {
+      schoolYearId: SchoolYear.Id.make("demo-school-2027-28"),
+      name: "Winter",
+      dates: { start: date("2027-08-01"), end: date("2028-01-31") },
+    },
+  };
+
+  it("finds the term before one in its school year, and none before a year's first term", () => {
+    const all = [...terms].reverse().concat(nextYear);
+
+    expect(all.map((term) => Option.getOrUndefined(Term.previous(all, term))?.id)).toEqual([
+      "winter",
+      undefined,
+      undefined,
+    ]);
   });
 });

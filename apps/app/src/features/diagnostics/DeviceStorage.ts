@@ -23,7 +23,7 @@ export * as DeviceStorage from "./DeviceStorage.ts";
 export interface Report {
   readonly starts: number;
   readonly sqlite: string;
-  /** SQLCipher's version and crypto provider. None where the database isn't encrypted (the web). */
+  /** SQLCipher's version and crypto provider. None on the web, whose Multiple Ciphers has neither. */
   readonly cipher: Option.Option<{ readonly version: string; readonly provider: string }>;
   /** Whether iOS keeps the databases out of its backups. None where the build's rules do it. */
   readonly excludedFromBackup: Option.Option<boolean>;

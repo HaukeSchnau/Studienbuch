@@ -35,8 +35,11 @@ const typed = (code: Redacted.Redacted<Uint8Array>) =>
 const fresh = (code: Redacted.Redacted<Uint8Array>, endsAtSaved = false) =>
   NotebookKeys.holdCard({ code, endsAtSaved, unsaved: true });
 
-/** "Notfallkarte erstellen" with an answer that arrives, and the student saved it. */
-const createCard = Effect.tap(NotebookKeys.replaceCard, () => NotebookKeys.cardSaved);
+/** "Notfallkarte erstellen" with an answer that arrives, and the student saved it. Answers its text. */
+const createCard = Effect.map(
+  Effect.tap(NotebookKeys.replaceCard, () => NotebookKeys.cardSaved),
+  (made) => made.text,
+);
 
 /** How Lena signed in on a device: `demo` at a demo account's address with a password. */
 interface Setup {
@@ -1022,6 +1025,21 @@ describe("NotebookKeys", () => {
 
       yield* laptop.run(use);
 
+      // An empty output, as an older build kept one, is dropped rather than failing every step.
+      const emptyOutput = new TextEncoder().encode('{"credentialId":"credential","prf":""}');
+
+      yield* phone.run(
+        Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
+          secrets.set("pending-passkey", emptyOutput),
+        ),
+      );
+
+      const oldBuild = yield* phone.run(NotebookKeys.settle);
+
+      const leftOver = yield* phone.run(
+        Effect.flatMap(Ports.DeviceSecrets, (secrets) => secrets.get("pending-passkey")),
+      );
+
       assert.deepStrictEqual(
         {
           phoneOffline,
@@ -1030,6 +1048,7 @@ describe("NotebookKeys", () => {
           tabletBack: [tabletBack.status._tag, tabletBack.passkey],
           tablet: Option.getOrUndefined(yield* tablet.rootKey),
           laptop: Option.getOrUndefined(yield* laptop.rootKey),
+          oldBuild: [oldBuild.status._tag, oldBuild.passkey, leftOver],
         },
         {
           phoneOffline: "offline",
@@ -1038,6 +1057,7 @@ describe("NotebookKeys", () => {
           tabletBack: ["Unlocked", Option.none()],
           tablet: Option.getOrUndefined(yield* phone.rootKey),
           laptop: Option.getOrUndefined(yield* phone.rootKey),
+          oldBuild: ["Unlocked", Option.none(), Option.none()],
         },
       );
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
@@ -1147,6 +1167,154 @@ describe("NotebookKeys", () => {
             afterSaved: true,
             codes: 1,
             opened: Option.getOrUndefined(yield* phone.rootKey),
+          },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  // QA P7: a card-only account's new card retired the old one before the student had typed it
+  // back once.
+  it.effect(
+    "a new card of an account without an address counts only once typed back, and an email account's at once",
+    () =>
+      Effect.gen(function* () {
+        const made = (address: boolean) =>
+          Effect.gen(function* () {
+            const server = yield* fakeServer;
+            yield* Ref.set(server.cardOnly, !address);
+            const phone = yield* device(server);
+            const laptop = yield* device(server);
+            yield* phone.run(NotebookKeys.status);
+
+            const old = (yield* phone.run(
+              Effect.tap(NotebookKeys.firstCard, () => NotebookKeys.cardSaved),
+            )).text;
+
+            const made = yield* phone.run(NotebookKeys.replaceCard);
+
+            const codes = Effect.map(
+              Ref.get(server.stored),
+              ({ wrappers }) =>
+                wrappers.filter(({ statement }) => statement.kind === Wrapper.kindByte.code).length,
+            );
+
+            const oldOpens = laptop.run(NotebookKeys.unlockWithCode(Redacted.value(old))).pipe(
+              Effect.as("opens"),
+              Effect.catchTags({
+                "NotebookKeys.Problem": ({ reason }) => Effect.succeed(reason),
+              }),
+              Effect.tap(() =>
+                laptop.run(
+                  Effect.flatMap(Ports.DeviceSecrets, (secrets) => secrets.remove("root-key")),
+                ),
+              ),
+            );
+
+            return { server, phone, old, made, codes, oldOpens };
+          });
+
+        const email = yield* made(true);
+        const pia = yield* made(false);
+
+        const confirm = pia.phone.run(NotebookKeys.confirmCard(Redacted.value(pia.made.text)));
+
+        // Typing the old card back confirms nothing.
+        const oldTyped = yield* reasonOf(
+          pia.phone.run(NotebookKeys.confirmCard(Redacted.value(pia.old))),
+        );
+
+        const flags = Effect.map(
+          pia.phone.run(NotebookKeys.pendingCard),
+          Option.map(({ replacing, unsaved }) => ({ replacing, unsaved })),
+        );
+
+        const staged = {
+          codes: yield* pia.codes,
+          oldOpens: yield* pia.oldOpens,
+          login: yield* Ref.get(pia.server.cardLogin),
+          flags: yield* flags,
+        };
+
+        // The student left, and the app started again: nothing changed, and nothing shows the card.
+        const settled = (yield* pia.phone.run(NotebookKeys.settle)).card;
+        // Offline the confirmation can't happen, and nothing is half done.
+        yield* Ref.set(pia.server.offline, true);
+        const offline = yield* reasonOf(confirm);
+        yield* Ref.set(pia.server.offline, false);
+        const afterOffline = { codes: yield* pia.codes, oldOpens: yield* pia.oldOpens };
+        // Later the sign-in is stale, and the old card answers "Kurz bestätigen". "Notfallkarte
+        // erstellen" then shows the same card again, and its confirmation's answer is lost.
+        yield* Ref.set(pia.server.notFresh, true);
+        const stale = yield* reasonOf(pia.phone.run(NotebookKeys.replaceCard));
+        yield* Ref.set(pia.server.notFresh, false);
+
+        yield* pia.phone.run(
+          Effect.gen(function* () {
+            const code = yield* NotebookKeys.typedCard(Redacted.value(pia.old));
+            yield* NotebookKeys.holdCard({ code, endsAtSaved: false, unsaved: false });
+            yield* NotebookKeys.settle;
+          }),
+        );
+
+        const again = yield* pia.phone.run(NotebookKeys.replaceCard);
+        yield* Ref.set(pia.server.loseAnswer, true);
+        const lost = yield* reasonOf(confirm);
+        yield* pia.phone.run(NotebookKeys.settle);
+
+        const shown = Option.exists(
+          yield* pia.phone.run(NotebookKeys.pendingCard),
+          (held) => held.unsaved && !held.replacing,
+        );
+
+        // The device settled the card away before "Prüfen" again, which still confirms.
+        yield* pia.phone.run(NotebookKeys.settle);
+        const settledAway = Option.isNone(yield* pia.phone.run(NotebookKeys.pendingCard));
+        yield* confirm;
+
+        assert.deepStrictEqual(
+          {
+            email: {
+              readBack: email.made.readBack,
+              codes: yield* email.codes,
+              oldOpens: yield* email.oldOpens,
+            },
+            readBack: pia.made.readBack,
+            staged: { ...staged, login: Option.isSome(staged.login) },
+            settled,
+            oldTyped,
+            offline,
+            afterOffline,
+            stale,
+            same: Redacted.value(again.text) === Redacted.value(pia.made.text),
+            lost,
+            shown,
+            settledAway,
+            confirmed: {
+              codes: yield* pia.codes,
+              oldOpens: yield* pia.oldOpens,
+              pending: Option.isNone(yield* pia.phone.run(NotebookKeys.pendingCard)),
+              staged: Option.isNone(yield* Ref.get(pia.server.staged)),
+            },
+          },
+          {
+            email: { readBack: false, codes: 1, oldOpens: "no-match" },
+            readBack: true,
+            staged: {
+              codes: 1,
+              oldOpens: "opens",
+              login: true,
+              flags: Option.some({ replacing: true, unsaved: true }),
+            },
+            settled: Option.none(),
+            oldTyped: "not-this-card",
+            offline: "offline",
+            afterOffline: { codes: 1, oldOpens: "opens" },
+            stale: "not-fresh",
+            same: true,
+            lost: "offline",
+            shown: false,
+            settledAway: true,
+            confirmed: { codes: 1, oldOpens: "no-match", pending: true, staged: true },
           },
         );
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),

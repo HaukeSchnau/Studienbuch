@@ -1,0 +1,2 @@
+DROP VIEW `ExamSubjects`;--> statement-breakpoint
+CREATE VIEW `ExamSubjects` AS select space, id, data ->> '$."p1"' as "p1", data ->> '$."p2"' as "p2", data ->> '$."p3"' as "p3", data ->> '$."p4"' as "p4", data ->> '$."p5"' as "p5" from sync_row_view where tbl = 'ExamSubjects';

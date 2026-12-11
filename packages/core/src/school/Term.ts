@@ -1,5 +1,5 @@
 /** Halbjahr or Semester: a half of the school year, which course choices and grades belong to. */
-import { Ids, Sync } from "@stu/sync";
+import { Ids, Sync, type Tx } from "@stu/sync";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -47,4 +47,22 @@ export const shown = <T extends { readonly id: string; readonly dates: CivilTime
       Arr.findLast(terms, (each) => CivilTime.order(each.dates.start, today) <= 0),
     ),
     Option.orElse(() => Arr.head(terms)),
+  );
+
+/**
+ * The term of `term`'s school year that ended last before it began, such as the first Halbjahr for
+ * the second, whose course choice the second starts from. `None` for a school year's first term.
+ */
+export const previous = (
+  terms: ReadonlyArray<Tx.Entry<Row>>,
+  term: Tx.Entry<Row>,
+): Option.Option<Tx.Entry<Row>> =>
+  Arr.last(
+    terms
+      .filter(
+        ({ row }) =>
+          row.schoolYearId === term.row.schoolYearId &&
+          CivilTime.order(row.dates.end, term.row.dates.start) < 0,
+      )
+      .sort((a, b) => CivilTime.order(a.row.dates.end, b.row.dates.end)),
   );

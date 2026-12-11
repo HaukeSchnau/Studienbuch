@@ -1,8 +1,11 @@
-import { useAtomValue } from "@effect/atom-react";
-import { Term } from "@stu/core";
-import { GradeList, StandTiles } from "@stu/domain-ui/grade/CourseGrades";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { GradeRules, Term } from "@stu/core";
+import { GradeText } from "@stu/domain-ui/grade/GradeText";
+import { ExamList, GradeList, StandRows } from "@stu/domain-ui/grade/CourseGrades";
 import { SubjectMarker } from "@stu/domain-ui/subject/SubjectMarker";
 import { Button } from "@stu/ui/Button";
+import { PillChoice } from "@stu/ui/PillChoice";
+import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
@@ -48,6 +51,7 @@ function AccountCourse({
   const { color } = Theme.useTheme();
   const status = useAtomValue(GradesState.screen(accountId));
   const refresh = DeviceStatus.useRefresh(accountId);
+  const mark = useAtomSet(GradesState.markExamSubject(accountId));
 
   if (Option.isNone(status)) {
     return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
@@ -62,6 +66,19 @@ function AccountCourse({
   );
 
   const scale = Option.flatMap(term, Gradebook.scale);
+
+  // P1 to P5 are marked by subject, in the Qualifikationsphase.
+  const marking = Option.all({ held: reading, book: term, chosen: course }).pipe(
+    Option.flatMap(({ held, book, chosen }) =>
+      book.examSubjects && chosen.chosen && chosen.subjectId !== undefined
+        ? Option.some({
+            notebook: held.notebook,
+            subjectId: chosen.subjectId,
+            current: markOf(chosen.examSubject),
+          })
+        : Option.none(),
+    ),
+  );
 
   return (
     <HeroScreen
@@ -99,12 +116,15 @@ function AccountCourse({
       ) : (
         <View style={styles.content}>
           {Option.isSome(scale) ? (
-            <StandTiles
+            <StandRows
               standing={course.value.standing}
               parts={course.value.parts}
               slot={course.value.mark.slot}
               today={today}
             />
+          ) : null}
+          {course.value.exams.length > 0 ? (
+            <ExamList exams={course.value.exams} today={today} />
           ) : null}
           <GradeList
             grades={course.value.entries}
@@ -124,14 +144,48 @@ function AccountCourse({
               onPress={() => router.push(GradesRoutes.add(courseId, term.value.id))}
             />
           ) : null}
+          {Option.match(marking, {
+            onNone: () => null,
+            onSome: ({ notebook, subjectId, current }) => (
+              <View style={styles.examSubject}>
+                <PillChoice
+                  label="Prüfungsfach"
+                  options={examSubjects}
+                  value={Option.some(current)}
+                  onChange={(value) =>
+                    mark({ notebook, subjectId, examSubject: value === 0 ? null : value })
+                  }
+                />
+                <Text variant="footnote" style={{ color: color.inkSoft }}>
+                  P1 und P2 zählen im Semesterschnitt und im Abitur doppelt.
+                </Text>
+              </View>
+            ),
+          })}
         </View>
       )}
     </HeroScreen>
   );
 }
 
+/** The choice's value for a course's mark: 0 for none. */
+const markOf = (examSubject: GradeRules.ExamSubject | undefined): GradeRules.ExamSubject | 0 =>
+  examSubject ?? 0;
+
+const examSubjects: ReadonlyArray<{
+  readonly value: GradeRules.ExamSubject | 0;
+  readonly label: string;
+}> = [
+  { value: 0, label: "Nein" },
+  ...GradeRules.ExamSubject.literals.map((each) => ({
+    value: each,
+    label: GradeText.examSubject(each),
+  })),
+];
+
 const styles = StyleSheet.create({
   blank: { flex: 1 },
   content: { gap: Tokens.space.lg },
   action: { alignItems: "flex-start", marginTop: Tokens.space.sm },
+  examSubject: { gap: Tokens.space.xs },
 });
