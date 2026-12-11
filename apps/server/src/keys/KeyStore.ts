@@ -475,7 +475,11 @@ export const renewalDue = Effect.fn("KeyStore.renewalDue")(function* (account: s
   return due !== undefined;
 });
 
-/** The account's new cards that wait for their read-back, each with the session that staged it. */
+/**
+ * The account's stagings of new cards that wait for their read-back, each with the session that
+ * staged it: every one (`all`), and the newest of each card (`newest`). A card staged again from a
+ * new session, as after "Kurz bestätigen", has two while the old session lasts.
+ */
 const stagedCards = Effect.fn("KeyStore.stagedCards")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -489,11 +493,13 @@ const stagedCards = Effect.fn("KeyStore.stagedCards")(function* (account: string
     order by p.created_at, p.session_id
   `;
 
-  return yield* Effect.forEach(
+  const all = yield* Effect.forEach(
     rows,
     (row) => Effect.map(decodeStatement(row.statement), (statement) => ({ ...row, statement })),
     { concurrency: 1 },
   );
+
+  return { all, newest: [...new Map(all.map((card) => [card.statement.id, card])).values()] };
 });
 
 /**
@@ -509,7 +515,7 @@ export const state = Effect.fn("KeyStore.state")(function* (account: string) {
     records: chain,
     wrappers: yield* listed(account),
     renewal: yield* renewalDue(account),
-    staged: (yield* stagedCards(account))
+    staged: (yield* stagedCards(account)).newest
       .map((card) => card.statement)
       .filter((statement) => statement.endorsedGeneration === newest),
   });
@@ -1002,7 +1008,11 @@ export const rotate = Effect.fn("KeyStore.rotate")(function* (
       // read-back answers `unstaged`, and the old card keeps working.
       const staged = yield* stagedCards(account);
       const generation = newest.value.generation;
-      const waiting = staged.filter((card) => card.statement.endorsedGeneration === generation);
+
+      const waiting = staged.newest.filter(
+        (card) => card.statement.endorsedGeneration === generation,
+      );
+
       const sealed = rotation.staged ?? [];
       const sent = new Map(sealed.map((wrapper) => [wrapper.statement.id, wrapper]));
 
@@ -1055,8 +1065,10 @@ export const rotate = Effect.fn("KeyStore.rotate")(function* (
         where account_id = ${account} and generation < ${record.generation}
       `;
 
-      for (const card of staged) {
-        const wrapper = sent.get(card.statement.id);
+      // Every other staging stops waiting: one under an older key, an older staging of the same
+      // card, and every one of a renewal by the release before.
+      for (const card of staged.all) {
+        const wrapper = waiting.includes(card) ? sent.get(card.statement.id) : undefined;
 
         if (wrapper === undefined) {
           yield* sql`delete from pending_card where session_id = ${card.session}`;

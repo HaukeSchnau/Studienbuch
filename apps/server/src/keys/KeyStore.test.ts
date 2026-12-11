@@ -1536,6 +1536,29 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             KeyStore.confirmCard("lotte", lotte.phone, loginOf(233)),
           );
 
+          // "Kurz bestätigen" stages Mats's card again from a fresh session, and signing out the
+          // session it replaced failed. The newer staging waits, and the renewal goes through.
+          const mats = yield* staging("mats", 240);
+          const fresh = yield* signedIn("mats", 3);
+          yield* KeyStore.newCard("mats", fresh, mats.card, loginOf(243));
+          const restaged = yield* KeyStore.state("mats");
+
+          const matsRenewed = yield* renewal(
+            mats.keys,
+            mats.record,
+            restaged.wrappers,
+            [],
+            restaged.staged,
+          );
+
+          yield* KeyStore.rotate("mats", mats.laptop, matsRenewed.rotation);
+
+          const superseded = yield* Effect.flip(
+            KeyStore.confirmCard("mats", mats.phone, loginOf(243)),
+          );
+
+          yield* KeyStore.confirmCard("mats", fresh, loginOf(243));
+
           expect({
             staged: kian.before.staged.map((statement) => statement.id),
             refused,
@@ -1550,6 +1573,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               behind: reason(behind),
               oldSignsIn: Option.isSome(yield* CardLogins.owner(loginOf(232))),
               waiting: (yield* KeyStore.state("lotte")).staged.length,
+            },
+            mats: {
+              staged: restaged.staged.map((statement) => statement.id),
+              superseded: reason(superseded),
+              signsIn: Option.isSome(yield* CardLogins.owner(loginOf(243))),
             },
           }).toEqual({
             staged: ["kian-card-2"],
@@ -1568,6 +1596,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               oldSignsIn: true,
               waiting: 0,
             },
+            mats: { staged: ["mats-card-2"], superseded: "unstaged", signsIn: true },
           });
         }),
     );
