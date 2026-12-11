@@ -3,11 +3,12 @@
  * of the generation in `sync_meta.key_generation`, and the space keys the device opened from key
  * boxes live in `sync_space_key`. The engine opens and seals rows and boxes through it.
  */
-import { AccountKey, CryptoSuite, SealedRow, SpaceKey, Wrapper } from "@stu/e2ee";
+import { AccountKey, CryptoSuite, E2ee, SealedRow, SpaceKey, Wrapper } from "@stu/e2ee";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import { Ports } from "./Ports.ts";
@@ -161,24 +162,44 @@ export const opened = Effect.fnUntraced(function* (
 
 export const make = Effect.fnUntraced(function* (actor: string) {
   const secrets = yield* Ports.DeviceSecrets;
+  const pins = yield* Ports.KeyPin;
   const sql = yield* SqlClient.SqlClient;
 
   const [stored] = yield* sql<{ readonly key_generation: number }>`
     select key_generation from sync_meta where id = 1
   `;
 
-  // The root key's generation and the keys derived from it. Deriving, unlocking and forgetting
-  // each hold the lock, so a slow derive can't undo what came after it. The lock never waits for
-  // the database, because a transaction may ask for the keys.
+  // The root key's generation, its keys, and the pin of the key this engine installed last: the
+  // floor of the next install until the keychain's pin catches up. Deriving, unlocking and
+  // forgetting each hold the lock, so a slow derive can't undo what came after it. The lock never
+  // waits for the database, because a transaction may ask for the keys.
   const state = yield* SynchronizedRef.make({
     generation: stored?.key_generation ?? 0,
     account: Option.none<Account>(),
+    installed: Option.none<AccountKey.Pin>(),
   });
 
   // A 32-byte key derives for any account id the server accepted, so a failure is a defect.
   const withRecord = Effect.fnUntraced(function* (keys: AccountKey.Keys) {
     return { keys, record: yield* AccountKey.record(keys, "first") } satisfies Account;
   }, Effect.orDie);
+
+  const pinOf = (account: Account) => Effect.orDie(AccountKey.pinOf(account.record));
+  // One pin write at a time, so an older one can't overwrite a newer one.
+  const pinning = yield* Semaphore.make(1);
+
+  /** Whether `keys` are the floor's, or `records` chain from the floor to their record. */
+  const reaches = Effect.fnUntraced(function* (
+    floor: AccountKey.Pin,
+    pin: AccountKey.Pin,
+    keys: AccountKey.Keys,
+    records: ReadonlyArray<AccountKey.Record>,
+  ) {
+    if (keys.generation <= floor.generation) return AccountKey.samePin(floor, pin);
+    const newest = yield* Effect.option(AccountKey.verifyFromPin(floor, records));
+
+    return Option.exists(newest, (record) => AccountKey.matches(keys, record));
+  });
 
   const derive = Effect.fnUntraced(function* (rootKey: Uint8Array, at: number) {
     return yield* withRecord(yield* AccountKey.derive(Redacted.make(rootKey), actor, at));
@@ -207,22 +228,40 @@ export const make = Effect.fnUntraced(function* (actor: string) {
   );
 
   /**
-   * Keeps the keys of a root key the device just got, as after unlocking or a demo sign-in. The
-   * caller derived them already, so this derives nothing.
+   * Keeps the keys of a root key the device just got, and answers whether it did. The floor is the
+   * key this engine installed last, else the device's pin. Only its own keys, or keys whose record
+   * `records` chain to from it, pass, so a server can't hand the device an older generation or a
+   * fork (ADR 0026). Anything else is `Untrusted`.
    */
-  const unlock = Effect.fnUntraced(function* (keys: AccountKey.Keys) {
+  const unlock = Effect.fnUntraced(function* (
+    keys: AccountKey.Keys,
+    records: ReadonlyArray<AccountKey.Record>,
+  ) {
     if (keys.accountId !== actor) {
       return yield* Effect.die(`Keys of ${keys.accountId} can't unlock ${actor}'s device`);
     }
+
+    const account = yield* withRecord(keys);
+    const own = yield* pinOf(account);
 
     const installed = yield* SynchronizedRef.modifyEffect(
       state,
       Effect.fnUntraced(function* (current) {
         // A newer key the device picked up meanwhile stays: keys only ever move forward.
         if (current.generation > keys.generation) return [false, current] as const;
+        const floor = Option.isSome(current.installed) ? current.installed : yield* pins.get;
+
+        if (Option.isSome(floor) && !(yield* reaches(floor.value, own, keys, records))) {
+          return yield* E2ee.Untrusted.make({ format: "accountKey", reason: "chain" });
+        }
+
         yield* secrets.set("root-key", Redacted.value(keys.rootKey));
 
-        const next = { generation: keys.generation, account: Option.some(yield* withRecord(keys)) };
+        const next = {
+          generation: keys.generation,
+          account: Option.some(account),
+          installed: Option.some(own),
+        };
 
         return [true, next] as const;
       }),
@@ -234,6 +273,24 @@ export const make = Effect.fnUntraced(function* (actor: string) {
         update sync_meta set key_generation = max(key_generation, ${keys.generation}) where id = 1
       `;
     }
+
+    return installed;
+  });
+
+  /**
+   * Pins the record of `keys` in the keychain, unless it holds a newer one. The caller runs it once
+   * their generation is durable in `sync_meta`, and for keys installed before pins existed.
+   */
+  const pin = Effect.fnUntraced(function* (keys: AccountKey.Keys) {
+    const own = yield* pinOf(yield* withRecord(keys));
+
+    yield* pinning.withPermit(
+      Effect.gen(function* () {
+        const kept = yield* pins.get;
+
+        if (Option.isNone(kept) || kept.value.generation < own.generation) yield* pins.set(own);
+      }),
+    );
   });
 
   /**
@@ -327,7 +384,7 @@ export const make = Effect.fnUntraced(function* (actor: string) {
     );
   });
 
-  return { account, unlock, renewed, forget, openBox, openRow };
+  return { account, unlock, pin, renewed, forget, openBox, openRow };
 });
 
 export type Keyring = Effect.Success<ReturnType<typeof make>>;

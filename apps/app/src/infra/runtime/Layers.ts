@@ -58,12 +58,14 @@ export const device = (options: Device.Options) =>
 export const app = device({ name: VirtualDevice.current });
 
 /**
- * What a signed-in account adds on top of its device's layers: its secrets and its database. On a
- * public computer both live in memory of their own, so closing the layer forgets them.
+ * What a signed-in account adds on top of its device's layers: its secrets, its key pin and its
+ * database. On a public computer they live in memory of their own, so closing the layer forgets
+ * them.
  */
 export const account = (accountId: string, publicComputer: boolean) => {
   const stores = Layer.mergeAll(
     Keychain.accountSecrets(accountId),
+    Keychain.accountKeyPin(accountId),
     AccountDatabase.layer(accountId, publicComputer),
     Layer.succeed(Device.PublicComputer)(publicComputer),
   );

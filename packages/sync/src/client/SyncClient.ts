@@ -9,7 +9,7 @@
  * const { confirmed } = yield* sync.mutate(Homework.create, { notebook, id, courseId, title, dueOn })
  * ```
  */
-import type { SpaceKey } from "@stu/e2ee";
+import type { E2ee, SpaceKey } from "@stu/e2ee";
 import { AccountKey, CryptoSuite, SealedRow } from "@stu/e2ee";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -146,14 +146,15 @@ export interface Interface {
    */
   readonly refresh: Effect.Effect<void>;
   /**
-   * Keeps the account's keys (`AccountKey.derive` of its root key), as after unlocking with a
-   * passkey or the Notfallkarte, a demo sign-in or publishing the account's record (`Keys.init`).
-   * It opens the boxes and rows that waited for them, and sends the `Seal` commands that waited.
-   * The keys it holds already change nothing.
+   * Keeps the account's keys (`AccountKey.derive` of its root key), as after unlocking, a demo
+   * sign-in or `Keys.init`, if the server's `records` chain from the device's pin to them, else
+   * fails `Untrusted` (`Keyring.unlock`). It opens the boxes and rows that waited, and sends the
+   * `Seal` commands that waited. The keys it holds already change nothing.
    */
   readonly unlock: (
     keys: AccountKey.Keys,
-  ) => Effect.Effect<void, Ports.SecretsUnavailable | SqlError.SqlError>;
+    records: ReadonlyArray<AccountKey.Record>,
+  ) => Effect.Effect<void, Ports.SecretsUnavailable | E2ee.Untrusted | SqlError.SqlError>;
   /**
    * Fetches the device's own seal (`Options.ownSeal`) and unlocks with the renewed root key it
    * holds, if that reaches `generation`. Answers whether it did.
@@ -581,32 +582,48 @@ export const make = Effect.fnUntraced(function* (
     }),
   );
 
-  const unlock = Effect.fn("SyncClient.unlock")(function* (keys: AccountKey.Keys) {
+  // A keychain that refuses the pin leaves the install done: the engine's own floor guards it, and
+  // the next unlock of these keys, as the next reconcile does, pins them again.
+  const pin = (keys: AccountKey.Keys) =>
+    withSuite(keyring.pin(keys)).pipe(
+      Effect.catchTags({
+        "DeviceSecrets.SecretsUnavailable": () => Effect.logWarning("The key pin couldn't be kept"),
+      }),
+    );
+
+  const unlock = Effect.fn("SyncClient.unlock")(function* (
+    keys: AccountKey.Keys,
+    records: ReadonlyArray<AccountKey.Record>,
+  ) {
     const held = yield* withSuite(keyring.account);
 
     const [stored] = yield* sql<{ readonly key_generation: number }>`
       select key_generation from sync_meta where id = 1
     `;
 
-    // An install that finished changes nothing; one a crash or a failed write cut short runs again.
+    // An install that finished changes nothing but the pin, which a build before pins never
+    // wrote; one a crash or a failed write cut short runs again.
     const installed =
       Option.exists(held, (own) => AccountKey.matches(keys, own.record)) &&
       stored?.key_generation === keys.generation;
 
-    if (installed) return;
+    if (installed) return yield* pin(keys);
 
     // A newer root key drops the epoch-0 keys this device made for spaces nobody opened yet: an
     // older generation boxed them, and a server that kept such a box opens it with that key. One
     // transaction with the install, which also writes the generation, so no seal falls between.
-    yield* sql.withTransaction(
+    const kept = yield* sql.withTransaction(
       Effect.andThen(
         sql`
           delete from sync_space_key where made_here = 1
             and coalesce((select key_generation from sync_meta where id = 1), 0) < ${keys.generation}
         `,
-        withSuite(keyring.unlock(keys)),
+        withSuite(keyring.unlock(keys, records)),
       ),
     );
+
+    // The generation is durable now, so the pin may name it.
+    if (kept) yield* pin(keys);
     yield* SubscriptionRef.update(status, (current) => ({ ...current, behind: false }));
     yield* reopenAll;
 
@@ -639,7 +656,7 @@ export const make = Effect.fnUntraced(function* (
       const keys = yield* withSuite(keyring.renewed(fetched.value));
 
       if (Option.isNone(keys) || keys.value.generation < generation) return false;
-      yield* unlock(keys.value);
+      yield* unlock(keys.value, fetched.value.records);
 
       return true;
     },
@@ -648,6 +665,8 @@ export const make = Effect.fnUntraced(function* (
     Effect.catchTags({
       "DeviceSecrets.SecretsUnavailable": () =>
         Effect.as(Effect.logWarning("The renewed root key couldn't be kept"), false),
+      "E2ee.Untrusted": () =>
+        Effect.as(Effect.logWarning("The renewed root key doesn't chain from the pin"), false),
     }),
   );
 
