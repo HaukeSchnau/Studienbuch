@@ -413,7 +413,13 @@ export const project = (input: Input): Projection => {
       Subject.Row,
       state.subjects
         .filter(({ id }) => subjectIds.has(id))
-        .map(({ id, name, shortName }) => [id, { name, shortName }]),
+        .map(({ id, name, shortName }) => [
+          id,
+          Option.match(profile.subjectKind(shortName), {
+            onNone: () => ({ name, shortName }),
+            onSome: (kind) => ({ name, shortName, kind }),
+          }),
+        ]),
       rejected,
     ),
     classes: tableOf(

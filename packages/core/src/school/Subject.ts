@@ -1,5 +1,6 @@
 /** Fach: Mathematik, Deutsch. Courses name the subject they teach. */
 import { Ids, Sync } from "@stu/sync";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 export * as Subject from "./Subject.ts";
@@ -7,6 +8,37 @@ export * as Subject from "./Subject.ts";
 export const Id = Ids.Id.pipe(Schema.brand("SubjectId"));
 
 export type Id = typeof Id.Type;
+
+/**
+ * Which of Niedersachsen's Oberstufe subjects (VO-GO Anlage 2) a school's subject is. Two subjects
+ * of one kind are one Fach to the Abitur, as IGS Lilienthal's `MA1` in Jahrgang 12 and `MA23` in
+ * 13 are. `Ethics` is Werte und Normen, `Drama` Darstellendes Spiel.
+ */
+export const Kind = Schema.Literals([
+  "German",
+  "English",
+  "French",
+  "Latin",
+  "Spanish",
+  "Art",
+  "Music",
+  "Drama",
+  "Politics",
+  "History",
+  "Geography",
+  "Religion",
+  "Ethics",
+  "Philosophy",
+  "Mathematics",
+  "Biology",
+  "Chemistry",
+  "Physics",
+  "ComputerScience",
+  "Seminar",
+  "Sport",
+]);
+
+export type Kind = typeof Kind.Type;
 
 /** In the School space. */
 export const Row = Sync.table("Subject", {
@@ -16,7 +48,18 @@ export const Row = Sync.table("Subject", {
     name: Schema.String,
     /** Such as "MA". */
     shortName: Schema.String,
+    /**
+     * A {@link Kind}, where the school's profile names one. A string on the wire, so a kind added
+     * later reaches an app that doesn't know it as no kind rather than as a row it can't read.
+     */
+    kind: Schema.optional(Schema.String),
   },
 });
 
 export type Row = Sync.Row<typeof Row>;
+
+const decodeKind = Schema.decodeUnknownOption(Kind);
+
+/** The subject's kind, if its school names one this app knows. */
+export const kindOf = (row: Pick<Row, "kind">): Option.Option<Kind> =>
+  Option.flatMap(Option.fromUndefinedOr(row.kind), decodeKind);
