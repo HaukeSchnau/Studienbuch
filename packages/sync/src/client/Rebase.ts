@@ -385,6 +385,8 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
       continue;
     }
 
+    if (Outbox.sentEmpty(command)) continue;
+
     // A sealed command the push sent keeps what it sent until a pull shows the server didn't take
     // it, since the server may hold it already. One in a space whose rows come back whole waits for
     // them: its rows here may be the effect it had before a restore. Their overlay still follows.

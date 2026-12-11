@@ -65,9 +65,9 @@ class Replayed extends Schema.TaggedError<Replayed, { readonly brand: unique sym
 
 /**
  * The device's rows as its base rows and its outbox give them: the overlay emptied, then every
- * waiting command run again in order, each in a savepoint so a command that fails now leaves
- * nothing, as the engine's rebase does (m1-plan, choice 5). A sealed command not yet sent fails
- * on a row the device holds unopened, whose content it never read.
+ * waiting command run again in order, each in a savepoint, as the engine's rebase does (m1-plan,
+ * choice 5). A sealed command not yet sent fails on a row the device holds unopened, and one the
+ * push sent without rows, as its drafts show, has no effect.
  */
 const replayed = Effect.fn("Invariants.replayed")(function* (
   definition: Sync.Definition,
@@ -77,8 +77,9 @@ const replayed = Effect.fn("Invariants.replayed")(function* (
 
   const rerun = Effect.fn("Invariants.rerun")(function* (command: Outbox.Command) {
     const mutator = definition.byName.mutators[command.mode].get(command.name);
+    const drafts = command.failure === null ? (command.writes ?? []) : [];
 
-    if (mutator === undefined) return;
+    if (mutator === undefined || (command.sealed !== null && drafts.length === 0)) return;
     const invocation = yield* Sync.invoke(mutator, command.version, command.args);
     const { tx, written } = yield* SqliteTx.tracked({ actor, writes: mutator.writes });
 

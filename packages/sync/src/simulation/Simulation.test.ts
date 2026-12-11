@@ -88,6 +88,11 @@ const tour: Simulation.Workload = {
 /** A fixed case, and trace lines that show it reached the state it is named for. */
 interface Case extends Simulation.Workload {
   readonly reaches?: ReadonlyArray<string>;
+  /**
+   * Its state depends on how long the database takes to answer, which PostgreSQL 18 decides in real
+   * time, so `reaches` holds on PGlite only.
+   */
+  readonly timed?: boolean;
 }
 
 /**
@@ -192,16 +197,41 @@ const cases = {
       "settled b idle, refused #1 SyncClient.Unreadable",
     ],
   },
+  // b, locked and offline, sets the profile a set meanwhile. Back online it can't read a's row, so
+  // it refuses its own write and sends it without rows. Unlocking while that answer is on its way
+  // opens a's row, and b must still show a's name, not its refused one.
+  "a write refused while locked stays refused when an unlock opens the row": {
+    seed: 13,
+    steps: [
+      Simulation.Lock.make({ device: "b" }),
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.Name.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Name.make({ device: "b" }),
+      Simulation.Latency.make({ device: "b", millis: 2_000 }),
+      Simulation.Offline.make({ device: "b", offline: false }),
+      Simulation.Wait.make({ millis: 6_000 }),
+      Simulation.Unlock.make({ device: "b" }),
+    ],
+    reaches: ["settled b idle, refused #1 SyncClient.Unreadable"],
+    timed: true,
+  },
 } satisfies Record<string, Case>;
 
-const runCases = Effect.gen(function* () {
-  for (const [name, { reaches = [], ...workload }] of Object.entries<Case>(cases)) {
-    const { trace, violations } = yield* Simulation.run(workload);
+const runCases = (database: "pglite" | "postgres") =>
+  Effect.gen(function* () {
+    for (const [name, { reaches = [], timed = false, ...workload }] of Object.entries<Case>(
+      cases,
+    )) {
+      const { trace, violations } = yield* Simulation.run(workload);
 
-    expect(violations, name).toStrictEqual([]);
-    expect(trace, name).toEqual(expect.arrayContaining([...reaches]));
-  }
-});
+      expect(violations, name).toStrictEqual([]);
+
+      if (!timed || database === "pglite") {
+        expect(trace, name).toEqual(expect.arrayContaining([...reaches]));
+      }
+    }
+  });
 
 /**
  * No marker in what runs outside every world: the database client and its `LISTEN`, and
@@ -314,7 +344,7 @@ describe("Simulation", () => {
       }),
     );
 
-    it.effect("each small case keeps every invariant", () => runCases);
+    it.effect("each small case keeps every invariant", () => runCases("pglite"));
 
     it.effect("random workloads keep every invariant", () => random, randomTimeout);
 
@@ -340,7 +370,7 @@ describe("Simulation", () => {
         }),
       );
 
-      it.effect("each small case keeps every invariant", () => runCases);
+      it.effect("each small case keeps every invariant", () => runCases("postgres"));
 
       it.effect("random workloads keep every invariant", () => random, randomTimeout);
 
