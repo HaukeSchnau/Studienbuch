@@ -227,10 +227,12 @@ if (repositoryWide || code.length > 0) {
 
 if (runKnip) steps.push({ name: "knip", args: ["exec", "knip"] });
 
-// The atlas can name a path that was moved or removed, so a deleted file runs its check too.
+// The atlas can name a path that was moved or removed, so a deleted file runs its check too. The
+// same check fails on two ADRs with one number.
 const runAtlas = files.some(
   (file) =>
     file === "docs/architecture/atlas.html" ||
+    file.startsWith("docs/adr/") ||
     file.startsWith("tools/check-atlas/") ||
     !exists(file),
 );
