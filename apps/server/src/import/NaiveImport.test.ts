@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { SchoolYear } from "@stu/core";
 import { RecordedWebUntis } from "../infra/webuntis/RecordedWebUntis.ts";
 import { NamedSchoolTesting } from "./corpus/NamedSchoolTesting.ts";
@@ -8,6 +9,7 @@ import type { Policy } from "./corpus/Policy.ts";
 import { TinySchool } from "./evaluation/TinySchool.ts";
 import { ImportIds } from "./ImportIds.ts";
 import { ImportTesting } from "./ImportTesting.ts";
+import type { SchoolProfile } from "./profiles/SchoolProfile.ts";
 import { SchoolImport } from "./SchoolImport.ts";
 
 const { list, object, planted } = NamedSchoolTesting;
@@ -42,10 +44,10 @@ const maEStart = 41_400_000;
 
 /**
  * The invented school with a second row of `MA-E` in `12` on Monday of W45, at the first group's
- * time under teacher `LB` in `R102`, or no teacher when `teacher` is false, and the first group's
- * row cancelled when `cancelled`.
+ * time under teacher `LB` in `R102`, or no teacher when `teacher` is false, added when `added`,
+ * and the `cancelled` one of the two rows cancelled.
  */
-const withSecondMaE = (cancelled: boolean, teacher = true) =>
+const withSecondMaE = (cancelled: "first" | "second" | undefined, teacher = true, added = false) =>
   planted(TinySchool.corpus, entriesOf(112), (body) => {
     const day = dayOf(body, "2026-11-02");
     const entries = list(day.gridEntries);
@@ -58,7 +60,11 @@ const withSecondMaE = (cancelled: boolean, teacher = true) =>
 
     if (!teacher) second.position1 = null;
 
-    if (cancelled) first.status = "CANCELLED";
+    if (added) second.status = "ADDITIONAL";
+
+    if (cancelled === "first") first.status = "CANCELLED";
+
+    if (cancelled === "second") second.status = "CANCELLED";
 
     day.gridEntries = [...entries, second];
   });
@@ -122,15 +128,45 @@ describe("NaiveImport", () => {
   it.effect.each([
     {
       name: "makes parallel groups, two rows of a subject and class at once, a course each",
-      cancelled: false,
+      cancelled: undefined,
       lessons: [
         { courseId: course("MA-E/12/LB"), teachers: [202], rooms: [302], entries: [[9001]] },
         { courseId: course("MA-E/12/LC"), teachers: [203], rooms: [303], entries: [[1104]] },
       ],
     },
     {
-      name: "makes a cancelled lesson and its replacement in one slot one lesson",
-      cancelled: true,
+      // corpus v1: PW1's lesson of 10 February 2026, cancelled, and its substitute's PW1 in its
+      // room and slot for twelve other students.
+      name: "makes another teacher's group planned in a cancelled lesson's slot a course of its own",
+      cancelled: "first" as const,
+      lessons: [
+        { courseId: course("MA-E/12"), teachers: [203], rooms: [303], entries: [[1104]] },
+        {
+          courseId: course("MA-E/12/LB@2026-11-02"),
+          teachers: [202],
+          rooms: [302],
+          entries: [[9001]],
+        },
+      ],
+    },
+    {
+      // The first group meets every week, so a lesson of another teacher's cancelled beside it
+      // leaves its course as it is.
+      name: "keeps a group that meets elsewhere in the family's course beside a cancelled lesson",
+      cancelled: "second" as const,
+      lessons: [
+        {
+          courseId: course("MA-E/12"),
+          teachers: [202, 203],
+          rooms: [302, 303],
+          entries: [[1104], [9001]],
+        },
+      ],
+    },
+    {
+      name: "makes a cancelled lesson and a row added in its slot one lesson",
+      cancelled: "first" as const,
+      added: true,
       lessons: [
         {
           courseId: course("MA-E/12"),
@@ -142,7 +178,7 @@ describe("NaiveImport", () => {
     },
     {
       name: "makes a row without a teacher next to a group's row in one slot one lesson",
-      cancelled: false,
+      cancelled: undefined,
       teacher: false,
       lessons: [
         {
@@ -153,9 +189,9 @@ describe("NaiveImport", () => {
         },
       ],
     },
-  ])("$name", ({ cancelled, teacher, lessons }) =>
+  ])("$name", ({ cancelled, teacher, added, lessons }) =>
     Effect.gen(function* () {
-      const { result } = yield* ImportTesting.naive(withSecondMaE(cancelled, teacher));
+      const { result } = yield* ImportTesting.naive(withSecondMaE(cancelled, teacher, added));
 
       const byCourse = (a: { courseId: string }, b: { courseId: string }) =>
         a.courseId.localeCompare(b.courseId);
@@ -189,14 +225,14 @@ describe("NaiveImport", () => {
     {
       name: "keeps parallel groups' courses in a daytime run whose reads show no parallel meeting",
       // Monday's first group is cancelled now, so no two groups meet as planned in the window.
-      night: withSecondMaE(false),
-      day: withSecondMaE(true),
+      night: withSecondMaE(undefined),
+      day: withSecondMaE("first"),
       courses: ["MA-E/12/LB", "MA-E/12/LC"],
     },
     {
       name: "keeps a family's course in a daytime run that first shows its parallel groups",
       night: TinySchool.corpus,
-      day: withSecondMaE(false),
+      day: withSecondMaE(undefined),
       courses: ["MA-E/12"],
     },
   ])("$name", ({ night, day, courses }) =>
@@ -272,7 +308,15 @@ describe("NaiveImport", () => {
       teachers: ["LE"],
       courses: { "?/11.1+12/LE": joint },
     },
-  ])("$name", ({ shownBy112, subject, teachers, courses }) =>
+    {
+      name: "files an outing under the course its classes join, when the profile says they join it",
+      shownBy112: true,
+      subject: false,
+      teachers: ["LF"],
+      infJoined: true,
+      courses: { "INF/11.1+12": { ...joint, joined: true } },
+    },
+  ])("$name", ({ shownBy112, subject, teachers, infJoined, courses }) =>
     Effect.gen(function* () {
       // As WebUntis shows the joint `INF` lesson: each class's view lists the other class only.
       const kopplung = [
@@ -314,7 +358,16 @@ describe("NaiveImport", () => {
         TinySchool.corpus,
       );
 
-      const { result } = yield* ImportTesting.naive(kopplung);
+      // A profile under which every `INF` entry is one its classes join.
+      const profile: SchoolProfile.SchoolProfile = {
+        ...TinySchool.profile,
+        entryKind: (entry) =>
+          infJoined === true && Option.contains(entry.subject, "INF")
+            ? "Joined"
+            : TinySchool.profile.entryKind(entry),
+      };
+
+      const { result } = yield* ImportTesting.naive(kopplung, { profile });
       const linksOf = (id: string) => result.links.find((link) => link.id === id)?.refs ?? [];
 
       // Per course: its lessons of that Wednesday by the entries they claim, the class views it

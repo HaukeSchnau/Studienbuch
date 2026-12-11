@@ -38,6 +38,13 @@ export function AppTabs() {
         <NativeTabs.Trigger.Icon sf="calendar" md="calendar_today" />
         <NativeTabs.Trigger.Label>Meine Woche</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="(noten)">
+        <NativeTabs.Trigger.Icon
+          sf={{ default: "medal", selected: "medal.fill" }}
+          md="workspace_premium"
+        />
+        <NativeTabs.Trigger.Label>Noten</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
       <NativeTabs.Trigger name="(profil)">
         <NativeTabs.Trigger.Icon
           sf={{ default: "person", selected: "person.fill" }}

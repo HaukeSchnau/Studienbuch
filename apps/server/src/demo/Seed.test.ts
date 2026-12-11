@@ -193,7 +193,7 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
     );
 
     it.effect(
-      "seals each notebook's profile and homework so the persona's own key opens them",
+      "seals each notebook's profile, homework and grades so the persona's own key opens them",
       () =>
         Effect.gen(function* () {
           yield* seedWith({});
@@ -204,10 +204,12 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
             lena: lena.filter((row) => row.startsWith("NotebookProfile")),
             tom: tom.filter((row) => row.startsWith("NotebookProfile")),
             // The TestClock starts on January 1, 1970.
-            lenasMath: lena.filter((row) => row.includes("ma-1")),
+            lenasMath: lena.filter((row) => row.startsWith("Homework") && row.includes("ma-1")),
             homework: [lena, tom].map(
               (rows) => rows.filter((row) => row.startsWith("Homework")).length,
             ),
+            lenasKlausur: lena.filter((row) => row.includes("Stochastik")),
+            grades: [lena, tom].map((rows) => rows.filter((row) => row.startsWith("Grade")).length),
           }).toEqual({
             lena: ['NotebookProfile {"displayName":"Lena"}'],
             tom: ['NotebookProfile {"displayName":"Tom"}'],
@@ -215,6 +217,11 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
               'Homework {"courseId":"ma-1","dueOn":"1970-01-02","title":"Aufgaben S. 112, Nr. 3 bis 7"}',
             ],
             homework: [6, 6],
+            // In the term that holds the seed's day, 60 days before it.
+            lenasKlausur: [
+              'Grade {"courseId":"ma-1","date":"1969-11-02","kind":"Written","note":"Stochastik","termId":"1969-1","value":12}',
+            ],
+            grades: [14, 7],
           });
         }),
     );

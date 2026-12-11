@@ -58,7 +58,7 @@ export const run = Effect.gen(function* () {
       yield* Access.admit(account, DemoSchool.id, Option.some(choice), notebook);
       // A term that began since the last seed gets the persona's courses again.
       yield* Access.enroll(notebook, choice);
-      yield* DemoNotebooks.seal(persona, today);
+      yield* DemoNotebooks.seal(persona, today, term);
     }
 
     return { school: DemoSchool.id, term };

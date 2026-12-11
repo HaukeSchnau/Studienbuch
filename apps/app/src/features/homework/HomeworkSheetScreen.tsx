@@ -6,17 +6,16 @@ import { Button } from "@stu/ui/Button";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
-import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { Sheet } from "../../ui/Sheet.tsx";
+import { useDropWhenGone } from "../../ui/useDropWhenGone.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { HomeworkInput } from "./HomeworkInput.ts";
 import { HomeworkRoutes } from "./HomeworkRoutes.ts";
@@ -126,9 +125,9 @@ function AccountSheet({
 
   const valid = HomeworkInput.decode(values, { today, offered, current });
 
-  const problem = Option.map(
-    Option.filter(AsyncResult.error(saved), Schema.is(HomeworkState.Unsaved)),
-    (unsaved) => RefusalText.sentence({ _tag: unsaved.reason }),
+  const problem = AsyncResult.error(saved).pipe(
+    Option.filter(Schema.is(HomeworkState.Unsaved)),
+    Option.map((unsaved) => RefusalText.sentence({ _tag: unsaved.reason })),
   );
 
   const submit = async (ready: HomeworkInput.Valid) => {
@@ -172,18 +171,6 @@ function AccountSheet({
       />
     </Sheet>
   );
-}
-
-/**
- * Runs `drop` once the sheet finds its homework gone, so its draft goes on every platform, also when
- * the phones' sheet is swiped away without `onClose`.
- */
-export function useDropWhenGone(gone: boolean, drop: () => void) {
-  const dropOnce = useStableCallback(drop);
-
-  useEffect(() => {
-    if (gone) dropOnce();
-  }, [gone, dropOnce]);
 }
 
 function Notice({

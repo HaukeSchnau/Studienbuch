@@ -1,3 +1,4 @@
+import { useAtom } from "@effect/atom-react";
 import { CivilTime, Notebook, School } from "@stu/core";
 import { DeviceDatabase, DeviceSchema, SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Clock from "effect/Clock";
@@ -123,6 +124,20 @@ const connection = Atom.family((accountId: string) =>
     ),
   ),
 );
+
+const refresh = Atom.family((accountId: string) =>
+  runtime(accountId).fn<void>()(() => Effect.flatMap(SyncClient.Service, (sync) => sync.refresh)),
+);
+
+/**
+ * Pull to refresh on the account's screens (`HeroScreen`'s `refresh`): a round with the server now,
+ * spinning until it has ended. Offline it ends at once, and the offline chip says why.
+ */
+export const useRefresh = (accountId: string) => {
+  const [result, run] = useAtom(refresh(accountId));
+
+  return { refreshing: result.waiting, onRefresh: () => run() };
+};
 
 /** The notebook's key and the connection of the account's device. */
 export const status = Atom.family((accountId: string) =>

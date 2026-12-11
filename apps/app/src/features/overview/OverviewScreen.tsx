@@ -14,6 +14,7 @@ import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { HomeworkRefusals } from "../homework/HomeworkRefusals.tsx";
 import { HomeworkRoutes } from "../homework/HomeworkRoutes.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
+import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { TimetableRoutes } from "../timetable/TimetableRoutes.ts";
@@ -34,6 +35,7 @@ export function OverviewScreen() {
 
 function AccountOverview({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
+  const refresh = DeviceStatus.useRefresh(accountId);
   const { color } = Theme.useTheme();
   const overview = useAtomValue(OverviewState.overview(accountId));
   const toggle = useAtomSet(HomeworkState.setDone(accountId));
@@ -58,6 +60,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
         onSome: ({ heading }) => heading,
       })}
       status={<OfflineChip offline={offline} />}
+      refresh={refresh}
       aside={
         <Pill label="Profil" icon="person" iconOnly onPress={() => router.navigate("/profil")} />
       }

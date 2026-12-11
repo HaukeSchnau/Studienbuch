@@ -177,7 +177,7 @@ function Overview({
                   <Text variant="subhead" style={{ color: color.inkSoft }}>
                     {value.secured
                       ? "Du kommst auch ohne dieses Gerät an dein Notizbuch."
-                      : "Dein Notizbuch hängt an diesem Gerät. Geht es verloren, sind deine Hausaufgaben weg. Niemand kann sie zurückholen, auch Studienbuch nicht."}
+                      : "Dein Notizbuch hängt an diesem Gerät. Geht es verloren, sind deine Noten und Hausaufgaben weg. Niemand kann sie zurückholen, auch Studienbuch nicht."}
                   </Text>
                 </View>
               </View>
@@ -228,9 +228,9 @@ function Overview({
             </Text>
           ) : null}
           <KeyProblem
-            reason={Option.filter(
-              Option.orElse(keyReasonOf(created), () => keyReasonOf(added)),
-              (reason) => reason !== "not-fresh",
+            reason={keyReasonOf(created).pipe(
+              Option.orElse(() => keyReasonOf(added)),
+              Option.filter((reason) => reason !== "not-fresh"),
             )}
           />
           <ProblemText

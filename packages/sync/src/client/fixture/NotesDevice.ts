@@ -8,8 +8,5 @@ import { Notes } from "./Notes.ts";
 
 export * as NotesDevice from "./NotesDevice.ts";
 
-export const { base_row, pending_row, sync_row_view, Note, Choice, Course } = DeviceSchema.make([
-  Notes.Note,
-  Notes.Choice,
-  Notes.Course,
-]);
+export const { base_row, pending_row, sync_row_view, Note, Pin, Choice, Course } =
+  DeviceSchema.make([Notes.Note, Notes.Pin, Notes.Choice, Notes.Course]);

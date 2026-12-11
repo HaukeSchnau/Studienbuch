@@ -9,11 +9,12 @@ import * as Option from "effect/Option";
 import { useCanGoBack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import type { ReactNode } from "react";
-import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Image, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import appIcon from "../../assets/icon.png";
 import { ServerOrigin } from "../infra/api/ServerOrigin.ts";
+import { Links } from "./Links.ts";
 
 export interface AuthShellProps {
   readonly children: ReactNode;
@@ -65,7 +66,7 @@ export function AuthShell({ children }: AuthShellProps) {
 }
 
 /** The app's icon and name above the card, as the old web's Wordmark. */
-function Wordmark() {
+export function Wordmark() {
   const { color, elevation } = Theme.useTheme();
 
   return (
@@ -82,11 +83,6 @@ function Wordmark() {
   );
 }
 
-const legalPages = [
-  { label: "Impressum", path: "/impressum" },
-  { label: "Datenschutz", path: "/datenschutz" },
-] as const;
-
 /**
  * Impressum and Datenschutz from the landing page. The browser opens them in a new tab, so a
  * half-typed form stays where it was; the phones open them in the browser.
@@ -96,18 +92,16 @@ function Legal() {
 
   return Option.match(ServerOrigin.origin, {
     onNone: () => null,
-    onSome: (origin) => (
+    onSome: () => (
       <View style={styles.legal}>
-        {legalPages.map((page) => (
+        {Links.legal.map((page) => (
           <Pressable
             key={page.path}
             accessibilityRole="link"
             href={Platform.OS === "web" ? page.path : undefined}
             hrefAttrs={{ target: "_blank", rel: "noopener" }}
             onPress={
-              Platform.OS === "web"
-                ? undefined
-                : () => void Linking.openURL(new URL(page.path, origin).href)
+              Platform.OS === "web" ? undefined : () => Option.map(Links.url(page.path), Links.open)
             }
             style={({ pressed }) => [styles.legalLink, pressed ? styles.pressed : null]}
           >

@@ -122,9 +122,10 @@ export const status = Atom.family((accountId: string) =>
       if (now._tag === "Unlocked") {
         const flag = (matches: boolean) => Effect.sync(() => get.set(mismatch, !matches));
 
-        yield* Effect.forkIn(
-          Effect.ignore(Effect.flatMap(NotebookKeys.reconcile, flag)),
-          yield* AccountEngine.EngineScope,
+        yield* NotebookKeys.reconcile.pipe(
+          Effect.flatMap(flag),
+          Effect.ignore,
+          Effect.forkIn(yield* AccountEngine.EngineScope),
         );
       }
 

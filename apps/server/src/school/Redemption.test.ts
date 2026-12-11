@@ -36,6 +36,7 @@ describe.skipIf(Postgres18.socket === null)("Redemption on PostgreSQL 18", () =>
               closures: {},
               weekLabels: {},
               lessons: {},
+              exams: {},
             },
             SchoolTesting.replacing,
           );

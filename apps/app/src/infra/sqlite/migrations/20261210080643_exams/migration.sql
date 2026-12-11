@@ -1,0 +1,3 @@
+CREATE INDEX `base_row_Exam_date` ON `base_row` (space,data ->> '$."date"',id) WHERE tbl = 'Exam';--> statement-breakpoint
+CREATE INDEX `pending_row_Exam_date` ON `pending_row` (space,data ->> '$."date"',id) WHERE tbl = 'Exam';--> statement-breakpoint
+CREATE VIEW `Exam` AS select space, id, data ->> '$."courseId"' as "courseId", data ->> '$."date"' as "date", data ->> '$."start"' as "start", data ->> '$."end"' as "end", data ->> '$."kind"' as "kind" from sync_row_view where tbl = 'Exam';
