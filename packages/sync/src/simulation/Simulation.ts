@@ -29,6 +29,7 @@ import { Compaction } from "../server/Compaction.ts";
 import type { Listener } from "../server/Listener.ts";
 import { Pokes } from "../server/Pokes.ts";
 import { Spaces } from "../server/Spaces.ts";
+import { SyncEpoch } from "../server/SyncEpoch.ts";
 import { SyncWriter } from "../server/SyncWriter.ts";
 import { Invariants } from "./Invariants.ts";
 import { Leaks } from "./Leaks.ts";
@@ -168,6 +169,16 @@ export const Restore = Schema.TaggedStruct("Restore", { device: Device });
  */
 export const Forget = Schema.TaggedStruct("Forget", {});
 
+/** The server's database is copied, as its nightly backup is. The world starts with one. */
+export const ServerBackup = Schema.TaggedStruct("ServerBackup", {});
+
+/**
+ * The server's last backup comes back in place of its database under a new restore epoch, and the
+ * server restarts on it (ADR 0021). Space versions and last mutation ids go back, so new writes
+ * reuse numbers that devices already hold.
+ */
+export const ServerRestore = Schema.TaggedStruct("ServerRestore", {});
+
 /** Time passes. Waiting no time is the padding that shrinking puts in place of a step. */
 export const Wait = Schema.TaggedStruct("Wait", {
   millis: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 300_000 })),
@@ -252,8 +263,11 @@ const readableSteps = [
   Wait,
 ] as const;
 
+/** What happens to the server's database as a whole. */
+const serverSteps = [Forget, ServerBackup, ServerRestore] as const;
+
 /** One thing that happens. */
-export const Step = Schema.Union([...noteSteps, ...readableSteps, Forget]);
+export const Step = Schema.Union([...noteSteps, ...readableSteps, ...serverSteps]);
 
 export type Step = typeof Step.Type;
 
@@ -270,10 +284,9 @@ const Generated = Schema.Struct({
   seed: Schema.Int,
   // `Choose` three times over: it is the one readable command, and most faults act on what
   // commands send.
-  steps: Schema.Array(Schema.Union([...noteSteps, Choose, Choose, ...readableSteps, Forget])).check(
-    Schema.isMinLength(15),
-    Schema.isMaxLength(40),
-  ),
+  steps: Schema.Array(
+    Schema.Union([...noteSteps, Choose, Choose, ...readableSteps, ...serverSteps]),
+  ).check(Schema.isMinLength(15), Schema.isMaxLength(40)),
 });
 
 /**
@@ -549,6 +562,28 @@ export const run = (workload: Workload) =>
     /** What each device's user had dismissed when its last backup was made. */
     const dismissedAtBackup = new Map<World.DeviceId, ReadonlySet<string>>();
 
+    // What the run knew of the server when its last backup was made, which a restore brings back.
+    let forgottenAtBackup: ReadonlyArray<Invariants.Forgotten> = [];
+    let newerAtBackup = new Map<string, Invariants.Newer>();
+
+    /** The command log entries the last restore of the server brought back, `None` before one. */
+    let restoredLog = Option.none<ReadonlySet<string>>();
+
+    /** The row versions each device pulled since the last restore of the server. */
+    const pulled = new Map<string, Set<string>>();
+
+    /** The first frame since that restore, which only the restored server answered. */
+    let pulledFrom = 0;
+
+    /** Each device's base rows at the last check, and the server's rows of its account then. */
+    const heldBefore = new Map<
+      World.DeviceId,
+      { readonly device: ReadonlySet<string>; readonly server: Invariants.Held }
+    >();
+
+    /** The devices that may take a new client id because the server was restored under them. */
+    const underRestore = new Set<World.DeviceId>();
+
     /** Moves the simulated clock once the server answered what it was asked. */
     const advance = (by: Duration.Duration) =>
       Effect.andThen(
@@ -630,6 +665,7 @@ export const run = (workload: Workload) =>
      * before a restore, or its own and a forge's in either order.
      */
     const renumberCalledFor = (on: World.DeviceId, client: Client) =>
+      underRestore.has(on) ||
       (restoredBehind.get(client.id) ?? 0) > client.settled ||
       (forgedIds.get(on) ?? []).some((id) => id > client.settled);
 
@@ -676,6 +712,43 @@ export const run = (workload: Workload) =>
     /** The keys of the commands each device's `confirmed` handles counted as applied. */
     const confirmed = new Map<World.DeviceId, Array<string>>();
 
+    /** How many commands each device made under each key, which the server may apply once each. */
+    const made = new Map<World.DeviceId, Map<string, number>>(
+      World.deviceIds.map((id) => [id, new Map<string, number>()]),
+    );
+
+    const noted = new Set<string>();
+
+    /** Lets the server apply one more command under `key` from `on`. */
+    const allowOnce = (on: World.DeviceId, key: string) => {
+      const counts = made.get(on) ?? new Map<string, number>();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      made.set(on, counts);
+    };
+
+    /** Counts the command `on` queued under `mutationId`, which it holds waiting or settled. */
+    const noteMade = Effect.fnUntraced(function* (on: World.Device, mutationId: number) {
+      const command = yield* on.sql(Invariants.madeCommand(mutationId)).pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.die(`${on.id} holds no command #${mutationId}`),
+            onSome: Effect.succeed,
+          }),
+        ),
+      );
+
+      const key = yield* Invariants.commandKey(command);
+      const once = `${on.id} ${mutationId} ${key}`;
+
+      // A write that finished before its crash counts once, from the step and from the crash.
+      if (!noted.has(once)) {
+        noted.add(once);
+        allowOnce(on.id, key);
+      }
+
+      return { command, key };
+    });
+
     /** Runs a command on `on`, and keeps its key once its handle counts it as applied. */
     const mutate = Effect.fnUntraced(function* <E extends { readonly _tag: string }>(
       on: World.Device,
@@ -685,22 +758,56 @@ export const run = (workload: Workload) =>
 
       if (Exit.isSuccess(exit)) {
         const { mutationId, confirmed: handle } = exit.value;
-        const waiting = yield* on.sql(Outbox.pending).pipe(Effect.orDie);
-        const command = waiting.find((each) => each.mutationId === mutationId);
+        const { key } = yield* noteMade(on, mutationId);
 
-        if (command !== undefined) {
-          const key = yield* Invariants.commandKey(command);
-
-          yield* Effect.forkScoped(
-            Effect.andThen(handle, () =>
-              Effect.sync(() => confirmed.set(on.id, [...(confirmed.get(on.id) ?? []), key])),
-            ).pipe(Effect.ignore),
-          );
-        }
+        yield* Effect.forkScoped(
+          Effect.andThen(handle, () =>
+            Effect.sync(() => confirmed.set(on.id, [...(confirmed.get(on.id) ?? []), key])),
+          ).pipe(Effect.ignore),
+        );
       }
 
       return describe(exit, queued);
     });
+
+    /**
+     * Forgets the confirmations of `on` that neither the server's log nor the device holds any more,
+     * after a restore of either: what the device still holds goes again (ADR 0021), the rest is lost.
+     */
+    const dropLost = Effect.fnUntraced(function* (on: World.Device) {
+      const mine = clientIds.get(on.id) ?? new Set<string>();
+
+      const logged = yield* Effect.forEach(
+        [...forgotten, ...(yield* world.server(Invariants.entries))].filter(
+          (entry) => mine.has(entry.client_id) && entry.reason === null,
+        ),
+        Invariants.entryKey,
+        { concurrency: 1 },
+      );
+
+      const waiting = yield* Effect.forEach(
+        yield* on.sql(Outbox.pending).pipe(Effect.orDie),
+        Invariants.commandKey,
+        { concurrency: 1 },
+      );
+
+      const survives = new Set([...logged, ...waiting, ...(yield* on.sql(Invariants.settledKeys))]);
+      confirmed.set(
+        on.id,
+        (confirmed.get(on.id) ?? []).filter((key) => survives.has(key)),
+      );
+    });
+
+    /** The commands `on` shows as refused, under any of its client ids. */
+    const refusedBy = (on: World.Device) =>
+      Effect.map(on.sql(SyncClient.refusals.run()).pipe(Effect.orDie), (refused) =>
+        refused.map((each) => ({
+          ...each,
+          mode: Planner.schema.byName.mutators.Mutate.has(each.name)
+            ? ("Mutate" as const)
+            : ("Seal" as const),
+        })),
+      );
 
     const choose = (on: World.Device, courses: ReadonlyArray<string>) =>
       mutate(on, (sync) =>
@@ -752,7 +859,11 @@ export const run = (workload: Workload) =>
         return yield* Effect.die(`The write committed without a statement matching ${at}`);
       }
 
-      if (after > before) return `committed #${after}, then crashed`;
+      if (after > before) {
+        yield* noteMade(on, after);
+
+        return `committed #${after}, then crashed`;
+      }
 
       return Option.isSome(reached)
         ? `crashed before ${named} of the write, which queued nothing`
@@ -888,9 +999,16 @@ export const run = (workload: Workload) =>
         }
 
         case "Offline": {
-          yield* (yield* device(step.device)).faults.setOffline(step.offline);
+          const on = yield* device(step.device);
+          yield* on.faults.setOffline(step.offline);
 
-          return step.offline ? "offline" : "online";
+          if (!step.offline) return "online";
+          const waiting = yield* on.sql(Invariants.deviceHeld(encrypted));
+
+          // A device cut off in the middle of a snapshot, as after a restore of the server.
+          return waiting.waiting.size === 0
+            ? "offline"
+            : `offline, waiting for the snapshot of ${[...waiting.waiting].sort().join(", ")}`;
         }
 
         case "Fault": {
@@ -1040,6 +1158,17 @@ export const run = (workload: Workload) =>
           if (held > restored.settled) restoredBehind.set(restored.id, held);
           noteClient(on.id, restored);
           forgedIds.delete(on.id);
+          yield* dropLost(on);
+
+          // A Seal the backup holds unsealed under an id the server used may be what the old copy
+          // sealed and sent. Sealed again it has other bytes, so it may run once more (ADR 0042).
+          for (const command of yield* on.sql(Outbox.pending).pipe(Effect.orDie)) {
+            if (command.mode !== "Seal" || command.sealed !== null || command.mutationId > held) {
+              continue;
+            }
+
+            allowOnce(on.id, yield* Invariants.commandKey(command));
+          }
 
           return "restored the backup";
         }
@@ -1099,6 +1228,36 @@ export const run = (workload: Workload) =>
           return [`forgot ${counts.commands} commands`, ...waiting].join(", ");
         }
 
+        case "ServerBackup": {
+          yield* world.backupServer;
+          forgottenAtBackup = [...forgotten];
+          newerAtBackup = new Map(newer);
+
+          return "backed up the server";
+        }
+
+        case "ServerRestore": {
+          // The server stops after the work it was given, as a restarting server does.
+          yield* advance(Duration.zero);
+          yield* world.restoreServer;
+          pulledFrom = world.frames().length;
+          forgotten.splice(0, forgotten.length, ...forgottenAtBackup);
+          newer.clear();
+
+          for (const [key, row] of newerAtBackup) newer.set(key, row);
+
+          const log = yield* world.server(Invariants.entries);
+          restoredLog = Option.some(new Set(log.map(Invariants.entryId)));
+          pulled.clear();
+
+          for (const each of devices) {
+            yield* dropLost(each);
+            underRestore.add(each.id);
+          }
+
+          return "restored the server's backup";
+        }
+
         case "Wait": {
           yield* advance(Duration.millis(step.millis));
 
@@ -1110,6 +1269,7 @@ export const run = (workload: Workload) =>
     /** What must hold after every step. */
     const check = Effect.gen(function* () {
       const found: Array<Invariants.Violation> = [];
+      const epoch = yield* world.server(SyncEpoch.current).pipe(Effect.orDie);
 
       for (const each of world.devices.values()) {
         const place = `device ${each.id}`;
@@ -1131,6 +1291,25 @@ export const run = (workload: Workload) =>
         }
 
         noteClient(each.id, now);
+
+        // The restore is behind the device once it took the new epoch and settled everything.
+        if (underRestore.has(each.id)) {
+          const meta = yield* each.sql(Outbox.meta).pipe(Effect.orDie);
+
+          if (meta.syncEpoch === epoch && meta.lastMutationId === meta.settledMutationId) {
+            underRestore.delete(each.id);
+          }
+        }
+
+        const held = yield* each.sql(Invariants.deviceHeld(encrypted));
+        const server = yield* world.server(Invariants.serverHeld(each.account));
+        const before = heldBefore.get(each.id);
+
+        if (before !== undefined) {
+          found.push(...Invariants.keptWhileWaiting(place, before, { device: held, server }));
+        }
+
+        heldBefore.set(each.id, { device: held.rows, server });
       }
 
       for (const account of World.accountIds) {
@@ -1150,7 +1329,16 @@ export const run = (workload: Workload) =>
 
       const frames = world.frames();
 
-      for (const frame of frames.slice(framesChecked)) {
+      for (const [index, frame] of frames.entries()) {
+        if (index < framesChecked) continue;
+
+        if (index >= pulledFrom && frame.direction === "down" && Predicate.isString(frame.data)) {
+          const rows = pulled.get(frame.device) ?? new Set<string>();
+
+          for (const row of Invariants.pulledIn(frame.data)) rows.add(row);
+          pulled.set(frame.device, rows);
+        }
+
         found.push(
           ...Invariants.plaintextIn(
             `frame ${frame.direction} device ${frame.device}`,
@@ -1161,6 +1349,21 @@ export const run = (workload: Workload) =>
       }
 
       framesChecked = frames.length;
+
+      if (Option.isSome(restoredLog)) {
+        found.push(
+          ...(yield* world.server(
+            Invariants.basesPulled(restoredLog.value, (clientId) => {
+              const on = World.deviceIds.find((id) => clientIds.get(id)?.has(clientId) === true);
+
+              return on === undefined
+                ? { place: `client ${clientId}`, rows: new Set<string>() }
+                : { place: `device ${on}`, rows: pulled.get(on) ?? new Set<string>() };
+            }),
+          )),
+        );
+      }
+
       const lines = world.serverLines();
 
       for (const line of lines.slice(linesChecked))
@@ -1237,11 +1440,25 @@ export const run = (workload: Workload) =>
 
         const mine = clientIds.get(each.id) ?? new Set<string>();
 
-        found.push(...(yield* world.server(Invariants.ranOnce(place, mine, forgotten))));
+        found.push(
+          ...(yield* world.server(
+            Invariants.atMostOnce(place, made.get(each.id) ?? new Map(), mine, forgotten),
+          )),
+        );
 
         found.push(
           ...(yield* world.server(
-            Invariants.confirmedOnServer(place, confirmed.get(each.id) ?? [], mine, forgotten),
+            Invariants.confirmedOnServer(
+              place,
+              confirmed.get(each.id) ?? [],
+              mine,
+              forgotten,
+              new Set(
+                yield* Effect.forEach(yield* refusedBy(each), Invariants.commandKey, {
+                  concurrency: 1,
+                }),
+              ),
+            ),
           )),
         );
 
@@ -1298,6 +1515,9 @@ export const run = (workload: Workload) =>
       yield* each.backup;
       noteClient(each.id, yield* clientOf(each));
     }
+
+    // The server's first backup follows the devices' first syncs.
+    yield* world.backupServer;
 
     /** What ran over the wire and on the server, comparable across runs and databases. */
     const result = (): Result => ({
