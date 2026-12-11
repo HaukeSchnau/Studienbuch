@@ -174,7 +174,14 @@ Each lever writes to production and needs the Geschäftsführer's go.
 - **End sessions:** no console command ends one account's sessions or all of them yet. It must
   exist before the first pupil uses an access code (AVV § 7(2), GDPR Art. 32). Until then, rotating `AUTH_SECRET`, as above, ends every
   session, because every bearer token carries its signature: each device signs in again, and codes
-  already mailed stop working. Taking beta offline only blocks sessions while it is down.
+  already mailed stop working. Taking beta offline only blocks sessions while it is down. Before
+  rotating, weigh what it breaks:
+  - A device whose account was deleted, or that a student removed, wipes itself when it next comes
+    online. The server finds that out by checking the device's token under the current secret, so
+    after a rotation a device that hasn't come back yet keeps its data.
+  - The old sessions stay in the database until they expire, up to 90 days. Rotating back to the
+    old secret brings every one of them back, the stolen ones included. Until they expire,
+    "Geräte" lists each device twice.
 
 ## Evidence without plaintext
 
@@ -221,17 +228,26 @@ already (Art. 14 since 11 September 2026). For it, Urbs is the controller, not a
 The legacy server holds the data and answers the API, outside fleet. srv-2's Caddy serves the
 legacy web app at `studienbuch-app.schnau.dev`, proxied from studienbuch.app. It keeps the access
 logs at most 9 days (fleet's `caddy-access-logs` realizer), so copy them within a week. They hold
-IP addresses, so copy only the incident's days. Each rotated file is named for the UTC day after
-the entries it holds, and today's entries are in the file without a date:
+IP addresses, so copy only the incident's days.
+
+Caddy rolls the file at midnight UTC, and again whenever it reaches 100 MB, which a flood of
+requests can cause. File names give the moment of the roll in UTC, so a midnight file holds the
+day before it. For each UTC day the incident touches, copy the midnight file named for the next
+day and every file rolled by size during the day itself. 00:00 to 01:00 in Berlin (02:00 in
+summer) belongs to the previous UTC day. `ls` on srv-2 shows times in Berlin time, so go by the
+names.
 
 ```sh
-# For an incident on <day> (UTC), copy the file named for <day + 1>:
-ssh srv-2 "sudo -n cp /var/log/caddy/access-studienbuch-app.schnau.dev-<day + 1, YYYY-MM-DD>T* \
-  /root/incidents/<incident id>/"
-# If the incident reaches today:
-ssh srv-2 "sudo -n cp /var/log/caddy/access-studienbuch-app.schnau.dev.log \
+ssh srv-2 "sudo -n cp \
+  /var/log/caddy/access-studienbuch-app.schnau.dev-<day + 1, YYYY-MM-DD>T00-00-00*-time* \
+  /var/log/caddy/access-studienbuch-app.schnau.dev-<day, YYYY-MM-DD>T*-size* \
   /root/incidents/<incident id>/"
 ```
+
+If the incident reaches today, the entries since midnight UTC are in the file without a date,
+`access-studienbuch-app.schnau.dev.log`, and in today's `…-<today>T*-size*` files. Copy those too.
+`cp` names a pattern that matches no file, such as a day without a size roll, and still copies
+the rest.
 
 ## Pending decisions
 
