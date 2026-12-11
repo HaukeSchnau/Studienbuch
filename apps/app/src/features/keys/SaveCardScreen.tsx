@@ -19,6 +19,7 @@ import { CardPdfButton, useCardPdf } from "./CardPdfButton.tsx";
 import { CardCode, CardCodeField, KeyProblemBox, keyReasonOf, newCardLead } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
+import { FetchFromPasswordManager, SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
 import { useTypedCode } from "./RecoveryCodeScreen.tsx";
 
 type Step = "card" | "passkey" | "read-back";
@@ -188,6 +189,7 @@ function ShowCard({
           </>
         ) : null}
         <KeyProblemBox reason={keyReasonOf(released)} />
+        <SaveToPasswordManager text={card.text} />
         <CardPdfButton text={card.text} />
         {/* The student says so either way: a download the browser asked about may not have happened. */}
         <Button
@@ -277,6 +279,7 @@ function ReadBack({
           readOnly={checked.waiting}
           invalid={Option.isSome(reason) || checked.pipe(reasonOf, Option.isSome)}
         />
+        <FetchFromPasswordManager onCard={setCode} />
         <KeyProblemBox reason={reason} />
         <ProblemText reason={reasonOf(checked)} />
         <Button

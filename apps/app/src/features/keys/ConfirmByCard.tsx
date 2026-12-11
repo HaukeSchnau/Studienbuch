@@ -7,6 +7,7 @@ import { Keyboard } from "react-native";
 import { ProblemText, reasonOf } from "../account/AccountForm.tsx";
 import { CardCodeField, KeyProblem, keyReasonOf } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
+import { FetchFromPasswordManager } from "./PasswordManagerButtons.tsx";
 import { useTypedCode } from "./RecoveryCodeScreen.tsx";
 
 /**
@@ -43,6 +44,7 @@ export function ConfirmByCard({
         readOnly={result.waiting}
         invalid={Option.isSome(keyReason) || result.pipe(reasonOf, Option.isSome)}
       />
+      <FetchFromPasswordManager onCard={setCode} />
       <KeyProblem reason={keyReason} />
       <ProblemText reason={reasonOf(result)} />
       <Button
