@@ -615,6 +615,12 @@ const courseOf = (command: Command.Any) =>
     ? command.args.course
     : undefined;
 
+/** A choice of a course the school doesn't offer, as a forged push carries it. */
+const forged = { notebook: "nb-lena", school: "igs", course: "gone" };
+
+/** The device's waiting commands as a push sends them. */
+const sent = Effect.map(Outbox.pending, (pending) => pending.map(Outbox.asMutate));
+
 /** Applies every command as a server that counts 9 commands under the client id. */
 const ahead: Scripted.PushAnswer = (request) =>
   Effect.succeed({
@@ -1018,6 +1024,93 @@ describe("SyncClient.replicate client ids", () => {
           expect((yield* Outbox.meta).clientId, driver).not.toBe(clientId);
         }),
       ),
+  );
+
+  it.effect(
+    "a command the server applied after one it holds as another's settles, and only that one goes again",
+    () =>
+      onEachDevice((driver) =>
+        Effect.gen(function* () {
+          const sync = yield* SyncClient.Service;
+          yield* enrolled;
+          const handles = [yield* choose("ma"), yield* choose("de")];
+          const { clientId } = yield* Outbox.meta;
+          const [first, second] = yield* sent;
+
+          if (first === undefined || second === undefined) return yield* Effect.die("No commands");
+          const reason = yield* encodeReason(Notes.NotOffered.make({ course: "gone" }));
+
+          // A push carried a forged #1, which the server refused, and the device's #2, which it
+          // applied. Its answer never arrived, and the device's #1 is another command than the
+          // server's.
+          const server = Scripted.logged();
+
+          server.hold(clientId, {
+            command: { ...first, args: forged },
+            outcome: Protocol.Rejected.make({ mutationId: 1, reason }),
+          });
+
+          server.hold(clientId, {
+            command: second,
+            outcome: Protocol.Applied.make({ mutationId: 2 }),
+          });
+
+          expect(yield* sync.replicate(server.remote), driver).toBe("idle");
+          expect(server.applied().map(courseOf), driver).toEqual(["de", "ma"]);
+          expect(server.pushes.at(-1)?.clientId, driver).not.toBe(clientId);
+          expect(server.pushes.at(-1)?.commands.map(courseOf), driver).toEqual(["ma"]);
+
+          expect(
+            yield* Effect.forEach(handles, (each) => each.confirmed, { concurrency: 1 }),
+            driver,
+          ).toEqual([undefined, undefined]);
+
+          expect(yield* Outbox.pending, driver).toEqual([]);
+        }),
+      ),
+  );
+
+  it.effect("a command the server applied settles though one push of it arrived altered", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* enrolled;
+        const handle = yield* choose("ma");
+        const { clientId } = yield* Outbox.meta;
+        const [first] = yield* sent;
+
+        if (first === undefined) return yield* Effect.die("No command");
+
+        // The server applied #1, and the device lost the answer. The first push of it again
+        // arrives with other arguments, which the server takes for another command under #1.
+        const server = Scripted.logged();
+        server.hold(clientId, {
+          command: first,
+          outcome: Protocol.Applied.make({ mutationId: 1 }),
+        });
+
+        const remote: Replication.Remote = {
+          ...server.remote,
+          push: (request) =>
+            server.remote.push(
+              server.pushes.length > 0
+                ? request
+                : {
+                    ...request,
+                    commands: request.commands.map((command) =>
+                      command._tag === "Mutate" ? { ...command, args: forged } : command,
+                    ),
+                  },
+            ),
+        };
+
+        expect(yield* sync.replicate(remote), driver).toBe("idle");
+        expect(server.applied().map(courseOf), driver).toEqual(["ma"]);
+        expect((yield* Outbox.meta).clientId, driver).toBe(clientId);
+        expect(yield* handle.confirmed, driver).toBeUndefined();
+        expect(yield* Outbox.pending, driver).toEqual([]);
+      }),
+    ),
   );
 
   it.effect("a push that moves nothing ends the round", () =>
