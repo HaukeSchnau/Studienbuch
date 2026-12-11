@@ -1,6 +1,6 @@
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { describe, expect, layer } from "@effect/vitest";
+import { describe, expect, it, layer } from "@effect/vitest";
 import { Postgres18 } from "@stu/sync/testing";
 import * as PgDrizzle from "drizzle-orm/effect-postgres";
 import * as Context from "effect/Context";
@@ -67,6 +67,21 @@ const iosPhone = {
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
+describe("acceptsBrotli", () => {
+  it.each([
+    ["gzip, deflate, br", true],
+    ["zstd, br, gzip", true],
+    ["BR;q=0.5", true],
+    ["*", true],
+    ["gzip", false],
+    ["br;q=0", false],
+    ["*, br;q=0", false],
+    [undefined, false],
+  ])("%s takes Brotli: %s", (header, takes) => {
+    expect(Updates.acceptsBrotli(header)).toBe(takes);
+  });
+});
+
 describe.skipIf(Postgres18.socket === null)("Updates", () => {
   layer(server, { excludeTestServices: true })((it) => {
     it.effect(
@@ -119,6 +134,48 @@ describe.skipIf(Postgres18.socket === null)("Updates", () => {
         });
         expect((yield* get("..%2Fios%2Fmanifest.json")).status).toBe(404);
         expect((yield* get("ffffffffffffffffffffffffffffffff")).status).toBe(404);
+      }),
+    );
+
+    it.effect("sends a bundle as Brotli to a phone that takes it, and plain to others", () =>
+      Effect.gen(function* () {
+        const client = yield* HttpClient.HttpClient;
+        const release = yield* Release.load((yield* Served).dir);
+
+        const bundle = [...release.assets].find(([, { contentType }]) =>
+          contentType.startsWith("application/javascript"),
+        )?.[0];
+
+        const get = (key: string, acceptEncoding: string | undefined) =>
+          Effect.flatMap(
+            client.get(`/api/updates/assets/${key}`, {
+              headers: acceptEncoding === undefined ? {} : { "accept-encoding": acceptEncoding },
+            }),
+            (response) =>
+              Effect.map(response.arrayBuffer, (body) => ({
+                encoding: response.headers["content-encoding"],
+                vary: response.headers["vary"],
+                length: Number(response.headers["content-length"]),
+                body: text(new Uint8Array(body)),
+              })),
+          );
+
+        const ios = yield* get(bundle ?? "", "gzip, deflate, br");
+        const android = yield* get(bundle ?? "", "zstd, br, gzip");
+        const plain = yield* get(bundle ?? "", "gzip");
+        const font = yield* get("d1ea1496f9057eb392d5bbf3732a61b7", "br");
+
+        // The client undoes the Brotli, as a phone's HTTP stack does.
+        expect([ios.encoding, android.encoding, plain.encoding, font.encoding]).toEqual([
+          "br",
+          "br",
+          undefined,
+          undefined,
+        ]);
+        expect(new Set([ios.body, android.body, plain.body]).size).toBe(1);
+        expect(ios.length).toBeLessThan(plain.length);
+        expect([ios.vary, plain.vary]).toEqual(["accept-encoding", "accept-encoding"]);
+        expect(font.body).toBe("a font");
       }),
     );
 

@@ -13,6 +13,7 @@ import { Signing } from "./Signing.ts";
 import { UpdatesTesting } from "./UpdatesTesting.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- an EC key, which Signing must refuse
 import * as NodeCrypto from "node:crypto";
+import * as NodeZlib from "node:zlib";
 
 const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(Release.Manifest));
 
@@ -63,6 +64,7 @@ layer(NodeServices.layer)("Signing", (it) => {
       const crypto = yield* Crypto.Crypto;
       const { dir, exportDir } = yield* UpdatesTesting.signedRelease;
       const release = yield* Release.load(dir);
+      const ios = yield* decodeManifest(text(release.updates.ios.manifest.body));
       const android = yield* decodeManifest(text(release.updates.android.manifest.body));
 
       const sha256 = (file: string) =>
@@ -82,6 +84,7 @@ layer(NodeServices.layer)("Signing", (it) => {
         metadata: android.metadata,
         createdAt: android.createdAt,
         served: [...release.assets.keys()].length,
+        brotli: [...release.assets].flatMap(([key, { brotli }]) => (brotli ? [key] : [])),
       }).toEqual({
         runtimes: ["ios-runtime-1", "android-runtime-1"],
         launchHash: yield* sha256("_expo/static/js/android/index-3c4d.hbc"),
@@ -103,11 +106,21 @@ layer(NodeServices.layer)("Signing", (it) => {
         createdAt: "2026-12-11T17:00:00.000Z",
         // Two bundles, and the png both platforms share once.
         served: 4,
+        // Only the bundles shrink, and the hash stays over their plain bytes.
+        brotli: [ios.launchAsset.key, android.launchAsset.key],
       });
 
-      expect(yield* fs.readFileString(release.assetPath(android.launchAsset.key))).toBe(
-        "android bytecode",
+      const plain = yield* fs.readFile(release.assetPath(android.launchAsset.key));
+
+      const packed = yield* fs.readFile(
+        release.assetPath(Release.compressed(android.launchAsset.key)),
       );
+
+      expect([text(plain), text(NodeZlib.brotliDecompressSync(packed))]).toEqual([
+        "android bytecode ".repeat(64),
+        "android bytecode ".repeat(64),
+      ]);
+      expect(packed.length).toBeLessThan(plain.length);
     }).pipe(Effect.scoped),
   );
 

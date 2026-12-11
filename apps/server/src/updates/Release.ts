@@ -6,8 +6,9 @@ import * as Schema from "effect/Schema";
 export * as Release from "./Release.ts";
 
 // A release's over-the-air updates as `sign-updates` writes them and `serve --updates` reads them
-// (ADR 0041): every file of either update in `assets/<key>`, and per platform the manifest and the
-// rollBackToEmbedded directive as the exact bytes their signatures cover (`files`).
+// (ADR 0041): every file of either update in `assets/<key>`, beside it its Brotli copy where that
+// is smaller (`compressed`), and per platform the manifest and the rollBackToEmbedded directive as
+// the exact bytes their signatures cover (`files`).
 
 export const Platform = Schema.Literals(["ios", "android"]);
 
@@ -57,6 +58,9 @@ export const files = (platform: Platform, document: "manifest" | "rollback") => 
   signature: `${platform}/${document}.signature`,
 });
 
+/** Where `assets/<key>`'s Brotli copy lives. The manifest's hash stays over the plain bytes. */
+export const compressed = (key: string) => `${key}.br`;
+
 /** A signed document as the server answers it: its bytes and its `expo-signature` value. */
 export interface Signed {
   readonly body: Uint8Array;
@@ -69,10 +73,16 @@ export interface Update {
   readonly rollback: Signed;
 }
 
+/** A file the server may send, and whether a Brotli copy sits beside it. */
+export interface Served {
+  readonly contentType: string;
+  readonly brotli: boolean;
+}
+
 export interface Loaded {
   readonly updates: Readonly<Record<Platform, Update>>;
-  /** Every key either manifest names, with the content type to serve it with. */
-  readonly assets: ReadonlyMap<string, string>;
+  /** Every key either manifest names. */
+  readonly assets: ReadonlyMap<string, Served>;
   readonly assetPath: (key: string) => string;
 }
 
@@ -112,15 +122,30 @@ export const load = Effect.fn("Release.load")(function* (dir: string) {
   const ios = yield* update("ios");
   const android = yield* update("android");
 
-  const assets = new Map(
+  const assetPath = (key: string) => path.join(dir, "assets", key);
+
+  const named = new Map(
     [ios.parsed, android.parsed].flatMap((manifest) =>
       [manifest.launchAsset, ...manifest.assets].map((asset) => [asset.key, asset.contentType]),
+    ),
+  );
+
+  // Releases signed before the Brotli copies have none, and are served plain.
+  const assets = new Map(
+    yield* Effect.forEach(
+      named,
+      ([key, contentType]) =>
+        Effect.map(
+          fs.exists(assetPath(compressed(key))),
+          (brotli) => [key, { contentType, brotli } satisfies Served] as const,
+        ),
+      { concurrency: 1 },
     ),
   );
 
   return {
     updates: { ios: ios.update, android: android.update },
     assets,
-    assetPath: (key) => path.join(dir, "assets", key),
+    assetPath,
   } satisfies Loaded;
 });
