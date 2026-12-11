@@ -117,11 +117,12 @@ export function Datenschutz() {
       </p>
       <p>
         Die dritte Grenze betrifft nur die App im Browser, und wir beheben sie vor dem öffentlichen
-        Start: Im Browser speichert die App Ihre Einträge und die Schlüssel Ihres Studienbuchs
-        derzeit unverschlüsselt im Speicher des Browsers. Wer Zugriff auf Ihr Browserprofil hat,
-        kann sie lesen. Nutzen auch andere den Computer, wählen Sie bei der Anmeldung „Öffentlicher
-        Computer“. Dann speichert die App nichts auf diesem Computer. Die Apps für iPhone und
-        Android speichern ihre Daten verschlüsselt.
+        Start. Auch dort speichert die App Ihre Einträge und die Schlüssel Ihres Studienbuchs
+        verschlüsselt. Den Schlüssel dazu verwahrt aber der Browser selbst in Ihrem Browserprofil.
+        Wer eine vollständige Kopie dieses Profils hat, kann Ihre Einträge deshalb lesen. Nutzen
+        auch andere den Computer, wählen Sie bei der Anmeldung „Öffentlicher Computer“. Dann
+        speichert die App nichts auf diesem Computer. Die Apps für iPhone und Android verwahren den
+        Schlüssel im geschützten Schlüsselspeicher des Geräts.
       </p>
 
       <h3>Verarbeitete Daten</h3>
