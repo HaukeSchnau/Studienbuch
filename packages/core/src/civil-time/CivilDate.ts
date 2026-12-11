@@ -22,6 +22,10 @@ export const addDays = (date: CivilTime.PlainDate, days: number): CivilTime.Plai
 export const addMonths = (date: CivilTime.PlainDate, months: number): CivilTime.PlainDate =>
   PlainDateFns.addMonths(date, months);
 
+/** Days from `from` to `to`, negative when `to` is earlier. */
+export const daysUntil = (from: CivilTime.PlainDate, to: CivilTime.PlainDate): number =>
+  PlainDateFns.diffDays(from, to);
+
 /** 1 for Monday to 7 for Sunday. */
 export const dayOfWeek = (date: CivilTime.PlainDate): number => PlainDateFns.dayOfWeek(date);
 
