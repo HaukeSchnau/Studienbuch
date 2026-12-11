@@ -45,6 +45,9 @@ const sentences = {
   // The device refuses this itself when a mutator gives rows of two tables one id, which is a bug.
   "SyncClient.IdTaken":
     "Diese Änderung hätte einen anderen Eintrag überschrieben, weil die App beiden dieselbe ID gibt. Das ist ein Fehler in der App.",
+  // The device decides this itself for an old change whose record the server deleted after 90 days.
+  "SyncClient.OutcomeUnknown":
+    "Diese Änderung ist schon älter, und der Server weiß nicht mehr, ob er sie übernommen hat. Prüf den Eintrag und mach die Änderung noch einmal, wenn sie fehlt.",
   // On the sign-in screen, after the device wiped itself.
   "Sync.DeviceRevoked":
     "Dieses Gerät wurde auf einem anderen Gerät entfernt. Seine Daten wurden gelöscht.",

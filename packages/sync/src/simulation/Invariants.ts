@@ -7,6 +7,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { SealedRow } from "@stu/e2ee";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -565,6 +566,8 @@ export interface Processed {
    * shows the first as a refusal and counts the second as applied.
    */
   readonly empty: boolean;
+  /** `Compaction` deleted the entry, and this is the copy `Forget` kept. */
+  readonly forgotten: boolean;
 }
 
 /** The arguments the command log kept, when it could read them. */
@@ -612,7 +615,10 @@ export const serverLog = Effect.fn("Invariants.serverLog")(function* (
   clientId: string,
   forgotten: ReadonlyArray<Entry>,
 ) {
-  const rows = [...forgotten, ...(yield* entries)]
+  const rows = [
+    ...forgotten.map((row) => ({ ...row, forgotten: true })),
+    ...(yield* entries).map((row) => ({ ...row, forgotten: false })),
+  ]
     .filter((row) => row.client_id === clientId)
     .sort((left, right) => left.mutation_id - right.mutation_id);
 
@@ -635,6 +641,7 @@ export const serverLog = Effect.fn("Invariants.serverLog")(function* (
             refused,
             content: empty ? emptySeal(row.at) : sealed(row.at),
             empty,
+            forgotten: row.forgotten,
           } satisfies Processed;
         }
 
@@ -645,17 +652,26 @@ export const serverLog = Effect.fn("Invariants.serverLog")(function* (
             ? yield* contentOf(row.name, row.version, detail.value.args)
             : `${row.name}@${row.version} unreadable ${row.detail}`;
 
-        return { mutationId: row.mutation_id, refused, content, empty: false } satisfies Processed;
+        return {
+          mutationId: row.mutation_id,
+          refused,
+          content,
+          empty: false,
+          forgotten: row.forgotten,
+        } satisfies Processed;
       }),
     { concurrency: 1 },
   );
 }, Effect.orDie);
 
+const decodeOutcomeUnknown = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Refusal.OutcomeUnknown),
+);
+
 /**
- * Nothing is lost: the outbox is empty with no replay due, the server processed each of the
- * client's commands once and in order, applied every one the device counts as applied, of which
- * only `deletes` may go out empty, and recorded every refusal the device shows with its reason, but
- * dismissed ones and the device's own verdicts on sealed commands, which went out as empty `Seal`s.
+ * Nothing is lost: an empty outbox, each command processed once and in order, applied as the device
+ * counts it (only `deletes` may go out empty), and every refusal shown with its reason, but dismissed
+ * ones, the device's own verdicts that went out as empty `Seal`s, and forgotten ids it can't know.
  */
 export const nothingLost = (
   place: string,
@@ -684,6 +700,16 @@ export const nothingLost = (
 
   const byId = new Map(log.map((entry) => [entry.mutationId, entry]));
 
+  // Whatever the server did with a command whose record it forgot, the device may show it as not
+  // taken. On any other id that verdict is a bug, and the comparison below shows it.
+  const unknown = new Set(
+    device.refused.flatMap(({ mutationId, reason }) =>
+      Option.isSome(decodeOutcomeUnknown(reason)) && byId.get(mutationId)?.forgotten === true
+        ? [mutationId]
+        : [],
+    ),
+  );
+
   for (const { mutationId, name, content } of device.applied) {
     const logged = byId.get(mutationId);
     const wroteNothing = logged?.empty === true && deletes.has(name);
@@ -701,7 +727,9 @@ export const nothingLost = (
 
   const refusedOnServer = log
     .flatMap((entry) =>
-      entry.refused === undefined || dismissed.has(entry.mutationId)
+      entry.refused === undefined ||
+      dismissed.has(entry.mutationId) ||
+      unknown.has(entry.mutationId)
         ? []
         : [`${entry.mutationId} ${entry.refused}`],
     )
@@ -723,7 +751,7 @@ export const nothingLost = (
 
   const refusedOnDevice = device.refused
     .flatMap(({ mutationId, reason }) =>
-      ownVerdicts.has(mutationId) ? [] : [`${mutationId} ${reason}`],
+      ownVerdicts.has(mutationId) || unknown.has(mutationId) ? [] : [`${mutationId} ${reason}`],
     )
     .join(", ");
 

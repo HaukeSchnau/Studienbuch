@@ -78,7 +78,8 @@ export type MutateError<E> =
   | Refusal.InvalidArgs
   | Refusal.TooLarge
   | Refusal.BadEnvelope
-  | Refusal.Device;
+  | Refusal.Unreadable
+  | Refusal.IdTaken;
 
 export interface Status {
   /** Whether the engine has a connection to the server. */

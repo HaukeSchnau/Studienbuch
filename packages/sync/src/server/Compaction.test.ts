@@ -24,9 +24,19 @@ const later = (amount: Partial<DateTime.DateTime.PartsForMath>) => DateTime.add(
 
 type School = Effect.Success<ReturnType<typeof Fixture.school>>;
 
-const push = (account: string, clientId: string, commands: ReadonlyArray<Command.Any>) =>
+const push = (
+  account: string,
+  clientId: string,
+  commands: ReadonlyArray<Command.Any>,
+  protocol = contract.protocol,
+) =>
   Effect.flatMap(Push.Service, (service) =>
-    service.push(account, { clientId, syncEpoch: null, contract, commands }),
+    service.push(account, {
+      clientId,
+      syncEpoch: null,
+      contract: { ...contract, protocol },
+      commands,
+    }),
   );
 
 const pull = (
@@ -221,12 +231,19 @@ describe.skipIf(Postgres18.socket === null)("Compaction on PostgreSQL 18", () =>
         yield* Compaction.forget(later({ days: 90 }));
         expect([yield* logged(phone), yield* logged(tablet)]).toEqual([[], []]);
 
-        // Back, the phone settles 2 and 3 as applied: nothing runs twice, and the refusal of 2 it
-        // never picked up is gone with its entry.
+        // Back, the phone learns that the server forgot 2 and 3, which it answered before the day
+        // 89 days ago. The refusal of 2 it never picked up is gone with its entry, and nothing
+        // runs twice.
         const back = yield* pull(account, phone, 1);
-        expect([back.lastMutationId, back.refusals]).toEqual([3, []]);
+
+        expect([back.lastMutationId, back.refusals, back.forgotten]).toEqual([
+          3,
+          [],
+          { through: 3, before: Compaction.forgottenBefore(start) },
+        ]);
+
         expect(outcomes(yield* push(account, phone, [enroll(2, world, ["bio"])]))).toBe(
-          "2 Applied",
+          "2 Forgotten",
         );
 
         // Twelve months without contact is the limit, whatever the device left unsettled, and no
@@ -289,32 +306,106 @@ describe.skipIf(Postgres18.socket === null)("Compaction on PostgreSQL 18", () =>
       }),
     );
 
-    it.effect("a command sent again after its entry went counts as applied", () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const world = yield* Fixture.school("rewound");
-        const phone = "rewound-phone";
-        const { account } = world.lena;
-        const commands = [enroll(1, world, ["ma"]), enroll(2, world, ["de"])];
-        yield* push(account, phone, commands);
-        yield* pull(account, phone, 2);
-        yield* sql`update sync_client set seen_on = '1969-06-01' where id = ${phone}`;
+    it.effect(
+      "a command sent again after its entry went is forgotten, or applied for protocol 2",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const world = yield* Fixture.school("rewound");
+          const phone = "rewound-phone";
+          const { account } = world.lena;
+          const commands = [enroll(1, world, ["ma"]), enroll(2, world, ["de"])];
+          yield* push(account, phone, commands);
+          yield* pull(account, phone, 2);
+          yield* sql`update sync_client set seen_on = '1969-06-01' where id = ${phone}`;
 
-        // Before the entries go, the same bytes are a duplicate, and the push counts as contact.
-        expect(yield* tagged(push(account, phone, commands), outcomes)).toBe(
-          "1 Applied, 2 Applied",
-        );
+          // Before the entries go, the same bytes are a duplicate, and the push counts as contact.
+          expect(yield* tagged(push(account, phone, commands), outcomes)).toBe(
+            "1 Applied, 2 Applied",
+          );
 
-        const seen = yield* sql<{ readonly seenOn: string }>`
+          const seen = yield* sql<{ readonly seenOn: string }>`
           select seen_on::text as "seenOn" from sync_client where id = ${phone}
         `;
 
-        expect(seen).toEqual([{ seenOn: "1970-01-01" }]);
+          expect(seen).toEqual([{ seenOn: "1970-01-01" }]);
 
-        yield* Compaction.forget(later({ days: 90 }));
-        expect(yield* tagged(push(account, phone, commands), outcomes)).toBe(
-          "1 Applied, 2 Applied",
-        );
+          yield* Compaction.forget(later({ days: 90 }));
+
+          // The push stops at the first forgotten id, so a new command behind it waits until the
+          // device has decided what became of the old ones.
+          const fresh = enroll(3, world, ["de", "en"]);
+          const forgotten = yield* push(account, phone, [...commands, fresh]);
+          expect([outcomes(forgotten), forgotten.lastMutationId]).toEqual(["1 Forgotten", 2]);
+
+          // An app one release back can't read `Forgotten`, and keeps the answer it had before.
+          expect(yield* tagged(push(account, phone, commands, 2), outcomes)).toBe(
+            "1 Applied, 2 Applied",
+          );
+
+          const after = yield* pull(account, phone, 0);
+          expect(after.forgotten).toEqual({
+            through: 2,
+            before: Compaction.forgottenBefore(start),
+          });
+        }),
+    );
+
+    it.effect(
+      "a client's entries go as a prefix, though a clock that stepped back dated them",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const world = yield* Fixture.school("stepped");
+          const phone = "stepped-phone";
+          const { account } = world.lena;
+
+          yield* push(account, phone, [
+            enroll(1, world, ["ma"]),
+            enroll(2, world, ["de"]),
+            enroll(3, world, ["en"]),
+          ]);
+
+          // The server's clock ran a day ahead for #1, and was set right before #2.
+          yield* sql`
+          update command_log set processed_at = ${DateTime.toDateUtc(later({ days: 1 }))}
+          where client_id = ${phone} and mutation_id = 1
+        `;
+
+          yield* sql`
+          update command_log set processed_at = ${DateTime.toDateUtc(later({ days: 2 }))}
+          where client_id = ${phone} and mutation_id = 3
+        `;
+
+          // #2 is due, so #1 goes with it, and the pull names the gapless range.
+          yield* Compaction.forget(later({ days: 90 }));
+          expect(yield* logged(phone)).toEqual([3]);
+          expect((yield* pull(account, phone, 0)).forgotten?.through).toBe(2);
+        }),
+    );
+
+    it.effect("every entry forget deletes was answered before the instant a pull names", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const world = yield* Fixture.school("bound");
+        const phone = "bound-phone";
+        const { account } = world.lena;
+        const answered = [later({ days: 1, milliseconds: -1 }), later({ days: 1 })];
+
+        yield* push(account, phone, [enroll(1, world, ["ma"]), enroll(2, world, ["de"])]);
+
+        for (const [index, at] of answered.entries()) {
+          yield* sql`
+            update command_log set processed_at = ${DateTime.toDateUtc(at)}
+            where client_id = ${phone} and mutation_id = ${index + 1}
+          `;
+        }
+
+        // The last instant of a day and the first of the next, on the day the first one goes.
+        const now = later({ days: 90, hours: 23 });
+        yield* Compaction.forget(now);
+
+        expect([yield* logged(phone), Compaction.forgottenBefore(now)]).toEqual([[2], answered[1]]);
       }),
     );
 

@@ -31,10 +31,18 @@ export const tombstoneDays = 180;
 const counted = (rows: ReadonlyArray<{ readonly count: number }>) => rows[0]?.count ?? 0;
 
 /**
- * Deletes command log entries `commandDays` after they were answered, with the row writers they
- * name, and devices unseen for `clientMonths`. One transaction per account, which holds it as a
- * command does, so an account deletion waits or comes first, and a push or pull of the device
- * under way leaves its client be.
+ * The instant every entry `forget` deleted by `now` was answered before: the start of the UTC day
+ * `commandDays - 1` days back. A server clock that stepped back dates an entry the prefix takes up
+ * to its step later, which the device's 30-day margin covers (`Outbox.forgottenMargin`).
+ */
+export const forgottenBefore = (now: DateTime.Utc) =>
+  DateTime.startOf(DateTime.subtract(now, { days: commandDays - 1 }), "day");
+
+/**
+ * Deletes command log entries `commandDays` after their answer, with the row writers they name,
+ * and devices unseen for `clientMonths`. A client's entries go as a prefix, so `Pull` names the
+ * forgotten ids as a range. One transaction per account, held as a command holds it, so a deletion
+ * or a push of the device under way waits or comes first.
  */
 export const forget = Effect.fn("Compaction.forget")(function* (now: DateTime.Utc) {
   const sql = yield* SqlClient.SqlClient;
@@ -57,10 +65,15 @@ export const forget = Effect.fn("Compaction.forget")(function* (now: DateTime.Ut
 
     // Who last wrote a row is part of the change the entry records.
     const commands = yield* sql<{ readonly count: number }>`
-      with gone as (
-        delete from command_log l using sync_client c
-        where c.account_id = ${account} and l.client_id = c.id
+      with due as (
+        select l.client_id, max(l.mutation_id) as through
+        from command_log l join sync_client c on c.id = l.client_id
+        where c.account_id = ${account}
           and (l.processed_at at time zone 'UTC')::date <= ${answeredBy}::date
+        group by l.client_id
+      ), gone as (
+        delete from command_log l using due d
+        where l.client_id = d.client_id and l.mutation_id <= d.through
         returning l.client_id, l.mutation_id
       ), unwritten as (
         update sync_row r set written_by_client = null, written_by_mutation = null

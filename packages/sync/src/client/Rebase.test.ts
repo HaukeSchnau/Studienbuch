@@ -1,0 +1,140 @@
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import type * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import type { Sync } from "../definition/Sync.ts";
+import { Command } from "../protocol/Command.ts";
+import { Devices } from "./fixture/Devices.ts";
+import { Notes } from "./fixture/Notes.ts";
+import type { Outbox } from "./Outbox.ts";
+import { Rebase } from "./Rebase.ts";
+
+/** The server's rows as the device last pulled them, and one row it holds unopened. */
+const pulled = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`
+    insert into base_row (space, tbl, id, version, data) values
+      ('nb-lena', 'Note', 'n1', 3, '{"title":"Mathe"}'),
+      ('nb-lena', 'Note', 'n2', 4, '{"done":true,"title":"Bio"}'),
+      ('nb-lena', 'Note', 'n4', 6, '{"title":"Kunst"}'),
+      ('nb-lena', 'Choice', 'ma', 2, '{"course":"ma"}'),
+      ('igs', 'Course', 'ma', 1, '{"name":"Mathe"}')
+  `;
+  yield* sql`
+    insert into sync_sealed_row (space, id, version, tbl, envelope, ct) values
+      ('nb-lena', 'n1', 3, 'Note', null, null),
+      ('nb-lena', 'n2', 4, 'Note', null, null),
+      ('nb-lena', 'n4', 6, 'Note', null, null),
+      ('nb-lena', 'n3', 5, null, '{"format":9}', x'00')
+  `;
+  // The overlay of a command still waiting, which `holds` must leave as it found it.
+  yield* sql`insert into pending_row (space, tbl, id, data) values ('nb-lena', 'Note', 'n1', null)`;
+});
+
+/** A command among the ids the server forgot, as the outbox holds it. */
+const forgotten = (
+  mutator: Sync.AnyMutator,
+  args: Schema.Json,
+  writes: ReadonlyArray<Outbox.Draft> | null = null,
+): Outbox.Command => ({
+  mutationId: 1,
+  name: mutator.name,
+  version: mutator.version,
+  args,
+  at: 0,
+  mode: mutator.mode,
+  writes,
+  failure: null,
+  sealed: null,
+});
+
+const note = (id: string) => ({ notebook: "nb-lena", id });
+
+const rename = (id: string, title: string) => forgotten(Notes.rename, { ...note(id), title });
+
+interface Case {
+  readonly command: Outbox.Command;
+  /** The device's later forgotten commands that the rows hold. */
+  readonly after?: ReadonlyArray<Outbox.Command>;
+  readonly held: boolean;
+}
+
+const cases = {
+  "a patch whose value the row holds": { command: rename("n1", "Mathe"), held: true },
+  "a patch whose value the row lacks": { command: rename("n1", "Neu"), held: false },
+  // Another device ticked the note off since, which the rename leaves alone.
+  "a patch after another field changed": { command: rename("n2", "Bio"), held: true },
+  // The device renamed the note twice, and the rows hold the second.
+  "a patch the device's own later patch replaced": {
+    command: rename("n1", "Alt"),
+    after: [rename("n1", "Mathe")],
+    held: true,
+  },
+  // The later rename fails once the delete ran, so the rows still lack the delete.
+  "a delete a later held command can't follow": {
+    command: forgotten(Notes.remove, note("n2")),
+    after: [rename("n2", "Bio")],
+    held: false,
+  },
+  // Only this command makes n2, so the row exists because it ran, though the title changed since
+  // and the notebook is full, which the mutator checks before its insert.
+  "a create whose row exists, edited since": {
+    command: forgotten(Notes.create, { ...note("n2"), title: "Alt" }, [
+      {
+        space: "nb-lena",
+        table: "Note",
+        id: "n2",
+        data: `{"title":"Alt"}`,
+        base: Command.Absent.make({}),
+      },
+    ]),
+    held: true,
+  },
+  "a delete of a row that is gone": { command: forgotten(Notes.remove, note("n9")), held: true },
+  "a delete of a row that is there": { command: forgotten(Notes.remove, note("n1")), held: false },
+  "a readable command whose row holds": {
+    command: forgotten(Notes.choose, { notebook: "nb-lena", school: "igs", course: "ma" }),
+    held: true,
+  },
+  "a refusal on the current rows": {
+    command: forgotten(Notes.choose, { notebook: "nb-lena", school: "igs", course: "de" }),
+    held: false,
+  },
+  // The device can't see n3, so the delete writes nothing here, though the row is on the server.
+  "a row the command last wrote that the device holds unopened": {
+    command: forgotten(Notes.remove, note("n3"), [
+      { space: "nb-lena", table: "Note", id: "n3", data: null, base: Command.Absent.make({}) },
+    ]),
+    held: false,
+  },
+  "a mutator this build lacks": {
+    command: { ...forgotten(Notes.remove, note("n9")), name: "note.archive" },
+    held: false,
+  },
+} satisfies Record<string, Case>;
+
+describe("Rebase.holds", () => {
+  it.effect("says whether the server's rows hold a command's effect, and keeps the overlay", () =>
+    Effect.forEach(
+      Devices.drivers,
+      (driver) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* pulled;
+
+          for (const [name, { command, after = [], held }] of Object.entries<Case>(cases)) {
+            expect(
+              yield* Rebase.holds(Notes.schema, Devices.actor, command, after),
+              `${driver}: ${name}`,
+            ).toBe(held);
+          }
+
+          expect(yield* sql`select space, tbl, id, data from pending_row`, driver).toEqual([
+            { space: "nb-lena", tbl: "Note", id: "n1", data: null },
+          ]);
+        }).pipe(Effect.provide(Devices.database(driver)), Effect.scoped),
+      { concurrency: 1, discard: true },
+    ),
+  );
+});
