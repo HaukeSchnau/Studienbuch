@@ -1,0 +1,5 @@
+# A new card counts once typed back
+
+Status: accepted 2026-12-10 ([D97](https://files.schnau.dev/html/studienbuch-roadmap/#D97) Q7)
+
+[ADR 0030](0030-accounts-without-an-email-address.md) let a new Notfallkarte of an account without an email address retire the old card at once, with its login and wrappers, and sign out the account's other sessions. For such an account the card is the only way in, so a new code copied down wrong left the account without a working card, which the student would find out only after losing their devices. Now the server stages the new card for the session that made it, where it signs in nowhere and opens nothing, and the old card keeps working. Only once the student typed the new card back on that device does the server make it the account's card, retire the old one and sign out the other sessions. A student who leaves the read-back, or goes offline, loses nothing. The staging needs a fresh sign-in, so the confirmation doesn't, however long the writing down took. After a lost answer the typed card confirms again unchanged. An email account's new card still counts at once, without a read-back (D60).
