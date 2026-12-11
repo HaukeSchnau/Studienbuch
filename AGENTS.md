@@ -56,11 +56,15 @@ The domain. UI copy is German, code is English:
 | Fach, Kurs          | `Subject`, `Course`     | Mathematik; a lasting teaching group such as "MA23"                                              |
 | Kurswahl            | `Enrollment`            | The courses a student takes in one term                                                          |
 | Stunde (im Plan)    | `Lesson`                | One dated lesson with teacher, room and any change                                               |
+| Klausur             | `Exam`                  | One dated exam of a course, such as a Klausur or a Lernkontrolle, without who sits it            |
 | Vertretung, Entfall | `ChangeKind`            | What changed about a lesson                                                                      |
 | Stand               | `ImportStatus`          | When the school data was last imported                                                           |
 | Mein Studienbuch    | `Notebook`              | A student's personal space at one school                                                         |
 | Hausaufgabe         | `Homework`              | A task for a course with a due date                                                              |
 | Note                | `Grade`                 | One grade: Klausur (`Written`), mündlich (`Oral`) or Gesamtnote (`Overall`)                      |
+| Prüfungsfach        | `ExamSubjects`          | The subjects a student takes as P1 to P5. P1 and P2 count twice in a Schnitt in Jg. 12 and 13    |
+| Kursstand, Schnitt  | `Standing`              | A course's Stand: its confirmed Gesamtnote, else an ≈ estimate. Schnitt: the mean over courses   |
+| Abiturschnitt       | `Abitur`                | Where the Q-phase Stände lead: Block I, Block II and the Durchschnittsnote, marked ≈             |
 | Fehltag             | `Absence`               | One reported day of absence with its courses and reason                                          |
 | Unterschrift        | `Signature`             | A drawing captured on the student's device. It proves nothing about identity                     |
 | Konto, Zugangscode  | `Account`, `AccessCode` | A login, and the one-time code that grants it a school                                           |
@@ -111,8 +115,8 @@ devenv on localhost is the dev environment, one instance per worktree ([ADR 0006
 An empty database is a bad test.
 
 - The demo school: `prepare` seeds it deterministically when `STUDIENBUCH_DEMO_SCHOOL=seed`, with personas: two students, and later a teacher and a parent. On dev instances and previews, the welcome and sign-in screens show "Anmelden als Lena" and "Anmelden als Tom", which sign in without a password. The server decides: the app shows them when `System.info` names a development or preview server, and `Demo.signIn` refuses on every other. On beta the personas sign in with the demo password only.
-- The import runs against an anonymized WebUntis corpus that lives outside this public repository. Real WebUntis data stays out of the tree. `vp run import:eval` in `apps/server` measures an import against a corpus; by default it uses TinySchool, an invented school in the tree that every pull request runs on. `--corpus synthetic` measures the synthetic school, generated from the aggregates in `src/import/synthetic/calibration.json`; once a school signs an AVV, it is the realistic data agents work on (D112). CI's `import-eval-synthetic` step gates it against `baseline.json`, and `import-eval` also measures every import change on the pinned real corpus, which `calder check` can't read, so before pushing an import change run `vp run corpus:fetch --pinned` and `vp run import:eval --corpus pinned --against baseline` there. A change that moves a number updates `baseline.json` in the same commit (`--against baseline --json src/import/evaluation/baseline.json`, once per corpus).
-- E2E tests create their own school per run, so they can run against previews and beta without a reset.
+- The import runs against an anonymized WebUntis corpus that lives outside this public repository. Real WebUntis data stays out of the tree. `vp run import:eval` in `apps/server` measures an import against a corpus; by default it uses TinySchool, an invented school in the tree that every pull request runs on. `--corpus synthetic` measures the synthetic school, generated from the aggregates in `src/import/synthetic/calibration.json`; once a school signs an AVV, it is the realistic data agents work on (D112). CI's `import-eval-synthetic` step gates every pull request against `baseline.json`. `import-eval` measures the pinned real corpus only on pushes to main and every night, and neither a pull request nor `calder check` runs it, so before pushing an import change run `vp run corpus:fetch --pinned` and `vp run import:eval --corpus pinned --against baseline` there. A regression it finds fails main's run. A change that moves a number updates `baseline.json` in the same commit (`--against baseline --json src/import/evaluation/baseline.json`, once per corpus).
+- E2E tests (`apps/e2e`, [docs/internals/e2e.md](docs/internals/e2e.md)) create their own school per run with the `Dev` RPCs, so they run against any preview or dev instance without a reset. Beta answers no `Dev` RPC, so they don't run there.
 
 ## Verifying
 
@@ -132,7 +136,7 @@ Agents work through pull requests ([ADR 0008](docs/adr/0008-agents-work-through-
 - Work in your own jj workspace. Pull `main` with `jj-pull main` before you start and again during long tasks. Your brief names the files you own; when parallel packages run, ownership is exclusive.
 - Commit with conventional titles in plain language: `fix(app): a refused homework entry keeps its reason`. The body says the problem in a sentence or two, then how you fixed it.
 - Push a bookmark to Gitea (`origin`, git.schnau.dev) and open the PR there with `tea`. GitHub is a mirror for outside contributors.
-- A PR that changes what a user sees links its preview and shows before and after screenshots.
+- A PR that changes what a user sees links its preview and shows before and after screenshots. At most six previews run. When they are all taken, `preview` passes as skipped with the PRs that hold them, and the PR can merge without one; to get one, rerun `preview` once one of them closes (`calder rerun`). A PR that changes no file the bundle or the stack in `deploy/` reads, such as docs, tests or agent files only, gets no preview.
 - A new or redesigned screen starts from its counterpart in the legacy Flutter app or the old web (`legacy-2026-10`), and its PR shows the two side by side. Departing from the legacy look needs Hauke's OK on that comparison first.
 - The orchestrator merges once checks pass and the preview looks right. Hauke can open any preview and never has to review code.
 - A revert that puts the app back to a tree built before reaches TestFlight and Play only if it also raises the version in `apps/app/package.json`, because Calder reuses the earlier store builds (`.calder/ci.ts`).

@@ -136,15 +136,13 @@ const pausing = Layer.effect(Crypto.Crypto)(
     return {
       ...crypto,
       randomBytes: (size: number) =>
-        Effect.andThen(
-          Effect.flatMap(
-            Ref.modify(pause.armed, (left) => [left > 0, Math.max(0, left - 1)] as const),
-            (stops) =>
-              stops
-                ? Effect.andThen(Queue.offer(pause.held, undefined), Queue.take(pause.release))
-                : Effect.void,
+        Ref.modify(pause.armed, (left) => [left > 0, Math.max(0, left - 1)] as const).pipe(
+          Effect.flatMap((stops) =>
+            stops
+              ? Effect.andThen(Queue.offer(pause.held, undefined), Queue.take(pause.release))
+              : Effect.void,
           ),
-          crypto.randomBytes(size),
+          Effect.andThen(crypto.randomBytes(size)),
         ),
     };
   }),
@@ -954,9 +952,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           );
 
           const finished = (fiber: Fiber.Fiber<unknown, unknown>) =>
-            Effect.map(
-              Effect.timeoutOption(Fiber.await(fiber), "10 seconds"),
-              Option.exists(Exit.isSuccess),
+            Fiber.await(fiber).pipe(
+              Effect.timeoutOption("10 seconds"),
+              Effect.map(Option.exists(Exit.isSuccess)),
             );
 
           expect({

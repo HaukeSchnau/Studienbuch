@@ -1,5 +1,6 @@
 import { Tables } from "@stu/sync/server";
 import {
+  date,
   foreignKey,
   index,
   integer,
@@ -107,4 +108,16 @@ export const accessSignUp = pgTable(
       foreignColumns: [accessReservation.id],
     }).onDelete("cascade"),
   ],
+);
+
+/** The day a school signed its AVV (`ProcessingAgreement`), and who last set or cleared it. */
+export const processingAgreement = pgTable(
+  "processing_agreement",
+  {
+    schoolId: text("school_id").primaryKey(),
+    signedOn: date("signed_on", { mode: "string" }),
+    setBy: text("set_by").notNull(),
+    setAt: timestamp("set_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [foreignKey({ columns: [table.schoolId], foreignColumns: [Tables.space.id] })],
 );

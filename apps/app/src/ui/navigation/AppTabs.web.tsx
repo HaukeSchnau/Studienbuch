@@ -19,6 +19,7 @@ const glyphs = {
   calendar:
     "M5 5.5h14a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1zM4 10h16M8.5 3.5v4M15.5 3.5v4",
   person: "M12 3.5a4 4 0 1 1 0 8a4 4 0 0 1 0-8zM4.5 20c.8-3.8 3.7-6.5 7.5-6.5s6.7 2.7 7.5 6.5z",
+  medal: "M12 3a5.5 5.5 0 1 1 0 11a5.5 5.5 0 0 1 0-11zM9 13.2 7.8 21 12 18.6 16.2 21 15 13.2",
 };
 
 export function AppTabs() {
@@ -50,6 +51,9 @@ export function AppTabs() {
       </TabTrigger>
       <TabTrigger name="(woche)" href="/woche" asChild>
         <TabItem label="Meine Woche" glyph={glyphs.calendar} wide={wide} />
+      </TabTrigger>
+      <TabTrigger name="(noten)" href="/noten" asChild>
+        <TabItem label="Noten" glyph={glyphs.medal} wide={wide} />
       </TabTrigger>
       <TabTrigger name="(profil)" href="/profil" asChild>
         <TabItem label="Profil" glyph={glyphs.person} wide={wide} />
@@ -142,8 +146,9 @@ const styles = StyleSheet.create({
     paddingBottom: Tokens.space.sm,
     cursor: "pointer",
   },
-  // The phone bar shares its width between the tabs, as Android's navigation bar does.
-  barItem: { flex: 1, maxWidth: 168 },
+  // The phone bar shares its width between the tabs, as Android's navigation bar does, so four fit
+  // a 320-point phone.
+  barItem: { flex: 1, minWidth: 0, maxWidth: 168 },
   indicator: {
     width: 64,
     height: 32,

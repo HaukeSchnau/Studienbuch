@@ -184,7 +184,8 @@ const plan: ReadonlyArray<Slot> = [
     students: [s4, s5],
   },
   // Case: `BI` is one course of S2 and S3 that WebUntis books as two lessons, Tuesday's under
-  // `11.1` and Friday's under `12`. A course of each class splits it, and its students choose both.
+  // `11.1` and Friday's under `12`. A course of each class splits it, and its students can choose
+  // only the first, as the app offers the second to grade 12.
   {
     weekday: 2,
     block: 1,

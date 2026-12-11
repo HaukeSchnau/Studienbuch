@@ -1,34 +1,35 @@
 # Accept only valid grade points
 
 Status: accepted
-Platforms: Android, iOS
+Platforms: Android, iOS, web
 Confidence: corroborated
 
 ## Rule
 
-A student can save a grade only when its points are a number from 0 through 15, inclusive; both a
-decimal comma and a decimal point represent the same value.
+A student can save a grade only when its value is on the term's scale (D84): in the Oberstufe 0 to
+15 points, with a half point for a Mitarbeit or a Zwischenstand but not for a Klausur or the
+Zeugnisnote at the term's end, and below it whole marks from 1 to 6.
 
 ## Example
 
-Given the grade-entry sheet is open for a course with no pending edit
-When the student enters points outside the range from 0 through 15
-Then the Save action remains unavailable
-When the student enters `12,5`
-Then the Save action becomes available
+Given the grade sheet is open for a Jahrgang 11 course with no pending edit
+When the student picks Mündlich, 11 and the half point
+Then the sheet shows 11,5 and the Save action becomes available
+When the student switches the kind to Klausur
+Then the half point is gone, the value is 11 and the Save action stays available
 
 ## Evidence contract
 
-| Outcome                                    | Executable evidence                                                                      |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| An out-of-range result cannot be committed | `grade-save-action` exposes its disabled state while `grade-points-field` contains `16`  |
-| A decimal-comma result is accepted         | `grade-save-action` exposes its enabled state while `grade-points-field` contains `12,5` |
+| Outcome                                   | Executable evidence                                                                  |
+| ----------------------------------------- | ------------------------------------------------------------------------------------ |
+| A half point is offered for the Mitarbeit | The "Ein halber Punkt mehr" checkbox is checked and Save is enabled for Mündlich, 11 |
+| A Klausur keeps whole points              | The checkbox is absent and "11 Punkte" stays checked after choosing Klausur          |
 
 ## State
 
-Initial state: A signed-in minor student has one selected course, the device is online, and its grade-entry sheet is open
+Initial state: A signed-in student in Jahrgang 11 has one chosen course, and its grade sheet is open
 Final state: No grade has been saved
-Side effects: Clear the points field before closing the sheet
+Side effects: Cancel the sheet, which drops its draft
 
 ## Sources
 

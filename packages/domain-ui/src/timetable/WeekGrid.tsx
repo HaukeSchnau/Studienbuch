@@ -1,4 +1,5 @@
 import { Card } from "@stu/ui/Card";
+import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -267,19 +268,19 @@ function LessonCell({
             : { backgroundColor: subject[cell.mark.slot].fill },
         ]}
       >
-        <Text
-          variant={wide ? "subhead" : "caption"}
-          weight="bold"
-          maxFontSizeMultiplier={maxScale}
-          numberOfLines={1}
-          ellipsizeMode="clip"
-          style={[
-            { color: ink },
-            off ? [styles.struck, { textDecorationColor: color.danger }] : null,
-          ]}
-        >
-          {name}
-        </Text>
+        <View style={styles.name}>
+          <Text
+            variant={wide ? "subhead" : "caption"}
+            weight="bold"
+            maxFontSizeMultiplier={maxScale}
+            numberOfLines={1}
+            ellipsizeMode="clip"
+            style={{ color: ink }}
+          >
+            {name}
+          </Text>
+          {off ? <View style={[styles.strike, { backgroundColor: ink }]} /> : null}
+        </View>
         {rows.map((row) =>
           row.kind === "details" ? (
             <WideDetails key="details" cell={cell} />
@@ -302,9 +303,18 @@ function LessonCell({
       {floating === undefined || note === undefined ? null : (
         <Note text={note} style={[styles.note, floating]} />
       )}
+      {cell.exam === undefined ? null : (
+        <View style={[styles.exam, { backgroundColor: color.warning, borderColor: color.surface }]}>
+          <Icon name="edit" color={color.surface} size={11} />
+        </View>
+      )}
       {cell.homework === true ? (
         <View
-          style={[styles.homework, { backgroundColor: color.homework, borderColor: color.surface }]}
+          style={[
+            styles.homework,
+            cell.exam === undefined ? null : styles.besideExam,
+            { backgroundColor: color.homework, borderColor: color.surface },
+          ]}
         />
       ) : null}
     </>
@@ -477,6 +487,11 @@ const styles = StyleSheet.create({
   },
   off: { borderWidth: 1.5, borderStyle: "dashed" },
   struck: { textDecorationLine: "line-through", textDecorationStyle: "solid" },
+  name: { alignSelf: "flex-start", maxWidth: "100%" },
+  // React Native 0.88 paints Android's line-through at the font's own thickness, 0.6 dp at the
+  // cell's 12 sp, lost in bold text of the same red; iOS and browsers draw about 1 pt. Once Android
+  // draws that too, textDecorationLine can return. 56% is the middle of Nunito's x-height.
+  strike: { position: "absolute", left: 0, right: 0, top: "56%", height: 1, marginTop: -0.5 },
   soft: { opacity: 0.92 },
   onFill: { color: "#FFFFFF" },
   was: { opacity: 0.75 },
@@ -493,6 +508,18 @@ const styles = StyleSheet.create({
   },
   noteLow: { right: -4, bottom: 6 },
   noteInLine: { alignSelf: "flex-start", marginTop: 1, marginLeft: -3 },
+  // The amber of the exam's pill on the Übersicht, with its pencil.
+  exam: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   homework: {
     position: "absolute",
     top: -3,
@@ -502,6 +529,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     borderWidth: 2,
   },
+  besideExam: { right: 12 },
   spanSlot: { position: "absolute", top: 0, bottom: 0, padding: 2 },
   span: {
     flex: 1,

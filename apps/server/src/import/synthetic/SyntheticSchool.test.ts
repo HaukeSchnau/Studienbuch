@@ -116,6 +116,7 @@ describe("SyntheticSchool", () => {
 
           const chosen = Students.choose(view, inOpening, store, {
             required: joined,
+            accepts: (wanted) => wanted,
             joinedOn: () => joined,
           });
 

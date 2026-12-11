@@ -8,6 +8,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { Sync } from "../definition/Sync.ts";
 import { Command } from "../protocol/Command.ts";
 import { Refusal } from "../protocol/Refusal.ts";
 import type { Tx } from "../transaction/Tx.ts";
@@ -33,14 +34,20 @@ export const tooLarge = (draft: Outbox.Draft) =>
 /**
  * The rows a run wrote, as drafts. `writer` names the waiting command that last wrote a row, so a
  * batch can write one row twice before the server confirmed the first. A row the device can't
- * read refuses the command as `Refusal.Unreadable`.
+ * read refuses the command as `Refusal.Unreadable`, and one whose id a live row of another
+ * encrypted table holds in the device's view as `Refusal.IdTaken`.
  */
 export const drafts = Effect.fnUntraced(function* <E, R>(
+  definition: Sync.Definition,
   written: ReadonlyArray<Tx.Written>,
   writer: (space: string, id: string) => Effect.Effect<Option.Option<number>, E, R>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const result: Array<Outbox.Draft> = [];
+
+  const sealedTables = definition.tables.flatMap((table) =>
+    table.class === "encrypted" ? [table.name] : [],
+  );
 
   for (const row of written) {
     const [pending] = yield* sql<{ readonly data: string | null }>`
@@ -53,6 +60,25 @@ export const drafts = Effect.fnUntraced(function* <E, R>(
 
     if (stored !== undefined && stored.tbl === null) {
       return yield* Refusal.Unreadable.make({ space: row.space, id: row.id });
+    }
+
+    // Only encrypted tables share the server's ids, and naming them makes this a key lookup each.
+    // The table the last pull opened here counts too, as a newer app's table this build lacks.
+    const others = sealedTables.concat(stored?.tbl ?? []).filter((table) => table !== row.table);
+
+    const [taken] =
+      others.length === 0
+        ? []
+        : yield* sql<{ readonly tbl: string }>`
+            select tbl from sync_row_view
+            where space = ${row.space} and ${sql.in("tbl", others)} and id = ${row.id}
+            limit 1
+          `;
+
+    if (taken !== undefined) {
+      const { space, table, id } = row;
+
+      return yield* Refusal.IdTaken.make({ space, id, table, heldBy: taken.tbl });
     }
 
     const earlier = yield* writer(row.space, row.id);
