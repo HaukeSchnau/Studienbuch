@@ -74,7 +74,7 @@ AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/im
 
 - drizzle-kit generates the server's migrations from the Drizzle declarations (`vp run db:generate` in `apps/server`). A hand-written or hand-edited `migration.sql` is a finding.
 - An applied migration never changes. The runner checks hashes and stops `prepare` on a mismatch (`apps/server/src/infra/database/Migrations.ts`). A preview starts over instead, because it holds only the demo school.
-- A new migration sorts after main's newest. CI's `quick-checks` task checks it against main on Gitea (its `migration-order` part) and names the rename.
+- A new migration sorts after main's newest and was generated on top of it. CI's `quick-checks` task checks both against main on Gitea (its `migration-order` part). `vp run migrations:rebase` regenerates a branch's migrations after a rebase; a renamed folder keeps a forked snapshot chain.
 - Migrations expand, then contract. A release adds tables and columns and stops reading the old shape; a later release drops it. Dropping or renaming what the previous release reads breaks rollback.
 - Effect's `cluster_*` tables migrate themselves and stay out of drizzle-kit.
 - Device migrations come from drizzle-kit too. A phone may skip releases and sit offline for weeks, so its migrations run from any older schema and keep the outbox.

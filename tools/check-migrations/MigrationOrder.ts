@@ -1,64 +1,34 @@
-// Migrations apply in name order, and a name starts with drizzle-kit's timestamp. A database that
-// applied main's newest migration and then meets an older name applies it out of order, and a
-// release without it then fails `prepare` there (Migrations.HistoryMismatch).
-const NAME = /^(?<stamp>\d{14})_(?<rest>.+)$/u;
+// `prepare` applies migrations in name order, so an older name after main's newest breaks a
+// rollback (Migrations.HistoryMismatch). drizzle-kit's snapshots must also form one chain: with two
+// leaves, `reconstruct` in Schema.test.ts fails. Renaming a folder fixes the order, not the chain.
 
-/** The name's timestamp in seconds and the rest of the name, or null without a valid timestamp. */
-function parse(name: string) {
-  const { stamp, rest } = NAME.exec(name)?.groups ?? {};
-
-  if (stamp === undefined || rest === undefined) return null;
-
-  const at = Date.parse(
-    `${stamp.slice(0, 4)}-${stamp.slice(4, 6)}-${stamp.slice(6, 8)}T${stamp.slice(8, 10)}:${stamp.slice(10, 12)}:${stamp.slice(12)}Z`,
-  );
-
-  return Number.isNaN(at) ? null : { seconds: at / 1000, rest };
-}
-
-const stampOf = (seconds: number) =>
-  new Date(seconds * 1000).toISOString().replaceAll(/\D/gu, "").slice(0, 14);
-
-export interface Late {
+export interface Snapshot {
   readonly name: string;
-  /** A name after main's newest that keeps this tree's order, or null when the name has no stamp. */
-  readonly rename: string | null;
+  readonly id: string;
+  readonly prevIds: ReadonlyArray<string>;
 }
 
 /**
- * The migrations this tree adds to main's that sort before main's newest, each with a name to
- * rename it to. One that sorts after main's newest stays, unless a renamed one before it would then
- * sort after it.
+ * Whether the migrations this tree adds to main's follow main's newest: each must sort after it,
+ * and each must have been generated on top of the one before it, the first on top of main's newest.
  */
-export function late(local: ReadonlyArray<string>, main: ReadonlyArray<string>) {
-  const onMain = new Set(main);
-  const newest = main.toSorted().at(-1) ?? null;
-  const added = local.filter((name) => !onMain.has(name)).toSorted();
-  const renamed: Array<Late> = [];
+export function follow(added: ReadonlyArray<Snapshot>, newest: Omit<Snapshot, "prevIds"> | null) {
+  const sorted = added.toSorted((a, b) => (a.name < b.name ? -1 : 1));
 
-  if (newest === null) return { newest, late: renamed };
+  if (newest === null) return { late: [], detached: null };
 
-  let floor = newest;
+  const late = sorted.flatMap(({ name }) => (name <= newest.name ? [name] : []));
+  let parent: Omit<Snapshot, "prevIds"> = newest;
 
-  for (const name of added) {
-    if (name > floor) {
-      floor = name;
-      continue;
+  for (const migration of sorted) {
+    if (!migration.prevIds.includes(parent.id)) {
+      return { late, detached: { name: migration.name, parent: parent.name } };
     }
 
-    const before = parse(floor);
-    const own = parse(name);
-
-    if (before === null || own === null) {
-      renamed.push({ name, rename: null });
-      continue;
-    }
-
-    floor = `${stampOf(before.seconds + 1)}_${own.rest}`;
-    renamed.push({ name, rename: floor });
+    parent = migration;
   }
 
-  return { newest, late: renamed };
+  return { late, detached: null };
 }
 
 export * as MigrationOrder from "./MigrationOrder.ts";
