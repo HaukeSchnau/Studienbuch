@@ -213,15 +213,17 @@ function NewPassword({ email }: { readonly email: string }) {
             onPress={() => void submit()}
           />
         )}
-        <ResendCode
-          result={resent}
-          send={() => request(email).then(Exit.isSuccess)}
-          onSent={() => {
-            code.clear();
-            forgetAnswers();
-            unanswered.settle();
-          }}
-        />
+        {/* A spent code's address gets no new one, so only the sign-in tells, or leaving ends it. */}
+        {offering ? null : (
+          <ResendCode
+            result={resent}
+            send={() => request(email).then(Exit.isSuccess)}
+            onSent={() => {
+              code.clear();
+              forgetAnswers();
+            }}
+          />
+        )}
       </Form>
       <OtherWay label="Zurück zur Anmeldung" href="/anmelden" back />
     </>

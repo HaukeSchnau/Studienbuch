@@ -102,7 +102,7 @@ export function useCode(onEdit: () => void) {
 /**
  * What the form's step sent when no answer came, which may have spent its code: the screen offers
  * the sign-in that tells, with what was sent, not what was typed since. It ends when that sign-in
- * tells (`settle`), when a new code came, or with the screen, so nothing of it outlives the form.
+ * tells (`settle`) or with the screen, so nothing of it outlives the form.
  */
 export function useUnanswered<A>() {
   const [sent, setSent] = useState(Option.none<A>());
