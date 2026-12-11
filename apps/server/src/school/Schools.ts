@@ -32,6 +32,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { Database } from "../infra/database/Database.ts";
 
 export * as Schools from "./Schools.ts";
 
@@ -208,6 +209,9 @@ export const holdSpaces = Effect.fn("Schools.holdSpaces")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const key = `studienbuch.school:${school}`;
+
+  // Whoever waits for a publish, such as a sign-up's admission, waits it out.
+  yield* Database.waitLonger;
 
   yield* mode === "update"
     ? sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`

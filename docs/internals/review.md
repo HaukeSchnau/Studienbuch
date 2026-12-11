@@ -86,6 +86,7 @@ AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/im
 - Jobs run through `ClusterCron` on a `SingleRunner` (ADR 0011). Runs never overlap and missed runs catch up in order, so a job has to cope with several runs back to back after downtime.
 - On the web, one tab owns a device's database through a Web Lock taken before the SQLite worker starts (ADR 0014). Code that opens the device database without it leaves a second tab waiting forever.
 - On the server, a space's version is bumped under a row lock, so version order equals commit order. A pull reads in one `REPEATABLE READ` snapshot, and the last mutation id never leads the rows. A change to push or pull needs a concurrency test on real PostgreSQL 18, as in `packages/sync/src/server/PostgresTx.test.ts`.
+- `serve`'s and Better Auth's pools bound every lock wait, statement and idle gap in a transaction (`Database.limits`), so a push behind a held lock answers `Retry` instead of hanging. A transaction that waits for a publish, or for Better Auth's own pool, calls `Database.waitLonger` first, before it locks anything others wait for; the pool's limits stay.
 - A race fix comes with a test that fails without it. The test awaits a `Deferred` or a `Queue`, or drives the `TestClock`. When the race sits between two effects of one fiber, the test runs both sides under each small `Scheduler.MaxOpsBeforeYield` budget from 6 up, as in `packages/sync/src/server/Tickets.test.ts`. Budgets 1 and 2 livelock Effect's scheduler.
 
 ## Offline

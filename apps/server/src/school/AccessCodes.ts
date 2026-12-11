@@ -23,6 +23,7 @@ import { AccountLock } from "../account/AccountLock.ts";
 import { Jobs } from "../infra/jobs/Jobs.ts";
 import type * as Statement from "effect/sql/Statement";
 import { Access } from "./Access.ts";
+import { Schools } from "./Schools.ts";
 
 export * as AccessCodes from "./AccessCodes.ts";
 
@@ -300,6 +301,31 @@ interface Held extends Locked {
   readonly pendingAccount: string | null;
 }
 
+/**
+ * Waits for any publish of the reservation's school, first in an admission's transaction: the
+ * admission would wait for it later anyway, and so holds nothing others need meanwhile.
+ */
+const holdSchoolOf = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  which: Statement.Fragment,
+) {
+  const [code] = yield* sql<{ readonly schoolId: string }>`
+    select c.school_id as "schoolId"
+    from access_reservation r join access_code c on c.id = r.code_id
+    where ${which}
+  `;
+
+  if (code !== undefined) yield* Schools.holdSpaces(School.Id.make(code.schoolId), "share");
+});
+
+/** `holdSchoolOf` for a card sign-up, before it takes the use in the same transaction. */
+export const awaitPublish = Effect.fn("AccessCodes.awaitPublish")(function* (token: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* holdSchoolOf(sql, sql`r.token_hash = ${yield* digest(token)}`);
+});
+
+// New reservations of the code don't wait for the lock, which `for no key update` leaves free.
 const lockHeld = (sql: SqlClient.SqlClient, which: Statement.Fragment) => sql<Held>`
   select r.id as reservation, r.expires_at as expires, r.spent_at as "spentAt",
     r.spent_by as "spentBy", r.pending_account as "pendingAccount", c.id,
@@ -307,7 +333,7 @@ const lockHeld = (sql: SqlClient.SqlClient, which: Statement.Fragment) => sql<He
     c.expires_at as "expiresAt", c.revoked_at as "revokedAt"
   from access_reservation r join access_code c on c.id = r.code_id
   where ${which}
-  for update of r, c
+  for update of r for no key update of c
 `;
 
 const heldBy = (sql: SqlClient.SqlClient, token: string) =>
@@ -384,7 +410,9 @@ export const admitConfirmed = Effect.fn("AccessCodes.admitConfirmed")(function* 
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      // Exclusive, as `Access.admit` takes it, and first, before the sign-up rows: a second
+      if (tokenHash !== null) yield* holdSchoolOf(sql, sql`r.token_hash = ${tokenHash}`);
+
+      // Exclusive, as `Access.admit` takes it, and before the sign-up rows: a second
       // confirmation, or a deletion, waits here for this one to end.
       if (!(yield* AccountLock.hold(account, "update"))) return Option.none<Access.Admission>();
 
@@ -525,6 +553,8 @@ const admitWith = Effect.fn("AccessCodes.admitWith")(function* (
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
+      yield* holdSchoolOf(sql, which);
+
       // Exclusive, as `Access.admit` takes it, and before the code's lock, as `admitConfirmed`. A
       // card sign-up holds that lock already, from taking the use for an account nobody else sees.
       if (!(yield* AccountLock.hold(account, "update"))) return Option.none<Access.Admission>();

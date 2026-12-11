@@ -10,8 +10,10 @@ import { desc, eq } from "drizzle-orm";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Headers from "effect/http/Headers";
 import * as HttpClient from "effect/http/HttpClient";
@@ -28,6 +30,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as NodeURL from "node:url";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { Database } from "../infra/database/Database.ts";
+import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { Migrations } from "../infra/database/Migrations.ts";
 import { Mail } from "../infra/mail/Mail.ts";
 import { MailTables } from "../infra/mail/MailTables.ts";
@@ -871,6 +874,41 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           assert.strictEqual(
             answer.headers["content-security-policy"],
             "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+          );
+        }),
+      );
+
+      it.effect("a session check that doesn't answer dies at its deadline", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const resolver = yield* Ports.SessionResolver;
+          const token = yield* signUp("lena.deadline@example.org");
+          const held = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+
+          // Better Auth's read of the session waits behind this lock.
+          const holder = yield* Effect.forkChild(
+            sql.withTransaction(
+              Effect.gen(function* () {
+                yield* sql`lock table auth_session in access exclusive mode`;
+                yield* Deferred.succeed(held, undefined);
+                yield* Deferred.await(release);
+              }),
+            ),
+          );
+
+          yield* Deferred.await(held);
+          const checking = yield* Effect.forkChild(resolver.resolve(bearer(token)));
+          yield* DatabaseTesting.someoneWaits;
+          // Before the auth pool's own lock timeout ends the wait in real time.
+          yield* TestClock.adjust("10 seconds");
+          const exit = yield* Fiber.await(checking);
+          yield* Deferred.succeed(release, undefined);
+          yield* Fiber.join(holder);
+
+          assert.instanceOf(
+            Result.getOrUndefined(Exit.findDefect(exit)),
+            Auth.SessionCheckTimedOut,
           );
         }),
       );

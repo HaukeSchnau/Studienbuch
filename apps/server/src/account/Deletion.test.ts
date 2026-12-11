@@ -587,6 +587,40 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
       }),
     );
 
+    it.effect("waits out a publish that holds the account's school past the pool's limits", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`insert into space (id, kind) values ('held-school', 'school')`;
+
+        yield* sql`
+          insert into auth_user (id, name, email, "emailVerified")
+          values ('held-ida', '', 'held-ida@example.org', true)
+        `;
+
+        yield* sql`
+          insert into space_member (space_id, account_id, role) values ('held-school', 'held-ida', 'reader')
+        `;
+
+        // As a publish holds its school's space for its whole run.
+        const { release } = yield* DatabaseTesting.holding(
+          sql`select 1 from space where id = 'held-school' for no key update`,
+        );
+
+        const deleting = yield* Effect.forkChild(Deletion.run("held-ida"));
+
+        // A deletion that gave up fails the race with the pool's lock timeout.
+        yield* Effect.raceFirst(
+          DatabaseTesting.waitedFor(1, Database.limits.lock + 1_000),
+          Effect.asVoid(Fiber.join(deleting)),
+        );
+
+        yield* release;
+        yield* Fiber.join(deleting);
+
+        expect(yield* sql`select 1 from auth_user where id = 'held-ida'`).toEqual([]);
+      }),
+    );
+
     it.effect(
       "deletes the codes of its own address only, though `_` matches any letter in LIKE",
       () =>

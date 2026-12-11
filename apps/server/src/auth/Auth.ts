@@ -411,6 +411,15 @@ export class ForeignRpId extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Auth.ForeignRpId", { rpId: Schema.String, host: Schema.String }) {}
 
+/**
+ * A session check got no answer from Better Auth within its deadline, such as behind a lock on the
+ * session table. A defect, as Better Auth's rejected promise is.
+ */
+export class SessionCheckTimedOut extends Schema.TaggedError<
+  SessionCheckTimedOut,
+  { readonly brand: unique symbol }
+>()("Auth.SessionCheckTimedOut", {}) {}
+
 /** The server is no development or preview server, or the seed didn't make the account. */
 export class NotDemo extends Schema.TaggedError<NotDemo, { readonly brand: unique symbol }>()(
   "Auth.NotDemo",
@@ -1051,32 +1060,35 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
   } = yield* Effect.promise(() => auth.$context);
 
   // `disableRefresh` reads a session without renewing it, which only the device's requests may.
-  const lookUp = Effect.fn("Auth.resolve")(function* (
-    headers: Headers.Headers,
-    query?: { readonly disableRefresh: true },
-  ) {
-    const found = Option.fromNullishOr(
-      yield* Effect.promise(() =>
-        auth.api.getSession({ headers: new globalThis.Headers(headers), query }),
-      ),
-    );
+  const lookUp = Effect.fn("Auth.resolve")(
+    function* (headers: Headers.Headers, query?: { readonly disableRefresh: true }) {
+      const found = Option.fromNullishOr(
+        yield* Effect.promise(() =>
+          auth.api.getSession({ headers: new globalThis.Headers(headers), query }),
+        ),
+      );
 
-    if (Option.isNone(found)) return Option.none();
+      if (Option.isNone(found)) return Option.none();
 
-    const { session } = found.value;
+      const { session } = found.value;
 
-    // Every request with a session, a sync connection's checks among them, keeps the account.
-    yield* InactiveAccounts.seen(session.userId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.orDie,
-    );
+      // Every request with a session, a sync connection's checks among them, keeps the account.
+      yield* InactiveAccounts.seen(session.userId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.orDie,
+      );
 
-    return Option.some({
-      accountId: session.userId,
-      sessionId: session.id,
-      expiresAt: DateTime.fromDateUnsafe(session.expiresAt),
-    });
-  });
+      return Option.some({
+        accountId: session.userId,
+        sessionId: session.id,
+        expiresAt: DateTime.fromDateUnsafe(session.expiresAt),
+      });
+    },
+    Effect.timeoutOrElse({
+      duration: "10 seconds",
+      orElse: () => Effect.die(SessionCheckTimedOut.make({})),
+    }),
+  );
 
   const resolve = (headers: Headers.Headers) => lookUp(headers);
 
