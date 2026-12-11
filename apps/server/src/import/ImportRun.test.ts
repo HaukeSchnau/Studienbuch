@@ -1816,6 +1816,28 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         }),
     );
 
+    it.effect("a past year without upper school classes counts as read, with nothing in it", () =>
+      Effect.gen(function* () {
+        const school = "tiny-past-empty";
+
+        const withoutClasses = planted(
+          withLastYear,
+          RecordedWebUntis.paths.filter(7, "CLASS"),
+          (body) => {
+            body.classes = [];
+          },
+        );
+
+        const ran = yield* runAt(morning, options(school, { source: recorded(withoutClasses) }));
+
+        expect({
+          outcome: ran.outcome,
+          terms: (yield* yearsAndTerms(school)).filter((line) => line.includes("2025")),
+          read: yield* pastRead(school),
+        }).toEqual({ outcome: "Published", terms: [], read: ["2025"] });
+      }),
+    );
+
     it.effect(
       "a session lost reading last year leaves the publish and the self-check, and counts",
       () =>

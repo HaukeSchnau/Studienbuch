@@ -1263,13 +1263,16 @@ const readPastYear = Effect.fn("ImportRun.readPastYear")(function* (input: {
 
   const recorded = yield* recordingOf([...input.snapshot, ...versions]);
 
-  // The import reads the year as on the window's first day, so it plans the views read above.
+  // The import reads the year as on the window's first day, so it plans the views read above. Over
+  // reads that all answered it fails the same way every night, such as for a year without upper
+  // school classes, so the year counts as read with nothing in it.
   const result = yield* SchoolImport.Service.use((service) =>
     service.run({ profile, now, today: first, previous: Option.some(state), nightly: true }),
   ).pipe(
     Effect.provide(
       NaiveImport.layer.pipe(Layer.provide(Layer.succeed(WebUntisClient)(recorded.client))),
     ),
+    Effect.catchTags({ "SchoolImport.ImportFailed": () => Effect.succeed(SchoolImport.empty) }),
   );
 
   const projection = Projection.project({
