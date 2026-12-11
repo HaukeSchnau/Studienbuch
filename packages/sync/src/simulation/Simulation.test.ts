@@ -20,7 +20,10 @@ import { Leaks } from "./Leaks.ts";
 import { Recorder } from "./Recorder.ts";
 import { Simulation } from "./Simulation.ts";
 
-/** Every kind of step at least once, in an order where most of them do something. */
+/**
+ * Every kind of step at least once but `Misplace`, which waits for fix/sealed-id-guard, in an order
+ * where most of them do something.
+ */
 const tour: Simulation.Workload = {
   seed: 7,
   steps: [
@@ -41,6 +44,8 @@ const tour: Simulation.Workload = {
     Simulation.Rename.make({ device: "a", pick: 0 }),
     Simulation.Toggle.make({ device: "b", pick: 1, done: true }),
     Simulation.Remove.make({ device: "b", pick: 0 }),
+    Simulation.Pin.make({ device: "a", course: "course-de" }),
+    Simulation.Unpin.make({ device: "b", course: "course-de" }),
     // Lena's phone on the next build writes over the profile that a set. b holds it unopened, so
     // it can't set it.
     Simulation.Name.make({ device: "a" }),
@@ -216,7 +221,77 @@ const cases = {
     reaches: ["settled b idle, refused #1 SyncClient.Unreadable"],
     timed: true,
   },
+  // As above, but b's unpin finds nothing it can open and goes out without rows, not refused.
+  // Unlocking opens a's pin, which b must still show while the empty unpin settles.
+  "a delete that went out without rows hides nothing an unlock opens": {
+    seed: 14,
+    steps: [
+      Simulation.Lock.make({ device: "b" }),
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.Pin.make({ device: "a", course: "course-ma" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Pin.make({ device: "b", course: "course-ma" }),
+      Simulation.Unpin.make({ device: "b", course: "course-ma" }),
+      Simulation.Latency.make({ device: "b", millis: 2_000 }),
+      Simulation.Offline.make({ device: "b", offline: false }),
+      Simulation.Wait.make({ millis: 6_000 }),
+      Simulation.Unlock.make({ device: "b" }),
+    ],
+    reaches: ["settled b idle, refused #1 SyncClient.Unreadable"],
+    timed: true,
+  },
+  // b pins the course offline after a did. Its pin meets a's row only when it comes back, as a
+  // `Stale` push and a replay that the device itself refuses.
+  "two devices pin one course offline under its one id": {
+    seed: 9,
+    steps: [
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.Pin.make({ device: "a", course: "course-ma" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Pin.make({ device: "b", course: "course-ma" }),
+      Simulation.Offline.make({ device: "b", offline: false }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+    reaches: ["settled b idle, refused #1 Tx.RowExists"],
+  },
+  // b unpins what a pinned, while a unpins it offline too and pins it again. a's unpin finds nothing
+  // left to delete and goes out empty, and its pin brings the deleted id back.
+  "a pin deleted on two devices comes back from one": {
+    seed: 10,
+    steps: [
+      Simulation.Pin.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Unpin.make({ device: "b", course: "course-de" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Unpin.make({ device: "a", course: "course-de" }),
+      Simulation.Pin.make({ device: "a", course: "course-de" }),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    // a's pin comes back unrefused only if b's unpin deleted the row on the server.
+    reaches: ["settled a idle", "settled b idle"],
+  },
 } satisfies Record<string, Case>;
+
+/**
+ * A row under the id the profile holds, as a single-row table might write it. It clashes until the
+ * device refuses such a write (fix/sealed-id-guard). Then this case joins `cases`, and `Misplace`
+ * the random workloads.
+ */
+const clash: Simulation.Workload = {
+  seed: 11,
+  steps: [
+    Simulation.Name.make({ device: "a" }),
+    Simulation.Sync.make({ device: "a" }),
+    Simulation.Sync.make({ device: "b" }),
+    Simulation.Misplace.make({ device: "b" }),
+    Simulation.Sync.make({ device: "b" }),
+  ],
+};
 
 const runCases = (database: "pglite" | "postgres") =>
   Effect.gen(function* () {
@@ -345,6 +420,19 @@ describe("Simulation", () => {
     );
 
     it.effect("each small case keeps every invariant", () => runCases("pglite"));
+
+    it.effect("a row under an id another encrypted table holds shows as a clash", () =>
+      Effect.gen(function* () {
+        expect((yield* Simulation.run(clash)).violations).toStrictEqual([
+          {
+            invariant: "id-clash",
+            place: "device b",
+            detail: "notebook-lena notebook-lena: rows of Pin, Profile",
+            step: 3,
+          },
+        ]);
+      }),
+    );
 
     it.effect("random workloads keep every invariant", () => random, randomTimeout);
 

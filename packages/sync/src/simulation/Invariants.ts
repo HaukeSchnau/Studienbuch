@@ -29,6 +29,7 @@ export type Name =
   | "nothing-lost"
   | "exactly-once"
   | "overwrite"
+  | "id-clash"
   | "liveness";
 
 export interface Violation {
@@ -100,6 +101,9 @@ const replayed = Effect.fn("Invariants.replayed")(function* (
   // One transaction, so the engine running beside the check commits nothing between the reads.
   const replay = Effect.gen(function* () {
     const shown = yield* views;
+
+    // A pull replays the outbox on its last page, so between pages it shows the overlay it had.
+    if ((yield* Outbox.meta).replayDue) return { shown, expected: shown };
     const commands = yield* Outbox.pending;
 
     yield* sql`delete from pending_row`;
@@ -169,6 +173,32 @@ export const gapless = Effect.fn("Invariants.gapless")(function* (place: string)
   };
 
   return waiting === expected ? [] : [violation];
+}, Effect.orDie);
+
+/**
+ * A device shows each id of a space under one of the `encrypted` tables at most. The server keeps
+ * one row per id for all of them, so a second table's row would replace the first's there.
+ */
+export const oneTablePerId = Effect.fn("Invariants.oneTablePerId")(function* (
+  place: string,
+  encrypted: ReadonlyArray<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const shared = yield* sql<{
+    readonly space: string;
+    readonly id: string;
+    readonly tables: string;
+  }>`
+    select space, id, group_concat(tbl, ', ') as tables from sync_row_view
+    where tbl in ${sql.in(encrypted)} group by space, id having count(*) > 1 order by space, id
+  `;
+
+  return shared.map((row): Violation => ({
+    invariant: "id-clash",
+    place,
+    detail: `${row.space} ${row.id}: rows of ${row.tables}`,
+  }));
 }, Effect.orDie);
 
 /** Whether a statement of this database waits for a lock on `sync_row`. */
@@ -459,8 +489,8 @@ const decodeArgs = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json)
 const sealed = "a Seal";
 
 /**
- * A `Seal` without rows or keys. Every Planner mutator writes a row, so only a device's own refusal
- * sends one.
+ * A `Seal` without rows or keys: a device's own refusal, or a replay that found nothing left to
+ * write, such as a delete of a row another device deleted first.
  */
 const emptySeal = "an empty Seal";
 
@@ -500,10 +530,11 @@ export const settledState = Effect.gen(function* () {
     settledRows,
     (row) =>
       row.mode === "Seal"
-        ? Effect.succeed({ mutationId: row.mutation_id, content: sealed })
+        ? Effect.succeed({ mutationId: row.mutation_id, name: row.name, content: sealed })
         : Effect.flatMap(decodeArgs(row.args), (args) =>
             Effect.map(contentOf(row.name, row.version, args), (content) => ({
               mutationId: row.mutation_id,
+              name: row.name,
               content,
             })),
           ),
@@ -528,7 +559,8 @@ export interface Processed {
   readonly content: string;
   /**
    * A `Seal` with no rows and no keys: what a device sends to use up the id of a command its own
-   * replay refused, which the server can't judge.
+   * replay refused, which the server can't judge, or of one whose replay wrote nothing. The device
+   * shows the first as a refusal and counts the second as applied.
    */
   readonly empty: boolean;
 }
@@ -598,16 +630,17 @@ export const serverLog = Effect.fn("Invariants.serverLog")(function* (clientId: 
 }, Effect.orDie);
 
 /**
- * Nothing is lost: the outbox is empty, the server processed each of the client's commands once and
- * in order, applied every one the device counts as applied, and recorded every refusal the device
- * shows, with its reason, but the user's dismissed ones and the device's own verdicts on sealed
- * commands, which went out as empty `Seal`s.
+ * Nothing is lost: the outbox is empty with no replay due, the server processed each of the
+ * client's commands once and in order, applied every one the device counts as applied, of which
+ * only `deletes` may go out empty, and recorded every refusal the device shows with its reason, but
+ * dismissed ones and the device's own verdicts on sealed commands, which went out as empty `Seal`s.
  */
 export const nothingLost = (
   place: string,
   device: Effect.Success<typeof settledState>,
   log: ReadonlyArray<Processed>,
   dismissed: ReadonlySet<number>,
+  deletes: ReadonlySet<string>,
 ): ReadonlyArray<Violation> => {
   const found: Array<Violation> = [];
 
@@ -619,6 +652,8 @@ export const nothingLost = (
     violation(`commands ${device.waiting.map((command) => command.mutationId).join(",")} wait`);
   }
 
+  if (device.meta.replayDue) violation("a replay of the outbox is still due");
+
   const processed = log.map((entry) => entry.mutationId).join(",");
   const count = device.meta.lastMutationId;
   const expected = Array.from({ length: count }, (_, index) => index + 1).join(",");
@@ -627,10 +662,15 @@ export const nothingLost = (
 
   const byId = new Map(log.map((entry) => [entry.mutationId, entry]));
 
-  for (const { mutationId, content } of device.applied) {
+  for (const { mutationId, name, content } of device.applied) {
     const logged = byId.get(mutationId);
+    const wroteNothing = logged?.empty === true && deletes.has(name);
 
-    if (logged === undefined || logged.refused !== undefined || logged.content !== content) {
+    if (
+      logged === undefined ||
+      logged.refused !== undefined ||
+      (logged.content !== content && !wroteNothing)
+    ) {
       violation(
         `#${mutationId} applied as ${content}, server ${logged === undefined ? "has nothing" : logged.refused === undefined ? `applied ${logged.content}` : `refused ${logged.content}`}`,
       );
