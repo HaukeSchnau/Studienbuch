@@ -3,10 +3,12 @@
  * drizzle-kit generates their migrations with the app's (ADR 0012), and `ServerDatabase` creates
  * them in test databases.
  */
+import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
   customType,
+  date,
   foreignKey,
   index,
   integer,
@@ -66,6 +68,11 @@ export const space = pgTable(
     version: counter("version").notNull().default(0),
     /** A sealed space's current key epoch, `null` until a member's device opens epoch 0. */
     keyEpoch: integer("key_epoch"),
+    /**
+     * The highest version whose tombstone `Compaction` purged. A device whose cursor is below it
+     * may hold a row deleted since, so it gets the whole space again.
+     */
+    floor: counter("floor").notNull().default(0),
   },
   (table) => [
     foreignKey({ columns: [table.parentId], foreignColumns: [table.id] }),
@@ -104,6 +111,15 @@ export const syncClient = pgTable(
     accountId: id("account_id").notNull(),
     /** The last command the server processed, applied or refused. Commands number from 1. */
     lastMutationId: counter("last_mutation_id").notNull(),
+    /**
+     * The highest command the device said in a pull it has settled. The command log keeps every
+     * entry above it, so a refusal stays until its device has shown it.
+     */
+    settledMutationId: counter("settled_mutation_id").notNull().default(0),
+    /** The day, in UTC, the device last pushed or pulled. */
+    seenOn: date("seen_on", { mode: "string" })
+      .notNull()
+      .default(sql`current_date`),
   },
   (table) => [index("sync_client_account").on(table.accountId)],
 );
@@ -130,17 +146,49 @@ export const syncRow = pgTable(
      */
     writtenByClient: id("written_by_client"),
     writtenByMutation: counter("written_by_mutation"),
+    /** The day, in UTC, a tombstone was written, `null` for a live row. */
+    deletedOn: date("deleted_on", { mode: "string" }),
   },
   (table) => [
     primaryKey({ columns: [table.spaceId, table.tbl, table.id] }),
     foreignKey({ columns: [table.spaceId], foreignColumns: [space.id] }).onDelete("cascade"),
     index("sync_row_space_version").on(table.spaceId, table.version),
+    index("sync_row_deleted_on")
+      .on(table.deletedOn)
+      .where(sql`deleted_on is not null`),
+    // Tombstones a server before `deleted_on` wrote, which `Compaction` dates.
+    index("sync_row_undated")
+      .on(table.spaceId)
+      .where(sql`deleted_on is null and data is null and ct is null`),
+  ],
+);
+
+/**
+ * A reset a device pages through below its space's floor, at the cursor its last page left. Pull
+ * continues the reset from there instead of starting it again, while the floor is the one it
+ * paged under.
+ */
+export const syncReset = pgTable(
+  "sync_reset",
+  {
+    clientId: id("client_id").notNull(),
+    spaceId: id("space_id").notNull(),
+    /** The connection's account, so the account's deletion takes these too. */
+    accountId: id("account_id").notNull(),
+    version: counter("version").notNull(),
+    floor: counter("floor").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.clientId, table.spaceId] }),
+    foreignKey({ columns: [table.spaceId], foreignColumns: [space.id] }).onDelete("cascade"),
+    index("sync_reset_account").on(table.accountId),
   ],
 );
 
 /**
  * Every command the server processed, the audit trail and the durable source of refusals: a pull
  * reads the refusals above the device's settled id from here, in the same snapshot as its rows.
+ * `Compaction` deletes an entry once its device settled it and 90 days have passed.
  */
 export const commandLog = pgTable(
   "command_log",
@@ -183,4 +231,4 @@ export const commandLog = pgTable(
 );
 
 /** Every table, in an order that creates referenced tables first. */
-export const all = { syncEpoch, space, spaceMember, syncClient, syncRow, commandLog };
+export const all = { syncEpoch, space, spaceMember, syncClient, syncRow, syncReset, commandLog };

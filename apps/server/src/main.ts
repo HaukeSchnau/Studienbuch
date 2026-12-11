@@ -47,6 +47,7 @@ import { AccessCommand } from "./school/AccessCommand.ts";
 import { SchoolWipe } from "./school/SchoolWipe.ts";
 import { WebBuilds } from "./routes/WebBuilds.ts";
 import { WellKnown } from "./routes/WellKnown.ts";
+import { CompactionJob } from "./sync/CompactionJob.ts";
 import { Notebooks } from "./sync/Notebooks.ts";
 import { Sync } from "./sync/Sync.ts";
 
@@ -136,7 +137,12 @@ const serve = Effect.gen(function* () {
   return yield* Layer.launch(
     Layer.mergeAll(
       SyncServer.closeFirst.pipe(Layer.provide(http)),
-      Jobs.layer({ import: ImportJob.layer, retention: RetentionSweep.layer, expiry }),
+      Jobs.layer({
+        import: ImportJob.layer,
+        retention: RetentionSweep.layer,
+        expiry,
+        compaction: CompactionJob.layer,
+      }),
     ),
   );
 }).pipe(Effect.provide(withDatabase(Database.layer)));

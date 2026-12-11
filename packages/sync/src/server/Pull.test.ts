@@ -208,11 +208,20 @@ describe.skipIf(Postgres18.socket === null)("Pull on PostgreSQL 18", () => {
       () =>
         Effect.gen(function* () {
           const { lena, school } = yield* Fixture.school("rewind");
+          const sql = yield* SqlClient.SqlClient;
 
           const answers = yield* Effect.forEach(
             [
               pull(lena.account, [{ space: school, version: 99 }]),
+              // A client the server doesn't know settled nothing, or was forgotten.
               pull(lena.account, [], { settledMutationId: 3 }),
+              Effect.andThen(
+                sql`
+                  insert into sync_client (id, account_id, last_mutation_id)
+                  values (${`${lena.account}-client`}, ${lena.account}, 2)
+                `,
+                pull(lena.account, [], { settledMutationId: 3 }),
+              ),
               pull(lena.account, [], { syncEpoch: "another" }),
               pull(lena.account, []),
             ],
@@ -226,6 +235,7 @@ describe.skipIf(Postgres18.socket === null)("Pull on PostgreSQL 18", () => {
 
           expect(answers).toEqual([
             "Sync.EpochChanged",
+            "Sync.ClientUnknown",
             "Sync.EpochChanged",
             "Sync.EpochChanged",
             "ok",

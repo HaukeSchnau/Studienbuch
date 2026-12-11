@@ -262,13 +262,17 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
       return yield* Effect.die(`The account ${account} is gone`);
     }
 
+    const today = DateTime.formatIsoDateUtc(yield* DateTime.now);
+
     const [bumped] = yield* sql<{
       readonly account: string;
       readonly lastMutationId: number;
       readonly inserted: boolean;
     }>`
-        insert into sync_client (id, account_id, last_mutation_id) values (${client}, ${account}, 1)
-        on conflict (id) do update set last_mutation_id = sync_client.last_mutation_id + 1
+        insert into sync_client (id, account_id, last_mutation_id, seen_on)
+        values (${client}, ${account}, 1, ${today}::date)
+        on conflict (id) do update
+        set last_mutation_id = sync_client.last_mutation_id + 1, seen_on = excluded.seen_on
         returning account_id as account, last_mutation_id::float8 as "lastMutationId",
           (xmax = 0) as inserted
       `;
@@ -321,16 +325,17 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
         where client_id = ${client} and mutation_id = ${mutationId}
       `;
 
-    // A device whose database went back in time made a new command under an id it had used.
-    if (row !== undefined && row.sha256 !== null) {
+    // `Compaction` deletes an entry only after the device settled it, so a device that sends it
+    // again has a database that went back in time, like one that made a new command under the id.
+    if (row === undefined) return yield* Protocol.ClientUnknown.make();
+
+    if (row.sha256 !== null) {
       const { sha256: sent } = yield* Effect.orDie(fingerprint(command));
 
       if (sent !== row.sha256) return yield* Protocol.ClientUnknown.make();
     }
 
-    if (row?.reason === undefined || row.reason === null) {
-      return Protocol.Applied.make({ mutationId });
-    }
+    if (row.reason === null) return Protocol.Applied.make({ mutationId });
 
     const reason = yield* Effect.orDie(decodeReason(row.reason));
 
