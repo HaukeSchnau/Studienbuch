@@ -610,6 +610,8 @@ export class Service extends Context.Service<
      * for any account the seed didn't make, whatever the caller checked.
      */
     readonly signInDemo: (accountId: string) => Effect.Effect<string, NotDemo>;
+    /** Notes the day of the session a sign-in hands out, by its signed token (`InactiveAccounts`). */
+    readonly signedIn: (token: string) => Effect.Effect<void>;
     /** Tells the resolver of sessions deleted outside Better Auth, as a new card deletes them. */
     readonly ended: (sessionIds: ReadonlyArray<string>) => Effect.Effect<void>;
   }
@@ -1032,10 +1034,14 @@ const make = Effect.gen(function* () {
     readonly password: Pick<AuthContext["password"], "hash" | "verify">;
   } = yield* Effect.promise(() => auth.$context);
 
-  const resolve = Effect.fn("Auth.resolve")(function* (headers: Headers.Headers) {
+  // `disableRefresh` reads a session without renewing it, which only the device's requests may.
+  const lookUp = Effect.fn("Auth.resolve")(function* (
+    headers: Headers.Headers,
+    query?: { readonly disableRefresh: true },
+  ) {
     const found = Option.fromNullishOr(
       yield* Effect.promise(() =>
-        auth.api.getSession({ headers: new globalThis.Headers(headers) }),
+        auth.api.getSession({ headers: new globalThis.Headers(headers), query }),
       ),
     );
 
@@ -1055,6 +1061,13 @@ const make = Effect.gen(function* () {
       expiresAt: DateTime.fromDateUnsafe(session.expiresAt),
     });
   });
+
+  const resolve = (headers: Headers.Headers) => lookUp(headers);
+
+  const signedIn = (token: string) =>
+    Effect.asVoid(
+      lookUp(Headers.fromInput({ authorization: `Bearer ${token}` }), { disableRefresh: true }),
+    );
 
   const signInDemo = Effect.fn("Auth.signInDemo")(function* (accountId: string) {
     const demo =
@@ -1082,6 +1095,7 @@ const make = Effect.gen(function* () {
     challengeCookie: context.createAuthCookie(challengeCookie).name,
     origin: new URL(settings.publicUrl).origin,
     sessions: { resolve, revoked: Stream.fromPubSub(deleted) },
+    signedIn,
     signInDemo,
     ended: (sessionIds: ReadonlyArray<string>) =>
       Effect.asVoid(PubSub.publishAll(deleted, sessionIds)),
@@ -1135,11 +1149,10 @@ export const route = HttpRouter.add("*", `${Accounts.path}/*`, (request) =>
     const answer = yield* auth.handler(web);
     const token = answer.headers.get("set-auth-token");
 
-    // A sign-in counts before the device's first request: resolving the session it hands out notes
-    // the account's day (`InactiveAccounts.seen`). The sign-in stands if that fails.
+    // A sign-in counts before the device's first request. The sign-in stands if that fails.
     if (token !== null) {
-      yield* auth.sessions
-        .resolve(Headers.fromInput({ authorization: `Bearer ${token}` }))
+      yield* auth
+        .signedIn(token)
         .pipe(Effect.catchCause(() => Effect.logWarning("A sign-in's day wasn't noted")));
     }
 
