@@ -30,6 +30,7 @@ import { Deletion } from "./account/Deletion.ts";
 import { InactiveAccounts } from "./account/InactiveAccounts.ts";
 import { Auth } from "./auth/Auth.ts";
 import { Expiry } from "./auth/Expiry.ts";
+import { SessionsCommand } from "./auth/SessionsCommand.ts";
 import { DemoAccounts } from "./demo/DemoAccounts.ts";
 import { Seed } from "./demo/Seed.ts";
 import { Worktree } from "./dev/Worktree.ts";
@@ -239,6 +240,7 @@ const cli = Command.make("studienbuch-server", {}, () => serve(Option.none())).p
         ImportCommand.command.pipe(Command.provide(runtime)),
         KeysCommand.command.pipe(Command.provide(runtime)),
         SchoolWipe.command.pipe(Command.provide(runtime)),
+        SessionsCommand.command.pipe(Command.provide(runtime)),
         UpdatesCommand.command.pipe(Command.provide(runtime)),
         Seed.command.pipe(Command.provide(Layer.merge(runtime, DemoAccounts.seeding))),
       ]),

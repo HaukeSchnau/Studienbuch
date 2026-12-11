@@ -22,9 +22,10 @@ export class Drizzle extends Context.Service<Drizzle, PgDrizzle.EffectPgDatabase
 const command = 2;
 const auth = 2;
 
-// `serve`'s pool holds two connections for good, `LISTEN`'s and the cluster runner's shard lock
-// session (Jobs.ts), so queries need a third.
-const minimum = 2 * command + auth + 3;
+// `serve`'s pool holds three connections for good, the `LISTEN`s of sync's pokes and of ended
+// sessions (Sessions.ts) and the cluster runner's shard lock session (Jobs.ts), so queries need a
+// fourth.
+const minimum = 2 * command + auth + 4;
 
 /**
  * How many connections each process opens at most, out of `DATABASE_CONNECTIONS`: what the host
