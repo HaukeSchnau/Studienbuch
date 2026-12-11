@@ -181,7 +181,7 @@ Each lever writes to production and needs the Geschäftsführer's go.
     after a rotation a device that hasn't come back yet keeps its data.
   - The old sessions stay in the database until they expire, up to 90 days. Rotating back to the
     old secret brings every one of them back, the stolen ones included. Until they expire,
-    "Geräte" lists each device twice.
+    "Geräte" lists each device twice. Never rotate back to a secret that may have leaked.
 
 ## Evidence without plaintext
 
