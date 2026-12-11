@@ -503,8 +503,21 @@ export const removed = Effect.fn("KeyStore.removed")(function* (account: string)
 
 /**
  * Takes the account (`AccountLock.hold`) and the caller's session (`holdSession`) in the caller's
- * transaction. A passkey or card also needs the session to be at most `Keys.freshSignInMinutes`
- * old, so a thief with an unlocked phone can't quietly add one.
+ * transaction, so a removal or a sign-out of that session waits for it or came first.
+ */
+const holdCaller = Effect.fn("KeyStore.holdCaller")(function* (
+  account: string,
+  session: string,
+  mode: AccountLock.Mode,
+) {
+  if (!(yield* AccountLock.hold(account, mode))) return yield* Keys.SignedOut.make();
+
+  if (!(yield* holdSession(account, session))) return yield* Keys.SignedOut.make();
+});
+
+/**
+ * Holds the caller (`holdCaller`) for a new wrapper. A passkey or card also needs the session to be
+ * at most `Keys.freshSignInMinutes` old, so a thief with an unlocked phone can't quietly add one.
  */
 const admit = Effect.fn("KeyStore.admit")(function* (
   account: string,
@@ -512,9 +525,7 @@ const admit = Effect.fn("KeyStore.admit")(function* (
   wrapper: Keys.Sealed,
   mode: AccountLock.Mode,
 ) {
-  if (!(yield* AccountLock.hold(account, mode))) return yield* Keys.SignedOut.make();
-
-  if (!(yield* holdSession(account, session))) return yield* Keys.SignedOut.make();
+  yield* holdCaller(account, session, mode);
 
   if (
     wrapper.statement.kind !== Wrapper.kindByte.device &&
@@ -684,8 +695,8 @@ export const confirmCard = Effect.fn("KeyStore.confirmCard")(function* (
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      // Under the account's lock, so a confirmation of another session can't end this one between.
-      if (!(yield* AccountLock.hold(account, "update"))) return yield* Keys.SignedOut.make();
+      // A confirmation of another session can't end this one between, nor a sign-out.
+      yield* holdCaller(account, session, "update");
 
       const [staged] = yield* sql<{
         readonly statement: typeof statementJson.Encoded;
@@ -891,10 +902,8 @@ export const rotate = Effect.fn("KeyStore.rotate")(function* (
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      if (!(yield* AccountLock.hold(account, "update"))) return yield* Keys.SignedOut.make();
-
       // A request a removal overtook carries a session that ended.
-      if (!(yield* holdSession(account, session))) return yield* Keys.SignedOut.make();
+      yield* holdCaller(account, session, "update");
 
       // A demo account's root key is derived from the server's seed, and stays.
       if (yield* DemoAccounts.isDemo(account)) {

@@ -975,6 +975,69 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
       }),
     );
 
+    // A sign-out deletes the session that staged a card while its read-back is under way. Without
+    // the session held, the read-back went on and signed out the account's other devices.
+    it.effect("a read-back waits for a sign-out of its session, then changes nothing", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* withoutAddress("nele");
+        const nele = yield* firstDevice("nele", 190);
+        const session = yield* signedIn("nele", 0);
+        const laptop = yield* signedIn("nele", 3);
+        const first = Option.some({ wrapper: nele.device, session });
+        yield* sql.withTransaction(KeyStore.publishFirst("nele", nele.record, first));
+        const old = yield* cardFrom("nele-card-1", 191, nele.keys);
+        yield* KeyStore.addWrapper("nele", session, old, Option.some(loginOf(191)));
+        const card = yield* cardFrom("nele-card-2", 192, nele.keys);
+        yield* KeyStore.newCard("nele", session, card, loginOf(192));
+        const holding = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+
+        const signOut = yield* Effect.forkChild(
+          sql.withTransaction(
+            sql`delete from auth_session where id = ${session}`.pipe(
+              Effect.andThen(Deferred.succeed(holding, undefined)),
+              Effect.andThen(Deferred.await(release)),
+            ),
+          ),
+        );
+
+        yield* Deferred.await(holding);
+
+        const readBack = yield* Effect.forkChild(
+          KeyStore.confirmCard("nele", session, loginOf(192)).pipe(
+            Effect.as("confirmed"),
+            Effect.catchTags({ "Keys.SignedOut": (error) => Effect.succeed(error._tag) }),
+          ),
+        );
+
+        const order = yield* Effect.raceFirst(
+          Effect.as(DatabaseTesting.someoneWaits, "the read-back waits"),
+          Effect.as(Fiber.join(readBack), "the read-back went ahead"),
+        );
+
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(signOut);
+
+        expect({
+          order,
+          readBack: yield* Fiber.join(readBack),
+          signsIn: [
+            Option.isSome(yield* CardLogins.owner(loginOf(191))),
+            Option.isSome(yield* CardLogins.owner(loginOf(192))),
+          ],
+          sessions: (yield* sql<{ readonly id: string }>`
+            select id from auth_session where "userId" = 'nele'
+          `).map(({ id }) => id),
+        }).toEqual({
+          order: "the read-back waits",
+          readBack: "Keys.SignedOut",
+          signsIn: [true, false],
+          sessions: [laptop],
+        });
+      }),
+    );
+
     // recovery.md section 8, "Rotation": Rena's phone is lost. Her browser removes it and renews
     // her root key holding only that key and its own seed: no card, no PRF output.
     it.effect(
