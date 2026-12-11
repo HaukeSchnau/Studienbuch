@@ -116,6 +116,44 @@ const simulationSoak = Task.make("simulation-soak", {
   ].join("\n")}`,
 });
 
+/**
+ * The Node test suites, grouped as the test steps group them, with the clock 60 days ahead, every
+ * night: a test that reads the real clock fails here two months before it fails every pull request,
+ * as ImportRun.test.ts would have from 01.02.2027 (clock sweep, 11.12.). libfaketime moves the clock
+ * of `node` processes only: under a clock ahead of the real one, PostgreSQL's `lock_timeout` never
+ * fires. The browser tests stay out, because Chromium fails under libfaketime even 10 minutes off.
+ * The log ends with the failing tests, which the run's excerpt and the failing step's alert show.
+ */
+const testClockAhead = Task.make("test-clock-ahead", {
+  shell,
+  setup: install,
+  reuse: "never",
+  run: cmd`bash -c ${[
+    "set -uo pipefail",
+    postgres18Check,
+    'export LD_PRELOAD="$LIBFAKETIME" FAKETIME=+60d FAKETIME_ONLY_CMDS=node FAKETIME_DONT_FAKE_MONOTONIC=1',
+    `node -e 'console.log("Node runs at " + new Date().toISOString())'`,
+    "logs=$(mktemp -d)",
+    "failed=()",
+    "suite() {",
+    "  local name=$1 dir=$2 start=$SECONDS",
+    "  shift 2",
+    '  echo "=== $name"',
+    '  (cd "$dir" && vp test run "$@") 2>&1 | tee "$logs/$name"',
+    '  if [ "${PIPESTATUS[0]}" -eq 0 ]; then echo "=== $name passed in $((SECONDS - start)) s"; else failed+=("$name"); fi',
+    "}",
+    "suite test . --project root --exclude 'apps/app/**'",
+    "suite test-app apps/app --project node",
+    "suite test-server apps/server",
+    "suite test-sync packages/sync",
+    '[ "${#failed[@]}" -eq 0 ] && exit 0',
+    // The run's excerpt is the log's last 40 lines. A suite that failed without a failed test, such
+    // as one whose setup failed, shows its last lines instead.
+    'for name in "${failed[@]}"; do echo "=== $name failed:"; grep -E "^ FAIL " "$logs/$name" || tail -n 10 "$logs/$name"; done',
+    "exit 1",
+  ].join("\n")}`,
+}).pipe(Step.timeout("30 minutes"));
+
 /** A package's tests, grouped as check:changed groups them: by the nearest vite.config.ts. */
 const tests = [
   // Packages without a config of their own run under the root's. Calder refuses a negation that
@@ -566,7 +604,13 @@ export default Environments.project({
     // The plan `environments` would add for beta, so a pull request whose deploy can't work fails.
     On.preview([Alchemy.plan(stack, { stage: "beta", artifacts })]),
     On.pullRequest([pnpmDeps, importEvalSynthetic, importEvalSyntheticGate]),
-    On.schedule(nightly, { reuse: "none" }, [importEval, importEvalGate, simulationSoak]),
+    On.schedule(nightly, { reuse: "none" }, [
+      importEval,
+      importEvalGate,
+      simulationSoak,
+      testClockAhead,
+    ]),
+    On.manual({ inputs: { nightly: Schema.Literal("clock-ahead") } }, [testClockAhead]),
     On.push("main", [
       pnpmDeps,
       importEval,
