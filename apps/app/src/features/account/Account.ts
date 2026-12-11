@@ -156,72 +156,17 @@ const problem = (error: AuthApi.Refused | AuthApi.Unreachable | AuthApi.ServerFa
           : (reasons.get(error.code) ?? "failed"),
   });
 
+/**
+ * A request without an answer may have done its work on the server, so its retry may not work the
+ * same. `reason` names that for the screen, which then offers the way that works either way.
+ */
+const orUnanswered =
+  (reason: Reason) => (error: AuthApi.Refused | AuthApi.Unreachable | AuthApi.ServerFailed) =>
+    error._tag === "AuthApi.Refused" ? problem(error) : Problem.make({ reason });
+
 /** `problem`, with `from` read as `to`, which it means in the caller's step. */
 const reading = (from: Reason, to: Reason) => (found: Problem) =>
   found.reason === from ? Problem.make({ reason: to }) : found;
-
-/**
- * A confirmation or reset whose answer never came, and the password it sent. It may have done its
- * work and spent its code, so its screen offers a sign-in with that password until one tells
- * (`confirmBySignIn`, `signInAfterReset`). It lives in this run only.
- */
-export interface Unanswered {
-  readonly step: "confirm" | "reset";
-  readonly email: string;
-  readonly password: Redacted.Redacted;
-}
-
-/** Whether `unanswered` is `email`'s `step`, which its screen then answers with a sign-in. */
-export const isUnanswered = (
-  unanswered: Option.Option<Unanswered>,
-  step: Unanswered["step"],
-  email: string,
-) => Option.exists(unanswered, (each) => each.step === step && sameAddress(each.email, email));
-
-const leaveUnanswered = (step: Unanswered, reason: Reason) =>
-  Effect.flatMap(Confirmations, ({ unansweredPassword }) =>
-    Effect.andThen(
-      SubscriptionRef.set(unansweredPassword, Option.some(step)),
-      Effect.fail(Problem.make({ reason })),
-    ),
-  );
-
-/** How `step`'s request fails: a request without an answer leaves `step` unanswered. */
-const unansweredAs = (step: Unanswered, reason: Reason) => ({
-  "AuthApi.Refused": (error: AuthApi.Refused) => Effect.fail(problem(error)),
-  "AuthApi.Unreachable": () => leaveUnanswered(step, reason),
-  "AuthApi.ServerFailed": () => leaveUnanswered(step, reason),
-});
-
-const settle = (step: Unanswered["step"]) =>
-  Effect.flatMap(Confirmations, ({ unansweredPassword }) =>
-    SubscriptionRef.update(
-      unansweredPassword,
-      Option.filter((each) => each.step !== step),
-    ),
-  );
-
-/** The password `email`'s unanswered `step` sent, not one typed since. */
-const sentPassword = Effect.fn("Account.sentPassword")(function* (
-  step: Unanswered["step"],
-  email: string,
-) {
-  const { unansweredPassword } = yield* Confirmations;
-
-  const sent = Option.filter(yield* SubscriptionRef.get(unansweredPassword), (each) =>
-    isUnanswered(Option.some(each), step, email),
-  );
-
-  if (Option.isNone(sent)) return yield* Problem.make({ reason: "failed" });
-
-  return Redacted.value(sent.value.password);
-});
-
-/** A wrong password at the sign-in after `step` means `step` didn't happen (`reason`). */
-const notHappened = (step: Unanswered["step"], reason: Reason) => (found: Problem) =>
-  found.reason === "wrong-password"
-    ? Effect.andThen(settle(step), Effect.fail(Problem.make({ reason })))
-    : Effect.fail(found);
 
 const passkeyReasons: Record<Passkeys.Failed["reason"], Reason> = {
   unsupported: "passkey-unsupported",
@@ -401,8 +346,8 @@ export const requestPasswordReset = Effect.fn("Account.requestPasswordReset")(fu
 /**
  * Sets a new password with the mailed code, then signs this device in with it. The code alone
  * signs nobody in, and the notebook stays locked on a new device until a passkey or the
- * Notfallkarte opens it. A reset without an answer, or one whose sign-in failed after it, may have
- * spent its code, so it stays unanswered for `signInAfterReset`.
+ * Notfallkarte opens it. Without an answer the code may be spent, and after the reset it is, so
+ * the screen offers `signInAfterReset` instead ("reset-unanswered").
  */
 export const resetPassword = Effect.fn("Account.resetPassword")(function* (
   email: string,
@@ -412,47 +357,30 @@ export const resetPassword = Effect.fn("Account.resetPassword")(function* (
 ) {
   const api = yield* AuthApi.Service;
 
-  const sent: Unanswered = {
-    step: "reset",
-    email: email.trim(),
-    password: Redacted.make(password),
-  };
-
   yield* api
     .resetPassword(email.trim(), code.replaceAll(/\D/gu, ""), password)
-    .pipe(Effect.catchTags(unansweredAs(sent, "reset-unanswered")));
+    .pipe(Effect.mapError(orUnanswered("reset-unanswered")));
 
+  // A sign-out that took over from this attempt forgot it, and the screen with it.
   yield* signIn(email, password, publicComputer).pipe(
-    Effect.catchTags({
-      // A sign-out took over from this attempt and forgot it, so nothing stays.
-      "Account.Problem": (found) =>
-        found.reason === "signed-out"
-          ? Effect.fail(found)
-          : leaveUnanswered(
-              sent,
-              found.reason === "offline" || found.reason === "server-error"
-                ? "reset-unanswered"
-                : found.reason,
-            ),
-    }),
+    Effect.mapError((found) =>
+      found.reason === "signed-out" ? found : Problem.make({ reason: "reset-unanswered" }),
+    ),
   );
 });
 
 /**
- * Signs in with the password a reset without an answer sent. A wrong password means the reset
- * didn't happen, and its code may still set it ("not-reset").
+ * Signs in with the new password of a reset whose answer never came. A wrong password means the
+ * reset didn't happen, and its code may still set it ("not-reset").
  */
 export const signInAfterReset = Effect.fn("Account.signInAfterReset")(function* (
   email: string,
+  password: string,
   publicComputer: boolean,
 ) {
-  const password = yield* sentPassword("reset", email);
-
   yield* signIn(email, password, publicComputer).pipe(
-    Effect.catchTags({ "Account.Problem": notHappened("reset", "not-reset") }),
+    Effect.mapError(reading("wrong-password", "not-reset")),
   );
-
-  yield* settle("reset");
 });
 
 /** A confirmed address and its new session, waiting for the passkey offer before `keep`. */
@@ -489,7 +417,6 @@ export class Confirmations extends Context.Service<
      * after a restart "Mit Passkey anmelden" reaches that account.
      */
     readonly unansweredPasskey: SubscriptionRef.SubscriptionRef<Option.Option<UnansweredPasskey>>;
-    readonly unansweredPassword: SubscriptionRef.SubscriptionRef<Option.Option<Unanswered>>;
   }
 >()("@stu/app/features/account/Account/Confirmations") {}
 
@@ -598,16 +525,12 @@ export const confirmations = Layer.effect(Confirmations)(
       newCard: Ref.make(Option.none<Redacted.Redacted<Uint8Array>>()),
       newPasskeyAccount: Ref.make(Option.none<PasskeyAccount>()),
       unansweredPasskey: SubscriptionRef.make(Option.none<UnansweredPasskey>()),
-      unansweredPassword: SubscriptionRef.make(Option.none<Unanswered>()),
     },
     { concurrency: 1 },
   ),
 );
 
-/**
- * Sets the sign-up waiting for its code, and keeps it on the device without its password. An
- * unanswered confirmation goes with the sign-up it confirmed.
- */
+/** Sets the sign-up waiting for its code, and keeps it on the device without its password. */
 const waitForCode = Effect.fn("Account.waitForCode")(function* (next: Option.Option<SigningUp>) {
   const store = yield* PendingSignUp.Store;
   const { signingUp } = yield* Confirmations;
@@ -621,7 +544,6 @@ const waitForCode = Effect.fn("Account.waitForCode")(function* (next: Option.Opt
     }),
   );
 
-  yield* settle("confirm");
   yield* SubscriptionRef.set(signingUp, next);
 });
 
@@ -640,29 +562,19 @@ export const confirmEmail = Effect.fn("Account.confirmEmail")(function* (
   password: Option.Option<string> = Option.none(),
 ) {
   const api = yield* AuthApi.Service;
-  const { signingUp } = yield* Confirmations;
+  const { pending, known } = yield* signUpFor(email, password);
 
-  const pending = Option.filter(yield* SubscriptionRef.get(signingUp), (waiting) =>
-    sameAddress(waiting.email, email),
-  );
-
-  const known = Option.isSome(password)
-    ? Option.some(Redacted.make(password.value))
-    : Option.flatMap(pending, (waiting) => waiting.password);
-
-  if (Option.isNone(known)) return yield* Problem.make({ reason: "password-needed" });
-
-  const sent: Unanswered = { step: "confirm", email: email.trim(), password: known.value };
-
+  // Without an answer the code may be spent and the address confirmed, so the screen offers
+  // `confirmBySignIn` instead.
   const signedIn = yield* api
     .confirmEmail(
       email.trim(),
       code.replaceAll(/\s/gu, ""),
-      known.value,
+      known,
       Option.map(pending, (waiting) => waiting.reservation.token),
     )
     .pipe(
-      Effect.catchTags(unansweredAs(sent, "confirm-unanswered")),
+      Effect.mapError(orUnanswered("confirm-unanswered")),
       Effect.mapError(reading("wrong-password", "password-mismatch")),
     );
 
@@ -670,22 +582,45 @@ export const confirmEmail = Effect.fn("Account.confirmEmail")(function* (
 });
 
 /**
- * Signs in with the password a confirmation without an answer sent: only a confirmed address takes
- * it. The session then waits for `finish`, as the confirmation's would. A wrong password means the
- * address isn't confirmed ("not-confirmed").
+ * Signs in with the address and the sign-up's password after a confirmation whose answer never
+ * came: only a confirmed address takes that password. The session then waits for `finish`, as the
+ * confirmation's would. A wrong password means the address isn't confirmed ("not-confirmed").
  */
-export const confirmBySignIn = Effect.fn("Account.confirmBySignIn")(function* (email: string) {
+export const confirmBySignIn = Effect.fn("Account.confirmBySignIn")(function* (
+  email: string,
+  password: Option.Option<string> = Option.none(),
+) {
   const api = yield* AuthApi.Service;
-  const password = yield* sentPassword("confirm", email);
+  const { known } = yield* signUpFor(email, password);
 
   const signedIn = yield* api
-    .signIn(email.trim(), password)
-    .pipe(
-      Effect.mapError(problem),
-      Effect.catchTags({ "Account.Problem": notHappened("confirm", "not-confirmed") }),
-    );
+    .signIn(email.trim(), Redacted.value(known))
+    .pipe(Effect.mapError(problem), Effect.mapError(reading("wrong-password", "not-confirmed")));
 
   yield* waitForOffer(email, signedIn);
+});
+
+/**
+ * The sign-up waiting for `email`'s code, and the password that confirms it: the one this run
+ * signed up with or, after a restart, `typed`.
+ */
+const signUpFor = Effect.fn("Account.signUpFor")(function* (
+  email: string,
+  typed: Option.Option<string>,
+) {
+  const { signingUp } = yield* Confirmations;
+
+  const pending = Option.filter(yield* SubscriptionRef.get(signingUp), (waiting) =>
+    sameAddress(waiting.email, email),
+  );
+
+  const known = Option.isSome(typed)
+    ? Option.some(Redacted.make(typed.value))
+    : Option.flatMap(pending, (waiting) => waiting.password);
+
+  if (Option.isNone(known)) return yield* Problem.make({ reason: "password-needed" });
+
+  return { pending, known: known.value };
 });
 
 /** Hands the session of a confirmed address to the passkey offer, in place of its sign-up. */

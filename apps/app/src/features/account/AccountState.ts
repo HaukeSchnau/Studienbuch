@@ -230,9 +230,13 @@ export const resetPassword = runtime.fn<{
   oneAttempt,
 );
 
-/** Signs in with the new password a reset without an answer sent. */
-export const signInAfterReset = runtime.fn<string>()(
-  (email, get) => Account.attempt(Account.signInAfterReset(email, chosen(get))),
+/** Signs in with the new password after a reset whose answer never came. */
+export const signInAfterReset = runtime.fn<{
+  readonly email: string;
+  readonly password: string;
+}>()(
+  ({ email, password }, get) =>
+    Account.attempt(Account.signInAfterReset(email, password, chosen(get))),
   oneAttempt,
 );
 
@@ -245,29 +249,11 @@ export const confirmEmail = runtime.fn<{
   Account.confirmEmail(email, code, Option.fromNullishOr(password)),
 );
 
-/** Signs in with the password a confirmation without an answer sent. */
-export const confirmBySignIn = runtime.fn<string>()((email) => Account.confirmBySignIn(email));
-
-const unansweredPassword = runtime
-  .atom(
-    Stream.unwrap(
-      Effect.map(Account.Confirmations, ({ unansweredPassword }) =>
-        SubscriptionRef.changes(unansweredPassword),
-      ),
-    ),
-  )
-  .pipe(Atom.keepAlive);
-
-/**
- * Whether `email`'s confirmation or reset got no answer, so its screen offers a sign-in in place of
- * the code until one tells (`Account.Unanswered`).
- */
-export const useUnanswered = (step: Account.Unanswered["step"], email: string) =>
-  Account.isUnanswered(
-    AsyncResult.getOrElse(useAtomValue(unansweredPassword), () => Option.none()),
-    step,
-    email,
-  );
+/** Signs in after a confirmation whose answer never came, as `confirmEmail` takes its password. */
+export const confirmBySignIn = runtime.fn<{
+  readonly email: string;
+  readonly password?: string;
+}>()(({ email, password }) => Account.confirmBySignIn(email, Option.fromNullishOr(password)));
 
 // `cancelSignUp`, `finish`, `leave`, `signOut` and `deleteAccount` run while their screen goes away.
 // They stay alive so the sign-up's entry goes, the sign-in completes, an unfinished session is kept

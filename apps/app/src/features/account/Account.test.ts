@@ -1278,7 +1278,9 @@ describe("Account", () => {
             ),
           );
 
-          const signIn = outcome(Account.signInAfterReset("lena@example.org", false));
+          const signIn = outcome(
+            Account.signInAfterReset("lena@example.org", "ganz-neu-4567", false),
+          );
 
           yield* server.lose(path, loss);
 
@@ -1661,7 +1663,7 @@ describe("Account", () => {
         Option.map(yield* sessions.current, (signed) => signed.accountId),
         Option.some("lena"),
       );
-    }).pipe(Effect.provide([store, confirmations()])),
+    }).pipe(Effect.provide(store)),
   );
 
   // A server could call any account a demo account to hand over a key it knows (ADR 0027), so

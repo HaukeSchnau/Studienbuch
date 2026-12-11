@@ -4,6 +4,7 @@ import { Link } from "@stu/ui/Link";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useAnnounceStatus } from "@stu/ui/useAnnounce";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useState } from "react";
@@ -95,6 +96,21 @@ export function useCode(onEdit: () => void) {
       setValue(next);
     },
     clear: () => setValue(""),
+  };
+}
+
+/**
+ * What the form's step sent when no answer came, which may have spent its code: the screen offers
+ * the sign-in that tells, with what was sent, not what was typed since. It ends when that sign-in
+ * tells (`settle`), when a new code came, or with the screen, so nothing of it outlives the form.
+ */
+export function useUnanswered<A>() {
+  const [sent, setSent] = useState(Option.none<A>());
+
+  return {
+    sent,
+    keep: (value: A) => setSent(Option.some(value)),
+    settle: () => setSent(Option.none()),
   };
 }
 

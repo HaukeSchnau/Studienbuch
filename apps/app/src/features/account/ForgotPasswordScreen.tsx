@@ -17,12 +17,13 @@ import {
   OtherWay,
   ProblemText,
   reasonOf,
+  reasonOfExit,
   Strong,
   useCredentials,
   useRunning,
 } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
-import { CodeField, ResendCode, useCode, useForgetAnswer } from "./CodeField.tsx";
+import { CodeField, ResendCode, useCode, useForgetAnswer, useUnanswered } from "./CodeField.tsx";
 import { Steps } from "./Steps.ts";
 
 /**
@@ -117,13 +118,14 @@ function NewPassword({ email }: { readonly email: string }) {
   const saving = AccountState.useSigningIn(result);
   const signingIn = AccountState.useSigningIn(checked);
 
-  // A save got no answer, or its sign-in failed, so its code may be spent on the new password:
-  // signing in with the password it sent tells, and works either way.
-  const unanswered = AccountState.useUnanswered("reset", email);
+  // A save without an answer, or whose sign-in failed, may have spent its code on the new
+  // password: signing in with the password it sent tells, and works either way.
+  const unanswered = useUnanswered<string>();
+  const offering = Option.isSome(unanswered.sent);
 
   const reason = Option.orElse(reasonOf(checked), () =>
     Option.orElse(reasonOf(result), () =>
-      unanswered ? Option.some<Account.Reason>("reset-unanswered") : Option.none(),
+      offering ? Option.some<Account.Reason>("reset-unanswered") : Option.none(),
     ),
   );
 
@@ -139,18 +141,23 @@ function NewPassword({ email }: { readonly email: string }) {
     Keyboard.dismiss();
     forgetCheck();
 
-    const exit = await reset({ email, code: code.value, password });
+    const sent = password;
+    const exit = await reset({ email, code: code.value, password: sent });
 
     if (Exit.isSuccess(exit)) done();
+    else if (Option.contains(reasonOfExit(exit), "reset-unanswered")) unanswered.keep(sent);
   };
 
   const signIn = async () => {
-    if (attempting) return;
+    if (attempting || Option.isNone(unanswered.sent)) return;
 
     Keyboard.dismiss();
 
-    // Not saved: the code step comes back, as the reset is no longer unanswered.
-    if (Exit.isSuccess(await check(email))) done();
+    const exit = await check({ email, password: unanswered.sent.value });
+
+    if (Exit.isSuccess(exit)) done();
+    // Not saved: the code may still set the password.
+    else if (Option.contains(reasonOfExit(exit), "not-reset")) unanswered.settle();
   };
 
   return (
@@ -180,14 +187,14 @@ function NewPassword({ email }: { readonly email: string }) {
           autoCapitalize="none"
           autoCorrect={false}
           returnKeyType="go"
-          onSubmitEditing={() => void (unanswered ? signIn() : submit())}
+          onSubmitEditing={() => void (offering ? signIn() : submit())}
         />
         <Text variant="subhead" style={{ color: color.inkSoft }}>
           Ein neues Passwort öffnet dein Notizbuch nicht. Danach entsperrst du es auf diesem Gerät
           mit deinem Passkey oder deiner Notfallkarte.
         </Text>
         <ProblemText reason={reason} />
-        {unanswered ? (
+        {offering ? (
           <Button
             kind="action"
             label="Mit neuem Passwort anmelden"
@@ -212,6 +219,7 @@ function NewPassword({ email }: { readonly email: string }) {
           onSent={() => {
             code.clear();
             forgetAnswers();
+            unanswered.settle();
           }}
         />
       </Form>

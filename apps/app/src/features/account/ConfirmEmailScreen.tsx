@@ -20,12 +20,13 @@ import {
   PasskeyLead,
   ProblemText,
   reasonOf,
+  reasonOfExit,
   Strong,
   useCredentials,
   useRunning,
 } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
-import { CodeField, ResendCode, useCode, useForgetAnswer } from "./CodeField.tsx";
+import { CodeField, ResendCode, useCode, useForgetAnswer, useUnanswered } from "./CodeField.tsx";
 import { Steps } from "./Steps.ts";
 
 /**
@@ -74,13 +75,14 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
   const asksPassword = Option.isNone(waiting.password);
   const complete = code.complete && (!asksPassword || password.length > 0);
 
-  // A confirmation got no answer, so its code may be spent on a confirmed address: signing in with
-  // the password it sent tells, and works either way.
-  const unanswered = AccountState.useUnanswered("confirm", email);
+  // A confirmation without an answer may have spent its code on a confirmed address: signing in
+  // with the password it sent tells, and works either way.
+  const unanswered = useUnanswered<string | undefined>();
+  const offering = Option.isSome(unanswered.sent);
 
   const reason = Option.orElse(reasonOf(checked), () =>
     Option.orElse(reasonOf(result), () =>
-      unanswered ? Option.some<Account.Reason>("confirm-unanswered") : Option.none(),
+      offering ? Option.some<Account.Reason>("confirm-unanswered") : Option.none(),
     ),
   );
 
@@ -97,22 +99,23 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
     Keyboard.dismiss();
     forgetCheck();
 
-    const exit = await confirm({
-      email,
-      code: code.value,
-      password: asksPassword ? password : undefined,
-    });
+    const sent = asksPassword ? password : undefined;
+    const exit = await confirm({ email, code: code.value, password: sent });
 
     if (Exit.isSuccess(exit)) confirmed();
+    else if (Option.contains(reasonOfExit(exit), "confirm-unanswered")) unanswered.keep(sent);
   };
 
   const signIn = async () => {
-    if (checking()) return;
+    if (checking() || Option.isNone(unanswered.sent)) return;
 
     Keyboard.dismiss();
 
-    // Not confirmed yet: the code step comes back, as the confirmation is no longer unanswered.
-    if (Exit.isSuccess(await check(email))) confirmed();
+    const exit = await check({ email, password: unanswered.sent.value });
+
+    if (Exit.isSuccess(exit)) confirmed();
+    // Not confirmed yet: the code may still confirm the address.
+    else if (Option.contains(reasonOfExit(exit), "not-confirmed")) unanswered.settle();
   };
 
   // Another address, or this one with a typo fixed, takes the same code's reservation back to
@@ -149,11 +152,11 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="go"
-            onSubmitEditing={() => void (unanswered ? signIn() : submit())}
+            onSubmitEditing={() => void (offering ? signIn() : submit())}
           />
         ) : null}
         <ProblemText reason={reason} />
-        {unanswered ? (
+        {offering ? (
           <Button
             kind="action"
             label="Mit Passwort anmelden"
@@ -177,6 +180,7 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
           onSent={() => {
             code.clear();
             forgetAnswers();
+            unanswered.settle();
           }}
         />
         <Button
