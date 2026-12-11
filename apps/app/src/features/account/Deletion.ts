@@ -1,7 +1,7 @@
+import type { AccountDeletion } from "@stu/api/AccountDeletion";
 import * as Effect from "effect/Effect";
-import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
-import type * as Redacted from "effect/Redacted";
+import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -12,6 +12,7 @@ import { DeletionServer } from "./DeletionServer.ts";
 
 // "Konto löschen": the server deletes the account and ends every session, then each device forgets
 // what the account left there. This one does it at once; any other does it when it next connects.
+// A device that another removed ("Gerät entfernen") forgets the account the same way.
 
 export * as Deletion from "./Deletion.ts";
 
@@ -46,6 +47,15 @@ export class Unchanged extends Schema.TaggedError<Unchanged, { readonly brand: u
  */
 export const isFinal = (reason: Reason) =>
   reason === "demo" || reason === "not-forgotten" || reason === "forget-failed";
+
+/**
+ * Forgets the account on this device after the server deleted it or removed the device, which
+ * `why` says. Fails with `Unchanged` before its point of no return (`Forgetting.begin`).
+ */
+export type Leave<R> = (
+  accountId: string,
+  why: AccountDeletion.Ending,
+) => Effect.Effect<void, Problem | Unchanged, R>;
 
 /** A server that can't be reached, or a keychain that refuses, is asked again, at most every five minutes. */
 const askAgain = Schedule.min([Schedule.exponential("2 seconds"), Schedule.spaced("5 minutes")]);
@@ -83,7 +93,7 @@ export const sentence: Record<Reason, string> = {
  * sign-in is older than `Keys.freshSignInMinutes`.
  */
 export const deleteAccount = Effect.fn("Deletion.deleteAccount")(function* <R>(
-  leave: (accountId: string) => Effect.Effect<void, Problem | Unchanged, R>,
+  leave: Leave<R>,
   report: (reason: Reason) => Effect.Effect<void>,
 ) {
   const store = yield* SessionStore.Service;
@@ -103,22 +113,26 @@ export const deleteAccount = Effect.fn("Deletion.deleteAccount")(function* <R>(
     // Its session ended: the device holds the account and no token to delete it with.
     if (Option.isNone(token)) return yield* Problem.make({ reason: "signed-out" });
 
-    yield* server.delete(token.value).pipe(
+    const why = yield* server.delete(token.value).pipe(
+      Effect.as<AccountDeletion.Ending>("accountDeleted"),
       Effect.catchTags({
         "DeletionServer.Unreachable": () => Effect.fail(Problem.make({ reason: "offline" })),
         "AccountDeletion.NotFresh": () => Effect.fail(Problem.make({ reason: "not-fresh" })),
         "AccountDeletion.DemoAccount": () => Effect.fail(Problem.make({ reason: "demo" })),
         // The server deleted the account before, and its answer was lost or the device couldn't
-        // finish leaving: the session is gone because the account is, so the device leaves now. The
+        // finish leaving, or another device removed this one meanwhile: the device leaves now. The
         // student waits on the screen, so the server is asked a few times, not until it answers.
         "AccountDeletion.SignedOut": () =>
-          server.deleted(token.value).pipe(
+          server.endedBy(token.value).pipe(
             Effect.retry({ schedule: askAgain, times: 3 }),
             Effect.catchTags({
               "DeletionServer.Unreachable": () => Effect.fail(Problem.make({ reason: "offline" })),
             }),
-            Effect.flatMap((deleted) =>
-              deleted ? Effect.void : Effect.fail(Problem.make({ reason: "signed-out" })),
+            Effect.flatMap(
+              Option.match({
+                onNone: () => Effect.fail(Problem.make({ reason: "signed-out" })),
+                onSome: Effect.succeed,
+              }),
             ),
           ),
       }),
@@ -127,7 +141,7 @@ export const deleteAccount = Effect.fn("Deletion.deleteAccount")(function* <R>(
     // The account is gone, so leaving goes on without a second delete, and the screen says
     // meanwhile that this device didn't finish yet.
     yield* leaving(
-      leave(accountId).pipe(
+      leave(accountId, why).pipe(
         Effect.tapErrorTag("Deletion.Unchanged", () => reported("not-forgotten")),
       ),
     );
@@ -160,13 +174,44 @@ const endedOf = (
   );
 
 /**
- * `leave`s the account whose session ended if the server says the account was deleted, asking
- * with the ended session's token. The question, and a `leave` that changed nothing, wait for a
- * reachable server and a keychain that works, and stop once another account or none holds the
- * device. Any other end keeps the data (D27).
+ * The ending to ask about once `now` arrived. A new sign-in of the same account keeps the question
+ * under way, whose answer may still wipe the device; another account, or none, drops it.
+ */
+const askingAbout = (
+  asking: Option.Option<Ended>,
+  before: Option.Option<SessionStore.Signed>,
+  now: Option.Option<SessionStore.Signed>,
+): Option.Option<Ended> => {
+  const kept = Option.filter(asking, (ended) =>
+    Option.exists(now, (signed) => signed.accountId === ended.accountId),
+  );
+
+  // A token this run saw end is a new question; an ending without one is the question kept.
+  return Option.orElse(
+    Option.filter(
+      endedOf(before, now),
+      (ended) => Option.isSome(ended.token) || Option.isNone(kept),
+    ),
+    () => kept,
+  );
+};
+
+/** What tells two questions apart: the account and the token asked with. */
+const questionOf = (ended: Option.Option<Ended>) =>
+  Option.match(ended, {
+    onNone: () => "",
+    onSome: ({ accountId, token }) =>
+      `${accountId} ${Option.match(token, { onNone: () => "", onSome: (value) => Redacted.value(value) })}`,
+  });
+
+/**
+ * `leave`s the account whose session ended if the server says it was deleted or this device removed
+ * (`AccountDeletion.endedBy`), asking with the ended session's token. The question and a `leave`
+ * that changed nothing wait for the server and the keychain, until another account or none holds
+ * the device (`askingAbout`). Any other end keeps the data (D27).
  */
 export const forgetWhenDeleted = Effect.fn("Deletion.forgetWhenDeleted")(function* <R>(
-  leave: (accountId: string) => Effect.Effect<void, Problem | Unchanged, R>,
+  leave: Leave<R>,
 ) {
   const store = yield* SessionStore.Service;
   const sessions = yield* DeviceSessions.Service;
@@ -188,9 +233,9 @@ export const forgetWhenDeleted = Effect.fn("Deletion.forgetWhenDeleted")(functio
 
       if (Option.isNone(asked)) return;
 
-      const deleted = yield* server.deleted(asked.value).pipe(Effect.retry({ schedule: askAgain }));
+      const ended = yield* server.endedBy(asked.value).pipe(Effect.retry({ schedule: askAgain }));
 
-      if (deleted) yield* leaving(leave(accountId));
+      if (Option.isSome(ended)) yield* leaving(leave(accountId, ended.value));
     },
     Effect.catchCause((cause) =>
       Effect.logWarning("A device of a deleted account didn't forget it yet", cause),
@@ -199,15 +244,14 @@ export const forgetWhenDeleted = Effect.fn("Deletion.forgetWhenDeleted")(functio
 
   yield* store.changes.pipe(
     Stream.mapAccum(
-      () => Option.none<SessionStore.Signed>(),
-      (before, now) => [now, [endedOf(before, now)]] as const,
+      () => ({ before: Option.none<SessionStore.Signed>(), asking: Option.none<Ended>() }),
+      ({ before, asking }, now) => {
+        const next = askingAbout(asking, before, now);
+
+        return [{ before: now, asking: next }, [next]] as const;
+      },
     ),
-    Stream.changesWith((a, b) =>
-      Equal.equals(
-        Option.map(a, (ended) => ended.accountId),
-        Option.map(b, (ended) => ended.accountId),
-      ),
-    ),
+    Stream.changesWith((a, b) => questionOf(a) === questionOf(b)),
     Stream.switchMap((ended) =>
       Option.match(ended, {
         onNone: () => Stream.empty,

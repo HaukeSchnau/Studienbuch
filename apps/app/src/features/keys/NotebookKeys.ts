@@ -853,10 +853,30 @@ export const confirmCard = (typed: string) =>
         yield* writeCard({ ...held.value, unsaved: false }, held.value.replacing);
       }
 
-      yield* server.confirmCard(yield* cardLogin(code)).pipe(
+      const login = yield* cardLogin(code);
+      const confirm = server.confirmCard(login);
+
+      // "Kurz bestätigen" ends the session it replaces, and the card that session staged goes
+      // with it. The fresh session stages this device's card again, as "Notfallkarte erstellen"
+      // would, so the code the student wrote down still counts.
+      const stagedAgain = Effect.flatMap(
+        server.newCard(yield* wrap("code", code, keys, { place: "card", id }), login),
+        // An account that has an address by now takes the card at once.
+        (made) => (made === "staged" ? confirm : Effect.void),
+      );
+
+      yield* confirm.pipe(
+        Effect.catchTags({
+          "Keys.Invalid": (refused) =>
+            refused.reason === "unstaged" && Option.exists(held, (each) => each.replacing)
+              ? stagedAgain
+              : Effect.fail(refused),
+        }),
         Effect.catchTags({
           ...fromServer,
           "Keys.Stale": () => Effect.fail(problem("stale")),
+          // A sign-in older than `Keys.freshSignInMinutes` stages nothing: "Notfallkarte erstellen" confirms first.
+          "Keys.NotFresh": () => Effect.fail(problem("not-staged")),
           "Keys.Invalid": ({ reason }) =>
             Effect.fail(problem(reason === "unstaged" ? "not-staged" : "no-match")),
         }),

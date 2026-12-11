@@ -19,10 +19,10 @@ import { passwordManager } from "../../infra/password-manager/platform.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
 import { layer as authenticator } from "../../infra/passkeys/platform.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { Dates } from "../../ui/Dates.ts";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { CardPdf } from "./CardPdf.ts";
-import { day } from "./KeysUi.tsx";
 import { KeyServer } from "./KeyServer.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { Offered } from "./Offered.ts";
@@ -496,7 +496,7 @@ export const cardPdf = Atom.fn((text: Redacted.Redacted) =>
         save({
           name: CardPdf.fileName,
           type: "application/pdf",
-          bytes: CardPdf.make(text, day(now)),
+          bytes: CardPdf.make(text, Dates.day(now)),
         }),
       ),
   }),
@@ -512,7 +512,7 @@ const store = Effect.fromOption(passwordManager, () => PasswordManager.Unavailab
 export const savePassword = Atom.fn((text: Redacted.Redacted) =>
   Effect.gen(function* () {
     const manager = yield* store;
-    const user = SavedCard.user(text, day(yield* DateTime.now));
+    const user = SavedCard.user(text, Dates.day(yield* DateTime.now));
 
     yield* manager.save({ user, password: text }, SavedCard.title);
 

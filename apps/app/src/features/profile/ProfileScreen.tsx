@@ -63,6 +63,14 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
       ) : null}
       <SettingsGroup title="Notizbuch">
         <NotebookKeyRow accountId={accountId} />
+        <SettingsRow
+          icon="phone"
+          tint="teal"
+          seed={4}
+          title="Geräte"
+          detail="Wo du angemeldet bist, und ein verlorenes Gerät entfernen"
+          onPress={() => router.push("/geraete")}
+        />
       </SettingsGroup>
       <SettingsGroup title="App">
         <AppLockRow accountId={accountId} />

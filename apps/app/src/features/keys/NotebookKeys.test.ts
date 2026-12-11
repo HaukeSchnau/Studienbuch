@@ -1320,6 +1320,65 @@ describe("NotebookKeys", () => {
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
+  // "Kurz bestätigen" for another step ends the session it replaces (`Account.keep`), and the
+  // server's staging with it: `pending_card` goes with its session.
+  it.effect("a staged card still counts once typed back after its session ended", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeServer;
+      yield* Ref.set(server.cardOnly, true);
+      const phone = yield* device(server);
+      yield* phone.run(NotebookKeys.status);
+      yield* phone.run(Effect.tap(NotebookKeys.firstCard, () => NotebookKeys.cardSaved));
+      const loginNow = Effect.map(Ref.get(server.cardLogin), Option.getOrUndefined);
+      const old = yield* loginNow;
+      const made = yield* phone.run(NotebookKeys.replaceCard);
+      const confirm = phone.run(NotebookKeys.confirmCard(Redacted.value(made.text)));
+      yield* Ref.set(server.staged, Option.none());
+
+      // Past the confirmation's 10 minutes the card can't be staged again, and nothing changed.
+      yield* Ref.set(server.notFresh, true);
+      const stale = yield* reasonOf(confirm);
+      const afterStale = (yield* loginNow) === old;
+      yield* Ref.set(server.notFresh, false);
+
+      yield* confirm;
+      const login = yield* loginNow;
+      const pending = Option.isNone(yield* phone.run(NotebookKeys.pendingCard));
+
+      // An account that has an address by now takes the card staged again at once.
+      const next = yield* phone.run(NotebookKeys.replaceCard);
+      const staged = yield* Ref.get(server.staged);
+      const nextId = Option.map(staged, ({ wrapper }) => wrapper.statement.id);
+
+      yield* Ref.set(server.staged, Option.none());
+      yield* Ref.set(server.cardOnly, false);
+      yield* phone.run(NotebookKeys.confirmCard(Redacted.value(next.text)));
+
+      const cards = (yield* Ref.get(server.stored)).wrappers
+        .filter(({ statement }) => statement.kind === Wrapper.kindByte.code)
+        .map(({ statement }) => statement.id);
+
+      assert.deepStrictEqual(
+        {
+          stale,
+          afterStale,
+          counts: login !== undefined && login !== old,
+          pending,
+          withAddress: cards,
+          withAddressPending: Option.isNone(yield* phone.run(NotebookKeys.pendingCard)),
+        },
+        {
+          stale: "not-staged",
+          afterStale: true,
+          counts: true,
+          pending: true,
+          withAddress: Option.toArray(nextId),
+          withAddressPending: true,
+        },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
   // Another device made a new card while this one still showed the old one, or held it to send.
   it.effect(
     "a card a newer one retired stops its work here: the card step says so, a saved one goes",
