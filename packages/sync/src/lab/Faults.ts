@@ -308,8 +308,11 @@ export const make = Effect.gen(function* () {
           }
         }
 
-        // A failed send means the connection broke, which `closed` reports.
-        yield* connected.protocol.send(clientId, outgoing).pipe(Effect.ignore);
+        // A failed send means the connection broke. The socket's close failed only the calls in
+        // flight then, so this one fails with every call still waiting, as on a closed socket.
+        yield* connected.protocol
+          .send(clientId, outgoing)
+          .pipe(Effect.catchTags({ RpcClientError: () => drop }));
       });
 
       const deliver = (clientId: number, message: RpcMessage.FromServerEncoded) =>
