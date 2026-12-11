@@ -21,9 +21,14 @@ const contrast = (foreground: string, background: string) => {
 
 const white = "#FFFFFF";
 
-// A translucent `rgba(r, g, b, a)` laid over an opaque `#RRGGBB`, as `#RRGGBB`.
-const over = (rgba: string, background: string) => {
-  const [r = 0, g = 0, b = 0, a = 1] = (rgba.match(/[\d.]+/g) ?? []).map(Number);
+// A colour laid over an opaque `#RRGGBB`, as `#RRGGBB`. An opaque colour or any other format comes
+// back unchanged: `#RRGGBB` covers what is under it, and anything else measures NaN and fails.
+const over = (color: string, background: string) => {
+  const rgba = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(color);
+
+  if (rgba === null) return color;
+
+  const [r = 0, g = 0, b = 0, a = 1] = rgba.slice(1).map(Number);
 
   const mix = (value: number, offset: number) =>
     Math.round(value * a + Number.parseInt(background.slice(offset, offset + 2), 16) * (1 - a))
