@@ -1,0 +1,192 @@
+import { describe, expect, layer } from "@effect/vitest";
+import { School } from "@stu/core";
+import { Postgres18 } from "@stu/sync/testing";
+import * as Command from "effect/cli/Command";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+import { AccessCodes } from "./AccessCodes.ts";
+import { AccessCommand } from "./AccessCommand.ts";
+import { SchoolTesting } from "./SchoolTesting.ts";
+import { Schools } from "./Schools.ts";
+
+const cli = (args: ReadonlyArray<string>) =>
+  Command.runWith(Command.make("console").pipe(Command.withSubcommands([AccessCommand.command])), {
+    version: "test",
+  })(["access", ...args]);
+
+/** The tag `args` fail with, or `ok`. */
+const outcome = (args: ReadonlyArray<string>) =>
+  cli(args).pipe(
+    Effect.as("ok"),
+    Effect.catch((error) => Effect.succeed(error._tag)),
+  );
+
+const publish = (id: string, timeZone: string) =>
+  Schools.publish(
+    {
+      id: School.Id.make(id),
+      school: { name: id, timeZone },
+      schoolYears: {},
+      terms: {},
+      subjects: {},
+      classes: {},
+      courses: {},
+      offerings: {},
+      teachers: {},
+      rooms: {},
+      closures: {},
+      weekLabels: {},
+      lessons: {},
+      exams: {},
+    },
+    SchoolTesting.replacing,
+  );
+
+const codesOf = (school: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ readonly expiresAt: string | null }>`
+      select to_char(expires_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "expiresAt"
+      from access_code where school_id = ${school} order by created_at, id
+    `,
+  ).pipe(Effect.map((rows) => rows.map(({ expiresAt }) => expiresAt)));
+
+const create = (school: string, ...more: ReadonlyArray<string>) =>
+  outcome(["code", "create", "--school", school, "--kind", "student", "--uses", "30", ...more]);
+
+const admit = (account: string, school: string, ...more: ReadonlyArray<string>) =>
+  outcome(["admit", "--email", `${account}@example.test`, "--school", school, ...more]);
+
+const record = (school: string, signedOn: string, by = "hauke") =>
+  outcome(["avv", "record", "--school", school, "--signed-on", signedOn, "--by", by]);
+
+// The TestClock starts at 1970-01-01T00:00Z, which is 01:00 on 1 January in Berlin.
+describe.skipIf(Postgres18.socket === null)("AccessCommand on PostgreSQL 18", () => {
+  layer(SchoolTesting.database)((it) => {
+    it.effect(
+      "makes no codes and admits only --owner before the school's AVV is on record, and both after",
+      () =>
+        Effect.gen(function* () {
+          const school = "am-see";
+          yield* publish(school, "Europe/Berlin");
+          yield* SchoolTesting.account("lena");
+          yield* SchoolTesting.account("owner");
+
+          // A code made before the guard, such as beta's for the owner, still reserves a sign-up.
+          const { code } = yield* AccessCodes.mint({
+            school: School.Id.make(school),
+            kind: "student",
+            maxUses: 1,
+          });
+
+          const before = {
+            create: yield* create(school),
+            admit: yield* admit("lena", school),
+            ownerAdmitted: yield* admit("owner", school, "--owner"),
+            tomorrow: yield* record(school, "1970-01-02"),
+            notADate: yield* record(school, "01.01.1970"),
+            nobody: yield* record(school, "1970-01-01", " "),
+            codes: (yield* codesOf(school)).length,
+            lena: yield* SchoolTesting.memberships("lena"),
+            owner: (yield* SchoolTesting.memberships("owner")).length,
+            reserved: (yield* AccessCodes.reserve(code)).schoolName,
+          };
+
+          const signed = {
+            record: yield* record(school, "1970-01-01"),
+            create: yield* create(school),
+            admit: yield* admit("lena", school),
+            codes: (yield* codesOf(school)).length,
+            lena: (yield* SchoolTesting.memberships("lena")).length,
+          };
+
+          yield* cli(["avv", "clear", "--school", school, "--by", "hauke"]);
+
+          const cleared = { create: yield* create(school), codes: (yield* codesOf(school)).length };
+
+          expect({ before, signed, cleared }).toEqual({
+            before: {
+              create: "AccessCommand.NoCodesYet",
+              admit: "AccessCommand.NoAdmissionYet",
+              ownerAdmitted: "ok",
+              tomorrow: "AccessCommand.SignedLater",
+              notADate: "AccessCommand.BadSignedOn",
+              nobody: "AccessCommand.NobodyNamed",
+              codes: 1,
+              lena: [],
+              owner: 2,
+              reserved: school,
+            },
+            signed: { record: "ok", create: "ok", admit: "ok", codes: 2, lena: 2 },
+            cleared: { create: "AccessCommand.NoCodesYet", codes: 2 },
+          });
+        }),
+    );
+
+    it.effect(
+      "an expiry is a day the code works through, or a time at the school, never past",
+      () =>
+        Effect.gen(function* () {
+          // 09:00 on 1 January in Tokyo, which has no daylight saving time.
+          const school = "in-tokio";
+          yield* publish(school, "Asia/Tokyo");
+          yield* record(school, "1970-01-01");
+
+          const tried = [
+            "1970-01-01",
+            "1970-01-01T18:30",
+            "1970-01-01T09:00:01",
+            "1970-01-01T09:00",
+            "1969-12-31",
+            "2027-02-30",
+            "2027-01-31T24:00",
+            "2027-01-31T18:00Z",
+            "2027-01-31T18:00+01:00",
+            "2027-01-31 18:00",
+            "31.01.2027",
+          ];
+
+          const outcomes = yield* Effect.forEach(
+            tried,
+            (expires) =>
+              Effect.map(create(school, "--expires", expires), (result) => `${expires} ${result}`),
+            { concurrency: 1 },
+          );
+
+          // Berlin's clocks skip 02:00 to 03:00 on 28 March 2027 and show it twice on 31 October.
+          const berlin = "am-rhein";
+          yield* publish(berlin, "Europe/Berlin");
+          yield* record(berlin, "1970-01-01");
+
+          const changes = yield* Effect.forEach(
+            ["2027-03-28T02:30", "2027-10-31T02:30", "2027-03-28T03:30"],
+            (expires) =>
+              Effect.map(create(berlin, "--expires", expires), (result) => `${expires} ${result}`),
+            { concurrency: 1 },
+          );
+
+          expect({ outcomes, stored: yield* codesOf(school), changes }).toEqual({
+            outcomes: [
+              "1970-01-01 ok",
+              "1970-01-01T18:30 ok",
+              "1970-01-01T09:00:01 ok",
+              "1970-01-01T09:00 AccessCommand.ExpiryPassed",
+              "1969-12-31 AccessCommand.ExpiryPassed",
+              "2027-02-30 AccessCommand.BadExpiry",
+              "2027-01-31T24:00 AccessCommand.BadExpiry",
+              "2027-01-31T18:00Z AccessCommand.BadExpiry",
+              "2027-01-31T18:00+01:00 AccessCommand.BadExpiry",
+              "2027-01-31 18:00 AccessCommand.BadExpiry",
+              "31.01.2027 AccessCommand.BadExpiry",
+            ],
+            stored: ["1970-01-01T15:00:00Z", "1970-01-01T09:30:00Z", "1970-01-01T00:00:01Z"],
+            changes: [
+              "2027-03-28T02:30 AccessCommand.BadExpiry",
+              "2027-10-31T02:30 AccessCommand.BadExpiry",
+              "2027-03-28T03:30 ok",
+            ],
+          });
+        }),
+    );
+  });
+});

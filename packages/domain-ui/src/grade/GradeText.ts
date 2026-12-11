@@ -1,0 +1,89 @@
+/** Grades as the Noten screens write them: "12,5", "≈ 10,3", "Klausur", "aus 7 von 8 Kursen". */
+import { type CivilTime, type GradeRules, Standing } from "@stu/core";
+import * as BigDecimal from "effect/BigDecimal";
+import * as Option from "effect/Option";
+
+import { DateText } from "../calendar/DateText.ts";
+
+export * as GradeText from "./GradeText.ts";
+
+/** "12" or "12,5": a value as the student entered it. */
+export const value = (entered: number) => String(entered).replace(".", ",");
+
+/** "10,3": an estimate or an average, with one decimal and a half rounded up. */
+export const decimal = (exact: BigDecimal.BigDecimal) =>
+  exact.pipe(Standing.rounded, BigDecimal.format).replace(".", ",");
+
+const kinds: Record<GradeRules.Kind, string> = {
+  Written: "Klausur",
+  Oral: "Mündliche Note",
+  Overall: "Gesamtnote",
+};
+
+/** A grade's kind as its row names it. The Gesamtnote at the term's end is the Zeugnisnote. */
+export const title = (grade: { readonly kind: GradeRules.Kind; readonly endOfTerm: boolean }) =>
+  grade.kind === "Overall" && grade.endOfTerm ? "Zeugnisnote" : kinds[grade.kind];
+
+/** A kind as the sheet's choice and the tiles name it. */
+export const kindShort: Record<GradeRules.Kind, string> = {
+  Written: "Klausur",
+  Oral: "Mündlich",
+  Overall: "Gesamtnote",
+};
+
+/** A course's Stand as its row and tile show it: the Gesamtnote as entered, or the estimate. */
+export interface Stand {
+  readonly text: string;
+  /** An estimate, shown with ≈. */
+  readonly approx: boolean;
+  readonly label: "Gesamtnote" | "Stand";
+}
+
+export const stand: (result: Standing.Result) => Option.Option<Stand> = Standing.Result.$match({
+  Entered: ({ grade }) =>
+    Option.some({ text: value(grade.value), approx: false, label: "Gesamtnote" as const }),
+  Estimated: ({ estimate }) =>
+    Option.some({ text: decimal(estimate.value), approx: true, label: "Stand" as const }),
+  None: () => Option.none(),
+});
+
+/** "Ungefähr 11,5" or "12", as a screen reader says a Stand. */
+export const spoken = (shown: Stand) => (shown.approx ? `ungefähr ${shown.text}` : shown.text);
+
+/**
+ * When grades came after the entered Gesamtnote: "Gesamtnote vom 6.11., danach 1 neue Note" and the
+ * estimate beside it (D84).
+ */
+export const newer = (result: Standing.Result, today: CivilTime.PlainDate): Option.Option<string> =>
+  result._tag === "Entered" && result.newer > 0
+    ? Option.some(
+        [
+          `Gesamtnote vom ${DateText.dayMonth(result.grade.date, today)}, danach ${String(result.newer)} ${result.newer === 1 ? "neue Note" : "neue Noten"}`,
+          ...Option.toArray(Option.map(result.estimate, (each) => `≈ ${decimal(each.value)}`)),
+        ].join(" · "),
+      )
+    : Option.none();
+
+/** "aus 7 von 8 Kursen" */
+export const counted = (average: Standing.Average) =>
+  `aus ${String(average.counted)} von ${String(average.of)} ${average.of === 1 ? "Kurs" : "Kursen"}`;
+
+/** The ends and marks of a scale's line, worst on the left. */
+export interface Axis {
+  readonly from: number;
+  readonly to: number;
+  readonly ticks: ReadonlyArray<number>;
+}
+
+export const axis = (scale: Exclude<GradeRules.Scale, "Report">): Axis =>
+  scale === "Points"
+    ? { from: 0, to: 15, ticks: [0, 5, 10, 15] }
+    : { from: 6, to: 1, ticks: [6, 5, 4, 3, 2, 1] };
+
+/** Where `at` lies on the axis, from 0 at its left end to 1 at its right. */
+export const position = ({ from, to }: Axis, at: number) =>
+  Math.min(1, Math.max(0, (at - from) / (to - from)));
+
+/** The whole values a scale's picker offers, in counting order. */
+export const steps = (scale: Exclude<GradeRules.Scale, "Report">): ReadonlyArray<number> =>
+  scale === "Points" ? Array.from({ length: 16 }, (_, index) => index) : [1, 2, 3, 4, 5, 6];

@@ -246,11 +246,10 @@ export const dispatch = Effect.fn("ImportRun.dispatch")(function* (
  * requests stop there.
  */
 export const endOfDay = (school: School.Row, instant: DateTime.Utc) =>
-  DateTime.toUtc(
-    DateTime.startOf(
-      DateTime.add(DateTime.makeZonedUnsafe(instant, { timeZone: school.timeZone }), { days: 1 }),
-      "day",
-    ),
+  DateTime.makeZonedUnsafe(instant, { timeZone: school.timeZone }).pipe(
+    DateTime.add({ days: 1 }),
+    DateTime.startOf("day"),
+    DateTime.toUtc,
   );
 
 /** Until when a run that started at `startedAt` may send: its lease's end, or its day's. */
@@ -586,6 +585,31 @@ const without = (
 };
 
 /**
+ * What a school's first publish builds on. Lessons only dark runs saw never were rows, and nothing
+ * published says they are there. A course without a subject, an event or an outing, goes too
+ * unless the snapshot names it, so one WebUntis withdrew meanwhile isn't written. A daytime
+ * snapshot names the courses it knows but offers none, so the kept ones keep their offerings.
+ */
+const ownSnapshot = (known: SchoolImport.ImportResult, result: SchoolImport.ImportResult) => {
+  const named = new Set<string>(result.courses.map(({ id }) => id));
+
+  const gone = new Set<string>(
+    known.courses.flatMap(({ id, subjectId }) =>
+      subjectId === undefined && !named.has(id) ? [id] : [],
+    ),
+  );
+
+  const kept = without(known, () => true);
+
+  return {
+    ...kept,
+    courses: kept.courses.filter(({ id }) => !gone.has(id)),
+    offerings: kept.offerings.filter(({ courseId }) => !gone.has(courseId)),
+    links: kept.links.filter(({ id }) => !gone.has(id)),
+  };
+};
+
+/**
  * What the next run builds on: the state from today on (`SchoolImport.ahead`), a lesson's text
  * only as a stock phrase, as it is published, and no diagnostics.
  */
@@ -642,6 +666,44 @@ export const trimCheckpoint = Effect.fn("ImportRun.trimCheckpoint")(
   },
   // The checkpoint is a run's own encoding, so a failure to read it back is a defect.
   Effect.orDie,
+);
+
+/**
+ * Starts the school's import over, one revision up so that no run built on the old checkpoint
+ * commits. It refuses while a run holds the lease, which may still publish or keep Kurswahlen, and
+ * locks the row until the caller's transaction ends. Answers whether the school had an import.
+ */
+export const startOver = Effect.fn("ImportRun.startOver")(
+  function* (school: School.Id) {
+    const sql = yield* SqlClient.SqlClient;
+
+    const [row] = yield* sql<{ readonly leaseUntil: Date | null; readonly previous: unknown }>`
+      select lease_until as "leaseUntil", previous from import_school where school_id = ${school}
+      for update
+    `;
+
+    if (row === undefined) return false;
+
+    if (!Lease.passed(row.leaseUntil, yield* DateTime.now)) return yield* Lease.Busy.make();
+
+    // Only the courses stay, so a group the next snapshot can't tell apart keeps its id. A course
+    // publishes only with an offering, which the next nightly run makes afresh.
+    const courses = row.previous === null ? [] : (yield* decodePrevious(row.previous)).courses;
+
+    const previous =
+      courses.length === 0 ? null : yield* encodePrevious({ ...SchoolImport.empty, courses });
+
+    yield* sql`
+      update import_school
+      set revision = revision + 1, observed_at = null, previous = ${previous}::jsonb,
+        pending = default, kurswahl = default, lease_until = null, lease_owner = null
+      where school_id = ${school}
+    `;
+
+    return true;
+  },
+  // The checkpoint is a run's own encoding, so a failure to read it back is a defect.
+  Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
 );
 
 /**
@@ -775,6 +837,85 @@ const encodeKept = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(SelfCh
 const encodeSelfCheck = Schema.encodeEffect(Schema.fromJsonString(SelfCheck.Result));
 
 /**
+ * The views of `students` the store holds of each school day of the term before the window, so
+ * the rule on entries shown beyond their group judges with a group's earlier slots
+ * (`SelfCheck.attended`). A student's view that doesn't read completely holds nothing.
+ */
+const readEarlier = Effect.fn("ImportRun.readEarlier")(function* (input: {
+  readonly profile: SchoolProfile.SchoolProfile;
+  readonly now: DateTime.Utc;
+  readonly today: CivilTime.PlainDate;
+  readonly year: YearRead;
+  readonly terms: SchoolImport.ImportResult["terms"];
+  /** The night's reads, which hold the school years and directories. */
+  readonly tonight: ReadonlyArray<SourceStore.Version>;
+  readonly students: ReadonlyArray<number>;
+}) {
+  const { profile, year } = input;
+  const term = input.terms.find(({ start, end }) => start <= year.first && year.first <= end);
+  const first = [year.start, term?.start ?? year.first].toSorted().at(-1) ?? year.first;
+  const last = CivilTime.format(CivilTime.addDays(input.today, -1));
+
+  if (first > last) return [];
+
+  const pathOf = new Map(
+    input.students.map((id) => [RecordedWebUntis.paths.entries(year.id, "STUDENT", id), id]),
+  );
+
+  const held = yield* SourceStore.latest(profile.id, [...pathOf.keys()], {
+    start: first,
+    end: last,
+  });
+
+  const { client } = yield* RecordedWebUntis.make(
+    SourceStore.recordingOf([
+      ...input.tonight.map((version) => ({ ...version, observedAt: input.now })),
+      ...held,
+    ]),
+    { asOf: input.now },
+  );
+
+  const viewsOn = (day: string, ids: ReadonlySet<number>) =>
+    Truth.readViews(
+      client,
+      [{ start: day, end: day }],
+      ["STUDENT"],
+      (student) => SchoolProfile.readsStudent(profile, student) && ids.has(student.student.id),
+    ).pipe(Effect.map(({ views }) => [...views.values()]));
+
+  const schoolDays = Map.groupBy(
+    held.filter(({ day }) =>
+      Option.exists(decodeDate(day), (date) => CivilTime.dayOfWeek(date) <= 5),
+    ),
+    ({ day }) => day,
+  );
+
+  // A student whose view of a day doesn't read completely holds none of it, the others do.
+  return yield* Effect.forEach(
+    schoolDays,
+    ([day, versions]) => {
+      const ids = new Set(versions.flatMap(({ path }) => pathOf.get(path) ?? []));
+
+      return viewsOn(day, ids).pipe(
+        Effect.catchTags({
+          "Truth.Incomplete": () =>
+            Effect.forEach(
+              ids,
+              (id) =>
+                viewsOn(day, new Set([id])).pipe(
+                  Effect.catchTags({ "Truth.Incomplete": () => Effect.succeed([]) }),
+                ),
+              { concurrency: 1 },
+            ).pipe(Effect.map((each) => each.flat())),
+        }),
+        Effect.map((students) => ({ day, students })),
+      );
+    },
+    { concurrency: 1 },
+  );
+});
+
+/**
  * The nightly self-check, after the night's publish: the students' views, stored like the
  * snapshot's, against the lessons the projection publishes, recorded on the run's row with the
  * Kurswahlen kept for the next night. Whatever fails leaves it unmeasured and the run's outcome as
@@ -817,11 +958,10 @@ const checkSelf = Effect.fn("ImportRun.checkSelf")(function* (input: {
     ? yield* unmeasured(reason.value)
     : yield* Effect.gen(function* () {
         const kept = yield* decodeKept(input.lease.kurswahl);
+        const tonight = [...input.snapshot, ...versions];
 
         const { client } = yield* RecordedWebUntis.make(
-          SourceStore.recordingOf(
-            [...input.snapshot, ...versions].map((version) => ({ ...version, observedAt: now })),
-          ),
+          SourceStore.recordingOf(tonight.map((version) => ({ ...version, observedAt: now }))),
           { asOf: now },
         );
 
@@ -831,6 +971,16 @@ const checkSelf = Effect.fn("ImportRun.checkSelf")(function* (input: {
           ["STUDENT"],
           (student) => SchoolProfile.readsStudent(profile, student),
         );
+
+        const earlier = yield* readEarlier({
+          profile,
+          now,
+          today: input.today,
+          year,
+          terms: projection.state.terms,
+          tonight,
+          students: [...views.values()].map(({ id }) => id),
+        });
 
         const published = new Set(
           Object.values(projection.data.lessons).flatMap((rows) => Object.keys(rows)),
@@ -848,6 +998,7 @@ const checkSelf = Effect.fn("ImportRun.checkSelf")(function* (input: {
           offered: projection.state,
           classify: profile.classify,
           days: { start: input.today, end: last },
+          earlier,
           kept,
         });
 
@@ -1013,13 +1164,13 @@ const leased = Effect.fn("ImportRun.leased")(function* (
     ),
   );
 
-  // A school's first publish shows its own snapshot: lessons only dark runs saw never were rows,
-  // and nothing published says they are there. A first publish writes a Stand, so later ones see it.
+  // A school's first publish shows its own snapshot (`ownSnapshot`). It writes a Stand, so later
+  // ones see it.
   const first = profile.publish && Option.isNone(yield* Schools.importStatus(school));
 
   const projection = Projection.project({
     profile,
-    previous: first ? without(known, () => true) : known,
+    previous: first ? ownSnapshot(known, result) : known,
     result,
     pending,
     today: window.start,

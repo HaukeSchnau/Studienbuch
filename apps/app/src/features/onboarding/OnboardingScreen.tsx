@@ -21,6 +21,9 @@ import { Keyboard, StyleSheet, View } from "react-native";
 import { AuthShell } from "../../ui/AuthShell.tsx";
 import { Form, Lead, ProblemBox } from "../account/AccountForm.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
+import { KeysState } from "../keys/KeysState.ts";
+import { NotebookKeys } from "../keys/NotebookKeys.ts";
+import { CardStep } from "./CardStep.tsx";
 import { CourseTiles } from "./Choices.tsx";
 import { Onboarding } from "./Onboarding.ts";
 import { OnboardingState } from "./OnboardingState.ts";
@@ -33,8 +36,9 @@ export interface OnboardingScreenProps {
 
 /**
  * The first start after sign-up, in the Flutter app's two steps and the old web's card: who you
- * are (name, Jahrgang, "volljährig"), then Klasse and the elective courses. The answers are a
- * draft in the account's database, so a reload or a restart picks up where the student was.
+ * are (name, Jahrgang, "volljährig"), then Klasse and the elective courses. A Notfallkarte comes
+ * first (D39). A new term without a course choice brings the course step back, from last term's.
+ * The answers are a draft in the account's database, so a reload or a restart picks up there.
  */
 export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) {
   const draft = useAtomValue(OnboardingState.draft(accountId));
@@ -48,7 +52,7 @@ export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) 
           accountId={accountId}
           snapshot={reading.snapshot}
           start={Onboarding.next(reading)}
-          draft={draft.value}
+          draft={OnboardingState.draftFor(draft.value, reading.snapshot)}
         />
       )}
       <View style={styles.signOut}>
@@ -58,12 +62,12 @@ export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) 
   );
 }
 
-/** Before the notebook's and the school's first rows arrived. */
-function Waiting() {
+/** Before the notebook's and the school's first rows arrived, or the server's word on the card. */
+function Waiting({ school = true }: { readonly school?: boolean }) {
   return (
     <>
       <AuthHeading>Einen Moment …</AuthHeading>
-      <Lead>Dein Studienbuch holt gerade die Daten deiner Schule.</Lead>
+      {school ? <Lead>Dein Studienbuch holt gerade die Daten deiner Schule.</Lead> : null}
     </>
   );
 }
@@ -75,10 +79,45 @@ interface StepsProps {
   readonly draft: OnboardingState.Draft;
 }
 
-function Steps({ accountId, snapshot, start, draft }: StepsProps) {
+/**
+ * The Notfallkarte first, unless the student passed it on this device (`Onboarding.asksForCard`).
+ * A card a restore loses after that shows in Profil, as it would after the first start.
+ */
+function Steps(props: StepsProps) {
+  return Onboarding.asksForCard(props.snapshot, props.draft.card !== undefined) ? (
+    <CardFirst {...props} />
+  ) : (
+    <Choices {...props} />
+  );
+}
+
+/** The card step while the account holds no card, then the choices. */
+function CardFirst(props: StepsProps) {
+  const summary = useAtomValue(KeysState.summary(props.accountId));
+  const save = useAtomSet(OnboardingState.draft(props.accountId));
+
+  if (AsyncResult.isInitial(summary)) return <Waiting school={false} />;
+
+  return Option.exists(AsyncResult.value(summary), NotebookKeys.holdsCard) ? (
+    <Choices {...props} />
+  ) : (
+    <CardStep
+      accountId={props.accountId}
+      summary={summary}
+      onPassed={(card) => save({ ...props.draft, card })}
+    />
+  );
+}
+
+function Choices({ accountId, snapshot, start, draft }: StepsProps) {
   const answers = answersOf(snapshot, draft);
   const canChoose = Option.isSome(answers.term) && answers.levels.length > 0;
-  const step = canChoose ? (draft.step ?? (start === "courses" ? "courses" : "who")) : "who";
+
+  // Without a grade level, as at a school year's first term, the course step has nothing to show.
+  const step =
+    canChoose && Option.isSome(answers.gradeLevel)
+      ? (draft.step ?? (start === "courses" ? "courses" : "who"))
+      : "who";
 
   return step === "who" ? (
     <WhoStep accountId={accountId} snapshot={snapshot} draft={draft} canChoose={canChoose} />
@@ -92,7 +131,7 @@ const decodeName = Schema.decodeUnknownOption(NotebookProfile.DisplayName);
 /** The answers: the draft's where the student gave one, otherwise what the notebook holds. */
 const answersOf = (snapshot: Onboarding.Snapshot, draft: OnboardingState.Draft) => {
   const term = snapshot.term;
-  const earlier = Option.flatMap(term, (each) => each.enrollment);
+  const earlier = Option.flatMap(term, Onboarding.earlier);
   const levels = Option.match(term, { onNone: () => [], onSome: Onboarding.gradeLevels });
   const name = draft.name ?? snapshot.profile.displayName ?? "";
 
@@ -113,6 +152,7 @@ const answersOf = (snapshot: Onboarding.Snapshot, draft: OnboardingState.Draft) 
   return {
     term,
     levels,
+    change: Option.exists(term, Onboarding.isChange),
     name,
     displayName: decodeName(name.trim()),
     adult: draft.adult ?? snapshot.profile.adult ?? false,
@@ -139,7 +179,7 @@ function WhoStep({
 
   return (
     <>
-      <AuthHeading>Willkommen!</AuthHeading>
+      <AuthHeading>{answers.change ? newTerm : "Willkommen!"}</AuthHeading>
       <Lead>Ein Spitzname geht auch. Den Namen kennen nur deine Geräte.</Lead>
       <Form>
         <Field
@@ -189,6 +229,21 @@ function WhoStep({
   );
 }
 
+const newTerm = "Neues Halbjahr";
+
+/** What the course step asks for, and at a term's change where its answers come from. */
+const coursesLead = (change: boolean, classes: boolean) => {
+  if (!change) {
+    return classes
+      ? "Bitte wähle deine Klasse und die Wahlpflichtkurse aus, die du belegst."
+      : "Bitte wähle die Fächer aus, die du belegst.";
+  }
+
+  return classes
+    ? "Deine Klasse und deine Kurse aus dem letzten Halbjahr sind schon gewählt, soweit es sie noch gibt. Prüfe sie und tippe auf Fertig."
+    : "Deine Kurse aus dem letzten Halbjahr sind schon gewählt, soweit es sie noch gibt. Prüfe sie und tippe auf Fertig.";
+};
+
 /** Asked as a question with a visible answer, so nobody reads it as consent (D87). */
 const adultAnswers = [
   { value: true, label: "Ja" },
@@ -214,12 +269,10 @@ function CoursesStep({ accountId, snapshot, draft }: Omit<StepsProps, "start">) 
 
       return (
         <>
-          <AuthHeading>{classes.length === 0 ? "Kurse" : "Klassen und Kurse"}</AuthHeading>
-          <Lead>
-            {classes.length === 0
-              ? "Bitte wähle die Fächer aus, die du belegst."
-              : "Bitte wähle deine Klasse und die Wahlpflichtkurse aus, die du belegst."}
-          </Lead>
+          <AuthHeading>
+            {answers.change ? newTerm : classes.length === 0 ? "Kurse" : "Klassen und Kurse"}
+          </AuthHeading>
+          <Lead>{coursesLead(answers.change, classes.length > 0)}</Lead>
           <Form>
             {classes.length === 0 ? null : (
               <PillChoice
@@ -298,8 +351,7 @@ function Finish({
           Option.map(answers.displayName, (displayName) =>
             finish({
               notebook: snapshot.id,
-              displayName,
-              adult: answers.adult,
+              profile: Onboarding.profileChange(snapshot.profile, displayName, answers.adult),
               choice: Option.map(Option.fromNullishOr(choice), (each) => ({
                 ...each,
                 notebook: snapshot.id,

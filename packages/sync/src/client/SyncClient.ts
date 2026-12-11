@@ -304,7 +304,8 @@ export const make = Effect.fnUntraced(function* (
 
   /** Tells the supervisor that a command waits. */
   const writes = yield* PubSub.sliding<void>(1);
-  const refreshes = yield* Queue.unbounded<Deferred.Deferred<void>>();
+  const refreshes = yield* Queue.unbounded<Deferred.Deferred<Option.Option<Supervisor.Progress>>>();
+  const progress = yield* SubscriptionRef.make(Supervisor.noProgress);
   // A closed engine answers no refresh, so a refresh ends when it closes.
   const closed = yield* Deferred.make<void>();
   yield* Effect.addFinalizer(() => Deferred.succeed(closed, undefined));
@@ -772,6 +773,7 @@ export const make = Effect.fnUntraced(function* (
     lifecycle,
     writes: Stream.fromPubSub(writes),
     refreshes: Stream.fromQueue(refreshes),
+    progress,
     offline,
     report: (connection) =>
       SubscriptionRef.update(status, (current) => ({ ...current, connection })),
@@ -790,11 +792,8 @@ export const make = Effect.fnUntraced(function* (
     replicate,
     unlock,
     setOffline: (latched) => SubscriptionRef.set(offline, latched),
-    refresh: Effect.flatMap(Deferred.make<void>(), (done) =>
-      Effect.andThen(
-        Queue.offer(refreshes, done),
-        Effect.raceFirst(Deferred.await(done), Deferred.await(closed)),
-      ),
+    refresh: Supervisor.refresh(progress, (answer) => Queue.offer(refreshes, answer)).pipe(
+      Effect.raceFirst(Deferred.await(closed)),
     ),
     status: { get: SubscriptionRef.get(status), changes: SubscriptionRef.changes(status) },
   });
