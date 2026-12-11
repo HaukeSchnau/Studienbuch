@@ -334,6 +334,19 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "Keys.fetchSeals": Effect.exit(
                 client["Keys.fetchSeals"]({ method: Keys.RecoveryCode.make({}) }, bearer(mia)),
               ),
+              "Keys.ownSeal": Effect.exit(client["Keys.ownSeal"](undefined, bearer(mia))),
+              "Keys.rotate": Effect.exit(
+                client["Keys.rotate"](
+                  {
+                    rotation: Keys.Rotation.make({
+                      record: miaKeys.record,
+                      wrappers: [],
+                      boxes: [],
+                    }),
+                  },
+                  bearer(mia),
+                ),
+              ),
               "AccountDeletion.deleted": Effect.exit(
                 client["AccountDeletion.deleted"](undefined, bearer(mia)),
               ),
@@ -407,6 +420,9 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "Keys.newCard": "Success",
               "Keys.confirmCard": "Success",
               "Keys.fetchSeals": "Success",
+              "Keys.ownSeal": "Success",
+              // Generation 0 is no renewal of generation 0.
+              "Keys.rotate": "Failure",
               "AccountDeletion.deleted": "Success",
               "AccountDeletion.endedBy": "Success",
               "Devices.list": "Success",

@@ -5,6 +5,7 @@ import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { TickedBox } from "@stu/ui/TickBox";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLargeText } from "@stu/ui/useLargeText";
 import { useLayout } from "@stu/ui/useLayout";
 import { useLingeringOrder } from "@stu/ui/useLingeringOrder";
 import * as Arr from "effect/Array";
@@ -59,6 +60,7 @@ export function HomeworkPanel({
   const { color } = Theme.useTheme();
   const screen = useWindowDimensions();
   const { layout, onLayout } = useLayout();
+  const large = useLargeText();
   // The panel spans the screen in the app, and a phone's frame on the landing page.
   const width = layout?.width ?? screen.width;
   const wide = width >= Tokens.layout.wideBreakpoint;
@@ -68,14 +70,21 @@ export function HomeworkPanel({
     <View onLayout={onLayout} style={[styles.panel, { backgroundColor: color.panel }, style]}>
       <PanelWave color={color.panelFold} />
       <View style={styles.column}>
-        <View style={styles.head}>
-          <Text variant="title1" accessibilityRole="header" aria-level={2} style={styles.title}>
+        <View style={[styles.head, large ? styles.stacked : null]}>
+          <Text
+            variant="title1"
+            accessibilityRole="header"
+            aria-level={2}
+            style={[styles.title, large ? null : styles.grow]}
+          >
             Hausaufgaben
           </Text>
-          <PanelAction label="Alle" onPress={onAll} />
-          {onAdd === undefined ? null : (
-            <PanelAction label="Hausaufgabe hinzufügen" icon="plus" onPress={onAdd} />
-          )}
+          <View style={[styles.actions, large ? styles.end : null]}>
+            <PanelAction label="Alle" onPress={onAll} />
+            {onAdd === undefined ? null : (
+              <PanelAction label="Hausaufgabe hinzufügen" icon="plus" onPress={onAdd} />
+            )}
+          </View>
         </View>
         {locked === true ? (
           <Notice title={HomeworkItem.locked.title} text={HomeworkItem.locked.text} />
@@ -221,7 +230,12 @@ const styles = StyleSheet.create({
     paddingLeft: inset + Tokens.space.xs,
     paddingRight: inset - Tokens.space.sm,
   },
-  title: { flex: 1, color: onPanel },
+  title: { color: onPanel },
+  grow: { flex: 1 },
+  // At large text the heading takes the whole line and the actions follow below, at its end.
+  stacked: { flexDirection: "column", alignItems: "stretch" },
+  actions: { flexDirection: "row", gap: Tokens.space.xs },
+  end: { alignSelf: "flex-end" },
   action: {
     minWidth: Tokens.layout.minTarget,
     minHeight: Tokens.layout.minTarget,

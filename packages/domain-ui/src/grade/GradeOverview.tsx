@@ -1,9 +1,11 @@
 import { type CivilTime, type GradeRules, Standing } from "@stu/core";
 import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
+import { StackingRow } from "@stu/ui/StackingRow";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLargeText } from "@stu/ui/useLargeText";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -93,6 +95,7 @@ export interface SchnittCardProps {
  */
 export function SchnittCard({ scale, average, courses }: SchnittCardProps) {
   const { color } = Theme.useTheme();
+  const large = useLargeText();
   const values = standing(courses);
 
   const axis = GradeText.axis(
@@ -105,7 +108,7 @@ export function SchnittCard({ scale, average, courses }: SchnittCardProps) {
 
   return (
     <Card style={styles.card}>
-      <View style={styles.top}>
+      <View style={large ? styles.stack : styles.top}>
         <View style={styles.shrink}>
           <Text variant="subhead" style={{ color: color.inkSoft }}>
             Semesterschnitt
@@ -120,15 +123,16 @@ export function SchnittCard({ scale, average, courses }: SchnittCardProps) {
               <Text
                 variant="title1"
                 weight="bold"
+                numberOfLines={1}
                 accessibilityLabel={`Semesterschnitt ${each.estimated ? "ungefähr " : ""}${GradeText.decimal(each.value)}`}
                 style={[styles.big, { color: color.accent }]}
               >
-                {`${each.estimated ? "≈ " : ""}${GradeText.decimal(each.value)}`}
+                {`${each.estimated ? "≈\u00A0" : ""}${GradeText.decimal(each.value)}`}
               </Text>
             ),
           })}
         </View>
-        <Text variant="footnote" style={[styles.of, { color: color.inkSoft }]}>
+        <Text variant="footnote" style={[large ? null : styles.of, { color: color.inkSoft }]}>
           {Option.match(average, {
             onNone: () => "Noch keine Noten",
             onSome: GradeText.counted,
@@ -143,11 +147,7 @@ export function SchnittCard({ scale, average, courses }: SchnittCardProps) {
           </Text>
         ),
       })}
-      <View
-        style={[styles.line, { height: 30 + levels * (blob - 4) }]}
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-      >
+      <View style={[styles.line, { height: 30 + levels * (blob - 4) }]} aria-hidden>
         <View style={[styles.axis, { backgroundColor: color.hairline }]} />
         {axis.ticks.map((tick) => (
           <Text
@@ -223,6 +223,7 @@ function CourseRow({
   readonly onOpen: (courseId: string) => void;
 }) {
   const { color } = Theme.useTheme();
+  const large = useLargeText();
   const stand = GradeText.stand(course.standing);
   const oral = Option.map(course.parts.oral, (grade) => GradeText.value(grade.value));
   const written = Option.map(course.parts.written, GradeText.decimal);
@@ -268,21 +269,28 @@ function CourseRow({
         pressed ? styles.pressed : null,
       ]}
     >
-      <SubjectMarker mark={course.mark} size={40} />
-      <View style={styles.name}>
-        <Text variant="headline" weight="bold" numberOfLines={1}>
-          {course.subject}
-        </Text>
-        <Text variant="footnote" style={{ color: color.inkSoft }}>
-          {detail}
-        </Text>
-      </View>
-      <View style={styles.parts}>
-        <Part kind="Oral" slot={course.mark.slot} value={oral} />
-        <Part kind="Written" slot={course.mark.slot} value={written} />
-      </View>
-      <StandNumber stand={stand} />
-      <Icon name="chevron" color={color.inkSoft} size={18} />
+      <StackingRow
+        lead={<SubjectMarker mark={course.mark} size={40} />}
+        trail={
+          <View style={styles.figures}>
+            <View style={styles.parts}>
+              <Part kind="Oral" slot={course.mark.slot} value={oral} />
+              <Part kind="Written" slot={course.mark.slot} value={written} />
+            </View>
+            <StandNumber stand={stand} />
+            <Icon name="chevron" color={color.inkSoft} size={18} />
+          </View>
+        }
+      >
+        <View style={styles.name}>
+          <Text variant="headline" weight="bold" numberOfLines={large ? undefined : 1}>
+            {course.subject}
+          </Text>
+          <Text variant="footnote" style={{ color: color.inkSoft }}>
+            {detail}
+          </Text>
+        </View>
+      </StackingRow>
     </Pressable>
   );
 }
@@ -334,6 +342,7 @@ export function StandNumber({ stand }: { readonly stand: Option.Option<GradeText
 const styles = StyleSheet.create({
   card: { padding: Tokens.layout.cardPadding, gap: Tokens.space.md },
   top: { flexDirection: "row", alignItems: "flex-start", gap: Tokens.space.md },
+  stack: { gap: Tokens.space.xxs },
   shrink: { flex: 1, gap: Tokens.space.xxs },
   big: { fontVariant: ["tabular-nums"] },
   of: { textAlign: "right", maxWidth: 150 },
@@ -349,16 +358,23 @@ const styles = StyleSheet.create({
   mean: { position: "absolute", bottom: 14, top: 0, width: 2, marginLeft: -1, opacity: 0.6 },
   dot: { position: "absolute", marginLeft: -blob / 2 },
   row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Tokens.space.md,
+    justifyContent: "center",
     minHeight: Tokens.layout.minTarget + Tokens.space.lg,
     paddingHorizontal: Tokens.space.lg,
     paddingVertical: Tokens.space.md,
     cursor: "pointer",
   },
   pressed: { opacity: 0.7 },
-  name: { flex: 1, gap: Tokens.space.xxs },
+  name: { gap: Tokens.space.xxs },
+  // On the narrowest screens the Stand wraps below the parts rather than being cut off.
+  figures: {
+    flexShrink: 1,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    alignItems: "center",
+    gap: Tokens.space.md,
+  },
   parts: { gap: Tokens.space.xxs },
   part: { flexDirection: "row", alignItems: "center", gap: Tokens.space.xs, minWidth: 54 },
   stand: { minWidth: 56, textAlign: "right", fontVariant: ["tabular-nums"] },

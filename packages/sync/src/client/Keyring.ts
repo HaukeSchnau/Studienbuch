@@ -96,6 +96,46 @@ export const keepOwn = Effect.fnUntraced(function* (
   `;
 });
 
+/**
+ * Key boxes that open the next key epoch of every sealed space the device knows, for a renewal of
+ * the account's root key to `next`: each holds a new key and every older one, newest first, so a
+ * device that recovers only the new root key reads the whole history. `None` while a space's keys
+ * from epoch 0 up to its current one aren't all here, as before its boxes arrived.
+ */
+export const rekey = Effect.fnUntraced(function* (next: Account) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const spaces = yield* sql<{ readonly id: string; readonly key_epoch: number }>`
+    select id, key_epoch from sync_space where key_epoch is not null order by id
+  `;
+
+  const boxes: Array<SpaceKey.KeyBox> = [];
+
+  for (const space of spaces) {
+    const held = yield* sql<{ readonly key_epoch: number; readonly key: Uint8Array }>`
+      select key_epoch, key from sync_space_key
+      where space = ${space.id} and made_here = 0 and key_epoch <= ${space.key_epoch}
+      order by key_epoch desc
+    `;
+
+    if (held.length !== space.key_epoch + 1) return Option.none<ReadonlyArray<SpaceKey.KeyBox>>();
+
+    const older = held.map(({ key_epoch, key }) => ({
+      epoch: key_epoch,
+      key: Redacted.make(new Uint8Array(key)),
+    }));
+
+    const fresh = { epoch: space.key_epoch + 1, key: yield* SpaceKey.generate };
+
+    // Our own keys, newest first, and a record the device just signed can't fail the box.
+    boxes.push(
+      yield* SpaceKey.box(space.id, [fresh, ...older], next.record, next.keys).pipe(Effect.orDie),
+    );
+  }
+
+  return Option.some<ReadonlyArray<SpaceKey.KeyBox>>(boxes);
+});
+
 export const make = Effect.fnUntraced(function* (actor: string) {
   const secrets = yield* Ports.DeviceSecrets;
   const sql = yield* SqlClient.SqlClient;
@@ -152,15 +192,25 @@ export const make = Effect.fnUntraced(function* (actor: string) {
       return yield* Effect.die(`Keys of ${keys.accountId} can't unlock ${actor}'s device`);
     }
 
-    yield* SynchronizedRef.updateEffect(
+    const installed = yield* SynchronizedRef.modifyEffect(
       state,
-      Effect.fnUntraced(function* () {
+      Effect.fnUntraced(function* (current) {
+        // A newer key the device picked up meanwhile stays: keys only ever move forward.
+        if (current.generation > keys.generation) return [false, current] as const;
         yield* secrets.set("root-key", Redacted.value(keys.rootKey));
 
-        return { generation: keys.generation, account: Option.some(yield* withRecord(keys)) };
+        const next = { generation: keys.generation, account: Option.some(yield* withRecord(keys)) };
+
+        return [true, next] as const;
       }),
     );
-    yield* sql`update sync_meta set key_generation = ${keys.generation} where id = 1`;
+
+    // Outside the lock, which never waits for the database, so a slower older write can't win.
+    if (installed) {
+      yield* sql`
+        update sync_meta set key_generation = max(key_generation, ${keys.generation}) where id = 1
+      `;
+    }
   });
 
   /**
