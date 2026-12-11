@@ -13,12 +13,11 @@ import { ProblemText, reasonOf } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 
 /**
- * "Abmelden": asks first unless nothing would be lost (`Account.signOutWarning`), with the notebook
- * checked and the unsent changes counted at the press, then forgets this device's account. When
- * only this device opens the notebook, the question offers "Notfallkarte erstellen" first. It shows
- * only while the device holds an account, live or ended.
+ * "Abmelden": asks first unless nothing would be lost (`Account.signOutWarning`), then forgets this
+ * device's account. Where only this device opens the notebook, it offers "Notfallkarte erstellen"
+ * first, unless `offerCard` is false, as behind the app lock, where that screen can't open.
  */
-export function SignOutButton() {
+export function SignOutButton({ offerCard = true }: { readonly offerCard?: boolean }) {
   const access = AccountState.useAccess();
   const account = KeysState.useAccountId();
 
@@ -26,11 +25,17 @@ export function SignOutButton() {
 
   return Option.match(account, {
     onNone: () => null,
-    onSome: (accountId) => <SignOut accountId={accountId} />,
+    onSome: (accountId) => <SignOut accountId={accountId} offerCard={offerCard} />,
   });
 }
 
-function SignOut({ accountId }: { readonly accountId: string }) {
+function SignOut({
+  accountId,
+  offerCard,
+}: {
+  readonly accountId: string;
+  readonly offerCard: boolean;
+}) {
   const router = useRouter();
   const registry = use(RegistryContext);
   const [checked, check] = useAtom(KeysState.checkSignOut(accountId), { mode: "promiseExit" });
@@ -52,12 +57,12 @@ function SignOut({ accountId }: { readonly accountId: string }) {
 
     const answer = await Option.match(warning, {
       onNone: () => Promise.resolve<Answer>("proceed"),
-      onSome: ({ paragraphs, offerCard }) =>
+      onSome: ({ paragraphs, offerCard: cardHelps }) =>
         confirm.ask({
           title: "Abmelden?",
           paragraphs,
           proceed: "Trotzdem abmelden",
-          instead: offerCard ? "Notfallkarte erstellen" : undefined,
+          instead: offerCard && cardHelps ? "Notfallkarte erstellen" : undefined,
         }),
     });
 

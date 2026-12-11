@@ -27,6 +27,7 @@ const choices = (classId?: string): Onboarding.TermChoices => ({
     classId: classId === undefined ? undefined : SchoolClass.Id.make(classId),
     courseIds: [Course.Id.make("ma")],
   }),
+  previous: Option.none(),
 });
 
 const ready = (
