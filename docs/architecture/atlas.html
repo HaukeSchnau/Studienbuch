@@ -692,7 +692,7 @@ svg .st { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
     <tbody>
       <tr><th>Unit and property tests</th><td>beside each module, <code>@effect/vitest</code> on a TestClock, dependencies swapped by Layers; about 80 files</td><td><span class="cell yes">5 jobs</span></td><td>domain rules, refusals, auth guards, key formats, migrations, protocol decoding</td></tr>
       <tr><th>Real PostgreSQL 18</th><td>a throwaway cluster per run for sync and server tests</td><td><span class="cell yes">yes</span></td><td>locking and version order ("a second writer waits for the first to commit"), SQL that only PG gets right</td></tr>
-      <tr><th>Deterministic simulation</th><td>3 devices on the real engines over PGlite and PG 18, 15 to 40 random steps (crash, offline, sever, duplicate, forge, backup, restore), seed 20261029, 10 runs, a replay token on failure</td><td><span class="cell yes">yes</span></td><td>lost writes, divergence, gaps in versions, wrong membership, plaintext leaks into Postgres, frames, logs and spans</td></tr>
+      <tr><th>Deterministic simulation</th><td>3 devices on the real engines over PGlite and PG 18, 15 to 40 random steps (crash, offline, sever, lock, duplicate, forge, backup, restore, a newer format, rows under keyed ids), seed 20261029, 10 runs, a replay token on failure</td><td><span class="cell yes">yes</span></td><td>lost writes, divergence, refusals that don't show, gaps in versions, wrong membership, two encrypted tables under one id, plaintext leaks into Postgres, frames, logs and spans</td></tr>
       <tr><th>Conformance cases</th><td>23 cases run on sqlite-wasm, sqlite-node, PGlite and PG 18, and again on each phone's SQLite from the self test</td><td><span class="cell yes">yes</span></td><td>the device and the server computing a different row from the same mutator</td></tr>
       <tr><th>Snapshots</th><td><code>schema.v1/v2.json</code>, <code>wire.jsonl</code> and <code>wire.v2.schema.json</code>, e2ee <code>vectors.json</code></td><td><span class="cell yes">yes</span></td><td>a change that would break the app one release back, or a format change by accident</td></tr>
       <tr><th>Browser tests</th><td>Playwright in Chromium and Firefox, 8 files: IndexedDB keychain, OPFS, public computer (layers and device storage), account engines, Lab wipe, the home's re-queries, and RouteLink under expo-router (<code>infra/testing/render.tsx</code>)</td><td><span class="cell yes">yes</span></td><td>web storage bugs, links that load the whole page, screens that miss a write; <code>test-app-browser</code> reruns every file when any <code>.web</code> file changes, because Calder's import graph doesn't follow the web swap</td></tr>
@@ -765,7 +765,6 @@ svg .st { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
   <p>Things I found surprising while reading, with what I'd do about them.</p>
   <ul class="findings">
     <li><b>On the web, a copied browser profile still opens the notebook.</b>The account's SQLite in OPFS is encrypted like the phones' (ADR 0038), and the keychain seals its key, the root key and the device seed under a non-extractable WebCrypto key in IndexedDB. Chromium and Firefox write that WebCrypto key into the profile as raw bytes, so a copy of the whole profile reads today's notebook, and through <code>sync_space_key</code> every row written later, because key rotation isn't built. The database files alone open nothing. Closing the rest needs a secret the student gives at each start, such as a passkey's PRF.</li>
-    <li><b>The simulation never seals.</b>It runs with <code>sealing = false</code>, so the engine's own encrypted path (sealing at push, Stale and re-seal, opening on pull) isn't exercised there, and the plaintext invariant only ever sees forged markers. The flag's comment still says the engine sends no <code>Seal</code> yet, which stopped being true when <code>Sealing.ts</code> landed. The encrypted path is the one that matters most for privacy.</li>
     <li><b>E2E doesn't run in CI.</b>No E2E runner exists yet although 74 scenario contracts are accepted. The browser tests run in CI (<code>test-app-browser</code>), in the CI shell's Chromium and Firefox, which an E2E job can use as well.</li>
     <li><b>Some security state lives only in memory.</b>Rate limits and session revocations are per process. A restart clears every limit. A second server process would miss revocations, so a revoked session's sockets there stay open until that connection checks its session again, 4 to 6 minutes later.</li>
     <li><b>Provisioned, unused.</b>Every dev instance runs Garage and hands the server its credentials, and no code reads it until M4. Deployed environments get no bucket; infra's tokens stack still holds the R2 buckets and keys they once got. The heartbeat job runs on every preview because <code>STUDIENBUCH_JOBS</code> is never set.</li>
@@ -773,7 +772,6 @@ svg .st { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
   </ul>
   <h3>Ideas</h3>
   <ul class="findings idea">
-    <li><b>Turn sealing on in the simulation first.</b>It's the cheapest large gain in confidence: the machinery is there, one flag and the Planner's Note steps away.</li>
     <li><b>Keep this atlas honest with a check.</b>Every file path on this page is a link. A small script in CI that fails when a linked path stops existing would catch most drift, and the boundary table in section 2 could be generated straight from <code>import-boundaries.ts</code>.</li>
     <li><b>Show the user what the server sees.</b>Section 12 is close to a screen Studienbuch could ship: "Was der Server von dir weiß", listing email, Kurswahl, spaces and times, with everything else marked as encrypted. It turns the privacy claim into something a parent can check.</li>
   </ul>
@@ -1843,7 +1841,7 @@ const INFO = {
 
   "c-ready": { t: "ready-beta", k: "wire", d: ["Waits until <code>/api/health/ready</code> on beta reports the new revision."], f: ["apps/server/src/routes/Health.ts"] },
 
-  "c-nightly": { t: "Nightly", d: ["At 03:00 the whole plan runs again without reuse. The simulation could run with more seeds here; it doesn't yet."], f: [".calder/ci.ts"] },
+  "c-nightly": { t: "Nightly", d: ["At 03:00 the whole plan runs again without reuse, and <code>simulation-soak</code> runs 500 random workloads of the simulation on each database, with the date as the seed."], f: [".calder/ci.ts"] },
 
   "c-builds": { i: "storebuilds" },
 

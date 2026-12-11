@@ -1,8 +1,8 @@
 /**
  * The simulation's own domain, shaped like M1's and small enough to hold every path the engine
- * has: sealed inserts, patches and deletes, a sealed row under a known id (`Profile`), a readable
- * command the server runs again and may refuse, a membership rule, spaces only the server writes,
- * and a refusal a replay onto another device's rows can hit after the first run passed (`Full`).
+ * has: sealed inserts, patches and deletes, sealed rows under a known id (`Profile`) or keyed ones
+ * (`Pin`), a readable command the server runs again and may refuse, a membership rule, spaces only
+ * the server writes, and a refusal a replay onto another device's rows can hit (`Full`).
  */
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -45,6 +45,18 @@ export const Profile = Sync.table("Profile", {
   writableBy: { notebook: ["owner"] },
 });
 
+/**
+ * A course pinned to the notebook's start, one row per course under `pinId`, as a keyed row is: two
+ * devices that pin one course write one row, and pinning again after unpinning brings a deleted id
+ * back. Its label holds a `Leaks.marker`.
+ */
+export const Pin = Sync.table("Pin", {
+  class: "encrypted",
+  ids: "perKey",
+  fields: { course: Schema.String, label: Schema.String },
+  writableBy: { notebook: ["owner"] },
+});
+
 /** The courses a student chose at their school, one row per notebook with the id `choice`. */
 export const Choice = Sync.table("Choice", {
   class: "readable",
@@ -60,6 +72,9 @@ export const Topic = Sync.table("Topic", { class: "readable", fields: { title: S
 
 /** The one `Choice` row's id. */
 export const choiceId = "choice";
+
+/** The id of `course`'s pin. */
+export const pinId = (course: string) => Sync.idFor(Pin, course);
 
 /** A course holds at most this many notes per notebook. */
 export const limit = 3;
@@ -153,6 +168,52 @@ export const name = Sync.mutator("profile.set", {
   }),
 });
 
+const OfCourse = { notebook: Schema.String, course: Schema.String };
+
+/** Pins a course. A device that pins it after another did meets that row, `Tx.RowExists`. */
+export const pin = Sync.mutator("pin.add", {
+  version: 1,
+  args: Schema.Struct({ ...OfCourse, label: Schema.String }),
+  writes: [Pin],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Planner.pin")(function* (args) {
+    yield* (yield* Tx.Service).insert(Pin, args.notebook, pinId(args.course), {
+      course: args.course,
+      label: args.label,
+    });
+  }),
+});
+
+export const unpin = Sync.mutator("pin.remove", {
+  version: 1,
+  args: Schema.Struct(OfCourse),
+  writes: [Pin],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Planner.unpin")(function* (args) {
+    yield* (yield* Tx.Service).remove(Pin, args.notebook, pinId(args.course));
+  }),
+});
+
+/**
+ * Pins a course under the notebook's id, which the profile holds, as a single-row table might. The
+ * server keeps one row per id for all encrypted tables of a space, so this pin would replace the
+ * profile there.
+ */
+export const misplace = Sync.mutator("pin.misplace", {
+  version: 1,
+  args: Schema.Struct({ ...OfCourse, label: Schema.String }),
+  writes: [Pin],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Planner.misplace")(function* (args) {
+    // The clash this step stands for: the id comes from no scheme, as an old or broken client's might.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
+    yield* (yield* Tx.Service).put(Pin, args.notebook, args.notebook as Sync.IdOf<typeof Pin>, {
+      course: args.course,
+      label: args.label,
+    });
+  }),
+});
+
 /** Chooses courses the school offers, as `enrollment.set` does: the server runs it again. */
 export const choose = Sync.mutator("choice.set", {
   version: 1,
@@ -188,7 +249,7 @@ export const courses = Sync.membershipRule({
 export const schema = Sync.schema({
   version: 1,
   spaceKinds: [Notebook, School, Course],
-  tables: [Note, Profile, Choice, Offer, Topic],
-  mutators: [add, rename, toggle, remove, name, choose],
+  tables: [Note, Profile, Pin, Choice, Offer, Topic],
+  mutators: [add, rename, toggle, remove, name, pin, unpin, misplace, choose],
   membership: [courses],
 });
