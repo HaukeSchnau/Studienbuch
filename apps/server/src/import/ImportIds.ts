@@ -13,7 +13,7 @@ import {
   Course,
   type School,
   SchoolClass,
-  SchoolYear,
+  type SchoolYear,
   Subject,
   Teacher,
   Room,
@@ -68,9 +68,18 @@ export const room = (school: School.Id, webUntisId: number) =>
 export const closure = (school: School.Id, webUntisId: number) =>
   Closure.Id.make(keyed(school, "closure", webUntisId));
 
-/** A course, by the key the import identifies it with, which `previous` keeps. */
-export const course = (school: School.Id, key: string) =>
-  Course.Id.make(keyed(school, "course", key));
+/**
+ * IGS's 2026/27 courses were published with ids from the key alone, and homework, grades and
+ * Kurswahlen name them. Only republishing that year's rows under new ids would let this go.
+ */
+const firstKeyedYear = "2027";
+
+/**
+ * A course of one school year, by the key the import identifies it with, which `previous` keeps.
+ * Class names come back every year, so the year is part of the key.
+ */
+export const course = (school: School.Id, year: SchoolYear.Id, key: string) =>
+  Course.Id.make(keyed(school, "course", year < firstKeyedYear ? key : `${year}/${key}`));
 
 /**
  * A lesson, by its course and its slot. A re-planned timetable keeps a slot's id even when WebUntis
@@ -78,9 +87,6 @@ export const course = (school: School.Id, key: string) =>
  */
 export const lesson = (school: School.Id, courseId: Course.Id, date: string, start: number) =>
   keyed(school, "lesson", `${courseId}/${date}/${start}`);
-
-/** A school year by the calendar year it starts in, such as `2026` for 2026/27. */
-export const schoolYear = (start: CivilTime.PlainDate) => SchoolYear.around(start).id;
 
 /** A half of a school year, such as `2026-1`, as `Schools.simple` names them. */
 export const term = (year: SchoolYear.Id, half: SchoolYear.Half["number"]) =>

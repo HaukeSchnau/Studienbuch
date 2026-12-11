@@ -90,6 +90,8 @@ export class Invalid extends Schema.TaggedError<Invalid, { readonly brand: uniqu
       "id",
       // The passkey has `wrappersPerPasskey` wrappers already, or the session added its device's.
       "limit",
+      // No new card of this session waits for its read-back (`Keys.confirmCard`).
+      "unstaged",
     ]),
   },
 ) {}
@@ -130,6 +132,26 @@ export const Rpcs = RpcGroup.make(
   Rpc.make("Keys.addWrapper", {
     payload: { wrapper: Sealed, login: Schema.optional(Accounts.Login) },
     error: Schema.Union([SignedOut, Invalid, Stale, NotFresh]),
+  }),
+  /**
+   * "Notfallkarte erstellen". An email account's new card is `added` at once, as by `addWrapper`.
+   * When an account without an address replaces its card, the new one is `staged`: it signs in
+   * nowhere and retires nothing until the student typed it back and `Keys.confirmCard` sent it.
+   * Needs a fresh sign-in either way.
+   */
+  Rpc.make("Keys.newCard", {
+    payload: { wrapper: Sealed, login: Accounts.Login },
+    success: Schema.Literals(["added", "staged"]),
+    error: Schema.Union([SignedOut, Invalid, Stale, NotFresh]),
+  }),
+  /**
+   * The read-back of the card this session staged with `login`: it becomes the account's card, the
+   * old one retires, and every other session ends. The same card once more succeeds and changes
+   * nothing, so a device can send it again after a lost answer.
+   */
+  Rpc.make("Keys.confirmCard", {
+    payload: { login: Accounts.Login },
+    error: Schema.Union([SignedOut, Invalid, Stale]),
   }),
   /**
    * A new device's unlock: the account's passkey wrappers for one credential, or its Notfallkarte

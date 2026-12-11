@@ -1,8 +1,14 @@
 # Add a course to the timetable
 
-Status: accepted
+Status: rejected by Hauke's decision D12 (28.10.2026), which dropped timetable editing
 Platforms: Android, iOS
 Confidence: established
+
+## Rejected
+
+Students no longer add lessons. Wrong data gets fixed in the import, and "Fehler melden", which D12
+adds for reporting it, isn't built yet. The rest of this file records legacy's behavior and is no
+rewrite requirement.
 
 ## Rule
 

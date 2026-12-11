@@ -442,6 +442,27 @@ export const takeUse = Effect.fn("AccessCodes.takeUse")(function* (token: string
   );
 });
 
+/**
+ * Whether the reservation's use made `account`, so a sign-up without an address that sends this
+ * reservation and that account's card again may sign in to it. Any other reservation is another
+ * sign-up's, even one whose use no account took yet.
+ */
+export const madeWith = Effect.fn("AccessCodes.madeWith")(function* (
+  token: string,
+  account: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql<{ readonly made: boolean }>`
+    select exists (
+      select 1 from access_reservation
+      where token_hash = ${yield* digest(token)} and spent_by = ${account}
+    ) as made
+  `;
+
+  return row?.made === true;
+});
+
 /** Gives a taken use back when the sign-up made no account. One that admitted an account stays. */
 export const returnUse = Effect.fn("AccessCodes.returnUse")(function* (token: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -470,7 +491,8 @@ export const admitSignedUp = Effect.fn("AccessCodes.admitSignedUp")(function* (
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      // Exclusive, as `Access.admit` takes it, and before the code's lock, as `admitConfirmed`.
+      // Exclusive, as `Access.admit` takes it, and before the code's lock, as `admitConfirmed`. A
+      // card sign-up holds that lock already, from taking the use for an account nobody else sees.
       if (!(yield* AccountLock.hold(account, "update"))) return Option.none<Access.Admission>();
 
       const [held] = yield* heldBy(sql, token);

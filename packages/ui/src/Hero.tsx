@@ -88,7 +88,7 @@ export function Hero({
         )}
         <View style={[styles.column, { maxWidth }, styles.heading]} onLayout={swoosh.onHeading}>
           {leading}
-          <View style={styles.text} onLayout={swoosh.onText}>
+          <View style={styles.block} onLayout={swoosh.onText}>
             <View style={[styles.text, styles.reach]} onLayout={swoosh.onReach}>
               <View {...words.container}>
                 <Text
@@ -152,7 +152,7 @@ export function Hero({
 const edge = 6;
 
 // Content on the band starts this far below the hero's text.
-const heroGap = 22;
+const heroGap = Tokens.space.lg;
 
 const bandFor = (width: number) => Math.min(220, Math.max(150, Math.round(width * 0.13)));
 
@@ -276,7 +276,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: Tokens.space.sm,
     paddingHorizontal: Tokens.layout.gutter,
-    marginBottom: Tokens.space.md,
+    marginBottom: Tokens.space.sm,
   },
   toolbarGroup: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm },
   heading: {
@@ -284,9 +284,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: Tokens.space.lg,
-    paddingHorizontal: Tokens.layout.cardPadding,
+    paddingHorizontal: Tokens.layout.gutter,
   },
   // Grows, so `leading` and the text stay together at the left and `aside` stays at the right.
+  block: { flexGrow: 1, flexShrink: 1 },
   text: { flexGrow: 1, flexShrink: 1, gap: Tokens.space.xs },
   // As wide as its own text, where the column would stretch it to the status.
   reach: { alignSelf: "flex-start" },

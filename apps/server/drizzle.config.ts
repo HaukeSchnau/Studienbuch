@@ -13,6 +13,7 @@ export default defineConfig({
     "./src/account/DeletionTables.ts",
     "./src/account/InactiveAccountsTables.ts",
     "./src/import/source/SourceTables.ts",
+    "./src/sync/CompactionTables.ts",
     "../../packages/sync/src/server/Tables.ts",
   ],
   out: "./migrations",

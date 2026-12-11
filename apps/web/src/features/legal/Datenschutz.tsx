@@ -117,11 +117,12 @@ export function Datenschutz() {
       </p>
       <p>
         Die dritte Grenze betrifft nur die App im Browser, und wir beheben sie vor dem öffentlichen
-        Start: Im Browser speichert die App Ihre Einträge und die Schlüssel Ihres Studienbuchs
-        derzeit unverschlüsselt im Speicher des Browsers. Wer Zugriff auf Ihr Browserprofil hat,
-        kann sie lesen. Nutzen auch andere den Computer, wählen Sie bei der Anmeldung „Öffentlicher
-        Computer“. Dann speichert die App nichts auf diesem Computer. Die Apps für iPhone und
-        Android speichern ihre Daten verschlüsselt.
+        Start. Auch dort speichert die App Ihre Einträge und die Schlüssel Ihres Studienbuchs
+        verschlüsselt. Den Schlüssel dazu verwahrt aber der Browser selbst in Ihrem Browserprofil.
+        Wer eine vollständige Kopie dieses Profils hat, kann Ihre Einträge deshalb lesen. Nutzen
+        auch andere den Computer, wählen Sie bei der Anmeldung „Öffentlicher Computer“. Dann
+        speichert die App nichts auf diesem Computer. Die Apps für iPhone und Android verwahren den
+        Schlüssel im geschützten Schlüsselspeicher des Geräts.
       </p>
 
       <h3>Verarbeitete Daten</h3>
@@ -140,6 +141,10 @@ export function Datenschutz() {
           App (User-Agent), eine zufällige Kennung je Gerät für den Abgleich, die Zeitpunkte, zu
           denen sich Ihre Geräte melden, sowie kurzlebige Bestätigungs- und Wiederherstellungstoken.
           IP-Adressen speichern wir dabei nicht.
+        </li>
+        <li>
+          zu jeder Änderung, die ein Gerät überträgt, ohne ihren Inhalt: welches Gerät welchen
+          Eintrag wann geändert hat und ob der Server die Änderung übernommen hat
         </li>
         <li>
           Ruft ein Gerät die Schlüsselsicherung Ihres Kontos ab, um sie mit einem Passkey oder der
@@ -284,15 +289,20 @@ export function Datenschutz() {
         Konten und die zugehörigen Zugangsdaten speichern wir, solange das Konto besteht.
         Abgelaufene Sitzungen sowie Bestätigungs- und Wiederherstellungstoken löscht der Server
         stündlich. Diese Einträge zu Abrufen der Schlüsselsicherung löschen wir nach
-        12&nbsp;Monaten; löschen Sie Ihr Konto, löschen wir sie mit ihm. Ihr Konto können Sie
-        jederzeit in der App löschen. Ein Konto, mit dem sich 13&nbsp;Monate lang kein Gerät
-        angemeldet oder abgeglichen hat, löschen wir mit seinen Daten auf unseren Servern; vorher
-        weist die App auf den Geräten des Kontos darauf hin, und Konten mit bestätigter
-        E-Mail-Adresse erhalten eine E-Mail. Dafür speichern wir zu jedem Konto den Tag, an dem sich
-        zuletzt eines seiner Geräte gemeldet hat, solange das Konto besteht. Geräte, die bei der
-        Löschung noch angemeldet sind, löschen ihre Kopie, sobald sie sich wieder verbinden. Auf
-        anderen Geräten bleiben Ihre Einträge, bis Sie dort die App oder die Websitedaten löschen.
-        Datensicherungen bewahren wir bis zu 35&nbsp;Tage auf, Server-Protokolle bis zu
+        12&nbsp;Monaten; löschen Sie Ihr Konto, löschen wir sie mit ihm. Die Angaben zu übertragenen
+        Änderungen löschen wir 90&nbsp;Tage, nachdem der Server die Änderung beantwortet hat. Hat
+        sich ein Gerät 12&nbsp;Monate lang nicht gemeldet, löschen wir seine Kennung für den
+        Abgleich und alle Angaben, die noch für es bereitliegen. Von gelöschten Einträgen behalten
+        wir 180&nbsp;Tage lang nur einen Vermerk ohne Inhalt: wo der Eintrag lag, seine Kennung und
+        den Tag der Löschung. So löschen ihn auch Geräte, die so lange nicht abgeglichen haben. Ihr
+        Konto können Sie jederzeit in der App löschen. Ein Konto, mit dem sich 13&nbsp;Monate lang
+        kein Gerät angemeldet oder abgeglichen hat, löschen wir mit seinen Daten auf unseren
+        Servern; vorher weist die App auf den Geräten des Kontos darauf hin, und Konten mit
+        bestätigter E-Mail-Adresse erhalten eine E-Mail. Dafür speichern wir zu jedem Konto den Tag,
+        an dem sich zuletzt eines seiner Geräte gemeldet hat, solange das Konto besteht. Geräte, die
+        bei der Löschung noch angemeldet sind, löschen ihre Kopie, sobald sie sich wieder verbinden.
+        Auf anderen Geräten bleiben Ihre Einträge, bis Sie dort die App oder die Websitedaten
+        löschen. Datensicherungen bewahren wir bis zu 35&nbsp;Tage auf, Server-Protokolle bis zu
         10&nbsp;Tage. Mit einem Konto löschen wir auch die Sicherungen seiner Schlüssel. In den
         Datensicherungen bleiben sie, solange wir diese aufbewahren (bis zu 35&nbsp;Tage).
       </p>
