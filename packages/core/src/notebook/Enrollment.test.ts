@@ -302,10 +302,17 @@ describe("Enrollment.courseMembership", () => {
       yield* Fixture.run(db, Enrollment.set, choice);
       expect(yield* granted(db)).toEqual(["demo-de-11.2", "demo-ma-e"]);
 
+      // Deutsch is required in 11.2, so a choice that leaves it out keeps it, as from the app one
+      // release back or a device that hasn't pulled the course yet.
       yield* Fixture.run(db, Enrollment.set, { ...choice, courseIds: [Fixture.mathG] });
-      expect(yield* granted(db)).toEqual(["demo-ma-g"]);
+      expect(yield* granted(db)).toEqual(["demo-de-11.2", "demo-ma-g"]);
 
-      yield* Fixture.run(db, Enrollment.set, { ...choice, courseIds: [] });
+      // Another class takes it away.
+      yield* Fixture.run(db, Enrollment.set, {
+        ...choice,
+        classId: Fixture.class111,
+        courseIds: [],
+      });
       expect(yield* granted(db)).toEqual([]);
     }),
   );

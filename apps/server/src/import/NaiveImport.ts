@@ -1,8 +1,8 @@
 /**
  * The import M2.2 improves against the corpus (m2-import-corpus.md, section 8): lessons from the
  * class views of the profile's grade levels, a course per Kopplung and per parallel group
- * (`CourseKey`), no rosters, A and B by ISO week parity. It reads the window a week at a time and
- * deletes only what it read completely.
+ * (`CourseKey`), no rosters, and week labels, events and outings as the profile tells them. It reads
+ * the window a week at a time and deletes only what it read completely.
  */
 import { WebUntisClient } from "@schnau/webuntis-api";
 import type { TimetableEntry, TimetableEntryDay } from "@schnau/webuntis-api/schemas";
@@ -13,7 +13,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
 import { CourseKey } from "./CourseKey.ts";
 import { ImportIds } from "./ImportIds.ts";
 import { Plan } from "./Plan.ts";
@@ -23,7 +22,8 @@ import { WebUntisEntry } from "./WebUntisEntry.ts";
 
 export * as NaiveImport from "./NaiveImport.ts";
 
-const decodeDate = Schema.decodeEffect(CivilTime.PlainDate);
+const later = Order.max(CivilTime.order);
+const earlier = Order.min(CivilTime.order);
 
 /** The window's days up to `last`, as reads of at most one ISO week each. */
 const weeksOf = (start: CivilTime.PlainDate, last: CivilTime.PlainDate) => {
@@ -113,10 +113,8 @@ interface Seen {
   /** The classes it is taught to, its view's own included. */
   readonly taughtTo: ReadonlyArray<string>;
   readonly family: string;
-  /** Whether its family may have parallel groups, which an entry without a subject hasn't. */
-  readonly grouped: boolean;
-  /** Whether its students take its course by their class, as the profile says. */
-  readonly joined: boolean;
+  /** How its students come to it, as the profile says. Only an `Own` entry's family is split. */
+  readonly kind: SchoolProfile.EntryKind;
   readonly teachers: ReadonlyArray<string>;
 }
 
@@ -177,39 +175,35 @@ export const layer = Layer.effect(SchoolImport.Service)(
     const failed = (reason: string) => () => SchoolImport.ImportFailed.make({ reason });
 
     const run = Effect.fn("NaiveImport.run")(function* (input: SchoolImport.ImportInput) {
-      const { profile, window, nightly } = input;
+      const { profile, today, nightly } = input;
       const school = profile.id;
       const previous = Option.getOrElse(input.previous, () => SchoolImport.empty);
-      const first = CivilTime.format(window.start);
       const years = yield* client.schoolyears.list.pipe(Effect.mapError(failed("school years")));
-      const held = Plan.schoolYear(years, window);
+      const chosen = Plan.schoolYear(years, today, profile.calendar);
 
-      if (Option.isNone(held)) return yield* failed(`no school year holds ${first}`)();
+      if (Result.isFailure(chosen)) return yield* failed("the profile's calendar")();
 
-      const { year } = held.value;
-      const yearRange = { start: held.value.start, end: held.value.end };
+      if (Option.isNone(chosen.success)) {
+        return yield* failed(`no school year holds or follows ${CivilTime.format(today)}`)();
+      }
 
-      const yearDates = yield* Effect.all(
-        {
-          start: decodeDate(yearRange.start),
-          end: decodeDate(yearRange.end),
-        },
-        { concurrency: 1 },
-      ).pipe(Effect.mapError(failed("school year dates")));
+      const { year, id: yearId, dates: yearDates, last } = chosen.success.value;
+      const first = CivilTime.format(chosen.success.value.first);
 
-      const calendar = SchoolYear.around(yearDates.start);
-      const yearId = ImportIds.schoolYear(yearDates.start);
+      const yearRange = {
+        start: CivilTime.format(yearDates.start),
+        end: CivilTime.format(yearDates.end),
+      };
 
-      // The window ends with the school year: the next one's days are its own runs' business.
-      const last = CivilTime.order(window.end, yearDates.end) <= 0 ? window.end : yearDates.end;
-      const weeks = weeksOf(window.start, last);
+      const weeks = weeksOf(chosen.success.value.first, last);
 
-      const terms = calendar.halves.map((half) => ({
+      // The calendar places the Halbjahre, and WebUntis's first and last school day bound them.
+      const terms = SchoolYear.around(yearDates.start, profile.calendar).halves.map((half) => ({
         id: ImportIds.term(yearId, half.number),
         schoolYearId: yearId,
         name: half.name,
-        start: CivilTime.format(half.dates.start),
-        end: CivilTime.format(half.dates.end),
+        start: CivilTime.format(later(half.dates.start, yearDates.start)),
+        end: CivilTime.format(earlier(half.dates.end, yearDates.end)),
       }));
 
       const directory = (resourceType: "CLASS" | "TEACHER" | "ROOM" | "SUBJECT") =>
@@ -239,6 +233,27 @@ export const layer = Layer.effect(SchoolImport.Service)(
       const roomId = (id: number) => ImportIds.room(school, id);
       const knownCourses = new Set(previous.courses.map(({ id }) => id));
 
+      // The course with a subject an earlier run filed each entry under, which an outing keeps.
+      const lessonCourses = new Map(previous.lessons.map(({ id, courseId }) => [id, courseId]));
+
+      const subjectCourses = new Set(
+        previous.courses.flatMap(({ id, subjectId }) => (subjectId === undefined ? [] : [id])),
+      );
+
+      const filedUnder = new Map(
+        previous.links.flatMap(({ id, refs }) => {
+          const courseId = lessonCourses.get(id);
+
+          return courseId === undefined || !subjectCourses.has(courseId)
+            ? []
+            : refs.flatMap((ref) =>
+                ref._tag === "Entry"
+                  ? [[`${ref.date} ${ref.ids.join("+")}`, courseId] as const]
+                  : [],
+              );
+        }),
+      );
+
       const courses = new Map<string, typeof SchoolImport.ImportedCourse.Type>();
       const courseClasses = new Map<string, Set<number>>();
       const offerings = new Map<string, SchoolImport.ImportedOffering>();
@@ -263,14 +278,14 @@ export const layer = Layer.effect(SchoolImport.Service)(
         subject: Option.Option<string>,
         key: string,
         taughtTo: ReadonlyArray<string>,
-        joined: boolean,
+        kind: SchoolProfile.EntryKind,
       ) => {
         const subjectId = Option.isSome(subject) ? subjectIds.get(subject.value) : undefined;
 
         if (Option.isSome(subject) && subjectId === undefined) return Option.none();
 
         const name = Option.getOrElse(subject, () => "?");
-        const id = ImportIds.course(school, key);
+        const id = ImportIds.course(school, yearId, key);
 
         if (!nightly && !knownCourses.has(id)) return Option.none();
 
@@ -318,7 +333,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
               offeringId,
               SchoolImport.widen(
                 offerings.get(offeringId),
-                joined ? offering : { ...offering, groupKey: SchoolImport.ownGroup(id) },
+                kind === "Joined" ? offering : { ...offering, groupKey: SchoolImport.ownGroup(id) },
               ),
             );
           }
@@ -377,7 +392,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
               subject,
               ...ofFamily,
               teachers,
-              joined: profile.joinedByClass({ subject, teachers }),
+              kind: profile.entryKind({ subject, teachers }),
             });
           }
         }
@@ -387,30 +402,26 @@ export const layer = Layer.effect(SchoolImport.Service)(
 
       /** Adds the row of an entry `seen` holds to the lesson of its course in its slot. */
       const addRow = (
-        {
-          entry,
-          date,
-          ids,
-          start,
-          end,
-          subject,
-          taughtTo,
-          family,
-          grouped,
-          teachers,
-          joined,
-        }: Seen,
-        courseKey: (family: string, teachers: ReadonlyArray<string>) => string,
+        seenEntry: Seen,
+        keyOf: (each: Seen, date?: string) => string,
+        ownCourse: (outing: Omit<CourseKey.Taught, "key">) => Option.Option<Seen & { key: string }>,
       ) => {
-        // An entry without a subject that its classes don't join is its teachers' group's, such as
-        // one course's outing.
-        const key = grouped
-          ? courseKey(family, teachers)
-          : joined
-            ? family
-            : CourseKey.group(family, teachers);
+        const { entry, date, ids, start, end, subject, taughtTo, teachers, kind } = seenEntry;
+        const apart = () => courseOf(date, subject, keyOf(seenEntry, date), taughtTo, kind);
 
-        const course = courseOf(date, subject, key, taughtTo, joined);
+        // An outing is a lesson of its teacher's course when the import can tell which one, and
+        // stays where a run filed it once that course's own lessons have left the window.
+        const course =
+          kind === "Outing"
+            ? Option.match(ownCourse({ date, teachers, taughtTo }), {
+                onSome: (of) => courseOf(date, of.subject, of.key, of.taughtTo, of.kind),
+                onNone: () =>
+                  Option.orElse(
+                    Option.fromUndefinedOr(filedUnder.get(`${date} ${ids.join("+")}`)),
+                    apart,
+                  ),
+              })
+            : apart();
 
         if (Option.isNone(course)) return unattributedEntry(date, ids);
 
@@ -522,26 +533,51 @@ export const layer = Layer.effect(SchoolImport.Service)(
 
       // Which families meet in parallel groups shows only across the whole window. Only the nightly
       // run, which alone creates courses, splits a family; a daytime run keeps the courses it knows.
-      const courseKey = CourseKey.resolver(
-        CourseKey.parallel(
-          seen.flatMap(({ family, grouped, date, start, teachers, entry }) =>
-            nightly && grouped
-              ? [
-                  {
-                    family,
-                    date,
-                    start,
-                    teachers,
-                    regular: WebUntisEntry.status(entry) === "Regular",
-                  },
-                ]
-              : [],
-          ),
-        ),
-        (key) => knownCourses.has(ImportIds.course(school, key)),
+      const meetings = seen.flatMap(({ family, kind, date, start, teachers, entry }) =>
+        nightly && kind === "Own"
+          ? [{ family, date, start, teachers, status: WebUntisEntry.status(entry) }]
+          : [],
       );
 
-      for (const each of seen) addRow(each, courseKey);
+      const courseKey = CourseKey.resolver(CourseKey.grouping(meetings), (key) =>
+        knownCourses.has(ImportIds.course(school, yearId, key)),
+      );
+
+      /**
+       * The key of an entry's course, on `date` if it has one: a group of an `Own` entry's family,
+       * the family its classes join, or for an outing whose course the import can't tell, its
+       * teachers' group.
+       */
+      const keyOf = ({ kind, family, teachers }: Seen, date?: string) => {
+        if (kind === "Own") return courseKey(family, teachers, date);
+
+        return kind === "Joined" ? family : CourseKey.group(family, teachers);
+      };
+
+      // The lessons of courses with a subject, by term, among which an outing finds its course. A
+      // course of one day takes no outing.
+      const taught = Arr.groupBy(
+        seen.flatMap((each) => {
+          const key = keyOf(each, each.date);
+
+          return each.kind !== "Outing" &&
+            Option.exists(each.subject, (name) => subjectIds.has(name)) &&
+            key === keyOf(each)
+            ? [{ ...each, key }]
+            : [];
+        }),
+        ({ date }) => termOf(date)?.id ?? "",
+      );
+
+      const ownCourse = (outing: Omit<CourseKey.Taught, "key">) => {
+        const ofTerm = taught[termOf(outing.date)?.id ?? ""] ?? [];
+
+        return Option.flatMap(CourseKey.outingCourse(outing, ofTerm), (key) =>
+          Option.fromUndefinedOr(ofTerm.find((each) => each.key === key)),
+        );
+      };
+
+      for (const each of seen) addRow(each, keyOf, ownCourse);
 
       const lessons = [...slots.values()].map(merge);
 
@@ -606,15 +642,18 @@ export const layer = Layer.effect(SchoolImport.Service)(
               exam.teachers.map(({ shortName }) => shortName),
             );
 
-            return [
-              {
-                id,
-                courseId: ImportIds.course(school, key),
-                date: exam.examStart.slice(0, 10),
-                start: start.value,
-                end: end.value,
-              },
-            ];
+            const row = {
+              id,
+              courseId: ImportIds.course(school, yearId, key),
+              date: exam.examStart.slice(0, 10),
+              start: start.value,
+              end: end.value,
+            };
+
+            // WebUntis pads some names, such as "Lernkontrolle ".
+            const kind = exam.examType.longName.trim();
+
+            return [kind === "" ? row : { ...row, kind }];
           });
 
           // An exam whose time didn't read would otherwise be deleted with nothing in its place.
@@ -673,10 +712,12 @@ export const layer = Layer.effect(SchoolImport.Service)(
             : { ...teacher, displayName };
         }),
         rooms: rooms.map(({ id, shortName }) => ({ id: roomId(id), name: shortName })),
-        weeks: weeks.map(({ week }) => ({
-          week,
-          label: Number(week.slice(-2)) % 2 === 1 ? "A" : "B",
-        })),
+        weeks: weeks.map(({ week }) =>
+          Option.match(profile.weekLabel(week), {
+            onNone: () => ({ week }),
+            onSome: (label) => ({ week, label }),
+          }),
+        ),
         links: [
           ...[...links].map(([id, refs]) => ({ id, refs })),
           ...[...courseClasses].map(([id, ids]) => ({

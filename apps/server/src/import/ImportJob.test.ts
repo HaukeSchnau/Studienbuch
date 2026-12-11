@@ -1,7 +1,7 @@
 import { describe, expect, it, layer } from "@effect/vitest";
 import { Credential } from "@schnau/webuntis-api";
 import type { System } from "@stu/api/System";
-import { School } from "@stu/core";
+import { School, SchoolYear } from "@stu/core";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Command from "effect/cli/Command";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -57,6 +57,7 @@ const runWith = (
     readonly tokenMinutes?: number;
     readonly maximum?: number;
     readonly corpus?: Corpus.Corpus;
+    readonly calendar?: SchoolYear.Calendar;
     readonly at?: DateTime.Utc;
   } = {},
 ) =>
@@ -70,7 +71,7 @@ const runWith = (
     });
 
     const ran = yield* ImportJob.runOnce({
-      profile: profileOf(school),
+      profile: { ...profileOf(school), calendar: options.calendar ?? TinySchool.profile.calendar },
       run: { ...nightly, maximum: options.maximum ?? nightly.maximum },
       connection,
       transport: fake.layer,
@@ -131,7 +132,10 @@ const students = [
   ),
 ];
 
-/** The recording, with its school year ending in the window and the next one starting after it. */
+/**
+ * The recording, with its school year ending in the window and the next one starting after it, in
+ * a calendar whose years turn on 16 November.
+ */
 const crossing: Corpus.Corpus = (() => {
   const path = RecordedWebUntis.paths.schoolYears;
   const [first] = TinySchool.corpus.reads.get(path)?.versions ?? [];
@@ -190,7 +194,8 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
 
     it.effect("a run whose window crosses into the next school year sends no more", () =>
       Effect.gen(function* () {
-        const ran = yield* runWith("job-crossing", { corpus: crossing });
+        const calendar = { ...SchoolYear.usual, start: { month: 11, day: 16 } };
+        const ran = yield* runWith("job-crossing", { corpus: crossing, calendar });
 
         expect({ outcome: ran.outcome, sent: ran.sent.length }).toEqual({
           outcome: Option.some("Published"),
@@ -591,7 +596,7 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
         const start = lines.findIndex((line) => line.startsWith("self-check"));
 
         expect(lines.slice(start, start + 9).map((line) => line.replaceAll(/\s+/gu, " "))).toEqual([
-          "self-check of the run at 2026-11-02T04:30:00.000Z: 181 students, 181 Kurswahlen taken, 0 days hidden; thresholds gate nothing until go 2",
+          "self-check of the run at 2026-11-02T04:30:00.000Z: 181 students, 181 Kurswahlen taken, 0 days hidden; thresholds gate nothing",
           " Student-weeks exactly right 82.9% (300 of 362), at least 90%, below",
           " Student lesson recall 99.0% (9900 of 10000), at least 98%",
           " Student lesson precision 95.0% (9500 of 10000), at least 98%, below",

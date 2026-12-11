@@ -1,5 +1,5 @@
 /** IGS Lilienthal, the first school: its upper school is grades 11 to 13. */
-import { School } from "@stu/core";
+import { School, SchoolYear } from "@stu/core";
 import * as Cron from "effect/Cron";
 import * as Option from "effect/Option";
 import { SchoolProfile } from "./SchoolProfile.ts";
@@ -34,9 +34,30 @@ export const classify = (name: string): SchoolProfile.Classification => {
     : SchoolProfile.Classification.Collection();
 };
 
+/**
+ * An entry without a subject is an event, such as grade 11's project week or a day for the whole
+ * school, which every student of its classes sees. In corpus v1 every one under one teacher was
+ * one course of that teacher's on an outing, seen by exactly that course's students.
+ */
+export const entryKind = ({ subject, teachers }: SchoolProfile.Entry): SchoolProfile.EntryKind => {
+  if (Option.isSome(subject)) return "Own";
+
+  return teachers.length === 1 ? "Outing" : "Joined";
+};
+
+/** A and B by the ISO week's parity, `2026-W45` an A week, until the corpus says otherwise. */
+export const weekLabel = (week: string) =>
+  Option.some(Number(week.slice(-2)) % 2 === 1 ? "A" : "B");
+
 export const profile: SchoolProfile.SchoolProfile = {
   id: School.Id.make("igs-lilienthal"),
-  school: { name: "IGS Lilienthal", timeZone: School.defaultTimeZone },
+  // Lernentwicklungsberichte up to Jahrgang 7, grades from 8 (research for D84).
+  school: {
+    name: "IGS Lilienthal",
+    timeZone: School.defaultTimeZone,
+    state: "DE-NI",
+    firstGradedLevel: 8,
+  },
   gradeLevels: [11, 12, 13],
   classify,
   stockPhrases: [
@@ -56,14 +77,14 @@ export const profile: SchoolProfile.SchoolProfile = {
     "Aufsicht",
     "Exkursion",
   ],
-  // An entry without a subject is an event, such as grade 11's project week or a day for the
-  // whole school, which every student of its classes sees.
-  joinedByClass: ({ subject, teachers }) => Option.isNone(subject) && teachers.length !== 1,
-  // Go 2 (m2-import-path.md, "What needs Hauke") turns it on, in a reviewed pull request.
-  publish: false,
+  entryKind,
+  calendar: SchoolYear.usual,
+  weekLabel,
+  // Since go 2 (D114). Until the school signs the AVV, only Hauke's own accounts are admitted.
+  publish: true,
   // What a student needs before seeing the import: about one wrong lesson in two weeks of 30, no
   // course that shows them another group's lessons, and a Kurswahl that just works for nine in
-  // ten. Go 2 approves or changes them.
+  // ten. The nightly self-check warns below them; nothing gates on them.
   thresholds: {
     studentWeeks: 0.9,
     recall: 0.98,

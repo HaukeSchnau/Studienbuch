@@ -37,7 +37,7 @@ export function AuthCard({ children }: AuthCardProps) {
   );
 }
 
-// The old web's card padding grows from its `sm` breakpoint.
+// The card's padding grows from the old web's `sm` breakpoint.
 const wide = 640;
 
 const styles = StyleSheet.create({
@@ -48,6 +48,6 @@ const styles = StyleSheet.create({
     outlineStyle: "solid",
     outlineWidth: 1,
   },
-  content: { padding: 28 },
-  contentWide: { padding: 36 },
+  content: { padding: Tokens.space.xl },
+  contentWide: { padding: Tokens.space.xxl },
 });

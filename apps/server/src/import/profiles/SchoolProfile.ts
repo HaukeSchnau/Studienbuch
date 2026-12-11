@@ -1,9 +1,10 @@
 /**
  * What the import knows about one school beyond what WebUntis says (m2-import-path.md, section 6):
- * how its classes are named, which grade levels enter Studienbuch, and the phrases its substitution
- * texts use. A school's profile is a module of its own, such as `IgsLilienthal.ts`.
+ * how its classes are named, which grade levels enter Studienbuch, how its events and outings look,
+ * when its years and Halbjahre turn, how it labels weeks, and the phrases its substitution texts
+ * use. A school's profile is a module of its own, such as `IgsLilienthal.ts`.
  */
-import type { School } from "@stu/core";
+import type { School, SchoolYear } from "@stu/core";
 import type * as Cron from "effect/Cron";
 import * as Data from "effect/Data";
 import * as Option from "effect/Option";
@@ -30,6 +31,13 @@ export type Classification = Data.TaggedEnum<{
 
 export const Classification = Data.taggedEnum<Classification>();
 
+/**
+ * How students come to an entry's lessons: `Joined` by the classes it lists, as to a project week,
+ * with no elective group; an `Outing` of one of its teachers' courses, filed under that course when
+ * the import can tell which (`CourseKey.outingCourse`); or an `Own` course they choose.
+ */
+export type EntryKind = "Joined" | "Outing" | "Own";
+
 export interface SchoolProfile {
   readonly id: School.Id;
   readonly school: School.Row;
@@ -42,13 +50,12 @@ export interface SchoolProfile {
    * space's readers chose the course themselves and free text can name a student.
    */
   readonly stockPhrases: ReadonlyArray<string>;
-  /**
-   * Whether students take an entry's course by being in the classes it lists, such as a project
-   * week, rather than by choosing it. Such a course's offering has no elective group, so
-   * `Enrollment.courses` gives it to every student it is for. All entries of one course must get
-   * the same answer.
-   */
-  readonly joinedByClass: (entry: Entry) => boolean;
+  /** How students come to an entry's lessons. All entries of one course must get the same answer. */
+  readonly entryKind: (entry: Entry) => EntryKind;
+  /** Where its school years and Halbjahre turn. */
+  readonly calendar: SchoolYear.Calendar;
+  /** The label of an ISO week such as `2026-W45`, if the school gives its weeks one. */
+  readonly weekLabel: (week: string) => Option.Option<string>;
   /**
    * Whether a run writes the school's rows. Without it a run reads, stores and imports, and keeps
    * its checkpoint, so the first publish starts from ids and removals that have held for weeks.
@@ -59,7 +66,7 @@ export interface SchoolProfile {
 
 /**
  * The bar each measure of the nightly self-check has to clear before students see the import
- * (m2-import-path.md, section 7, and go 2). Nothing gates on it yet.
+ * (m2-import-path.md, section 7). The self-check warns below it; nothing gates on it.
  */
 export interface Thresholds {
   /** Student-weeks exactly right, of those scored: a share from 0 to 1. */

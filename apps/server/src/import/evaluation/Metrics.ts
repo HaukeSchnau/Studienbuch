@@ -23,6 +23,8 @@ export interface TruthEntry {
   readonly previousRooms: ReadonlyArray<number>;
   /** The teachers the plan gives it: the current ones a change didn't add, and the removed ones. */
   readonly plannedTeachers: ReadonlyArray<number>;
+  /** Their short names as the entry writes them, which a profile's classifier reads. */
+  readonly plannedTeacherNames: ReadonlyArray<string>;
   /** Its subjects' codes as WebUntis writes them, such as `MA-E`. */
   readonly subjects: ReadonlyArray<string>;
   /** The short names of the classes it is taught to, a change's removed ones included. */
@@ -32,7 +34,7 @@ export interface TruthEntry {
 /** One of our lessons, in the truth's terms. */
 export interface Lesson extends Omit<
   TruthEntry,
-  "ids" | "subjects" | "classes" | "plannedTeachers"
+  "ids" | "subjects" | "classes" | "plannedTeachers" | "plannedTeacherNames"
 > {
   readonly id: string;
   readonly courseId: string;
@@ -333,20 +335,20 @@ export interface Exam {
 /**
  * Per exam: our exam has its date and time, is shown to exactly its students, and sits in a course
  * of its subject that one of its teachers teaches. Per student and exam: the exams a student sees
- * through their courses, on days `sees` allows, against the exam's students. A truth pair credits
- * one shown exam only, so a doubled exam isn't precise.
+ * through their courses on the exam's date, on days `sees` allows, against the exam's students. A
+ * truth pair credits one shown exam only, so a doubled exam isn't precise.
  */
 export const scoreExams = (
   truth: ReadonlyArray<TruthExam>,
   ours: ReadonlyArray<Exam>,
-  enrollments: ReadonlyMap<number, ReadonlySet<string>>,
+  enrollments: ReadonlyMap<number, (date: string) => ReadonlySet<string>>,
   courseTeachers: ReadonlyMap<string, ReadonlySet<number>>,
   courseSubjects: ReadonlyMap<string, string | undefined>,
   sees: (student: number, date: string) => boolean = () => true,
 ) => {
   const shownTo = (exam: Exam) =>
-    [...enrollments].flatMap(([student, courses]) =>
-      courses.has(exam.courseId) && sees(student, exam.date) ? [student] : [],
+    [...enrollments].flatMap(([student, coursesOn]) =>
+      coursesOn(exam.date).has(exam.courseId) && sees(student, exam.date) ? [student] : [],
     );
 
   const matched = Arr.sort(ours, SchoolImport.idOrder).map((exam) => {

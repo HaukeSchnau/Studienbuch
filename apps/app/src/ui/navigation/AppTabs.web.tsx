@@ -11,7 +11,8 @@ import appIcon from "../../../assets/icon.png";
 
 // The web has no system tab bar, so it gets ours, from the same tokens: a bottom bar with Android's
 // pill indicator on phones, a side rail with the app icon from the wide breakpoint on
-// (design-language.md, section 3).
+// (design-language.md, section 3). Each tab is a link to its screen inside a nav landmark, and the
+// screen sits in the main landmark, as on a website.
 
 // Each tab's glyph on a 24-point grid, outlined and filled when selected, as the phones' symbols are.
 const glyphs = {
@@ -19,6 +20,7 @@ const glyphs = {
   calendar:
     "M5 5.5h14a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1zM4 10h16M8.5 3.5v4M15.5 3.5v4",
   person: "M12 3.5a4 4 0 1 1 0 8a4 4 0 0 1 0-8zM4.5 20c.8-3.8 3.7-6.5 7.5-6.5s6.7 2.7 7.5 6.5z",
+  medal: "M12 3a5.5 5.5 0 1 1 0 11a5.5 5.5 0 0 1 0-11zM9 13.2 7.8 21 12 18.6 16.2 21 15 13.2",
 };
 
 export function AppTabs() {
@@ -28,7 +30,7 @@ export function AppTabs() {
 
   const list = (
     <TabList
-      role="tablist"
+      role="navigation"
       style={[
         wide ? styles.rail : styles.bar,
         {
@@ -51,6 +53,9 @@ export function AppTabs() {
       <TabTrigger name="(woche)" href="/woche" asChild>
         <TabItem label="Meine Woche" glyph={glyphs.calendar} wide={wide} />
       </TabTrigger>
+      <TabTrigger name="(noten)" href="/noten" asChild>
+        <TabItem label="Noten" glyph={glyphs.medal} wide={wide} />
+      </TabTrigger>
       <TabTrigger name="(profil)" href="/profil" asChild>
         <TabItem label="Profil" glyph={glyphs.person} wide={wide} />
       </TabTrigger>
@@ -60,7 +65,9 @@ export function AppTabs() {
   return (
     <Tabs style={[styles.tabs, { flexDirection: wide ? "row" : "column" }]}>
       {wide ? list : null}
-      <TabSlot />
+      <View role="main" style={styles.screen}>
+        <TabSlot />
+      </View>
       {wide ? null : list}
     </Tabs>
   );
@@ -83,8 +90,8 @@ function TabItem({
   return (
     <Pressable
       {...props}
-      accessibilityRole="tab"
-      aria-selected={isFocused}
+      role="link"
+      aria-current={isFocused ? "page" : undefined}
       style={[styles.item, wide ? null : styles.barItem]}
     >
       <View
@@ -112,6 +119,7 @@ function TabItem({
 
 const styles = StyleSheet.create({
   tabs: { flex: 1 },
+  screen: { flex: 1 },
   bar: {
     flexDirection: "row",
     justifyContent: "center",
@@ -142,8 +150,9 @@ const styles = StyleSheet.create({
     paddingBottom: Tokens.space.sm,
     cursor: "pointer",
   },
-  // The phone bar shares its width between the tabs, as Android's navigation bar does.
-  barItem: { flex: 1, maxWidth: 168 },
+  // The phone bar shares its width between the tabs, as Android's navigation bar does, so four fit
+  // a 320-point phone.
+  barItem: { flex: 1, minWidth: 0, maxWidth: 168 },
   indicator: {
     width: 64,
     height: 32,

@@ -1,5 +1,6 @@
 # Runs the bundle the way a host does, with environment variables only, against PostgreSQL 18:
-# `prepare`, `verify`, `serve` until readiness reports the revision, the pages, then a clean SIGTERM.
+# `prepare`, `verify`, `serve` until readiness reports the revision, the pages, the API's caching
+# headers, then a clean SIGTERM.
 {
   pkgs,
   sdk,
@@ -86,6 +87,25 @@ pkgs.runCommand "studienbuch-server-smoke"
     [ "$(revalidate "$previous")" = 200 ] || fail "/app/ answered 304 to $previous"
     [ "$(revalidate "$etag")" = 304 ] || fail "/app/ did not revalidate $etag"
     if grep -qi '^last-modified:' <<<"$headers"; then fail "/app/ sends Last-Modified"; fi
+    grep -qix 'cache-control: no-cache' <<<"$headers" || fail "/app/ lost its own Cache-Control"
+
+    # iOS's URL cache keeps every answer that doesn't forbid it, with the request's body and
+    # Authorization header. So every API answer says no-store: refusals, unknown paths and other
+    # spellings of known ones too.
+    while read -r method path; do
+      body=()
+      [ "$method" = POST ] && body=(-H 'content-type: application/json' --data '{}')
+      get -X "$method" "''${body[@]}" -D - -o /dev/null "$origin$path" | tr -d '\r' \
+        | grep -ix 'cache-control: no-store' >/dev/null || fail "$method $path may be kept in a cache"
+    done <<'API'
+    GET /api/health/ready
+    POST /api/auth/sign-in/email
+    POST /api/auth/sign-up/email
+    POST /api/rpc
+    POST /api/sync/ticket
+    GET /api/missing
+    POST /API/auth/sign-in/email
+    API
 
     # serve drains for up to 10 s.
     kill -TERM $pid

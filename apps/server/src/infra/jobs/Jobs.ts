@@ -1,3 +1,4 @@
+import * as Cause from "effect/Cause";
 import * as ClusterCron from "effect/cluster/ClusterCron";
 import type * as Sharding from "effect/cluster/Sharding";
 import * as SingleRunner from "effect/cluster/SingleRunner";
@@ -6,12 +7,13 @@ import * as Cron from "effect/Cron";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Database } from "../database/Database.ts";
 import { Schema as Tables } from "../database/Schema.ts";
 
 /** Every job the server knows. */
-export const Name = Schema.Literals(["heartbeat", "import", "retention"]);
+export const Name = Schema.Literals(["heartbeat", "import", "retention", "expiry", "compaction"]);
 
 export type Name = typeof Name.Type;
 
@@ -34,6 +36,22 @@ export const recordRun = Effect.fn("Jobs.recordRun")(function* (name: Name) {
     .values({ name, lastRunAt })
     .onConflictDoUpdate({ target: Tables.jobRun.name, set: { lastRunAt } });
 });
+
+const decodeTagged = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }));
+
+/**
+ * What failed, such as `SqlError`, or `Defect` for a failure without a tag: what a job's log and
+ * status row keep of a failure, since logs carry no messages that could hold data.
+ */
+export const failureTag = (cause: Cause.Cause<unknown>) =>
+  cause.pipe(
+    Cause.squash,
+    decodeTagged,
+    Option.match({
+      onNone: () => "Defect",
+      onSome: ({ _tag }) => _tag,
+    }),
+  );
 
 /** When each job last ran, from any process. */
 export const lastRuns = Effect.gen(function* () {

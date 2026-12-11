@@ -46,10 +46,15 @@ const selfCheckLines = (startedAt: string, result: SelfCheck.Result) => {
 
   const measures = SelfCheck.measures(result, profile.thresholds);
   const width = Math.max(...measures.map(({ label }) => label.length));
-  const { courseIdentity: identity } = result;
+  const { courseIdentity: identity, earlier } = result;
+
+  const evidence =
+    earlier === undefined
+      ? ""
+      : `, ${earlier.days} earlier days of ${earlier.students} students judge entries shown beyond their group`;
 
   return [
-    `self-check  of the run at ${startedAt}: ${result.students} students, ${result.chosen} Kurswahlen taken, ${result.hiddenDays} days hidden; thresholds gate nothing until go 2`,
+    `self-check  of the run at ${startedAt}: ${result.students} students, ${result.chosen} Kurswahlen taken, ${result.hiddenDays} days hidden${evidence}; thresholds gate nothing`,
     ...measures.map(
       ({ label, value, threshold, clears }) =>
         `  ${label.padEnd(width)}  ${value}, ${threshold}${clears ? "" : ", below"}`,
@@ -283,7 +288,6 @@ export const command = Command.make("import").pipe(
         const pushed = yield* Export.run({
           profile,
           until: yield* DateTime.now,
-          recipients: Export.recipients,
         }).pipe(
           Effect.provide(ImportJob.corpusRepository(token.value)),
           // The failure reaches the log as its tag alone, so say here what the checks found.

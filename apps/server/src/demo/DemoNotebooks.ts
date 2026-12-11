@@ -1,11 +1,20 @@
 /**
- * The demo notebooks' encrypted content: the student's profile and a few homework entries, which
- * the server seals as the persona's own first device would (D55, ADR 0027). They go out as one
- * `Seal` through the engine's own push, so the server stores them after every check a device's
- * command passes. Only a notebook without a key epoch gets them, so a second seed writes nothing.
+ * The demo notebooks' profile, homework and grades, sealed as the persona's first device would
+ * (D55, ADR 0027) and sent as one `Seal` through the engine's own push, so the server stores them
+ * after every check a device's command passes. Only a notebook without a key epoch gets them.
  */
 import type { Demo } from "@stu/api/Demo";
-import { CivilTime, Homework, type Notebook, NotebookProfile, Studienbuch } from "@stu/core";
+import {
+  CivilTime,
+  Grade,
+  type GradeRules,
+  Homework,
+  type Notebook,
+  NotebookProfile,
+  SchoolYear,
+  Studienbuch,
+  type Term,
+} from "@stu/core";
 import { SealedRow, SpaceKey } from "@stu/e2ee";
 import { Command, type Sync, Tx } from "@stu/sync";
 import { Push, SyncServer } from "@stu/sync/server";
@@ -62,6 +71,44 @@ const homework: Readonly<Record<Demo.Persona, ReadonlyArray<Entry>>> = {
   ],
 };
 
+/** A grade from `ago` days before the seed's day, or the term's first day if that is later. */
+interface Mark {
+  readonly course: string;
+  readonly kind: GradeRules.Kind;
+  readonly value: number;
+  readonly ago: number;
+  readonly note?: string;
+}
+
+/** Invented grades on the Oberstufe's points, a few per course, with a Gesamtnote in one. */
+const grades: Readonly<Record<Demo.Persona, ReadonlyArray<Mark>>> = {
+  lena: [
+    { course: "ma-1", kind: "Written", value: 12, ago: 60, note: "Stochastik" },
+    { course: "ma-1", kind: "Written", value: 9, ago: 30, note: "Funktionen" },
+    { course: "ma-1", kind: "Oral", value: 10, ago: 20 },
+    { course: "de-1", kind: "Written", value: 11, ago: 55, note: "Lyrik" },
+    { course: "de-1", kind: "Oral", value: 12, ago: 25 },
+    { course: "en-1", kind: "Written", value: 14, ago: 50, note: "Mediation" },
+    { course: "en-1", kind: "Oral", value: 13, ago: 23 },
+    { course: "en-1", kind: "Overall", value: 13, ago: 10 },
+    { course: "bi-1", kind: "Written", value: 8, ago: 58, note: "Zellbiologie" },
+    { course: "bi-1", kind: "Oral", value: 11, ago: 12 },
+    { course: "ge-1", kind: "Written", value: 6, ago: 45, note: "Weimarer Republik" },
+    { course: "ge-1", kind: "Oral", value: 9.5, ago: 21 },
+    { course: "ku-1", kind: "Written", value: 13, ago: 35, note: "Linolschnitt" },
+    { course: "ku-1", kind: "Oral", value: 14, ago: 15 },
+  ],
+  tom: [
+    { course: "ma-1", kind: "Written", value: 7, ago: 40, note: "Ableitungen" },
+    { course: "ma-1", kind: "Oral", value: 9, ago: 15 },
+    { course: "de-1", kind: "Written", value: 10, ago: 50 },
+    { course: "de-1", kind: "Oral", value: 11, ago: 20 },
+    { course: "de-1", kind: "Overall", value: 10.5, ago: 8 },
+    { course: "en-1", kind: "Written", value: 12, ago: 30 },
+    { course: "ch-1", kind: "Oral", value: 8, ago: 18 },
+  ],
+};
+
 const displayNames: Readonly<Record<Demo.Persona, string>> = { lena: "Lena", tom: "Tom" };
 
 /**
@@ -70,7 +117,7 @@ const displayNames: Readonly<Record<Demo.Persona, string>> = { lena: "Lena", tom
  */
 const entryId = Effect.fn("DemoNotebooks.entryId")(function* (
   notebook: Notebook.Id,
-  index: number,
+  index: number | string,
 ) {
   const crypto = yield* Crypto.Crypto;
   const name = new TextEncoder().encode(`${notebook}\u0000${index}`);
@@ -95,15 +142,21 @@ const json = <T extends Sync.Any>(table: T, encoded: Schema.Struct.Encoded<T["fi
     Tx.canonical(table, row as Sync.Row<T>),
   );
 
+type GradeFields = Schema.Struct.Encoded<(typeof Grade.Row)["fields"]>;
+
+/** A grade row's fields as JSON, built one optional field at a time. */
+type GradeJson = { -readonly [Field in keyof GradeFields]: GradeFields[Field] };
+
 type HomeworkFields = Schema.Struct.Encoded<(typeof Homework.Row)["fields"]>;
 
 /** A homework row's fields as JSON, built one optional field at a time. */
 type HomeworkJson = { -readonly [Field in keyof HomeworkFields]: HomeworkFields[Field] };
 
-/** The persona's profile and homework, as rows a device's run would write. */
+/** The persona's profile, homework and grades in `term`, as rows a device's run would write. */
 const rows = Effect.fn("DemoNotebooks.rows")(function* (
   persona: Demo.Persona,
   today: CivilTime.PlainDate,
+  term: Term.Id,
 ) {
   const { notebook } = DemoSchool.personas[persona];
 
@@ -138,7 +191,34 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
     { concurrency: 1 },
   );
 
-  return [profile, ...entries];
+  const { start } = SchoolYear.around(today).current.dates;
+
+  const marks = yield* Effect.forEach(
+    grades[persona],
+    (mark, index) =>
+      Effect.gen(function* () {
+        const date = CivilTime.addDays(today, -mark.ago);
+
+        const fields: GradeJson = {
+          courseId: mark.course,
+          termId: term,
+          kind: mark.kind,
+          value: mark.value,
+          date: yield* encodeDate(CivilTime.order(date, start) < 0 ? start : date),
+        };
+
+        if (mark.note !== undefined) fields.note = mark.note;
+
+        return {
+          table: Grade.Row.name,
+          id: yield* entryId(notebook, `grade-${String(index)}`),
+          json: yield* json(Grade.Row, fields),
+        };
+      }),
+    { concurrency: 1 },
+  );
+
+  return [profile, ...entries, ...marks];
 }, Effect.orDie);
 
 /** The seed's own client, which only ever sends one command per notebook. */
@@ -151,6 +231,7 @@ const clientOf = (persona: Demo.Persona) => `demo-seed-${persona}`;
 export const seal = Effect.fn("DemoNotebooks.seal")(function* (
   persona: Demo.Persona,
   today: CivilTime.PlainDate,
+  term: Term.Id,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const push = yield* Push.Service;
@@ -169,7 +250,7 @@ export const seal = Effect.fn("DemoNotebooks.seal")(function* (
   const box = yield* SpaceKey.box(notebook, [{ epoch: 0, key }], record, keys);
 
   const writes = yield* Effect.forEach(
-    yield* rows(persona, today),
+    yield* rows(persona, today, term),
     (row) =>
       Effect.map(SealedRow.seal({ space: notebook, ...row }, account, 0, key), (sealed) => ({
         space: notebook,

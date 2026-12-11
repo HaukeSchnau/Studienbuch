@@ -1,6 +1,6 @@
 import { TransportError, WebUntisClient } from "@schnau/webuntis-api";
 import { assert, describe, expect, it, layer } from "@effect/vitest";
-import { CivilTime, Enrollment, School, Studienbuch } from "@stu/core";
+import { CivilTime, Course, Enrollment, School, SchoolYear, Studienbuch } from "@stu/core";
 import { Pull, SyncWriter } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Clock from "effect/Clock";
@@ -34,6 +34,8 @@ import { NaiveImport } from "./NaiveImport.ts";
 import { RetentionSweep } from "./RetentionSweep.ts";
 import { SelfCheck } from "./SelfCheck.ts";
 import { SourceStore } from "./source/SourceStore.ts";
+
+const thisYear = SchoolYear.Id.make("2026");
 
 const { dayOf, firstEntryOn, list, object, planted } = NamedSchoolTesting;
 const { lessonDays, lessonOps, pullOnce } = SchoolTesting;
@@ -185,7 +187,7 @@ const published = (school: string) =>
     `,
   ).pipe(Effect.map((rows) => rows.map(({ line }) => line)));
 
-const idsOf = (school: string, table: "Lesson" | "Closure") =>
+const idsOf = (school: string, table: "Lesson" | "Closure" | "WeekLabel") =>
   Effect.flatMap(
     SqlClient.SqlClient,
     (sql) => sql<{ readonly id: string }>`
@@ -211,6 +213,15 @@ const checkpoint = (school: string) =>
 const decodeCheckpointDays = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Struct({ lessons: Schema.Array(Schema.Struct({ date: Schema.String })) }),
+  ),
+);
+
+const decodeCheckpointCourses = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      courses: Schema.Array(Schema.Struct({ id: Schema.String })),
+      offerings: Schema.Array(Schema.Struct({ courseId: Schema.String })),
+    }),
   ),
 );
 
@@ -252,7 +263,7 @@ const outcomes = (school: string) =>
 const mondayDe = (school: string) =>
   ImportIds.lesson(
     School.Id.make(school),
-    ImportIds.course(School.Id.make(school), "DE/11.1"),
+    ImportIds.course(School.Id.make(school), thisYear, "DE/11.1"),
     "2026-11-09",
     8 * 3_600_000,
   );
@@ -287,6 +298,18 @@ const throughJanuary = (corpus: Corpus.Corpus): Corpus.Corpus => ({
   ),
 });
 
+/** `11.1`'s outing on 11 November under `LZ`, who teaches the class nothing else. */
+const withOuting = planted(TinySchool.corpus, entriesOf(111), (body) => {
+  const day = dayOf(body, "2026-11-11");
+  const outing = object(structuredClone(firstEntryOn(body, "2026-11-11")));
+
+  outing.ids = [9002];
+  outing.position2 = null;
+  outing.position4 = [];
+  object(object(list(outing.position1)[0]).current).shortName = "LZ";
+  day.gridEntries = [...list(day.gridEntries), outing];
+});
+
 const bridgeDay = {
   id: 3,
   name: "Brückentag",
@@ -298,6 +321,63 @@ const bridgeDay = {
 const withBridgeDay = planted(TinySchool.corpus, RecordedWebUntis.paths.appData, (body) => {
   body.holidays = [...list(body.holidays), bridgeDay];
 });
+
+interface ListedYear {
+  readonly id: number;
+  readonly name: string;
+  readonly dateRange: { readonly start: string; readonly end: string };
+}
+
+/** The invented school's recording with WebUntis listing `years` as its school years. */
+const listing = (...years: ReadonlyArray<ListedYear>): Corpus.Corpus => {
+  const path = RecordedWebUntis.paths.schoolYears;
+  const versions = TinySchool.corpus.reads.get(path)?.versions ?? [];
+
+  return {
+    ...TinySchool.corpus,
+    reads: new Map([
+      ...TinySchool.corpus.reads,
+      [
+        path,
+        {
+          versions: versions.map((version) => ({
+            ...version,
+            body: years.map((year) => ({ ...year })),
+          })),
+        },
+      ],
+    ]),
+  };
+};
+
+/** The year whose lessons the invented school records, from their first day on. */
+const fromW45: ListedYear = {
+  id: 10,
+  name: "2026/2027",
+  dateRange: { start: "2026-11-02", end: "2027-07-07" },
+};
+
+const lastYear: ListedYear = {
+  id: 7,
+  name: "2025/2026",
+  dateRange: { start: "2025-08-14", end: "2026-07-01" },
+};
+
+/** A day between `lastYear` and `fromW45`. */
+const betweenYears = DateTime.makeUnsafe("2026-10-20T04:00:00Z");
+
+/** The dates of the school's published years and terms, by id. */
+const yearsAndTerms = (school: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ readonly line: string }>`
+      select r.tbl || ' ' || r.id || ' ' || (r.data->'dates'->>'start') || ' '
+        || (r.data->'dates'->>'end') as line
+      from sync_row r
+      where r.space_id = ${school} and r.tbl in ('SchoolYear', 'Term') and r.data is not null
+      order by line
+    `,
+  ).pipe(Effect.map((rows) => rows.map(({ line }) => line)));
 
 describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => {
   // The live clock, moved to the invented school's dates for each run (`ImportTesting.at`).
@@ -338,6 +418,96 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
             status: Option.some(["2026-11-02T05:31", "2026-11-29"]),
           });
         }),
+    );
+
+    it.effect("publishes the coming year's first four weeks from a day between two years", () =>
+      Effect.gen(function* () {
+        const school = "tiny-coming-year";
+        const source = recorded(listing(lastYear, fromW45));
+        const ran = yield* runAt(betweenYears, options(school, { source }));
+
+        const status = yield* Schools.importStatus(School.Id.make(school));
+
+        expect({
+          outcome: ran.outcome,
+          lessons: ran.report.rows.Lesson?.written,
+          rows: yield* yearsAndTerms(school),
+          coveredUntil: Option.map(status, ({ coveredUntil }) => CivilTime.format(coveredUntil)),
+        }).toEqual({
+          outcome: "Published",
+          // The same four weeks a run on their first day publishes.
+          lessons: 60,
+          // WebUntis's first and last school day bound the year and its Halbjahre.
+          rows: [
+            "SchoolYear 2026 2026-11-02 2027-07-07",
+            "Term 2026-1 2026-11-02 2027-01-31",
+            "Term 2026-2 2027-02-01 2027-07-07",
+          ],
+          // No school year holds the days before the first, so the Stand covers them too.
+          coveredUntil: Option.some("2026-11-29"),
+        });
+      }),
+    );
+
+    it.effect("between years, reads only the year list and keeps what it published", () =>
+      Effect.gen(function* () {
+        const school = "tiny-between-years";
+        const before = yield* runAt(morning, options(school));
+        const rows = yield* published(school);
+        const status = yield* Schools.importStatus(School.Id.make(school));
+
+        // Past the Stand's step, so a run that published would move it.
+        const ran = yield* runAt(
+          minutesAfter(40),
+          options(school, { source: recorded(listing(lastYear)) }),
+        );
+
+        expect({
+          outcomes: [before.outcome, ran.outcome],
+          reads: Object.keys(ran.report.reads),
+          failures: ran.report.failures,
+          rows: yield* published(school),
+          status: yield* Schools.importStatus(School.Id.make(school)),
+          runs: (yield* outcomes(school)).map(({ outcome }) => outcome),
+        }).toEqual({
+          outcomes: ["Published", "BetweenYears"],
+          reads: ["schoolyears"],
+          failures: {},
+          rows,
+          status,
+          runs: ["Published", "BetweenYears"],
+        });
+      }),
+    );
+
+    it.effect("fails, reading nothing after the year list, when two years would share ids", () =>
+      Effect.gen(function* () {
+        const school = "tiny-calendar-mismatch";
+
+        // It starts on 27 July, in the year of the usual calendar that 2026/27 is in already.
+        const fromJuly: ListedYear = {
+          id: 11,
+          name: "2027/2028",
+          dateRange: { start: "2027-07-27", end: "2028-07-05" },
+        };
+
+        const ran = yield* runAt(
+          morning,
+          options(school, { source: recorded(listing(fromW45, fromJuly)) }),
+        );
+
+        expect({
+          outcome: ran.outcome,
+          failure: ran.report.failure,
+          reads: Object.keys(ran.report.reads),
+          rows: yield* published(school),
+        }).toEqual({
+          outcome: "Failed",
+          failure: "Plan.CalendarMismatch",
+          reads: ["schoolyears"],
+          rows: [],
+        });
+      }),
     );
 
     // The harness takes each Kurswahl from 2026-W45 and W46 and scores W47 and W48, as the night's
@@ -381,6 +551,8 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
             ghostCourses: harness.ghostCourses,
             courseIdentity: Struct.omit(harness.courseIdentity, ["subjects"]),
             hiddenDays: 0,
+            // The store holds nothing before the first night.
+            earlier: { days: 0, students: 0 },
           });
 
           // The second night takes no Kurswahl: it keeps the first night's.
@@ -546,6 +718,20 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         }
 
         expect(seen).toEqual([true, true, true, false]);
+      }),
+    );
+
+    it.effect("removes the labels of the weeks it reads once the profile gives them none", () =>
+      Effect.gen(function* () {
+        const school = "tiny-unlabelled";
+        const labelled = options(school);
+        const unlabelled = { ...labelled.profile, weekLabel: () => Option.none<string>() };
+
+        yield* runAt(morning, labelled);
+        const before = (yield* idsOf(school, "WeekLabel")).size;
+        yield* runAt(minutesAfter(10), options(school, { profile: unlabelled }));
+
+        expect([before, (yield* idsOf(school, "WeekLabel")).size]).toEqual([4, 0]);
       }),
     );
 
@@ -735,8 +921,9 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         const clock = yield* TestClock.make();
 
         const source = () =>
-          Layer.effect(WebUntisClient)(
-            Effect.andThen(Ref.set(connected, true), Effect.die("a connection")),
+          Ref.set(connected, true).pipe(
+            Effect.andThen(Effect.die("a connection")),
+            Layer.effect(WebUntisClient),
           );
 
         const run = yield* Effect.forkChild(
@@ -1084,6 +1271,38 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         }),
     );
 
+    // Both nights' windows lie within the recording, whose student views end on 29 November.
+    it.effect.each([
+      { name: "the store kept of the week before", lost: false, days: 5 },
+      // One student's stored day without its school day can't be read completely.
+      { name: "the store kept read completely", lost: true, days: 5 },
+    ])("a night judges with the students' views $name", ({ lost, days }) =>
+      Effect.gen(function* () {
+        const school = School.Id.make(lost ? "tiny-earlier-lost" : "tiny-earlier");
+        const sql = yield* SqlClient.SqlClient;
+        yield* runAt(DateTime.subtract(morning, { days: 7 }), options(school));
+
+        if (lost) {
+          yield* sql`
+            update source_version set body = jsonb_set(body, '{days}', '[]')
+            where school_id = ${school} and day = '2026-10-27'
+              and path = ${RecordedWebUntis.paths.entries(10, "STUDENT", 501)}
+          `;
+        }
+
+        yield* runAt(morning, options(school));
+
+        const earlier = (yield* selfChecks(school)).map((check) =>
+          check._tag === "Measured" ? check.earlier : check.reason,
+        );
+
+        expect(earlier).toEqual([
+          { days: 0, students: 0 },
+          { days, students: 8 },
+        ]);
+      }),
+    );
+
     it.effect("a device offline for six weeks loses the lessons more than 28 days past", () =>
       Effect.gen(function* () {
         const school = School.Id.make("tiny-offline");
@@ -1123,7 +1342,7 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
       }),
     );
 
-    // Beta's import is dark, so its checkpoint is the only copy of the lessons it read.
+    // A dark import's checkpoint is the only copy of the lessons it read.
     it.effect(
       "a sweep during a pause leaves no lesson more than 28 days past in the checkpoint",
       () =>
@@ -1174,11 +1393,87 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
       }),
     );
 
+    // An outing's course is over with its day, and so is a course an older rule made for one,
+    // such as beta's grade-12 event of September: neither reaches a first publish.
+    it.effect("a checkpoint keeps an outing's own course only while its day is ahead", () =>
+      Effect.gen(function* () {
+        const school = "tiny-outing";
+        const outing = ImportIds.course(School.Id.make(school), thisYear, "?/11.1/LZ");
+        const source = recorded(throughJanuary(withOuting));
+        const dark = options(school, { profile: { ...options(school).profile, publish: false } });
+
+        const held = Effect.gen(function* () {
+          const { courses, offerings } = yield* decodeCheckpointCourses(
+            (yield* checkpoint(school))?.previous ?? "",
+          );
+
+          return {
+            course: courses.some(({ id }) => id === outing),
+            offering: offerings.some(({ courseId }) => courseId === outing),
+          };
+        });
+
+        yield* runAt(morning, { ...dark, source });
+        const before = yield* held;
+        const thursday = DateTime.add(morning, { days: 10 });
+        yield* runAt(thursday, { ...dark, source });
+        const after = yield* held;
+
+        const live = yield* runAt(DateTime.add(thursday, { minutes: 10 }), {
+          ...options(school),
+          source,
+        });
+
+        expect({
+          before,
+          after,
+          live: live.outcome,
+          published: (yield* published(school)).some((line) => line.includes(outing)),
+        }).toEqual({
+          before: { course: true, offering: true },
+          after: { course: false, offering: false },
+          live: "Published",
+          published: false,
+        });
+      }),
+    );
+
+    // The live run is a daytime one, which creates no course, two days after the dark nightly run,
+    // as beta's first publish is.
+    // An outing ahead in the dark checkpoint, at a first publish whose snapshot lacks it because
+    // WebUntis withdrew it, and at a daytime one, which offers no course, whose snapshot has it.
+    it.effect.each([
+      { name: "a first publish writes no outing's course its snapshot lacks", has: false },
+      { name: "a daytime first publish writes the outing's course its snapshot has", has: true },
+    ])("$name", ({ has }) =>
+      Effect.gen(function* () {
+        const school = `tiny-first-outing-${has}`;
+        const outing = ImportIds.course(School.Id.make(school), thisYear, "?/11.1/LZ");
+        const dark = options(school, { profile: { ...options(school).profile, publish: false } });
+
+        yield* runAt(morning, { ...dark, source: recorded(withOuting) });
+
+        const live = yield* runAt(
+          minutesAfter(10),
+          options(school, {
+            nightly: !has,
+            source: recorded(has ? withOuting : TinySchool.corpus),
+          }),
+        );
+
+        expect({
+          live: live.outcome,
+          published: (yield* published(school)).some((line) => line.includes(outing)),
+        }).toEqual({ live: "Published", published: has });
+      }),
+    );
+
     it.effect(
       "a dark run keeps its checkpoint and writes no row, and a live run builds on it",
       () =>
         Effect.gen(function* () {
           const school = "tiny-dark";
+          const sql = yield* SqlClient.SqlClient;
           const dark = { ...options(school).profile, publish: false };
           const first = yield* runAt(morning, options(school, { profile: dark }));
 
@@ -1187,21 +1482,35 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
             checkpoint: yield* checkpoint(school),
           };
 
+          const { courses: held } = yield* decodeCheckpointCourses(
+            afterDark.checkpoint?.previous ?? "",
+          );
+
           // WebUntis leaves out 9 November for `11.1`, so the live run doesn't cover that week.
           const withoutMonday = planted(TinySchool.corpus, entriesOf(111), (body) => {
             body.days = list(body.days).filter((day) => object(day).date !== "2026-11-09");
           });
 
           const live = yield* runAt(
-            minutesAfter(10),
-            options(school, { source: recorded(withoutMonday) }),
+            DateTime.add(morning, { days: 2 }),
+            options(school, { nightly: false, source: recorded(throughJanuary(withoutMonday)) }),
           );
+
+          const [spaces] = yield* sql<{ readonly school: number; readonly courses: number }>`
+            select count(*) filter (where id = ${school})::int as school,
+              count(*) filter (where parent_id = ${school} and kind = ${Course.Space.name})::int
+                as courses
+            from space where id = ${school} or parent_id = ${school}
+          `;
 
           expect({
             first: first.outcome,
             rows: afterDark.rows,
             revision: afterDark.checkpoint?.revision,
             live: [live.outcome, (yield* checkpoint(school))?.revision],
+            tables: Object.keys(changed(live)).toSorted(),
+            // The School space, and a Course space for each course of the checkpoint.
+            spaces: [spaces?.school, spaces?.courses],
             // Only the dark run saw the lesson, and nothing published says it is there.
             monday: (yield* idsOf(school, "Lesson")).has(mondayDe(school)),
           }).toEqual({
@@ -1209,6 +1518,23 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
             rows: [],
             revision: 1,
             live: ["Published", 2],
+            tables: [
+              "Closure",
+              "Course",
+              "CourseOffering",
+              "Exam",
+              "ImportStatus",
+              "Lesson",
+              "Room",
+              "School",
+              "SchoolClass",
+              "SchoolYear",
+              "Subject",
+              "Teacher",
+              "Term",
+              "WeekLabel",
+            ],
+            spaces: [1, held.length],
             monday: false,
           });
         }),

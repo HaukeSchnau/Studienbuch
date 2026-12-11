@@ -5,7 +5,7 @@ import {
   TimetableFilterSchema,
 } from "@schnau/webuntis-api/schemas";
 import { assert, describe, it } from "@effect/vitest";
-import { Course, School } from "@stu/core";
+import { Course, School, SchoolYear } from "@stu/core";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -21,6 +21,8 @@ import { SchoolImport } from "../SchoolImport.ts";
 import { Evaluator } from "./Evaluator.ts";
 import { Report } from "./Report.ts";
 import { TinySchool } from "./TinySchool.ts";
+
+const thisYear = SchoolYear.Id.make("2026");
 
 const of = (right: number, total: number) => ({ right, of: total });
 
@@ -145,9 +147,10 @@ const both = {
     failedReadChanges: 0,
     injectedFailures: 7,
   },
-  // Students of `11.1` and `13`. `MA-E` shows each group the other's lessons.
-  kurswahl: of(4, 8),
-  ghostCourses: 0,
+  // S1 and S8. `MA-E` shows each group the other's lessons, and S2 and S3 can't choose BI's course
+  // of `12`, which the app offers that grade only. So no student takes it.
+  kurswahl: of(2, 8),
+  ghostCourses: 1,
   // Split: MA23's two rows, and BI, booked under two classes, which nothing else measures. Merged:
   // the two MA-E groups, and S8's two DE courses, which a label tells apart. The joint INF lesson
   // is one course of both its classes.
@@ -173,14 +176,15 @@ describe("Evaluator", () => {
       expected: {
         ...both,
         mode: "weekly" as const,
-        // Students count in W46 only. Precision misses the other MA-E group. A teacher-week with
+        // Students count in W46 only. Precision misses the other MA-E group, and recall S2's and S3's
+        // BI of `12`. A teacher-week with
         // no upper-school entry and none of our lessons counts nowhere.
         views: {
           student: {
-            weeks: of(4, 8),
-            recall: of(33, 33),
-            precision: of(33, 37),
-            attributes: of(33, 33),
+            weeks: of(2, 8),
+            recall: of(31, 33),
+            precision: of(31, 35),
+            attributes: of(31, 31),
           },
           teacher: {
             weeks: of(14, 17),
@@ -217,10 +221,10 @@ describe("Evaluator", () => {
         mode: "timeline" as const,
         views: {
           student: {
-            weeks: of(4, 8),
-            recall: of(33, 33),
-            precision: of(33, 37),
-            attributes: of(33, 33),
+            weeks: of(2, 8),
+            recall: of(31, 33),
+            precision: of(31, 35),
+            attributes: of(31, 31),
           },
           teacher: {
             weeks: of(17, 17),
@@ -351,6 +355,7 @@ describe("Evaluator", () => {
             id,
             ImportIds.course(
               input.profile.id,
+              thisYear,
               (subjectId === undefined ? undefined : codes.get(subjectId)) ?? id,
             ),
           ]),
@@ -456,7 +461,7 @@ describe("Evaluator", () => {
           ...result,
           exams: result.exams.map((exam) => ({
             ...exam,
-            courseId: ImportIds.course(TinySchool.profile.id, "PH/12"),
+            courseId: ImportIds.course(TinySchool.profile.id, thisYear, "PH/12"),
           })),
         }),
       ),
@@ -741,20 +746,20 @@ describe("Evaluator", () => {
       days: ["2026-11-11"],
       // Neither the entries nor their lessons count, and S1's week stays exactly right.
       student: {
-        weeks: of(4, 8),
-        recall: of(31, 31),
-        precision: of(31, 35),
-        attributes: of(31, 31),
+        weeks: of(2, 8),
+        recall: of(29, 31),
+        precision: of(29, 33),
+        attributes: of(29, 29),
       },
     },
     {
       name: "the whole week",
       days: ["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13"],
       student: {
-        weeks: of(3, 7),
-        recall: of(28, 28),
-        precision: of(28, 32),
-        attributes: of(28, 28),
+        weeks: of(1, 7),
+        recall: of(26, 28),
+        precision: of(26, 30),
+        attributes: of(26, 26),
       },
     },
   ])(
@@ -794,7 +799,7 @@ describe("Evaluator", () => {
       ],
       // S1 is no longer counted, where an empty choice from nothing used to be exactly right.
       expected: {
-        kurswahl: of(3, 7),
+        kurswahl: of(1, 7),
         exams: of(0, 1),
         examStudents: { recall: of(2, 2), precision: of(2, 4) },
         hiddenDays: 10,
@@ -807,7 +812,7 @@ describe("Evaluator", () => {
       days: ["2026-11-05"],
       // S4 leaves the exam's roster and the students it is shown to.
       expected: {
-        kurswahl: of(4, 8),
+        kurswahl: of(2, 8),
         exams: of(0, 1),
         examStudents: { recall: of(1, 1), precision: of(1, 3) },
         hiddenDays: 1,
@@ -821,7 +826,7 @@ describe("Evaluator", () => {
       student: 505,
       days: ["2026-10-26"],
       expected: {
-        kurswahl: of(4, 8),
+        kurswahl: of(2, 8),
         exams: of(0, 1),
         examStudents: { recall: of(2, 2), precision: of(2, 4) },
         hiddenDays: 1,

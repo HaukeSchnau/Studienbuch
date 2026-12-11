@@ -7,17 +7,16 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
-import { Linking, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
+import { Links } from "../../ui/Links.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 
-// The address on the landing page (apps/web, `Site.email`). Both move to one place with the first
-// shared contact screen.
-const support = `mailto:info@urbs.one?subject=${encodeURIComponent("Mein Notizbuch passt nicht zu meinem Konto")}`;
+const support = Links.mail("Mein Notizbuch passt nicht zu meinem Konto");
 
 /**
  * Wraps the signed-in tabs. It starts the account's engine and its notebook key, and above the tabs
@@ -69,37 +68,37 @@ function Notice({
       ? {
           text: "Deine Anmeldung ist abgelaufen. Deine Einträge bleiben auf diesem Gerät und gleichen sich wieder ab, sobald du dich anmeldest.",
           action: "Anmelden",
-          go: () => router.push("/anmelden"),
+          press: { onPress: () => router.push("/anmelden") },
         }
       : Option.contains(unlocked, false)
         ? {
             text: "Dein Notizbuch ist gesperrt. Du entsperrst es mit deinem Passkey oder deiner Notfallkarte.",
             action: "Entsperren",
-            go: () => router.push("/notizbuch-entsperren"),
+            press: { onPress: () => router.push("/notizbuch-entsperren") },
           }
         : mismatch
           ? {
               text: "Dein Notizbuch passt nicht zu deinem Konto. Deine neuen Einträge bleiben auf diesem Gerät. Schreib uns, dann helfen wir dir.",
               action: "Hilfe holen",
-              go: () => void Linking.openURL(support),
+              press: Links.press(support),
             }
           : held === "keys-behind"
             ? {
                 text: "Dein Notizbuch hat auf einem anderen Gerät einen neuen Schlüssel bekommen. Entsperre es hier noch einmal, dann kommen deine neuen Einträge an.",
                 action: "Entsperren",
-                go: () => router.push("/notizbuch-entsperren"),
+                press: { onPress: () => router.push("/notizbuch-entsperren") },
               }
             : held === "no-key-record"
               ? {
                   text: "Deine neuen Einträge warten, bis der Server deinen Schlüssel wieder hat. Dieses Gerät schickt ihn gerade.",
                   action: "Erneut senden",
-                  go: republish,
+                  press: { onPress: republish },
                 }
               : privateWindow
                 ? {
                     text: "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.",
                     action: undefined,
-                    go: undefined,
+                    press: undefined,
                   }
                 : undefined;
 
@@ -107,7 +106,9 @@ function Notice({
   return (
     <View style={styles.screen}>
       {notice === undefined ? null : (
+        // A banner landmark on the web, beside the tabs' nav and main, so its way out is found.
         <View
+          role="banner"
           accessibilityLiveRegion="polite"
           style={[
             styles.notice,
@@ -117,7 +118,7 @@ function Notice({
           <Text variant="subhead" style={styles.grow}>
             {notice.text}
           </Text>
-          {notice.action === undefined ? null : <Link label={notice.action} onPress={notice.go} />}
+          {notice.action === undefined ? null : <Link label={notice.action} {...notice.press} />}
         </View>
       )}
       {/* The notice takes the top inset, so the screens below start right under it. */}

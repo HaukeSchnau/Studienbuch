@@ -131,6 +131,11 @@ export const Distributions = Schema.Struct({
      * that nearly every student of their classes sees. Its people are those students.
      */
     events: Schema.optionalKey(Counted),
+    /**
+     * One course's day out with its teacher: an entry without a subject under one teacher, which
+     * that course's students see. Its people are those students.
+     */
+    outings: Schema.optionalKey(Counted),
   }),
 });
 

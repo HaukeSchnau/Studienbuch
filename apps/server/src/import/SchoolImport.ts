@@ -114,7 +114,11 @@ export const ImportedExam = Schema.Struct({
   date: Day,
   start: CivilTime.TimeOfDay,
   end: CivilTime.TimeOfDay,
+  /** The school's name for its kind, such as "Klausur Sek2". Checkpoints before M2.7 lack it. */
+  kind: Schema.optional(Schema.String),
 });
+
+export type ImportedExam = typeof ImportedExam.Type;
 
 export const ImportedTeacher = Schema.Struct({
   id: Ids.Id,
@@ -125,8 +129,14 @@ export const ImportedTeacher = Schema.Struct({
 
 export const ImportedRoom = Schema.Struct({ id: Ids.Id, name: Schema.String });
 
-/** The label the product shows for an ISO week, such as `A` for `2026-W44`. */
-export const ImportedWeek = Schema.Struct({ week: Schema.String, label: Schema.String });
+/**
+ * The label the product shows for an ISO week, such as `A` for `2026-W44`. A run lists every week
+ * it reads, without a label where the profile gives none, so a label the profile dropped goes.
+ */
+export const ImportedWeek = Schema.Struct({
+  week: Schema.String,
+  label: Schema.optional(Schema.String),
+});
 
 /** What one of our rows came from at the provider. */
 export const ProviderRef = Schema.TaggedUnion({
@@ -215,8 +225,8 @@ export interface ImportInput {
   readonly profile: SchoolProfile.SchoolProfile;
   /** When the snapshot's first read was sent. */
   readonly now: DateTime.Utc;
-  /** The days the run reads: today to four weeks ahead at the school. Nothing before is changed. */
-  readonly window: CivilTime.DateRange;
+  /** Today at the school. Nothing before it is changed; `Plan.schoolYear` says which days are read. */
+  readonly today: CivilTime.PlainDate;
   /** What the last run left, so ids stay stable. Covers and unattributed entries are empty. */
   readonly previous: Option.Option<ImportResult>;
   /**
@@ -301,9 +311,35 @@ export const widen = (
 };
 
 /**
+ * The state from `today` on: no lesson before it, and no course without a subject, an event or an
+ * outing, with no lesson left. The next nightly run that reads an entry of such a course makes it
+ * again under the same id, and one an older rule filed never reaches a first publish.
+ */
+export const ahead = (state: ImportResult, today: string): ImportResult => {
+  const lessons = state.lessons.filter(({ date }) => today <= date);
+  const named = new Set<string>(lessons.map(({ courseId }) => courseId));
+
+  const gone = new Set<string>([
+    ...state.lessons.flatMap(({ id, date }) => (date < today ? [id] : [])),
+    ...state.courses.flatMap(({ id, subjectId }) =>
+      subjectId === undefined && !named.has(id) ? [id] : [],
+    ),
+  ]);
+
+  return {
+    ...state,
+    lessons,
+    courses: state.courses.filter(({ id }) => !gone.has(id)),
+    offerings: state.offerings.filter(({ courseId }) => !gone.has(courseId)),
+    links: state.links.filter(({ id }) => !gone.has(id)),
+  };
+};
+
+/**
  * What the store holds once `result` lands on `state`. A row of `state` that `result` lacks goes
  * only where {@link deletes} says so, every row of the result is added or updated by id, and
- * offerings only {@link widen}. Rows come out sorted by id, so the order of reads can't show.
+ * offerings only {@link widen}, and a week the result lists without a label loses its label.
+ * Rows come out sorted by id, so the order of reads can't show.
  */
 export const apply = (state: ImportResult, result: ImportResult): ImportResult => {
   const lessons = byId(
@@ -345,7 +381,9 @@ export const apply = (state: ImportResult, result: ImportResult): ImportResult =
   const rowIds = new Set(Object.values(kept).flatMap((rows) => rows.map((row) => row.id)));
 
   const weeks = Arr.sort(
-    [...new Map([...state.weeks, ...result.weeks].map((week) => [week.week, week])).values()],
+    [
+      ...new Map([...state.weeks, ...result.weeks].map((week) => [week.week, week])).values(),
+    ].filter(({ label }) => label !== undefined),
     Order.mapInput(Order.String, (week: typeof ImportedWeek.Type) => week.week),
   );
 

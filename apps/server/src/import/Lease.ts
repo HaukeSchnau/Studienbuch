@@ -135,7 +135,8 @@ export const release = Effect.fn("Lease.release")(
   ),
 );
 
-const passed = (until: Date | null, now: DateTime.Utc) =>
+/** Whether no lease is current at `now`: none was taken, or it ran `until` then. */
+export const passed = (until: Date | null, now: DateTime.Utc) =>
   until === null || !DateTime.isLessThan(now, DateTime.fromDateUnsafe(until));
 
 /** Whether no lease is current, so no run of the school reads now. */

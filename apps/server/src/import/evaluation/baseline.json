@@ -43,25 +43,25 @@
       "views": {
         "student": {
           "weeks": {
-            "right": 3672,
-            "of": 4196
+            "right": 3781,
+            "of": 4184
           },
           "recall": {
-            "right": 54633,
-            "of": 55666
+            "right": 54645,
+            "of": 55470
           },
           "precision": {
-            "right": 54633,
-            "of": 55355
+            "right": 54645,
+            "of": 55118
           },
           "attributes": {
-            "right": 54633,
-            "of": 54633
+            "right": 54645,
+            "of": 54645
           }
         },
         "teacher": {
           "weeks": {
-            "right": 1562,
+            "right": 1564,
             "of": 1566
           },
           "recall": {
@@ -73,13 +73,13 @@
             "of": 5089
           },
           "attributes": {
-            "right": 5085,
+            "right": 5087,
             "of": 5089
           }
         },
         "room": {
           "weeks": {
-            "right": 626,
+            "right": 627,
             "of": 628
           },
           "recall": {
@@ -87,25 +87,25 @@
             "of": 4849
           },
           "precision": {
-            "right": 4847,
-            "of": 4847
+            "right": 4848,
+            "of": 4848
           },
           "attributes": {
-            "right": 4845,
+            "right": 4847,
             "of": 4849
           }
         }
       },
       "kurswahl": {
-        "right": 434,
+        "right": 446,
         "of": 473
       },
-      "ghostCourses": 7,
+      "ghostCourses": 2,
       "courseIdentity": {
         "realCourses": 376,
         "split": 0,
-        "ourCourses": 357,
-        "merged": 8,
+        "ourCourses": 358,
+        "merged": 7,
         "subjects": {
           "Biologie": {
             "realCourses": 8,
@@ -266,8 +266,8 @@
           "PW1": {
             "realCourses": 5,
             "split": 0,
-            "ourCourses": 3,
-            "merged": 2
+            "ourCourses": 4,
+            "merged": 1
           },
           "PW23": {
             "realCourses": 6,
@@ -590,7 +590,7 @@
         }
       },
       "changes": {
-        "right": 975,
+        "right": 976,
         "of": 978
       },
       "courses": {
@@ -612,17 +612,17 @@
         "of": 5095
       },
       "exams": {
-        "right": 37,
+        "right": 46,
         "of": 54
       },
       "examStudents": {
         "recall": {
-          "right": 822,
+          "right": 828,
           "of": 830
         },
         "precision": {
-          "right": 822,
-          "of": 834
+          "right": 828,
+          "of": 837
         }
       },
       "weekLabels": {
@@ -700,25 +700,25 @@
       "views": {
         "student": {
           "weeks": {
-            "right": 3672,
-            "of": 4196
+            "right": 3781,
+            "of": 4184
           },
           "recall": {
-            "right": 54633,
-            "of": 55666
+            "right": 54645,
+            "of": 55470
           },
           "precision": {
-            "right": 54633,
-            "of": 55355
+            "right": 54645,
+            "of": 55118
           },
           "attributes": {
-            "right": 54633,
-            "of": 54633
+            "right": 54645,
+            "of": 54645
           }
         },
         "teacher": {
           "weeks": {
-            "right": 1562,
+            "right": 1564,
             "of": 1566
           },
           "recall": {
@@ -730,13 +730,13 @@
             "of": 5089
           },
           "attributes": {
-            "right": 5085,
+            "right": 5087,
             "of": 5089
           }
         },
         "room": {
           "weeks": {
-            "right": 626,
+            "right": 627,
             "of": 628
           },
           "recall": {
@@ -744,25 +744,25 @@
             "of": 4849
           },
           "precision": {
-            "right": 4847,
-            "of": 4847
+            "right": 4848,
+            "of": 4848
           },
           "attributes": {
-            "right": 4845,
+            "right": 4847,
             "of": 4849
           }
         }
       },
       "kurswahl": {
-        "right": 434,
+        "right": 446,
         "of": 473
       },
-      "ghostCourses": 7,
+      "ghostCourses": 2,
       "courseIdentity": {
         "realCourses": 376,
         "split": 0,
-        "ourCourses": 357,
-        "merged": 8,
+        "ourCourses": 358,
+        "merged": 7,
         "subjects": {
           "Biologie": {
             "realCourses": 8,
@@ -923,8 +923,8 @@
           "PW1": {
             "realCourses": 5,
             "split": 0,
-            "ourCourses": 3,
-            "merged": 2
+            "ourCourses": 4,
+            "merged": 1
           },
           "PW23": {
             "realCourses": 6,
@@ -1247,7 +1247,7 @@
         }
       },
       "changes": {
-        "right": 975,
+        "right": 976,
         "of": 978
       },
       "courses": {
@@ -1269,17 +1269,17 @@
         "of": 5095
       },
       "exams": {
-        "right": 37,
+        "right": 46,
         "of": 54
       },
       "examStudents": {
         "recall": {
-          "right": 822,
+          "right": 828,
           "of": 830
         },
         "precision": {
-          "right": 822,
-          "of": 834
+          "right": 828,
+          "of": 837
         }
       },
       "weekLabels": {
@@ -1344,16 +1344,16 @@
             "of": 1567
           },
           "recall": {
-            "right": 16968,
-            "of": 17040
+            "right": 16983,
+            "of": 17055
           },
           "precision": {
-            "right": 16968,
-            "of": 17032
+            "right": 16983,
+            "of": 17047
           },
           "attributes": {
-            "right": 16968,
-            "of": 16968
+            "right": 16983,
+            "of": 16983
           }
         },
         "teacher": {
@@ -1362,16 +1362,16 @@
             "of": 668
           },
           "recall": {
-            "right": 1894,
-            "of": 1894
+            "right": 1896,
+            "of": 1896
           },
           "precision": {
-            "right": 1893,
-            "of": 1893
+            "right": 1895,
+            "of": 1895
           },
           "attributes": {
-            "right": 1894,
-            "of": 1894
+            "right": 1896,
+            "of": 1896
           }
         },
         "room": {
@@ -1380,16 +1380,16 @@
             "of": 263
           },
           "recall": {
-            "right": 1861,
-            "of": 1861
+            "right": 1863,
+            "of": 1863
           },
           "precision": {
-            "right": 1860,
-            "of": 1860
+            "right": 1862,
+            "of": 1862
           },
           "attributes": {
-            "right": 1861,
-            "of": 1861
+            "right": 1863,
+            "of": 1863
           }
         }
       },
@@ -1851,8 +1851,8 @@
         }
       },
       "changes": {
-        "right": 424,
-        "of": 424
+        "right": 426,
+        "of": 426
       },
       "courses": {
         "right": 12,
@@ -1869,8 +1869,8 @@
         }
       },
       "links": {
-        "right": 1890,
-        "of": 1890
+        "right": 1892,
+        "of": 1892
       },
       "exams": {
         "right": 18,
@@ -1891,12 +1891,12 @@
         "of": 11
       },
       "courseIdsKept": {
-        "right": 16967,
-        "of": 16967
+        "right": 16984,
+        "of": 16984
       },
       "lookahead": {
-        "right": 1956,
-        "of": 1956
+        "right": 1958,
+        "of": 1958
       },
       "runs": {
         "total": 13,
@@ -1969,16 +1969,16 @@
             "of": 1567
           },
           "recall": {
-            "right": 16968,
-            "of": 17040
+            "right": 16983,
+            "of": 17055
           },
           "precision": {
-            "right": 16968,
-            "of": 17032
+            "right": 16983,
+            "of": 17047
           },
           "attributes": {
-            "right": 16968,
-            "of": 16968
+            "right": 16983,
+            "of": 16983
           }
         },
         "teacher": {
@@ -1987,16 +1987,16 @@
             "of": 668
           },
           "recall": {
-            "right": 1894,
-            "of": 1894
+            "right": 1896,
+            "of": 1896
           },
           "precision": {
-            "right": 1893,
-            "of": 1893
+            "right": 1895,
+            "of": 1895
           },
           "attributes": {
-            "right": 1894,
-            "of": 1894
+            "right": 1896,
+            "of": 1896
           }
         },
         "room": {
@@ -2005,16 +2005,16 @@
             "of": 263
           },
           "recall": {
-            "right": 1861,
-            "of": 1861
+            "right": 1863,
+            "of": 1863
           },
           "precision": {
-            "right": 1860,
-            "of": 1860
+            "right": 1862,
+            "of": 1862
           },
           "attributes": {
-            "right": 1861,
-            "of": 1861
+            "right": 1863,
+            "of": 1863
           }
         }
       },
@@ -2476,8 +2476,8 @@
         }
       },
       "changes": {
-        "right": 424,
-        "of": 424
+        "right": 426,
+        "of": 426
       },
       "courses": {
         "right": 12,
@@ -2494,8 +2494,8 @@
         }
       },
       "links": {
-        "right": 1890,
-        "of": 1890
+        "right": 1892,
+        "of": 1892
       },
       "exams": {
         "right": 18,
@@ -2516,12 +2516,12 @@
         "of": 11
       },
       "courseIdsKept": {
-        "right": 186756,
-        "of": 186756
+        "right": 186950,
+        "of": 186950
       },
       "lookahead": {
-        "right": 17836,
-        "of": 17836
+        "right": 17856,
+        "of": 17856
       },
       "runs": {
         "total": 124,

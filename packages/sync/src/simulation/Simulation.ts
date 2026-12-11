@@ -6,11 +6,15 @@
 import { CryptoSuite, SealedRow } from "@stu/e2ee";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Random from "effect/Random";
@@ -21,6 +25,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { Outbox } from "../client/Outbox.ts";
 import { SyncClient } from "../client/SyncClient.ts";
 import { Faults } from "../lab/Faults.ts";
+import { Compaction } from "../server/Compaction.ts";
 import type { Listener } from "../server/Listener.ts";
 import { Pokes } from "../server/Pokes.ts";
 import { Spaces } from "../server/Spaces.ts";
@@ -157,6 +162,13 @@ export const Backup = Schema.TaggedStruct("Backup", { device: Device });
  */
 export const Restore = Schema.TaggedStruct("Restore", { device: Device });
 
+/**
+ * 91 days pass without a timer firing, and the server's daily compaction runs: the command log
+ * forgets every entry answered 90 days before or earlier. Random workloads leave it out until a
+ * device can tell a forgotten command from a new one under its id, which fix/outcome-unknown adds.
+ */
+export const Forget = Schema.TaggedStruct("Forget", {});
+
 /** Time passes. Waiting no time is the padding that shrinking puts in place of a step. */
 export const Wait = Schema.TaggedStruct("Wait", {
   millis: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 300_000 })),
@@ -213,7 +225,7 @@ const readableSteps = [
 ] as const;
 
 /** One thing that happens. */
-export const Step = Schema.Union([...noteSteps, ...readableSteps]);
+export const Step = Schema.Union([...noteSteps, ...readableSteps, Forget]);
 
 export type Step = typeof Step.Type;
 
@@ -240,9 +252,9 @@ const Generated = Schema.Struct({
  * Smaller workloads that may fail the same way: the same length, with padding in place of the
  * steps of each half, then each quarter, down to each single step.
  */
-const shrink = (workload: Workload): ReadonlyArray<Workload> => {
+const shrink = (workload: typeof Generated.Type): ReadonlyArray<typeof Generated.Type> => {
   const real = workload.steps.flatMap((step, index) => (isPadding(step) ? [] : [index]));
-  const candidates: Array<Workload> = [];
+  const candidates: Array<typeof Generated.Type> = [];
 
   for (
     let size = Math.ceil(real.length / 2);
@@ -325,6 +337,43 @@ const calmFor = Duration.seconds(5);
  * backoff, 5 minutes, and as long again.
  */
 const restLimit = Duration.minutes(10);
+
+/** How far `Forget` moves the calendar: one day past the command log's period. */
+const forgetAfter = Duration.days(Compaction.commandDays + 1);
+
+/** Moves the calendar ahead of the test clock. */
+class Calendar extends Context.Service<
+  Calendar,
+  { readonly skip: (by: Duration.Duration) => Effect.Effect<void> }
+>()("@stu/sync/simulation/Simulation/Calendar") {}
+
+/**
+ * The test clock, with every timestamp `Calendar.skip` ahead of it while sleeps stay on the test
+ * clock. A `TestClock.adjust` by months would wake each repeating timer once per period on the way.
+ */
+const calendar = Layer.effectContext(
+  Effect.gen(function* () {
+    const test = yield* TestClock.testClockWith(Effect.succeed);
+    let skipped = 0;
+    const millis = () => test.currentTimeMillisUnsafe() + skipped;
+    const nanos = () => test.currentTimeNanosUnsafe() + BigInt(skipped) * 1_000_000n;
+
+    const clock: TestClock.TestClock = {
+      ...test,
+      currentTimeMillisUnsafe: millis,
+      currentTimeMillis: Effect.sync(millis),
+      currentTimeNanosUnsafe: nanos,
+      currentTimeNanos: Effect.sync(nanos),
+    };
+
+    const skip = (by: Duration.Duration) =>
+      Effect.sync(() => {
+        skipped += Duration.toMillis(by);
+      });
+
+    return Context.make(Clock.Clock, clock).pipe(Context.add(Calendar, { skip }));
+  }),
+);
 
 /** A fresh note id: random, as encrypted rows' ids are, so the server can't date them. */
 const noteId = Effect.map(World.uuid, (id) => `note-${id}`);
@@ -458,6 +507,9 @@ export const run = (workload: Workload) =>
     const dismissed = new Map<World.DeviceId, ReadonlySet<string>>(
       World.deviceIds.map((id) => [id, new Set<string>()]),
     );
+
+    /** Copies of the command log entries `Forget` deleted, which the server applied or refused. */
+    const forgotten: Array<Invariants.Entry> = [];
 
     /** What each device's user had dismissed when its last backup was made. */
     const dismissedAtBackup = new Map<World.DeviceId, ReadonlySet<string>>();
@@ -921,6 +973,41 @@ export const run = (workload: Workload) =>
           return step.admitted ? "admitted" : "left the school";
         }
 
+        case "Forget": {
+          // A push stamped before the jump and committed after the copy below would go uncopied.
+          yield* advance(Duration.zero);
+          yield* (yield* Calendar).skip(forgetAfter);
+          const before = yield* world.server(Invariants.entries);
+
+          const counts = yield* world
+            .server(Effect.flatMap(DateTime.now, Compaction.forget))
+            .pipe(Effect.orDie);
+
+          const kept = new Set(
+            (yield* world.server(Invariants.entries)).map(
+              (entry) => `${entry.client_id} ${entry.mutation_id}`,
+            ),
+          );
+
+          forgotten.push(
+            ...before.filter((entry) => !kept.has(`${entry.client_id} ${entry.mutation_id}`)),
+          );
+
+          const waiting: Array<string> = [];
+
+          for (const each of devices) {
+            const commands = yield* each.sql(Outbox.pending).pipe(Effect.orDie);
+
+            if (commands.length > 0) {
+              waiting.push(
+                `${each.id} waits for ${commands.map((command) => `#${command.mutationId}`).join(", ")}`,
+              );
+            }
+          }
+
+          return [`forgot ${counts.commands} commands`, ...waiting].join(", ");
+        }
+
         case "Wait": {
           yield* advance(Duration.millis(step.millis));
 
@@ -1044,7 +1131,7 @@ export const run = (workload: Workload) =>
       for (const each of world.devices.values()) {
         const place = `device ${each.id}`;
         const state = yield* each.sql(Invariants.settledState);
-        const log = yield* world.server(Invariants.serverLog(state.meta.clientId));
+        const log = yield* world.server(Invariants.serverLog(state.meta.clientId, forgotten));
 
         const own = `${state.meta.clientId} `;
 
@@ -1169,5 +1256,7 @@ export const run = (workload: Workload) =>
     Random.withSeed(workload.seed),
     // Its warnings come after real time passes, so a loaded machine would log lines an idle one
     // doesn't.
-    Effect.provide(TestClock.layer({ warningDelay: Duration.infinity })),
+    Effect.provide(
+      Layer.provideMerge(calendar, TestClock.layer({ warningDelay: Duration.infinity })),
+    ),
   ) satisfies Effect.Effect<Result, never, SqlClient.SqlClient | Listener.Service>;

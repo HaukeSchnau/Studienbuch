@@ -74,6 +74,8 @@ const harnessWith = Effect.fnUntraced(function* (
   const token = yield* Redacted.make("token-1").pipe(Option.some, SubscriptionRef.make);
   const offline = yield* SubscriptionRef.make(false);
   const writes = yield* PubSub.unbounded<void>();
+  const refreshes = yield* Queue.unbounded<Deferred.Deferred<Option.Option<Supervisor.Progress>>>();
+  const progress = yield* SubscriptionRef.make(Supervisor.noProgress);
   /** The tokens the attempts connected with, and those the supervisor said ended. */
   const used: Array<string> = [];
   const ended: Array<string> = [];
@@ -121,6 +123,8 @@ const harnessWith = Effect.fnUntraced(function* (
     },
     lifecycle: { changes: SubscriptionRef.changes(lifecycle) },
     writes: Stream.fromPubSub(writes),
+    refreshes: Stream.fromQueue(refreshes),
+    progress,
     offline,
     report: (connection) => Effect.sync(() => void reports.push(connection)),
     outdated: Effect.sync(() => {
@@ -140,6 +144,18 @@ const harnessWith = Effect.fnUntraced(function* (
     token,
     offline,
     write: PubSub.publish(writes, undefined),
+    /** Asks for a refresh, and returns what completes when it ends. */
+    refresh: Effect.gen(function* () {
+      const done = yield* Deferred.make<void>();
+
+      yield* Supervisor.refresh(progress, (answer) => Queue.offer(refreshes, answer)).pipe(
+        Effect.andThen(Deferred.succeed(done, undefined)),
+        Effect.forkScoped,
+      );
+      yield* TestClock.adjust(0);
+
+      return done;
+    }),
     ended: () => ended.length,
     endedWith: ended,
     used,
@@ -200,6 +216,88 @@ describe("Supervisor", () => {
       yield* TestClock.adjust(Supervisor.debounce);
       expect(rounds()).toBe(4);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("a refresh waits for a round that starts after it, and answers when it ends", () =>
+    Effect.gen(function* () {
+      const first = yield* Deferred.make<void>();
+
+      const device = yield* harnessWith(["link"], (log) =>
+        Effect.gen(function* () {
+          log.push("round");
+
+          if (log.filter((entry) => entry === "round").length === 1) yield* Deferred.await(first);
+
+          return "idle" as const;
+        }),
+      );
+
+      yield* TestClock.adjust(Supervisor.debounce);
+      const refreshed = yield* device.refresh;
+      yield* Deferred.succeed(first, undefined);
+      yield* TestClock.adjust(0);
+      expect(yield* Deferred.isDone(refreshed)).toBe(false);
+
+      yield* TestClock.adjust(Supervisor.debounce);
+      expect(device.log.filter((entry) => entry === "round")).toHaveLength(2);
+      expect(yield* Deferred.isDone(refreshed)).toBe(true);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a refresh answers at once while offline, and runs no round", () =>
+    Effect.gen(function* () {
+      const device = yield* harness(["link"]);
+      yield* TestClock.adjust(Supervisor.debounce);
+      yield* SubscriptionRef.set(device.offline, true);
+      yield* TestClock.adjust(0);
+
+      const refreshed = yield* device.refresh;
+      yield* TestClock.adjust(Supervisor.debounce);
+
+      expect(yield* Deferred.isDone(refreshed)).toBe(true);
+      expect(device.log.filter((entry) => entry === "round")).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a refresh answers when the device goes offline during its round", () =>
+    Effect.gen(function* () {
+      const held = yield* Deferred.make<void>();
+
+      const device = yield* harnessWith(["link"], (log) =>
+        Effect.gen(function* () {
+          log.push("round");
+
+          if (log.filter((entry) => entry === "round").length === 2) yield* Deferred.await(held);
+
+          return "idle" as const;
+        }),
+      );
+
+      yield* TestClock.adjust(Supervisor.debounce);
+      const refreshed = yield* device.refresh;
+      yield* TestClock.adjust(Supervisor.debounce);
+      yield* SubscriptionRef.set(device.offline, true);
+      yield* TestClock.adjust(0);
+
+      expect(yield* Deferred.isDone(refreshed)).toBe(true);
+      yield* Deferred.succeed(held, undefined);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a refresh wakes a waiting backoff, and answers when that attempt fails", () =>
+    Effect.gen(function* () {
+      const device = yield* harness([]);
+
+      for (let second = 0; second < 20; second++) yield* TestClock.adjust("1 second");
+
+      const before = device.attempts.length;
+      const now = yield* Clock.currentTimeMillis;
+      const refreshed = yield* device.refresh;
+      yield* TestClock.adjust(0);
+
+      expect(device.attempts.slice(before)).toEqual([now]);
+      expect(yield* Deferred.isDone(refreshed)).toBe(true);
+    }).pipe(Random.withSeed("lena"), Effect.scoped),
   );
 
   it.effect("an infinite `pullEvery` leaves the rounds to pokes and writes", () =>

@@ -3,12 +3,17 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Cause from "effect/Cause";
 import * as Command from "effect/cli/Command";
+import * as ClusterCron from "effect/cluster/ClusterCron";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
+import * as Cron from "effect/Cron";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Runtime from "effect/Runtime";
@@ -21,8 +26,10 @@ import { Connection } from "@stu/sync";
 import { SyncEpoch, SyncServer, Tables as SyncTables } from "@stu/sync/server";
 import packageJson from "../package.json" with { type: "json" };
 import { Auth } from "./auth/Auth.ts";
+import { Expiry } from "./auth/Expiry.ts";
 import { DemoAccounts } from "./demo/DemoAccounts.ts";
 import { Seed } from "./demo/Seed.ts";
+import { Worktree } from "./dev/Worktree.ts";
 import { Deployment } from "./infra/config/Deployment.ts";
 import { SecretFiles } from "./infra/config/SecretFiles.ts";
 import { Database } from "./infra/database/Database.ts";
@@ -33,12 +40,15 @@ import { Telemetry } from "./infra/telemetry/Telemetry.ts";
 import { ImportCommand } from "./import/ImportCommand.ts";
 import { ImportJob } from "./import/ImportJob.ts";
 import { RetentionSweep } from "./import/RetentionSweep.ts";
+import { KeyStore } from "./keys/KeyStore.ts";
 import { Health } from "./routes/Health.ts";
 import { DevServers } from "./routes/DevServers.ts";
 import { Rpc } from "./routes/Rpc.ts";
 import { AccessCommand } from "./school/AccessCommand.ts";
+import { SchoolWipe } from "./school/SchoolWipe.ts";
 import { WebBuilds } from "./routes/WebBuilds.ts";
 import { WellKnown } from "./routes/WellKnown.ts";
+import { CompactionJob } from "./sync/CompactionJob.ts";
 import { Notebooks } from "./sync/Notebooks.ts";
 import { Sync } from "./sync/Sync.ts";
 
@@ -71,10 +81,37 @@ const webBuilds = Config.all({
   Layer.unwrap,
 );
 
+// iOS's URL cache keeps every answer that doesn't forbid it, with the request's body and
+// Authorization header: passwords, mail codes and tokens. So no answer that names no lifetime of its
+// own is kept: the whole API, its errors and unknown paths among them. The web builds name theirs.
+const noStore = HttpRouter.middleware(
+  (app) =>
+    Effect.andThen(
+      HttpEffect.appendPreResponseHandler((_, response) =>
+        Effect.succeed(
+          response.headers["cache-control"] === undefined
+            ? HttpServerResponse.setHeader(response, "cache-control", "no-store")
+            : response,
+        ),
+      ),
+      app,
+    ),
+  { global: true },
+);
+
 const http = HttpRouter.serve(
-  Layer.mergeAll(Health.layer, Rpc.layer, Sync.layer, webBuilds, Auth.route, WellKnown.layer),
+  Layer.mergeAll(
+    Health.layer,
+    Rpc.layer,
+    Sync.layer,
+    webBuilds,
+    Auth.route,
+    WellKnown.layer,
+    noStore,
+    Worktree.layer,
+  ),
 ).pipe(
-  Layer.provide(Auth.layer.pipe(Layer.provide(Mail.layer))),
+  Layer.provide(Auth.layer().pipe(Layer.provide(Mail.layer))),
   Layer.provide(
     NodeHttpServer.layerConfig(NodeHttp.createServer, {
       host: Config.String("HOST"),
@@ -86,13 +123,28 @@ const http = HttpRouter.serve(
   ),
 );
 
+// Every full hour, auth's expired sessions and codes and keys' seal fetches older than 12 months
+// go, as the privacy notice promises. The next run deletes whatever a failed one left.
+const expiry = ClusterCron.make({
+  name: "expiry",
+  cron: Cron.parseUnsafe("0 * * * *"),
+  execute: Effect.flatMap(DateTime.now, (now) =>
+    Effect.andThen(Expiry.sweep(now), KeyStore.sweepFetches(now)),
+  ).pipe(Effect.andThen(Jobs.recordRun("expiry"))),
+});
+
 const serve = Effect.gen(function* () {
   yield* Migrations.requireHead(yield* Migrations.Release);
 
   return yield* Layer.launch(
     Layer.mergeAll(
       SyncServer.closeFirst.pipe(Layer.provide(http)),
-      Jobs.layer({ import: ImportJob.layer, retention: RetentionSweep.layer }),
+      Jobs.layer({
+        import: ImportJob.layer,
+        retention: RetentionSweep.layer,
+        expiry,
+        compaction: CompactionJob.layer,
+      }),
     ),
   );
 }).pipe(Effect.provide(withDatabase(Database.layer)));
@@ -160,6 +212,7 @@ const cli = Command.make("studienbuch-server", {}, () => serve).pipe(
         ),
         AccessCommand.command.pipe(Command.provide(runtime)),
         ImportCommand.command.pipe(Command.provide(runtime)),
+        SchoolWipe.command.pipe(Command.provide(runtime)),
         Seed.command.pipe(Command.provide(Layer.merge(runtime, DemoAccounts.seeding))),
       ]),
     ),

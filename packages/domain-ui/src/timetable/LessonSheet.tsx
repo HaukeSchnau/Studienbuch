@@ -1,5 +1,6 @@
 import { Button } from "@stu/ui/Button";
 import { Icon } from "@stu/ui/Icon";
+import { Link, type LinkProps } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -22,13 +23,16 @@ export interface LessonSheetProps {
   readonly onOpenHomework: (id: string) => void;
   /** "Hausaufgabe eintragen", due at the next lesson. Absent while the notebook is locked. */
   readonly onAdd?: (() => void) | undefined;
+  /** "Fehler melden", a mail to us about this lesson: an anchor's `href` on the web, else `onPress`. */
+  readonly report: Pick<LinkProps, "href" | "onPress">;
   readonly onClose: () => void;
 }
 
 /**
  * The lesson sheet, a tap on a lesson away: when it is, what changed with the school's phrase for
  * it, who teaches it where, the course's homework as the list's rows, and "Hausaufgabe eintragen"
- * due at the course's next lesson. It stands in for legacy's course page until Noten (M4).
+ * due at the course's next lesson, and "Fehler melden" for a lesson the import got wrong, where
+ * legacy let the student edit it. It stands in for legacy's course page until Noten (M4).
  */
 export function LessonSheet({
   lesson,
@@ -36,6 +40,7 @@ export function LessonSheet({
   onToggle,
   onOpenHomework,
   onAdd,
+  report,
   onClose,
 }: LessonSheetProps) {
   const { color } = Theme.useTheme();
@@ -76,6 +81,14 @@ export function LessonSheet({
       </Text>
       {lesson.note === undefined ? null : <ChangeNote text={lesson.note} style={styles.note} />}
       {lesson.phrase === undefined ? null : <Text variant="callout">{lesson.phrase}</Text>}
+      {lesson.exam === undefined ? null : (
+        <View style={[styles.exam, { backgroundColor: color.warningTint }]}>
+          <Icon name="edit" color={color.warning} size={18} />
+          <Text variant="callout" weight="bold" style={{ color: color.warning }}>
+            {lesson.exam}
+          </Text>
+        </View>
+      )}
       <View>
         <Fact label="Lehrkraft" named={lesson.teacher} />
         <Fact label="Raum" named={lesson.room} />
@@ -118,6 +131,12 @@ export function LessonSheet({
           </Text>
         </View>
       )}
+      <View style={styles.report}>
+        <Text variant="subhead" style={{ color: color.inkSoft }}>
+          Stimmt hier etwas nicht?
+        </Text>
+        <Link label="Fehler melden" variant="subhead" {...report} />
+      </View>
     </View>
   );
 }
@@ -179,6 +198,23 @@ const styles = StyleSheet.create({
   },
   factValue: { flexShrink: 1, textAlign: "right" },
   section: { marginTop: Tokens.space.md, marginBottom: Tokens.space.xs },
+  exam: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: Tokens.space.xs,
+    paddingHorizontal: Tokens.space.sm,
+    paddingVertical: Tokens.space.xs,
+    borderRadius: Tokens.radius.pill,
+  },
   add: { gap: Tokens.space.xs, marginTop: Tokens.space.lg },
   due: { textAlign: "center" },
+  report: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "center",
+    columnGap: Tokens.space.xs,
+    marginTop: Tokens.space.md,
+  },
 });

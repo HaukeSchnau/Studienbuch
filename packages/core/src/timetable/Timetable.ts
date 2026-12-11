@@ -1,8 +1,8 @@
 /**
  * The timetable as the screens read it: the day the Übersicht shows, the week Meine Woche shows,
- * where a lesson stands at a moment, free periods, double periods as one block, what changed, and
- * when the Stand is old. Core reads no clock, so the caller passes the school's moment
- * (`School.now`).
+ * where a lesson stands at a moment, free periods, double periods as one block, what changed, the
+ * exam a lesson is written in, and when the Stand is old. Core reads no clock, so the caller
+ * passes the school's moment (`School.now`).
  */
 import * as Arr from "effect/Array";
 import * as Data from "effect/Data";
@@ -11,20 +11,41 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import { CivilTime } from "../civil-time/CivilTime.ts";
 import type { Closure } from "../school/Closure.ts";
+import type { Exam } from "../school/Exam.ts";
 import type { Lesson } from "../school/Lesson.ts";
 import type { School } from "../school/School.ts";
 
 export * as Timetable from "./Timetable.ts";
 
-/** What the rules read of a lesson row. */
+/** What the rules read of an exam row. */
+export type Written = Pick<Exam.Row, "courseId" | "date" | "start" | "end" | "kind">;
+
+/** What the rules read of a lesson row, with the exam written in it (`examOf`). */
 export type Timed = Pick<
   Lesson.Row,
   "courseId" | "date" | "start" | "end" | "teacherIds" | "roomIds" | "status" | "change"
->;
+> & { readonly exam?: Written | undefined };
 
 const minute = 60_000;
 
 const sameDate = (a: CivilTime.PlainDate, b: CivilTime.PlainDate) => CivilTime.order(a, b) === 0;
+
+/**
+ * The exam written in a lesson: the first of `exams` of the lesson's course on its day whose time
+ * overlaps it. An exam over a double period marks both halves, so they stay one block.
+ */
+export const examOf = <E extends Written>(
+  exams: ReadonlyArray<E>,
+  lesson: Pick<Lesson.Row, "courseId" | "date" | "start" | "end">,
+): Option.Option<E> =>
+  Arr.findFirst(
+    exams,
+    (exam) =>
+      exam.courseId === lesson.courseId &&
+      sameDate(exam.date, lesson.date) &&
+      exam.start < lesson.end &&
+      lesson.start < exam.end,
+  );
 
 /** Entfall or Freisetzung: the lesson doesn't take place. */
 export const isOff = (lesson: Pick<Timed, "status" | "change">): boolean =>
@@ -97,12 +118,13 @@ const joins = (first: Timed, second: Timed) =>
   first.status === second.status &&
   Equal.equals(first.teacherIds, second.teacherIds) &&
   Equal.equals(first.roomIds, second.roomIds) &&
-  Equal.equals(first.change, second.change);
+  Equal.equals(first.change, second.change) &&
+  first.exam === second.exam;
 
 /**
  * The lessons in order of date and start, with the halves of a double period as one lesson: two
- * lessons of a course on a day that touch and agree on teachers, rooms, status and change. A block
- * whose halves differ, as when only the second is cancelled, stays two lessons. The joined lesson
+ * lessons of a course on a day that touch and agree on teachers, rooms, status, change and exam. A
+ * block whose halves differ, as when only the second is cancelled, stays two lessons. The joined lesson
  * is the first half with the last half's end.
  */
 export const blocks = <A extends Timed>(lessons: ReadonlyArray<A>): ReadonlyArray<A> => {
@@ -473,8 +495,9 @@ export const week = <A extends Timed>(plan: Plan<A>, monday: CivilTime.PlainDate
 export const staleAfter = 60 * minute;
 
 // The import sleeps at night, so a Stand that ages then would be noise. Wall-clock times at the
-// school. M2.6 settles the exact thresholds.
-const awake = { from: (6 * 60 + 30) * minute, until: 22 * 60 * minute };
+// school. A healthy import at IGS keeps its Stand under an hour old from 05:31 to 22:20
+// (`IgsLilienthal.test.ts`), so the window leaves the nightly run half an hour and closes before.
+const awake = { from: 6 * 60 * minute, until: 22 * 60 * minute };
 
 /**
  * When the import last read the school's timetable, as the school's clock showed it, once that is

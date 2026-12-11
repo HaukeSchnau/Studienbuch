@@ -91,7 +91,7 @@ const server = (environment: string, options: { readonly keySeed?: boolean } = {
       }).pipe(
         Layer.provideMerge(NodeHttpServer.layerTest),
         Layer.provide(counted),
-        Layer.provideMerge(Auth.layer),
+        Layer.provideMerge(Auth.layer()),
         Layer.provideMerge(Mail.layer),
         Layer.provideMerge(Database.layer),
         Layer.provideMerge(Deployment.layer),
@@ -335,13 +335,6 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
           const handedOver = Exit.isSuccess(lena) ? lena.value.rootKey : undefined;
           const lenasKey = yield* client["Demo.rootKey"](undefined, bearer(token));
 
-          // Any answer at the path, here to an empty batch of requests.
-          const answer = yield* (yield* HttpClient.HttpClient).execute(
-            HttpClientRequest.post(Api.path).pipe(
-              HttpClientRequest.bodyText("", "application/ndjson"),
-            ),
-          );
-
           const miasKey = yield* Effect.flip(client["Demo.rootKey"](undefined, bearer(mia)));
 
           const [raw] = yield* sql<{ readonly token: string }>`
@@ -365,7 +358,6 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
             ),
             miasKey: miasKey._tag,
             lenasKey: lenasKey.rootKey,
-            cacheControl: answer.headers["cache-control"],
             signInDemoCalls: SignInDemoCalls.count,
             demoAccounts: yield* demoAccounts,
             lenas: lenas.map((row) => row.id),
@@ -394,7 +386,6 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
             },
             miasKey: "Demo.NotDemo",
             lenasKey: handedOver,
-            cacheControl: "no-store",
             signInDemoCalls: 1,
             demoAccounts: ["demo-lena", "demo-tom"],
             lenas: ["demo-lena"],

@@ -6,6 +6,7 @@ import { Tokens } from "@stu/ui/Tokens";
 import { Vector } from "@stu/ui/Vector";
 import { Ports } from "@stu/sync/client";
 import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -21,6 +22,14 @@ import { NotebookKeys } from "./NotebookKeys.ts";
 // Notfallkarte's code as it shows once, and the sentence for a refused key operation.
 
 export type Glyph = "passkey" | "code" | "device";
+
+/** What a new card is for, in words true of every account that makes one. */
+export const newCardLead =
+  "Damit öffnest du dein Notizbuch auf einem neuen Gerät. Hast du keine E-Mail-Adresse angegeben, meldest du dich damit auch an.";
+
+/** A day as the key screens and the card write it, in the device's zone: "10.12.2026". */
+export const day = (at: DateTime.Utc) =>
+  DateTime.formatLocal(at, { locale: "de-DE", day: "2-digit", month: "2-digit", year: "numeric" });
 
 // A card with dots for a code, and a phone, in the stroke of @stu/ui's glyphs. They move into its
 // Icon if another screen needs them.
@@ -186,7 +195,8 @@ export function CardCode({ text }: { readonly text: Redacted.Redacted }) {
         ))}
       </View>
       <Text variant="footnote" style={{ color: color.inkSoft }}>
-        Studienbuch fragt nie nach diesem Code. Gib ihn nur in der Studienbuch-App ein.
+        Studienbuch fragt dich nie per E-Mail, Nachricht oder Telefon nach diesem Code. Gib ihn nur
+        in der Studienbuch-App ein.
       </Text>
     </View>
   );
@@ -198,8 +208,14 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radius.field,
     padding: Tokens.space.lg,
   },
-  groups: { flexDirection: "row", flexWrap: "wrap", columnGap: Tokens.space.md, rowGap: 2 },
-  code: { letterSpacing: 1, fontVariant: ["tabular-nums"], fontFamily: Theme.codeFontFamily },
+  groups: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: Tokens.space.md,
+    rowGap: Tokens.space.xxs,
+  },
+  // No letterSpacing: Android measured a group too narrow with it and broke its last letter off.
+  code: { fontVariant: ["tabular-nums"], fontFamily: Theme.codeFontFamily },
   typed: { fontFamily: Theme.codeFontFamily, fontSize: 15, letterSpacing: 0 },
   tile: {
     width: 40,
@@ -215,5 +231,5 @@ const styles = StyleSheet.create({
     minHeight: Tokens.layout.minTarget,
     paddingVertical: Tokens.space.md,
   },
-  grow: { flex: 1, gap: 2 },
+  grow: { flex: 1, gap: Tokens.space.xxs },
 });

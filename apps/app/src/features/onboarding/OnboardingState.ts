@@ -10,11 +10,11 @@ import {
   Term,
 } from "@stu/core";
 import { DeviceDatabase, DeviceSchema, SyncClient, SyncQuery } from "@stu/sync/client";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -22,6 +22,7 @@ import * as Struct from "effect/Struct";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
+import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { Onboarding } from "./Onboarding.ts";
 
 // The first start as atoms for its screen, on the account's engine: what the device holds of the
@@ -29,9 +30,8 @@ import { Onboarding } from "./Onboarding.ts";
 
 export * as OnboardingState from "./OnboardingState.ts";
 
-// The drafts live in the account's own database, encrypted at rest on phones; on the web the
-// account database is plain OPFS, like every decrypted row. A public computer keeps it in memory,
-// and sign-out deletes it with the account.
+// The drafts live in the account's own database, encrypted at rest like every decrypted row
+// (ADR 0038). A public computer keeps it in memory, and sign-out deletes it with the account.
 const runtime = Atom.family((accountId: string) =>
   Atom.runtime(KeyValueStore.layerSql().pipe(Layer.provideMerge(AccountEngine.app(accountId)))),
 );
@@ -86,62 +86,46 @@ const read = Effect.gen(function* () {
     decode.profile,
   )).find((row) => row.space === notebook.id);
 
-  const today = School.today(schoolRow, yield* Clock.currentTimeMillis);
-
-  const terms = inSchool(yield* Effect.flatMap(db.select().from(Device.Term), decode.term));
-
-  const term = Term.containing(
-    terms.map((row) => ({ id: row.id, row: fields(row) })),
-    today,
-  );
-
-  const choices = Option.isNone(term)
-    ? Option.none<Onboarding.TermChoices>()
-    : Option.some<Onboarding.TermChoices>({
-        id: Term.Id.make(term.value.id),
-        classes: inSchool(
-          yield* Effect.flatMap(db.select().from(Device.SchoolClass), decode.schoolClass),
-        ).flatMap((row) =>
-          row.schoolYearId === term.value.row.schoolYearId
-            ? [{ ...fields(row), id: SchoolClass.Id.make(row.id) }]
-            : [],
-        ),
-        offerings: inSchool(
-          yield* Effect.flatMap(db.select().from(Device.CourseOffering), decode.offering),
-        ).flatMap((row) => (row.termId === term.value.id ? [fields(row)] : [])),
-        courses: new Map(
-          inSchool(yield* Effect.flatMap(db.select().from(Device.Course), decode.course)).map(
-            (row) => [row.id, fields(row)],
-          ),
-        ),
-        subjects: new Map(
-          inSchool(yield* Effect.flatMap(db.select().from(Device.Subject), decode.subject)).map(
-            (row) => [row.id, fields(row)],
-          ),
-        ),
-        enrollment: Option.fromNullishOr(
-          (yield* Effect.flatMap(db.select().from(Device.Enrollment), decode.enrollment)).find(
-            (row) => row.space === notebook.id && row.id === term.value.id,
-          ),
-        ),
-      });
-
-  return Onboarding.Reading.Ready({
-    snapshot: {
+  return Onboarding.Held.Ready({
+    student: {
       id: Notebook.Id.make(notebook.id),
       schoolName: schoolRow?.name ?? "",
       profile: { displayName: profile?.displayName, adult: profile?.adult },
-      term: choices,
       refused: yield* SyncClient.latestRefusal.run(Enrollment.set.name),
+    },
+    school: {
+      terms: inSchool(yield* Effect.flatMap(db.select().from(Device.Term), decode.term)).map(
+        (row) => ({ id: row.id, row: fields(row) }),
+      ),
+      classes: inSchool(
+        yield* Effect.flatMap(db.select().from(Device.SchoolClass), decode.schoolClass),
+      ).map((row) => ({ ...fields(row), id: SchoolClass.Id.make(row.id) })),
+      offerings: inSchool(
+        yield* Effect.flatMap(db.select().from(Device.CourseOffering), decode.offering),
+      ).map(fields),
+      courses: new Map(
+        inSchool(yield* Effect.flatMap(db.select().from(Device.Course), decode.course)).map(
+          (row) => [row.id, fields(row)],
+        ),
+      ),
+      subjects: new Map(
+        inSchool(yield* Effect.flatMap(db.select().from(Device.Subject), decode.subject)).map(
+          (row) => [row.id, fields(row)],
+        ),
+      ),
+      enrollments: (yield* Effect.flatMap(
+        db.select().from(Device.Enrollment),
+        decode.enrollment,
+      )).flatMap((row) => (row.space === notebook.id ? [fields(row)] : [])),
     },
   });
 });
 
-const waiting = Onboarding.Reading.Waiting();
+const waiting = Onboarding.Held.Waiting();
 
-const noSchool = Onboarding.Reading.NoSchool();
+const noSchool = Onboarding.Held.NoSchool();
 
-/** What the first start needs, which `reading` keeps current. */
+/** What the first start needs on every day, which `reading` keeps current. */
 export const query = SyncQuery.read({
   tables: [
     Notebook.Row,
@@ -158,9 +142,22 @@ export const query = SyncQuery.read({
   run: () => read.pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
 
-/** What the first start needs, again whenever a table it reads changes. */
+const held = Atom.family((accountId: string) => SyncQuery.family(runtime(accountId), query)());
+
+/**
+ * What the first start needs today at the school, again whenever a table it reads changes and at
+ * the school's midnight (`DeviceStatus.today`), so a term's change asks for its courses at once.
+ */
 export const reading = Atom.family((accountId: string) =>
-  SyncQuery.family(runtime(accountId), query)(),
+  Atom.make((get) => {
+    // Read before today, so the notebook's read runs beside the school's rather than after it.
+    const now = get(held(accountId));
+
+    return Option.match(get(DeviceStatus.today(accountId)), {
+      onNone: () => AsyncResult.initial<Onboarding.Reading>(true),
+      onSome: (today) => AsyncResult.map(now, (value) => Onboarding.on(value, today)),
+    });
+  }),
 );
 
 /** The answers typed so far. `null` where the student hasn't answered, so the notebook's own shows. */
@@ -171,6 +168,10 @@ export const Draft = Schema.Struct({
   gradeLevel: Schema.NullOr(Schema.Int),
   classId: Schema.NullOr(Schema.String),
   chosen: Schema.String.pipe(Schema.Array, Schema.NullOr),
+  // How the student passed the Notfallkarte step. Optional, so a draft an older release kept reads.
+  card: Schema.optionalKey(Schema.Literals(["declined", "made"])),
+  // The term the course answers were given for. Optional, as `card` is.
+  termId: Schema.optionalKey(Schema.String),
 });
 
 export type Draft = typeof Draft.Type;
@@ -183,6 +184,28 @@ export const emptyDraft: Draft = {
   classId: null,
   chosen: null,
 };
+
+/**
+ * The draft for the snapshot's term, which saves name it. A draft given for another term is stale,
+ * as another device may have finished that term: its course answers go, and once the notebook holds
+ * a profile, its name and age go too. An unfinished first start keeps those.
+ */
+export const draftFor = (
+  draft: Draft,
+  snapshot: Pick<Onboarding.Snapshot, "profile"> & {
+    readonly term: Option.Option<{ readonly id: string }>;
+  },
+): Draft =>
+  Option.match(snapshot.term, {
+    onNone: () => draft,
+    onSome: ({ id }) => {
+      if (draft.termId === undefined || draft.termId === id) return { ...draft, termId: id };
+
+      return snapshot.profile.displayName === undefined
+        ? { ...draft, step: null, gradeLevel: null, classId: null, chosen: null, termId: id }
+        : { ...emptyDraft, termId: id };
+    },
+  });
 
 /** The draft of the first start, kept across a reload or a restart until it finishes. */
 export const draft = Atom.family((accountId: string) =>
@@ -198,8 +221,8 @@ export const draft = Atom.family((accountId: string) =>
 /** The answers of both steps. Without a term today there is no course choice to write. */
 export interface Answers {
   readonly notebook: Notebook.Id;
-  readonly displayName: NotebookProfile.DisplayName;
-  readonly adult: boolean;
+  /** The name and "volljährig" if they changed (`Onboarding.profileChange`). */
+  readonly profile: ReturnType<typeof Onboarding.profileChange>;
   readonly choice: Option.Option<typeof Enrollment.set.args.Type>;
   /** The refusal the course step showed, which this choice answers. */
   readonly refused: Option.Option<Onboarding.Refused>;
@@ -220,18 +243,34 @@ export const finish = Atom.family((accountId: string) =>
 
       if (Option.isSome(answers.choice)) yield* sync.mutate(Enrollment.set, answers.choice.value);
 
-      yield* sync.mutate(NotebookProfile.set, {
-        notebook: answers.notebook,
-        displayName: answers.displayName,
-        adult: answers.adult,
-      });
+      if (Option.isSome(answers.profile)) {
+        yield* sync.mutate(NotebookProfile.set, {
+          notebook: answers.notebook,
+          ...answers.profile.value,
+        });
+      }
 
-      yield* get.streamResult(reading(accountId)).pipe(
-        Stream.filter((now) => Onboarding.next(now) === "done"),
-        Stream.runHead,
+      // A term that ends meanwhile ends the wait too, and the next one asks for its own choice.
+      const answered = (now: Onboarding.Reading) =>
+        Onboarding.next(now) === "done" ||
+        Option.exists(answers.choice, (choice) => !Onboarding.inTerm(now, choice.termId));
+
+      const ended = yield* get
+        .streamResult(reading(accountId))
+        .pipe(Stream.filter(answered), Stream.runHead);
+
+      // Only a draft for the term the app moved on to while the choice waited stays: the next
+      // term's step began it. One for this term or an earlier one goes.
+      const movedOn = Option.flatMap(ended, (now) =>
+        Option.filter(Onboarding.termOf(now), (id) =>
+          Option.exists(answers.choice, (choice) => choice.termId !== id),
+        ),
       );
 
-      get.set(draft(accountId), emptyDraft);
+      const left = AsyncResult.value(get.registry.get(draft(accountId)));
+      const begun = Option.exists(Option.all([left, movedOn]), ([now, id]) => now.termId === id);
+
+      if (!begun) get.set(draft(accountId), emptyDraft);
     }),
   ),
 );

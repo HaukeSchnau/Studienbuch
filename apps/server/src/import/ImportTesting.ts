@@ -10,6 +10,7 @@ import { RecordedWebUntis } from "../infra/webuntis/RecordedWebUntis.ts";
 import type { Corpus } from "./corpus/Corpus.ts";
 import { TinySchool } from "./evaluation/TinySchool.ts";
 import { NaiveImport } from "./NaiveImport.ts";
+import type { SchoolProfile } from "./profiles/SchoolProfile.ts";
 import { SchoolImport } from "./SchoolImport.ts";
 
 export * as ImportTesting from "./ImportTesting.ts";
@@ -25,9 +26,11 @@ export interface Run {
   readonly nightly?: boolean;
   readonly now?: DateTime.Utc;
   readonly reversed?: boolean;
+  /** The invented school's by default. */
+  readonly profile?: SchoolProfile.SchoolProfile;
 }
 
-/** The naive import over today to four weeks ahead, as the nightly run unless told otherwise. */
+/** The naive import on the morning of `today`, as the nightly run unless told otherwise. */
 export const naive = Effect.fn("ImportTesting.naive")(function* (
   corpus: Corpus.Corpus,
   options: Run = {},
@@ -42,9 +45,9 @@ export const naive = Effect.fn("ImportTesting.naive")(function* (
 
   const result = yield* SchoolImport.Service.use((service) =>
     service.run({
-      profile: TinySchool.profile,
+      profile: options.profile ?? TinySchool.profile,
       now,
-      window: { start: today, end: CivilTime.addDays(today, 27) },
+      today,
       previous: Option.fromUndefinedOr(options.previous),
       nightly: options.nightly ?? true,
     }),

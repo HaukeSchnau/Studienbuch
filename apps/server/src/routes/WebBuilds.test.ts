@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { assert, layer } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -10,11 +11,15 @@ import * as Path from "effect/Path";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { WebBuilds } from "./WebBuilds.ts";
 
+// Prerendered pages carry inline scripts, as TanStack Start writes them.
+const landing = '<script>boot()</script><script type="module" src="/assets/site-3f2a.js"></script>';
+const consoleShell = "<script>shell()</script>";
+
 const files = {
-  "web/index.html": "landing",
+  "web/index.html": landing,
   "web/impressum/index.html": "impressum",
   "web/datenschutz.html": "datenschutz",
-  "web/_shell.html": "console shell",
+  "web/_shell.html": consoleShell,
   "web/assets/site-3f2a.js": "site js",
   "app/index.html": "app",
   "app/sw.js": "worker",
@@ -41,9 +46,10 @@ const server = Layer.unwrap(
   ),
 ).pipe(
   Layer.provideMerge(NodeHttpServer.layerTest),
-  Layer.provide(
+  Layer.provide([
+    NodeCrypto.layer,
     Layer.succeed(Deployment.Current)({ revision: "0123abc", environment: "development" }),
-  ),
+  ]),
 );
 
 // A browser navigation; asset requests don't accept HTML and get no fallback.
@@ -104,12 +110,12 @@ layer(server)("WebBuilds", (it) => {
       );
 
       assert.deepStrictEqual(responses, [
-        page("/", "landing"),
+        page("/", landing),
         page("/impressum", "impressum"),
         page("/datenschutz", "datenschutz"),
         asset("/assets/site-3f2a.js", "site js"),
-        page("/console", "console shell"),
-        page("/console/schools/7", "console shell"),
+        page("/console", consoleShell),
+        page("/console/schools/7", consoleShell),
         page("/app/", "app"),
         page("/app/timetable/2026-10-28", "app"),
         asset("/app/_expo/static/js/web/entry-9c1d.js", "app js"),
@@ -158,20 +164,45 @@ layer(server)("WebBuilds", (it) => {
     }),
   );
 
-  it.effect("limits the app's pages and files to its own origin", () =>
+  it.effect("limits every page and file to its own origin", () =>
     Effect.gen(function* () {
       const client = yield* HttpClient.HttpClient;
 
       const policies = yield* Effect.forEach(
-        ["/app/", "/app/_expo/static/js/web/entry-9c1d.js", "/"],
+        [
+          "/",
+          "/impressum",
+          "/console/schools/7",
+          "/assets/site-3f2a.js",
+          "/nowhere",
+          "/app/",
+          "/app/_expo/static/js/web/entry-9c1d.js",
+        ],
         (url) =>
-          Effect.map(client.get(url), (response) =>
-            (response.headers["content-security-policy"] ?? "").includes("default-src 'self'"),
-          ),
+          Effect.map(client.get(url, { headers: { accept: "text/html" } }), (response) => {
+            const directives = (response.headers["content-security-policy"] ?? "").split("; ");
+
+            return [url, ...directives.filter((d) => /^(script-src|frame-ancestors) /.test(d))];
+          }),
         { concurrency: 1 },
       );
 
-      assert.deepStrictEqual(policies, [true, true, false]);
+      // The hashes of `boot()` and `shell()`, the pages' inline scripts.
+      const pages =
+        "script-src 'self' 'sha256-BVIJB8ij9CJohYf4/cuEFak42ounUZhFH1QgYIIjHxc=' 'sha256-MeZS89WlF0u+o0hCvHTBt4q1WHU+U+sJKgbdRUc36mY='";
+
+      const app = "script-src 'self' 'wasm-unsafe-eval'";
+      const framed = "frame-ancestors 'self'";
+
+      assert.deepStrictEqual(policies, [
+        ["/", framed, pages],
+        ["/impressum", framed, pages],
+        ["/console/schools/7", framed, pages],
+        ["/assets/site-3f2a.js", framed, pages],
+        ["/nowhere", framed, pages],
+        ["/app/", framed, app],
+        ["/app/_expo/static/js/web/entry-9c1d.js", framed, app],
+      ]);
     }),
   );
 

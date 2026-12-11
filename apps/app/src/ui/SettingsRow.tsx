@@ -1,11 +1,14 @@
 import { Card } from "@stu/ui/Card";
+import { Checkable } from "@stu/ui/Checkable";
 import { Icon, type IconName } from "@stu/ui/Icon";
 import { MarkerBlob } from "@stu/ui/MarkerBlob";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import type { ReactNode } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Switch, View } from "react-native";
+
+import type { Links } from "./Links.ts";
 
 export interface SettingsGroupProps {
   /** The small heading on top, such as "Notizbuch". */
@@ -32,7 +35,7 @@ export function SettingsGroup({ title, children }: SettingsGroupProps) {
   );
 }
 
-export interface SettingsRowProps {
+interface RowProps {
   readonly icon: IconName;
   /** The subject colour of the glyph's blob. */
   readonly tint: Tokens.SubjectSlot;
@@ -44,8 +47,10 @@ export interface SettingsRowProps {
   readonly attention?: boolean;
   /** The detail is still being read, as "Wird geprüft …". */
   readonly pending?: boolean;
-  readonly onPress: () => void;
 }
+
+/** A row opens a screen of the app with `onPress`, or leaves it as `Links.press` says. */
+export type SettingsRowProps = RowProps & ({ readonly onPress: () => void } | Links.Press);
 
 /** One row that opens a page: a glyph on its blob, the title with a line below, a chevron. */
 export function SettingsRow({
@@ -56,15 +61,15 @@ export function SettingsRow({
   detail,
   attention = false,
   pending = false,
-  onPress,
+  ...target
 }: SettingsRowProps) {
-  const { color, subject } = Theme.useTheme();
+  const { color } = Theme.useTheme();
   const ink = attention ? color.warning : color.ink;
 
   return (
     <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
+      {...target}
+      accessibilityRole={"href" in target ? "link" : "button"}
       style={({ pressed }) => [
         styles.row,
         attention ? { backgroundColor: color.warningTint } : null,
@@ -72,6 +77,93 @@ export function SettingsRow({
         pressed ? styles.pressed : null,
       ]}
     >
+      <Label
+        icon={icon}
+        tint={tint}
+        seed={seed}
+        title={title}
+        detail={detail}
+        attention={attention}
+      />
+      {pending ? (
+        <ActivityIndicator color={color.inkSoft} />
+      ) : (
+        <Icon name="chevron" color={attention ? ink : color.inkSoft} size={22} />
+      )}
+    </Pressable>
+  );
+}
+
+export interface SettingsSwitchProps {
+  readonly icon: IconName;
+  readonly tint: Tokens.SubjectSlot;
+  readonly seed: number;
+  readonly title: string;
+  readonly detail?: string | undefined;
+  readonly value: boolean;
+  /** Called with the value the student asks for; the switch moves once `value` follows. */
+  readonly onChange: (value: boolean) => void;
+  /** Shown, and said, but not pressable, such as a setting this device can't have. */
+  readonly disabled?: boolean;
+}
+
+/**
+ * One row with a switch: a glyph on its blob, the title with a line below, the switch. The whole
+ * row toggles it and reads to a screen reader as one switch, its title and line included.
+ */
+export function SettingsSwitch({
+  icon,
+  tint,
+  seed,
+  title,
+  detail,
+  value,
+  onChange,
+  disabled = false,
+}: SettingsSwitchProps) {
+  const { color } = Theme.useTheme();
+
+  return (
+    <Checkable
+      kind="switch"
+      checked={value}
+      onPress={() => onChange(!value)}
+      disabled={disabled}
+      style={({ pressed }) => [
+        styles.row,
+        pressed ? { backgroundColor: color.accentTint } : null,
+        pressed ? styles.pressed : null,
+      ]}
+    >
+      <Label icon={icon} tint={tint} seed={seed} title={title} detail={detail} attention={false} />
+      {/* The row takes the press and speaks for it. */}
+      <View pointerEvents="none" aria-hidden>
+        <Switch
+          value={value}
+          disabled={disabled}
+          trackColor={{ true: color.accent }}
+          focusable={false}
+        />
+      </View>
+    </Checkable>
+  );
+}
+
+function Label({
+  icon,
+  tint,
+  seed,
+  title,
+  detail,
+  attention,
+}: Pick<SettingsRowProps, "icon" | "tint" | "seed" | "title" | "detail"> & {
+  readonly attention: boolean;
+}) {
+  const { color, subject } = Theme.useTheme();
+  const ink = attention ? color.warning : color.ink;
+
+  return (
+    <>
       {attention ? (
         <View style={[styles.bang, { backgroundColor: color.warning }]}>
           <Icon name="alert" color={color.warningTint} size={24} />
@@ -91,22 +183,24 @@ export function SettingsRow({
           </Text>
         )}
       </View>
-      {pending ? (
-        <ActivityIndicator color={color.inkSoft} />
-      ) : (
-        <Icon name="chevron" color={attention ? ink : color.inkSoft} size={22} />
-      )}
-    </Pressable>
+    </>
   );
 }
 
 const glyph = 38;
 
+// The pressed row's tint stays this far inside the card's edge.
+const inset = Tokens.space.xs;
+
+// The heading, glyphs and text start where a padded card's content does, so the cards on Profil
+// share one left edge.
+const indent = Tokens.layout.cardPadding - inset;
+
 const styles = StyleSheet.create({
-  group: { paddingHorizontal: Tokens.space.sm - 2, paddingVertical: Tokens.space.sm },
+  group: { paddingHorizontal: inset, paddingVertical: Tokens.space.sm },
   heading: {
-    marginHorizontal: Tokens.space.md,
-    marginTop: Tokens.space.xs + 2,
+    marginHorizontal: indent,
+    marginTop: Tokens.space.xs,
     marginBottom: Tokens.space.xxs,
   },
   row: {
@@ -115,8 +209,9 @@ const styles = StyleSheet.create({
     gap: Tokens.space.md,
     minHeight: 56,
     paddingVertical: Tokens.space.sm,
-    paddingHorizontal: Tokens.space.sm + 2,
-    borderRadius: Tokens.radius.tile - 2,
+    paddingHorizontal: indent,
+    // Nested shapes subtract the padding (Tokens.radius).
+    borderRadius: Tokens.radius.card - inset,
     cursor: "pointer",
   },
   pressed: { opacity: 0.85 },

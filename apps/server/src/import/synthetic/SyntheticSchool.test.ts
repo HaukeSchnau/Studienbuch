@@ -1,10 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { CourseIdentity } from "../evaluation/CourseIdentity.ts";
 import { Metrics } from "../evaluation/Metrics.ts";
 import { Students } from "../evaluation/Students.ts";
 import { Truth } from "../evaluation/Truth.ts";
 import { IgsLilienthal } from "../profiles/IgsLilienthal.ts";
+import type { SchoolProfile } from "../profiles/SchoolProfile.ts";
 import { Calibrate } from "./Calibrate.ts";
 import { Committed } from "./Committed.ts";
 import { SyntheticSchool } from "./SyntheticSchool.ts";
@@ -116,6 +118,7 @@ describe("SyntheticSchool", () => {
 
           const chosen = Students.choose(view, inOpening, store, {
             required: joined,
+            accepts: (wanted) => wanted,
             joinedOn: () => joined,
           });
 
@@ -187,5 +190,32 @@ describe("SyntheticSchool", () => {
           );
         }
       }),
+  );
+
+  it.effect("counts the outings a profile's classifier finds by subject and teacher", () =>
+    Effect.gen(function* () {
+      const school = yield* SyntheticSchool.generate(yield* Committed.calibration, 1);
+      const course = school.courses[0];
+
+      assert.isDefined(course);
+
+      const subject = course.subject.shortName;
+      const teachers = new Set(course.teachers.map(({ shortName }) => shortName));
+
+      // An invented second school whose excursions are the entries of one subject and teacher.
+      const profile: SchoolProfile.SchoolProfile = {
+        ...IgsLilienthal.profile,
+        entryKind: (entry) =>
+          Option.contains(entry.subject, subject) &&
+          entry.teachers.some((each) => teachers.has(each))
+            ? "Outing"
+            : IgsLilienthal.profile.entryKind(entry),
+      };
+
+      const igs = yield* Calibrate.observe(school.corpus, IgsLilienthal.profile);
+      const second = yield* Calibrate.observe(school.corpus, profile);
+
+      assert.isAbove(second.pitfalls.outings?.count ?? 0, igs.pitfalls.outings?.count ?? 0);
+    }),
   );
 });

@@ -5,6 +5,7 @@
  * the last page only.
  */
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -72,6 +73,15 @@ const toOp = Effect.fnUntraced(function* (row: Stored) {
 /** Rows per page at most, whatever a request asks for. */
 export const maxLimit = 1000;
 
+/**
+ * Where a reset below a space's floor stopped, and the floor it paged under, or `null` once it
+ * reached the floor.
+ */
+interface Progress {
+  readonly space: string;
+  readonly at: { readonly version: number; readonly floor: number } | null;
+}
+
 export const make = Effect.fn("Pull.make")(function* (minimum: Contract.Minimum) {
   const sql = yield* SqlClient.SqlClient;
   const services = yield* Effect.context<SqlClient.SqlClient>();
@@ -112,8 +122,9 @@ export const make = Effect.fn("Pull.make")(function* (minimum: Contract.Minimum)
 
     const lastMutationId = client?.lastMutationId ?? 0;
 
-    const spaces = yield* sql<typeof Protocol.Space.Type>`
-        select s.id, s.kind, m.role, s.version::float8 as version, s.key_epoch as "keyEpoch"
+    const listed = yield* sql<typeof Protocol.Space.Type & { readonly floor: number }>`
+        select s.id, s.kind, m.role, s.version::float8 as version, s.key_epoch as "keyEpoch",
+          s.floor::float8 as floor
         from space_member m join space s on s.id = m.space_id
         where m.account_id = ${account}
         order by s.id
@@ -124,17 +135,44 @@ export const make = Effect.fn("Pull.make")(function* (minimum: Contract.Minimum)
     // A cursor or settled id the server never handed out means the database went back in time.
     const rewound =
       (request.syncEpoch !== null && request.syncEpoch !== syncEpoch) ||
-      request.settledMutationId > lastMutationId ||
-      spaces.some((space) => (cursors.get(space.id) ?? 0) > space.version);
+      (client !== undefined && request.settledMutationId > lastMutationId) ||
+      listed.some((space) => (cursors.get(space.id) ?? 0) > space.version);
 
     if (rewound) return yield* Protocol.EpochChanged.make({ syncEpoch, lastMutationId });
+
+    // `Compaction` forgot the client, unseen for a year. Its device takes a new id for what it
+    // hasn't settled, and keeps its cursors.
+    if (client === undefined && request.settledMutationId > 0) {
+      return yield* Protocol.ClientUnknown.make();
+    }
+
+    const spaces = listed.map(
+      ({ id, kind, role, version, keyEpoch }): typeof Protocol.Space.Type => ({
+        id,
+        kind,
+        role,
+        version,
+        keyEpoch,
+      }),
+    );
+
+    // The resets this device is paging through, by space, at the cursor each one left. One the
+    // floor rose under starts over, since the device may hold rows whose tombstones went since.
+    const resetting = new Map(
+      (yield* sql<{ readonly space: string; readonly version: number; readonly floor: number }>`
+          select space_id as space, version::float8 as version, floor::float8 as floor
+          from sync_reset where client_id = ${request.clientId}
+        `).map((row) => [row.space, row]),
+    );
+
     const readable = new Set(spaces.map((space) => space.id));
     const removed = [...cursors.keys()].filter((space) => !readable.has(space)).sort();
     const patches: Array<Protocol.Patch> = [];
+    const progress: Array<Progress> = [];
     let remaining = Math.min(request.limit, maxLimit);
     let more = false;
 
-    for (const space of spaces) {
+    for (const space of listed) {
       const cursor = cursors.get(space.id);
 
       if (cursor === space.version) continue;
@@ -144,8 +182,15 @@ export const make = Effect.fn("Pull.make")(function* (minimum: Contract.Minimum)
         break;
       }
 
-      const reset = cursor === undefined;
-      const fetched = yield* rows(space.id, cursor ?? 0, reset, remaining + 1);
+      // Below the floor, a device may hold rows whose tombstones are gone, unless the cursor is
+      // where its own reset of the space stopped.
+      const stopped = resetting.get(space.id);
+
+      const reset =
+        cursor === undefined ||
+        (cursor < space.floor && (stopped?.version !== cursor || stopped.floor !== space.floor));
+
+      const fetched = yield* rows(space.id, reset ? 0 : (cursor ?? 0), reset, remaining + 1);
       const { take, complete } = cut(fetched, remaining);
       const first = fetched[0]?.version ?? 0;
 
@@ -160,12 +205,18 @@ export const make = Effect.fn("Pull.make")(function* (minimum: Contract.Minimum)
           ? yield* versionRows(space.id, first, reset)
           : fetched.slice(0, take);
 
+      const to = complete ? space.version : (page.at(-1)?.version ?? first);
+
       patches.push({
         space: space.id,
         reset,
-        to: complete ? space.version : (page.at(-1)?.version ?? first),
+        to,
         ops: yield* Effect.forEach(page, toOp, { concurrency: 1 }),
       });
+
+      if (to < space.floor) {
+        progress.push({ space: space.id, at: { version: to, floor: space.floor } });
+      } else if (stopped !== undefined) progress.push({ space: space.id, at: null });
 
       remaining = Math.max(0, remaining - page.length);
 
@@ -194,7 +245,7 @@ export const make = Effect.fn("Pull.make")(function* (minimum: Contract.Minimum)
       { concurrency: 1 },
     );
 
-    return {
+    const response = {
       syncEpoch,
       spaces,
       patches,
@@ -203,17 +254,52 @@ export const make = Effect.fn("Pull.make")(function* (minimum: Contract.Minimum)
       refusals,
       more,
     } satisfies Protocol.PullResponse;
+
+    return { response, progress };
+  });
+
+  /**
+   * Notes that the device was here today, and where each reset it pages through below a floor
+   * stopped.
+   */
+  const record = Effect.fnUntraced(function* (
+    account: string,
+    request: Protocol.PullRequest,
+    progress: ReadonlyArray<Progress>,
+  ) {
+    const today = DateTime.formatIsoDateUtc(yield* DateTime.now);
+    const client = request.clientId;
+
+    yield* sql`
+        update sync_client set seen_on = ${today}::date
+        where id = ${client} and account_id = ${account} and seen_on <> ${today}::date
+      `;
+
+    for (const { space, at } of progress) {
+      yield* at === null
+        ? sql`delete from sync_reset where client_id = ${client} and space_id = ${space}`
+        : sql`
+            insert into sync_reset (client_id, space_id, account_id, version, floor)
+            values (${client}, ${space}, ${account}, ${at.version}, ${at.floor})
+            on conflict (client_id, space_id) do update
+            set version = excluded.version, floor = excluded.floor
+          `;
+    }
   });
 
   const pull = Effect.fn("Pull.pull")(
     function* (account: string, request: Protocol.PullRequest) {
       yield* Contract.admit(request.contract, minimum);
-      const response = yield* sql.withTransaction(snapshot(account, request));
+      const { response, progress } = yield* sql.withTransaction(snapshot(account, request));
 
       yield* Contract.sendable(request.contract, minimum, [
         ...response.patches.flatMap((patch) => patch.ops.map((op) => op.row._tag)),
         ...response.refusals.map((refusal) => refusal.reason._tag),
       ]);
+
+      // A page lost on the way leaves the device's cursor where it was, which continues the reset
+      // only if it equals the recorded one; the server can't tell a lost page from an applied one.
+      yield* record(account, request, progress);
 
       return response;
     },

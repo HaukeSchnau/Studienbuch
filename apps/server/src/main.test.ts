@@ -27,6 +27,7 @@ import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Deletion } from "./account/Deletion.ts";
 import { Auth } from "./auth/Auth.ts";
+import { AuthTesting } from "./auth/AuthTesting.ts";
 import { NamedSchoolTesting } from "./import/corpus/NamedSchoolTesting.ts";
 import { TinySchool } from "./import/evaluation/TinySchool.ts";
 import { ImportCommand } from "./import/ImportCommand.ts";
@@ -53,6 +54,9 @@ const webUntisPassword = "Pfauenstein-1961";
 const email = "quendolin.amselreuter@example.test";
 const displayName = "Rodewald Brombeerhag";
 const password = "Brombeerhag-geheim-42";
+
+/** The operator who records the school's AVV, named as a person signs. */
+const operator = "Wiebke Haselgrund";
 
 /** A code that names no school, as a student might mistype one. */
 const wrongCode = "QXZW-7777-8888-9999";
@@ -93,7 +97,7 @@ const server = Layer.unwrap(
 
     return Layer.merge(HttpRouter.serve(Auth.route, { disableListenLog: true }), engine).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
-      Layer.provideMerge(Auth.layer),
+      Layer.provideMerge(Auth.layer({ password: AuthTesting.password })),
       Layer.provideMerge(Mail.layer),
       Layer.provideMerge(Database.layer),
       Layer.provideMerge(Deployment.layer),
@@ -257,6 +261,19 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           yield* visit(`/nirgends/${email}?code=${code}`, `${code.toLowerCase()}.example.test`),
         ];
 
+        yield* Effect.exit(cli(["access", "admit", "--email", email, "--school", school]));
+        yield* cli([
+          "access",
+          "avv",
+          "record",
+          "--school",
+          school,
+          "--signed-on",
+          "2026-12-01",
+          "--by",
+          operator,
+        ]);
+        yield* cli(["access", "avv", "show", "--school", school]);
         yield* cli(["access", "admit", "--email", email, "--school", school]);
         yield* Effect.exit(cli(["access", "admit", "--email", `x${email}`, "--school", school]));
         yield* cli(["access", "code", "list", "--school", school]);
@@ -315,6 +332,7 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           email,
           displayName,
           password,
+          operator,
           code,
           code.replaceAll("-", ""),
           wrongCode,
@@ -350,6 +368,7 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
             "span AccessCodes.reserve",
             `attribute http.route="/api/auth/*"`,
             "span AccessCommand.admit",
+            "span AccessCommand.recordAgreement",
             "span Push.process",
           ].filter((part) => !lines.some((line) => line.includes(part))),
         ).toEqual([]);

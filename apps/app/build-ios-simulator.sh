@@ -34,6 +34,10 @@ step() {
 # Node and pnpm come from CI's shell. CocoaPods and Xcode run outside it, on m1's own toolchain.
 ci() { nix develop "$root#ci" --command "$@"; }
 
+# m1 shares Xcode with CI through builder-control. A Mac without it, such as the MacBook standing in
+# for m1, builds directly.
+queued() { if command -v builder-control >/dev/null; then builder-control run -- "$@"; else "$@"; fi; }
+
 step install ci pnpm --dir "$root" install --frozen-lockfile
 step prebuild ci pnpm --dir "$app" exec expo prebuild --platform ios --no-install
 node=$(ci sh -c 'command -v node' 2>/dev/null)
@@ -41,8 +45,9 @@ echo "export NODE_BINARY=$node" >"$app/ios/.xcode.env.local"
 # The Podfile resolves Expo and React Native from the directory it runs in.
 cd "$app/ios"
 step pods pod install
-# Simulators on Apple silicon run arm64 only, and a Release build would add x86_64.
-step xcodebuild builder-control run -- xcodebuild build \
+# Simulators on Apple silicon run arm64 only, and a Release build would add x86_64. m1 has 8 cores and
+# builder-control admits two heavy jobs, so each compiles 4 wide.
+step xcodebuild queued xcodebuild build -jobs 4 \
   -workspace "$app/ios/Studienbuch.xcworkspace" -scheme Studienbuch -configuration Release \
   -sdk iphonesimulator -destination "generic/platform=iOS Simulator" ARCHS=arm64 \
   -derivedDataPath "$out/DerivedData"

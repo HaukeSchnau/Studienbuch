@@ -6,6 +6,7 @@
 import { Ids, Sync } from "@stu/sync";
 import * as Schema from "effect/Schema";
 import { CivilTime } from "../civil-time/CivilTime.ts";
+import { WrittenShare } from "../grades/WrittenShare.ts";
 
 export * as School from "./School.ts";
 
@@ -41,6 +42,15 @@ export const Row = Sync.table("School", {
     name: Schema.String,
     /** The zone that "today" and "now" are computed in, such as `Europe/Berlin`. */
     timeZone: CivilTime.TimeZone,
+    /**
+     * ISO 3166-2, such as `DE-NI`, whose grade rules core builds in (`GradeRules.forTerm`). A
+     * string, so an app that doesn't know a state still reads the row and estimates nothing.
+     */
+    state: Schema.optional(Schema.String),
+    /** Lower grade levels get Lernentwicklungsberichte instead of grades. */
+    firstGradedLevel: Schema.optional(GradeLevel),
+    /** The written shares the school publishes per subject, over its state's default. */
+    writtenShareBySubject: WrittenShare.SubjectShare.pipe(Schema.Array, Schema.optional),
   },
 });
 

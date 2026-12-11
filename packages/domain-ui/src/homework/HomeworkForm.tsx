@@ -6,13 +6,11 @@ import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { useRefocus } from "@stu/ui/useRefocus";
-import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
-import { DateText } from "../calendar/DateText.ts";
-import { MonthPicker } from "../calendar/MonthPicker.tsx";
+import { DateChoice } from "../calendar/DateChoice.tsx";
 import type { Pickable } from "../calendar/Pickable.ts";
+import { FormProblem } from "../refusal/FormProblem.tsx";
 import { SubjectMarker } from "../subject/SubjectMarker.tsx";
 import type { SubjectMark } from "../subject/SubjectMark.ts";
 
@@ -74,8 +72,6 @@ export function HomeworkForm({
   onCancel,
 }: HomeworkFormProps) {
   const { color } = Theme.useTheme();
-  const calendar = useCalendarOpen();
-  const { ref: dateButton, refocus: backToDate } = useRefocus();
   const set = onChange;
 
   return (
@@ -127,53 +123,14 @@ export function HomeworkForm({
         counter={{ count: values.description.length, limit: descriptionLimit }}
         inputStyle={styles.description}
       />
-      <View style={[styles.part, styles.divided, { borderColor: color.hairline }]}>
-        <View style={styles.due}>
-          <Text variant="callout">Abgabetermin:</Text>
-          <Pressable
-            ref={dateButton}
-            accessibilityRole="button"
-            accessibilityLabel={
-              values.dueOn === null
-                ? "Abgabetermin wählen"
-                : `Abgabetermin: ${DateText.full(values.dueOn, today)}`
-            }
-            aria-expanded={calendar.open}
-            onPress={calendar.toggle}
-            style={({ pressed }) => [
-              styles.date,
-              { borderColor: color.accent },
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <Icon name="calendar" color={color.accent} size={20} />
-            <Text variant="callout" weight="bold" style={{ color: color.accent }}>
-              {values.dueOn === null ? "Datum wählen" : short(values.dueOn)}
-            </Text>
-          </Pressable>
-        </View>
-        {calendar.open ? (
-          <MonthPicker
-            value={values.dueOn}
-            onChange={(dueOn) => {
-              set({ dueOn });
-              // The picked day unmounts with the calendar, and its focus would fall to the page.
-              backToDate();
-              calendar.close();
-            }}
-            days={days}
-            today={today}
-          />
-        ) : null}
-      </View>
-      {problem === undefined ? null : (
-        <View role="alert" style={[styles.problem, { backgroundColor: color.dangerTint }]}>
-          <Icon name="alertCircle" color={color.danger} size={22} />
-          <Text variant="callout" style={[styles.shrink, { color: color.danger }]}>
-            {problem}
-          </Text>
-        </View>
-      )}
+      <DateChoice
+        label="Abgabetermin"
+        value={values.dueOn}
+        onChange={(dueOn) => set({ dueOn })}
+        days={days}
+        today={today}
+      />
+      {problem === undefined ? null : <FormProblem problem={problem} />}
       <View style={styles.actions}>
         <Button small kind="secondary" label="Abbrechen" onPress={onCancel} />
         <Button small kind="action" label="Speichern" disabled={!canSave} onPress={onSave} />
@@ -182,22 +139,8 @@ export function HomeworkForm({
   );
 }
 
-/**
- * Whether the calendar under "Abgabetermin" shows. It starts closed, as legacy's button did, and a
- * picked day closes it.
- */
-export function useCalendarOpen() {
-  const [open, setOpen] = useState(false);
-
-  return { open, toggle: () => setOpen(!open), close: () => setOpen(false) };
-}
-
 // Legacy's count. Core takes up to 4,000, so a longer text from elsewhere still saves (m1-screens.md).
 const descriptionLimit = 500;
-
-/** "Fr, 20.11.2026", as legacy's button showed the date. */
-const short = (date: CivilTime.PlainDate) =>
-  `${DateText.shortWeekday(date)}, ${String(date.day).padStart(2, "0")}.${String(date.month).padStart(2, "0")}.${String(date.year)}`;
 
 function Chip({
   choice,
@@ -237,7 +180,6 @@ function Chip({
 const styles = StyleSheet.create({
   form: { gap: Tokens.space.lg },
   part: { gap: Tokens.space.sm },
-  divided: { borderTopWidth: 1, paddingTop: Tokens.space.md },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: Tokens.space.sm },
   chip: {
     flexDirection: "row",
@@ -251,25 +193,6 @@ const styles = StyleSheet.create({
   },
   pressed: { opacity: 0.7 },
   description: { borderRadius: Tokens.radius.card },
-  due: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: Tokens.space.md },
-  date: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Tokens.space.sm,
-    minHeight: Tokens.layout.minTarget,
-    borderWidth: 1.5,
-    borderRadius: Tokens.radius.pill,
-    paddingHorizontal: Tokens.space.lg,
-    cursor: "pointer",
-  },
-  problem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Tokens.space.sm,
-    borderRadius: Tokens.radius.field,
-    padding: Tokens.space.md,
-  },
-  shrink: { flexShrink: 1 },
   actions: {
     flexDirection: "row",
     justifyContent: "flex-end",

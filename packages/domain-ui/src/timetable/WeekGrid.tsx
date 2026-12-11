@@ -1,4 +1,5 @@
 import { Card } from "@stu/ui/Card";
+import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -34,9 +35,6 @@ const minute = 60_000;
 
 // Cells grow with the text size up to this, as their text does, so a single period keeps two lines.
 const { maxScale } = Tokens.type.caption;
-
-// A cell's padding above its subject.
-const cellTop = 3;
 
 // A week without lessons still draws its closures and unpublished days this tall.
 const emptyHeight = 280;
@@ -267,19 +265,19 @@ function LessonCell({
             : { backgroundColor: subject[cell.mark.slot].fill },
         ]}
       >
-        <Text
-          variant={wide ? "subhead" : "caption"}
-          weight="bold"
-          maxFontSizeMultiplier={maxScale}
-          numberOfLines={1}
-          ellipsizeMode="clip"
-          style={[
-            { color: ink },
-            off ? [styles.struck, { textDecorationColor: color.danger }] : null,
-          ]}
-        >
-          {name}
-        </Text>
+        <View style={styles.name}>
+          <Text
+            variant={wide ? "subhead" : "caption"}
+            weight="bold"
+            maxFontSizeMultiplier={maxScale}
+            numberOfLines={1}
+            ellipsizeMode="clip"
+            style={{ color: ink }}
+          >
+            {name}
+          </Text>
+          {off ? <View style={[styles.strike, { backgroundColor: ink }]} /> : null}
+        </View>
         {rows.map((row) =>
           row.kind === "details" ? (
             <WideDetails key="details" cell={cell} />
@@ -292,7 +290,7 @@ function LessonCell({
               maxFontSizeMultiplier={maxScale}
               numberOfLines={1}
               ellipsizeMode="clip"
-              style={[styles.soft, { color: ink }]}
+              style={{ color: ink }}
             >
               {row.text === "" ? " " : row.text}
             </Text>
@@ -302,9 +300,18 @@ function LessonCell({
       {floating === undefined || note === undefined ? null : (
         <Note text={note} style={[styles.note, floating]} />
       )}
+      {cell.exam === undefined ? null : (
+        <View style={[styles.exam, { backgroundColor: color.warning, borderColor: color.surface }]}>
+          <Icon name="edit" color={color.surface} size={11} />
+        </View>
+      )}
       {cell.homework === true ? (
         <View
-          style={[styles.homework, { backgroundColor: color.homework, borderColor: color.surface }]}
+          style={[
+            styles.homework,
+            cell.exam === undefined ? null : styles.besideExam,
+            { backgroundColor: color.homework, borderColor: color.surface },
+          ]}
         />
       ) : null}
     </>
@@ -370,7 +377,7 @@ function WideDetails({ cell }: { readonly cell: WeekItem.Cell }) {
       maxFontSizeMultiplier={maxScale}
       numberOfLines={1}
       ellipsizeMode="clip"
-      style={[styles.soft, styles.onFill]}
+      style={styles.onFill}
     >
       {ordered.map(({ named, key }, index) => (
         <Text key={key} variant="footnote" maxFontSizeMultiplier={maxScale} style={styles.onFill}>
@@ -392,7 +399,7 @@ function WideDetails({ cell }: { readonly cell: WeekItem.Cell }) {
               <Text
                 variant="footnote"
                 maxFontSizeMultiplier={maxScale}
-                style={[styles.onFill, styles.struck, styles.was]}
+                style={[styles.onFill, styles.struck]}
               >
                 {named.was}
               </Text>
@@ -453,9 +460,8 @@ const styles = StyleSheet.create({
   day: {
     flex: 1,
     alignItems: "center",
-    marginHorizontal: 2,
-    paddingTop: Tokens.space.xs,
-    paddingBottom: 5,
+    marginHorizontal: Tokens.space.xxs,
+    paddingVertical: Tokens.space.xs,
     borderRadius: 14,
   },
   body: { flexDirection: "row", marginHorizontal: inset, marginBottom: Tokens.space.sm },
@@ -463,26 +469,29 @@ const styles = StyleSheet.create({
   columns: { flex: 1 },
   line: { position: "absolute", left: -4, right: 0, height: StyleSheet.hairlineWidth },
   today: { position: "absolute", top: 0, bottom: 0, borderRadius: Tokens.radius.cell },
-  slot: { position: "absolute", padding: 1.5 },
+  slot: { position: "absolute", padding: Tokens.space.xxs },
   cell: { flex: 1 },
   pressable: { cursor: "pointer" },
   pressed: { opacity: 0.8 },
   fill: {
     flex: 1,
     borderRadius: Tokens.radius.cell,
-    paddingTop: cellTop,
-    paddingLeft: 4,
+    paddingTop: Tokens.space.xxs,
+    paddingLeft: Tokens.space.xs,
     paddingRight: 1,
     overflow: "hidden",
   },
   off: { borderWidth: 1.5, borderStyle: "dashed" },
   struck: { textDecorationLine: "line-through", textDecorationStyle: "solid" },
-  soft: { opacity: 0.92 },
+  name: { alignSelf: "flex-start", maxWidth: "100%" },
+  // React Native 0.88 paints Android's line-through at the font's own thickness, 0.6 dp at the
+  // cell's 12 sp, lost in bold text of the same red; iOS and browsers draw about 1 pt. Once Android
+  // draws that too, textDecorationLine can return. 56% is the middle of Nunito's x-height.
+  strike: { position: "absolute", left: 0, right: 0, top: "56%", height: 1, marginTop: -0.5 },
   onFill: { color: "#FFFFFF" },
-  was: { opacity: 0.75 },
   note: { position: "absolute" },
   notePaper: {
-    paddingHorizontal: 6,
+    paddingHorizontal: Tokens.space.xs,
     paddingBottom: 1,
     borderTopLeftRadius: 2,
     borderTopRightRadius: 2,
@@ -492,7 +501,19 @@ const styles = StyleSheet.create({
     boxShadow: "0 2px 5px rgba(32, 55, 85, 0.22)",
   },
   noteLow: { right: -4, bottom: 6 },
-  noteInLine: { alignSelf: "flex-start", marginTop: 1, marginLeft: -3 },
+  noteInLine: { alignSelf: "flex-start", marginTop: 1, marginLeft: -Tokens.space.xxs },
+  // The amber of the exam's pill on the Übersicht, with its pencil.
+  exam: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   homework: {
     position: "absolute",
     top: -3,
@@ -502,7 +523,8 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     borderWidth: 2,
   },
-  spanSlot: { position: "absolute", top: 0, bottom: 0, padding: 2 },
+  besideExam: { right: 12 },
+  spanSlot: { position: "absolute", top: 0, bottom: 0, padding: Tokens.space.xxs },
   span: {
     flex: 1,
     borderRadius: 12,
@@ -516,7 +538,12 @@ const styles = StyleSheet.create({
   centred: { textAlign: "center" },
   upright: { alignItems: "center", transform: [{ rotate: "-90deg" }] },
   // Over the cells, so taps on the line reach the lesson under it.
-  now: { position: "absolute", height: 2, paddingHorizontal: 2, pointerEvents: "none" },
+  now: {
+    position: "absolute",
+    height: 2,
+    paddingHorizontal: Tokens.space.xxs,
+    pointerEvents: "none",
+  },
   nowLine: { flex: 1 },
   nowDot: { position: "absolute", left: -2, top: -4, width: 10, height: 10, borderRadius: 5 },
 });

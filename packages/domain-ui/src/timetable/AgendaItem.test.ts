@@ -152,6 +152,32 @@ describe("AgendaItem", () => {
     ]);
   });
 
+  it("names the exam written in a lesson on its row, and on its sheet with the exam's own time", () => {
+    const unnamed: Timetable.Written = {
+      courseId: Course.Id.make("ma"),
+      date: date(wednesday),
+      start: at("09:50"),
+      end: at("10:35"),
+    };
+
+    const exam = (kind?: string) =>
+      lesson({ exam: kind === undefined ? unnamed : { ...unnamed, kind } });
+
+    const now = moment(wednesday, "08:00");
+
+    expect({
+      row: AgendaItem.lesson(exam("Klausur Sek2"), names, now, []).exam,
+      sheet: AgendaItem.detail(exam("Lernkontrolle"), names, Option.none(), date(wednesday)).exam,
+      unnamed: AgendaItem.lesson(exam(), names, now, []).exam,
+      none: AgendaItem.lesson(lesson(), names, now, []).exam,
+    }).toEqual({
+      row: "Klausur Sek2",
+      sheet: "Lernkontrolle · 09:50–10:35",
+      unnamed: "Klausur",
+      none: undefined,
+    });
+  });
+
   it("names a change in the note, or beside the subject it strikes", () => {
     const word = (source: Partial<AgendaItem.Source>) => {
       const item = AgendaItem.lesson(lesson(source), names, moment(wednesday, "08:00"), []);

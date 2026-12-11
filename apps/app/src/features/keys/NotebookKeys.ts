@@ -632,6 +632,14 @@ const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (now: St
   const settled = (status: Status, reason = Option.none<Reason>()) => ({ status, passkey: reason });
 
   if (Option.isNone(waiting)) return settled(now);
+
+  // An older build kept a PRF output of any length. One no wrapper takes would fail every step.
+  if (waiting.value.prf.length !== Wrapper.secretLength.prf) {
+    yield* dropPasskey;
+
+    return settled(now);
+  }
+
   const { credentialId } = waiting.value;
   const prf = Redacted.make(waiting.value.prf);
 
@@ -1060,6 +1068,14 @@ export interface Summary {
   readonly secured: boolean;
   readonly methods: ReadonlyArray<Method>;
 }
+
+/** Whether the account holds a Notfallkarte that counts. */
+export const holdsCard = (summary: Summary) =>
+  summary.methods.some((method) => method.kind === "code");
+
+/** Whether a passkey opens the notebook. */
+export const opensWithPasskey = (summary: Summary) =>
+  summary.methods.some((method) => method.kind === "prf");
 
 const kinds: ReadonlyArray<Wrapper.Kind> = ["device", "prf", "code"];
 

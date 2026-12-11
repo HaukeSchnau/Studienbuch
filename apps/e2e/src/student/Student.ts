@@ -1,0 +1,77 @@
+/**
+ * A student of the run's school, made the way a student makes one on the web: an access code, then
+ * the Notfallkarte, without an email address or a passkey. Headless Chromium has no platform
+ * authenticator, so the app offers the card, as it does on a public computer.
+ */
+import { expect, type Page } from "playwright/test";
+
+export * as Student from "./Student.ts";
+
+/** The card's 28 characters as the app shows them: seven groups of four, joined by dashes. */
+export type Card = string;
+
+/** Redeems `code` and makes the account with "Notfallkarte erstellen". Answers the card it shows. */
+export const createAccount = async (page: Page, code: string): Promise<Card> => {
+  await page.goto("/app/");
+  await page.getByRole("textbox", { name: "Zugangscode" }).fill(code);
+  await page.getByRole("button", { name: "Weiter" }).click();
+  await page.getByRole("button", { name: "Notfallkarte erstellen" }).click();
+
+  return shownCard(page);
+};
+
+/** The card "Deine Notfallkarte" shows, read from the label screen readers get. */
+export const shownCard = async (page: Page): Promise<Card> => {
+  await expect(page.getByRole("heading", { name: "Deine Notfallkarte" })).toBeVisible();
+  const label = await page.getByLabel(/^Code: /).getAttribute("aria-label");
+
+  return (label ?? "").slice("Code: ".length).split(", ").join("-");
+};
+
+/**
+ * "Ich habe ihn gesichert", which the web says where it offers the card as a PDF, then "Später" for
+ * the passkey. "Einmal abtippen" follows.
+ */
+export const cardSaved = async (page: Page) => {
+  await page.getByRole("button", { name: "Ich habe ihn gesichert" }).click();
+  await page.getByRole("button", { name: "Später" }).click();
+};
+
+/** `cardSaved`, and the card typed back once. */
+export const confirmCard = async (page: Page, card: Card) => {
+  await cardSaved(page);
+  await readBack(page, card);
+};
+
+/** Types `typed` under "Einmal abtippen" and presses "Prüfen". */
+export const readBack = async (page: Page, typed: string) => {
+  await page.getByRole("textbox", { name: "Code von deiner Notfallkarte" }).fill(typed);
+  await page.getByRole("button", { name: "Prüfen" }).click();
+};
+
+/** The first start: the name, then every course the run's school offers, which it all requires. */
+export const firstStart = async (page: Page, name: string) => {
+  await page.getByRole("textbox", { name: "Wie soll die App dich nennen?" }).fill(name);
+  await page.getByRole("button", { name: "Weiter" }).click();
+  await page.getByRole("button", { name: "Fertig" }).click();
+  await expect(page.getByRole("heading", { name: `Moin, ${name}!` })).toBeVisible();
+};
+
+/** A configured student on `page`'s device: an account, its card confirmed, the first start done. */
+export const signUp = async (page: Page, code: string, name: string): Promise<Card> => {
+  const card = await createAccount(page, code);
+  await confirmCard(page, card);
+  await firstStart(page, name);
+
+  return card;
+};
+
+/** "Mit Notfallkarte anmelden" on a signed-out device, which also opens the notebook. */
+export const signInWithCard = async (page: Page, card: Card, name: string) => {
+  await page.goto("/app/");
+  await page.getByRole("link", { name: "Anmelden" }).first().click();
+  await page.getByRole("button", { name: "Mit Notfallkarte anmelden" }).click();
+  await page.getByRole("textbox", { name: "Code von deiner Notfallkarte" }).fill(card);
+  await page.getByRole("button", { name: "Anmelden" }).click();
+  await expect(page.getByRole("heading", { name: `Moin, ${name}!` })).toBeVisible();
+};

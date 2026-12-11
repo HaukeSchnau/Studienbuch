@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Ports, SyncClient } from "@stu/sync/client";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -12,14 +13,20 @@ import { ApiProtocol } from "../../infra/api/ApiProtocol.ts";
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
+import { download } from "../../infra/device/download.ts";
+import { PasswordManager } from "../../infra/password-manager/PasswordManager.ts";
+import { passwordManager } from "../../infra/password-manager/platform.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
 import { layer as authenticator } from "../../infra/passkeys/platform.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
+import { CardPdf } from "./CardPdf.ts";
+import { day } from "./KeysUi.tsx";
 import { KeyServer } from "./KeyServer.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { Offered } from "./Offered.ts";
+import { SavedCard } from "./SavedCard.ts";
 
 // The notebook's key on this device as atoms for the screens, on the account's engine.
 
@@ -118,9 +125,10 @@ export const status = Atom.family((accountId: string) =>
       if (now._tag === "Unlocked") {
         const flag = (matches: boolean) => Effect.sync(() => get.set(mismatch, !matches));
 
-        yield* Effect.forkIn(
-          Effect.ignore(Effect.flatMap(NotebookKeys.reconcile, flag)),
-          yield* AccountEngine.EngineScope,
+        yield* NotebookKeys.reconcile.pipe(
+          Effect.flatMap(flag),
+          Effect.ignore,
+          Effect.forkIn(yield* AccountEngine.EngineScope),
         );
       }
 
@@ -293,6 +301,21 @@ export const createRecoveryCode = Atom.family((accountId: string) =>
 );
 
 /**
+ * The first start's "Notfallkarte erstellen": a new card's text, or `None` when the account holds a
+ * card by now, as one the student's other device made meanwhile, which a new card would retire.
+ */
+export const createFirstCard = Atom.family((accountId: string) =>
+  runtime(accountId).fn<void>()((_, get) =>
+    Effect.gen(function* () {
+      if (NotebookKeys.holdsCard(yield* NotebookKeys.summary))
+        return Option.none<Redacted.Redacted>();
+
+      return Option.some(yield* NotebookKeys.replaceCard);
+    }).pipe(Effect.ensuring(refresh(accountId, get))),
+  ),
+);
+
+/**
  * The Notfallkarte the device still has work for (`NotebookKeys.PendingCard`). The card step shows
  * it while the student hasn't saved it. It reads again after each key status, which may have taken
  * a card in or put one to work, and fails while a card waits that the device couldn't keep.
@@ -448,4 +471,63 @@ export const addPasskey = Atom.family((accountId: string) =>
       return Option.isSome(output) ? ("opens" as const) : ("signs-in-only" as const);
     }),
   ),
+);
+
+/**
+ * "Als PDF sichern", where the platform can hand over a file (`download`): the card's text as a PDF
+ * made on the device, dated today.
+ */
+export const cardPdf = Atom.fn((text: Redacted.Redacted) =>
+  Option.match(download, {
+    onNone: () => Effect.void,
+    onSome: (save) =>
+      Effect.flatMap(DateTime.now, (now) =>
+        save({
+          name: CardPdf.fileName,
+          type: "application/pdf",
+          bytes: CardPdf.make(text, day(now)),
+        }),
+      ),
+  }),
+);
+
+const store = Effect.fromOption(passwordManager, () => PasswordManager.Unavailable.make());
+
+/**
+ * "Im Passwortmanager sichern": the card as its own entry (`SavedCard.user`). Answers the entry's
+ * name, and whether it landed. Where the platform doesn't say, the student fetches it once
+ * (`checkSaved`).
+ */
+export const savePassword = Atom.fn((text: Redacted.Redacted) =>
+  Effect.gen(function* () {
+    const manager = yield* store;
+    const user = SavedCard.user(text, day(yield* DateTime.now));
+
+    yield* manager.save({ user, password: text }, SavedCard.title);
+
+    return { user, landed: manager.tellsOutcome };
+  }),
+);
+
+/**
+ * "Notfallkarte holen" after a save: the entry the student chooses must hold this card. Answers
+ * that entry's name, which an earlier save may have given it.
+ */
+export const checkSaved = Atom.fn((text: Redacted.Redacted) =>
+  Effect.gen(function* () {
+    const entry = yield* (yield* store).pick;
+
+    if (!SavedCard.holds(entry, text)) return yield* SavedCard.Other.make();
+
+    return entry.user;
+  }),
+);
+
+/** "Aus dem Passwortmanager holen": the card in the entry the student chooses, for a code field. */
+export const fetchCard = Atom.fn<void>()(() =>
+  Effect.gen(function* () {
+    const entry = yield* (yield* store).pick;
+
+    return yield* Effect.fromOption(SavedCard.cardOf(entry), () => SavedCard.Other.make());
+  }),
 );
