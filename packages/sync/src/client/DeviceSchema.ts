@@ -1,8 +1,8 @@
 /**
  * The device's SQLite schema as Drizzle declarations, derived from the synced tables, so one
- * definition in `packages/core` drives the device's storage, its migrations and its typed queries.
- * Each synced table is a view over two engine tables of JSON rows, because the device never writes
- * one directly: the server fills `base_row`, the outbox fills `pending_row`.
+ * definition in `packages/core` drives the device's storage and its typed queries. Each synced
+ * table is a view over two engine tables of JSON rows, because the device never writes one
+ * directly: the server fills `base_row`, the outbox fills `pending_row`.
  *
  * ```ts
  * // The schema file drizzle-kit reads next to `EngineTables.ts`. Each entity is a named export.
@@ -11,10 +11,8 @@
  * db.select().from(Homework).where(eq(Homework.courseId, courseId)).orderBy(Homework.dueOn)
  * ```
  */
-import { sql } from "drizzle-orm";
 import {
   customType,
-  index,
   integer,
   primaryKey,
   sqliteTable,
@@ -126,13 +124,20 @@ export const view = <T extends Sync.Any>(table: T) => {
     }),
   };
 
+  // `derived` builds it, so drizzle-kit leaves it out of the migrations.
+  return sqliteView(table.name, columns).existing();
+};
+
+const viewQuery = (table: Sync.Any) => {
   const select = ["space", "id"]
-    .concat(fields.map(([name, field]) => `${fieldExpression(name, field)} as "${name}"`))
+    .concat(
+      Object.entries(table.fields).map(
+        ([name, field]) => `${fieldExpression(name, field)} as "${name}"`,
+      ),
+    )
     .join(", ");
 
-  return sqliteView(table.name, columns).as(
-    sql.raw(`select ${select} from sync_row_view where tbl = ${literal(table.name)}`),
-  );
+  return `select ${select} from sync_row_view where tbl = ${literal(table.name)}`;
 };
 
 const decodeIdentity = Schema.decodeUnknownEffect(
@@ -174,22 +179,6 @@ export const decodeView = <Fields extends Sync.Fields>(
 };
 
 /**
- * The partial expression indexes for a table's declared indexes. They repeat the view's column
- * expression and table name literally, which is what lets SQLite use them through the views. The id
- * comes last so that `Tx.list`'s order by id needs no sort.
- */
-const indexesOn = (rowTable: string, tables: ReadonlyArray<Sync.Any>) =>
-  tables.flatMap((table) =>
-    table.indexes.map((name) =>
-      index(`${rowTable}_${table.name}_${name}`)
-        // An index is a key of its table's fields.
-        // oxlint-disable-next-line typescript/no-non-null-assertion -- see above
-        .on(sql.raw("space"), sql.raw(fieldExpression(name, table.fields[name]!)), sql.raw("id"))
-        .where(sql.raw(`tbl = ${literal(table.name)}`)),
-    ),
-  );
-
-/**
  * The `Reactivity` keys of the engine's own tables, which their queries follow. Synced tables use
  * their names as keys.
  */
@@ -198,6 +187,51 @@ export const keys = {
   refusals: "sync_rejected_command",
   spaces: "sync_space",
 } as const;
+
+const rowView = `select space, tbl, id, data from pending_row where data is not null
+      union all
+      select space, tbl, id, data from base_row as base
+      where not exists (
+        select 1 from pending_row as pending
+        where pending.space = base.space and pending.tbl = base.tbl and pending.id = base.id
+      )`;
+
+/** A view or index the device builds from the running code, with its SQL as `sqlite_schema` keeps it. */
+export interface Derived {
+  readonly type: "view" | "index";
+  readonly name: string;
+  readonly sql: string;
+}
+
+/**
+ * The views, `sync_row_view` first, and the partial indexes that repeat a view's expression, so
+ * SQLite uses them through it, and end with the id for `Tx.list`'s order. Each build makes its own
+ * at open, so a rollback reads its own columns. The SQL is drizzle-kit's, as the old migrations hold.
+ */
+export const derived = (tables: ReadonlyArray<Sync.Any>): ReadonlyArray<Derived> => [
+  { type: "view", name: "sync_row_view", sql: `CREATE VIEW \`sync_row_view\` AS ${rowView}` },
+  ...tables.map((table) => ({
+    type: "view" as const,
+    name: table.name,
+    sql: `CREATE VIEW \`${table.name}\` AS ${viewQuery(table)}`,
+  })),
+  ...["base_row", "pending_row"].flatMap((rowTable) =>
+    tables.flatMap((table) =>
+      table.indexes.map((field) => {
+        const name = `${rowTable}_${table.name}_${field}`;
+        // An index is a key of its table's fields.
+        // oxlint-disable-next-line typescript/no-non-null-assertion -- see above
+        const expression = fieldExpression(field, table.fields[field]!);
+
+        return {
+          type: "index" as const,
+          name,
+          sql: `CREATE INDEX \`${name}\` ON \`${rowTable}\` (space,${expression},id) WHERE tbl = ${literal(table.name)}`,
+        };
+      }),
+    ),
+  ),
+];
 
 export const make = <const Tables extends ReadonlyArray<Sync.Any>>(tables: Tables) => {
   const base_row = sqliteTable(
@@ -209,20 +243,14 @@ export const make = <const Tables extends ReadonlyArray<Sync.Any>>(tables: Table
       version: integer().notNull(),
       data: text().notNull(),
     },
-    (row) => [
-      primaryKey({ columns: [row.space, row.tbl, row.id] }),
-      ...indexesOn("base_row", tables),
-    ],
+    (row) => [primaryKey({ columns: [row.space, row.tbl, row.id] })],
   );
 
   // `data` is null for a row the outbox deleted.
   const pending_row = sqliteTable(
     "pending_row",
     { space: text().notNull(), tbl: text().notNull(), id: text().notNull(), data: text() },
-    (row) => [
-      primaryKey({ columns: [row.space, row.tbl, row.id] }),
-      ...indexesOn("pending_row", tables),
-    ],
+    (row) => [primaryKey({ columns: [row.space, row.tbl, row.id] })],
   );
 
   const sync_row_view = sqliteView("sync_row_view", {
@@ -230,15 +258,7 @@ export const make = <const Tables extends ReadonlyArray<Sync.Any>>(tables: Table
     tbl: text().notNull(),
     id: text().notNull(),
     data: text().notNull(),
-  }).as(
-    sql.raw(`select space, tbl, id, data from pending_row where data is not null
-      union all
-      select space, tbl, id, data from base_row as base
-      where not exists (
-        select 1 from pending_row as pending
-        where pending.space = base.space and pending.tbl = base.tbl and pending.id = base.id
-      )`),
-  );
+  }).existing();
 
   // Object.fromEntries loses each view's type, which `view<T>` computed per table.
   // oxlint-disable-next-line anti-slop/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- see above

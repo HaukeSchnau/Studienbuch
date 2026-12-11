@@ -20,6 +20,8 @@ import { SQLiteEffectDatabase } from "drizzle-orm/sqlite-core/effect/db";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { Sync } from "../definition/Sync.ts";
+import { DeviceSchema } from "./DeviceSchema.ts";
 
 export * as DeviceDatabase from "./DeviceDatabase.ts";
 
@@ -42,15 +44,42 @@ export const make = Effect.gen(function* () {
 export type Database = Effect.Success<typeof make>;
 
 /**
- * Applies drizzle-kit's migrations, keyed by their folder names. On Metro they come from the
- * `migrations.js` that drizzle-kit writes with `driver: "expo"`, which inlines each SQL file.
+ * Applies drizzle-kit's migrations, keyed by their folder names (on Metro, from the `migrations.js`
+ * that inlines each SQL file), then re-creates each view and index of `tables` whose stored SQL
+ * differs from this build's, in one transaction. Those it doesn't name stay for the build that does.
  */
-export const migrate = (migrations: Readonly<Record<string, string>>) =>
-  Effect.flatMap(make, (db) =>
-    drizzleMigrate(
-      // The migrator reads only `db.session`, the wasm session `make` built.
-      // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- see above
-      db as Parameters<typeof drizzleMigrate>[0],
-      { migrations: { ...migrations } },
+export const migrate = (
+  migrations: Readonly<Record<string, string>>,
+  tables: ReadonlyArray<Sync.Any>,
+) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    sql.withTransaction(
+      Effect.gen(function* () {
+        const db = yield* make;
+
+        yield* drizzleMigrate(
+          // The migrator reads only `db.session`, the wasm session `make` built.
+          // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- see above
+          db as Parameters<typeof drizzleMigrate>[0],
+          { migrations: { ...migrations } },
+        );
+
+        const stored = new Map(
+          (yield* sql<{ readonly name: string; readonly type: string; readonly sql: string }>`
+            select name, type, sql from sqlite_schema where type in ('view', 'index')
+          `).map((row) => [row.name, row]),
+        );
+
+        for (const wanted of DeviceSchema.derived(tables)) {
+          const found = stored.get(wanted.name);
+
+          if (found?.sql === wanted.sql) continue;
+
+          if (found !== undefined)
+            yield* sql.unsafe(`DROP ${found.type.toUpperCase()} \`${found.name}\``);
+
+          yield* sql.unsafe(wanted.sql);
+        }
+      }),
     ),
   );
