@@ -19,6 +19,8 @@ export interface TextProps extends NativeTextProps {
 /**
  * Text in Nunito at one of the type tokens. On iOS it follows Dynamic Type along the token's own text
  * style, so a large title grows less than body text; Android scales `sp` the same way by itself.
+ * Android hyphenates a word too long for its line, as "Mathematik" at large text, where it would
+ * otherwise break it at any letter.
  */
 export function Text({ variant = "body", weight, style, ...props }: TextProps) {
   const { color } = Theme.useTheme();
@@ -27,6 +29,7 @@ export function Text({ variant = "body", weight, style, ...props }: TextProps) {
   return (
     <NativeText
       dynamicTypeRamp={token.ios}
+      android_hyphenationFrequency="normal"
       maxFontSizeMultiplier={"maxScale" in token ? token.maxScale : undefined}
       style={[
         styles[variant],

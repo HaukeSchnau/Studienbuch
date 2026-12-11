@@ -268,9 +268,12 @@ export const layout = {
   contentMaxWidth: 720,
   // Meine Woche's grid, whose cells need the room for full names and details (m2-5-week.md).
   weekMaxWidth: 960,
-  weekGridListAtFontScale: 1.35,
+  // From this font scale on, rows stack their label above their value (useLargeText).
+  largeTextAtFontScale: 1.35,
   // The phone the screens are drawn for, 390 points wide.
   phoneWidth: 390,
+  // WCAG 1.4.10's width: 1280 px at 400 % zoom. At it or below, rows stack as at large text.
+  reflowWidth: 320,
 } as const;
 
 // Nested shapes subtract the padding: a card of 28 with padding 8 holds an inner shape of 20.
