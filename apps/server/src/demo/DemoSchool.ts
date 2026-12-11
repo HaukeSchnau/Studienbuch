@@ -1,5 +1,5 @@
 /**
- * Die Demoschule: a fictional school with the students Lena and Tom, which development servers and
+ * Die Demoschule: a fictional school with the students Lena, Tom and Mia, which development servers and
  * previews offer persona sign-in for and the store's reviewers sign in to on beta. Its rows follow
  * from the school year and the school week the seed runs in, so two seeds in one week write the
  * same rows under the same ids. Names are invented.
@@ -29,10 +29,11 @@ export * as DemoSchool from "./DemoSchool.ts";
 export const id = School.Id.make("demo-schule");
 
 /**
- * Every demo course with lessons is offered to Jahrgang 11 and 12. Lena is in the
- * Einführungsphase, and Tom in the Qualifikationsphase, whose Schnitt counts P1 and P2 twice.
+ * Every demo course with lessons is offered to Jahrgang 11 to 13. Lena is in the
+ * Einführungsphase, Tom in the Qualifikationsphase, whose Schnitt counts P1 and P2 twice, and Mia
+ * in its last year, where she enters her Abitur exams' results.
  */
-const gradeLevels = [11, 12] as const;
+const gradeLevels = [11, 12, 13] as const;
 
 /** Where a student joins by the dev shortcut: Lena's Jahrgang. */
 export const gradeLevel = gradeLevels[0];
@@ -374,6 +375,13 @@ export const personas: Readonly<Record<Demo.Persona, Persona>> = {
     notebook: Notebook.Id.make("demo-tom"),
     gradeLevel: 12,
     courses: (["ma", "de", "en", "ch", "pw", "mu", "sp"] as const).map(course),
+  },
+  mia: {
+    account: Demo.accounts.mia,
+    email: `mia@${Demo.emailDomain}`,
+    notebook: Notebook.Id.make("demo-mia"),
+    gradeLevel: 13,
+    courses: (["ma", "de", "en", "bi", "ge", "ku", "sp"] as const).map(course),
   },
 };
 

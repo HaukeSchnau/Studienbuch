@@ -418,7 +418,7 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
             miasKey: "Demo.NotDemo",
             lenasKey: handedOver,
             signInDemoCalls: 1,
-            demoAccounts: ["demo-lena", "demo-tom"],
+            demoAccounts: ["demo-lena", "demo-mia", "demo-tom"],
             lenas: ["demo-lena"],
             resolved: Option.some("demo-lena"),
             unsigned: true,

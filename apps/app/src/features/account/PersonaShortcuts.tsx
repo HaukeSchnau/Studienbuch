@@ -13,10 +13,8 @@ import { PublicComputerChoice } from "../keys/PublicComputerChoice.tsx";
 import { ProblemText, reasonOf } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 
-const names: Record<Demo.Persona, string> = { lena: "Lena", tom: "Tom" };
-
 /**
- * "Anmelden als Lena" and "Anmelden als Tom": a test shortcut into the demo school's students,
+ * "Anmelden als Lena", "… als Tom" and "… als Mia": a test shortcut into the demo school's students,
  * without a password. One web build serves every server, so it shows only once this server says it
  * is a development or preview server (`System.info`), and the server checks again on sign-in.
  * `withChoice` brings "Öffentlicher Computer" to a screen that has no choice of its own.
@@ -60,7 +58,7 @@ function PersonaButton({ persona }: { readonly persona: Demo.Persona }) {
         kind="secondary"
         small
         block
-        label={signingIn ? "Anmeldung läuft …" : `Anmelden als ${names[persona]}`}
+        label={signingIn ? "Anmeldung läuft …" : `Anmelden als ${Demo.names[persona]}`}
         busy={signingIn}
         disabled={attempting}
         onPress={() => void signIn()}
