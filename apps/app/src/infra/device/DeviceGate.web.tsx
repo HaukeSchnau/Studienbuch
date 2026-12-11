@@ -1,7 +1,7 @@
 import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
 import type { ReactNode } from "react";
-import { StyleSheet } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
@@ -21,22 +21,25 @@ export function DeviceGate({ children }: { readonly children: ReactNode }) {
   if (state === "owner") return children;
 
   return (
-    <HeroScreen title="Moin!" subtitle="Studienbuch ist in einem anderen Tab geöffnet.">
-      <Card style={styles.card}>
-        <Text>
-          {Option.match(VirtualDevice.name, {
-            onNone: () =>
-              "Studienbuch arbeitet immer nur in einem Tab, damit nichts durcheinandergerät.",
-            onSome: (name) =>
-              `Gerät ${name} arbeitet immer nur in einem Tab, damit nichts durcheinandergerät.`,
-          })}
-        </Text>
-        <Button label="Hier verwenden" busy={state === "taking over"} onPress={takeOver} />
-      </Card>
-    </HeroScreen>
+    <View role="main" style={styles.main}>
+      <HeroScreen title="Moin!" subtitle="Studienbuch ist in einem anderen Tab geöffnet.">
+        <Card style={styles.card}>
+          <Text>
+            {Option.match(VirtualDevice.name, {
+              onNone: () =>
+                "Studienbuch arbeitet immer nur in einem Tab, damit nichts durcheinandergerät.",
+              onSome: (name) =>
+                `Gerät ${name} arbeitet immer nur in einem Tab, damit nichts durcheinandergerät.`,
+            })}
+          </Text>
+          <Button label="Hier verwenden" busy={state === "taking over"} onPress={takeOver} />
+        </Card>
+      </HeroScreen>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  main: { flex: 1 },
   card: { padding: Tokens.layout.cardPadding, gap: Tokens.space.lg, alignItems: "flex-start" },
 });
