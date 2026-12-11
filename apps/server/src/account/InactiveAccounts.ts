@@ -106,8 +106,10 @@ export const step = (standing: Standing, today: CivilTime.PlainDate): Step => {
 };
 
 /**
- * The accounts last seen on `latest` or before. An account without a row is dated by its creation,
- * as a sign-up that never confirmed its address is. Only a confirmed address counts.
+ * The accounts last seen on `latest` or before: the later of their noted day and the days of the
+ * sessions they still hold, so a sign-in counts before its first request notes it. An account
+ * without a row is dated by its creation, as a sign-up that never confirmed its address is. Only a
+ * confirmed address counts.
  */
 const standings = Effect.fn("InactiveAccounts.standings")(function* (
   latest: CivilTime.PlainDate,
@@ -119,7 +121,13 @@ const standings = Effect.fn("InactiveAccounts.standings")(function* (
     select account, active_on::text as "activeOn", warned_for::text as "warnedFor", email
     from (
       select u.id as account,
-        coalesce(a.active_on, (u."createdAt" at time zone ${School.defaultTimeZone})::date) as active_on,
+        greatest(
+          coalesce(a.active_on, (u."createdAt" at time zone ${School.defaultTimeZone})::date),
+          (
+            select max((s."updatedAt" at time zone ${School.defaultTimeZone})::date)
+            from auth_session s where s."userId" = u.id
+          )
+        ) as active_on,
         a.warned_for,
         case when u."emailVerified" then u.email end as email
       from auth_user u left join account_activity a on a.account_id = u.id
@@ -146,26 +154,16 @@ export class Kept extends Schema.TaggedError<Kept, { readonly brand: unique symb
 ) {}
 
 /**
- * Under the deletion's account lock: the account has no session that hasn't expired, and its row
- * still says it goes today. A quiet account's sessions expired 90 days after their last use, so a
- * sign-in that committed first keeps it, before any request notes its day, and one that comes
- * later finds the account gone.
+ * Under the deletion's account lock, the account's standing still says it goes today. A sign-in
+ * that committed first holds a session of today, and one that comes later finds the account gone.
  */
 const stillDue = Effect.fn("InactiveAccounts.stillDue")(function* (
   account: string,
   today: CivilTime.PlainDate,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-
-  const live = yield* sql`
-    select 1 from auth_session where "userId" = ${account} and "expiresAt" >= now() limit 1
-  `;
-
   const [standing] = yield* standings(today, account);
 
-  if (live.length > 0 || standing === undefined || step(standing, today)._tag !== "Delete") {
-    return yield* Kept.make();
-  }
+  if (standing === undefined || step(standing, today)._tag !== "Delete") return yield* Kept.make();
 });
 
 const writtenDate = new Intl.DateTimeFormat("de-DE", {

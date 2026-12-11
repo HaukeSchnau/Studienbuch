@@ -13,6 +13,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Auth } from "../auth/Auth.ts";
+import { Expiry } from "../auth/Expiry.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { Seed } from "../demo/Seed.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
@@ -179,16 +180,19 @@ describe.skipIf(Postgres18.socket === null)("Inactive accounts on PostgreSQL 18"
         yield* sql`delete from demo_account where account_id = 'demo-lena'`;
         yield* lastSeen("2025-06-10");
 
-        // She signed in on the day, and the sweep came before her first request noted it.
+        // She signed in, and the sweep came before her first request.
         const signedIn = yield* InactiveAccounts.sweep(day("2026-07-10"));
 
         // A sync checks her session, as a connection does every few minutes, and notes today.
+        yield* lastSeen("2025-06-10");
         yield* resolver.resolve(bearer(token));
         const synced = yield* activeOn("demo-lena");
 
-        // Then her session expires unused, as it does 90 days after its last request.
+        // Her session expires unused, and the expiry job hands its day on as it deletes it.
+        yield* lastSeen("2025-06-10");
         yield* sql`update auth_session set "expiresAt" = now() - interval '1 minute' where "userId" = 'demo-lena'`;
-        const afterSync = yield* InactiveAccounts.sweep(day("2026-07-10"));
+        yield* Expiry.sweep(yield* DateTime.now);
+        const handedOn = yield* activeOn("demo-lena");
 
         yield* lastSeen("2025-06-10");
         const dayBefore = yield* InactiveAccounts.sweep(day("2026-07-09"));
@@ -197,7 +201,7 @@ describe.skipIf(Postgres18.socket === null)("Inactive accounts on PostgreSQL 18"
         expect({
           signedIn,
           synced,
-          afterSync,
+          handedOn,
           dayBefore,
           onTheDay,
           gone: !(yield* exists("demo-lena")),
@@ -207,7 +211,7 @@ describe.skipIf(Postgres18.socket === null)("Inactive accounts on PostgreSQL 18"
         }).toEqual({
           signedIn: { deleted: 0, warned: 0, failed: 0 },
           synced: today,
-          afterSync: { deleted: 0, warned: 0, failed: 0 },
+          handedOn: today,
           dayBefore: { deleted: 0, warned: 0, failed: 0 },
           onTheDay: { deleted: 1, warned: 0, failed: 0 },
           gone: true,
