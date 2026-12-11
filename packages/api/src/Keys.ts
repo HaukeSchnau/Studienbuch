@@ -42,7 +42,10 @@ export class State extends Schema.Class<State, { readonly brand: unique symbol }
   wrappers: Schema.Array(Listed),
   /** A removal made the root key due for renewal, which a device that holds it does (`rotate`). */
   renewal: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
-  /** The new cards that wait for their read-back (`newCard`), which a renewal seals to as well. */
+  /**
+   * The new cards that wait for their read-back (`newCard`) under the newest generation, which a
+   * renewal seals to as well.
+   */
   staged: Schema.Array(Wrapper.Statement).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 }) {}
 
@@ -58,8 +61,11 @@ export class Rotation extends Schema.Class<Rotation, { readonly brand: unique sy
   record: AccountKey.Record,
   wrappers: Schema.Array(Sealed),
   boxes: Schema.Array(SpaceKey.KeyBox),
-  /** The release before sends none, and the cards it leaves out stop waiting. */
-  staged: Schema.Array(Sealed).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  /**
+   * Every card `State` lists as staged, endorsed again and sealed to. The release before sends no
+   * field, and its renewal ends every staging.
+   */
+  staged: Schema.optionalKey(Schema.Array(Sealed)),
 }) {}
 
 /** The newest seal of the asking device's own wrapper, with the chain to check it against. */

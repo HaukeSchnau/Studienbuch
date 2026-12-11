@@ -1058,10 +1058,9 @@ describe("NotebookKeys", () => {
         yield* laptop.run(NotebookKeys.unlockWithCode(Redacted.value(old)));
         yield* laptop.run(NotebookKeys.reconcile);
         const made = yield* phone.run(NotebookKeys.replaceCard);
-        // The laptop removed a lost device.
+        // The laptop removed a lost device and renewed; the phone hasn't picked up the new key.
         yield* Ref.set(server.due, true);
         yield* laptop.run(NotebookKeys.reconcile);
-        yield* phone.run(NotebookKeys.reconcile);
         // Writing the code down took longer than a fresh sign-in lasts.
         yield* Ref.set(server.notFresh, true);
         yield* phone.run(NotebookKeys.confirmCard(Redacted.value(made.text)));

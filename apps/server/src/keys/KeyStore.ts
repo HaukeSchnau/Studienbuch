@@ -498,14 +498,20 @@ const stagedCards = Effect.fn("KeyStore.stagedCards")(function* (account: string
 
 /**
  * What `Keys.state` answers: the chain, the wrappers and staged cards a renewal seals to, and
- * whether one is due.
+ * whether one is due. A card a renewal by an older server left under an older generation doesn't
+ * wait any more (`confirmCard`).
  */
 export const state = Effect.fn("KeyStore.state")(function* (account: string) {
+  const chain = yield* records(account);
+  const newest = chain.at(-1)?.generation;
+
   return Keys.State.make({
-    records: yield* records(account),
+    records: chain,
     wrappers: yield* listed(account),
     renewal: yield* renewalDue(account),
-    staged: (yield* stagedCards(account)).map((card) => card.statement),
+    staged: (yield* stagedCards(account))
+      .map((card) => card.statement)
+      .filter((statement) => statement.endorsedGeneration === newest),
   });
 });
 
@@ -760,8 +766,14 @@ export const confirmCard = Effect.fn("KeyStore.confirmCard")(function* (
         seal: yield* decodeSeal(staged.seal),
       });
 
-      // The staging checked it as a new wrapper (`verify`), and a renewal since as a kept one.
-      yield* verifyCurrent(account, wrapper);
+      // The staging checked it as a new wrapper (`verify`), and a renewal since as a kept one. One a
+      // renewal by an older server left under an older generation doesn't wait any more, so the
+      // device stages it again within a fresh sign-in.
+      yield* verifyCurrent(account, wrapper).pipe(
+        Effect.catchTags({
+          "Keys.Stale": () => Effect.fail(Keys.Invalid.make({ reason: "unstaged" })),
+        }),
+      );
       const ended = yield* store(account, session, wrapper, Option.some(login), true);
       yield* sql`delete from pending_card where session_id = ${session}`;
 
@@ -986,12 +998,25 @@ export const rotate = Effect.fn("KeyStore.rotate")(function* (
       }
 
       // A card that waits for its read-back gets the new key too, so it opens the account once it
-      // counts. One the device leaves out, as the release before does, stops waiting: its read-back
-      // answers `unstaged`, and the old card keeps working.
-      const sent = new Map(rotation.staged.map((wrapper) => [wrapper.statement.id, wrapper]));
+      // counts. The release before sends no staged cards, and its renewal ends every staging: the
+      // read-back answers `unstaged`, and the old card keeps working.
       const staged = yield* stagedCards(account);
+      const generation = newest.value.generation;
+      const waiting = staged.filter((card) => card.statement.endorsedGeneration === generation);
+      const sealed = rotation.staged ?? [];
+      const sent = new Map(sealed.map((wrapper) => [wrapper.statement.id, wrapper]));
 
-      for (const card of staged) {
+      // The device read other staged cards than wait now, as when one was staged since.
+      if (
+        rotation.staged !== undefined &&
+        (sent.size !== sealed.length ||
+          sent.size !== waiting.length ||
+          !waiting.every((card) => sent.has(card.statement.id)))
+      ) {
+        return yield* Keys.Stale.make();
+      }
+
+      for (const card of waiting) {
         const wrapper = sent.get(card.statement.id);
 
         if (wrapper !== undefined) yield* checkRenewed(account, card.statement, wrapper, record);

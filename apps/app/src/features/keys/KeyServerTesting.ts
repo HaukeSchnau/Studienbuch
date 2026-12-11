@@ -211,6 +211,8 @@ export const make = Effect.gen(function* () {
       );
     }),
     confirmCard: Effect.fn("KeyServerTesting.confirmCard")(function* (login: Redacted.Redacted) {
+      if (yield* Ref.get(offline)) return yield* KeyServer.Unreachable.make();
+
       const card = Option.filter(
         yield* Ref.get(staged),
         (each) => each.login === Redacted.value(login),
@@ -279,7 +281,7 @@ export const make = Effect.gen(function* () {
         Option.flatMap(waiting, ({ wrapper, login }) =>
           Option.map(
             Option.fromNullishOr(
-              rotation.staged.find(({ statement }) => statement.id === wrapper.statement.id),
+              rotation.staged?.find(({ statement }) => statement.id === wrapper.statement.id),
             ),
             (renewed) => ({ wrapper: renewed, login }),
           ),

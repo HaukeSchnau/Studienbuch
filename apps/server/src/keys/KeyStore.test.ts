@@ -155,14 +155,14 @@ const renewal = (
 
 const decodeBox = Schema.decodeUnknownEffect(Schema.toCodecJson(SpaceKey.KeyBox));
 
-/** `rotation` with other staged cards sealed to. */
-const withStaged = (rotation: Keys.Rotation, staged: ReadonlyArray<Keys.Sealed>) =>
-  Keys.Rotation.make({
-    record: rotation.record,
-    wrappers: rotation.wrappers,
-    boxes: rotation.boxes,
-    staged,
-  });
+/** `rotation` with other staged cards sealed to, or with none sent, as the release before does. */
+const withStaged = (
+  { record, wrappers, boxes }: Keys.Rotation,
+  staged?: ReadonlyArray<Keys.Sealed>,
+) =>
+  staged === undefined
+    ? Keys.Rotation.make({ record, wrappers, boxes })
+    : Keys.Rotation.make({ record, wrappers, boxes, staged });
 
 const card = (account: string, keys: AccountKey.Keys) =>
   Effect.map(
@@ -1242,7 +1242,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               record: change.record ?? rotation.record,
               wrappers: change.wrappers ?? rotation.wrappers,
               boxes: change.boxes ?? rotation.boxes,
-              staged: change.staged ?? rotation.staged,
             });
 
           const keptPhone = yield* renewal(sami.keys, sami.record, withPhone.wrappers, [notebook]);
@@ -1461,7 +1460,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             });
 
           const kian = yield* staging("kian", 220);
-          const [sealed] = kian.renewed.rotation.staged;
+          const [sealed] = kian.renewed.rotation.staged ?? [];
           const [laptopWrapper] = kian.renewed.rotation.wrappers;
 
           const outcome = (staged: ReadonlyArray<Keys.Sealed>) =>
@@ -1484,6 +1483,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
                   otherCard: yield* outcome([
                     yield* cardFrom("kian-card-2", 225, kian.renewed.next),
                   ]),
+                  // The laptop read the state before the phone staged its card.
+                  missing: yield* outcome([]),
                 };
 
           yield* KeyStore.rotate("kian", kian.laptop, kian.renewed.rotation);
@@ -1505,10 +1506,33 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           // The release before renews without the staged card.
           const lotte = yield* staging("lotte", 230);
 
-          yield* KeyStore.rotate("lotte", lotte.laptop, withStaged(lotte.renewed.rotation, []));
+          const waits = sql<{
+            readonly login: string;
+            readonly statement: string;
+            readonly seal: string;
+          }>`
+            select login, statement::text, seal::text from pending_card
+            where session_id = ${lotte.phone}
+          `;
+
+          const [left] = yield* waits;
+          yield* KeyStore.rotate("lotte", lotte.laptop, withStaged(lotte.renewed.rotation));
+          const dropped = (yield* waits).length === 0;
           yield* lotte.later;
 
           const unstaged = yield* Effect.flip(
+            KeyStore.confirmCard("lotte", lotte.phone, loginOf(233)),
+          );
+
+          // A renewal by the server before this release left the staging under the old key.
+          if (left !== undefined) {
+            yield* sql`
+              insert into pending_card (session_id, login, statement, seal)
+              values (${lotte.phone}, ${left.login}, ${left.statement}::jsonb, ${left.seal}::jsonb)
+            `;
+          }
+
+          const behind = yield* Effect.flip(
             KeyStore.confirmCard("lotte", lotte.phone, loginOf(233)),
           );
 
@@ -1521,7 +1545,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               Option.isSome(yield* CardLogins.owner(loginOf(223))),
             ],
             lotte: {
+              dropped,
               unstaged: reason(unstaged),
+              behind: reason(behind),
               oldSignsIn: Option.isSome(yield* CardLogins.owner(loginOf(232))),
               waiting: (yield* KeyStore.state("lotte")).staged.length,
             },
@@ -1531,10 +1557,17 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               otherSeal: "Keys.Invalid seal",
               oldKey: "Keys.Invalid statement",
               otherCard: "Keys.Invalid statement",
+              missing: "Keys.Stale",
             },
             opens: [["kian-card-2", true]],
             signsIn: [false, true],
-            lotte: { unstaged: "unstaged", oldSignsIn: true, waiting: 0 },
+            lotte: {
+              dropped: true,
+              unstaged: "unstaged",
+              behind: "unstaged",
+              oldSignsIn: true,
+              waiting: 0,
+            },
           });
         }),
     );
