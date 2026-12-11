@@ -34,6 +34,9 @@ const sign = Command.make(
     expoConfig: Flag.FileText("expo-config").pipe(
       Flag.withDescription("The app's config from `expo config --json --type public`"),
     ),
+    certificate: Flag.FileText("certificate").pipe(
+      Flag.withDescription("The certificate the app pins, apps/app/updates/certificate.pem"),
+    ),
   },
   Effect.fn("Updates.sign")(function* (flags) {
     const crypto = yield* Crypto.Crypto;
@@ -46,7 +49,7 @@ const sign = Command.make(
       expoConfig: yield* decodeConfig(flags.expoConfig),
       createdAt: yield* DateTime.now,
       ids: { ios: yield* crypto.randomUUIDv4(), android: yield* crypto.randomUUIDv4() },
-      key: yield* Signing.privateKey(Redacted.value(pem)),
+      keys: yield* Signing.keys(Redacted.value(pem), flags.certificate),
     });
 
     yield* Console.log(`Signed the updates for iOS and Android into ${flags.out}`);

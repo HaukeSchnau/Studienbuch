@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, layer } from "@effect/vitest";
+import * as Cause from "effect/Cause";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -25,21 +26,14 @@ layer(NodeServices.layer)("Signing", (it) => {
       const { dir, publicKey } = yield* UpdatesTesting.signedRelease;
       const release = yield* Release.load(dir);
 
-      const verified = yield* Effect.forEach(
-        Release.Platform.literals,
-        (platform) => {
-          const update = release.updates[platform];
+      const verified = Release.Platform.literals.map((platform) => {
+        const update = release.updates[platform];
 
-          return Effect.all(
-            [
-              UpdatesTesting.verifies(publicKey, update.manifest.signature, update.manifest.body),
-              UpdatesTesting.verifies(publicKey, update.rollback.signature, update.rollback.body),
-            ],
-            { concurrency: "unbounded" },
-          );
-        },
-        { concurrency: "unbounded" },
-      );
+        return [
+          UpdatesTesting.verifies(publicKey, update.manifest.signature, update.manifest.body),
+          UpdatesTesting.verifies(publicKey, update.rollback.signature, update.rollback.body),
+        ];
+      });
 
       expect(verified).toEqual([
         [true, true],
@@ -49,9 +43,9 @@ layer(NodeServices.layer)("Signing", (it) => {
       // A byte changed after signing no longer verifies.
       const body = Uint8Array.from(release.updates.ios.manifest.body);
       body.set([0x20], body.length - 1);
-      expect(
-        yield* UpdatesTesting.verifies(publicKey, release.updates.ios.manifest.signature, body),
-      ).toBe(false);
+      expect(UpdatesTesting.verifies(publicKey, release.updates.ios.manifest.signature, body)).toBe(
+        false,
+      );
       expect(release.updates.ios.manifest.signature).toMatch(
         /^sig="[A-Za-z0-9+/=]+", keyid="main"$/u,
       );
@@ -125,15 +119,16 @@ layer(NodeServices.layer)("Signing", (it) => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("refuses a key that isn't PKCS#8", () =>
+  it.effect("publishes nothing signed with a key the app doesn't pin", () =>
     Effect.gen(function* () {
       const exit = yield* Effect.exit(
-        Signing.privateKey(
-          "-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n",
-        ),
+        UpdatesTesting.release({
+          signing: UpdatesTesting.keyPair().privateKey,
+          pinned: UpdatesTesting.keyPair().publicKey,
+        }),
       );
 
-      expect(Exit.isFailure(exit)).toBe(true);
-    }),
+      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(Signing.KeyRefused);
+    }).pipe(Effect.scoped),
   );
 });

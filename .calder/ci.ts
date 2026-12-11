@@ -480,7 +480,7 @@ const signUpdates = Task.make("sign-updates", {
     'rm -rf "$out"',
     `(cd ${app.dir} && node_modules/.bin/expo config --json --type public) >"$config"`,
     "cd apps/server",
-    'node src/updates/main.ts sign --export "$1" --out "$out" --runtime-ios "$2" --runtime-android "$3" --expo-config "$config"',
+    'node src/updates/main.ts sign --export "$1" --out "$out" --runtime-ios "$2" --runtime-android "$3" --expo-config "$config" --certificate ../app/updates/certificate.pem',
   ].join("\n")} sign-updates ${otaExport.outputs.update} ${runtimeIos} ${runtimeAndroid}`,
 });
 

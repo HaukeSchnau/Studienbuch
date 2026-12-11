@@ -6,8 +6,10 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+// Effect's Crypto signs nothing, and WebCrypto reads no X.509 certificate.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- see above
+import * as NodeCrypto from "node:crypto";
 import { Release } from "./Release.ts";
 
 export * as Signing from "./Signing.ts";
@@ -51,41 +53,36 @@ export class KeyRefused extends Schema.TaggedError<KeyRefused, { readonly brand:
   { reason: Schema.String },
 ) {}
 
-/** The update signing key from its PKCS#8 PEM file, which only `sign-updates` reads. */
-export const privateKey = Effect.fn("Signing.privateKey")(function* (pem: string) {
-  const body = pem.match(/-----BEGIN PRIVATE KEY-----([\s\S]+?)-----END PRIVATE KEY-----/u)?.[1];
+/** The key that signs, and the public key of the certificate the app pins, which must accept it. */
+export interface Keys {
+  readonly signing: NodeCrypto.KeyObject;
+  readonly pinned: NodeCrypto.KeyObject;
+}
 
-  if (body === undefined) {
+/** The keys from the signing key's PEM, which only `sign-updates` reads, and the app's certificate. */
+export const keys = (privateKey: string, certificate: string) =>
+  Effect.try({
+    try: () => ({
+      signing: NodeCrypto.createPrivateKey(privateKey),
+      pinned: new NodeCrypto.X509Certificate(certificate).publicKey,
+    }),
+    catch: () => KeyRefused.make({ reason: "the signing key or the certificate doesn't parse" }),
+  });
+
+/**
+ * The `expo-signature` value for `body`: RSA PKCS#1 v1.5 over SHA-256, the app's `alg`. It fails
+ * unless the pinned certificate accepts it, so a key the apps don't trust never publishes.
+ */
+export const sign = Effect.fn("Signing.sign")(function* (keys: Keys, body: Uint8Array) {
+  const signature = NodeCrypto.sign("sha256", body, keys.signing);
+
+  if (!NodeCrypto.verify("sha256", body, keys.pinned, signature)) {
     return yield* KeyRefused.make({
-      reason:
-        "expected a PKCS#8 PEM key (BEGIN PRIVATE KEY); convert with openssl pkcs8 -topk8 -nocrypt",
+      reason: "the signing key doesn't match apps/app/updates/certificate.pem, which the app pins",
     });
   }
 
-  const der = Base64.decode(body.replace(/\s/gu, ""));
-
-  if (Result.isFailure(der)) return yield* KeyRefused.make({ reason: "the PEM body is no base64" });
-
-  return yield* Effect.tryPromise({
-    try: () =>
-      crypto.subtle.importKey(
-        "pkcs8",
-        new Uint8Array(der.success),
-        { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-        false,
-        ["sign"],
-      ),
-    catch: () => KeyRefused.make({ reason: "not an RSA key" }),
-  });
-});
-
-/** The `expo-signature` value for `body`: RSA PKCS#1 v1.5 over SHA-256, the app's `alg`. */
-export const sign = Effect.fn("Signing.sign")(function* (key: CryptoKey, body: Uint8Array) {
-  const signature = yield* Effect.promise(() =>
-    crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new Uint8Array(body)),
-  );
-
-  return `sig="${Base64.encode(new Uint8Array(signature))}", keyid="${Release.keyId}"`;
+  return `sig="${Base64.encode(signature)}", keyid="${Release.keyId}"`;
 });
 
 export interface Input {
@@ -100,7 +97,7 @@ export interface Input {
   /** Newer than every earlier release's, so phones take it even after a revert. */
   readonly createdAt: DateTime.Utc;
   readonly ids: Readonly<Record<Release.Platform, string>>;
-  readonly key: CryptoKey;
+  readonly keys: Keys;
 }
 
 /** Writes both platforms' updates, signed, into `input.out`. */
@@ -142,7 +139,7 @@ export const write = Effect.fn("Signing.write")(function* (input: Input) {
     const body = new TextEncoder().encode(json);
     const files = Release.files(platform, document);
     yield* fs.writeFile(path.join(input.out, files.body), body);
-    yield* fs.writeFileString(path.join(input.out, files.signature), yield* sign(input.key, body));
+    yield* fs.writeFileString(path.join(input.out, files.signature), yield* sign(input.keys, body));
   });
 
   for (const platform of Release.Platform.literals) {

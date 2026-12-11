@@ -58,6 +58,10 @@ const app = ({ config }: ConfigContext): ExpoConfig =>
               fallbackToCacheTimeout: 0,
               codeSigningCertificate: "./updates/certificate.pem",
               codeSigningMetadata: { keyid: "main", alg: "rsa-v1_5-sha256" },
+              // expo-updates sends an id per installation and the last crash's text, which can
+              // hold what the phone decrypted. Both platforms apply these headers last, so they
+              // replace the two with a constant.
+              requestHeaders: { "EAS-Client-ID": "none", "Expo-Fatal-Error": "none" },
             },
       ios: {
         bundleIdentifier: identity,

@@ -4,6 +4,8 @@ import * as Base64 from "effect/encoding/Base64";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the signer's own keys (Signing.ts)
+import * as NodeCrypto from "node:crypto";
 import { Signing } from "./Signing.ts";
 
 export * as UpdatesTesting from "./UpdatesTesting.ts";
@@ -37,48 +39,18 @@ export const runtimes = { ios: "ios-runtime-1", android: "android-runtime-1" };
 
 export const createdAt = DateTime.makeUnsafe("2026-12-11T17:00:00.000Z");
 
-/** A key pair like the real one: RSA-2048, its private half as the PKCS#8 PEM `sign-updates` reads. */
-export const keyPair = Effect.gen(function* () {
-  const pair = yield* Effect.promise(() =>
-    crypto.subtle.generateKey(
-      {
-        name: "RSASSA-PKCS1-v1_5",
-        modulusLength: 2048,
-        publicExponent: new Uint8Array([1, 0, 1]),
-        hash: "SHA-256",
-      },
-      true,
-      ["sign", "verify"],
-    ),
-  );
-
-  const der = yield* Effect.promise(() => crypto.subtle.exportKey("pkcs8", pair.privateKey));
-  const lines = Base64.encode(new Uint8Array(der)).match(/.{1,64}/gu) ?? [];
-
-  return {
-    publicKey: pair.publicKey,
-    pem: ["-----BEGIN PRIVATE KEY-----", ...lines, "-----END PRIVATE KEY-----", ""].join("\n"),
-  };
-});
+/** A key pair like the real one, RSA-2048. */
+export const keyPair = () => NodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
 
 /** Whether `signature`, an `expo-signature` value, signs `body` with `publicKey`. */
-export const verifies = (publicKey: CryptoKey, signature: string, body: Uint8Array) => {
+export const verifies = (publicKey: NodeCrypto.KeyObject, signature: string, body: Uint8Array) => {
   const bytes = Base64.decode(/sig="([^"]+)"/u.exec(signature)?.[1] ?? "");
 
-  return Result.isFailure(bytes)
-    ? Effect.succeed(false)
-    : Effect.promise(() =>
-        crypto.subtle.verify(
-          "RSASSA-PKCS1-v1_5",
-          publicKey,
-          new Uint8Array(bytes.success),
-          new Uint8Array(body),
-        ),
-      );
+  return Result.isSuccess(bytes) && NodeCrypto.verify("sha256", body, publicKey, bytes.success);
 };
 
-/** A release that `Signing.write` made from `exportFiles`, in a scoped temporary directory. */
-export const signedRelease = Effect.gen(function* () {
+/** A release `Signing.write` makes from `exportFiles` in a scoped temporary directory. */
+export const release = Effect.fn("UpdatesTesting.release")(function* (keys: Signing.Keys) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = yield* fs.makeTempDirectoryScoped();
@@ -89,7 +61,6 @@ export const signedRelease = Effect.gen(function* () {
     yield* fs.writeFileString(path.join(exportDir, file), content);
   }
 
-  const { publicKey, pem } = yield* keyPair;
   const out = path.join(root, "release");
 
   yield* Signing.write({
@@ -102,8 +73,15 @@ export const signedRelease = Effect.gen(function* () {
       ios: "8f1e2d3c-4b5a-4968-8776-655443322110",
       android: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d",
     },
-    key: yield* Signing.privateKey(pem),
+    keys,
   });
 
-  return { dir: out, exportDir, publicKey };
+  return { dir: out, exportDir };
+});
+
+/** A release signed with a fresh key pair, and the public key that checks it. */
+export const signedRelease = Effect.gen(function* () {
+  const { publicKey, privateKey } = keyPair();
+
+  return { ...(yield* release({ signing: privateKey, pinned: publicKey })), publicKey };
 });
