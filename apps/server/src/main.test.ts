@@ -112,6 +112,9 @@ const server = Layer.unwrap(
   Layer.provideMerge(TelemetryTesting.layer),
 );
 
+/** The client addresses `call` sent as `x-forwarded-for`, which telemetry must not keep. */
+const clientAddresses: Array<string> = [];
+
 /** One call to Better Auth as a device makes it, from an address of its own. */
 const call = Effect.fnUntraced(function* (
   path: string,
@@ -120,6 +123,7 @@ const call = Effect.fnUntraced(function* (
 ) {
   const client = yield* HttpClient.HttpClient;
   const address = `10.${crypto.getRandomValues(new Uint8Array(3)).join(".")}`;
+  clientAddresses.push(address);
 
   let request = HttpClientRequest.post(`${Accounts.path}${path}`, {
     headers: { "x-forwarded-for": address, origin: "http://localhost:3000" },
@@ -336,6 +340,7 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           code,
           code.replaceAll("-", ""),
           wrongCode,
+          ...clientAddresses,
         ];
 
         expect({
