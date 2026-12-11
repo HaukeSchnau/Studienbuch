@@ -169,6 +169,15 @@ export interface Interface {
     record: AccountKey.Record,
   ) => Effect.Effect<Option.Option<ReadonlyArray<SpaceKey.KeyBox>>, SqlError.SqlError>;
   /**
+   * After the server took a renewal to `keys`, keeps the epoch keys of its `boxes`, so nothing new
+   * seals under an older epoch before the boxes come back in a pull (`Keyring.opened`).
+   */
+  readonly opened: (
+    boxes: ReadonlyArray<SpaceKey.KeyBox>,
+    keys: AccountKey.Keys,
+    record: AccountKey.Record,
+  ) => Effect.Effect<void, SqlError.SqlError>;
+  /**
    * One round of push and pull over a connection. The connection supervisor runs it after each
    * connect and after pokes; a second round waits for the first.
    */
@@ -828,6 +837,13 @@ export const make = Effect.fnUntraced(function* (
     rekey: (keys, record) =>
       withSuite(Keyring.rekey({ keys, record })).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
+      ),
+    opened: (boxes, keys, record) =>
+      commit(
+        Keyring.opened(boxes, { keys, record }).pipe(
+          withSuite,
+          Effect.as({ tables: [DeviceSchema.keys.spaces] }),
+        ),
       ),
     setOffline: (latched) => SubscriptionRef.set(offline, latched),
     refresh: Supervisor.refresh(progress, (answer) => Queue.offer(refreshes, answer)).pipe(

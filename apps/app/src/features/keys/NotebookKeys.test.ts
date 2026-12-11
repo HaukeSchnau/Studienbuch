@@ -130,6 +130,7 @@ const device = (
             ),
           // No notebook was sealed on these devices.
           rekey: () => Effect.succeedSome([]),
+          opened: () => Effect.void,
         });
       }),
     );

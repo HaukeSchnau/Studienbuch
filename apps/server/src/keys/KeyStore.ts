@@ -603,7 +603,6 @@ const verifyCurrent = Effect.fn("KeyStore.verifyCurrent")(function* (
 
 /** Checks a new wrapper for the newest generation, which it locks, in the caller's transaction. */
 const verify = Effect.fn("KeyStore.verify")(function* (account: string, wrapper: Keys.Sealed) {
-  const sql = yield* SqlClient.SqlClient;
   const { statement } = wrapper;
   const newest = yield* verifyCurrent(account, wrapper);
 
@@ -615,12 +614,14 @@ const verify = Effect.fn("KeyStore.verify")(function* (account: string, wrapper:
     return yield* Keys.Invalid.make({ reason: "seal" });
   }
 
+  // Counted as `Keys.state` lists them, so a device that sees room for one more gets it.
   if (statement.kind === Wrapper.kindByte.prf) {
-    const [{ count } = { count: 0 }] = yield* sql<{ readonly count: number }>`
-      select count(*)::int as count from key_wrapper
-      where account_id = ${account} and kind = ${statement.kind}
-        and credential_id = ${statement.credentialId} and id <> ${statement.id}
-    `;
+    const count = (yield* listed(account)).filter(
+      ({ statement: other }) =>
+        other.kind === statement.kind &&
+        other.credentialId === statement.credentialId &&
+        other.id !== statement.id,
+    ).length;
 
     if (count >= Keys.wrappersPerPasskey) return yield* Keys.Invalid.make({ reason: "limit" });
   }
