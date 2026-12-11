@@ -86,7 +86,11 @@ const startIn = Atom.family((memory: boolean) =>
     .pipe(Atom.keepAlive),
 );
 
-/** This start, counted once when the app opens its database. A public computer counts in memory. */
+/**
+ * This start, counted once when the account's tabs first show (`StorageCheck`). A public computer
+ * counts in memory. A browser loads a database's worker from the server, which a tab without the
+ * service worker's copy can't once the network is gone, so Diagnose must not be the first to open it.
+ */
 export const thisStart = Atom.make((get) =>
   AsyncResult.flatMap(get(AccountState.keepsNothing), (memory) => get(startIn(memory))),
 );
