@@ -106,8 +106,7 @@ it.effect("signing out leaves the student's name nowhere, so signing in again st
 
     registry.set(finish, {
       notebook,
-      displayName: lena,
-      adult: false,
+      profile: Option.some({ displayName: lena, adult: false }),
       choice: Option.none(),
       refused: Option.none(),
     });

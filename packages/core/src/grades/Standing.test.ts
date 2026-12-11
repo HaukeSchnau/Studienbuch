@@ -6,6 +6,7 @@ import { CivilTime } from "../civil-time/CivilTime.ts";
 import { Subject } from "../school/Subject.ts";
 import { Fixture } from "../testing/Fixture.ts";
 import { GradeRules } from "./GradeRules.ts";
+import { WrittenShare } from "./WrittenShare.ts";
 import { Standing } from "./Standing.ts";
 
 // The cases follow the worked examples in the grade rules research for D84 (Niedersachsen, 2026/27).
@@ -58,7 +59,7 @@ interface Course {
   readonly entries: ReadonlyArray<Entry>;
   readonly settings?: GradeRules.Settings;
   /** The share the student set for the course. */
-  readonly course?: GradeRules.Ratio;
+  readonly course?: WrittenShare.Ratio;
   readonly examSubject?: GradeRules.ExamSubject;
 }
 
@@ -331,6 +332,7 @@ const acceptRows: ReadonlyArray<{
   scale: GradeRules.Scale;
   kind: GradeRules.Kind;
   value: number;
+  endOfTerm?: boolean;
   accepted: boolean;
 }> = [
   {
@@ -355,6 +357,14 @@ const acceptRows: ReadonlyArray<{
     accepted: true,
   },
   {
+    rule: "the Gesamtnote at the term's end takes no half points",
+    scale: "Points",
+    kind: "Overall",
+    value: 12.5,
+    endOfTerm: true,
+    accepted: false,
+  },
+  {
     rule: "the Mitarbeit takes no quarter points",
     scale: "Points",
     kind: "Oral",
@@ -371,7 +381,7 @@ const acceptRows: ReadonlyArray<{
 
 const rangeRows: ReadonlyArray<{
   rule: string;
-  ratio: GradeRules.Ratio;
+  ratio: WrittenShare.Ratio;
   gradeLevel: number;
   outside: boolean;
 }> = [
@@ -418,8 +428,8 @@ describe("GradeRules", () => {
     expect(Option.getOrUndefined(GradeRules.forTerm(settings, gradeLevel))?.scale).toBe(scale);
   });
 
-  it.each(acceptRows)("$rule", ({ scale, kind, value, accepted }) => {
-    expect(GradeRules.accepts(scale, kind, value)).toBe(accepted);
+  it.each(acceptRows)("$rule", ({ scale, kind, value, endOfTerm, accepted }) => {
+    expect(GradeRules.accepts(scale, kind, value, endOfTerm)).toBe(accepted);
   });
 
   it.each(rangeRows)("$rule", ({ ratio, gradeLevel, outside }) => {
@@ -427,7 +437,7 @@ describe("GradeRules", () => {
   });
 
   it("refuses a ratio without a part above 0", () => {
-    const decode = Schema.decodeUnknownOption(GradeRules.Ratio);
+    const decode = Schema.decodeUnknownOption(WrittenShare.Ratio);
 
     expect(decode({ written: 0, other: 0 })).toEqual(Option.none());
     expect(decode({ written: 2, other: 3 })).toEqual(Option.some({ written: 2, other: 3 }));

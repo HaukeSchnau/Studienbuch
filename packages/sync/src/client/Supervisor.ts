@@ -113,6 +113,38 @@ const between = (low: Duration.Duration, high: Duration.Duration) =>
 
 export type Connection = "offline" | "connecting" | "online";
 
+/** The rounds a supervisor started and ended, and how often it released the refreshes waiting. */
+export interface Progress {
+  readonly started: number;
+  readonly ended: number;
+  /** Counts up when no round comes for now: the device may not connect, or an attempt ended. */
+  readonly released: number;
+}
+
+export const noProgress: Progress = { started: 0, ended: 0, released: 0 };
+
+/**
+ * Pull to refresh: hands `ask` the supervisor's answer. That is the progress when it asked for a
+ * round, and `None` while the device may not connect. Then waits until a round that started after
+ * that has ended, or until the supervisor releases the refreshes waiting.
+ */
+export const refresh = Effect.fn("Supervisor.refresh")(function* (
+  progress: SubscriptionRef.SubscriptionRef<Progress>,
+  ask: (answer: Deferred.Deferred<Option.Option<Progress>>) => Effect.Effect<unknown>,
+) {
+  const answer = yield* Deferred.make<Option.Option<Progress>>();
+  yield* ask(answer);
+  const asked = yield* Deferred.await(answer);
+
+  if (Option.isNone(asked)) return;
+  const { started, released } = asked.value;
+
+  yield* SubscriptionRef.changes(progress).pipe(
+    Stream.filter((now) => now.ended > started || now.released > released),
+    Stream.runHead,
+  );
+});
+
 export interface Options {
   /** Opens a link as the session of a token, which its scope closes. */
   readonly connect: (
@@ -124,12 +156,10 @@ export interface Options {
   readonly lifecycle: Ports.Lifecycle["Service"];
   /** Emits after each local write. */
   readonly writes: Stream.Stream<void>;
-  /**
-   * Pull to refresh. Each asks for a round at once, waking a waiting backoff, and completes when a
-   * round that started after it ends, when the attempt ends without one, or at once while the
-   * device may not connect.
-   */
-  readonly refreshes: Stream.Stream<Deferred.Deferred<void>>;
+  /** Pull to refresh (`refresh`): each asks for a round at once, waking a waiting backoff. */
+  readonly refreshes: Stream.Stream<Deferred.Deferred<Option.Option<Progress>>>;
+  /** What `refresh` waits on, which the supervisor counts up. */
+  readonly progress: SubscriptionRef.SubscriptionRef<Progress>;
   /** The engine's offline latch: while true, the device stays disconnected. */
   readonly offline: SubscriptionRef.SubscriptionRef<boolean>;
   readonly report: (connection: Connection) => Effect.Effect<void>;
@@ -282,41 +312,28 @@ export const run = Effect.fnUntraced(function* (options: Options) {
     Effect.forkScoped,
   );
 
-  /** Refreshes that wait for a round to start, and those the running round answers. */
-  let asked: Array<Deferred.Deferred<void>> = [];
-  let answering: Array<Deferred.Deferred<void>> = [];
   let stopped = false;
 
-  const answer = (refreshes: ReadonlyArray<Deferred.Deferred<void>>) =>
-    Effect.forEach(refreshes, (each) => Deferred.succeed(each, undefined), {
-      concurrency: "unbounded",
-      discard: true,
-    });
+  const release = SubscriptionRef.update(options.progress, (now) => ({
+    ...now,
+    released: now.released + 1,
+  }));
 
-  const answerAll = Effect.suspend(() => {
-    const waiting = [...asked, ...answering];
-    asked = [];
-    answering = [];
-
-    return answer(waiting);
-  });
-
-  const answerRound = Effect.suspend(() => {
-    const done = answering;
-    answering = [];
-
-    return answer(done);
-  });
-
-  // A refresh goes in before the check, so a change of conditions after it still answers it.
   yield* options.refreshes.pipe(
-    Stream.runForEach((refresh) =>
+    Stream.runForEach((answer) =>
       Effect.gen(function* () {
-        asked.push(refresh);
+        // Progress before readiness: a release after this read counts past it, one before it shows
+        // as not ready.
+        const asked = yield* SubscriptionRef.get(options.progress);
 
-        if (stopped || !ready(yield* SubscriptionRef.get(conditions))) return yield* answerAll;
+        if (stopped || !ready(yield* SubscriptionRef.get(conditions))) {
+          return yield* Deferred.succeed(answer, Option.none());
+        }
+
         yield* Queue.offer(wakeups, "reset");
         yield* Queue.offer(rounds, undefined);
+
+        return yield* Deferred.succeed(answer, Option.some(asked));
       }),
     ),
     Effect.forkScoped,
@@ -324,7 +341,7 @@ export const run = Effect.fnUntraced(function* (options: Options) {
 
   yield* SubscriptionRef.changes(conditions).pipe(
     Stream.filter((current) => !ready(current)),
-    Stream.runForEach(() => answerAll),
+    Stream.runForEach(() => release),
     Effect.forkScoped,
   );
 
@@ -343,9 +360,9 @@ export const run = Effect.fnUntraced(function* (options: Options) {
     const retryLater = Effect.gen(function* () {
       retries += 1;
       const wait = yield* backoff(retries);
-      yield* FiberHandle.run(
-        timer,
-        Effect.andThen(Effect.sleep(wait), Queue.offer(rounds, undefined)),
+      yield* Effect.sleep(wait).pipe(
+        Effect.andThen(Queue.offer(rounds, undefined)),
+        FiberHandle.run(timer),
       );
     });
 
@@ -362,10 +379,12 @@ export const run = Effect.fnUntraced(function* (options: Options) {
 
       if (Option.isSome(stopped)) return stopped.value;
       yield* Queue.clear(rounds);
-      answering = asked;
-      asked = [];
+      yield* SubscriptionRef.update(options.progress, (now) => ({
+        ...now,
+        started: now.started + 1,
+      }));
       const exit = yield* Effect.exit(options.replicate(link.remote));
-      yield* answerRound;
+      yield* SubscriptionRef.update(options.progress, (now) => ({ ...now, ended: now.ended + 1 }));
 
       if (Exit.isSuccess(exit)) {
         switch (exit.value) {
@@ -540,7 +559,7 @@ export const run = Effect.fnUntraced(function* (options: Options) {
     );
 
     stopped = end._tag === "Stopped";
-    yield* answerAll;
+    yield* release;
 
     switch (end._tag) {
       case "Stopped":
@@ -574,7 +593,7 @@ export const run = Effect.fnUntraced(function* (options: Options) {
         yield* options.report("offline");
 
         const woken = yield* Effect.raceFirst(
-          Effect.as(Effect.flatMap(backoff(failures), Effect.sleep), false),
+          backoff(failures).pipe(Effect.flatMap(Effect.sleep), Effect.as(false)),
           Effect.as(Queue.take(wakeups), true),
         );
 

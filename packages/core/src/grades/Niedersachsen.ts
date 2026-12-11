@@ -6,12 +6,13 @@
 import * as Option from "effect/Option";
 import type { School } from "../school/School.ts";
 import type { GradeRules } from "./GradeRules.ts";
+import type { WrittenShare } from "./WrittenShare.ts";
 
 export * as Niedersachsen from "./Niedersachsen.ts";
 
-const half: GradeRules.Ratio = { written: 1, other: 1 };
+const half: WrittenShare.Ratio = { written: 1, other: 1 };
 
-const third: GradeRules.Ratio = { written: 1, other: 2 };
+const third: WrittenShare.Ratio = { written: 1, other: 2 };
 
 /** Jg. 11 is the Einführungsphase, 12 and 13 the Qualifikationsphase, whose results count. */
 const firstUpperLevel = 11;

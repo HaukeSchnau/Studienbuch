@@ -226,6 +226,55 @@ const deployChecks = [
   }),
 ];
 
+/**
+ * The E2E scenarios of apps/e2e against a pull request's preview, once it reports the pull request's
+ * revision. They make a school of their own, so they need no reset and run on every update. One
+ * headless Chromium at a time, from the CI shell like the browser tests. A pull request without a
+ * preview skips them with it. Beta has no `Dev` RPCs, so they can't make a school there.
+ *
+ * They hold the pull request's deploy lease, so no newer push's preview replaces the one under test
+ * while they run; Calder grants it only to the pull request's current head. With it held, the
+ * preview must report this run's revision, or the step fails. Holding the lease also makes them a
+ * preview's trusted job on srv-2, whose network reaches the previews; a pull request's sandbox
+ * reaches no private address.
+ */
+const e2e = (
+  deployed: Step.Step<{ readonly url: string; readonly readiness: string }, any, any, any, any>,
+) => {
+  const output = (name: string, pick: (outputs: Step.Success<typeof deployed>) => string) =>
+    Action.make(name, { needs: { outputs: deployed } }, function* ({ outputs }) {
+      return pick(outputs);
+    });
+
+  const origin = output("preview-origin", (outputs) => outputs.url);
+  const readiness = output("preview-readiness", (outputs) => outputs.readiness);
+
+  return [
+    origin,
+    readiness,
+    // Its limit sits above apps/e2e's for all scenarios together in CI (`Waits.suite`, 25 minutes),
+    // so a slow run ends with Playwright's report rather than being stopped mid-scenario.
+    Task.make("e2e", {
+      shell,
+      setup: install,
+      reuse: "never",
+      lease: true,
+      run: cmd`bash -c ${[
+        "set -uo pipefail",
+        // Only a ready preview's well-formed revision answers; anything else fails the step.
+        `revision=$(node -e 'fetch(process.argv[1]).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status + " from " + r.url)))).then((b) => { if (typeof b.revision !== "string" || !/^[0-9a-f]{40}$/.test(b.revision)) throw new Error("no revision in " + JSON.stringify(b)); console.log(b.revision) })' "$2") || exit 1`,
+        '[ "$revision" = "$CALDER_REVISION" ] || { echo "the preview runs $revision, not $CALDER_REVISION"; exit 1; }',
+        "cd apps/e2e",
+        'E2E_ORIGIN="$1" node_modules/.bin/playwright test && exit 0',
+        "status=$?",
+        // The run's excerpt is the log's last 40 lines: the screen each failed test ended on.
+        "find test-results -name error-context.md -exec sed -n '/^# Page snapshot/,$p' {} + | tail -n 40",
+        'exit "$status"',
+      ].join("\n")} e2e ${origin} ${readiness}`,
+    }).pipe(Step.timeout("30 minutes")),
+  ];
+};
+
 const checks = [
   ...[quickChecks, ...tests, ...deployChecks].map(Step.timeout("15 minutes")),
   ...flakeChecks,
@@ -389,8 +438,10 @@ export default Environments.project({
   checks,
   artifacts: { CALDER_BUNDLE: bundle, CALDER_NODE: node },
   readiness: (outputs) => outputs.readiness,
-  // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007).
-  previews: { url: (_pr, outputs) => outputs.url, after: [serverSmoke] },
+  // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
+  // stack exits with the skip code (`noPreviewCode` in deploy/alchemy.run.ts) when six previews run
+  // or the pull request changes nothing a preview deploys, and the run passes without it (ADR 0033).
+  previews: { url: (_pr, outputs) => outputs.url, after: [serverSmoke], skipCode: 75, then: e2e },
   environments: { beta: { on: { push: "main" }, after: checks, then: storeBuilds } },
   nightly,
   // The corpus gate runs on pushes to main and every night, not on pull requests, where it held a

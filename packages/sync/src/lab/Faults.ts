@@ -357,13 +357,10 @@ export const make = Effect.gen(function* () {
         queue: Queue.Queue<Message<A>>,
         handle: (message: Message<A>) => Effect.Effect<void>,
       ) =>
-        Effect.forkIn(
-          Effect.forever(
-            Effect.flatMap(Queue.take(queue), (message) =>
-              Effect.andThen(arrive(message.due), handle(message)),
-            ),
-          ),
-          outer,
+        Queue.take(queue).pipe(
+          Effect.flatMap((message) => Effect.andThen(arrive(message.due), handle(message))),
+          Effect.forever,
+          Effect.forkIn(outer),
         );
 
       yield* pump(up, send);

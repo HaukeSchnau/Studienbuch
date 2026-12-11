@@ -24,6 +24,7 @@ import {
 } from "@stu/core";
 import { type Sync, Tx } from "@stu/sync";
 import { PostgresTx, Spaces, SyncWriter } from "@stu/sync/server";
+import * as CliError from "effect/cli/CliError";
 import * as Clock from "effect/Clock";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
@@ -453,6 +454,30 @@ const encode = {
   term: Schema.encodeEffect(Schema.Struct(Term.Row.fields)),
 };
 
+/** No School space has the id. */
+export class UnknownSchool extends Schema.TaggedError<
+  UnknownSchool,
+  { readonly brand: unique symbol }
+>()("Schools.UnknownSchool", { school: Schema.String }) {
+  override get [CliError.userMessage]() {
+    return `No school has the id ${this.school}`;
+  }
+}
+
+/** The school whose space has the id `text`, as an operator names it. */
+export const idOf = Effect.fn("Schools.idOf")(function* (text: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const id = School.Id.makeOption(text);
+
+  const found = Option.isNone(id)
+    ? []
+    : yield* sql`select 1 from space where id = ${id.value} and kind = ${School.Space.name}`;
+
+  if (Option.isNone(id) || found.length === 0) return yield* UnknownSchool.make({ school: text });
+
+  return id.value;
+});
+
 /** The school's published row with its rules, if it has one. */
 export const row = Effect.fn("Schools.row")(function* (school: School.Id) {
   return yield* reading(Effect.flatMap(Tx.Service, (read) => read.get(School.Row, school, school)));
@@ -486,14 +511,14 @@ export const simpleCourse = (subject: string) => Course.Id.make(`${subject}-1`);
 /**
  * A school for the demo and the dev shortcuts: the usual school year around `today` with its two
  * halves as terms (`2026-1`, `2026-2`), no classes, and one course per subject offered in both
- * terms to one grade level, without lessons. The same arguments give the same rows. `term` is the one that holds
+ * terms to the grade levels given, without lessons. The same arguments give the same rows. `term` is the one that holds
  * `today`.
  */
 export const simple = Effect.fn("Schools.simple")(function* (options: {
   readonly id: School.Id;
   readonly school: School.Row;
   readonly today: CivilTime.PlainDate;
-  readonly gradeLevel: School.GradeLevel;
+  readonly gradeLevels: ReadonlyArray<School.GradeLevel>;
   readonly subjects: ReadonlyArray<SimpleSubject>;
 }) {
   const year = SchoolYear.around(options.today);
@@ -538,7 +563,7 @@ export const simple = Effect.fn("Schools.simple")(function* (options: {
           const offering = {
             courseId,
             termId: termId(half),
-            gradeLevels: [options.gradeLevel],
+            gradeLevels: options.gradeLevels,
             classIds: [],
           };
 

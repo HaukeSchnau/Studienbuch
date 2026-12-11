@@ -63,7 +63,10 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
 
     const stale =
       Exit.isFailure(exit) &&
-      Option.contains(Option.flatMap(Cause.findErrorOption(exit.cause), reasonOf), "not-fresh");
+      Cause.findErrorOption(exit.cause).pipe(
+        Option.flatMap(reasonOf),
+        Option.contains("not-fresh"),
+      );
 
     if (stale) setWaiting(true);
   };
