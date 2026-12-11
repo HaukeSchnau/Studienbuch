@@ -20,7 +20,7 @@ export interface Environment {
   /**
    * `DATABASE_CONNECTIONS`: what the database's role may hold, and the server's pools stay within.
    * srv-2 shares 200 among every service's database (infra `hosts/srv-2/services.nix`): beta,
-   * prod and six previews hold 140 of them.
+   * prod and six previews hold 146 of them.
    */
   readonly databaseConnections: number;
   /**
@@ -75,7 +75,7 @@ const preview = (pr: number): Environment => ({
   visibility: "tailnet",
   memory: "512M",
   dropDatabase: true,
-  databaseConnections: 10,
+  databaseConnections: 11,
   nativeApps: Option.none(),
   webuntis: Option.none(),
 });

@@ -43,6 +43,7 @@ import { Limits } from "../limits/Limits.ts";
 import { ContentSecurityPolicy } from "../routes/ContentSecurityPolicy.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
 import { NativeApps } from "./NativeApps.ts";
+import { Sessions } from "./Sessions.ts";
 import { WithoutAddress } from "./WithoutAddress.ts";
 
 export * as Auth from "./Auth.ts";
@@ -1213,16 +1214,24 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
 
 /**
  * Better Auth, and the `SessionResolver` the sync server checks tickets and connections with. A
- * session ends for the resolver when Better Auth deletes its row (sign-out, revocation, expiry) or
- * its account is deleted (`Deletion.Ended`). The revocations stay in this process, so a second
- * process would need them through Postgres.
+ * session ends for the resolver when Better Auth deletes its row (sign-out, revocation, expiry), its
+ * account is deleted (`Deletion.Ended`), or an operator ends it from the console, whose process
+ * tells this one through Postgres (`Sessions.listen`). The other revocations stay in this process.
  */
 export const layer = (options: { readonly password?: Hasher } = {}) =>
   Layer.effect(Ports.SessionResolver)(
-    Effect.zipWith(Service, Deletion.Ended, (auth, ended) => ({
-      resolve: auth.sessions.resolve,
-      revoked: Stream.merge(auth.sessions.revoked, Stream.fromPubSub(ended)),
-    })),
+    Effect.gen(function* () {
+      const auth = yield* Service;
+      const ended = yield* Deletion.Ended;
+      const operator = yield* Sessions.listen;
+
+      return {
+        resolve: auth.sessions.resolve,
+        revoked: Stream.mergeAll([auth.sessions.revoked, Stream.fromPubSub(ended), operator], {
+          concurrency: "unbounded",
+        }),
+      };
+    }),
   ).pipe(
     Layer.provideMerge(Layer.effect(Service)(make(options.password))),
     Layer.provideMerge(Deletion.ended),
