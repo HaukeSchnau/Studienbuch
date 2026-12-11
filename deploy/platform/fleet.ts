@@ -80,6 +80,12 @@ export const spec = (environment: Environment, release: Release, secrets: Secret
     PASSKEY_RP_ID: environment.hostName,
     MAIL_FROM: mailFrom,
     ...(secrets.MAIL_URL === undefined ? { MAIL_URL: "capture:" } : {}),
+    // srv-2's own collector (fleet `services/observability`), which forwards to srv-1 and keeps
+    // traces 7 days. Logs reach srv-1 through the journal within the privacy notice's 10 days, and
+    // spans carry them as events; srv-1 would keep OTLP logs 30 days.
+    OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:4318",
+    OTEL_LOGS_EXPORTER: "none",
+    OTEL_RESOURCE_ATTRIBUTES: `service.instance.id=${environment.service}`,
     ...Option.match(environment.nativeApps, {
       onNone: () => ({}),
       onSome: (apps) => ({ STUDIENBUCH_NATIVE_APPS: JSON.stringify(apps) }),
