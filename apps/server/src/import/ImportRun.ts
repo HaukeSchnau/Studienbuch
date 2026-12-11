@@ -585,6 +585,31 @@ const without = (
 };
 
 /**
+ * What a school's first publish builds on. Lessons only dark runs saw never were rows, and nothing
+ * published says they are there. A course without a subject, an event or an outing, goes too
+ * unless the snapshot names it, so one WebUntis withdrew meanwhile isn't written. A daytime
+ * snapshot names the courses it knows but offers none, so the kept ones keep their offerings.
+ */
+const ownSnapshot = (known: SchoolImport.ImportResult, result: SchoolImport.ImportResult) => {
+  const named = new Set<string>(result.courses.map(({ id }) => id));
+
+  const gone = new Set<string>(
+    known.courses.flatMap(({ id, subjectId }) =>
+      subjectId === undefined && !named.has(id) ? [id] : [],
+    ),
+  );
+
+  const kept = without(known, () => true);
+
+  return {
+    ...kept,
+    courses: kept.courses.filter(({ id }) => !gone.has(id)),
+    offerings: kept.offerings.filter(({ courseId }) => !gone.has(courseId)),
+    links: kept.links.filter(({ id }) => !gone.has(id)),
+  };
+};
+
+/**
  * What the next run builds on: the state from today on (`SchoolImport.ahead`), a lesson's text
  * only as a stock phrase, as it is published, and no diagnostics.
  */
@@ -1139,13 +1164,13 @@ const leased = Effect.fn("ImportRun.leased")(function* (
     ),
   );
 
-  // A school's first publish shows its own snapshot: lessons only dark runs saw never were rows,
-  // and nothing published says they are there. A first publish writes a Stand, so later ones see it.
+  // A school's first publish shows its own snapshot (`ownSnapshot`). It writes a Stand, so later
+  // ones see it.
   const first = profile.publish && Option.isNone(yield* Schools.importStatus(school));
 
   const projection = Projection.project({
     profile,
-    previous: first ? without(known, () => true) : known,
+    previous: first ? ownSnapshot(known, result) : known,
     result,
     pending,
     today: window.start,

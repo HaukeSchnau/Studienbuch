@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { SchoolYear } from "@stu/core";
 import { RecordedWebUntis } from "../infra/webuntis/RecordedWebUntis.ts";
 import { NamedSchoolTesting } from "./corpus/NamedSchoolTesting.ts";
@@ -8,6 +9,7 @@ import type { Policy } from "./corpus/Policy.ts";
 import { TinySchool } from "./evaluation/TinySchool.ts";
 import { ImportIds } from "./ImportIds.ts";
 import { ImportTesting } from "./ImportTesting.ts";
+import type { SchoolProfile } from "./profiles/SchoolProfile.ts";
 import { SchoolImport } from "./SchoolImport.ts";
 
 const { list, object, planted } = NamedSchoolTesting;
@@ -306,7 +308,15 @@ describe("NaiveImport", () => {
       teachers: ["LE"],
       courses: { "?/11.1+12/LE": joint },
     },
-  ])("$name", ({ shownBy112, subject, teachers, courses }) =>
+    {
+      name: "files an outing under the course its classes join, when the profile says they join it",
+      shownBy112: true,
+      subject: false,
+      teachers: ["LF"],
+      infJoined: true,
+      courses: { "INF/11.1+12": { ...joint, joined: true } },
+    },
+  ])("$name", ({ shownBy112, subject, teachers, infJoined, courses }) =>
     Effect.gen(function* () {
       // As WebUntis shows the joint `INF` lesson: each class's view lists the other class only.
       const kopplung = [
@@ -348,7 +358,16 @@ describe("NaiveImport", () => {
         TinySchool.corpus,
       );
 
-      const { result } = yield* ImportTesting.naive(kopplung);
+      // A profile under which every `INF` entry is one its classes join.
+      const profile: SchoolProfile.SchoolProfile = {
+        ...TinySchool.profile,
+        entryKind: (entry) =>
+          infJoined === true && Option.contains(entry.subject, "INF")
+            ? "Joined"
+            : TinySchool.profile.entryKind(entry),
+      };
+
+      const { result } = yield* ImportTesting.naive(kopplung, { profile });
       const linksOf = (id: string) => result.links.find((link) => link.id === id)?.refs ?? [];
 
       // Per course: its lessons of that Wednesday by the entries they claim, the class views it

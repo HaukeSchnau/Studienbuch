@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "playwright/test";
+import { Waits } from "./src/device/Waits.ts";
 import { RunSchool } from "./src/school/RunSchool.ts";
 
 export default defineConfig({
@@ -7,13 +8,12 @@ export default defineConfig({
   // One browser at a time: CI runs beside the orchestrators on srv-2, and dev-hauke is shared.
   workers: 1,
   fullyParallel: false,
-  forbidOnly: process.env["CI"] !== undefined,
+  forbidOnly: Waits.ci,
   // No retries: a scenario that passes only on a second try is a failure to look at.
   retries: 0,
-  // A whole scenario, which signs up through the app. On a busy srv-2 the two-device one took over
-  // 90 s with every step in time; each step still fails on its own after `expect.timeout`.
-  timeout: 180_000,
-  expect: { timeout: 15_000 },
+  timeout: Waits.scenario,
+  globalTimeout: Waits.suite,
+  expect: { timeout: Waits.step },
   reporter: [["list"]],
   outputDir: "test-results",
   use: {
