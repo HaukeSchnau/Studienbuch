@@ -207,8 +207,8 @@ function PasskeyOffer({ email }: { readonly email: string }) {
         {/* A public computer starts no notebook key, so there is nothing to secure there yet. */}
         {offDevice ? null : (
           <Text variant="subhead" style={[styles.later, { color: color.inkSoft }]}>
-            Ohne Passkey ist dein Notizbuch noch nicht abgesichert und hängt nur an diesem Gerät.
-            Eine Notfallkarte erstellst du später im Profil unter „Notizbuch-Schlüssel“.
+            Ohne Passkey hängt dein Notizbuch an diesem Gerät. Im nächsten Schritt sicherst du es
+            mit einer Notfallkarte.
           </Text>
         )}
       </Form>

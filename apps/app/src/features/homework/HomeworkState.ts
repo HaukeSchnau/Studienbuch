@@ -1,4 +1,13 @@
-import { type CivilTime, Course, Enrollment, Homework, Notebook, Subject, Term } from "@stu/core";
+import {
+  type CivilTime,
+  Course,
+  Enrollment,
+  Grade,
+  Homework,
+  Notebook,
+  Subject,
+  Term,
+} from "@stu/core";
 import type { CourseChoice } from "@stu/domain-ui/homework/HomeworkForm";
 import type { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
@@ -65,8 +74,9 @@ const decode = {
   ),
 };
 
-// The first start shows refused course choices itself (OnboardingState).
-const shownElsewhere: ReadonlySet<string> = new Set([Enrollment.set.name]);
+// The first start shows refused course choices itself (OnboardingState), and Noten its grades
+// (GradesState).
+const shownElsewhere: ReadonlySet<string> = new Set([Enrollment.set.name, ...Grade.mutatorNames]);
 
 /** The device holds a handful of rows per table here, so each is read whole and picked in memory. */
 const read = Effect.gen(function* () {

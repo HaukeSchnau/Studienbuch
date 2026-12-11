@@ -74,42 +74,54 @@ const mean = (
     decimal(parts.reduce((total, { weight }) => total + weight, 0)),
   );
 
-/**
- * The mean of the confirmed Klausuren, each counting once, and the latest confirmed Mitarbeit,
- * mixed by the written share. A kind whose part of the share is 0 doesn't count.
- */
-const estimate = (
-  confirmed: ReadonlyArray<Grade>,
-  share: GradeRules.Share,
-): Option.Option<Estimate> => {
-  const written = Option.filter(
-    mean(
+/** What a course's confirmed grades give per kind, which an estimate mixes. */
+export interface Parts {
+  /** The mean of the Klausuren, each counting once. */
+  readonly written: Option.Option<BigDecimal.BigDecimal>;
+  /** The latest Mitarbeit. */
+  readonly oral: Option.Option<Grade>;
+}
+
+export const parts = (grades: ReadonlyArray<Grade>): Parts => {
+  const confirmed = grades.filter((grade) => grade.confirmed);
+
+  return {
+    written: mean(
       confirmed.flatMap((grade) =>
         grade.kind === "Written" ? [{ value: decimal(grade.value), weight: 1 }] : [],
       ),
     ),
-    () => share.ratio.written > 0,
-  );
+    oral: latest(confirmed, "Oral"),
+  };
+};
+
+/** The course's parts mixed by the written share. A kind whose part of the share is 0 doesn't count. */
+const estimate = (
+  grades: ReadonlyArray<Grade>,
+  share: GradeRules.Share,
+): Option.Option<Estimate> => {
+  const each = parts(grades);
+  const written = Option.filter(each.written, () => share.ratio.written > 0);
 
   const oral = Option.filter(
-    Option.map(latest(confirmed, "Oral"), (grade) => decimal(grade.value)),
+    Option.map(each.oral, (grade) => decimal(grade.value)),
     () => share.ratio.other > 0,
   );
 
-  const parts = [
+  const mixed = [
     ...Option.toArray(Option.map(written, (value) => ({ value, weight: share.ratio.written }))),
     ...Option.toArray(Option.map(oral, (value) => ({ value, weight: share.ratio.other }))),
   ];
 
   const from = Option.isNone(oral) ? "Written" : Option.isNone(written) ? "Oral" : "Both";
 
-  return Option.map(mean(parts), (value) => ({ value, from, share }));
+  return Option.map(mean(mixed), (value) => ({ value, from, share }));
 };
 
 /** A course's Stand from its grades in one term. */
 export const ofCourse = (grades: ReadonlyArray<Grade>, share: GradeRules.Share): Result => {
   const confirmed = grades.filter((grade) => grade.confirmed);
-  const estimated = estimate(confirmed, share);
+  const estimated = estimate(grades, share);
 
   return Option.match(latest(confirmed, "Overall"), {
     onNone: () =>

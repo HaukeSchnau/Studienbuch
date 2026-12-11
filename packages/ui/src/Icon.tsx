@@ -48,6 +48,22 @@ const glyphs = {
   ),
   /** A pulse line, for how this device runs. */
   pulse: stroked("M3 12h4l2.5-6 5 12 2.5-6h4"),
+  /** An "i" in a circle, for what the app is. */
+  info: stroked("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 11v5.5M12 7.75v.01"),
+  /** A speech bubble with an exclamation mark, legacy's feedback glyph. */
+  chat: stroked(
+    "M5.5 4.5h13a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H10l-4.5 3.5V16a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1zM12 7.5v3.5M12 13.25v.01",
+  ),
+  /** An envelope, for a mail to us. */
+  mail: stroked(
+    "M4.5 6h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM4 7l8 6 8-6",
+  ),
+  /** A page with lines, for a text such as the Impressum. */
+  document: stroked(
+    "M6.5 3.5h7l4 4v12a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1zM13.5 3.5v4h4M8.5 12h7M8.5 15.5h7",
+  ),
+  /** A shield, for the privacy notice. */
+  shield: stroked("M12 3.5l7 2.5v5.5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6zM9 12l2 2 4-4"),
 };
 
 export type IconName = keyof typeof glyphs;

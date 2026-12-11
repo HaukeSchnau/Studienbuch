@@ -53,9 +53,9 @@ const slowKeychain = Effect.gen(function* () {
         if (!armed || name !== "root-key") return Effect.succeed(read);
         armed = false;
 
-        return Effect.as(
-          Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(released)),
-          read,
+        return Deferred.succeed(reached, undefined).pipe(
+          Effect.andThen(Deferred.await(released)),
+          Effect.as(read),
         );
       }),
     set: (name, value) => Effect.sync(() => void stored.set(name, value)),

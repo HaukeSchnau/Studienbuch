@@ -10,20 +10,24 @@ import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { Links } from "../../ui/Links.ts";
 import { SettingsGroup, SettingsRow, type SettingsRowProps } from "../../ui/SettingsRow.tsx";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { DeleteAccountButton } from "../account/DeleteAccountButton.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
+import { AppLockRow } from "../app-lock/AppLockRow.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { keyReasonOf } from "../keys/KeysUi.tsx";
 import type { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
+import { Feedback } from "./Feedback.ts";
 import { Profile } from "./Profile.ts";
 
 /**
- * "Profil", D83's slim profile: who the student is, the notebook's key, the way to the diagnostics,
- * and signing out or deleting the account. Settings that have no feature yet stay out.
+ * "Profil", D83's slim profile: who the student is, the notebook's key, the app lock and the app's
+ * own pages (about, feedback, diagnostics), and signing out or deleting the account. Settings that
+ * have no feature yet stay out.
  */
 export function ProfileScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -33,6 +37,7 @@ export function ProfileScreen() {
 }
 
 function AccountProfile({ accountId }: { readonly accountId: string }) {
+  const router = useRouter();
   const { color } = Theme.useTheme();
   const reading = useAtomValue(OnboardingState.reading(accountId));
 
@@ -55,6 +60,23 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
         <NotebookKeyRow accountId={accountId} />
       </SettingsGroup>
       <SettingsGroup title="App">
+        <AppLockRow accountId={accountId} />
+        <SettingsRow
+          icon="info"
+          tint="blue"
+          seed={1}
+          title="Über die App"
+          detail="Version, Lizenzen, Impressum und Datenschutz"
+          onPress={() => router.push("/ueber")}
+        />
+        <SettingsRow
+          icon="chat"
+          tint="amber"
+          seed={3}
+          title="Feedback"
+          detail={`Per E-Mail an ${Links.email}`}
+          onPress={() => Links.open(Feedback.mail)}
+        />
         <DiagnosticsRow accountId={accountId} />
       </SettingsGroup>
       <View style={styles.actions}>
@@ -168,7 +190,7 @@ function keyRow(summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>)
         ? { title, detail: "Abgesichert, auch ohne dieses Gerät" }
         : {
             title: "Notizbuch nicht abgesichert",
-            detail: "Geht dieses Gerät verloren, sind deine Hausaufgaben weg.",
+            detail: "Geht dieses Gerät verloren, sind deine Noten und Hausaufgaben weg.",
             attention: true,
           },
   });

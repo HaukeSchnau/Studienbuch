@@ -67,8 +67,8 @@ export interface Mutation {
 /**
  * Why a command never entered the outbox: the mutator's own refusal, a `Tx` error, a space the
  * device doesn't know or a role that may not write there, arguments its codec refuses, a bound of
- * `Bounds` the server would refuse it for, a sealed row larger than the server stores, or a sealed
- * row the device can't open.
+ * `Bounds` the server would refuse it for, a sealed row larger than the server stores, a sealed
+ * row the device can't open, or one under the id of another encrypted table's row.
  */
 export type MutateError<E> =
   | E
@@ -78,7 +78,7 @@ export type MutateError<E> =
   | Refusal.InvalidArgs
   | Refusal.TooLarge
   | Refusal.BadEnvelope
-  | Refusal.Unreadable;
+  | Refusal.Device;
 
 export interface Status {
   /** Whether the engine has a connection to the server. */
@@ -304,7 +304,8 @@ export const make = Effect.fnUntraced(function* (
 
   /** Tells the supervisor that a command waits. */
   const writes = yield* PubSub.sliding<void>(1);
-  const refreshes = yield* Queue.unbounded<Deferred.Deferred<void>>();
+  const refreshes = yield* Queue.unbounded<Deferred.Deferred<Option.Option<Supervisor.Progress>>>();
+  const progress = yield* SubscriptionRef.make(Supervisor.noProgress);
   // A closed engine answers no refresh, so a refresh ends when it closes.
   const closed = yield* Deferred.make<void>();
   yield* Effect.addFinalizer(() => Deferred.succeed(closed, undefined));
@@ -400,7 +401,8 @@ export const make = Effect.fnUntraced(function* (
 
     // A sealed command keeps its rows as drafts for the push, which seals them. The server checks
     // the bounds on their number and ids first and the size of each sealed row later.
-    const writes = entry.mode === "Seal" ? yield* Sealing.drafts(rows, Outbox.lastWriter) : null;
+    const writes =
+      entry.mode === "Seal" ? yield* Sealing.drafts(definition, rows, Outbox.lastWriter) : null;
 
     if (writes !== null) {
       yield* withinBounds(
@@ -772,6 +774,7 @@ export const make = Effect.fnUntraced(function* (
     lifecycle,
     writes: Stream.fromPubSub(writes),
     refreshes: Stream.fromQueue(refreshes),
+    progress,
     offline,
     report: (connection) =>
       SubscriptionRef.update(status, (current) => ({ ...current, connection })),
@@ -790,11 +793,8 @@ export const make = Effect.fnUntraced(function* (
     replicate,
     unlock,
     setOffline: (latched) => SubscriptionRef.set(offline, latched),
-    refresh: Effect.flatMap(Deferred.make<void>(), (done) =>
-      Effect.andThen(
-        Queue.offer(refreshes, done),
-        Effect.raceFirst(Deferred.await(done), Deferred.await(closed)),
-      ),
+    refresh: Supervisor.refresh(progress, (answer) => Queue.offer(refreshes, answer)).pipe(
+      Effect.raceFirst(Deferred.await(closed)),
     ),
     status: { get: SubscriptionRef.get(status), changes: SubscriptionRef.changes(status) },
   });

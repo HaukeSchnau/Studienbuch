@@ -402,6 +402,8 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
             ghostCourses: harness.ghostCourses,
             courseIdentity: Struct.omit(harness.courseIdentity, ["subjects"]),
             hiddenDays: 0,
+            // The store holds nothing before the first night.
+            earlier: { days: 0, students: 0 },
           });
 
           // The second night takes no Kurswahl: it keeps the first night's.
@@ -756,8 +758,9 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         const clock = yield* TestClock.make();
 
         const source = () =>
-          Layer.effect(WebUntisClient)(
-            Effect.andThen(Ref.set(connected, true), Effect.die("a connection")),
+          Ref.set(connected, true).pipe(
+            Effect.andThen(Effect.die("a connection")),
+            Layer.effect(WebUntisClient),
           );
 
         const run = yield* Effect.forkChild(
@@ -1105,6 +1108,38 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         }),
     );
 
+    // Both nights' windows lie within the recording, whose student views end on 29 November.
+    it.effect.each([
+      { name: "the store kept of the week before", lost: false, days: 5 },
+      // One student's stored day without its school day can't be read completely.
+      { name: "the store kept read completely", lost: true, days: 5 },
+    ])("a night judges with the students' views $name", ({ lost, days }) =>
+      Effect.gen(function* () {
+        const school = School.Id.make(lost ? "tiny-earlier-lost" : "tiny-earlier");
+        const sql = yield* SqlClient.SqlClient;
+        yield* runAt(DateTime.subtract(morning, { days: 7 }), options(school));
+
+        if (lost) {
+          yield* sql`
+            update source_version set body = jsonb_set(body, '{days}', '[]')
+            where school_id = ${school} and day = '2026-10-27'
+              and path = ${RecordedWebUntis.paths.entries(10, "STUDENT", 501)}
+          `;
+        }
+
+        yield* runAt(morning, options(school));
+
+        const earlier = (yield* selfChecks(school)).map((check) =>
+          check._tag === "Measured" ? check.earlier : check.reason,
+        );
+
+        expect(earlier).toEqual([
+          { days: 0, students: 0 },
+          { days, students: 8 },
+        ]);
+      }),
+    );
+
     it.effect("a device offline for six weeks loses the lessons more than 28 days past", () =>
       Effect.gen(function* () {
         const school = School.Id.make("tiny-offline");
@@ -1242,6 +1277,34 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
 
     // The live run is a daytime one, which creates no course, two days after the dark nightly run,
     // as beta's first publish is.
+    // An outing ahead in the dark checkpoint, at a first publish whose snapshot lacks it because
+    // WebUntis withdrew it, and at a daytime one, which offers no course, whose snapshot has it.
+    it.effect.each([
+      { name: "a first publish writes no outing's course its snapshot lacks", has: false },
+      { name: "a daytime first publish writes the outing's course its snapshot has", has: true },
+    ])("$name", ({ has }) =>
+      Effect.gen(function* () {
+        const school = `tiny-first-outing-${has}`;
+        const outing = ImportIds.course(School.Id.make(school), "?/11.1/LZ");
+        const dark = options(school, { profile: { ...options(school).profile, publish: false } });
+
+        yield* runAt(morning, { ...dark, source: recorded(withOuting) });
+
+        const live = yield* runAt(
+          minutesAfter(10),
+          options(school, {
+            nightly: !has,
+            source: recorded(has ? withOuting : TinySchool.corpus),
+          }),
+        );
+
+        expect({
+          live: live.outcome,
+          published: (yield* published(school)).some((line) => line.includes(outing)),
+        }).toEqual({ live: "Published", published: has });
+      }),
+    );
+
     it.effect(
       "a dark run keeps its checkpoint and writes no row, and a live run builds on it",
       () =>
@@ -1296,6 +1359,7 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
               "Closure",
               "Course",
               "CourseOffering",
+              "Exam",
               "ImportStatus",
               "Lesson",
               "Room",
