@@ -12,8 +12,8 @@ Urbs learns of the breach (AVV template § 7(1)). As the app's manufacturer, Urb
 actively exploited vulnerabilities and severe incidents under the Cyber Resilience Act, whose
 Art. 14 applies since 11 September 2026 (CRA Art. 71(2)). Studienbuch is not on the market while
 only testers use it. Treat it as in scope from the first access code a pupil uses, which makes it
-available in the course of a commercial activity, paid or free (CRA Art. 3(22)). Art. 14 then
-applies although the rest of the CRA starts later (Art. 69(3)).
+available in the course of a commercial activity, paid or free (CRA Art. 3(22)). The rest of the CRA applies only from 11 December 2027
+(Art. 71(2)), but Art. 14 covers products placed on the market before then too (Art. 69(3)).
 
 The examples name beta, which holds a school's data today. Production uses its own service name.
 The legacy app has [its own section](#the-legacy-app). Urbs UG's internal incident runbook, which
@@ -23,14 +23,15 @@ pending are [at the end](#pending-decisions).
 ## The first hour
 
 1. **Write down the time** you learned of it, how, and from whom or which alert. Every deadline
-   below counts from that time. Open the [incident record](#the-incident-record) with it.
+   below counts from that time. Put it in your message to the Geschäftsführer
+   (step 2), and open the [incident record](#the-incident-record) with it once you may.
 2. **Tell the Geschäftsführer of Urbs UG**, who decides. Urbs has no deputy. Send a message in a T3
    thread, which pushes to their phone, and post in the fleet's Telegram alert chat. If there is no
-   answer, keep trying and record each attempt. The clocks still run, and a late notice still goes,
+   answer, keep trying and note each attempt. The clocks still run, and a late notice still goes,
    with its reasons (as Art. 33(1) asks of a late notification). Every other write in this page
    needs the Geschäftsführer's go, as every change to srv-2 does (AGENTS.md, "The four ways to
-   hurt yourself"). Until [pending decision 4](#pending-decisions) is made, steps 1 and 7 need it too,
-   although they only add files to the incident folder.
+   hurt yourself"). Until [pending decision 4](#pending-decisions) is made, so does creating the incident
+   folder and writing the record and the evidence into it.
 3. **Tell the Urbs legal thread the incident id**, so it mirrors the record into Urbs UG's
    internal incident log without personal data (GDPR Art. 33(5), AVV § 7(2)).
 4. **Decide which kind it is** ([What counts](#what-counts-as-an-incident)). One event can be all
@@ -104,13 +105,13 @@ be told (Art. 34(3)(a) exempts data rendered unintelligible, such as by encrypti
 
 ## Who is told, by when
 
-| Who                                                                                                        | When                                                                                                                                                                                    | What                                                                                                                                  | Channel                                                                                                                                            | Source                                                     |
-| ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| The Geschäftsführer of Urbs UG                                                                             | At once                                                                                                                                                                                 | Everything you know                                                                                                                   | A T3 thread message and the fleet's Telegram alert chat                                                                                            | This page                                                  |
-| Each school whose data is affected: the contact and the data protection officer in its AVV's Anlage 3      | Without undue delay, at most 24 hours after Urbs learned of the breach                                                                                                                  | What Art. 33(3) lists, as far as known; the rest as it becomes known                                                                  | Email to both, which records the time, and a call to the contact at the same moment. A call alone isn't enough. Template B of the internal runbook | Art. 33(2), AVV § 7(1)                                     |
-| CERT-Bund at the BSI, the CSIRT coordinating for Hamburg, where Urbs has its main establishment, and ENISA | Early warning within 24 hours; notification within 72 hours; final report 14 days after a fix or mitigation is available (vulnerability) or one month after the notification (incident) | Art. 14(2) or 14(4), points (a) to (c). Template D of the internal runbook                                                            | ENISA's single reporting platform, <https://portal.cra-srp.enisa.europa.eu/>, with an EU Login. If it is down: certbund@bsi.bund.de                | CRA Art. 14(1) to (4), 14(7); BSIG § 5(3) sentence 2 no. 6 |
-| The users affected                                                                                         | In a timely manner, after the school has been told, unless waiting raises the risk to users                                                                                             | The vulnerability or incident, and what users can do about it. Not whose data it touched: that is the school's decision under Art. 34 | In the app: a banner and the release notes                                                                                                         | CRA Art. 14(8)                                             |
-| The HmbBfDI, for data Urbs controls itself (the website)                                                   | Without undue delay and, where feasible, within 72 hours, with reasons if later; not if the breach is unlikely to result in a risk                                                      | What Art. 33(3) lists. If the risk is high, Urbs also tells the people affected                                                       | Its form at <https://datenschutz-hamburg.de/service-information/datenpanne-melden>. The form's PDF summary is the receipt                          | Art. 33(1), 34(1)                                          |
+| Who                                                                                                                  | When                                                                                                                                                                                    | What                                                                                                                                  | Channel                                                                                                                                            | Source                                                     |
+| -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| The Geschäftsführer of Urbs UG                                                                                       | At once                                                                                                                                                                                 | Everything you know                                                                                                                   | A T3 thread message and the fleet's Telegram alert chat                                                                                            | This page                                                  |
+| Each school whose data is affected: the contact and the data protection officer in its AVV's Anlage 3                | Without undue delay, at most 24 hours after Urbs learned of the breach                                                                                                                  | What Art. 33(3) lists, as far as known; the rest as it becomes known                                                                  | Email to both, which records the time, and a call to the contact at the same moment. A call alone isn't enough. Template B of the internal runbook | Art. 33(2), AVV § 7(1)                                     |
+| CERT-Bund at the BSI, Germany's CSIRT designated as coordinator (Urbs's main establishment is in Hamburg), and ENISA | Early warning within 24 hours; notification within 72 hours; final report 14 days after a fix or mitigation is available (vulnerability) or one month after the notification (incident) | Art. 14(2) or 14(4), points (a) to (c). Template D of the internal runbook                                                            | ENISA's single reporting platform, <https://portal.cra-srp.enisa.europa.eu/>, with an EU Login. If it is down: certbund@bsi.bund.de                | CRA Art. 14(1) to (4), 14(7); BSIG § 5(3) sentence 2 no. 6 |
+| The users affected                                                                                                   | In a timely manner, after the school has been told, unless waiting raises the risk to users                                                                                             | The vulnerability or incident, and what users can do about it. Not whose data it touched: that is the school's decision under Art. 34 | In the app: a banner and the release notes                                                                                                         | CRA Art. 14(8)                                             |
+| The HmbBfDI, for data Urbs controls itself (the website)                                                             | Without undue delay and, where feasible, within 72 hours, with reasons if later; not if the breach is unlikely to result in a risk                                                      | What Art. 33(3) lists. If the risk is high, Urbs also tells the people affected                                                       | Its form at <https://datenschutz-hamburg.de/service-information/datenpanne-melden>. The form's PDF summary is the receipt                          | Art. 33(1), 34(1)                                          |
 
 The supervisory authority and the students hear about school data from the school, which is the
 controller (Art. 33(1), Art. 34). Urbs helps the school with both (GDPR Art. 28(3)(f)) and doesn't
@@ -131,7 +132,7 @@ clock starts once Urbs knows with reasonable certainty that Studienbuch's data w
 Guidelines 9/2022).
 
 Vulnerability reports will reach Urbs through `/.well-known/security.txt` on beta.studienbuch.app
-and studienbuch.app, with `Contact: mailto:info@urbs.one`. Neither site serves it yet (checked
+and studienbuch.app, with `Contact: mailto:info@urbs.one`, `Preferred-Languages: de, en` and an `Expires` date. Neither site serves it yet (checked
 11.12.2026). Urbs reads that mailbox weekly, which is too slow for an exploited flaw, so Urbs
 plans an alias that pushes to the Geschäftsführer's phone. The clocks start when Urbs learns of a
 report, not when someone sends it.
@@ -171,8 +172,9 @@ Each lever writes to production and needs the Geschäftsführer's go.
 - **Rotate a leaked secret:** replace it in fleet's SOPS under `projects/studienbuch/<stage>/`, and
   redeploy beta. A leaked WebUntis password is the school's to change.
 - **End sessions:** no console command ends one account's sessions or all of them yet. It must
-  exist before the first pupil uses an access code (AVV § 7(2), GDPR Art. 32). Until then, taking
-  beta offline is the only way to end them all.
+  exist before the first pupil uses an access code (AVV § 7(2), GDPR Art. 32). Until then, rotating `AUTH_SECRET`, as above, ends every
+  session, because every bearer token carries its signature: each device signs in again, and codes
+  already mailed stop working. Taking beta offline only blocks sessions while it is down.
 
 ## Evidence without plaintext
 
@@ -217,27 +219,37 @@ already (Art. 14 since 11 September 2026). For it, Urbs is the controller, not a
 - CRA reports go as for the new app.
 
 The legacy server holds the data and answers the API, outside fleet. srv-2's Caddy serves the
-legacy web app at `studienbuch-app.schnau.dev`, proxied from studienbuch.app, and keeps its
-access logs for 9 days. They hold IP addresses, so copy only the days of the incident into the
-incident folder:
+legacy web app at `studienbuch-app.schnau.dev`, proxied from studienbuch.app. It keeps the access
+logs at most 9 days (fleet's `caddy-access-logs` realizer), so copy them within a week. They hold
+IP addresses, so copy only the incident's days. Each rotated file is named for the UTC day after
+the entries it holds, and today's entries are in the file without a date:
 
 ```sh
-ssh srv-2 "sudo -n cp /var/log/caddy/access-studienbuch-app.schnau.dev-<YYYY-MM-DD>* \
+# For an incident on <day> (UTC), copy the file named for <day + 1>:
+ssh srv-2 "sudo -n cp /var/log/caddy/access-studienbuch-app.schnau.dev-<day + 1, YYYY-MM-DD>T* \
+  /root/incidents/<incident id>/"
+# If the incident reaches today:
+ssh srv-2 "sudo -n cp /var/log/caddy/access-studienbuch-app.schnau.dev.log \
   /root/incidents/<incident id>/"
 ```
 
 ## Pending decisions
 
-Each waits on the Geschäftsführer of Urbs UG and comes with Urbs UG's recommendation. Until one
-is made, the page works without it.
+Each waits on the Geschäftsführer of Urbs UG. Items 1 to 3 come with Urbs UG's recommendation, and
+item 4 with none. Each says what the operator does until it is made.
 
-1. **A first notice without the Geschäftsführer.** If the Geschäftsführer hasn't answered by 20
-   hours after the incident's time, the Urbs legal thread sends a facts-only first notice to the
+1. **A first notice without the Geschäftsführer.** If the Geschäftsführer hasn't answered 20
+   hours after the time in step 1, the Urbs legal thread sends a facts-only first notice to the
    school's Anlage 3 contact from template B. Urbs recommends yes: missing the AVV's 24 hours
-   breaches the contract.
-2. **A mobile number in Anlage 3** for the school only. Urbs recommends yes.
+   breaches the contract. Until it is decided, no notice goes without the Geschäftsführer: keep
+   trying under step 2, and the notice goes late, with its reasons.
+2. **A mobile number in Anlage 3**, for the school only. Urbs recommends yes. Until it is decided,
+   the school reaches Urbs through the contact Anlage 3 names.
 3. **An EU Login with MFA for ENISA's reporting platform**, made now rather than during an
-   incident. The BSI asks for no registration in advance. Urbs recommends making it now.
+   incident. The BSI asks for no registration in advance. Urbs recommends making it now. Until it
+   exists, make one during the incident, or report to certbund@bsi.bund.de.
 4. **Writing the incident folder without waiting for a go.** Creating `/root/incidents/<incident
    id>/` and writing the record and the log export there is an exception to AGENTS.md's rule that
-   every write on srv-2 needs a go at the time. Legally it is fine (AVV § 8(2)).
+   every write on srv-2 needs a go at the time. Legally it is fine (AVV § 8(2)). Until it is
+   decided, wait for the Geschäftsführer's go (step 2), and keep the time and notes in your
+   message to them.
