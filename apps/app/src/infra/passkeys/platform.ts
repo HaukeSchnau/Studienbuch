@@ -97,7 +97,7 @@ export const layer = Layer.effect(Passkeys.Authenticator)(
           Effect.flatMap(answered),
           Effect.map(({ clientExtensionResults, response, ...credential }) => ({
             credential: { ...credential, response: { ...response }, clientExtensionResults: {} },
-            prf: bytes(clientExtensionResults.prf?.results?.first),
+            prf: Passkeys.assertedPrf(bytes(clientExtensionResults.prf?.results?.first)),
           })),
         ),
       available: Effect.sync(() => Passkey.isSupported()),
