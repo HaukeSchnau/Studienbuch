@@ -54,6 +54,7 @@ catalog:
   expo-constants: 58.0.13
   expo-font: 58.0.10
   expo-linking: 58.0.14
+  expo-local-authentication: 58.0.2
   expo-router: 58.0.27
   expo-secure-store: 58.0.2
   expo-splash-screen: 58.0.11
@@ -167,6 +168,12 @@ patchedDependencies:
   # Delete the first part once upstream PR #11155 or #11981 ships, the second once upstream uses
   # `name` for both.
   "@better-auth/passkey@1.7.14": patches/@better-auth__passkey@1.7.14.patch
+  # A web worker that fails before it says "ready" (its script can't load offline without the
+  # service worker's copy) makes the client restart through a variable it hasn't assigned yet: an
+  # uncaught ReferenceError, and the database never opens. The patch fails that open instead.
+  # `database.browser.test.ts` hangs without it. Upstream 4.2.1 still has the bug; delete the patch
+  # once a release fails the open itself.
+  "@effect/sql-sqlite-wasm@4.0.7": patches/@effect__sql-sqlite-wasm@4.0.7.patch
   # Expo Router ignores `experiments.baseUrl` while NODE_ENV is development (expo/expo#47701), so
   # behind the dev server's front door `/app/...` matched no route and links left `/app`. The patch
   # is upstream's fix, expo/expo#49236: apply the base URL in every mode, as release builds do.
