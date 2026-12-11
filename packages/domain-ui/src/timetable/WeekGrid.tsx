@@ -290,7 +290,7 @@ function LessonCell({
               maxFontSizeMultiplier={maxScale}
               numberOfLines={1}
               ellipsizeMode="clip"
-              style={[styles.soft, { color: ink }]}
+              style={{ color: ink }}
             >
               {row.text === "" ? " " : row.text}
             </Text>
@@ -377,7 +377,7 @@ function WideDetails({ cell }: { readonly cell: WeekItem.Cell }) {
       maxFontSizeMultiplier={maxScale}
       numberOfLines={1}
       ellipsizeMode="clip"
-      style={[styles.soft, styles.onFill]}
+      style={styles.onFill}
     >
       {ordered.map(({ named, key }, index) => (
         <Text key={key} variant="footnote" maxFontSizeMultiplier={maxScale} style={styles.onFill}>
@@ -399,7 +399,7 @@ function WideDetails({ cell }: { readonly cell: WeekItem.Cell }) {
               <Text
                 variant="footnote"
                 maxFontSizeMultiplier={maxScale}
-                style={[styles.onFill, styles.struck, styles.was]}
+                style={[styles.onFill, styles.struck]}
               >
                 {named.was}
               </Text>
@@ -488,9 +488,7 @@ const styles = StyleSheet.create({
   // cell's 12 sp, lost in bold text of the same red; iOS and browsers draw about 1 pt. Once Android
   // draws that too, textDecorationLine can return. 56% is the middle of Nunito's x-height.
   strike: { position: "absolute", left: 0, right: 0, top: "56%", height: 1, marginTop: -0.5 },
-  soft: { opacity: 0.92 },
   onFill: { color: "#FFFFFF" },
-  was: { opacity: 0.75 },
   note: { position: "absolute" },
   notePaper: {
     paddingHorizontal: Tokens.space.xs,

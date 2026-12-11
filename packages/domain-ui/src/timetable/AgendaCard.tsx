@@ -24,7 +24,7 @@ export interface AgendaCardProps {
 
 /**
  * Legacy's "Das steht heute an:" card: a row per lesson with its subject's marker, past lessons
- * dimmed with a tick, the running one green with the minutes left, a yellow note on a change,
+ * grey with a tick, the running one green with the minutes left, a yellow note on a change,
  * Entfall struck through in red (D76), an amber pill on a lesson with an exam, and a navy pill on
  * one with homework due.
  */
@@ -95,7 +95,7 @@ function Lesson({
       <View style={past ? styles.dim : undefined}>
         <SubjectMarker mark={lesson.mark} size={marker} />
       </View>
-      <View style={[styles.text, past ? styles.dim : null]}>
+      <View style={styles.text}>
         {running && lesson.remaining !== undefined ? (
           <View style={styles.running}>
             <View style={[styles.dot, { backgroundColor: color.accent }]} />
@@ -108,14 +108,15 @@ function Lesson({
             {lesson.time}
           </Text>
         )}
-        <Text variant="title3" style={{ color: color.accent }}>
+        <Text variant="title3">
           <Text
             variant="title3"
-            style={
+            style={[
+              past ? { color: color.inkSoft } : null,
               lesson.off === undefined
-                ? undefined
-                : [styles.struck, { textDecorationColor: color.danger }]
-            }
+                ? null
+                : [styles.struck, { textDecorationColor: color.danger }],
+            ]}
           >
             {lesson.subject}
           </Text>
@@ -211,6 +212,7 @@ const styles = StyleSheet.create({
   italic: { fontStyle: "italic" },
   pressable: { cursor: "pointer" },
   text: { flex: 1, minWidth: 0, gap: 1 },
+  // Only the art: opacity would take the text below 4.5:1, so a past subject greys by colour.
   dim: { opacity: 0.5 },
   running: { flexDirection: "row", alignItems: "center", gap: Tokens.space.xs },
   dot: { width: 8, height: 8, borderRadius: 4 },

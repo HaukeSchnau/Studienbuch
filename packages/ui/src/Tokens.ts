@@ -36,8 +36,8 @@ const light = {
   heroEdge: "#3B7FD9",
   // The hand-drawn underline under a greeting on the hero.
   heroUnderline: "#CFE3FF",
-  // The homework panel. Only large text sits on it.
-  panel: "#3B7FD9",
+  // The homework panel. White text on it reads 4.7:1, so "Alle" can be small.
+  panel: "#3674C7",
   panelCard: "#203755",
   panelTitle: "#3CC233",
   // A due date that has passed, on a panel card.
@@ -46,7 +46,7 @@ const light = {
   panelSoft: "#C9D6E8",
   // The darker wave across the panel, legacy's AufgabenClipper (the panel under 10 % black). It
   // reaches the panel's bottom, so it is also the colour below it.
-  panelFold: "#3572C3",
+  panelFold: "#3168B3",
   // Navy, the homework panel's colour on a card: the "Hausaufgabe offen" pill on a lesson.
   homework: "#203755",
   onHomework: "#FFFFFF",
@@ -55,6 +55,9 @@ const light = {
   blobBlue: "#76A6E5",
   // The old web's grey pill field on a white card, and its focus and error rings.
   fieldFill: "rgba(229, 229, 229, 0.6)",
+  // A text field's outline: 3:1 against the card and the field's fill, so an empty field shows
+  // where it is (WCAG 1.4.11). The hairline is too faint for that.
+  fieldEdge: "#7F8B9C",
   fieldRing: "rgba(59, 127, 217, 0.4)",
   fieldRingInvalid: "rgba(164, 43, 51, 0.3)",
 } as const;
@@ -98,6 +101,7 @@ const dark = {
   blobGreen: "#1F5A1B",
   blobBlue: "#1E4170",
   fieldFill: "rgba(255, 255, 255, 0.07)",
+  fieldEdge: "#6B7787",
   fieldRing: "rgba(119, 173, 245, 0.45)",
   fieldRingInvalid: "rgba(242, 151, 155, 0.4)",
 } as const satisfies Palette;
