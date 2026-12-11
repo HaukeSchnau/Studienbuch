@@ -8,7 +8,9 @@ Confidence: established
 
 Once a browser has opened the web app online, it opens again without network, from `/app`,
 `/app/`, a deep link or a new `?device=`, and shows the data it keeps locally. A tab still running
-the release before a deploy keeps loading the rest of that release.
+the release before a deploy keeps loading the rest of that release. A tab that opened the app
+online opens every screen after the network goes, even in a browser without a service worker, such
+as a private window in Firefox or a school browser that blocks it.
 
 ## Example
 
@@ -25,6 +27,10 @@ Given a tab runs release A and the server deploys release B
 When that tab moves to a screen it hasn't loaded yet
 Then the screen loads from release A, and the next start shows release B
 
+Given a browser without a service worker opened `/app/` online and signed in
+When the network is gone and the student moves to a screen the tab hasn't shown yet
+Then that screen opens
+
 ## Evidence contract
 
 | Outcome                               | Executable evidence                                                                       |
@@ -36,6 +42,7 @@ Then the screen loads from release A, and the next start shows release B
 | Offline start after a failed install  | After a first install lost one file and one more online start, the app opens offline      |
 | Older tab across a deploy             | After a deploy, the old tab opens a route it hadn't loaded, with no failed chunk request  |
 | Online starts get the current release | With the network up, a start after a deploy runs release B                                |
+| Screens without a service worker      | With service workers blocked, a tab gone offline opens each tab and Diagnose              |
 
 ## State
 
