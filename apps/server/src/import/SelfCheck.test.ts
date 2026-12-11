@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { CivilTime, Course } from "@stu/core";
+import { CivilTime, Course, SchoolYear } from "@stu/core";
 import * as Effect from "effect/Effect";
 import { RecordedWebUntis } from "../infra/webuntis/RecordedWebUntis.ts";
 import { Metrics } from "./evaluation/Metrics.ts";
@@ -11,6 +11,8 @@ import { ImportTesting } from "./ImportTesting.ts";
 import { SchoolProfile } from "./profiles/SchoolProfile.ts";
 import { SchoolImport } from "./SchoolImport.ts";
 import { SelfCheck } from "./SelfCheck.ts";
+
+const thisYear = SchoolYear.Id.make("2026");
 
 const { morning, today } = ImportTesting;
 
@@ -190,7 +192,7 @@ describe("SelfCheck", () => {
     Effect.gen(function* () {
       const input = yield* night;
       const first = SelfCheck.score(input);
-      const de = ImportIds.course(TinySchool.profile.id, "DE/11.1");
+      const de = ImportIds.course(TinySchool.profile.id, thisYear, "DE/11.1");
       const split = Course.Id.make("split-de");
 
       const moved = input.lessons.filter(
@@ -236,7 +238,7 @@ describe("SelfCheck", () => {
       Effect.gen(function* () {
         const input = yield* night;
         const first = SelfCheck.score(input);
-        const de = ImportIds.course(TinySchool.profile.id, "DE/11.1");
+        const de = ImportIds.course(TinySchool.profile.id, thisYear, "DE/11.1");
         const event = Course.Id.make("event-11.1");
 
         const moved = input.lessons.filter(
