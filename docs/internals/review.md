@@ -30,7 +30,7 @@ srv-2 is different. Previews, beta and later prod share it, and separate users, 
 
 ## Architecture and Effect
 
-AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/import-boundaries` enforces the package boundaries it knows, and `vp run check:atlas` proves only that the paths and ADR numbers the atlas names exist. Review checks the rest:
+AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/import-boundaries` enforces the package boundaries it knows, and `vp run check:atlas` proves only that the paths and ADR numbers the atlas names exist, and that no two ADRs share a number. Review checks the rest:
 
 - Read the diff's new imports against the [atlas](../architecture/atlas.html). A dependency the atlas doesn't draw, or one that points against its direction, is a finding.
 - A PR that adds a module, moves a responsibility or adds a data flow and leaves the atlas as it was is a finding. So is a box or arrow the atlas still draws after the PR removed its code.
