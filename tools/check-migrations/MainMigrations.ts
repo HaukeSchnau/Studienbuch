@@ -1,5 +1,5 @@
-// The server's migrations on main and in this tree. Main comes from Gitea, not from this branch's
-// base, because a sibling may have merged since. Calder's pull-request jobs reach the public
+// The server's and the device's migrations on main and in this tree. Main comes from Gitea, not
+// from this branch's base, because a sibling may have merged since. Calder's pull-request jobs reach the public
 // repository through the egress allowlist (infra `modules/features/calder/nixos.nix`).
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -9,12 +9,16 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import * as Schema from "effect/Schema";
-import drizzle from "../../apps/server/drizzle.config.ts";
+import server from "../../apps/server/drizzle.config.ts";
 
 import { MigrationOrder } from "./MigrationOrder.ts";
 
 export const root = NodePath.resolve(import.meta.dirname, "../..");
-export const folder = NodePath.join("apps/server", drizzle.out ?? "migrations");
+export const serverFolder = NodePath.join("apps/server", server.out ?? "migrations");
+
+// `out` of apps/app/drizzle.config.ts. Node warns when it imports that file: Metro's config makes
+// apps/app a CommonJS package.
+export const deviceFolder = "apps/app/src/infra/sqlite/migrations";
 
 const repository = "https://git.schnau.dev/api/v1/repos/schnau/Studienbuch";
 
@@ -101,43 +105,114 @@ export const deployed = Effect.fn("MainMigrations.deployed")(
   Effect.provide(FetchHttpClient.layer),
 );
 
-/** The migration folders on main, and the name and snapshot id of the newest. */
-const readMain = Effect.gen(function* () {
-  const entries = yield* get(`contents/${folder}?ref=main`).pipe(Effect.flatMap(decodeEntries));
-  const names = entries.flatMap(({ name, type }) => (type === "dir" ? [name] : []));
-  const name = names.toSorted().at(-1);
+/**
+ * Of `names`, main's migrations in `folder` this tree lacks, those `head` never had: they merged
+ * after this branch left main. Gitea doesn't know a local revision; then the answer is `null`.
+ */
+export const landedSince = Effect.fn("MainMigrations.landedSince")(
+  function* (folder: string, head: string, names: ReadonlyArray<string>) {
+    if (names.length === 0) return new Set<string>();
+    const known = yield* HttpClient.get(`${repository}/git/commits/${head}`);
 
-  if (name === undefined) return { names, newest: null };
+    if (known.status === 404) return null;
+    yield* HttpClientResponse.filterStatusOk(known);
 
-  const { id } = yield* get(`raw/${folder}/${name}/snapshot.json?ref=main`).pipe(
-    Effect.flatMap(HttpIncomingMessage.schemaBodyJson(SnapshotJson)),
+    const since = yield* Effect.forEach(
+      names,
+      Effect.fnUntraced(function* (name) {
+        const [added] = yield* decoded(
+          `commits?sha=main&path=${folder}/${name}/migration.sql&limit=1&stat=false&files=false`,
+          Commits,
+        );
+
+        return added === undefined || (yield* contains(head, added.sha)) ? [] : [name];
+      }),
+      { concurrency: 4 },
+    );
+
+    return new Set(since.flat());
+  },
+  Effect.timeout("60 seconds"),
+  Effect.provide(FetchHttpClient.layer),
+);
+
+/** The migration folders on main. */
+const mainNames = (folder: string) =>
+  get(`contents/${folder}?ref=main`).pipe(
+    Effect.flatMap(decodeEntries),
+    Effect.map((entries) => entries.flatMap(({ name, type }) => (type === "dir" ? [name] : []))),
   );
 
-  return { names, newest: { name, id } };
-}).pipe(Effect.timeout("30 seconds"), Effect.provide(FetchHttpClient.layer));
+/** The migration folders on main, and the name and snapshot id of the newest. */
+const readMain = Effect.fn("MainMigrations.readMain")(
+  function* (folder: string) {
+    const names = yield* mainNames(folder);
+    const name = names.toSorted().at(-1);
 
-const path = (name: string, file: string) => NodePath.join(root, folder, name, file);
+    if (name === undefined) return { names, newest: null };
+
+    const { id } = yield* get(`raw/${folder}/${name}/snapshot.json?ref=main`).pipe(
+      Effect.flatMap(HttpIncomingMessage.schemaBodyJson(SnapshotJson)),
+    );
+
+    return { names, newest: { name, id } };
+  },
+  Effect.timeout("30 seconds"),
+  Effect.provide(FetchHttpClient.layer),
+);
+
+/** Each migration on main by name, with its SQL. */
+export const mainSql = (folder: string) =>
+  mainNames(folder).pipe(
+    Effect.flatMap((names) =>
+      Effect.forEach(
+        names,
+        (name) =>
+          get(`raw/${folder}/${name}/migration.sql?ref=main`).pipe(
+            Effect.flatMap((response) => response.text),
+            Effect.map((sql) => [name, sql] as const),
+          ),
+        { concurrency: 8 },
+      ),
+    ),
+    Effect.map((entries) => new Map(entries)),
+    Effect.timeout("60 seconds"),
+    Effect.provide(FetchHttpClient.layer),
+  );
+
+const path = (folder: string, name: string, file: string) =>
+  NodePath.join(root, folder, name, file);
 
 /** This tree's migration folders. */
-export const readLocal = () =>
+export const readLocal = (folder: string) =>
   NodeFS.readdirSync(NodePath.join(root, folder)).filter((name) =>
-    NodeFS.existsSync(path(name, "migration.sql")),
+    NodeFS.existsSync(path(folder, name, "migration.sql")),
   );
 
-export const readSql = (name: string) => NodeFS.readFileSync(path(name, "migration.sql"), "utf8");
+export const readSql = (folder: string, name: string) =>
+  NodeFS.readFileSync(path(folder, name, "migration.sql"), "utf8");
 
-const readSnapshot = (name: string): MigrationOrder.Snapshot => ({
+const readSnapshot = (folder: string, name: string): MigrationOrder.Snapshot => ({
   name,
-  ...decodeSnapshotFile(NodeFS.readFileSync(path(name, "snapshot.json"), "utf8")),
+  ...decodeSnapshotFile(NodeFS.readFileSync(path(folder, name, "snapshot.json"), "utf8")),
 });
 
 /** Main's newest, this tree's migrations, those it adds to main's, and whether they follow it. */
-export const read = Effect.map(readMain, ({ names, newest }) => {
-  const onMain = new Set(names);
-  const local = readLocal();
-  const added = local.filter((name) => !onMain.has(name)).toSorted();
+export const read = (folder: string) =>
+  Effect.map(readMain(folder), ({ names, newest }) => {
+    const onMain = new Set(names);
+    const local = readLocal(folder);
+    const added = local.filter((name) => !onMain.has(name)).toSorted();
 
-  return { newest, local, added, ...MigrationOrder.follow(added.map(readSnapshot), newest) };
-});
+    return {
+      newest,
+      local,
+      added,
+      ...MigrationOrder.follow(
+        added.map((name) => readSnapshot(folder, name)),
+        newest,
+      ),
+    };
+  });
 
 export * as MainMigrations from "./MainMigrations.ts";

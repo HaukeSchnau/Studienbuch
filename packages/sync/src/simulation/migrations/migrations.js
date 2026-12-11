@@ -4,6 +4,7 @@ import m0000 from "./20261029082019_device/migration.sql";
 import m0001 from "./20261029143404_sealed/migration.sql";
 import m0002 from "./20261111164531_profile/migration.sql";
 import m0003 from "./20261211013724_pin/migration.sql";
+import m0004 from "./20261211214751_views_from_code/migration.sql";
 
 export default {
   migrations: {
@@ -11,5 +12,6 @@ export default {
     "20261029143404_sealed": m0001,
     "20261111164531_profile": m0002,
     "20261211013724_pin": m0003,
+    "20261211214751_views_from_code": m0004,
   },
 };

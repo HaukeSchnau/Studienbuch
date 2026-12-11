@@ -6,7 +6,7 @@ import type { Sync } from "../definition/Sync.ts";
 import { Command } from "../protocol/Command.ts";
 import { Devices } from "./fixture/Devices.ts";
 import { Notes } from "./fixture/Notes.ts";
-import type { Outbox } from "./Outbox.ts";
+import { Outbox } from "./Outbox.ts";
 import { Rebase } from "./Rebase.ts";
 
 /** The server's rows as the device last pulled them, and one row it holds unopened. */
@@ -149,5 +149,62 @@ describe("Rebase.holds", () => {
         }).pipe(Effect.provide(Devices.database(driver)), Effect.scoped),
       { concurrency: 1, discard: true },
     ),
+  );
+});
+
+describe("Rebase.replay", () => {
+  // As after a rollback: a newer build queued these offline, with the drafts its run left.
+  const drafted: ReadonlyArray<Outbox.Draft> = [
+    {
+      space: "nb-lena",
+      table: "Note",
+      id: "n1",
+      data: `{"done":true,"title":"Neu"}`,
+      base: Command.AtVersion.make({ version: 3 }),
+    },
+  ];
+
+  const newer = {
+    "a mutator this build lacks": { ...rename("n1", "Neu"), name: "note.archive" },
+    "a newer version of a mutator this build has": {
+      ...rename("n1", "Neu"),
+      version: Notes.rename.version + 1,
+    },
+  } satisfies Record<string, Outbox.Command>;
+
+  it.effect(
+    "runs this build's commands on a newer build's drafts, and keeps them for the push",
+    () =>
+      Effect.forEach(
+        Devices.drivers.flatMap((driver) =>
+          Object.entries(newer).map(([name, command]) => [driver, name, command] as const),
+        ),
+        ([driver, name, command]) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const at = `${driver}: ${name}`;
+            yield* pulled;
+            yield* Outbox.start("client-a");
+            yield* Outbox.append({ ...command, writes: drafted });
+            // The student renames the note again on this build.
+            yield* Outbox.append(rename("n1", "Physik"));
+            yield* Rebase.replay(Notes.schema, Devices.actor);
+
+            // With drafts and no failure, `Sealing.seal` seals them rather than holding the push.
+            const [first, second] = yield* Outbox.pending;
+            expect([first?.writes, first?.failure], at).toEqual([drafted, null]);
+            expect(
+              second?.writes?.map((draft) => [JSON.parse(draft.data ?? "null"), draft.base]),
+              at,
+            ).toEqual([
+              [{ done: true, title: "Physik" }, Command.AfterMutation.make({ mutationId: 1 })],
+            ]);
+            expect(
+              yield* sql`select data from sync_row_view where space = 'nb-lena' and id = 'n1'`,
+              at,
+            ).toEqual([{ data: `{"done":true,"title":"Physik"}` }]);
+          }).pipe(Effect.provide(Devices.database(driver)), Effect.scoped),
+        { concurrency: 1, discard: true },
+      ),
   );
 });
