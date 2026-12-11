@@ -24,6 +24,12 @@ const withoutClass111 = planted(TinySchool.corpus, classes, (body) => {
   body.classes = list(body.classes).filter((each) => object(object(each).class).id !== 111);
 });
 
+/** The same without a recording of `11.1`'s view either, so a read of it fails. */
+const withoutView111 = {
+  ...withoutClass111,
+  reads: new Map([...withoutClass111.reads].filter(([path]) => path !== entriesOf(111))),
+};
+
 const thisWeek = { start: "2026-11-02", end: "2026-11-06" };
 const nextWeek = { start: "2026-11-09", end: "2026-11-13" };
 
@@ -549,24 +555,51 @@ describe("NaiveImport", () => {
     }),
   );
 
-  it.effect("keeps a class's lessons when the directory drops the class", () =>
+  it.effect("keeps a class's lessons while the directory drops it, without reading its view", () =>
     Effect.gen(function* () {
       const before = yield* ImportTesting.naive(TinySchool.corpus);
       const state = SchoolImport.apply(SchoolImport.empty, before.result);
-      const { result } = yield* ImportTesting.naive(withoutClass111, { previous: state });
+      const { result, log } = yield* ImportTesting.naive(withoutView111, { previous: state });
 
       const ofClass = (lessons: ReadonlyArray<SchoolImport.ImportedLesson>) =>
         lessons.filter(({ courseId }) => courseId === course("DE/11.1")).length;
 
-      // It is still read, and with no name to attribute them by, its entries go unattributed,
-      // so its days delete no lesson, Tuesday's included, when it has none.
+      // Its days delete no lesson, Tuesday's included, when it has none.
       assert.deepStrictEqual(
         {
-          unattributed: result.unattributed.some(({ ids }) => ids.includes(1100)),
+          unlisted: result.unlisted,
+          notCaptured: log.notCaptured,
           kept: ofClass(SchoolImport.apply(state, result).lessons),
           deletesItsEmptyTuesday: SchoolImport.deletes(result, "lessons", "2026-11-03"),
         },
-        { unattributed: true, kept: ofClass(state.lessons), deletesItsEmptyTuesday: false },
+        {
+          unlisted: [{ id: 111, since: "2026-11-02" }],
+          notCaptured: [],
+          kept: ofClass(state.lessons),
+          deletesItsEmptyTuesday: false,
+        },
+      );
+    }),
+  );
+
+  it.effect("keeps holding a dropped class once no link names it any more", () =>
+    Effect.gen(function* () {
+      const before = yield* ImportTesting.naive(TinySchool.corpus);
+      const state = SchoolImport.apply(SchoolImport.empty, before.result);
+
+      // As after a run that rebuilt its courses' links from the other classes' views alone.
+      const links = state.links.map((link) => ({
+        ...link,
+        refs: link.refs.filter((ref) => ref._tag !== "Resource" || ref.id !== 111),
+      }));
+
+      const { result } = yield* ImportTesting.naive(withoutClass111, {
+        previous: { ...state, links, unlisted: [{ id: 111, since: "2026-11-01" }] },
+      });
+
+      assert.deepStrictEqual(
+        { unlisted: result.unlisted, covers: lessonCovers(result) },
+        { unlisted: [{ id: 111, since: "2026-11-01" }], covers: [] },
       );
     }),
   );
@@ -585,7 +618,7 @@ describe("NaiveImport", () => {
         },
       });
 
-      assert.deepStrictEqual(result.unattributed, []);
+      assert.deepStrictEqual(result.unlisted, []);
     }),
   );
 

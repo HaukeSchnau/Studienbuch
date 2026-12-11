@@ -479,11 +479,12 @@ const readSnapshot = Effect.fn("ImportRun.readSnapshot")(function* (input: {
 
   if (classes === undefined || Option.isNone(classes) || Option.isNone(yearStart)) return done;
 
-  const views = Plan.classes({
+  const { views } = Plan.classes({
     profile,
     previous,
     directory: classes.value.classes.map((each) => each.class),
     schoolYear: ImportIds.schoolYear(yearStart.value),
+    today: input.window.start,
   });
 
   // Each view takes a request at least, so a plan larger than what is left can't complete.

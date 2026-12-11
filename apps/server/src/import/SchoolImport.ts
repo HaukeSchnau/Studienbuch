@@ -17,7 +17,7 @@ import { Ids } from "@stu/sync";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
-import type * as Effect from "effect/Effect";
+import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
@@ -171,6 +171,12 @@ export const Unattributed = Schema.Struct({ date: Day, ids: Schema.Array(Schema.
 /** Something the import noticed, such as a read that failed. Ids and codes only, never content. */
 export const Diagnostic = Schema.Struct({ code: Schema.String, detail: Schema.String });
 
+/**
+ * A class the import knew this school year that the class directory no longer lists, by its
+ * WebUntis id, and the day a run first found it missing (`Plan.classes`).
+ */
+export const UnlistedClass = Schema.Struct({ id: Schema.Int, since: Day });
+
 /** Rows in all but name, which the projection maps onto the School and Course spaces. */
 export const ImportResult = Schema.Struct({
   schoolYears: Schema.Array(ImportedSchoolYear),
@@ -186,6 +192,8 @@ export const ImportResult = Schema.Struct({
   rooms: Schema.Array(ImportedRoom),
   weeks: Schema.Array(ImportedWeek),
   links: Schema.Array(ProviderLink),
+  /** Carried into the next run as the run left it. Checkpoints older than it had none. */
+  unlisted: Schema.Array(UnlistedClass).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   /** This run's own, never carried into the next. */
   covers: Schema.Array(Coverage),
   /** This run's own, never carried into the next. */
@@ -209,6 +217,7 @@ export const empty: ImportResult = {
   rooms: [],
   weeks: [],
   links: [],
+  unlisted: [],
   covers: [],
   unattributed: [],
   diagnostics: [],
@@ -382,6 +391,7 @@ export const apply = (state: ImportResult, result: ImportResult): ImportResult =
     ...kept,
     weeks,
     links: byId(state.links, result.links).filter((link) => rowIds.has(link.id)),
+    unlisted: result.unlisted,
     covers: [],
     unattributed: [],
     diagnostics: result.diagnostics,

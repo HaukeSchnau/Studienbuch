@@ -75,20 +75,23 @@ const held = (reading: Deferred.Deferred<void>, release: Deferred.Deferred<void>
       ),
   );
 
-/** The view of `12` fails, as one resource of a batch can. */
-const failingTwelve = withBatch(
-  (client) => (input, batchOptions) =>
-    input.resources.includes(112)
-      ? Effect.succeed([
-          {
-            resource: 112,
-            result: Result.fail(
-              TransportError.make({ method: "GET", path: "timetable", message: "unavailable" }),
-            ),
-          },
-        ])
-      : client.timetable.getEntriesForResources(input, batchOptions),
-);
+/** The view of the class `resource` fails, as one resource of a batch can. */
+const failingClass = (resource: number) =>
+  withBatch(
+    (client) => (input, batchOptions) =>
+      input.resourceType === "CLASS" && input.resources.includes(resource)
+        ? Effect.succeed([
+            {
+              resource,
+              result: Result.fail(
+                TransportError.make({ method: "GET", path: "timetable", message: "unavailable" }),
+              ),
+            },
+          ])
+        : client.timetable.getEntriesForResources(input, batchOptions),
+  );
+
+const failingTwelve = failingClass(112);
 
 /** The view of `12` answers without days and with WebUntis's error, as a partial answer can. */
 const erringTwelve = withBatch(
@@ -195,6 +198,21 @@ const idsOf = (school: string, table: "Lesson" | "Closure") =>
     `,
   ).pipe(Effect.map((rows) => new Set(rows.map(({ id }) => id))));
 
+/** The dates of the school's lessons, by id. */
+const lessonsOf = (school: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ readonly id: string; readonly date: string }>`
+      select r.id, r.data->>'date' as date
+      from sync_row r join space s on s.id = r.space_id
+      where s.parent_id = ${school} and r.tbl = 'Lesson' and r.data is not null
+    `,
+  ).pipe(Effect.map((rows) => new Map(rows.map(({ id, date }) => [id, date]))));
+
+/** The dates of the lessons of `before` that `after` lacks. */
+const removedFrom = (before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>) =>
+  [...before].flatMap(([id, date]) => (after.has(id) ? [] : [date])).toSorted();
+
 const checkpoint = (school: string) =>
   Effect.flatMap(
     SqlClient.SqlClient,
@@ -295,6 +313,15 @@ const throughJanuary = (corpus: Corpus.Corpus): Corpus.Corpus => ({
     ]),
   ),
 });
+
+/** The invented school with `11.1` gone from the class directory. */
+const withoutClass111 = planted(
+  TinySchool.corpus,
+  RecordedWebUntis.paths.filter(10, "CLASS"),
+  (body) => {
+    body.classes = list(body.classes).filter((each) => object(object(each).class).id !== 111);
+  },
+);
 
 /** `11.1`'s outing on 11 November under `LZ`, who teaches the class nothing else. */
 const withOuting = planted(TinySchool.corpus, entriesOf(111), (body) => {
@@ -572,39 +599,92 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
       }),
     );
 
-    it.effect("deletes nothing when the directory drops a class for two runs", () =>
+    it.effect("deletes nothing while the directory drops a class for less than two days", () =>
       Effect.gen(function* () {
         const school = "tiny-dropped";
-
-        const withoutClass = planted(
-          TinySchool.corpus,
-          RecordedWebUntis.paths.filter(10, "CLASS"),
-          (body) => {
-            body.classes = list(body.classes).filter(
-              (each) => object(object(each).class).id !== 111,
-            );
-          },
+        const source = recorded(throughJanuary(withoutClass111));
+        yield* runAt(
+          morning,
+          options(school, { source: recorded(throughJanuary(TinySchool.corpus)) }),
         );
 
-        yield* runAt(morning, options(school));
-        const before = yield* idsOf(school, "Lesson");
+        const before = yield* lessonsOf(school);
+        const second = yield* runAt(minutesAfter(10), options(school, { source }));
+        const third = yield* runAt(minutesAfter(20), options(school, { source }));
 
-        const second = yield* runAt(
-          minutesAfter(10),
-          options(school, { source: recorded(withoutClass) }),
+        // Tuesday at 22:00 at the school, the last run before the bound.
+        const tuesday = DateTime.add(morning, { days: 1, hours: 16 });
+        const fourth = yield* runAt(tuesday, options(school, { source }));
+
+        const fifth = yield* runAt(
+          DateTime.add(tuesday, { minutes: 10 }),
+          options(school, { source }),
         );
 
-        const third = yield* runAt(
-          minutesAfter(20),
-          options(school, { source: recorded(withoutClass) }),
-        );
-
-        const after = yield* idsOf(school, "Lesson");
+        const after = yield* lessonsOf(school);
+        const ran = [second, third, fourth, fifth];
 
         expect({
-          runs: [second.outcome, third.outcome, third.report.unplanned],
-          removed: [...before].filter((id) => !after.has(id)),
-        }).toEqual({ runs: ["Published", "Published", []], removed: [] });
+          runs: ran.map(({ outcome, report }) => [outcome, report.unplanned.length]),
+          removed: removedFrom(before, after),
+        }).toEqual({ runs: ran.map(() => ["Published", 0]), removed: [] });
+      }),
+    );
+
+    it.effect("publishes when the directory drops a class whose view fails", () =>
+      Effect.gen(function* () {
+        const school = "tiny-dropped-failing";
+        yield* runAt(morning, options(school));
+
+        const dropped = yield* runAt(
+          minutesAfter(10),
+          options(school, { source: recorded(withoutClass111, failingClass(111)) }),
+        );
+
+        expect([dropped.outcome, dropped.report.failures]).toEqual(["Published", {}]);
+      }),
+    );
+
+    it.effect("from two days after the directory drops a class, lessons WebUntis removed go", () =>
+      Effect.gen(function* () {
+        // `12`'s Tuesday of W46 empties on Wednesday, 4 November, while `11.1`'s view answers.
+        const emptied = planted(withoutClass111, entriesOf(112), (body) => {
+          dayOf(body, "2026-11-10").gridEntries = [];
+        });
+
+        /** The dates of the lessons the runs of Wednesday remove. */
+        const removedBy = Effect.fn("ImportRunTest.removedBy")(function* (
+          school: string,
+          wednesday: Corpus.Corpus,
+        ) {
+          const start = recorded(throughJanuary(TinySchool.corpus));
+          yield* runAt(morning, options(school, { source: start }));
+          const dropped = recorded(throughJanuary(withoutClass111));
+          yield* runAt(minutesAfter(10), options(school, { source: dropped }));
+          const before = yield* lessonsOf(school);
+
+          for (const minutes of [0, 10]) {
+            yield* runAt(
+              DateTime.add(morning, { days: 2, minutes }),
+              options(school, { source: recorded(throughJanuary(wednesday)) }),
+            );
+          }
+
+          return removedFrom(before, yield* lessonsOf(school));
+        });
+
+        const unchanged = yield* removedBy("tiny-dropped-unchanged", withoutClass111);
+        const changed = yield* removedBy("tiny-dropped-changed", emptied);
+
+        const onTuesday = (dates: ReadonlyArray<string>) =>
+          dates.filter((date) => date === "2026-11-10").length;
+
+        // `11.1`'s own lessons from Wednesday on go in both, and `12`'s two of that Tuesday too.
+        expect({
+          dropped: unchanged.length > 0 && unchanged.every((date) => date >= "2026-11-04"),
+          more: changed.length - unchanged.length,
+          moreOnTuesday: onTuesday(changed) - onTuesday(unchanged),
+        }).toEqual({ dropped: true, more: 2, moreOnTuesday: 2 });
       }),
     );
 

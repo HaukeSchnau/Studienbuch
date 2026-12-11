@@ -223,7 +223,15 @@ export const layer = Layer.effect(SchoolImport.Service)(
       const gradeLevelOf = (name: string) =>
         SchoolProfile.gradeLevelRead(profile, profile.classify(name));
 
-      const classIds = Plan.classes({ profile, previous, directory: classes, schoolYear: yearId });
+      const plan = Plan.classes({
+        profile,
+        previous,
+        directory: classes,
+        schoolYear: yearId,
+        today: window.start,
+      });
+
+      const classIds = plan.views;
 
       if (!Arr.isArrayNonEmpty(classIds))
         return yield* failed("the school has no classes to read")();
@@ -360,11 +368,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
        * Keeps the entry of `group`'s view until every week is read, since which course it is of
        * depends on the others, or says the read can't count as complete.
        */
-      const observe = (
-        day: TimetableEntryDay,
-        group: string | undefined,
-        entry: TimetableEntry,
-      ): boolean => {
+      const observe = (day: TimetableEntryDay, group: string, entry: TimetableEntry): boolean => {
         const date = day.date.slice(0, 10);
         const ids = WebUntisEntry.ids(entry);
         const start = WebUntisEntry.timeOfDay(entry.duration.start);
@@ -376,29 +380,26 @@ export const layer = Layer.effect(SchoolImport.Service)(
           return false;
         }
 
-        if (group === undefined) unattributedEntry(date, ids);
-        else {
-          const subject = Option.fromUndefinedOr(WebUntisEntry.names(entry, "SUBJECT").current[0]);
-          const ofFamily = CourseKey.familyOf(subject, entry, group);
-          const copy = `${ofFamily.family}\n${date}\n${ids.join("+")}`;
+        const subject = Option.fromUndefinedOr(WebUntisEntry.names(entry, "SUBJECT").current[0]);
+        const ofFamily = CourseKey.familyOf(subject, entry, group);
+        const copy = `${ofFamily.family}\n${date}\n${ids.join("+")}`;
 
-          if (!copies.has(copy)) {
-            copies.add(copy);
+        if (!copies.has(copy)) {
+          copies.add(copy);
 
-            const teachers = WebUntisEntry.names(entry, "TEACHER").planned;
+          const teachers = WebUntisEntry.names(entry, "TEACHER").planned;
 
-            seen.push({
-              entry,
-              date,
-              ids,
-              start: start.value,
-              end: end.value,
-              subject,
-              ...ofFamily,
-              teachers,
-              kind: profile.entryKind({ subject, teachers }),
-            });
-          }
+          seen.push({
+            entry,
+            date,
+            ids,
+            start: start.value,
+            end: end.value,
+            subject,
+            ...ofFamily,
+            teachers,
+            kind: profile.entryKind({ subject, teachers }),
+          });
         }
 
         return true;
@@ -475,35 +476,27 @@ export const layer = Layer.effect(SchoolImport.Service)(
 
         // A read is complete when WebUntis answered with no error, showed every weekday of the
         // range for the class asked for, under the name the directory gives it, and every entry
-        // was read. Only then may its days replace stored lessons. A class the directory no longer
-        // lists has no name to attribute its entries by.
+        // was read. Only then may its days replace stored lessons.
         const unread: Array<number> = [];
         const answered: Array<ReadonlySet<string>> = [];
 
         for (const { resource, result } of results) {
           const days = Result.isSuccess(result) ? result.success.days : [];
-          const group = classNames.get(resource);
 
           const named = days.filter(
             (day) =>
               day.resourceType === "CLASS" &&
               day.resource.id === resource &&
-              (group === undefined || day.resource.shortName === group) &&
+              day.resource.shortName === classNames.get(resource) &&
               week.start <= day.date.slice(0, 10) &&
               day.date.slice(0, 10) <= week.end,
           );
 
           const added = named.flatMap((day) =>
-            day.gridEntries.map((entry) => observe(day, group, entry)),
+            day.gridEntries.map((entry) => observe(day, day.resource.shortName, entry)),
           );
 
           answered.push(new Set(named.map((day) => day.date.slice(0, 10))));
-
-          // Even an empty day of such a class may hide a lesson we can't name, so none of its
-          // days deletes one.
-          if (group === undefined) {
-            unattributed.push(...named.map((day) => ({ date: day.date.slice(0, 10), ids: [] })));
-          }
 
           if (
             Result.isFailure(result) ||
@@ -524,8 +517,9 @@ export const layer = Layer.effect(SchoolImport.Service)(
           })),
         );
 
-        // Only the days every class answered, so a weekend no view showed deletes nothing.
-        if (unread.length === 0) {
+        // Only the days every class answered, so a weekend no view showed deletes nothing, and
+        // none while a class the directory dropped lately may hold lessons the run can't read.
+        if (unread.length === 0 && !plan.held) {
           covers.push(
             ...runsOf(week.days, (day) => answered.every((each) => each.has(day))).map((run) => ({
               rows: "lessons" as const,
@@ -736,6 +730,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
           ...teachers.map(({ id }) => ({ id: teacherId(id), refs: [resource("TEACHER", id)] })),
           ...rooms.map(({ id }) => ({ id: roomId(id), refs: [resource("ROOM", id)] })),
         ],
+        unlisted: plan.unlisted,
         covers,
         unattributed,
         diagnostics,
