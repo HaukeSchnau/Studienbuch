@@ -1,7 +1,7 @@
 /**
  * The name a signed-in device gives itself in the notebook, such as "iPhone" or "Chrome auf
  * macOS", so "Geräte" on the student's other devices can tell them apart. It is encrypted, so the
- * server knows a device only by its session's id and times (ADR 0033).
+ * server knows a device only by its session's id and times (ADR 0039).
  */
 import { Ids, Sync, Tx } from "@stu/sync";
 import * as Effect from "effect/Effect";

@@ -1,5 +1,5 @@
 /**
- * "Geräte" on the server: an account's devices are its sessions (ADR 0033). Removing one ends its
+ * "Geräte" on the server: an account's devices are its sessions (ADR 0039). Removing one ends its
  * session as a deletion would (`Deletion.endSessions`), so the device wipes itself when it comes
  * back.
  */

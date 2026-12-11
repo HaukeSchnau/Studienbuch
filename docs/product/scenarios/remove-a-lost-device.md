@@ -38,5 +38,5 @@ Side effects: None beyond the run's own school and account
 
 ## Sources
 
-- `recovery.md`, "Lost device", and ADR 0033
+- `recovery.md`, "Lost device", and ADR 0039
 - AGENTS.md, "Hit every surface" (offline, two devices, reverse states)

@@ -375,7 +375,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
       }),
     );
 
-    // "Geräte" (ADR 0033): Tom lists his devices on his laptop and removes the phone he lost. The
+    // "Geräte" (ADR 0039): Tom lists his devices on his laptop and removes the phone he lost. The
     // phone's session ends, and it learns why when it comes back, also as the release before
     // `endedBy` asks. Nobody removes a device of another account, or their own.
     it.effect("removes another device of the account, which wipes itself when it comes back", () =>
