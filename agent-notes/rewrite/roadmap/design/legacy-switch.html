@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Legacy data at the switch</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --fg: var(--foreground, CanvasText);
+    --mute: var(--muted-foreground, color-mix(in srgb, CanvasText 60%, Canvas));
+    --line: var(--border, color-mix(in srgb, CanvasText 16%, Canvas));
+    --box: var(--card, color-mix(in srgb, CanvasText 4%, Canvas));
+    --ok: var(--success, #2f8f4e);
+    --warn: var(--warning, #b7791f);
+    --bad: var(--destructive, #c0392b);
+    --acc: var(--primary, #2563eb);
+    --acc-fg: var(--primary-foreground, #fff);
+    --r: var(--radius, 10px);
+    --mono: var(--font-mono, ui-monospace, monospace);
+  }
+  body { margin: 0; font-family: var(--font-sans, system-ui, sans-serif); color: var(--fg); line-height: 1.45; font-size: 15px; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  h2 { font-size: 16px; margin: 28px 0 10px; }
+  p { margin: 6px 0; }
+  .lead { font-size: 15px; }
+  .mute { color: var(--mute); font-size: 13px; }
+  code { font-family: var(--mono); font-size: 12.5px; }
+  .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+  .tile { background: var(--box); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; }
+  .tile h3 { margin: 0 0 4px; font-size: 14px; }
+  .chip { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; margin: 4px 0 6px; }
+  .chip.ok { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+  .chip.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+  .chip.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+  .tile p { font-size: 13px; margin: 2px 0; }
+  .tile code { overflow-wrap: anywhere; }
+  .server { margin-top: 10px; border: 1px dashed var(--line); border-radius: var(--r); padding: 10px 14px; font-size: 13px; }
+  .flow { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
+  .step { background: var(--box); border: 1px solid var(--line); border-radius: var(--r); padding: 10px; font-size: 13px; }
+  .step b { display: block; font-size: 12px; color: var(--mute); font-weight: 600; margin-bottom: 4px; }
+  .phone { margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 8px; font-size: 11.5px; background: Canvas; min-height: 96px; }
+  .phone .card { border: 1px solid var(--line); border-radius: 8px; padding: 6px; margin-top: 4px; }
+  .phone .btn { display: inline-block; margin-top: 6px; padding: 3px 8px; border-radius: 6px; background: var(--acc); color: var(--acc-fg); font-weight: 600; }
+  .phone .row { display: flex; gap: 6px; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 2px 0; }
+  .two { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .two .tile ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+  ol.time { list-style: none; padding: 0; margin: 0; border-left: 2px solid var(--line); }
+  ol.time li { position: relative; padding: 0 0 12px 16px; font-size: 13.5px; }
+  ol.time li::before { content: ""; position: absolute; left: -6px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--acc); }
+  ol.time li b { display: inline-block; min-width: 0; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; min-width: 520px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; }
+  td.pick { background: color-mix(in srgb, var(--ok) 10%, transparent); }
+  .q { background: var(--box); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; margin-bottom: 10px; }
+  .q h3 { margin: 0 0 4px; font-size: 14.5px; }
+  .q p { font-size: 13.5px; }
+  .q .opts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .q button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: Canvas; color: var(--fg); cursor: pointer; }
+  .q button.rec { background: var(--acc); color: var(--acc-fg); border-color: var(--acc); font-weight: 600; }
+  .q button:disabled { opacity: .55; cursor: default; }
+  .q .sent { font-size: 12.5px; color: var(--ok); margin-top: 6px; min-height: 1em; }
+</style>
+</head>
+<body>
+
+<h1>Legacy students' data at the switch</h1>
+<p class="lead"><b>No server holds it.</b> Homework, grades, absences, signatures and photos live only in the old app's SQLite file on the student's device. The rewrite can read that file in place, because it ships as the old app's next version, so the import needs no change to the old app and no server.</p>
+<p class="mute">Design: <code>design/legacy-switch.md</code>. Read-only research of legacy code and main; nothing touched legacy production or real data.</p>
+
+<h2>Where the data is</h2>
+<div class="grid">
+  <div class="tile">
+    <h3>Android</h3>
+    <span class="chip ok">in place</span>
+    <p><code>dev.schnau.studienbuch</code> 1.4.7, the same package the rewrite ships as. The store update keeps <code>app_flutter/</code>.</p>
+  </div>
+  <div class="tile">
+    <h3>iOS "IGS Lilienthal"</h3>
+    <span class="chip warn">Q2</span>
+    <p><code>de.haukeschnau.classMate</code> 1.4.3, Urbs team, the main user base. In place only if the rewrite ships as this record's next version.</p>
+  </div>
+  <div class="tile">
+    <h3>Web, studienbuch.app</h3>
+    <span class="chip warn">Q3, after M6.1</span>
+    <p>Flutter web since 13.08. The file sits in the browser's OPFS under that origin; the rewrite reads it once it runs there.</p>
+  </div>
+  <div class="tile">
+    <h3>Old Android</h3>
+    <span class="chip bad">unreachable</span>
+    <p><code>de.haukeschnau.class_mate</code> can't be updated. It keeps working offline as the student's archive.</p>
+  </div>
+</div>
+<div class="server"><b>Legacy server (Strato):</b> license keys with an activation time and no link to a person, teacher accounts, school data. Nothing to migrate, nothing to prove to it. It learns nothing from the import.</div>
+
+<h2>What a student sees</h2>
+<div class="flow">
+  <div class="step"><b>1 · Store update</b>The new app replaces the old one. Old files stay in the sandbox.</div>
+  <div class="step"><b>2 · Welcome</b>Needs a Zugangscode from the school.
+    <div class="phone">Willkommen<div class="card">Deine Einträge aus der alten App sind auf diesem Gerät. Du kannst sie übernehmen, sobald du angemeldet bist.</div></div>
+  </div>
+  <div class="step"><b>3 · Übersicht</b>After onboarding, a card.
+    <div class="phone"><div class="card"><b>Einträge aus der alten App</b><br>Sommer 2026: 12 Noten, 3 Fehlzeiten, 18 Hausaufgaben<br><span class="btn">Übernehmen</span></div></div>
+  </div>
+  <div class="step"><b>4 · Archive</b>Encrypted in the notebook, shows at once, offline too.
+    <div class="phone"><b>Aus der alten App</b><div class="row"><span>Mathematik · Klausur</span><span>11</span></div><div class="row"><span>Mathematik · Gesamtnote</span><span>10</span></div><div class="row"><span>Fehlzeit 03.03.</span><span>entschuldigt</span></div></div>
+  </div>
+  <div class="step"><b>5 · Confirmed</b>Once the server holds every entry, the app deletes the old files (and their copies in phone backups).</div>
+</div>
+
+<h2>Two steps</h2>
+<div class="two">
+  <div class="tile">
+    <h3>Step 1 · Archive, at the switch</h3>
+    <ul>
+      <li>Every legacy record becomes one encrypted <code>LegacyEntry</code>, in legacy's words, signatures redrawn in M4.3's format.</li>
+      <li>No course mapping, no scale question, nothing refused.</li>
+      <li>One local transaction (new <code>mutateAll</code>), so a crash leaves all or nothing.</li>
+      <li>A marker refuses the same source twice.</li>
+    </ul>
+  </div>
+  <div class="tile">
+    <h3>Step 2 · "In Noten übernehmen", later</h3>
+    <ul>
+      <li>Moves entries into live grades, Fehlzeiten and homework where the school data has the term and course.</li>
+      <li>Course match by code, the student confirms every mapping.</li>
+      <li>Points only, no scale conversion (#248). Earlier years stay archived.</li>
+      <li>Needed at the switch only if it happens mid-year; otherwise it folds into M4.6.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>The switch, in order</h2>
+<ol class="time">
+  <li><b>Codes</b> reach every legacy student (pupils only after the AVV).</li>
+  <li><b>M6.1</b> studienbuch.app moves: <code>/api/*</code> still proxied to Strato, a self-unregistering service worker replaces legacy's, never <code>Clear-Site-Data: "storage"</code>.</li>
+  <li><b>Announce</b> four weeks ahead, through the school and the store's release notes.</li>
+  <li><b>M6.2</b> store release with step 1. <b>This is what the import blocks.</b></li>
+  <li><b>M6.3</b> old API answers 410. Old apps keep their data and say "Vertretungen konnten nicht geladen werden."</li>
+</ol>
+
+<h2>How the student proves the data is theirs</h2>
+<div class="tablewrap">
+<table>
+  <tr><th></th><th>Legacy key</th><th>Code from old app</th><th>Export file</th><th>In place</th></tr>
+  <tr><td>Unlocks</td><td>nothing</td><td>an upload that doesn't exist</td><td>the file</td><td class="pick">the file the old app wrote</td></tr>
+  <tr><td>Old app changes</td><td>none</td><td>Flutter release</td><td>Flutter release</td><td class="pick">none</td></tr>
+  <tr><td>Server cost</td><td>key list from production</td><td>endpoint and storage</td><td>none</td><td class="pick">none</td></tr>
+  <tr><td>Student's steps</td><td>type key</td><td>export, code</td><td>export, find, pick</td><td class="pick">sign in, tap</td></tr>
+</table>
+</div>
+
+<h2>Questions</h2>
+<div id="questions"></div>
+
+<script>
+  const questions = [
+    { id: "Q1", title: "Import at all?",
+      text: "Android's store update replaces the old app, so without an import the data vanishes from view there. The reader that prevents that is most of the work.",
+      options: [["Yes, step 1 at the switch", true], ["No import, tell students", false]] },
+    { id: "Q2", title: "iOS: ship the rewrite as the next version of \"IGS Lilienthal\"?",
+      text: "Then iOS works like Android, nothing changes in the old app, and the landing page's App Store link already points there. Revises D10 for iOS only. If no: no import on iOS; the old app stays as the archive.",
+      options: [["Yes, update IGS Lilienthal in place", true], ["No, keep dev.schnau.studienbuch", false]] },
+    { id: "Q3", title: "Web: read the old web app's storage on studienbuch.app?",
+      text: "One small adapter, working once M6.1 serves the rewrite on that origin.",
+      options: [["Yes", true], ["No, web users keep nothing", false]] },
+    { id: "Q4", title: "When: the start of school year 2027/28?",
+      text: "Every legacy record is then from a finished Halbjahr, so step 1 covers it and step 2 waits for M4.6. A switch on 1 February needs step 2 in the same release.",
+      options: [["Yes, start of 2027/28", true], ["Mid-year, 1 February", false]] },
+    { id: "Q5", title: "Old license keys as Zugangscodes?",
+      text: "A key proves nothing (any existing key checks as valid, keys were shared), and loading them needs a read of legacy production.",
+      options: [["No, the school hands out codes", true], ["Yes, accept old keys", false]] },
+  ];
+
+  const root = document.getElementById("questions");
+  for (const q of questions) {
+    const box = document.createElement("div");
+    box.className = "q";
+    box.innerHTML = `<h3>${q.id} · ${q.title}</h3><p>${q.text}</p><div class="opts"></div><div class="sent"></div>`;
+    const opts = box.querySelector(".opts");
+    const sent = box.querySelector(".sent");
+    for (const [label, recommended] of q.options) {
+      const button = document.createElement("button");
+      button.textContent = recommended ? label + " (recommended)" : label;
+      if (recommended) button.className = "rec";
+      button.addEventListener("click", () => {
+        const message = `Legacy switch ${q.id} (${q.title}): ${label}`;
+        try {
+          window.t3.send(message);
+          sent.textContent = "Sent.";
+          for (const each of opts.querySelectorAll("button")) each.disabled = true;
+        } catch (error) {
+          sent.textContent = "Couldn't send from here. Reply in the thread with: " + message;
+        }
+      });
+      opts.appendChild(button);
+    }
+    root.appendChild(box);
+  }
+</script>
+</body>
+</html>
