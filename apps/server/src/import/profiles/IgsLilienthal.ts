@@ -1,5 +1,5 @@
 /** IGS Lilienthal, the first school: its upper school is grades 11 to 13. */
-import { School } from "@stu/core";
+import { School, SchoolYear } from "@stu/core";
 import * as Cron from "effect/Cron";
 import * as Option from "effect/Option";
 import { SchoolProfile } from "./SchoolProfile.ts";
@@ -78,6 +78,7 @@ export const profile: SchoolProfile.SchoolProfile = {
     "Exkursion",
   ],
   entryKind,
+  calendar: SchoolYear.usual,
   weekLabel,
   // Since go 2 (D114). Until the school signs the AVV, only Hauke's own accounts are admitted.
   publish: true,

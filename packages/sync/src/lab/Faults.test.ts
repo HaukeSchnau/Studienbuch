@@ -360,4 +360,31 @@ describe("Faults on the simulated network", () => {
       yield* Deferred.await(serverEnded);
     }),
   );
+
+  // The socket's close failed only the calls in flight then. One the latency still holds meets
+  // the closed socket later, and would wait for an answer forever.
+  it.effect("a call made after the network went away fails, as on the closed socket", () =>
+    Effect.gen(function* () {
+      const { client, connection, faults, network, pull } = yield* harness;
+      const ended = yield* Deferred.make<boolean>();
+
+      yield* faults.setLatency(Duration.millis(300));
+      yield* network.sever("a");
+      yield* connection.closed;
+      yield* TestClock.adjust(Duration.seconds(1));
+
+      yield* Effect.forkChild(
+        client["Sync.pull"](pull).pipe(
+          Effect.matchEffect({
+            onFailure: (error) => Deferred.succeed(ended, error === Faults.dropped),
+            onSuccess: () => Deferred.succeed(ended, false),
+          }),
+        ),
+      );
+      yield* TestClock.adjust(Duration.seconds(1));
+
+      expect(yield* Deferred.isDone(ended)).toBe(true);
+      expect(yield* Deferred.await(ended)).toBe(true);
+    }),
+  );
 });

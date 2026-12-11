@@ -238,6 +238,10 @@ const removalsOf = (
 
   const expired = Retention.expired(input.today);
 
+  const unlabelled = new Set(
+    result.weeks.flatMap(({ week, label }) => (label === undefined ? [week] : [])),
+  );
+
   const removals: Schools.Removals = {
     today: input.today,
     // An expired lesson goes with its change, whatever the snapshot says.
@@ -249,6 +253,8 @@ const removalsOf = (
 
       return today <= date && !refusedExams.has(id) && SchoolImport.deletes(result, "exams", date);
     },
+    // A week the run read keeps no label the profile no longer gives it.
+    weekLabel: ({ id }) => unlabelled.has(id),
     // A closure WebUntis still lists may lose the dates it no longer names, when the holiday read
     // covers all of them.
     closureDates: ({ id, row }) => {
@@ -443,14 +449,16 @@ export const project = (input: Input): Projection => {
     weekLabels: tableOf(
       WeekLabel.Row,
       state.weeks.flatMap(({ week, label }) =>
-        Option.match(ImportIds.weekLabel(week), {
-          onNone: () => {
-            rejected.push({ table: WeekLabel.Row.name, id: week });
+        label === undefined
+          ? []
+          : Option.match(ImportIds.weekLabel(week), {
+              onNone: () => {
+                rejected.push({ table: WeekLabel.Row.name, id: week });
 
-            return [];
-          },
-          onSome: (id) => [[id, { label }] as const],
-        }),
+                return [];
+              },
+              onSome: (id) => [[id, { label }] as const],
+            }),
       ),
       rejected,
     ),

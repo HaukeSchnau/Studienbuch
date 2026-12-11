@@ -110,16 +110,23 @@ const changedRecord = (original: AccountKey.Record, patch: Partial<AccountKey.Re
 describe("verify", () => {
   it.effect("refuses a record whose sealing key changed or can't be sealed to", () =>
     Effect.gen(function* () {
-      const { keys2, record1 } = yield* chain;
+      const { keys0, keys1, keys2, record0, record1 } = yield* chain;
       const lowOrder = record1.sealingKey.slice();
       lowOrder.fill(0, 1184);
+
+      // Signed and linked like a real record, so only the sealing key's check can refuse it.
+      const unsealable = yield* AccountKey.record(
+        { ...keys1, sealingKey: lowOrder },
+        { keys: keys0, record: record0 },
+      );
 
       assert.deepStrictEqual(
         [
           yield* AccountKey.verify(changedRecord(record1, { sealingKey: keys2.sealingKey })),
-          yield* AccountKey.verify(changedRecord(record1, { sealingKey: lowOrder })),
+          yield* AccountKey.verifySignatures(unsealable, record0),
+          yield* AccountKey.verify(unsealable, record0),
         ],
-        [false, false],
+        [false, true, false],
       );
     }).pipe(Effect.provide(TestCrypto.layer("AccountKey.test"))),
   );

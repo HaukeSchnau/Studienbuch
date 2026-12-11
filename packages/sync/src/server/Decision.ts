@@ -53,40 +53,50 @@ export interface Locked {
   readonly role: string | null;
 }
 
+/** A locked space as stored, before its kind is looked up. */
+export interface LockedRow {
+  readonly kind: string;
+  readonly version: number;
+  readonly keyEpoch: number | null;
+  readonly role: string | null;
+}
+
 /**
- * Locks the spaces in sorted order, so two commands never deadlock and read, check and write
+ * Locks the spaces in sorted order, so two writers never deadlock and read, check and write
  * happen under one lock. A space that doesn't exist is missing from the result.
  */
-export const lock = Effect.fn("Decision.lock")(function* (
+export const lockRows = Effect.fn("Decision.lockRows")(function* (
   account: string,
   spaces: ReadonlyArray<string>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const definition = yield* SyncSchema.Service;
-  const locked = new Map<string, Locked>();
+  const locked = new Map<string, LockedRow>();
 
   for (const space of [...new Set(spaces)].sort()) {
-    const [row] = yield* sql<{
-      readonly kind: string;
-      readonly version: number;
-      readonly keyEpoch: number | null;
-      readonly role: string | null;
-    }>`
+    const [row] = yield* sql<LockedRow>`
       select s.kind, s.version::float8 as version, s.key_epoch as "keyEpoch", m.role
       from space s left join space_member m on m.space_id = s.id and m.account_id = ${account}
       where s.id = ${space}
       for no key update of s
     `;
 
-    if (row === undefined) continue;
+    if (row !== undefined) locked.set(space, row);
+  }
+
+  return locked;
+});
+
+/** `lockRows` for a command, with each space's kind. */
+export const lock = Effect.fn("Decision.lock")(function* (
+  account: string,
+  spaces: ReadonlyArray<string>,
+) {
+  const definition = yield* SyncSchema.Service;
+  const locked = new Map<string, Locked>();
+
+  for (const [space, row] of yield* lockRows(account, spaces)) {
     const kind = yield* SyncSchema.kindOf(definition, row.kind);
-    locked.set(space, {
-      id: space,
-      kind,
-      version: row.version,
-      keyEpoch: row.keyEpoch,
-      role: row.role,
-    });
+    locked.set(space, { ...row, id: space, kind });
   }
 
   return locked;

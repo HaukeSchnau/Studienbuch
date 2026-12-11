@@ -40,20 +40,42 @@ const decodeDatabaseKey = Schema.decodeEffect(DatabaseKey);
 
 const databaseKeyName = (database: string) => `database.${database}`;
 
+/** A new random database key. */
+export const newDatabaseKey = () =>
+  Hex.encode(globalThis.crypto.getRandomValues(new Uint8Array(32)));
+
 /**
- * The key of one database, created and stored when it opens the first time. A stored key that no
- * longer parses is a defect: replacing it would lock the database for good.
+ * The stored key of one database. A stored key that no longer parses is a defect: replacing it
+ * would lock the database for good.
  */
-export const databaseKey = Effect.fn("Keychain.databaseKey")(function* (database: string) {
+export const storedDatabaseKey = Effect.fn("Keychain.storedDatabaseKey")(function* (
+  database: string,
+) {
   const store = yield* Store;
   const stored = yield* store.get(databaseKeyName(database));
 
-  if (Option.isSome(stored)) {
-    return yield* decodeDatabaseKey(stored.value).pipe(Effect.orDie);
-  }
+  if (Option.isNone(stored)) return Option.none<string>();
 
-  const key = Hex.encode(globalThis.crypto.getRandomValues(new Uint8Array(32)));
+  return Option.some(yield* decodeDatabaseKey(stored.value).pipe(Effect.orDie));
+});
+
+export const storeDatabaseKey = Effect.fn("Keychain.storeDatabaseKey")(function* (
+  database: string,
+  key: string,
+) {
+  const store = yield* Store;
+
   yield* store.set(databaseKeyName(database), key);
+});
+
+/** The key of one database, created and stored when it opens the first time. */
+export const databaseKey = Effect.fn("Keychain.databaseKey")(function* (database: string) {
+  const stored = yield* storedDatabaseKey(database);
+
+  if (Option.isSome(stored)) return stored.value;
+
+  const key = newDatabaseKey();
+  yield* storeDatabaseKey(database, key);
 
   return key;
 });

@@ -12,6 +12,7 @@ import { Ports } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Base64Url from "effect/encoding/Base64Url";
 import * as Exit from "effect/Exit";
 import * as Headers from "effect/http/Headers";
 import * as HttpClient from "effect/http/HttpClient";
@@ -91,7 +92,7 @@ const server = (environment: string, options: { readonly keySeed?: boolean } = {
       }).pipe(
         Layer.provideMerge(NodeHttpServer.layerTest),
         Layer.provide(counted),
-        Layer.provideMerge(Auth.layer),
+        Layer.provideMerge(Auth.layer()),
         Layer.provideMerge(Mail.layer),
         Layer.provideMerge(Database.layer),
         Layer.provideMerge(Deployment.layer),
@@ -208,6 +209,9 @@ const firstKeys = Effect.fnUntraced(
   Effect.provide(TestCrypto.layer("PersonaSignIn.test")),
 );
 
+/** A card login, as `RecoveryCode.login` derives one. Mia's address means it never signs in. */
+const cardLogin = Base64Url.encode(new Uint8Array(32).fill(3));
+
 const demoAccounts = Effect.flatMap(
   SqlClient.SqlClient,
   (sql) => sql<{ readonly account: string }>`
@@ -318,11 +322,40 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "Keys.addWrapper": Effect.exit(
                 client["Keys.addWrapper"]({ wrapper: miaKeys.card }, bearer(mia)),
               ),
+              "Keys.newCard": Effect.exit(
+                client["Keys.newCard"]({ wrapper: miaKeys.card, login: cardLogin }, bearer(mia)),
+              ),
+              // Its refusal as the answer, so a call that never reached the handler fails the census.
+              "Keys.confirmCard": Effect.exit(
+                client["Keys.confirmCard"]({ login: cardLogin }, bearer(mia)).pipe(
+                  Effect.catchTags({ "Keys.Invalid": ({ reason }) => Effect.succeed(reason) }),
+                ),
+              ),
               "Keys.fetchSeals": Effect.exit(
                 client["Keys.fetchSeals"]({ method: Keys.RecoveryCode.make({}) }, bearer(mia)),
               ),
+              "Keys.ownSeal": Effect.exit(client["Keys.ownSeal"](undefined, bearer(mia))),
+              "Keys.rotate": Effect.exit(
+                client["Keys.rotate"](
+                  {
+                    rotation: Keys.Rotation.make({
+                      record: miaKeys.record,
+                      wrappers: [],
+                      boxes: [],
+                    }),
+                  },
+                  bearer(mia),
+                ),
+              ),
               "AccountDeletion.deleted": Effect.exit(
                 client["AccountDeletion.deleted"](undefined, bearer(mia)),
+              ),
+              "AccountDeletion.endedBy": Effect.exit(
+                client["AccountDeletion.endedBy"](undefined, bearer(mia)),
+              ),
+              "Devices.list": Effect.exit(client["Devices.list"](undefined, bearer(mia))),
+              "Devices.remove": Effect.exit(
+                client["Devices.remove"]({ id: "no-such-session" }, bearer(mia)),
               ),
               // Without a session, so Mia stays for the calls below.
               "AccountDeletion.delete": Effect.exit(client["AccountDeletion.delete"](undefined)),
@@ -356,6 +389,9 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
             answered: Object.fromEntries(
               Object.entries(calls).map(([name, exit]) => [name, exit._tag]),
             ),
+            unstaged: Exit.isSuccess(calls["Keys.confirmCard"])
+              ? calls["Keys.confirmCard"].value
+              : undefined,
             miasKey: miasKey._tag,
             lenasKey: lenasKey.rootKey,
             signInDemoCalls: SignInDemoCalls.count,
@@ -380,10 +416,21 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "Keys.state": "Success",
               "Keys.init": "Success",
               "Keys.addWrapper": "Success",
+              // Mia has an address, so her card counts at once and waits for no confirmation.
+              "Keys.newCard": "Success",
+              "Keys.confirmCard": "Success",
               "Keys.fetchSeals": "Success",
+              "Keys.ownSeal": "Success",
+              // Generation 0 is no renewal of generation 0.
+              "Keys.rotate": "Failure",
               "AccountDeletion.deleted": "Success",
+              "AccountDeletion.endedBy": "Success",
+              "Devices.list": "Success",
+              // No session of Mia's has this id.
+              "Devices.remove": "Failure",
               "AccountDeletion.delete": "Failure",
             },
+            unstaged: "unstaged",
             miasKey: "Demo.NotDemo",
             lenasKey: handedOver,
             signInDemoCalls: 1,

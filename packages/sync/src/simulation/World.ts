@@ -582,7 +582,11 @@ export const make = Effect.gen(function* () {
     }),
     /** Runs an effect against the server engine. */
     server: <A, E>(
-      effect: Effect.Effect<A, E, Spaces.Service | SyncWriter.Service | SqlClient.SqlClient>,
+      effect: Effect.Effect<
+        A,
+        E,
+        Spaces.Service | SyncWriter.Service | SqlClient.SqlClient | Ports.Accounts
+      >,
     ) => Effect.provide(effect, server),
   };
 });

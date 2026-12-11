@@ -16,7 +16,9 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 import { FreshSignIn } from "../auth/FreshSignIn.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { AccountLock } from "./AccountLock.ts";
@@ -35,6 +37,34 @@ export const ended = Layer.effect(Ended)(PubSub.unbounded<string>());
 
 /** The email-OTP plugin's code types, whose identifier is `<type>-otp-<address>`. */
 const codeTypes = ["email-verification", "sign-in", "forget-password", "change-email"];
+
+/**
+ * Deletes the account's sessions, or only the one `only` names, in the caller's transaction, and
+ * leaves each token's hash with `ending`, so its device wipes itself when it comes back. Answers
+ * the ids of the sessions that ended, which the caller tells the resolver after the commit.
+ */
+export const endSessions = Effect.fn("Deletion.endSessions")(function* (
+  account: string,
+  ending: AccountDeletion.Ending,
+  only: Option.Option<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const ended = yield* sql<{ readonly id: string }>`
+    with ended as (
+      delete from auth_session
+      where "userId" = ${account} and (${Option.getOrNull(only)}::text is null or id = ${Option.getOrNull(only)})
+      returning id, token
+    ), kept as (
+      insert into deleted_session (token_hash, reason)
+      select encode(sha256(convert_to(token, 'UTF8')), 'hex'), ${ending} from ended
+      on conflict do nothing
+    )
+    select id from ended
+  `;
+
+  return ended.map((row) => row.id);
+});
 
 /**
  * Deletes the account's rows in the caller's transaction once `guard` passed, and answers the ids
@@ -69,20 +99,12 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
         for no key update
       `;
 
-  const sessions = yield* sql<{ readonly id: string }>`
-        with ended as (
-          delete from auth_session where "userId" = ${account} returning id, token
-        ), kept as (
-          insert into deleted_session (token_hash)
-          select encode(sha256(convert_to(token, 'UTF8')), 'hex') from ended
-          on conflict do nothing
-        )
-        select id from ended
-      `;
+  const sessions = yield* endSessions(account, "accountDeleted", Option.none());
 
   // A device's sync identity and the commands it sent, which no foreign key ties to the account.
   yield* sql`delete from command_log where account_id = ${account}`;
   yield* sql`delete from sync_client where account_id = ${account}`;
+  yield* sql`delete from sync_reset where account_id = ${account}`;
   // Its memberships, the course spaces its enrollments granted among them.
   yield* sql`delete from space_member where account_id = ${account}`;
   // Access names the notebook, which goes with its rows and key boxes.
@@ -99,11 +121,11 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
       `;
   // Only development and preview keep mail.
   yield* sql`delete from captured_mail where lower("to") = ${email.toLowerCase()}`;
-  // Cascades to its passwords, passkeys, key records, wrappers with their seals, retired cards,
-  // recovery events, sign-ups and demo row.
+  // Cascades to its sessions with their staged cards, passwords, passkeys, key records, wrappers
+  // with their seals, retired cards, recovery events, sign-ups and demo row.
   yield* sql`delete from auth_user where id = ${account}`;
 
-  return sessions.map((row) => row.id);
+  return sessions;
 });
 
 /**
@@ -191,17 +213,44 @@ const signedToken = Effect.fn("Deletion.signedToken")(function* (
   return valid ? Option.some(token) : Option.none<string>();
 });
 
-/** Whether the token belonged to a session of a deleted account. */
-export const wasDeleted = Effect.fn("Deletion.wasDeleted")(function* (token: string) {
+const decodeEnding = Schema.decodeUnknownEffect(AccountDeletion.Ending);
+
+/** Why the token's session ended, if a deletion or a removal ended it (`endSessions`). */
+export const endedBy = Effect.fn("Deletion.endedBy")(function* (token: string) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [found] = yield* sql`
-    select 1 from deleted_session
+  const [found] = yield* sql<{ readonly reason: string }>`
+    select reason from deleted_session
     where token_hash = encode(sha256(convert_to(${token}, 'UTF8')), 'hex')
   `;
 
-  return found !== undefined;
+  // Only `endSessions` writes the reason, so one that doesn't decode is a defect.
+  return found === undefined
+    ? Option.none<AccountDeletion.Ending>()
+    : Option.some(yield* Effect.orDie(decodeEnding(found.reason)));
 });
+
+/** `endedBy` for the request's signed bearer token: none for a token the server didn't sign. */
+const endedFor = Effect.fn("Deletion.endedFor")(function* (
+  headers: Headers.Headers,
+  secret: Redacted.Redacted,
+) {
+  const token = yield* signedToken(headers, secret);
+
+  return Option.isNone(token) ? Option.none<AccountDeletion.Ending>() : yield* endedBy(token.value);
+});
+
+/** A failing database answers `Unavailable`: the device asks again until it gets an answer. */
+const unanswered = <A, R>(effect: Effect.Effect<A, SqlError.SqlError, R>) =>
+  effect.pipe(
+    Effect.catchTags({
+      SqlError: (error) =>
+        Effect.andThen(
+          Effect.logWarning("A device's question about its ended session went unanswered", error),
+          Effect.fail(AccountDeletion.Unavailable.make()),
+        ),
+    }),
+  );
 
 export const handlers = AccountDeletion.Rpcs.toLayer(
   Effect.gen(function* () {
@@ -210,8 +259,7 @@ export const handlers = AccountDeletion.Rpcs.toLayer(
     const pubsub = yield* Ended;
     const secret = yield* Config.Redacted("AUTH_SECRET");
 
-    // A failing database fails "delete" as a defect, without a reason the device could act on, and
-    // "deleted" with `Unavailable`: the device asks that question again until it gets an answer.
+    // A failing database fails "delete" as a defect, without a reason the device could act on.
     return AccountDeletion.Rpcs.of({
       "AccountDeletion.delete": Effect.fn("Deletion.delete")(
         function* (_, { headers }) {
@@ -241,23 +289,13 @@ export const handlers = AccountDeletion.Rpcs.toLayer(
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),
-      "AccountDeletion.deleted": Effect.fn("Deletion.deleted")(
-        function* (_, { headers }) {
-          const token = yield* signedToken(headers, secret);
-
-          return Option.isSome(token) && (yield* wasDeleted(token.value));
-        },
-        Effect.catchTags({
-          SqlError: (error) =>
-            Effect.andThen(
-              Effect.logWarning(
-                "A device's question about its deleted account went unanswered",
-                error,
-              ),
-              Effect.fail(AccountDeletion.Unavailable.make()),
-            ),
-        }),
-      ),
+      // The release before `endedBy` wipes itself on `true`, also after a removal.
+      "AccountDeletion.deleted": Effect.fn("Deletion.deleted")(function* (_, { headers }) {
+        return Option.isSome(yield* endedFor(headers, secret));
+      }, unanswered),
+      "AccountDeletion.endedBy": Effect.fn("Deletion.endedBy")(function* (_, { headers }) {
+        return Option.getOrNull(yield* endedFor(headers, secret));
+      }, unanswered),
     });
   }),
 );

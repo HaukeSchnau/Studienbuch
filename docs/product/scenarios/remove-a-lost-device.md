@@ -1,0 +1,50 @@
+# Remove a lost device from another one
+
+Status: accepted
+Platforms: Android, iOS, Web
+Confidence: established
+
+## Rule
+
+Geräte in Profil lists every device signed in to the student's account. Removing another device
+signs it out at once and gives the notebook a new key, which the Notfallkarte, passkeys and the
+other devices open without being present. The removed device keeps working offline, and wipes what
+the account left on it as soon as it reaches the server again, then says why. A device removed by
+mistake signs in again and opens the notebook, old and new entries alike, with the Notfallkarte or
+a passkey.
+
+## Example
+
+Given devices A, B and C are signed in as the same student, a homework entry is in the notebook,
+devices B and C are offline, and device C added an entry offline
+When the student removes device B in Geräte on device A
+Then device A no longer lists device B, and device B still shows the notebook
+When the student adds another homework entry on device A
+And device C reconnects
+Then device C shows device A's new entry, and device A shows device C's
+When device B reconnects
+Then device B says it was removed from the account and offers the start
+When the student signs in on device B with the Notfallkarte
+Then device B shows all three homework entries
+
+## Evidence contract
+
+| Outcome                               | Executable evidence                                                          |
+| ------------------------------------- | ---------------------------------------------------------------------------- |
+| Removal signs the other device out    | Device A's Geräte lists no other device after "Entfernen"                    |
+| An offline device keeps working       | Device B still shows the overview while offline                              |
+| The removed device wipes and says why | Device B shows "Dieses Gerät wurde auf einem anderen Gerät … entfernt"       |
+| A removal by mistake has a way back   | Device B signs in with the Notfallkarte and greets the student by name again |
+| A device offline meanwhile catches up | Device C shows A's new entry, and A shows what C wrote offline               |
+| The card opens the renewed notebook   | Device B lists the entries from before and after the removal                 |
+
+## State
+
+Initial state: Devices A, B and C share a signed-in student, devices B and C offline
+Final state: Devices A and C signed in; device B signed in again with the Notfallkarte
+Side effects: None beyond the run's own school and account
+
+## Sources
+
+- `recovery.md`, "Lost device" and "Renewing R after a lost phone", ADR 0039 and ADR 0036
+- AGENTS.md, "Hit every surface" (offline, two devices, reverse states)

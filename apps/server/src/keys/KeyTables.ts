@@ -57,7 +57,8 @@ export const keyWrapper = pgTable(
     statement: jsonb("statement").notNull(),
     /**
      * The session that added it, so a device's wrapper belongs to the device that made it. `null`
-     * for what the demo seed publishes.
+     * for what the demo seed publishes. A device wrapper follows its device to a new session when
+     * the device sends it again after the old one ended (`KeyStore.addWrapper`).
      */
     createdBySession: text("created_by_session"),
     createdAt: createdAt(),
@@ -66,6 +67,22 @@ export const keyWrapper = pgTable(
     primaryKey({ columns: [table.accountId, table.id] }),
     index("key_wrapper_kind").on(table.accountId, table.kind, table.credentialId),
     index("key_wrapper_session").on(table.createdBySession),
+    foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
+/**
+ * An account whose root key is due for renewal because a device was removed. Its sealed writes
+ * wait until a device renews the key (`KeyStore.rotate`), which deletes the row.
+ */
+export const keyRenewal = pgTable(
+  "key_renewal",
+  {
+    accountId: text("account_id").primaryKey(),
+  },
+  (table) => [
     foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(
       "cascade",
     ),
@@ -91,6 +108,24 @@ export const retiredCard = pgTable(
     ),
   ],
 );
+
+/**
+ * A new card of an account without an address that waits for its read-back (`KeyStore.newCard`),
+ * checked as `key_wrapper` would take it. It signs in nowhere and retires nothing until the session
+ * that made it confirms it, and goes with that session.
+ */
+export const pendingCard = pgTable("pending_card", {
+  sessionId: text("session_id")
+    .primaryKey()
+    .references(() => AuthTables.session.id, { onDelete: "cascade" }),
+  /** The card login's SHA-256, as `auth_account` keeps it once confirmed (`CardLogins.digest`). */
+  login: text("login").notNull(),
+  /** `Wrapper.Statement`. */
+  statement: jsonb("statement").notNull(),
+  /** `Wrapper.Seal`. */
+  seal: jsonb("seal").notNull(),
+  createdAt: createdAt(),
+});
 
 /** The root key of one generation, sealed to one wrapper's public key. */
 export const keyWrapperSeal = pgTable(

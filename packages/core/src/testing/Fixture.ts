@@ -62,7 +62,7 @@ export const write = <T extends Sync.Any>(
   db: MemoryTx.Database,
   table: T,
   space: string,
-  rows: ReadonlyArray<readonly [string, Sync.Row<T>]>,
+  rows: ReadonlyArray<readonly [Sync.IdOf<T>, Sync.Row<T>]>,
 ) =>
   db.transaction(
     { actor: "server", writes: [table], location: "server" },

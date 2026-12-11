@@ -1,7 +1,8 @@
 /**
  * The simulation as the gate for engine changes, on PGlite and PostgreSQL 18. Every run checks a
- * fixed number of workloads from a fixed seed. The nightly run raises `SIMULATION_RUNS` and
- * changes `SIMULATION_SEED`. A failure prints its `SIMULATION_REPLAY` token and its trace.
+ * fixed number of workloads from a fixed seed. The nightly `simulation-soak` in .calder/ci.ts raises
+ * `SIMULATION_RUNS` and takes the date as `SIMULATION_SEED`. A failure prints its
+ * `SIMULATION_REPLAY` token and its trace.
  */
 import { NodeFileSystem } from "@effect/platform-node";
 import { PgClient } from "@effect/sql-pg";
@@ -41,9 +42,13 @@ const tour: Simulation.Workload = {
     Simulation.Rename.make({ device: "a", pick: 0 }),
     Simulation.Toggle.make({ device: "b", pick: 1, done: true }),
     Simulation.Remove.make({ device: "b", pick: 0 }),
+    Simulation.Pin.make({ device: "a", course: "course-de" }),
+    Simulation.Unpin.make({ device: "b", course: "course-de" }),
     // Lena's phone on the next build writes over the profile that a set. b holds it unopened, so
     // it can't set it.
     Simulation.Name.make({ device: "a" }),
+    // A pin under the profile's id, which a refuses itself.
+    Simulation.Misplace.make({ device: "a" }),
     Simulation.Sync.make({ device: "a" }),
     Simulation.NewerFormat.make({ account: "lena" }),
     Simulation.Sync.make({ device: "b" }),
@@ -88,6 +93,11 @@ const tour: Simulation.Workload = {
 /** A fixed case, and trace lines that show it reached the state it is named for. */
 interface Case extends Simulation.Workload {
   readonly reaches?: ReadonlyArray<string>;
+  /**
+   * Its state depends on how long the database takes to answer, which PostgreSQL 18 decides in real
+   * time, so `reaches` holds on PGlite only.
+   */
+  readonly timed?: boolean;
 }
 
 /**
@@ -192,16 +202,169 @@ const cases = {
       "settled b idle, refused #1 SyncClient.Unreadable",
     ],
   },
+  // b, locked and offline, sets the profile a set meanwhile. Back online it can't read a's row, so
+  // it refuses its own write and sends it without rows. Unlocking while that answer is on its way
+  // opens a's row, and b must still show a's name, not its refused one.
+  "a write refused while locked stays refused when an unlock opens the row": {
+    seed: 13,
+    steps: [
+      Simulation.Lock.make({ device: "b" }),
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.Name.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Name.make({ device: "b" }),
+      Simulation.Latency.make({ device: "b", millis: 2_000 }),
+      Simulation.Offline.make({ device: "b", offline: false }),
+      Simulation.Wait.make({ millis: 6_000 }),
+      Simulation.Unlock.make({ device: "b" }),
+    ],
+    reaches: ["settled b idle, refused #1 SyncClient.Unreadable"],
+    timed: true,
+  },
+  // As above, but b's unpin finds nothing it can open and goes out without rows, not refused.
+  // Unlocking opens a's pin, which b must still show while the empty unpin settles.
+  "a delete that went out without rows hides nothing an unlock opens": {
+    seed: 14,
+    steps: [
+      Simulation.Lock.make({ device: "b" }),
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.Pin.make({ device: "a", course: "course-ma" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Pin.make({ device: "b", course: "course-ma" }),
+      Simulation.Unpin.make({ device: "b", course: "course-ma" }),
+      Simulation.Latency.make({ device: "b", millis: 2_000 }),
+      Simulation.Offline.make({ device: "b", offline: false }),
+      Simulation.Wait.make({ millis: 6_000 }),
+      Simulation.Unlock.make({ device: "b" }),
+    ],
+    reaches: ["settled b idle, refused #1 SyncClient.Unreadable"],
+    timed: true,
+  },
+  // b pins the course offline after a did. Its pin meets a's row only when it comes back, as a
+  // `Stale` push and a replay that the device itself refuses.
+  "two devices pin one course offline under its one id": {
+    seed: 9,
+    steps: [
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.Pin.make({ device: "a", course: "course-ma" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Pin.make({ device: "b", course: "course-ma" }),
+      Simulation.Offline.make({ device: "b", offline: false }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+    reaches: ["settled b idle, refused #1 Tx.RowExists"],
+  },
+  // b unpins what a pinned, while a unpins it offline too and pins it again. a's unpin finds nothing
+  // left to delete and goes out empty, and its pin brings the deleted id back.
+  "a pin deleted on two devices comes back from one": {
+    seed: 10,
+    steps: [
+      Simulation.Pin.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Unpin.make({ device: "b", course: "course-de" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Unpin.make({ device: "a", course: "course-de" }),
+      Simulation.Pin.make({ device: "a", course: "course-de" }),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    // a's pin comes back unrefused only if b's unpin deleted the row on the server.
+    reaches: ["settled a idle", "settled b idle"],
+  },
+  // A row under the id the profile holds, as a single-row table might write it. b refuses it itself,
+  // so nothing reaches the server.
+  "a pin under the profile's id is refused on the device": {
+    seed: 11,
+    steps: [
+      Simulation.Name.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Misplace.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+    reaches: ['3 {"_tag":"Misplace","device":"b"} failed SyncClient.IdTaken'],
+  },
+  // The server applied the note, but its answer was lost, and a stayed away while the log forgot
+  // it. Sent again, it shows no refusal, and the server doesn't run it twice.
+  "a push whose answer was lost is neither refused nor run twice after the server forgot it": {
+    seed: 12,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Fault.make({ device: "a", fault: "dropNextResponse" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Wait.make({ millis: 1_000 }),
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Forget.make({}),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: [
+      "  a fired dropNextResponse: Sync.push",
+      '6 {"_tag":"Forget"} forgot 2 commands, a waits for #2',
+      "settled a idle",
+    ],
+  },
+  // The restored phone is a command behind the server's counter, though the log forgot it. Its
+  // first pull says so, and it may take a new client id, as after any restore.
+  "a phone restored behind ids the server forgot may take a new client id": {
+    seed: 16,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Forget.make({}),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: ['5 {"_tag":"Forget"} forgot 2 commands'],
+  },
 } satisfies Record<string, Case>;
 
-const runCases = Effect.gen(function* () {
-  for (const [name, { reaches = [], ...workload }] of Object.entries<Case>(cases)) {
-    const { trace, violations } = yield* Simulation.run(workload);
+/** How the log and the device name a choice of `course` in Lena's notebook. */
+const choice = (course: string) =>
+  `choice.set@1 {"courses":["${course}"],"notebook":"notebook-lena","school":"school-1"}`;
 
-    expect(violations, name).toStrictEqual([]);
-    expect(trace, name).toEqual(expect.arrayContaining([...reaches]));
-  }
-});
+/**
+ * A phone restored from a backup chooses again under the id of a choice the server applied and
+ * then forgot (outcome-unknown S16). The server answers the reused id as applied without running
+ * it, and the new choice is lost. It joins `cases` with fix/outcome-unknown.
+ */
+const restoredUnderForgottenId: Simulation.Workload = {
+  seed: 15,
+  steps: [
+    Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+    Simulation.Sync.make({ device: "a" }),
+    Simulation.Backup.make({ device: "a" }),
+    Simulation.Choose.make({ device: "a", courses: ["course-ma"] }),
+    Simulation.Sync.make({ device: "a" }),
+    Simulation.Forget.make({}),
+    Simulation.Restore.make({ device: "a" }),
+    Simulation.Choose.make({ device: "a", courses: ["course-bio"] }),
+    Simulation.Sync.make({ device: "a" }),
+  ],
+};
+
+const runCases = (database: "pglite" | "postgres") =>
+  Effect.gen(function* () {
+    for (const [name, { reaches = [], timed = false, ...workload }] of Object.entries<Case>(
+      cases,
+    )) {
+      const { trace, violations } = yield* Simulation.run(workload);
+
+      expect(violations, name).toStrictEqual([]);
+
+      if (!timed || database === "pglite") {
+        expect(trace, name).toEqual(expect.arrayContaining([...reaches]));
+      }
+    }
+  });
 
 /**
  * No marker in what runs outside every world: the database client and its `LISTEN`, and
@@ -314,7 +477,29 @@ describe("Simulation", () => {
       }),
     );
 
-    it.effect("each small case keeps every invariant", () => runCases);
+    it.effect("each small case keeps every invariant", () => runCases("pglite"));
+
+    it.effect("a restored phone's choice under a forgotten id is lost", () =>
+      Effect.gen(function* () {
+        const { trace, violations } = yield* Simulation.run(restoredUnderForgottenId);
+
+        expect(trace).toEqual(
+          expect.arrayContaining([
+            '5 {"_tag":"Forget"} forgot 2 commands',
+            '7 {"_tag":"Choose","device":"a","courses":["course-bio"]} queued #2',
+          ]),
+        );
+
+        expect(violations).toStrictEqual([
+          {
+            invariant: "nothing-lost",
+            place: "device a",
+            detail: `#2 applied as ${choice("course-bio")}, server applied ${choice("course-ma")}`,
+            step: "settled",
+          },
+        ]);
+      }),
+    );
 
     it.effect("random workloads keep every invariant", () => random, randomTimeout);
 
@@ -340,7 +525,7 @@ describe("Simulation", () => {
         }),
       );
 
-      it.effect("each small case keeps every invariant", () => runCases);
+      it.effect("each small case keeps every invariant", () => runCases("postgres"));
 
       it.effect("random workloads keep every invariant", () => random, randomTimeout);
 

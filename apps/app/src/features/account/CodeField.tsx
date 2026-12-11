@@ -4,12 +4,13 @@ import { Link } from "@stu/ui/Link";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useAnnounceStatus } from "@stu/ui/useAnnounce";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 
-import { useFocused } from "@stu/ui/Field";
+import { focusOutline, useFocused } from "@stu/ui/Field";
 import { Text } from "@stu/ui/Text";
 
 import type { Account } from "./Account.ts";
@@ -65,8 +66,10 @@ export function CodeField({ value, onChangeText }: CodeFieldProps) {
                 styles.box,
                 {
                   backgroundColor: color.fieldFill,
+                  borderColor: active ? color.fieldRing : color.fieldEdge,
                   boxShadow: active ? `0 0 0 3px ${color.fieldRing}` : "none",
                 },
+                active ? focusOutline : null,
               ]}
             >
               <Text variant="title1">{value[index] ?? ""}</Text>
@@ -95,6 +98,21 @@ export function useCode(onEdit: () => void) {
       setValue(next);
     },
     clear: () => setValue(""),
+  };
+}
+
+/**
+ * What the form's step sent when no answer came, which may have spent its code: the screen offers
+ * the sign-in that tells, with what was sent, not what was typed since. It ends when that sign-in
+ * tells (`settle`) or with the screen, so nothing of it outlives the form.
+ */
+export function useUnanswered<A>() {
+  const [sent, setSent] = useState(Option.none<A>());
+
+  return {
+    sent,
+    keep: (value: A) => setSent(Option.some(value)),
+    settle: () => setSent(Option.none()),
   };
 }
 
@@ -140,13 +158,15 @@ export interface ResendCodeProps {
   readonly send: () => Promise<boolean>;
   /** Runs once a new code went out, to empty what was typed for the old one. */
   readonly onSent: () => void;
+  /** Hides the link while the screen offers only a sign-in. The wait runs on meanwhile. */
+  readonly hidden?: boolean;
 }
 
 /**
  * "Neuen Code schicken" under the code. It waits as long as the server does between two codes and
  * counts down meanwhile. A new code replaces the last (D90), which the line under it says.
  */
-export function ResendCode({ result, send, onSent }: ResendCodeProps) {
+export function ResendCode({ result, send, onSent, hidden = false }: ResendCodeProps) {
   const { color } = Theme.useTheme();
   const wait = useResendWait();
   const sent = AsyncResult.isSuccess(result);
@@ -156,6 +176,8 @@ export function ResendCode({ result, send, onSent }: ResendCodeProps) {
     : "";
 
   useAnnounceStatus(sent ? status : undefined);
+
+  if (hidden) return null;
 
   return (
     <>
@@ -194,6 +216,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 56,
     borderRadius: Tokens.radius.field,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },

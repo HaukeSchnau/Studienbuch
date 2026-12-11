@@ -54,13 +54,15 @@ export function DiagnosticsScreen() {
           )}
         />
         <StatusRow {...cryptoRow(selfTest)} onPress={() => router.push("/selbsttest")} />
-        <StatusRow {...storageRow(storage, persistence)} />
+        <StatusRow
+          {...storageRow(storage, persistence, () => router.push("/notizbuch-schluessel"))}
+        />
       </Card>
     </HeroScreen>
   );
 }
 
-type Row = Omit<StatusRowProps, "onPress" | "first">;
+type Row = Omit<StatusRowProps, "first">;
 
 const short = (id: string) => id.slice(0, 7);
 
@@ -155,7 +157,11 @@ function serverRow(
     onSuccess: ({ value }) => ({
       label: "Server",
       title: revisionName(value.revision),
-      detail: joined(environmentName[value.environment], host),
+      detail: joined(
+        environmentName[value.environment],
+        Option.getOrUndefined(value.worktree),
+        host,
+      ),
       status: server.waiting ? "pending" : "ok",
       accent,
     }),
@@ -189,15 +195,13 @@ function cryptoRow(selfTest: AsyncResult.AsyncResult<ReadonlyArray<CryptoSelfTes
   });
 }
 
-const persistenceText: Record<StoragePersistence.State, string> = {
-  kept: "bleibt gespeichert",
-  "may be deleted": "der Browser darf ihn löschen",
-  "memory only": "nur bis zum Schließen",
-};
+// The count of starts proves that the data survives a restart.
+const opened = (starts: number) => `zum ${starts}. Mal geöffnet`;
 
 function storageRow(
   storage: AsyncResult.AsyncResult<DeviceStorage.Report, { readonly _tag: string }>,
   persistence: Option.Option<StoragePersistence.State>,
+  openKeys: () => void,
 ): Row {
   const label = "Speicher";
   const accent = Tokens.subject.amber.fill;
@@ -215,18 +219,14 @@ function storageRow(
       accent,
     }),
     onDefect: () => ({ label, title: "Nicht verfügbar", status: "failed", accent }),
-    onSuccess: ({ value }) => ({
-      label,
-      title: `${value.starts}. Start`,
-      detail: Option.match(value.cipher, {
-        onNone: () =>
-          joined(
-            `SQLite ${value.sqlite}, ${Option.contains(persistence, "memory only") ? "im Speicher des Tabs" : "eigener Ordner im Browser"}`,
-            Option.getOrUndefined(Option.map(persistence, (state) => persistenceText[state])),
-          ),
-        onSome: (cipher) =>
-          joined(
-            `SQLCipher ${cipher.version.split(" ")[0]} (${cipher.provider}), Schlüssel im Schlüsselbund`,
+    onSuccess: ({ value }) =>
+      Option.match(value.cipher, {
+        onNone: () => browserStorage(value, persistence, openKeys),
+        onSome: (cipher) => ({
+          label,
+          title: "Verschlüsselt gespeichert",
+          detail: joined(
+            `SQLCipher ${cipher.version.split(" ")[0]} (${cipher.provider})`,
             Option.getOrUndefined(
               Option.map(value.excludedFromBackup, (excluded) =>
                 excluded ? "nicht im iCloud-Backup" : "landet im iCloud-Backup",
@@ -237,10 +237,52 @@ function storageRow(
               : value.clearedAfterInstall === 1
                 ? "1 Eintrag einer früheren Installation gelöscht"
                 : `${value.clearedAfterInstall} Einträge einer früheren Installation gelöscht`,
+            opened(value.starts),
           ),
+          status: Option.getOrElse(value.excludedFromBackup, () => true) ? "ok" : "missing",
+          accent,
+        }),
       }),
-      status: Option.getOrElse(value.excludedFromBackup, () => true) ? "ok" : "missing",
-      accent,
-    }),
+  });
+}
+
+/**
+ * A browser keeps the database unless it may delete it under pressure. Then what the server holds
+ * comes back with a Notfallkarte, so the row leads to Notizbuch-Schlüssel.
+ */
+function browserStorage(
+  value: DeviceStorage.Report,
+  persistence: Option.Option<StoragePersistence.State>,
+  openKeys: () => void,
+): Row {
+  const label = "Speicher";
+  const accent = Tokens.subject.amber.fill;
+  const onDisk = joined(`SQLite ${value.sqlite} im Browser`, opened(value.starts));
+
+  return Option.match(persistence, {
+    onNone: () => ({ label, title: "Wird geprüft …", status: "pending", accent }),
+    onSome: (state): Row => {
+      switch (state) {
+        case "kept":
+          return { label, title: "Bleibt gespeichert", detail: onDisk, status: "ok", accent };
+        case "may be deleted":
+          return {
+            label,
+            title: "Der Browser darf ihn löschen",
+            detail: joined("Was übertragen ist, holst du mit einer Notfallkarte zurück", onDisk),
+            status: "missing",
+            onPress: openKeys,
+            accent,
+          };
+        case "memory only":
+          return {
+            label,
+            title: "Nur bis zum Schließen",
+            detail: `SQLite ${value.sqlite} im Speicher des Tabs`,
+            status: "ok",
+            accent,
+          };
+      }
+    },
   });
 }

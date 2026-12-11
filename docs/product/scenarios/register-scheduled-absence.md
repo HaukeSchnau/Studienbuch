@@ -7,7 +7,7 @@ Confidence: established
 ## Rule
 
 Absence registration derives its course choices from the selected date, initially includes every
-scheduled course, and stores one absence entry for each course the student leaves selected.
+scheduled course, and stores one absence with the courses the student leaves selected.
 
 ## Example
 
@@ -27,8 +27,8 @@ And the excluded course has no absence entry
 ## State
 
 Initial state: A configured minor has three courses on a fixed date, no absences, and networking online
-Final state: Two unexcused absence entries share the fixed date and reason and remain available offline
-Side effects: Remove both created absence entries when restoring the fixture
+Final state: One absence holds both selected courses, the fixed date and the reason, and remains available offline
+Side effects: Remove the created absence when restoring the fixture
 
 ## Sources
 
