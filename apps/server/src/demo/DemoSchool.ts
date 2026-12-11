@@ -16,7 +16,9 @@ import {
 } from "@stu/core";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { IgsLilienthal } from "../import/profiles/IgsLilienthal.ts";
 import { Schools } from "../school/Schools.ts";
 
 export * as DemoSchool from "./DemoSchool.ts";
@@ -242,8 +244,11 @@ export const data = Effect.fn("DemoSchool.data")(function* (date: CivilTime.Plai
         ]),
       ),
       rooms: Object.fromEntries(rooms.map((room) => [roomId(room), { name: room }])),
-      // Odd ISO weeks are A-weeks.
-      weekLabels: { [weekId]: { label: Number(weekId.slice(-2)) % 2 === 1 ? "A" : "B" } },
+      // Its weeks are labelled as IGS Lilienthal's.
+      weekLabels: Option.match(IgsLilienthal.profile.weekLabel(weekId), {
+        onNone: () => ({}),
+        onSome: (label) => ({ [weekId]: { label } }),
+      }),
       closures: {
         "demo-ferien": {
           name: "Ferien",

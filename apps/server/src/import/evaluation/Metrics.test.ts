@@ -16,6 +16,7 @@ const entry = (
   rooms: [301],
   previousTeachers: [],
   plannedTeachers: [],
+  plannedTeacherNames: [],
   previousRooms: [],
   subjects: ["MA"],
   classes: ["12"],

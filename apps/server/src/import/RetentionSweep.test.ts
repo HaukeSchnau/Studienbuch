@@ -214,7 +214,14 @@ describe.skipIf(Postgres18.socket === null)("RetentionSweep on PostgreSQL 18", (
 
         // The next publish adds 16 and 17 December and removes nothing itself.
         const next = yield* dataOf(school, ["2026-12-16", "2026-12-17"]);
-        const keepsAll = { today, lesson: () => false, exam: () => false, closureDates: () => [] };
+
+        const keepsAll = {
+          today,
+          lesson: () => false,
+          exam: () => false,
+          weekLabel: () => false,
+          closureDates: () => [],
+        };
 
         const publish = yield* Effect.forkChild(
           sql.withTransaction(
