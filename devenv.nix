@@ -80,6 +80,13 @@ in
     # `expo start` and `expo run` would otherwise ask for the `typescript` package, which tsrs
     # replaces (ADR 0032), and rewrite apps/app/tsconfig.json.
     EXPO_NO_TYPESCRIPT_SETUP = "1";
+    # Up to eight agents share a host, and Vitest would start a worker for every core but one (23 on
+    # dev-hauke). Vitest reads this itself. CI's shell (flake.nix) leaves it unset and keeps its width.
+    VITEST_MAX_WORKERS = "4";
+    # check:changed runs each typecheck under flock(1) on this file, so worktrees on one host take
+    # turns. T3's sandboxed workspaces share /nix but not /tmp or the runtime directory. toFile's
+    # path depends on name and content only, so worktrees on different nixpkgs share it too.
+    STUDIENBUCH_TYPECHECK_LOCK = builtins.toFile "studienbuch-typecheck.lock" "";
   };
 
   tasks."studienbuch:auth-secret" = {

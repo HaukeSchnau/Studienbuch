@@ -2,8 +2,8 @@ import { playwright } from "vite-plus/test/browser-playwright";
 import { defineConfig, type Plugin } from "vite-plus";
 
 // Logic tests run in Node. Code that needs a browser's own APIs (IndexedDB, WebCrypto keys, OPFS)
-// or renders components runs as `*.browser.test.ts(x)` in Chromium and Firefox through Playwright,
-// with the browsers from nixpkgs' `playwright-driver.browsers` in PLAYWRIGHT_BROWSERS_PATH.
+// or renders components runs as `*.browser.test.ts(x)` through Playwright, with the browsers from
+// nixpkgs' `playwright-driver.browsers` in PLAYWRIGHT_BROWSERS_PATH.
 
 // What Metro does for the web build and Vite doesn't: our imports of `x.ts` get `x.web.ts` where
 // one exists (metro.config.js), a wasm import is the file's URL, SQL migrations are text modules
@@ -93,7 +93,12 @@ export default defineConfig({
             enabled: true,
             headless: true,
             provider: playwright(),
-            instances: [{ browser: "chromium" }, { browser: "firefox" }],
+            // CI (Calder sets `CI=true`) runs them in Chromium and Firefox, other machines in Chromium
+            // only: each browser adds workers, and agents share a host. `CI=true` adds Firefox locally.
+            instances:
+              process.env.CI === "true"
+                ? [{ browser: "chromium" }, { browser: "firefox" }]
+                : [{ browser: "chromium" }],
             screenshotFailures: false,
           },
         },
