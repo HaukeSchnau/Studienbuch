@@ -1,2 +1,0 @@
-DROP VIEW `Subject`;--> statement-breakpoint
-CREATE VIEW `Subject` AS select space, id, data ->> '$."name"' as "name", data ->> '$."shortName"' as "shortName", data ->> '$."kind"' as "kind" from sync_row_view where tbl = 'Subject';

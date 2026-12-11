@@ -16,7 +16,7 @@ import m0012 from "./20261211123359_absences/migration.sql";
 import m0013 from "./20261211132038_skinny_bullseye/migration.sql";
 import m0014 from "./20261211133443_device_names/migration.sql";
 import m0015 from "./20261211143411_exam_results/migration.sql";
-import m0016 from "./20261211192404_subject_kind/migration.sql";
+import m0016 from "./20261211214658_views_from_code/migration.sql";
 
 export default {
   migrations: {
@@ -36,6 +36,6 @@ export default {
     "20261211132038_skinny_bullseye": m0013,
     "20261211133443_device_names": m0014,
     "20261211143411_exam_results": m0015,
-    "20261211192404_subject_kind": m0016,
+    "20261211214658_views_from_code": m0016,
   },
 };

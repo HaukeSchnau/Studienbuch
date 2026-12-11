@@ -111,6 +111,10 @@ export const spec = (environment: Environment, release: Release, secrets: Secret
         WEBUNTIS_SERVER_URL: school.serverUrl,
       }),
     }),
+    ...Option.match(environment.previousAuthSecretUntil, {
+      onNone: () => ({}),
+      onSome: (until) => ({ AUTH_SECRET_PREVIOUS_UNTIL: until }),
+    }),
   },
   secrets: {
     ...secrets,
@@ -123,6 +127,15 @@ export const spec = (environment: Environment, release: Release, secrets: Secret
         WEBUNTIS_USERNAME: { sops: `projects/studienbuch/${environment.stage}/webuntis-username` },
         WEBUNTIS_PASSWORD: { sops: `projects/studienbuch/${environment.stage}/webuntis-password` },
         CORPUS_PUSH_TOKEN: { sops: `projects/studienbuch/${environment.stage}/corpus-push-token` },
+      }),
+    }),
+    // With its date in `env` from the same field, because the server needs both or neither.
+    ...Option.match(environment.previousAuthSecretUntil, {
+      onNone: () => ({}),
+      onSome: () => ({
+        AUTH_SECRET_PREVIOUS: {
+          sops: `projects/studienbuch/${environment.stage}/auth-secret-previous`,
+        },
       }),
     }),
   },

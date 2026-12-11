@@ -11,14 +11,14 @@ import * as Exit from "effect/Exit";
 import { MainMigrations } from "./MainMigrations.ts";
 import { MigrationSql } from "./MigrationSql.ts";
 
-const { folder, root } = MainMigrations;
+const { serverFolder: folder, root } = MainMigrations;
 
 const statements = (name: string) =>
-  MigrationSql.chunks(MainMigrations.readSql(name)).flatMap(({ code }) =>
+  MigrationSql.chunks(MainMigrations.readSql(folder, name)).flatMap(({ code }) =>
     code === "" ? [] : [code],
   );
 
-const order = await Effect.runPromiseExit(MainMigrations.read);
+const order = await Effect.runPromiseExit(MainMigrations.read(folder));
 
 if (Exit.isFailure(order)) {
   console.error(`migrations:rebase: couldn't read main's migrations from Gitea`);
@@ -44,7 +44,7 @@ const before = added.flatMap(statements);
 
 // drizzle-kit ends some files with a newline, and joins statements with a breakpoint.
 const sql = added
-  .map((it) => MainMigrations.readSql(it).trimEnd())
+  .map((it) => MainMigrations.readSql(folder, it).trimEnd())
   .join("--> statement-breakpoint\n");
 
 const name = added.map((it) => it.replace(/^\d{14}_/u, "")).join("_");
@@ -68,7 +68,7 @@ const generate = NodeChildProcess.spawnSync(
   { cwd: server, stdio: "inherit" },
 );
 
-const created = MainMigrations.readLocal().filter((it) => !local.includes(it));
+const created = MainMigrations.readLocal(folder).filter((it) => !local.includes(it));
 const [after] = created;
 
 /** Puts this tree's migrations back as they were, and fails with the lines given. */

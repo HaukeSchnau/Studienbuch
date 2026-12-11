@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "bf867fdc-849d-44a5-8861-d8cf328cbf52",
+  "id": "36cc1d8f-695d-4b84-a909-e4dd8bad35e6",
   "prevIds": ["c2c4118b-7147-43c1-8071-70fb088b1f7b"],
   "ddl": [
     {
@@ -636,402 +636,6 @@
     },
     {
       "table": "base_row",
-      "name": "base_row_SchoolClass_schoolYearId",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"schoolYearId\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'SchoolClass'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "base_row",
-      "name": "base_row_CourseOffering_termId",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"termId\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'CourseOffering'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "base_row",
-      "name": "base_row_Lesson_date",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"date\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'Lesson'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "base_row",
-      "name": "base_row_Exam_date",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"date\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'Exam'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "base_row",
-      "name": "base_row_Homework_dueOn",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"dueOn\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'Homework'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "base_row",
-      "name": "base_row_Homework_courseId",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"courseId\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'Homework'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "base_row",
-      "name": "base_row_Grade_termId",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"termId\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'Grade'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "base_row",
-      "name": "base_row_Grade_courseId",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"courseId\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'Grade'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "base_row",
-      "name": "base_row_Absence_termId",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"termId\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'Absence'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "pending_row",
-      "name": "pending_row_SchoolClass_schoolYearId",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"schoolYearId\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'SchoolClass'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "pending_row",
-      "name": "pending_row_CourseOffering_termId",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"termId\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'CourseOffering'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "pending_row",
-      "name": "pending_row_Lesson_date",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"date\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'Lesson'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "pending_row",
-      "name": "pending_row_Exam_date",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"date\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'Exam'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "pending_row",
-      "name": "pending_row_Homework_dueOn",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"dueOn\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'Homework'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "pending_row",
-      "name": "pending_row_Homework_courseId",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"courseId\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'Homework'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "pending_row",
-      "name": "pending_row_Grade_termId",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"termId\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'Grade'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "pending_row",
-      "name": "pending_row_Grade_courseId",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"courseId\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'Grade'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "pending_row",
-      "name": "pending_row_Absence_termId",
-      "columns": [
-        {
-          "value": "space",
-          "isExpression": true
-        },
-        {
-          "value": "data ->> '$.\"termId\"'",
-          "isExpression": true
-        },
-        {
-          "value": "id",
-          "isExpression": true
-        }
-      ],
-      "isUnique": false,
-      "where": "tbl = 'Absence'",
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "base_row",
       "name": "base_row_pk",
       "columns": ["space", "tbl", "id"],
       "nameExplicit": false,
@@ -1102,169 +706,169 @@
     },
     {
       "name": "Absence",
-      "definition": "select space, id, data ->> '$.\"termId\"' as \"termId\", data -> '$.\"days\"' as \"days\", data ->> '$.\"reason\"' as \"reason\", data -> '$.\"courses\"' as \"courses\" from sync_row_view where tbl = 'Absence'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "Closure",
-      "definition": "select space, id, data ->> '$.\"name\"' as \"name\", data -> '$.\"dates\"' as \"dates\" from sync_row_view where tbl = 'Closure'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "Course",
-      "definition": "select space, id, data ->> '$.\"name\"' as \"name\", data ->> '$.\"subjectId\"' as \"subjectId\", data ->> '$.\"level\"' as \"level\" from sync_row_view where tbl = 'Course'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "CourseHistory",
-      "definition": "select space, id, data -> '$.\"enrollments\"' as \"enrollments\" from sync_row_view where tbl = 'CourseHistory'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "CourseOffering",
-      "definition": "select space, id, data ->> '$.\"courseId\"' as \"courseId\", data ->> '$.\"termId\"' as \"termId\", data -> '$.\"gradeLevels\"' as \"gradeLevels\", data -> '$.\"classIds\"' as \"classIds\", data ->> '$.\"groupKey\"' as \"groupKey\", data ->> '$.\"choiceRequired\"' as \"choiceRequired\" from sync_row_view where tbl = 'CourseOffering'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "DeviceName",
-      "definition": "select space, id, data ->> '$.\"name\"' as \"name\" from sync_row_view where tbl = 'DeviceName'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "Enrollment",
-      "definition": "select space, id, data ->> '$.\"termId\"' as \"termId\", data ->> '$.\"gradeLevel\"' as \"gradeLevel\", data ->> '$.\"classId\"' as \"classId\", data -> '$.\"courseIds\"' as \"courseIds\" from sync_row_view where tbl = 'Enrollment'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "Exam",
-      "definition": "select space, id, data ->> '$.\"courseId\"' as \"courseId\", data ->> '$.\"date\"' as \"date\", data ->> '$.\"start\"' as \"start\", data ->> '$.\"end\"' as \"end\", data ->> '$.\"kind\"' as \"kind\" from sync_row_view where tbl = 'Exam'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "ExamSubjects",
-      "definition": "select space, id, data ->> '$.\"p1\"' as \"p1\", data ->> '$.\"p2\"' as \"p2\", data ->> '$.\"p3\"' as \"p3\", data ->> '$.\"p4\"' as \"p4\", data ->> '$.\"p5\"' as \"p5\", data -> '$.\"results\"' as \"results\" from sync_row_view where tbl = 'ExamSubjects'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "Grade",
-      "definition": "select space, id, data ->> '$.\"courseId\"' as \"courseId\", data ->> '$.\"termId\"' as \"termId\", data ->> '$.\"kind\"' as \"kind\", data ->> '$.\"value\"' as \"value\", data ->> '$.\"date\"' as \"date\", data ->> '$.\"note\"' as \"note\", data ->> '$.\"endOfTerm\"' as \"endOfTerm\", data ->> '$.\"scale\"' as \"scale\" from sync_row_view where tbl = 'Grade'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "Homework",
-      "definition": "select space, id, data ->> '$.\"courseId\"' as \"courseId\", data ->> '$.\"title\"' as \"title\", data ->> '$.\"description\"' as \"description\", data ->> '$.\"dueOn\"' as \"dueOn\", data ->> '$.\"doneOn\"' as \"doneOn\" from sync_row_view where tbl = 'Homework'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "ImportStatus",
-      "definition": "select space, id, data ->> '$.\"observedAt\"' as \"observedAt\", data ->> '$.\"coveredUntil\"' as \"coveredUntil\" from sync_row_view where tbl = 'ImportStatus'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "Lesson",
-      "definition": "select space, id, data ->> '$.\"courseId\"' as \"courseId\", data ->> '$.\"date\"' as \"date\", data ->> '$.\"start\"' as \"start\", data ->> '$.\"end\"' as \"end\", data -> '$.\"teacherIds\"' as \"teacherIds\", data -> '$.\"roomIds\"' as \"roomIds\", data ->> '$.\"status\"' as \"status\", data -> '$.\"change\"' as \"change\" from sync_row_view where tbl = 'Lesson'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "Notebook",
-      "definition": "select space, id, data ->> '$.\"schoolId\"' as \"schoolId\" from sync_row_view where tbl = 'Notebook'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "NotebookProfile",
-      "definition": "select space, id, data ->> '$.\"displayName\"' as \"displayName\", data ->> '$.\"adult\"' as \"adult\" from sync_row_view where tbl = 'NotebookProfile'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "Room",
-      "definition": "select space, id, data ->> '$.\"name\"' as \"name\" from sync_row_view where tbl = 'Room'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "School",
-      "definition": "select space, id, data ->> '$.\"name\"' as \"name\", data ->> '$.\"timeZone\"' as \"timeZone\", data ->> '$.\"state\"' as \"state\", data ->> '$.\"firstGradedLevel\"' as \"firstGradedLevel\", data -> '$.\"writtenShareBySubject\"' as \"writtenShareBySubject\" from sync_row_view where tbl = 'School'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "SchoolClass",
-      "definition": "select space, id, data ->> '$.\"schoolYearId\"' as \"schoolYearId\", data ->> '$.\"name\"' as \"name\", data ->> '$.\"gradeLevel\"' as \"gradeLevel\" from sync_row_view where tbl = 'SchoolClass'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "SchoolYear",
-      "definition": "select space, id, data ->> '$.\"name\"' as \"name\", data -> '$.\"dates\"' as \"dates\" from sync_row_view where tbl = 'SchoolYear'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "Subject",
-      "definition": "select space, id, data ->> '$.\"name\"' as \"name\", data ->> '$.\"shortName\"' as \"shortName\", data ->> '$.\"kind\"' as \"kind\" from sync_row_view where tbl = 'Subject'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "Teacher",
-      "definition": "select space, id, data ->> '$.\"shortName\"' as \"shortName\", data ->> '$.\"displayName\"' as \"displayName\" from sync_row_view where tbl = 'Teacher'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "Term",
-      "definition": "select space, id, data ->> '$.\"schoolYearId\"' as \"schoolYearId\", data ->> '$.\"name\"' as \"name\", data -> '$.\"dates\"' as \"dates\" from sync_row_view where tbl = 'Term'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "WeekLabel",
-      "definition": "select space, id, data ->> '$.\"label\"' as \"label\" from sync_row_view where tbl = 'WeekLabel'",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
       "name": "sync_row_view",
-      "definition": "select space, tbl, id, data from pending_row where data is not null\n      union all\n      select space, tbl, id, data from base_row as base\n      where not exists (\n        select 1 from pending_row as pending\n        where pending.space = base.space and pending.tbl = base.tbl and pending.id = base.id\n      )",
-      "isExisting": false,
+      "definition": null,
+      "isExisting": true,
       "error": null,
       "entityType": "views"
     }

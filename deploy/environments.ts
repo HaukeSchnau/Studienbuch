@@ -34,6 +34,13 @@ export interface Environment {
    * out (AGENTS.md rule 2), so production needs an account of its own first.
    */
   readonly webuntis: Option.Option<WebUntisSchool>;
+  /**
+   * After `AUTH_SECRET` rotated, the day the old secret stops counting, as `YYYY-MM-DD`
+   * (`AUTH_SECRET_PREVIOUS_UNTIL`). Until then a device a student removed still learns to wipe
+   * itself with a bearer the old one signed: the stage's SOPS key `auth-secret-previous`
+   * (docs/operations/incident-response.md).
+   */
+  readonly previousAuthSecretUntil: Option.Option<string>;
 }
 
 /** A school pinned by its login name and server, so a run needs no school search. */
@@ -78,6 +85,7 @@ const preview = (pr: number): Environment => ({
   databaseConnections: 11,
   nativeApps: Option.none(),
   webuntis: Option.none(),
+  previousAuthSecretUntil: Option.none(),
 });
 
 const beta: Environment = {
@@ -94,6 +102,7 @@ const beta: Environment = {
     loginName: "igs-lilienthal",
     serverUrl: "https://igs-lilienthal.webuntis.com",
   }),
+  previousAuthSecretUntil: Option.none(),
 };
 
 const prod: Environment = {
@@ -107,6 +116,7 @@ const prod: Environment = {
   databaseConnections: 40,
   nativeApps: Option.some(studienbuchApps),
   webuntis: Option.none(),
+  previousAuthSecretUntil: Option.none(),
 };
 
 /** The environment of a stage, or none for a stage that isn't one of Studienbuch's. */

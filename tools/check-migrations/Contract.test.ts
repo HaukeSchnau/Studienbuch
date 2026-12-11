@@ -113,10 +113,12 @@ it.each([
 
 it("flags what main's migrations did before the rule, and no other", () => {
   // Each migration as if it were the only one main lacked, so earlier tables count as existing.
-  const flagged = MainMigrations.readLocal()
+  const flagged = MainMigrations.readLocal(MainMigrations.serverFolder)
     .filter((name) => name <= "20261211153444_admission_claim")
     .toSorted()
-    .flatMap((name) => Contract.findings([{ name, sql: MainMigrations.readSql(name) }]))
+    .flatMap((name) =>
+      Contract.findings([{ name, sql: MainMigrations.readSql(MainMigrations.serverFolder, name) }]),
+    )
     .map(
       ({ migration, statement }) =>
         `${migration}: ${statement.replace(/ ADD CONSTRAINT "\w+"/u, "")}`,
