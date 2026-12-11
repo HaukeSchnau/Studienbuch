@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "6b2b3d1d-c12e-41f5-a766-10bd821d5374",
+  "id": "979385a9-35bd-48b6-b704-5fa329829462",
   "prevIds": ["7d7b70fb-7d6d-4037-8dd0-cceae6015998"],
   "ddl": [
     {
@@ -811,6 +811,28 @@
       "entityType": "indexes"
     },
     {
+      "table": "base_row",
+      "name": "base_row_Absence_termId",
+      "columns": [
+        {
+          "value": "space",
+          "isExpression": true
+        },
+        {
+          "value": "data ->> '$.\"termId\"'",
+          "isExpression": true
+        },
+        {
+          "value": "id",
+          "isExpression": true
+        }
+      ],
+      "isUnique": false,
+      "where": "tbl = 'Absence'",
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "pending_row",
       "name": "pending_row_SchoolClass_schoolYearId",
       "columns": [
@@ -987,6 +1009,28 @@
       "entityType": "indexes"
     },
     {
+      "table": "pending_row",
+      "name": "pending_row_Absence_termId",
+      "columns": [
+        {
+          "value": "space",
+          "isExpression": true
+        },
+        {
+          "value": "data ->> '$.\"termId\"'",
+          "isExpression": true
+        },
+        {
+          "value": "id",
+          "isExpression": true
+        }
+      ],
+      "isUnique": false,
+      "where": "tbl = 'Absence'",
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "base_row",
       "name": "base_row_pk",
       "columns": ["space", "tbl", "id"],
@@ -1057,6 +1101,13 @@
       "entityType": "pks"
     },
     {
+      "name": "Absence",
+      "definition": "select space, id, data ->> '$.\"termId\"' as \"termId\", data -> '$.\"days\"' as \"days\", data ->> '$.\"reason\"' as \"reason\", data -> '$.\"courses\"' as \"courses\" from sync_row_view where tbl = 'Absence'",
+      "isExisting": false,
+      "error": null,
+      "entityType": "views"
+    },
+    {
       "name": "Closure",
       "definition": "select space, id, data ->> '$.\"name\"' as \"name\", data -> '$.\"dates\"' as \"dates\" from sync_row_view where tbl = 'Closure'",
       "isExisting": false,
@@ -1107,7 +1158,7 @@
     },
     {
       "name": "Grade",
-      "definition": "select space, id, data ->> '$.\"courseId\"' as \"courseId\", data ->> '$.\"termId\"' as \"termId\", data ->> '$.\"kind\"' as \"kind\", data ->> '$.\"value\"' as \"value\", data ->> '$.\"date\"' as \"date\", data ->> '$.\"note\"' as \"note\", data ->> '$.\"endOfTerm\"' as \"endOfTerm\", data ->> '$.\"scale\"' as \"scale\" from sync_row_view where tbl = 'Grade'",
+      "definition": "select space, id, data ->> '$.\"courseId\"' as \"courseId\", data ->> '$.\"termId\"' as \"termId\", data ->> '$.\"kind\"' as \"kind\", data ->> '$.\"value\"' as \"value\", data ->> '$.\"date\"' as \"date\", data ->> '$.\"note\"' as \"note\", data ->> '$.\"endOfTerm\"' as \"endOfTerm\" from sync_row_view where tbl = 'Grade'",
       "isExisting": false,
       "error": null,
       "entityType": "views"

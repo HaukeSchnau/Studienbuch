@@ -253,6 +253,19 @@ const covered = (plan: Plan<Timed>, date: CivilTime.PlainDate) =>
 const counts = (plan: Plan<Timed>, date: CivilTime.PlainDate) =>
   covered(plan, date) && Option.isNone(closureOn(plan, date));
 
+/**
+ * The lessons of `range` that take place in the school's eyes: published, outside closures and not
+ * off. The halves of a double period count as two, as the school counts its lessons.
+ */
+export const takingPlace = <A extends Timed>(
+  plan: Plan<A>,
+  range: CivilTime.DateRange,
+): ReadonlyArray<A> =>
+  plan.lessons.filter(
+    (lesson) =>
+      CivilTime.contains(range, lesson.date) && !isOff(lesson) && counts(plan, lesson.date),
+  );
+
 /** The Monday of the week that holds `date`. */
 const mondayOf = (date: CivilTime.PlainDate) =>
   CivilTime.addDays(date, 1 - CivilTime.dayOfWeek(date));
