@@ -195,6 +195,7 @@ describe.skipIf(Postgres18.socket === null)("Compaction on PostgreSQL 18", () =>
   layer(Fixture.server)((it) => {
     it.effect("an entry goes 90 days after its answer, and a device a year away loses its id", () =>
       Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
         const world = yield* Fixture.school("forget");
         const phone = "forget-phone";
         const tablet = "forget-tablet";
@@ -220,24 +221,37 @@ describe.skipIf(Postgres18.socket === null)("Compaction on PostgreSQL 18", () =>
         yield* Compaction.forget(later({ days: 90 }));
         expect([yield* logged(phone), yield* logged(tablet)]).toEqual([[], []]);
 
-        // Back, the phone can't learn what became of 2 and 3, so it sends them again under a
-        // new id, and meets the refusal again.
-        expect(yield* tagged(pull(account, phone, 1), () => "ok")).toBe("Sync.ClientUnknown");
+        // Back, the phone settles 2 and 3 as applied: nothing runs twice, and the refusal of 2 it
+        // never picked up is gone with its entry.
+        const back = yield* pull(account, phone, 1);
+        expect([back.lastMutationId, back.refusals]).toEqual([3, []]);
+        expect(outcomes(yield* push(account, phone, [enroll(2, world, ["bio"])]))).toBe(
+          "2 Applied",
+        );
 
-        expect(
-          outcomes(
-            yield* push(account, `${phone}-2`, [
-              enroll(1, world, ["bio"]),
-              enroll(2, world, ["de"]),
-            ]),
-          ),
-        ).toBe("1 Rejected, 2 Applied");
+        // Twelve months without contact is the limit, whatever the device left unsettled, and no
+        // row names a device the server forgot.
+        yield* sql`
+          update sync_row set written_by_client = ${tablet}, written_by_mutation = 1
+          where space_id = ${world.lena.notebook}
+        `;
 
-        // Twelve months without contact is the limit, whatever the device left unsettled.
         yield* Compaction.forget(later({ months: 12, days: -1 }));
         expect([yield* known(phone), yield* known(tablet)]).toEqual([1, 1]);
         yield* Compaction.forget(later({ months: 12 }));
         expect([yield* known(phone), yield* known(tablet)]).toEqual([0, 0]);
+        expect(yield* sql`select 1 from sync_row where written_by_client = ${tablet}`).toEqual([]);
+
+        // Twelve months from 29 February end on 28 February.
+        yield* sql`
+          insert into sync_client (id, account_id, last_mutation_id, seen_on)
+          values ('forget-leap', ${account}, 0, '1972-02-29')
+        `;
+
+        yield* Compaction.forget(DateTime.makeUnsafe("1973-02-27T12:00:00Z"));
+        expect(yield* known("forget-leap")).toBe(1);
+        yield* Compaction.forget(DateTime.makeUnsafe("1973-02-28T12:00:00Z"));
+        expect(yield* known("forget-leap")).toBe(0);
       }),
     );
 
@@ -275,7 +289,7 @@ describe.skipIf(Postgres18.socket === null)("Compaction on PostgreSQL 18", () =>
       }),
     );
 
-    it.effect("a command sent again after its entry went answers ClientUnknown", () =>
+    it.effect("a command sent again after its entry went counts as applied", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const world = yield* Fixture.school("rewound");
@@ -297,8 +311,10 @@ describe.skipIf(Postgres18.socket === null)("Compaction on PostgreSQL 18", () =>
 
         expect(seen).toEqual([{ seenOn: "1970-01-01" }]);
 
-        yield* Compaction.forget(later({ days: 91 }));
-        expect(yield* tagged(push(account, phone, commands), outcomes)).toBe("Sync.ClientUnknown");
+        yield* Compaction.forget(later({ days: 90 }));
+        expect(yield* tagged(push(account, phone, commands), outcomes)).toBe(
+          "1 Applied, 2 Applied",
+        );
       }),
     );
 

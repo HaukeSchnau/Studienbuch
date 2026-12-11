@@ -40,11 +40,11 @@ export const forget = Effect.fn("Compaction.forget")(function* (now: DateTime.Ut
   const sql = yield* SqlClient.SqlClient;
   const accounts = yield* Ports.Accounts;
   const answeredBy = DateTime.formatIsoDateUtc(DateTime.subtract(now, { days: commandDays }));
-  const seenBy = DateTime.formatIsoDateUtc(DateTime.subtract(now, { months: clientMonths }));
+  const today = DateTime.formatIsoDateUtc(now);
 
   const due = yield* sql<{ readonly account: string }>`
     select distinct c.account_id as account from sync_client c
-    where c.seen_on <= ${seenBy}::date
+    where c.seen_on + make_interval(months => ${clientMonths}) <= ${today}::date
       or exists (
         select 1 from command_log l
         where l.client_id = c.id and (l.processed_at at time zone 'UTC')::date <= ${answeredBy}::date
@@ -73,8 +73,12 @@ export const forget = Effect.fn("Compaction.forget")(function* (now: DateTime.Ut
     const clients = yield* sql<{ readonly count: number }>`
       with gone as (
         delete from sync_client
-        where account_id = ${account} and seen_on <= ${seenBy}::date
-        returning 1
+        where account_id = ${account}
+          and seen_on + make_interval(months => ${clientMonths}) <= ${today}::date
+        returning id
+      ), unwritten as (
+        update sync_row set written_by_client = null, written_by_mutation = null
+        where written_by_client in (select id from gone)
       )
       select count(*)::int as count from gone
     `;

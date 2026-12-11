@@ -272,7 +272,7 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
         insert into sync_client (id, account_id, last_mutation_id, seen_on)
         values (${client}, ${account}, 1, ${today}::date)
         on conflict (id) do update
-        set last_mutation_id = sync_client.last_mutation_id + 1
+        set last_mutation_id = sync_client.last_mutation_id + 1, seen_on = excluded.seen_on
         returning account_id as account, last_mutation_id::float8 as "lastMutationId",
           (xmax = 0) as inserted
       `;
@@ -325,17 +325,18 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
         where client_id = ${client} and mutation_id = ${mutationId}
       `;
 
-    // `Compaction` deleted the entry after 90 days, so the device was away that long or its database
-    // went back in time. A new id runs what it hasn't settled again, as for a different command.
-    if (row === undefined) return yield* Protocol.ClientUnknown.make();
-
-    if (row.sha256 !== null) {
+    // A device whose database went back in time made a new command under an id it had used.
+    if (row !== undefined && row.sha256 !== null) {
       const { sha256: sent } = yield* Effect.orDie(fingerprint(command));
 
       if (sent !== row.sha256) return yield* Protocol.ClientUnknown.make();
     }
 
-    if (row.reason === null) return Protocol.Applied.make({ mutationId });
+    // `Compaction` deleted the entry 90 days on. Applied is the outcome nearly every command had,
+    // and running it again could overwrite what another device wrote since.
+    if (row?.reason === undefined || row.reason === null) {
+      return Protocol.Applied.make({ mutationId });
+    }
 
     const reason = yield* Effect.orDie(decodeReason(row.reason));
 
