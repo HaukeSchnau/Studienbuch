@@ -202,7 +202,6 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
           // A sign-up whose request failed after its account was made keeps the use.
           yield* AccessCodes.returnUse(ida.token);
           yield* AccessCodes.admitPending;
-          yield* AccessCodes.admitPending;
           const again = yield* AccessCodes.admitSignedUp("ida", ida.token);
           const beforeReturn = yield* uses(minted.id);
           yield* AccessCodes.returnUse(ghost.token);

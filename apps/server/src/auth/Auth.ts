@@ -96,10 +96,10 @@ export interface Callbacks {
    */
   readonly proving: (request: Request, email: string, password: string) => Promise<void>;
   /**
-   * The request's code was right: sets its password, ends the account's sessions and passkeys and
-   * admits it to the school of the device's reservation. Answers false, with the code back, for
-   * another password than the sign-up with that reservation chose. Rejects a request without one,
-   * and, with the code back, one whose admission failed.
+   * The request's code was right: confirms the address with its password, ends the account's
+   * sessions and passkeys and admits it to the school of the device's reservation. Answers false,
+   * with the code back, for another password than the sign-up with that reservation chose. Rejects
+   * a request without one, and, with the code back, one that failed.
    */
   readonly proven: (account: string, request: Request | undefined) => Promise<boolean>;
   readonly sessionDeleted: (sessionId: string) => void;
@@ -184,10 +184,10 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       sendOnSignIn: true,
       // The code signs the device in, so it may only ever confirm an address once.
       autoSignInAfterVerification: true,
-      // Runs once the code is checked and before the address counts as confirmed, so a password
-      // set before the proof never survives it, and a failure here, of the admission too, leaves
-      // the address unconfirmed. The confirming device names its own reservation, so a later
-      // sign-up of the address by someone else can't choose the school.
+      // Runs once the code is checked, and confirms the address with the proven password and the
+      // admission in one transaction, so a password set before the proof never survives it and a
+      // failure leaves the address unconfirmed. The confirming device names its own reservation,
+      // so a later sign-up of the address by someone else can't choose the school.
       beforeEmailVerification: (user, request) =>
         user.emailVerified
           ? // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
@@ -918,8 +918,9 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
       return false;
     }
 
-    // One transaction with the admission, before Better Auth confirms the address: a failure
-    // leaves it unconfirmed with a password nobody knows and its code back, as before the try.
+    // The address, its password and its school in one transaction: a failure leaves the address
+    // unconfirmed with a password nobody knows, as before the try. Better Auth's own write of
+    // `emailVerified` after it then changes nothing.
     const ended = yield* sql
       .withTransaction(
         Effect.gen(function* () {
@@ -929,6 +930,9 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
             update auth_account set password = ${proof.hash}, "updatedAt" = now()
             where "userId" = ${account} and "providerId" = 'credential'
           `;
+          yield* sql`
+            update auth_user set "emailVerified" = true, "updatedAt" = now() where id = ${account}
+          `;
           yield* sql`delete from auth_passkey where "userId" = ${account}`;
 
           return yield* sql<{ readonly id: string }>`
@@ -936,10 +940,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
           `;
         }),
       )
-      .pipe(
-        Effect.tapCause(() => giveCodeBack(proof, 0)),
-        Effect.orDie,
-      );
+      .pipe(Effect.orDie);
 
     // Rows deleted here pass no Better Auth hook, so the resolver hears of them here.
     for (const { id } of ended) PubSub.publishUnsafe(deleted, id);
@@ -1009,7 +1010,8 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
           return Promise.reject(APIError.from("BAD_REQUEST", passwordRequired));
         }
 
-        return run(prove(account, proof));
+        // Better Auth used up the code, which a failure gives back for the device's retry.
+        return run(prove(account, proof).pipe(Effect.tapCause(() => giveCodeBack(proof, 0))));
       },
       sessionDeleted: (sessionId) => {
         PubSub.publishUnsafe(deleted, sessionId);
