@@ -73,6 +73,30 @@ const accessCodesGone = Effect.orDie(
   ),
 );
 
+/**
+ * Runs `effect` while the database refuses every admission to a school, after the account exists:
+ * `Access.admit` has made the notebook and fails to record the access.
+ */
+const admissionsFail = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    Effect.acquireUseRelease(
+      Effect.orDie(
+        Effect.andThen(
+          sql.unsafe(`
+            create function admission_fails() returns trigger language plpgsql
+            as $$ begin raise exception 'the database went away'; end $$
+          `),
+          sql`
+            create trigger admission_fails before insert on school_access
+            for each row execute function admission_fails()
+          `,
+        ),
+      ),
+      () => effect,
+      () => Effect.orDie(sql`drop function admission_fails() cascade`),
+    ),
+  );
+
 const school = School.Id.make("auth-school");
 
 const schoolCode = "A7H5-0000-0000-0001";
@@ -1919,6 +1943,56 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 wrong: [401, { code: Accounts.unknownCard }, true],
                 kept: { placeholder: true, name: "", schools: 1 },
                 uses: 2,
+              },
+            );
+          }),
+      );
+      it.effect(
+        "makes no account and spends no use when a card sign-up's admission fails, and its retry signs up once",
+        () =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const code = yield* freshCode;
+            const login = loginOf(10);
+            const reservation = yield* code.reserve;
+            const users = sql<{ readonly count: number }>`select count(*)::int from auth_user`;
+            const [before] = yield* users;
+
+            const failed = yield* admissionsFail(
+              call("POST", Accounts.cardSignUpPath, { body: { login }, reservation }),
+            );
+
+            const [after] = yield* users;
+
+            const left = {
+              owner: yield* CardLogins.owner(login),
+              users: (after?.count ?? 0) - (before?.count ?? 0),
+              uses: yield* code.uses,
+            };
+
+            const retried = yield* call("POST", Accounts.cardSignUpPath, {
+              body: { login },
+              reservation,
+            });
+
+            const account = yield* accountOf(retried.token);
+
+            assert.deepStrictEqual(
+              {
+                failed: failed.status,
+                left,
+                retried: retried.status,
+                owner: yield* CardLogins.owner(login),
+                kept: yield* kept(account),
+                uses: yield* code.uses,
+              },
+              {
+                failed: 500,
+                left: { owner: Option.none(), users: 0, uses: 0 },
+                retried: 200,
+                owner: account,
+                kept: { placeholder: true, name: "", schools: 1 },
+                uses: 1,
               },
             );
           }),
