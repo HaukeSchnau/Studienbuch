@@ -24,7 +24,7 @@ const kinds: Record<GradeRules.Kind, string> = {
 export const title = (grade: { readonly kind: GradeRules.Kind; readonly endOfTerm: boolean }) =>
   grade.kind === "Overall" && grade.endOfTerm ? "Zeugnisnote" : kinds[grade.kind];
 
-/** A kind as the sheet's choice and the tiles name it. */
+/** A kind as the sheet's choice names it. */
 export const kindShort: Record<GradeRules.Kind, string> = {
   Written: "Klausur",
   Oral: "Mündlich",
@@ -100,10 +100,32 @@ export interface Axis {
   readonly ticks: ReadonlyArray<number>;
 }
 
-export const axis = (scale: Exclude<GradeRules.Scale, "Report">): Axis =>
-  scale === "Points"
-    ? { from: 0, to: 15, ticks: [0, 5, 10, 15] }
-    : { from: 6, to: 1, ticks: [6, 5, 4, 3, 2, 1] };
+/**
+ * The scale's line around `values`, so they spread over its width: one whole step beyond the
+ * lowest and the highest, within the scale, marked at every whole value. A range wider than ten
+ * steps is marked every five. Without values, the whole scale.
+ */
+export const axis = (scale: Exclude<GradeRules.Scale, "Report">, values: ReadonlyArray<number>) => {
+  const whole = steps(scale);
+  const low = Math.min(...whole);
+  const high = Math.max(...whole);
+  const within = (value: number) => Math.min(high, Math.max(low, value));
+  const lowest = within(Math.min(...values));
+  const highest = within(Math.max(...values));
+  const from = values.length === 0 ? low : Math.max(low, Math.floor(lowest) - 1);
+  const to = values.length === 0 ? high : Math.min(high, Math.ceil(highest) + 1);
+  const step = to - from > 10 ? 5 : 1;
+  const first = Math.ceil(from / step) * step;
+
+  const ticks = Array.from(
+    { length: Math.floor((to - first) / step) + 1 },
+    (_, index) => first + index * step,
+  );
+
+  return scale === "Points"
+    ? { from, to, ticks }
+    : { from: to, to: from, ticks: [...ticks].reverse() };
+};
 
 /** Where `at` lies on the axis, from 0 at its left end to 1 at its right. */
 export const position = ({ from, to }: Axis, at: number) =>

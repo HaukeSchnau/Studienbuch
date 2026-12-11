@@ -195,7 +195,8 @@ export function CardCode({ text }: { readonly text: Redacted.Redacted }) {
         ))}
       </View>
       <Text variant="footnote" style={{ color: color.inkSoft }}>
-        Studienbuch fragt nie nach diesem Code. Gib ihn nur in der Studienbuch-App ein.
+        Studienbuch fragt dich nie per E-Mail, Nachricht oder Telefon nach diesem Code. Gib ihn nur
+        in der Studienbuch-App ein.
       </Text>
     </View>
   );

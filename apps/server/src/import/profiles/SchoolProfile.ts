@@ -1,10 +1,10 @@
 /**
  * What the import knows about one school beyond what WebUntis says (m2-import-path.md, section 6):
  * how its classes are named, which grade levels enter Studienbuch, how its events and outings look,
- * how it labels weeks, and the phrases its substitution texts use. A school's profile is a module of
- * its own, such as `IgsLilienthal.ts`.
+ * when its years and Halbjahre turn, how it labels weeks, and the phrases its substitution texts
+ * use. A school's profile is a module of its own, such as `IgsLilienthal.ts`.
  */
-import type { School } from "@stu/core";
+import type { School, SchoolYear } from "@stu/core";
 import type * as Cron from "effect/Cron";
 import * as Data from "effect/Data";
 import * as Option from "effect/Option";
@@ -52,6 +52,8 @@ export interface SchoolProfile {
   readonly stockPhrases: ReadonlyArray<string>;
   /** How students come to an entry's lessons. All entries of one course must get the same answer. */
   readonly entryKind: (entry: Entry) => EntryKind;
+  /** Where its school years and Halbjahre turn. */
+  readonly calendar: SchoolYear.Calendar;
   /** The label of an ISO week such as `2026-W45`, if the school gives its weeks one. */
   readonly weekLabel: (week: string) => Option.Option<string>;
   /**

@@ -1,9 +1,10 @@
 // Fails when docs/architecture/atlas.html names a repository path that doesn't exist in this tree,
 // cites an ADR number its ADR map lacks, puts two INFO entries on neighbouring lines, or has a
-// script that doesn't compile.
+// script that doesn't compile, and when two files in docs/adr/ share a number.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { AdrNumbers } from "./AdrNumbers.ts";
 import { AtlasEntries } from "./AtlasEntries.ts";
 import { AtlasPaths } from "./AtlasPaths.ts";
 import { AtlasScripts } from "./AtlasScripts.ts";
@@ -15,6 +16,7 @@ const html = NodeFS.readFileSync(NodePath.join(root, atlas), "utf8");
 const missing = AtlasPaths.missing(html, (path) => NodeFS.existsSync(NodePath.join(root, path)));
 const crowded = AtlasEntries.crowded(html);
 const unparsable = AtlasScripts.unparsable(html);
+const shared = AdrNumbers.shared(NodeFS.readdirSync(NodePath.join(root, "docs/adr")));
 
 if (missing.length > 0) {
   console.error(
@@ -49,6 +51,22 @@ if (unparsable.length > 0) {
   process.exitCode = 1;
 }
 
-if (missing.length === 0 && crowded.length === 0 && unparsable.length === 0) {
+if (shared.length > 0) {
+  console.error(
+    [
+      "docs/adr/ has two files with one number:",
+      ...shared.map((entry) => `  ${entry}`),
+      "Renumber the ADR that merges later to the next free number, and its references with it.",
+    ].join("\n"),
+  );
+  process.exitCode = 1;
+}
+
+if (
+  missing.length === 0 &&
+  crowded.length === 0 &&
+  unparsable.length === 0 &&
+  shared.length === 0
+) {
   console.log(`${atlas}: all ${AtlasPaths.referenced(html).length} paths exist.`);
 }

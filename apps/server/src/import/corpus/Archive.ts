@@ -5,7 +5,6 @@
  */
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import * as Age from "age-encryption";
-import type * as Arr from "effect/Array";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
@@ -19,16 +18,11 @@ import * as NodeZlib from "node:zlib";
 export * as Archive from "./Archive.ts";
 
 /**
- * The agents' age recipient, the first `.sops.yaml` names for `secrets/`, whose key every fleet
- * host has in ~/.config/sops/age/keys.txt. The raw capture is encrypted to it and `admin` alone.
+ * The corpus key's age recipient, the only one every archive is sealed to. Its identity is in no
+ * SOPS file and no git repository, only on the hosts that decrypt (fleet's
+ * services/studienbuch-corpus-key), so signing day destroys this one key.
  */
-export const owner = "age1f54r04y4dm2zd0gf6squk2s6svsu2q8gem0xt4h0e0knzmny8e0scqtlc0";
-
-/** Hauke's admin age recipient, the second in `.sops.yaml`: how he takes the agents' key back. */
-export const admin = "age1mw4drjh87949taxfh2wcqr0z88jflk2hlua3l9xmxj99pfuvneqs8umaed";
-
-/** Studienbuch CI's recipient, whose identity is the Calder secret `import-corpus-age-identity`. */
-export const ci = "age1d46554xaj6azlmgpd02ktv9znfslhn5yjfe3wz8sv8u96urkhg4qnkcs0f";
+export const recipient = "age10fg3cfluzcgq625myfz4jxdj22lue3y89v063fsfll547h4m4sxsrtm334";
 
 export class ArchiveFailed extends Schema.TaggedError<
   ArchiveFailed,
@@ -50,22 +44,23 @@ const filesIn = Effect.fn("Archive.filesIn")(function* (directory: string) {
   return files.map((file) => file.split(path.sep).join("/")).toSorted();
 });
 
-/** Packs `directory` into `file` for `recipients`, through a partial file renamed at the end. */
+/**
+ * Packs `directory` into `file` for the corpus key, or for a test's own `to`, through a partial
+ * file renamed at the end.
+ */
 export const pack = Effect.fn("Archive.pack")(function* (
   directory: string,
   file: string,
-  recipients: Arr.NonEmptyReadonlyArray<string>,
+  to: string = recipient,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const encrypter = new Age.Encrypter();
 
-  for (const recipient of recipients) {
-    yield* Effect.try({
-      try: () => encrypter.addRecipient(recipient),
-      catch: failed("a recipient isn't an age recipient"),
-    });
-  }
+  yield* Effect.try({
+    try: () => encrypter.addRecipient(to),
+    catch: failed("the recipient isn't an age recipient"),
+  });
 
   const tar = Stream.fromIterable(yield* filesIn(directory)).pipe(
     Stream.mapEffect((name) =>
@@ -150,7 +145,7 @@ export const unpack = Effect.fn("Archive.unpack")(function* (
   );
 });
 
-/** The age identities in a key file such as SOPS's `keys.txt`, without its comments. */
+/** The age identities in a key file, without its comments. */
 export const identitiesIn = Effect.fn("Archive.identitiesIn")(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
   const text = yield* fs.readFileString(file);

@@ -1,6 +1,7 @@
 import {
   type CivilTime,
   Course,
+  CourseHistory,
   Enrollment,
   Exam,
   ExamSubjects,
@@ -45,6 +46,8 @@ const runtime = Atom.family((accountId: string) =>
 /** What the device holds of the notebook's grades. */
 export interface Reading extends Gradebook.Source {
   readonly notebook: Notebook.Id;
+  /** The notebook's copy of each Kurswahl, which `shown` adds for terms whose Kurswahl went. */
+  readonly kept: ReadonlyArray<CourseHistory.Kept>;
   /** The grade changes the server refused, oldest first. */
   readonly refusals: ReadonlyArray<Outbox.Rejected>;
 }
@@ -56,6 +59,7 @@ const decode = {
   subject: DeviceSchema.decodeView(Subject.Row),
   term: DeviceSchema.decodeView(Term.Row),
   enrollment: DeviceSchema.decodeView(Enrollment.Row),
+  history: DeviceSchema.decodeView(CourseHistory.Row),
   grade: DeviceSchema.decodeView(Grade.Row),
   exam: DeviceSchema.decodeView(Exam.Row),
   examSubjects: DeviceSchema.decodeView(ExamSubjects.Row),
@@ -123,6 +127,10 @@ const read = Effect.gen(function* () {
     decode.enrollment,
   )).filter((row) => row.space === notebook.id);
 
+  const kept = (yield* Effect.flatMap(db.select().from(Device.CourseHistory), decode.history))
+    .filter((row) => row.space === notebook.id)
+    .flatMap((row) => row.enrollments);
+
   // The device holds the Course spaces of every course the notebook ever chose, and no other.
   const exams = yield* Effect.flatMap(db.select().from(Device.Exam), decode.exam);
 
@@ -140,6 +148,7 @@ const read = Effect.gen(function* () {
     settings: school ?? {},
     terms,
     enrollments,
+    kept,
     grades,
     exams,
     examSubjects: ExamSubjects.bySubject(examSubjects),
@@ -172,6 +181,7 @@ const query = SyncQuery.read({
     Subject.Row,
     Term.Row,
     Enrollment.Row,
+    CourseHistory.Row,
     Grade.Row,
     Exam.Row,
     ExamSubjects.Row,
@@ -193,9 +203,10 @@ export interface Screen extends DeviceStatus.Status {
 }
 
 /**
- * What the screens show of `held`. Without the notebook's key, none of its grades and refused
- * changes: the device may still hold them decrypted from before it locked. A grade's waiting
- * marker shows only offline, as homework's does: online, a change settles within a second.
+ * What the screens show of `held`. Without the notebook's key, none of its grades, refused changes
+ * and copied Kurswahlen: the device may still hold them decrypted from before it locked. With it,
+ * each term's Kurswahl, or its copy once the server deleted it (`CourseHistory.taken`). A grade's
+ * waiting marker shows only offline, as homework's does: online, a change settles within a second.
  */
 const shown = (
   held: Reading,
@@ -204,6 +215,7 @@ const shown = (
   device.readable
     ? {
         ...held,
+        enrollments: CourseHistory.taken(held.enrollments, held.kept),
         grades: held.grades.map((each) => ({
           ...each,
           waiting: each.waiting && device.disconnected,

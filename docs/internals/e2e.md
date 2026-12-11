@@ -10,7 +10,7 @@ evidence rows it checks, so a row nobody checks yet is easy to see.
 ```sh
 cd apps/e2e
 E2E_ORIGIN=https://pr-<n>.studienbuch.schnau.dev vp run e2e
-E2E_ORIGIN=http://localhost:3000 vp run e2e create-task   # one file, against a dev instance
+E2E_ORIGIN=$(dev-url) vp run e2e create-task   # one file, against this worktree's dev instance
 ```
 
 `E2E_ORIGIN` is any server that answers the `Dev` RPCs: a preview or a dev instance. A dev instance

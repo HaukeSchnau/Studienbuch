@@ -5,7 +5,6 @@ import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import * as Option from "effect/Option";
 import { useCanGoBack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import type { ReactNode } from "react";
@@ -13,7 +12,6 @@ import { Image, Platform, Pressable, ScrollView, StyleSheet, View } from "react-
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import appIcon from "../../assets/icon.png";
-import { ServerOrigin } from "../infra/api/ServerOrigin.ts";
 import { Links } from "./Links.ts";
 
 export interface AuthShellProps {
@@ -51,7 +49,7 @@ export function AuthShell({ children }: AuthShellProps) {
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.column}>
+        <View role="main" style={styles.column}>
           <Arrive style={styles.wordmark}>
             <Wordmark />
           </Arrive>
@@ -93,29 +91,22 @@ export function Wordmark() {
 function Legal() {
   const { color } = Theme.useTheme();
 
-  return Option.match(ServerOrigin.origin, {
-    onNone: () => null,
-    onSome: () => (
-      <View style={styles.legal}>
-        {Links.legal.map((page) => (
-          <Pressable
-            key={page.path}
-            accessibilityRole="link"
-            href={Platform.OS === "web" ? page.path : undefined}
-            hrefAttrs={{ target: "_blank", rel: "noopener" }}
-            onPress={
-              Platform.OS === "web" ? undefined : () => Option.map(Links.url(page.path), Links.open)
-            }
-            style={({ pressed }) => [styles.legalLink, pressed ? styles.pressed : null]}
-          >
-            <Text variant="subhead" style={[styles.legalText, { color: color.inkSoft }]}>
-              {page.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-    ),
-  });
+  return Links.legal.length === 0 ? null : (
+    <View style={styles.legal}>
+      {Links.legal.map((page) => (
+        <Pressable
+          key={page.path}
+          accessibilityRole="link"
+          {...Links.press(page.href)}
+          style={({ pressed }) => [styles.legalLink, pressed ? styles.pressed : null]}
+        >
+          <Text variant="subhead" style={[styles.legalText, { color: color.inkSoft }]}>
+            {page.label}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
+  );
 }
 
 /** The legacy app's round button back to the previous step. */
@@ -136,13 +127,6 @@ function BackButton({ top, onPress }: { readonly top: number; readonly onPress: 
       <Icon name="back" color={color.ink} size={24} />
     </Pressable>
   );
-}
-
-declare module "react-native" {
-  interface PressableProps {
-    /** react-native-web's attributes for a pressable rendered as an anchor. Native ignores them. */
-    readonly hrefAttrs?: { readonly target?: string; readonly rel?: string } | undefined;
-  }
 }
 
 const styles = StyleSheet.create({

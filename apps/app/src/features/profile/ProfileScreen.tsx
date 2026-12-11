@@ -80,7 +80,7 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
           seed={3}
           title="Feedback"
           detail={`Per E-Mail an ${Links.email}`}
-          onPress={() => Links.open(Feedback.mail)}
+          {...Links.press(Feedback.mail)}
         />
         <DiagnosticsRow accountId={accountId} />
       </SettingsGroup>

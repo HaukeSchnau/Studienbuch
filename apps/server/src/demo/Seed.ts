@@ -51,6 +51,11 @@ export const run = Effect.gen(function* () {
     for (const persona of Demo.Persona.literals) {
       const { account, notebook } = DemoSchool.personas[persona];
       const choice = DemoSchool.choice(DemoSchool.personas[persona], term);
+
+      const lastYearChoices = lastYear.terms.map((each) =>
+        DemoSchool.lastYearChoice(DemoSchool.personas[persona], lastYear.id, each),
+      );
+
       yield* DemoAccounts.ensure(persona, password);
       // Publishing the same record again stores nothing, so a second seed writes no key.
       yield* KeyStore.publishFirst(account, (yield* DemoKeys.chain(account)).record, Option.none());
@@ -60,12 +65,9 @@ export const run = Effect.gen(function* () {
       yield* Access.enroll(notebook, choice);
 
       // Last school year's choices, so Noten has Halbjahre to switch between.
-      for (const each of lastYear.terms) {
-        const earlier = DemoSchool.lastYearChoice(DemoSchool.personas[persona], lastYear.id, each);
-        yield* Access.enroll(notebook, earlier);
-      }
+      for (const earlier of lastYearChoices) yield* Access.enroll(notebook, earlier);
 
-      yield* DemoNotebooks.seal(persona, today, term);
+      yield* DemoNotebooks.seal(persona, today, term, [...lastYearChoices, choice]);
     }
 
     return { school: DemoSchool.id, term };

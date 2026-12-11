@@ -11,6 +11,7 @@ import m0007 from "./20261210080643_exams/migration.sql";
 import m0008 from "./20261210143121_outgoing_makkari/migration.sql";
 import m0009 from "./20261210190716_exam_subjects/migration.sql";
 import m0010 from "./20261211001727_exam_subjects_p3_p5/migration.sql";
+import m0011 from "./20261211100223_course_history/migration.sql";
 
 export default {
   migrations: {
@@ -25,5 +26,6 @@ export default {
     "20261210143121_outgoing_makkari": m0008,
     "20261210190716_exam_subjects": m0009,
     "20261211001727_exam_subjects_p3_p5": m0010,
+    "20261211100223_course_history": m0011,
   },
 };

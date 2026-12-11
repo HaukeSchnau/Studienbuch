@@ -8,4 +8,6 @@ import "${sdk}/lib/toolchain.nix" {
 // {
   # Dev, CI, previews, beta and prod run the same major version.
   postgresql = pkgs.postgresql_18;
+  # check:changed takes a lock per host around each typecheck. macOS has no flock(1) of its own.
+  flock = pkgs.flock;
 }

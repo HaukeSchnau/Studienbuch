@@ -19,6 +19,7 @@ import { CardPdfButton, useCardPdf } from "./CardPdfButton.tsx";
 import { CardCode, CardCodeField, KeyProblemBox, keyReasonOf, newCardLead } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
+import { FetchFromPasswordManager, SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
 import { useTypedCode } from "./RecoveryCodeScreen.tsx";
 
 type Step = "card" | "passkey" | "read-back";
@@ -188,6 +189,7 @@ function ShowCard({
           </>
         ) : null}
         <KeyProblemBox reason={keyReasonOf(released)} />
+        <SaveToPasswordManager text={card.text} />
         <CardPdfButton text={card.text} />
         {/* The student says so either way: a download the browser asked about may not have happened. */}
         <Button
@@ -249,18 +251,6 @@ function ReadBack({
   readonly accountId: string;
   readonly onShowAgain: () => void;
 }) {
-  const [code, setCode] = useTypedCode();
-  const [checked, check] = useAtom(KeysState.readBack(accountId), { mode: "promiseExit" });
-  const reason = keyReasonOf(checked);
-
-  // Once the code checks out the device forgets the card, and the gate moves on.
-  const submit = () => {
-    if (checked.waiting) return;
-
-    Keyboard.dismiss();
-    void check(code);
-  };
-
   return (
     <>
       <AuthHeading>Einmal abtippen</AuthHeading>
@@ -268,28 +258,60 @@ function ReadBack({
         Tipp den Code von deiner Karte einmal ab. So weißt du, dass du ihn richtig aufgeschrieben
         hast und dass er dich anmeldet.
       </Lead>
+      {/* Once the code checks out the device forgets the card, and the gate moves on. */}
       <Form>
-        <CardCodeField
-          pill
-          value={code}
-          onChangeText={setCode}
-          onSubmitEditing={submit}
-          invalid={Option.isSome(reason) || checked.pipe(reasonOf, Option.isSome)}
-        />
-        <KeyProblemBox reason={reason} />
-        <ProblemText reason={reasonOf(checked)} />
-        <Button
-          kind="action"
-          label="Prüfen"
-          block
-          busy={checked.waiting}
-          disabled={code.trim() === ""}
-          onPress={submit}
-        />
+        <ReadBackForm action={KeysState.readBack(accountId)} />
       </Form>
       <View style={styles.again}>
         <Link label="Code noch einmal zeigen" variant="subhead" onPress={onShowAgain} />
       </View>
+    </>
+  );
+}
+
+/**
+ * The read-back's field and "Prüfen" (D97 Q7): `readBack` for the new account's card here,
+ * `confirmCard` for a new card on "Notizbuch-Schlüssel". `onChecked` follows a code that checked out.
+ */
+export function ReadBackForm({
+  action,
+  onChecked,
+}: {
+  readonly action: ReturnType<typeof KeysState.readBack>;
+  readonly onChecked?: () => void;
+}) {
+  const [code, setCode] = useTypedCode(action);
+  const [checked, check] = useAtom(action, { mode: "promiseExit" });
+  const reason = keyReasonOf(checked);
+
+  const submit = () => {
+    if (checked.waiting) return;
+
+    Keyboard.dismiss();
+    void check(code).then((exit) => (Exit.isSuccess(exit) ? onChecked?.() : undefined));
+  };
+
+  return (
+    <>
+      <CardCodeField
+        pill
+        value={code}
+        onChangeText={setCode}
+        onSubmitEditing={submit}
+        readOnly={checked.waiting}
+        invalid={Option.isSome(reason) || checked.pipe(reasonOf, Option.isSome)}
+      />
+      <FetchFromPasswordManager onCard={setCode} />
+      <KeyProblemBox reason={reason} />
+      <ProblemText reason={reasonOf(checked)} />
+      <Button
+        kind="action"
+        label="Prüfen"
+        block
+        busy={checked.waiting}
+        disabled={code.trim() === ""}
+        onPress={submit}
+      />
     </>
   );
 }
