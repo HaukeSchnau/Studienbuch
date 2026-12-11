@@ -182,14 +182,17 @@ function Overview({
                 </View>
               </View>
             </Card>
-            <Card padded title="Damit kommst du rein">
-              <View>
-                {value.methods.map((method, index) => (
-                  // oxlint-disable-next-line react/no-array-index-key -- methods have no id of their own here, and their order is the server's.
-                  <MethodRow key={index} {...row(method)} />
-                ))}
-              </View>
-            </Card>
+            {/* Without a method, "Nicht abgesichert" above already says so. */}
+            {value.methods.length === 0 ? null : (
+              <Card padded title="Damit kommst du rein">
+                <View>
+                  {value.methods.map((method, index) => (
+                    // oxlint-disable-next-line react/no-array-index-key -- methods have no id of their own here, and their order is the server's.
+                    <MethodRow key={index} {...row(method)} />
+                  ))}
+                </View>
+              </Card>
+            )}
           </>
         ),
       })}

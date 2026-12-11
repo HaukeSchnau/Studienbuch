@@ -8,8 +8,8 @@ import { StyleSheet, View } from "react-native";
 
 /**
  * The white chip under the hero's subtitle while the device is offline (m1-screens.md): "Offline",
- * or how many changes wait for the network. Online it is gone, and its line stays empty, so the
- * panel below doesn't move with the connection.
+ * or how many changes wait for the network. Online it is gone and takes no room: an empty line on
+ * every screen cost more than the content moving once when the connection drops.
  */
 export function OfflineChip({
   offline,
@@ -30,7 +30,7 @@ export function OfflineChip({
 
   return (
     // The line is the live region, so a screen reader hears the chip come.
-    <View accessibilityLiveRegion="polite" style={styles.line}>
+    <View accessibilityLiveRegion="polite">
       {Option.match(text, {
         onNone: () => null,
         onSome: (text) => (
@@ -48,16 +48,13 @@ export function OfflineChip({
   );
 }
 
-const chipHeight = 32;
-
 const styles = StyleSheet.create({
-  line: { minHeight: chipHeight + Tokens.space.sm },
   chip: {
     flexDirection: "row",
     alignSelf: "flex-start",
     alignItems: "center",
-    gap: 6,
-    minHeight: chipHeight,
+    gap: Tokens.space.xs,
+    minHeight: 32,
     marginTop: Tokens.space.sm,
     borderRadius: Tokens.radius.pill,
     paddingLeft: Tokens.space.sm + Tokens.space.xxs,
