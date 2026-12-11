@@ -274,8 +274,8 @@ export const isChosen = (notebook: Notebook.Id, courseId: Course.Id) =>
 /**
  * The members of a notebook read the Course space of every course its enrollments list. The server
  * applies the difference in every write of an enrollment, by a command or a publish, so a course
- * chosen offline shows once the push and the next pull went through. Past terms still count until
- * M3 bounds the rule to the current and later terms.
+ * chosen offline shows once the push and the next pull went through. Past terms count too, so last
+ * term's courses keep their lessons; the school year's end will take old choices back (M5.18).
  */
 export const courseMembership = Sync.membershipRule({
   kind: Course.Space,

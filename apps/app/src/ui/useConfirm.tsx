@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { Alert, type AlertButton, Platform } from "react-native";
 
 /** A question before a destructive step. "Abbrechen" comes with every one. */
@@ -15,20 +15,31 @@ export interface Question {
 export type Answer = "proceed" | "instead" | "cancel";
 
 /**
- * Asks before a destructive step with the system alert. React Native Web's Alert does nothing, so
- * `useConfirm.web.tsx` draws our dialog, and a screen renders `dialog` for it. Here it is empty.
- * While `askable` is false, as once the notebook locks, a question answers `cancel` without
- * showing. The app can't close a system alert, so one already open stays until answered.
+ * Asks with the system alert; `useConfirm.web.tsx` draws the web's dialog, which `dialog` renders.
+ * While `askable` is false a question answers `cancel` unasked. The app can't close an open system
+ * alert, so it answers `cancel` once its screen is gone, as when the app lock closed over it.
  */
 export function useConfirm(askable = true) {
+  const shown = useRef(true);
+
+  useEffect(() => {
+    shown.current = true;
+
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+
   const ask = useCallback(
     (question: Question) =>
-      new Promise<Answer>((resolve) => {
+      new Promise<Answer>((settle) => {
         if (!askable) {
-          resolve("cancel");
+          settle("cancel");
 
           return;
         }
+
+        const resolve = (answer: Answer) => settle(shown.current ? answer : "cancel");
 
         const cancel: AlertButton = {
           text: "Abbrechen",

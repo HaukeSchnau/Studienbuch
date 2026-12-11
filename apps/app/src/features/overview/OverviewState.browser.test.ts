@@ -151,7 +151,7 @@ it.effect("the home's queries run again for writes to what they read, and only f
     // counts below are exact only once both screens show the writes above.
     yield* until(
       firstStart,
-      (now) => now._tag === "Ready" && now.snapshot.profile.displayName === lena,
+      (now) => now._tag === "Ready" && now.student.profile.displayName === lena,
     );
 
     const [refused] = refusalsOf(

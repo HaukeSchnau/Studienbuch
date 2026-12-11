@@ -342,14 +342,14 @@ const refusalOf = Effect.fnUntraced(function* (
   if (Option.isNone(error)) return yield* Effect.orDie(invalid);
 
   return yield* (
-    isUnreadable(error.value) ? encodeReason(error.value) : Sync.encodeRefusal(mutator, error.value)
+    isDevice(error.value) ? encodeReason(error.value) : Sync.encodeRefusal(mutator, error.value)
   ).pipe(Effect.catchTags({ SchemaError: () => Effect.orDie(invalid) }));
 });
 
-const isUnreadable = Schema.is(Refusal.Unreadable);
+const isDevice = Schema.is(Refusal.Device);
 
-/** The device's own refusals, `Refusal.Engine`'s and `Unreadable`, as a refusal travels. */
-const encodeReason = Schema.encodeEffect(Schema.Union([Refusal.Engine, Refusal.Unreadable]));
+/** The device's own refusals, `Refusal.Engine`'s and `Refusal.Device`'s, as a refusal travels. */
+const encodeReason = Schema.encodeEffect(Schema.Union([Refusal.Engine, Refusal.Device]));
 
 /**
  * Clears the overlay and runs every waiting command again, one savepoint each, so one that fails
@@ -409,7 +409,7 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
 
           const drafts =
             command.mode === "Seal" && !sent
-              ? yield* Sealing.drafts(rows, (space, id) =>
+              ? yield* Sealing.drafts(definition, rows, (space, id) =>
                   Effect.succeed(Option.fromNullishOr(writers.get(rowKey(space, id)))),
                 )
               : [];
