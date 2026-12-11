@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>School year edges</title>
+<style>
+  :root {
+    --fg: var(--foreground, #1b1b1f);
+    --mfg: var(--muted-foreground, #6b6b76);
+    --bd: var(--border, #e3e3e8);
+    --cd: var(--card, #f7f7f9);
+    --pr: var(--primary, #3b5bdb);
+    --prf: var(--primary-foreground, #fff);
+    --c1: var(--chart-1, #4c6ef5);
+    --c2: var(--chart-2, #12b886);
+    --c3: var(--chart-3, #fab005);
+    --c4: var(--chart-4, #e64980);
+    --c5: var(--chart-5, #7950f2);
+    --ok: var(--success, #2b8a3e);
+    --warn: var(--warning, #e8590c);
+    --rad: var(--radius, 10px);
+  }
+  body { margin: 0; font-family: var(--font-sans, system-ui, sans-serif); color: var(--fg); }
+  .wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .wrap > section { min-width: 0; }
+  .lead { font-size: 14px; line-height: 1.5; margin: 0; }
+  .lead b { font-weight: 600; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--mfg); margin: 0 0 8px; font-weight: 600; }
+  .scroller { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  svg.bar { display: block; min-width: 700px; width: 100%; height: auto; aspect-ratio: 760 / 186; }
+  svg text { font-family: var(--font-sans, system-ui, sans-serif); fill: var(--fg); }
+  .lane { font-size: 11px; fill: var(--mfg); }
+  .tick { font-size: 10px; fill: var(--mfg); }
+  .mk { cursor: pointer; }
+  .mk circle { fill: var(--cd); stroke: var(--fg); stroke-width: 1.2; }
+  .mk text { font-size: 10px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+  .mk.on circle { fill: var(--pr); stroke: var(--pr); }
+  .mk.on text { fill: var(--prf); }
+  .mk line { stroke: var(--fg); stroke-opacity: .25; stroke-dasharray: 2 3; }
+  .mk.on line { stroke: var(--pr); stroke-opacity: .9; stroke-dasharray: none; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--mfg); margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .toggle { display: inline-flex; border: 1px solid var(--bd); border-radius: 999px; padding: 2px; gap: 2px; margin-bottom: 10px; }
+  .toggle button { border: 0; background: transparent; color: var(--mfg); font: inherit; font-size: 12px; padding: 5px 12px; border-radius: 999px; cursor: pointer; }
+  .toggle button[aria-pressed=true] { background: var(--pr); color: var(--prf); }
+  .steps { display: grid; gap: 8px; }
+  .step { border: 1px solid var(--bd); border-radius: var(--rad); padding: 12px 16px; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 4px 12px; cursor: pointer; }
+  .step.on { border-color: var(--pr); background: color-mix(in srgb, var(--pr) 6%, transparent); }
+  .num { grid-row: span 2; width: 24px; height: 24px; border-radius: 50%; border: 1.2px solid var(--fg); display: grid; place-items: center; font-size: 11px; font-weight: 700; }
+  .step.on .num { background: var(--pr); border-color: var(--pr); color: var(--prf); }
+  .head { font-size: 14px; line-height: 1.4; }
+  .head .when { color: var(--mfg); font-size: 12px; margin-right: 6px; font-variant-numeric: tabular-nums; }
+  .cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; font-size: 13px; line-height: 1.45; }
+  .cols div b { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mfg); font-weight: 600; margin-bottom: 1px; }
+  .cols .empty { color: var(--mfg); }
+  .cols .off { color: var(--warn); }
+  @media (max-width: 620px) { .cols { grid-template-columns: 1fr; gap: 6px; } }
+  .qs { display: grid; gap: 12px; }
+  .q { border: 1px solid var(--bd); border-radius: var(--rad); padding: 14px 16px; display: grid; gap: 8px; }
+  .q h3 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; }
+  .q label { display: grid; grid-template-columns: 18px 1fr; gap: 8px; font-size: 13px; line-height: 1.45; cursor: pointer; padding: 6px 8px; border-radius: 8px; }
+  .q label:has(input:checked) { background: color-mix(in srgb, var(--pr) 8%, transparent); }
+  .q input[type=radio] { accent-color: var(--pr); margin-top: 3px; }
+  .rec { color: var(--ok); font-weight: 600; font-size: 11px; margin-left: 4px; }
+  .q .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .q input[type=text] { flex: 1 1 200px; min-width: 0; background: transparent; color: var(--fg); border: 1px solid var(--bd); border-radius: 8px; padding: 7px 9px; font: inherit; font-size: 13px; }
+  .q button { background: var(--pr); color: var(--prf); border: 0; border-radius: 8px; padding: 8px 14px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .sent { font-size: 12px; color: var(--ok); }
+  .prs { display: grid; gap: 8px; }
+  .pr { border: 1px solid var(--bd); border-radius: var(--rad); padding: 10px 14px; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 2px 10px; font-size: 13px; line-height: 1.45; }
+  .pr .id { grid-row: span 2; font-weight: 700; font-size: 15px; color: var(--pr); }
+  .pr code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; }
+  .pr .meta { color: var(--mfg); font-size: 12px; }
+  .chip { display: inline-block; border: 1px solid var(--bd); border-radius: 999px; padding: 0 7px; font-size: 11px; margin-right: 4px; color: var(--mfg); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="lead"><b>IGS from 2026/27 into 2027/28.</b> WebUntis's year ends on the last school day, and the summer holidays belong to no year. The import reads the coming year as soon as WebUntis lists it; 28 days after the last school day the server deletes the old year's Kurswahlen, and the notebook keeps an encrypted copy. Tap a step or a number on the bar.</p>
+
+  <section>
+    <h2>The year</h2>
+    <div class="scroller"><svg class="bar" id="bar" viewBox="0 0 760 186" role="img" aria-label="Timeline from August 2026 to September 2027"></svg></div>
+    <div class="legend">
+      <span><i style="background:var(--c1)"></i>1. Halbjahr</span>
+      <span><i style="background:var(--c2)"></i>2. Halbjahr</span>
+      <span><i style="background:var(--c3)"></i>Ferien in WebUntis</span>
+      <span><i style="background:transparent;border:1.5px dashed var(--c3)"></i>Sommerferien, in no WebUntis year</span>
+      <span><i style="background:var(--c5)"></i>Abitur, Jahrgang 13</span>
+      <span><i style="background:transparent;border:1.5px dashed var(--c4)"></i>WebUntis lists 2027/28 (date unknown)</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Step by step</h2>
+    <div class="toggle" role="group" aria-label="Which device">
+      <button type="button" data-mode="online" aria-pressed="true">A device that syncs</button>
+      <button type="button" data-mode="offline" aria-pressed="false">A device offline 01.07. to 10.09.</button>
+    </div>
+    <div class="steps" id="steps"></div>
+  </section>
+
+  <section>
+    <h2>Questions for Hauke</h2>
+    <div class="qs" id="qs"></div>
+  </section>
+
+  <section>
+    <h2>Four PRs</h2>
+    <div class="prs" id="prs"></div>
+  </section>
+</div>
+
+<script>
+(function () {
+  var start = Date.UTC(2026, 7, 1), end = Date.UTC(2027, 9, 1), X0 = 80, X1 = 752;
+  function x(d) { var p = d.split('-'); var t = Date.UTC(+p[0], +p[1] - 1, +p[2]); return X0 + (t - start) / (end - start) * (X1 - X0); }
+
+  var steps = [
+    { n: 1, at: '2026-12-11', when: 'Now to June 2027', title: 'Build A and B, ship B to phones',
+      imp: 'PR A: read the coming year, WebUntis dates on year and Halbjahre, the guard, course keys with the year.',
+      srv: '', app: 'PR B: every device files each Kurswahl it holds into the encrypted CourseHistory.' },
+    { n: 2, at: '2027-01-30', when: '29.01. to 01.02.', title: 'Halbjahreszeugnisse, then the 2. Halbjahr',
+      imp: 'Nothing new: 2026-2’s offerings arrived in January, when the window reached February.',
+      srv: '', app: 'At midnight on 01.02. #206 asks for the 2. Halbjahr’s courses, starting from the 1. Halbjahr’s. CourseHistory follows.' },
+    { n: 3, at: '2027-05-10', when: 'April to June', title: 'Abitur for Jahrgang 13',
+      imp: '13’s lessons thin out as WebUntis plans them.',
+      srv: '', app: 'Jahrgang 13 enters Prüfungsergebnisse (M4.7). The projection reads Q1 to Q4 from grades and CourseHistory.' },
+    { n: 4, at: '2027-07-07', when: '07.07.', title: 'Last school day, Zeugnisse',
+      imp: 'The window ends with the year, as today.',
+      srv: '', app: 'The 2. Halbjahr ends. Zeugnisnoten can be entered later, dated up to 07.07.',
+      off: 'Shows its last lessons. Same as a syncing device.' },
+    { n: 5, at: '2027-07-10', when: 'From 08.07.', title: 'Summer: WebUntis has no active year',
+      imp: 'Each run reads the year list (one request) and ends BetweenYears, which is no failure. Nothing is published and the Stand stays.',
+      srv: 'The retention sweep removes past lessons day by day.',
+      app: 'No term holds today. The timetable says „Ferien bis zum neuen Schuljahr“, Noten shows the 2. Halbjahr, nothing asks.',
+      off: 'The same. It needs nothing from the server for this.' },
+    { n: 6, at: '2027-07-28', when: 'Date unknown', title: 'WebUntis lists 2027/28',
+      imp: 'The next nightly run reads its first 28 school days and publishes year 2027, Halbjahre 2027-1 and 2027-2, classes 2027-11.1 to 11.3, new courses, offerings and lessons.',
+      srv: '', app: 'A card invites „Neues Schuljahr: Kurse wählen“ with Jahrgang + 1 chosen. Leavers answer „Ich bin nicht mehr an der Schule“. The new Jahrgang 11 signs up and chooses.',
+      off: 'Sees nothing of the new year. Nothing asks.' },
+    { n: 7, at: '2027-08-05', when: '05.08.', title: 'The last school day is more than 28 days past',
+      imp: '', srv: 'The year-end job deletes every 2026/27 Kurswahl, notebook by notebook; each write ends that notebook’s 2026/27 course memberships. The sweep removes the 07.07. lessons.',
+      app: 'Devices pull the deletions. Noten keeps every past Halbjahr from CourseHistory.',
+      off: 'Still holds its Kurswahlen locally. Its CourseHistory was filed months ago.' },
+    { n: 8, at: '2027-08-19', when: '19.08.', title: 'First school day of 2027/28',
+      imp: 'Normal runs.', srv: '',
+      app: 'The 1. Halbjahr holds today. The step asks whoever hasn’t chosen, except leavers.',
+      off: 'No 2027 term is on the device, so the timetable says the new school year hasn’t reached this phone and asks to connect once. On 10.09. it pushes a Zeugnisnote typed in July (accepted), pulls the deletions and the new year, and asks for the 1. Halbjahr’s courses. Noten keeps 2026/27 from CourseHistory.' },
+    { n: 9, at: '2027-09-24', when: 'Later', title: 'Leavers',
+      imp: '', srv: 'A leaver’s account goes 13 months after its last use (#234), or when they delete it.',
+      app: '„Schulzeit beendet“ shows Noten, Abitur and Fehlzeiten, and „Konto löschen“. „Profil & Kurse bearbeiten“ is the way back.' }
+  ];
+
+  var NS = 'http://www.w3.org/2000/svg';
+  function el(tag, attrs, parent, text) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (text != null) e.textContent = text;
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  var svg = document.getElementById('bar');
+  var defs = el('defs', {}, svg);
+  var pat = el('pattern', { id: 'hatch', width: 6, height: 6, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, defs);
+  el('line', { x1: 0, y1: 0, x2: 0, y2: 6, stroke: 'var(--c3)', 'stroke-width': 1.5, 'stroke-opacity': .6 }, pat);
+
+  var months = ['Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep'];
+  for (var i = 0; i < months.length; i++) {
+    var y = 2026 + Math.floor((7 + i) / 12), m = (7 + i) % 12;
+    var d = y + '-' + String(m + 1).padStart(2, '0') + '-01';
+    el('line', { x1: x(d), x2: x(d), y1: 18, y2: 118, stroke: 'var(--bd)' }, svg);
+    el('text', { x: x(d) + 3, y: 14, class: 'tick' }, svg, months[i] + (m === 0 || i === 0 ? ' ' + String(y).slice(2) : ''));
+  }
+
+  function lane(y, label) { el('text', { x: 0, y: y + 11, class: 'lane' }, svg, label); }
+  function band(a, b, y, h, fill, extra) {
+    var r = el('rect', Object.assign({ x: x(a), y: y, width: Math.max(2, x(b) - x(a)), height: h, rx: 3, fill: fill }, extra || {}), svg);
+    return r;
+  }
+  lane(24, 'School year');
+  band('2026-08-13', '2027-01-31', 22, 18, 'var(--c1)');
+  band('2027-02-01', '2027-07-07', 22, 18, 'var(--c2)');
+  band('2027-08-19', '2027-09-30', 22, 18, 'var(--c1)', { 'fill-opacity': .55 });
+  el('text', { x: x('2026-10-20'), y: 35, 'font-size': 10, fill: '#fff' }, svg, '2026/27 · 1');
+  el('text', { x: x('2027-04-01'), y: 35, 'font-size': 10, fill: '#fff' }, svg, '2026/27 · 2');
+
+  lane(48, 'Ferien');
+  [['2026-10-12', '2026-10-24'], ['2026-12-23', '2027-01-09'], ['2027-02-01', '2027-02-02'], ['2027-03-22', '2027-04-03'], ['2027-05-07', '2027-05-07'], ['2027-05-18', '2027-05-18']]
+    .forEach(function (r) { band(r[0], r[1], 48, 12, 'var(--c3)'); });
+  band('2027-07-08', '2027-08-18', 48, 12, 'url(#hatch)', { stroke: 'var(--c3)', 'stroke-dasharray': '3 2' });
+
+  lane(70, 'Jahrgang 13');
+  band('2027-04-12', '2027-06-25', 70, 12, 'var(--c5)', { 'fill-opacity': .8 });
+
+  lane(92, 'WebUntis');
+  band('2027-07-14', '2027-08-18', 92, 12, 'transparent', { stroke: 'var(--c4)', 'stroke-dasharray': '4 3' });
+  el('text', { x: x('2027-07-14') - 4, y: 102, 'font-size': 10, 'text-anchor': 'end', fill: 'var(--mfg)' }, svg, 'not listed on 14.07.2026');
+
+  var markers = {};
+  steps.forEach(function (s, idx) {
+    var cx = x(s.at), cy = [134, 152, 170][idx % 3];
+    var g = el('g', { class: 'mk', 'data-n': s.n, tabindex: 0, role: 'button', 'aria-label': 'Step ' + s.n }, svg);
+    el('line', { x1: cx, x2: cx, y1: 18, y2: cy - 9 }, g);
+    el('circle', { cx: cx, cy: cy, r: 9 }, g);
+    el('text', { x: cx, y: cy }, g, String(s.n));
+    g.addEventListener('click', function () { select(s.n, true); });
+    g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(s.n, true); } });
+    markers[s.n] = g;
+  });
+
+  var mode = 'online';
+  var list = document.getElementById('steps');
+  function cell(label, text, cls) {
+    var d = document.createElement('div');
+    var b = document.createElement('b'); b.textContent = label; d.appendChild(b);
+    var span = document.createElement('span'); span.textContent = text || 'nothing';
+    if (!text) d.className = 'empty';
+    if (cls) span.className = cls;
+    d.appendChild(span);
+    return d;
+  }
+  function render() {
+    list.textContent = '';
+    steps.forEach(function (s) {
+      var card = document.createElement('div');
+      card.className = 'step'; card.dataset.n = s.n; card.tabIndex = 0;
+      var num = document.createElement('div'); num.className = 'num'; num.textContent = s.n; card.appendChild(num);
+      var head = document.createElement('div'); head.className = 'head';
+      var w = document.createElement('span'); w.className = 'when'; w.textContent = s.when; head.appendChild(w);
+      head.appendChild(document.createTextNode(s.title)); card.appendChild(head);
+      var cols = document.createElement('div'); cols.className = 'cols';
+      var offline = mode === 'offline' && s.off;
+      cols.appendChild(cell('Import', s.imp));
+      cols.appendChild(cell('Server', s.srv));
+      cols.appendChild(cell(offline ? 'App, offline device' : 'App', offline ? s.off : s.app, offline ? 'off' : ''));
+      card.appendChild(cols);
+      card.addEventListener('click', function () { select(s.n, false); });
+      list.appendChild(card);
+    });
+    if (current) select(current, false);
+  }
+  var current = null;
+  function select(n, scroll) {
+    current = n;
+    Array.prototype.forEach.call(list.children, function (c) { c.classList.toggle('on', +c.dataset.n === n); });
+    for (var k in markers) markers[k].classList.toggle('on', +k === n);
+    if (scroll) { var c = list.querySelector('[data-n="' + n + '"]'); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+  }
+  document.querySelectorAll('.toggle button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      mode = b.dataset.mode;
+      document.querySelectorAll('.toggle button').forEach(function (o) { o.setAttribute('aria-pressed', String(o === b)); });
+      render();
+    });
+  });
+  render();
+
+  var questions = [
+    { id: 'Q1', title: 'When do last year’s Kurswahlen leave the server?', options: [
+      { k: 'A', t: 'When the last school day is more than 28 days past: 05.08.2027, the day the year’s last lessons go under D113. One number for the notice.', rec: true },
+      { k: 'B', t: 'The day after the last school day: 08.07.2027.' },
+      { k: 'C', t: 'After the legal end of the school year (31.07., NSchG § 28): 01.08.2027.' } ] },
+    { id: 'Q2', title: 'M5.18 says “unless a recorded reason keeps them”. May I drop that clause?', options: [
+      { k: 'A', t: 'Drop it. Nothing on the server needs an old Kurswahl once the notebook holds its encrypted copy; a legal hold would be a manual step.', rec: true },
+      { k: 'B', t: 'Build a keep flag in the console that the job respects.' } ] },
+    { id: 'Q3', title: 'What happens when a student says „Ich bin nicht mehr an der Schule“?', options: [
+      { k: 'A', t: 'Account, notebook and Schulzugang stay until they delete the account or 13 months pass without use. The app shows the archive with „Konto löschen“.', rec: true },
+      { k: 'B', t: 'Also end the Schulzugang, so the server stops sending school data. The notebook then must carry course names itself.' },
+      { k: 'C', t: 'Offer to delete the account at once.' } ] },
+    { id: 'Q4', title: 'May students choose next year’s courses in the summer holidays?', options: [
+      { k: 'A', t: 'Yes, from the day the school publishes the new year, as a card that doesn’t block. From the first school day the step asks whoever hasn’t chosen.', rec: true },
+      { k: 'B', t: 'Only from the first school day, as the Halbjahr change does today.' } ] }
+  ];
+  var qs = document.getElementById('qs');
+  questions.forEach(function (q) {
+    var box = document.createElement('div'); box.className = 'q';
+    var h = document.createElement('h3'); h.textContent = q.id + '. ' + q.title; box.appendChild(h);
+    q.options.forEach(function (o) {
+      var l = document.createElement('label');
+      var r = document.createElement('input'); r.type = 'radio'; r.name = q.id; r.value = o.k; if (o.rec) r.checked = true;
+      var s = document.createElement('span'); s.textContent = o.k + ': ' + o.t;
+      if (o.rec) { var rec = document.createElement('span'); rec.className = 'rec'; rec.textContent = 'recommended'; s.appendChild(rec); }
+      l.appendChild(r); l.appendChild(s); box.appendChild(l);
+    });
+    var row = document.createElement('div'); row.className = 'row';
+    var note = document.createElement('input'); note.type = 'text'; note.placeholder = 'Note (optional)';
+    var btn = document.createElement('button'); btn.type = 'button'; btn.textContent = 'Send ' + q.id;
+    var sent = document.createElement('span'); sent.className = 'sent';
+    btn.addEventListener('click', function () {
+      var picked = box.querySelector('input[type=radio]:checked');
+      var opt = q.options.filter(function (o) { return picked && o.k === picked.value; })[0];
+      var text = 'School-year edges ' + q.id + ': ' + (opt ? opt.k + ' (' + opt.t + ')' : 'no choice') + (note.value.trim() ? '\nNote: ' + note.value.trim() : '');
+      try {
+        window.t3.send(text);
+        sent.textContent = 'Sent.';
+      } catch (e) {
+        sent.textContent = 'Not in T3. Copy this: ' + text;
+      }
+    });
+    row.appendChild(note); row.appendChild(btn); row.appendChild(sent); box.appendChild(row);
+    qs.appendChild(box);
+  });
+
+  var prs = [
+    { id: 'A', bm: 'm2/year-edges', what: 'Import: the coming year, BetweenYears, WebUntis dates on year and Halbjahre, the guard, course keys with the year.', after: ['#250'], meta: 'effort high, 3 reviews, by June 2027' },
+    { id: 'B', bm: 'm5/course-history', what: 'Core and app: encrypted CourseHistory, courseHistory.keep, the app’s atom, one reader function for Noten, Abitur, grades, Fehlzeiten and homework, the demo seed.', after: ['now, beside A'], meta: 'effort xhigh, 5 reviews, as early as possible so OTA reaches every phone' },
+    { id: 'C', bm: 'm5/year-end', what: 'Server: the year-end job with its status row; the notice sentences once the legal thread approves; AGENTS.md’s privacy claim.', after: ['A', 'B on phones', 'legal wording'], meta: 'effort xhigh, 5 reviews, before 05.08.2027' },
+    { id: 'D', bm: 'm3/year-change', what: 'App: between-years state, the coming Kurswahl card, Jahrgang + 1, „Ich bin nicht mehr an der Schule“ and its way back.', after: ['#206', '#244'], meta: 'effort high, 3 reviews, by June 2027' }
+  ];
+  var pl = document.getElementById('prs');
+  prs.forEach(function (p) {
+    var d = document.createElement('div'); d.className = 'pr';
+    var id = document.createElement('div'); id.className = 'id'; id.textContent = p.id; d.appendChild(id);
+    var w = document.createElement('div');
+    var c = document.createElement('code'); c.textContent = p.bm; w.appendChild(c);
+    w.appendChild(document.createTextNode(' ' + p.what)); d.appendChild(w);
+    var m = document.createElement('div'); m.className = 'meta';
+    m.appendChild(document.createTextNode('after '));
+    p.after.forEach(function (a) { var ch = document.createElement('span'); ch.className = 'chip'; ch.textContent = a; m.appendChild(ch); });
+    m.appendChild(document.createTextNode(p.meta)); d.appendChild(m);
+    pl.appendChild(d);
+  });
+})();
+</script>
+</body>
+</html>
