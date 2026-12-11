@@ -2,6 +2,7 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import { Access } from "./Access.ts";
 import { AccountDeletion } from "./AccountDeletion.ts";
 import { Demo } from "./Demo.ts";
+import { Devices } from "./Devices.ts";
 import { Dev } from "./Dev.ts";
 import { Keys } from "./Keys.ts";
 import { Mail } from "./Mail.ts";
@@ -18,6 +19,7 @@ export const Rpcs = System.Rpcs.merge(
   Keys.Rpcs,
   Access.Rpcs,
   AccountDeletion.Rpcs,
+  Devices.Rpcs,
 );
 
 /** The wire format of `path`. Client and server provide this same layer. */

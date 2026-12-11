@@ -11,6 +11,7 @@ import { ExamSubjects } from "../grades/ExamSubjects.ts";
 import { Grade } from "../grades/Grade.ts";
 import { Homework } from "../homework/Homework.ts";
 import { CourseHistory } from "../notebook/CourseHistory.ts";
+import { DeviceName } from "../notebook/DeviceName.ts";
 import { Enrollment } from "../notebook/Enrollment.ts";
 import { Notebook } from "../notebook/Notebook.ts";
 import { NotebookProfile } from "../notebook/NotebookProfile.ts";
@@ -31,7 +32,7 @@ import { WeekLabel } from "../school/WeekLabel.ts";
 
 export * as Studienbuch from "./Studienbuch.ts";
 
-export const version = 12;
+export const version = 13;
 
 export const tables = [
   School.Row,
@@ -50,6 +51,7 @@ export const tables = [
   Exam.Row,
   Notebook.Row,
   NotebookProfile.Row,
+  DeviceName.Row,
   Enrollment.Row,
   Homework.Row,
   Grade.Row,
@@ -66,6 +68,7 @@ export const mutators = [
   Enrollment.set,
   NotebookProfile.set,
   NotebookProfile.update,
+  DeviceName.set,
   Grade.record,
   Grade.update,
   Grade.delete,

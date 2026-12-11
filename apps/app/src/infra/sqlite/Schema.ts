@@ -26,6 +26,7 @@ export const {
   Exam,
   Notebook,
   NotebookProfile,
+  DeviceName,
   Enrollment,
   Homework,
   Grade,

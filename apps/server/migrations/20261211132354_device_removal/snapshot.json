@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "ba33229e-c96d-4397-8da7-b9e59d9f9ad5",
+  "prevIds": ["b7718e0b-1934-4a12-8b79-caef8eded1ab"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "deleted_session", "reason"],
+      "writes": [
+        "s|col|public.deleted_session.reason",
+        "n|col|public.deleted_session.reason",
+        "e|col|public.deleted_session.reason"
+      ],
+      "reads": ["n|tbl|public.deleted_session", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "deleted_session",
+        "name": "reason",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'accountDeleted'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

@@ -15,12 +15,12 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { Dates } from "../../ui/Dates.ts";
 import { ProblemText, reasonOf, reasonOfExit } from "../account/AccountForm.tsx";
 import { CardPdfButton, useCardPdf } from "./CardPdfButton.tsx";
 import { ConfirmSignIn } from "./ConfirmSignIn.tsx";
 import {
   CardCode,
-  day,
   KeyProblem,
   keyReasonOf,
   keyReasonOfExit,
@@ -66,7 +66,7 @@ interface MethodText {
 }
 
 const row = (method: NotebookKeys.Method): MethodText => {
-  const since = day(method.since);
+  const since = Dates.day(method.since);
 
   switch (method.kind) {
     case "device":

@@ -12,6 +12,7 @@
     "./AccountDeletion": "./src/AccountDeletion.ts",
     "./Accounts": "./src/Accounts.ts",
     "./Demo": "./src/Demo.ts",
+    "./Devices": "./src/Devices.ts",
     "./Dev": "./src/Dev.ts",
     "./Mail": "./src/Mail.ts",
     "./Keys": "./src/Keys.ts"

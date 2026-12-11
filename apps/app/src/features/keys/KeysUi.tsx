@@ -5,7 +5,6 @@ import { Tokens } from "@stu/ui/Tokens";
 import { Vector } from "@stu/ui/Vector";
 import { Ports } from "@stu/sync/client";
 import * as Cause from "effect/Cause";
-import * as DateTime from "effect/DateTime";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -26,17 +25,10 @@ export type Glyph = "passkey" | "code" | "device";
 export const newCardLead =
   "Damit öffnest du dein Notizbuch auf einem neuen Gerät. Hast du keine E-Mail-Adresse angegeben, meldest du dich damit auch an.";
 
-/** A day as the key screens and the card write it, in the device's zone: "10.12.2026". */
-export const day = (at: DateTime.Utc) =>
-  DateTime.formatLocal(at, { locale: "de-DE", day: "2-digit", month: "2-digit", year: "numeric" });
-
-// A card with dots for a code, and a phone, in the stroke of @stu/ui's glyphs. They move into its
-// Icon if another screen needs them.
-const strokes: Record<Exclude<Glyph, "passkey">, string> = {
-  code: "M4 6.5h16a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 16V8A1.5 1.5 0 0 1 4 6.5zM7 12h.01M10.33 12h.01M13.67 12h.01M17 12h.01",
-  device:
-    "M8.5 2.5h7A1.5 1.5 0 0 1 17 4v16a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 20V4a1.5 1.5 0 0 1 1.5-1.5zM11 18.5h2",
-};
+// A card with dots for a code, in the stroke of @stu/ui's glyphs. It moves into its Icon if another
+// screen needs it.
+const card =
+  "M4 6.5h16a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 16V8A1.5 1.5 0 0 1 4 6.5zM7 12h.01M10.33 12h.01M13.67 12h.01M17 12h.01";
 
 /** A method's glyph in its green tile. */
 export function MethodTile({ glyph }: { readonly glyph: Glyph }) {
@@ -44,15 +36,15 @@ export function MethodTile({ glyph }: { readonly glyph: Glyph }) {
 
   return (
     <View style={[styles.tile, { backgroundColor: color.accentTint }]}>
-      {glyph === "passkey" ? (
-        <Icon name="passkey" color={color.accent} />
-      ) : (
+      {glyph === "code" ? (
         <Vector
           width={24}
           height={24}
           viewBox="0 0 24 24"
-          paths={[{ d: strokes[glyph], stroke: color.accent, strokeWidth: 2.4 }]}
+          paths={[{ d: card, stroke: color.accent, strokeWidth: 2.4 }]}
         />
+      ) : (
+        <Icon name={glyph === "device" ? "phone" : "passkey"} color={color.accent} />
       )}
     </View>
   );
