@@ -72,10 +72,10 @@ AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/im
 
 ## Migrations
 
-- drizzle-kit generates the server's migrations from the Drizzle declarations (`vp run db:generate` in `apps/server`). A hand-written or hand-edited `migration.sql` is a finding.
+- drizzle-kit generates the server's migrations from the Drizzle declarations (`vp run db:generate` in `apps/server`). A hand-written or hand-edited statement is a finding; a comment, such as a backfill's reason or a contract marker, is not.
 - An applied migration never changes. The runner checks hashes and stops `prepare` on a mismatch (`apps/server/src/infra/database/Migrations.ts`). A preview starts over instead, because it holds only the demo school.
-- A new migration sorts after main's newest and was generated on top of it. CI's `quick-checks` task checks both against main on Gitea (its `migration-order` part). `vp run migrations:rebase` regenerates a branch's migrations after a rebase; a renamed folder keeps a forked snapshot chain.
-- Migrations expand, then contract. A release adds tables and columns and stops reading the old shape; a later release drops it. Dropping or renaming what the previous release reads breaks rollback.
+- A new migration sorts after main's newest and was generated on top of it. CI's `quick-checks` task checks both against main on Gitea (its `migrations` part). `vp run migrations:rebase` regenerates a branch's migrations after a rebase; a renamed folder keeps a forked snapshot chain.
+- Migrations expand, then contract ([migrations.md](migrations.md)), because a rollback runs the previous release on the new schema. The same check flags a statement that drops or tightens a table main already has, unless a `-- contract: #<n>` comment names a pull request deployed to beta. Check that pull request really stopped reading and writing what the statement removes.
 - Effect's `cluster_*` tables migrate themselves and stay out of drizzle-kit.
 - Device migrations come from drizzle-kit too. A phone may skip releases and sit offline for weeks, so its migrations run from any older schema and keep the outbox.
 
