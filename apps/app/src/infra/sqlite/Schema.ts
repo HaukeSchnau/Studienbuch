@@ -26,10 +26,13 @@ export const {
   Exam,
   Notebook,
   NotebookProfile,
+  DeviceName,
   Enrollment,
   Homework,
   Grade,
   ExamSubjects,
+  CourseHistory,
+  Absence,
 } = DeviceSchema.make(Studienbuch.tables);
 
 /**

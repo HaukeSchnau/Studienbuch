@@ -5,7 +5,7 @@ import {
   TimetableFilterSchema,
 } from "@schnau/webuntis-api/schemas";
 import { assert, describe, it } from "@effect/vitest";
-import { Course, School } from "@stu/core";
+import { Course, School, SchoolYear } from "@stu/core";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -21,6 +21,8 @@ import { SchoolImport } from "../SchoolImport.ts";
 import { Evaluator } from "./Evaluator.ts";
 import { Report } from "./Report.ts";
 import { TinySchool } from "./TinySchool.ts";
+
+const thisYear = SchoolYear.Id.make("2026");
 
 const of = (right: number, total: number) => ({ right, of: total });
 
@@ -353,6 +355,7 @@ describe("Evaluator", () => {
             id,
             ImportIds.course(
               input.profile.id,
+              thisYear,
               (subjectId === undefined ? undefined : codes.get(subjectId)) ?? id,
             ),
           ]),
@@ -458,7 +461,7 @@ describe("Evaluator", () => {
           ...result,
           exams: result.exams.map((exam) => ({
             ...exam,
-            courseId: ImportIds.course(TinySchool.profile.id, "PH/12"),
+            courseId: ImportIds.course(TinySchool.profile.id, thisYear, "PH/12"),
           })),
         }),
       ),

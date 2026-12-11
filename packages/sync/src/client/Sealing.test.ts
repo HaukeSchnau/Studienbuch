@@ -83,17 +83,17 @@ const replicate = (remote: Parameters<SyncClient.Interface["replicate"]>[0]) =>
 
 const create = (id: string, title: string) =>
   Effect.flatMap(SyncClient.Service, (sync) =>
-    sync.mutate(Notes.create, { notebook: "nb-lena", id, title }),
+    sync.mutate(Notes.create, { notebook: "nb-lena", id: Notes.NoteId.make(id), title }),
   );
 
 const rename = (id: string, title: string) =>
   Effect.flatMap(SyncClient.Service, (sync) =>
-    sync.mutate(Notes.rename, { notebook: "nb-lena", id, title }),
+    sync.mutate(Notes.rename, { notebook: "nb-lena", id: Notes.NoteId.make(id), title }),
   );
 
 const pin = (id: string, title: string) =>
   Effect.flatMap(SyncClient.Service, (sync) =>
-    sync.mutate(Notes.pin, { notebook: "nb-lena", id, title }),
+    sync.mutate(Notes.pin, { notebook: "nb-lena", id: Notes.PinId.make(id), title }),
   );
 
 const pins = Effect.flatMap(DeviceDatabase.make, (db) => db.select().from(NotesDevice.Pin));
@@ -937,7 +937,13 @@ describe("Seal", () => {
               );
 
               // A refuses the box of a generation it doesn't hold, keeps it, and the row waits.
+              const behind = Effect.map(
+                Effect.flatMap(SyncClient.Service, (sync) => sync.status.get),
+                (status) => status.behind,
+              );
+
               expect(yield* notes, driver).toEqual([]);
+              expect(yield* behind, driver).toBe(true);
               expect(
                 yield* sql`select id from base_row where tbl = ${Protocol.keyBoxTable}`,
                 driver,
@@ -952,6 +958,7 @@ describe("Seal", () => {
               expect(yield* notes, driver).toEqual([
                 { space: "nb-lena", id: "n1", title: "Erneuert", done: null },
               ]);
+              expect(yield* behind, driver).toBe(false);
             }),
             a,
           );

@@ -4,6 +4,7 @@ import { Button } from "@stu/ui/Button";
 import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
+import { Tokens } from "@stu/ui/Tokens";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -174,6 +175,6 @@ function Decline({
 }
 
 const styles = StyleSheet.create({
-  center: { alignItems: "center", marginTop: 20 },
+  center: { alignItems: "center", marginTop: Tokens.space.lg },
   centerText: { textAlign: "center" },
 });

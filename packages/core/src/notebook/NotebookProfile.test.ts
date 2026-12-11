@@ -49,3 +49,31 @@ describe("notebookProfile.set", () => {
     }),
   );
 });
+
+describe("notebookProfile.update", () => {
+  it.effect("changes only the answers it is given, so a rerun on a newer base keeps the rest", () =>
+    Effect.gen(function* () {
+      const db = yield* Fixture.make;
+      const rename = { notebook, displayName: NotebookProfile.DisplayName.make("Lena M.") };
+
+      yield* db.seed(notebook, NotebookProfile.Row, notebook, {
+        displayName: "Lena",
+        adult: false,
+      });
+
+      yield* Fixture.run(db, NotebookProfile.update, rename);
+
+      expect(stored(db)).toEqual({ displayName: "Lena M.", adult: false });
+
+      // Another device's "volljährig" arrives first, and this device reruns its rename on it.
+      yield* db.seed(notebook, NotebookProfile.Row, notebook, {
+        displayName: "Lena",
+        adult: true,
+      });
+
+      yield* Fixture.run(db, NotebookProfile.update, rename);
+
+      expect(stored(db)).toEqual({ displayName: "Lena M.", adult: true });
+    }),
+  );
+});

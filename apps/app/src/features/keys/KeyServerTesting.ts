@@ -1,5 +1,5 @@
 import { Keys } from "@stu/api/Keys";
-import { type AccountKey, Wrapper } from "@stu/e2ee";
+import { type AccountKey, CryptoSuite, Wrapper } from "@stu/e2ee";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -51,6 +51,22 @@ export const make = Effect.gen(function* () {
   const notFresh = yield* Ref.make(false);
   // The public keys of cards a newer card retired, which the server refuses from then on.
   const retired = yield* Ref.make<ReadonlyArray<Uint8Array>>([]);
+  // The account has no address, so `newCard` stages a card for its read-back.
+  const cardOnly = yield* Ref.make(false);
+
+  // The card `newCard` staged, with its login, until `confirmCard` makes it the account's.
+  const staged = yield* Ref.make(
+    Option.none<{ readonly wrapper: Keys.Sealed; readonly login: string }>(),
+  );
+
+  // The login the account's card signs in with, which only an account without an address has.
+  const cardLogin = yield* Ref.make(Option.none<string>());
+  // The wrappers whose session ended, as a removed device's, which `state` no longer lists.
+  const unbound = yield* Ref.make<ReadonlyArray<string>>([]);
+  // A removal made the root key due for renewal.
+  const due = yield* Ref.make(false);
+  // Every renewal the server took.
+  const rotations = yield* Ref.make<ReadonlyArray<Keys.Rotation>>([]);
 
   const answer = <A, E>(effect: Effect.Effect<A, E>) =>
     Effect.flatMap(effect, (value) =>
@@ -65,18 +81,74 @@ export const make = Effect.gen(function* () {
       ? wrappers
       : [...wrappers, wrapper];
 
+  // A passkey or card needs a fresh sign-in, and a retired card never comes back.
+  const admit = Effect.fn("KeyServerTesting.admit")(function* (wrapper: Keys.Sealed) {
+    const { statement } = wrapper;
+
+    if (statement.kind !== Wrapper.kindByte.device && (yield* Ref.get(notFresh))) {
+      return yield* Keys.NotFresh.make();
+    }
+
+    if (
+      statement.kind === Wrapper.kindByte.code &&
+      (yield* Ref.get(retired)).some((key) => sameKey(key, statement.publicKey))
+    ) {
+      return yield* Keys.Invalid.make({ reason: "statement" });
+    }
+  });
+
+  // A new card retires every other card of the account, and its login signs in from then on.
+  const add = Effect.fn("KeyServerTesting.add")(function* (
+    wrapper: Keys.Sealed,
+    login: Option.Option<Redacted.Redacted>,
+  ) {
+    const { statement } = wrapper;
+    const card = statement.kind === Wrapper.kindByte.code;
+    const { records, wrappers } = yield* Ref.get(stored);
+
+    const others = wrappers.filter(
+      (each) =>
+        card &&
+        each.statement.kind === Wrapper.kindByte.code &&
+        !sameKey(each.statement.publicKey, statement.publicKey),
+    );
+
+    yield* Ref.update(retired, (all) => [
+      ...all,
+      ...others.map((each) => each.statement.publicKey),
+    ]);
+
+    yield* Ref.set(stored, {
+      records,
+      wrappers: withWrapper(
+        wrappers.filter((each) => !others.includes(each)),
+        wrapper,
+      ),
+    });
+
+    if (card && (yield* Ref.get(cardOnly)) && Option.isSome(login)) {
+      yield* Ref.set(cardLogin, Option.some(Redacted.value(login.value)));
+    }
+  });
+
   const server = KeyServer.Service.of({
     state: Effect.flatMap(
-      Effect.all([Ref.get(stored), Ref.get(hideRecords), Ref.get(offline)], { concurrency: 1 }),
-      ([{ records, wrappers }, hidden, away]) =>
+      Effect.all(
+        [Ref.get(stored), Ref.get(hideRecords), Ref.get(offline), Ref.get(unbound), Ref.get(due)],
+        { concurrency: 1 },
+      ),
+      ([{ records, wrappers }, hidden, away, gone, renewal]) =>
         away
           ? Effect.fail(KeyServer.Unreachable.make())
           : Effect.succeed(
               Keys.State.make({
                 records: hidden ? [] : records,
-                wrappers: wrappers.map(({ statement }) =>
-                  Keys.Listed.make({ statement, createdAt: since }),
+                wrappers: wrappers.flatMap(({ statement }) =>
+                  gone.includes(statement.id)
+                    ? []
+                    : [Keys.Listed.make({ statement, createdAt: since })],
                 ),
+                renewal,
               }),
             ),
     ),
@@ -109,45 +181,56 @@ export const make = Effect.gen(function* () {
       wrapper: Keys.Sealed,
       login: Option.Option<Redacted.Redacted>,
     ) {
-      const { statement } = wrapper;
-      const card = statement.kind === Wrapper.kindByte.code;
       yield* Ref.update(logins, (all) => [...all, Option.map(login, Redacted.value)]);
+      yield* admit(wrapper);
 
-      if (statement.kind !== Wrapper.kindByte.device && (yield* Ref.get(notFresh))) {
-        return yield* Keys.NotFresh.make();
+      return yield* answer(add(wrapper, login));
+    }),
+    newCard: Effect.fn("KeyServerTesting.newCard")(function* (
+      wrapper: Keys.Sealed,
+      login: Redacted.Redacted,
+    ) {
+      yield* admit(wrapper);
+
+      if (!(yield* Ref.get(cardOnly))) {
+        return yield* answer(Effect.as(add(wrapper, Option.some(login)), "added" as const));
       }
-
-      if (card && (yield* Ref.get(retired)).some((key) => sameKey(key, statement.publicKey))) {
-        return yield* Keys.Invalid.make({ reason: "statement" });
-      }
-
-      // A new card retires every other card of the account.
-      const { records, wrappers } = yield* Ref.get(stored);
-
-      const others = wrappers.filter(
-        (each) =>
-          card &&
-          each.statement.kind === Wrapper.kindByte.code &&
-          !sameKey(each.statement.publicKey, statement.publicKey),
-      );
-
-      const retire = Ref.update(retired, (all) => [
-        ...all,
-        ...others.map((each) => each.statement.publicKey),
-      ]);
 
       return yield* answer(
-        Effect.andThen(
-          retire,
-          Ref.set(stored, {
-            records,
-            wrappers: withWrapper(
-              wrappers.filter((each) => !others.includes(each)),
-              wrapper,
-            ),
-          }),
+        Ref.set(staged, Option.some({ wrapper, login: Redacted.value(login) })).pipe(
+          Effect.as("staged" as const),
         ),
       );
+    }),
+    confirmCard: Effect.fn("KeyServerTesting.confirmCard")(function* (
+      login: Redacted.Redacted,
+      wrapper: Keys.Sealed,
+    ) {
+      const card = Option.filter(
+        yield* Ref.get(staged),
+        (each) => each.login === Redacted.value(login),
+      );
+
+      if (Option.isSome(card)) {
+        // The staging approved this card and no other.
+        const { statement } = card.value.wrapper;
+
+        if (
+          wrapper.statement.id !== statement.id ||
+          !sameKey(wrapper.statement.publicKey, statement.publicKey)
+        ) {
+          return yield* Keys.Invalid.make({ reason: "statement" });
+        }
+
+        return yield* answer(
+          Effect.andThen(add(wrapper, Option.some(login)), Ref.set(staged, Option.none())),
+        );
+      }
+
+      // A resend after a lost answer: the card is the account's already.
+      if (Option.contains(yield* Ref.get(cardLogin), Redacted.value(login))) return;
+
+      return yield* Keys.Invalid.make({ reason: "unstaged" });
     }),
     fetchSeals: Effect.fn("KeyServerTesting.fetchSeals")(function* (method: Keys.Method) {
       if (yield* Ref.get(offline)) return yield* KeyServer.Unreachable.make();
@@ -163,6 +246,39 @@ export const make = Effect.gen(function* () {
       const answered = Option.getOrElse(yield* Ref.get(seals), () => found);
 
       return Keys.Seals.make({ records, wrappers: answered });
+    }),
+    // As `KeyStore.rotate`, which also checks the record and seals: the next generation once a
+    // renewal is due, keeping exactly the listed wrappers the newest generation endorses.
+    rotate: Effect.fn("KeyServerTesting.rotate")(function* (rotation: Keys.Rotation) {
+      const { records, wrappers } = yield* Ref.get(stored);
+      const gone = yield* Ref.get(unbound);
+      const newest = records.at(-1);
+      const kept = rotation.wrappers.map(({ statement }) => statement.id);
+
+      if (!(yield* Ref.get(due)) || newest === undefined) return yield* Keys.Stale.make();
+
+      const endorsed = yield* Effect.filter(
+        wrappers.filter(({ statement }) => !gone.includes(statement.id)),
+        ({ statement }) => Effect.orElseSucceed(Wrapper.verify(statement, newest), () => false),
+        { concurrency: 1 },
+      ).pipe(Effect.provide(CryptoSuite.layer));
+
+      const listed = endorsed.map(({ statement }) => statement.id);
+
+      if (
+        rotation.record.generation !== newest.generation + 1 ||
+        [...kept].sort().join() !== [...listed].sort().join()
+      ) {
+        return yield* Keys.Stale.make();
+      }
+
+      yield* Ref.update(rotations, (all) => [...all, rotation]);
+      yield* Ref.set(due, false);
+      yield* Ref.set(unbound, []);
+
+      return yield* answer(
+        Ref.set(stored, { records: [...records, rotation.record], wrappers: rotation.wrappers }),
+      );
     }),
     demoRootKey: Effect.andThen(
       Ref.update(demoAsked, (count) => count + 1),
@@ -182,6 +298,12 @@ export const make = Effect.gen(function* () {
     offline,
     logins,
     notFresh,
+    cardOnly,
+    staged,
+    cardLogin,
+    unbound,
+    due,
+    rotations,
   };
 });
 

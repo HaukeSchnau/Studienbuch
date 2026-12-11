@@ -244,17 +244,16 @@ const styles = StyleSheet.create({
   done: { alignItems: "center" },
   // The focus moves here by script, so the browser's ring would only flash.
   focusable: { outlineStyle: "solid", outlineWidth: 0 },
-  // mt-5, text-3xl
+  // text-3xl
   doneTitle: {
-    marginTop: 20,
+    marginTop: Tokens.space.lg,
     fontSize: 30,
     lineHeight: 36,
     fontWeight: "700",
     textAlign: "center",
   },
   strong: { fontSize: 16, lineHeight: 24 },
-  // mt-7, gap-4
-  form: { marginTop: 28, gap: Tokens.space.lg },
+  form: { marginTop: Tokens.space.xl, gap: Tokens.space.lg },
   // rounded-2xl, px-4, py-3, text-sm
   problem: {
     borderRadius: Tokens.radius.field,
@@ -272,9 +271,9 @@ const styles = StyleSheet.create({
     columnGap: Tokens.space.xs,
   },
   note: { fontSize: 14, lineHeight: 20, fontWeight: "400" },
-  // my-5, gap-3, text-xs
+  // gap-3, text-xs
   or: {
-    marginVertical: 20,
+    marginVertical: Tokens.space.lg,
     flexDirection: "row",
     alignItems: "center",
     gap: Tokens.space.md,

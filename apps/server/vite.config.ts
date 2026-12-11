@@ -39,5 +39,8 @@ throw error;`
     // in the hook that builds its layer.
     testTimeout: 30_000,
     hookTimeout: 30_000,
+    // A Calder job gets a few CPUs at most, and on a loaded srv-2 less than one. A worker per core
+    // splits that share, so a test that needs one second alone took 30 there (11 workers, 10.12.).
+    maxWorkers: 4,
   },
 });

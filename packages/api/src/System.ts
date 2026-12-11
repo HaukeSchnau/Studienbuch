@@ -20,12 +20,14 @@ export const isDevelopmentOrPreview = (environment: Environment) =>
 
 /**
  * What a client shows about the server it talks to. `revision` is the git revision of the release,
- * or `"unreleased"` when the server runs from a working copy.
+ * or `"unreleased"` when the server runs from a working copy. A dev instance also names its
+ * worktree's directory, and no other server does.
  */
 export class Info extends Schema.Class<Info, { readonly brand: unique symbol }>("System.Info")({
   revision: Schema.String,
   environment: Environment,
   serverTime: Schema.DateTimeUtc,
+  worktree: Schema.OptionFromOptionalKey(Schema.String),
 }) {}
 
 export const Rpcs = RpcGroup.make(Rpc.make("System.info", { success: Info }));

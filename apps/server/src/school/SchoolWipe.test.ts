@@ -1,6 +1,6 @@
 import { WebUntisClient } from "@schnau/webuntis-api";
 import { describe, expect, layer } from "@effect/vitest";
-import { School, Studienbuch } from "@stu/core";
+import { School, SchoolYear, Studienbuch } from "@stu/core";
 import type { Protocol } from "@stu/sync";
 import { Pull } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
@@ -11,6 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestConsole from "effect/testing/TestConsole";
 import type { Corpus } from "../import/corpus/Corpus.ts";
 import { NamedSchoolTesting } from "../import/corpus/NamedSchoolTesting.ts";
 import { TinySchool } from "../import/evaluation/TinySchool.ts";
@@ -23,6 +24,8 @@ import { Access } from "./Access.ts";
 import { SchoolTesting } from "./SchoolTesting.ts";
 import { Schools } from "./Schools.ts";
 import { SchoolWipe } from "./SchoolWipe.ts";
+
+const thisYear = SchoolYear.Id.make("2026");
 
 const { morning } = ImportTesting;
 
@@ -101,7 +104,7 @@ const runOn = (school: string, corpus: Corpus.Corpus, minutes = 0, nightly = tru
 const holdsFirst = (phone: Phone, school: School.Id) => {
   const lesson = ImportIds.lesson(
     school,
-    ImportIds.course(school, "DE/11.1"),
+    ImportIds.course(school, thisYear, "DE/11.1"),
     "2026-11-09",
     8 * 3_600_000,
   );
@@ -110,7 +113,9 @@ const holdsFirst = (phone: Phone, school: School.Id) => {
 
   return {
     lesson: keys.some((key) => key.endsWith(` Lesson ${lesson}`)),
-    outing: keys.some((key) => key.endsWith(` Course ${ImportIds.course(school, "?/11.1/LZ")}`)),
+    outing: keys.some((key) =>
+      key.endsWith(` Course ${ImportIds.course(school, thisYear, "?/11.1/LZ")}`),
+    ),
   };
 };
 
@@ -236,7 +241,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolWipe on PostgreSQL 18", () =>
         Effect.gen(function* () {
           const school = School.Id.make("tiny-wipe");
           const account = "lena-wipe";
-          const outing = ImportIds.course(school, "?/11.1/LZ");
+          const outing = ImportIds.course(school, thisYear, "?/11.1/LZ");
           yield* runOn(school, withOuting);
 
           yield* SchoolTesting.account(account);
@@ -247,10 +252,16 @@ describe.skipIf(Postgres18.socket === null)("SchoolWipe on PostgreSQL 18", () =>
           const before = yield* pull(account, { rows: new Map(), cursors: new Map() });
           const courses = yield* coursesOf(before, notebook);
           const revision = (yield* checkpoint(school))?.revision ?? 0;
+          // A school that only ever has the fresh run, whose stored reads the wipe leaves alone.
+          const control = School.Id.make("tiny-wipe-control");
+          yield* runOn(control, withoutMondayDe, 10);
+          const schoolReads = (yield* SchoolWipe.count(school)).reads;
+          const controlReads = (yield* SchoolWipe.count(control)).reads;
 
           const outcome = yield* wipe(school, "--confirm");
           const wiped = yield* pull(account, before);
           const left = yield* SchoolWipe.count(school);
+          const controlLeft = yield* SchoolWipe.count(control);
           const reset = yield* checkpoint(school);
 
           // A daytime run creates no course, so it publishes no timetable and leaves every choice.
@@ -260,7 +271,6 @@ describe.skipIf(Postgres18.socket === null)("SchoolWipe on PostgreSQL 18", () =>
           // published, and the outing's course stays in the checkpoint, which publishes it again.
           const fresh = yield* runOn(school, withoutMondayDe, 10);
           const after = yield* pull(account, wiped);
-          yield* runOn("tiny-wipe-control", withoutMondayDe, 10);
           const outingSpace = yield* Schools.courseSpace(school, outing);
 
           expect({
@@ -269,6 +279,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolWipe on PostgreSQL 18", () =>
             wiped: [...wiped.rows.keys()].filter((key) => !key.startsWith(`${notebook} `)),
             wipedNotebook: ofSpace(wiped, notebook),
             left: left.rows,
+            reads: { school: left.reads, control: controlLeft.reads },
             reset: { ...reset, revision: (reset?.revision ?? 0) - revision },
             daytime: [daytime.outcome, daytime.report.rows.Course, daytime.report.rows.Lesson],
             fresh: fresh.outcome,
@@ -282,6 +293,8 @@ describe.skipIf(Postgres18.socket === null)("SchoolWipe on PostgreSQL 18", () =>
             wiped: [],
             wipedNotebook: ofSpace(before, notebook),
             left: {},
+            // The import's store forgot every read of the school, and none of the other's.
+            reads: { school: 0, control: controlReads },
             // The checkpoint keeps only its courses, which publish with a fresh offering alone.
             reset: { revision: 1, kept: ["courses"], pending: "[]", kurswahl: "[]" },
             daytime: ["Published", { written: 0, removed: 0 }, { written: 0, removed: 0 }],
@@ -292,17 +305,20 @@ describe.skipIf(Postgres18.socket === null)("SchoolWipe on PostgreSQL 18", () =>
             memberships: memberships.filter((line) => !line.includes(outingSpace)),
           });
 
-          // The outing's course was one of the student's, so its going shows.
+          // The outing's course was one of the student's, and both schools stored reads, so their
+          // going shows.
           expect([
             courses.includes(outing),
             memberships.some((line) => line.includes(outingSpace)),
-          ]).toEqual([true, true]);
+            schoolReads > 0,
+            controlReads > 0,
+          ]).toEqual([true, true, true, true]);
 
           // What the phone holds is what the server holds for it, and the school holds what a
           // school that only ever had the fresh run holds.
           expect(after.rows).toEqual(yield* readable(account));
           expect((yield* SchoolWipe.count(school)).rows).toEqual(
-            (yield* SchoolWipe.count(School.Id.make("tiny-wipe-control"))).rows,
+            (yield* SchoolWipe.count(control)).rows,
           );
         }),
     );
@@ -327,7 +343,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolWipe on PostgreSQL 18", () =>
 
         expect({
           groups: ["MA-E/12/LB", "MA-E/12/LC"].map((key) =>
-            courses.includes(ImportIds.course(school, key)),
+            courses.includes(ImportIds.course(school, thisYear, key)),
           ),
           courses: yield* coursesOf(after, notebook),
           memberships: yield* SchoolTesting.memberships(account),
@@ -341,22 +357,38 @@ describe.skipIf(Postgres18.socket === null)("SchoolWipe on PostgreSQL 18", () =>
         yield* runOn(school, TinySchool.corpus);
         const rows = yield* stored(school);
         const kept = yield* checkpoint(school);
+        const { reads } = yield* SchoolWipe.count(School.Id.make(school));
 
-        const unconfirmed = yield* wipe(school);
+        const [unconfirmed, printed] = yield* wipe(school).pipe(
+          Effect.zip(TestConsole.logLines),
+          Effect.provide(TestConsole.layer),
+        );
+
         yield* Lease.claim(School.Id.make(school));
         const reading = yield* wipe(school, "--confirm");
 
         expect({
           unconfirmed,
+          printed,
           reading,
           rows: yield* stored(school),
+          reads: (yield* SchoolWipe.count(School.Id.make(school))).reads,
           checkpoint: yield* checkpoint(school),
         }).toEqual({
           unconfirmed: "SchoolWipe.NotConfirmed",
+          // The dry run names how many stored reads a wipe would delete.
+          printed: [
+            expect.stringContaining(
+              `, and ${reads} versions of its WebUntis reads in the import's`,
+            ),
+          ],
           reading: "SchoolWipe.ImportReading",
           rows,
+          reads,
           checkpoint: kept,
         });
+
+        expect(reads).toBeGreaterThan(0);
       }),
     );
   });

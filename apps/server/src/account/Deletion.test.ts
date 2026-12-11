@@ -33,6 +33,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import { Pool } from "pg";
 import { Auth } from "../auth/Auth.ts";
+import { AuthTesting } from "../auth/AuthTesting.ts";
 import { CardLogins } from "../auth/CardLogins.ts";
 import { Deletion } from "./Deletion.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
@@ -93,7 +94,7 @@ const server = Layer.unwrap(
       disableListenLog: true,
     }).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
-      Layer.provideMerge(Auth.layer),
+      Layer.provideMerge(Auth.layer({ password: AuthTesting.password })),
       Layer.provideMerge(watchedMail),
       Layer.provideMerge(Database.layer),
       Layer.provideMerge(Deployment.layer),
@@ -296,6 +297,10 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
                 bearer(`${rawOf(devices.phone)}.${btoa("not the server's signature")}`),
               ),
             },
+            endedBy: {
+              phone: yield* client["AccountDeletion.endedBy"](undefined, bearer(devices.phone)),
+              tom: yield* client["AccountDeletion.endedBy"](undefined, bearer(tom)),
+            },
           }).toEqual({
             stale: "AccountDeletion.NotFresh",
             nobody: "AccountDeletion.SignedOut",
@@ -312,6 +317,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
               raw: false,
               forged: false,
             },
+            endedBy: { phone: "accountDeleted", tom: null },
           });
         }),
     );
@@ -322,6 +328,8 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
       Effect.gen(function* () {
         const client = yield* rpc;
         const tom = (yield* client["Demo.signIn"]({ persona: "tom" })).token;
+        // His first request notes his day (`InactiveAccounts.seen`) before the refusal.
+        yield* sessionOf(tom);
         const before = yield* mentions(["demo-tom"]);
         const deleting = client["AccountDeletion.delete"](undefined, bearer(tom));
         const fresh = yield* Effect.flip(deleting);
@@ -344,7 +352,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
 
     // The question about an ended session meets a failing database. The device can't tell yet
     // whether the account was deleted, so the answer is an error it asks again after.
-    it.effect("a database failure answers whether an account was deleted with Unavailable", () =>
+    it.effect("a database failure answers why a session ended with Unavailable", () =>
       Effect.gen(function* () {
         const client = yield* rpc;
         const sql = yield* SqlClient.SqlClient;
@@ -352,11 +360,111 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
 
         const failed = yield* Effect.acquireUseRelease(
           sql`alter table deleted_session rename to deleted_session_away`,
-          () => Effect.flip(client["AccountDeletion.deleted"](undefined, bearer(tom))),
+          () =>
+            Effect.all(
+              [
+                Effect.flip(client["AccountDeletion.deleted"](undefined, bearer(tom))),
+                Effect.flip(client["AccountDeletion.endedBy"](undefined, bearer(tom))),
+              ],
+              { concurrency: 1 },
+            ),
           () => Effect.orDie(sql`alter table deleted_session_away rename to deleted_session`),
         );
 
-        expect(failed._tag).toBe("AccountDeletion.Unavailable");
+        expect(failed.map((error) => error._tag)).toEqual([
+          "AccountDeletion.Unavailable",
+          "AccountDeletion.Unavailable",
+        ]);
+      }),
+    );
+
+    // "Geräte" (ADR 0039): Tom lists his devices on his laptop and removes the phone he lost. The
+    // phone's session ends, and it learns why when it comes back, also as the release before
+    // `endedBy` asks. Nobody removes a device of another account, or their own.
+    it.effect("removes another device of the account, which wipes itself when it comes back", () =>
+      Effect.gen(function* () {
+        const client = yield* rpc;
+        const sql = yield* SqlClient.SqlClient;
+        const resolver = yield* Ports.SessionResolver;
+        const signIn = Effect.map(client["Demo.signIn"]({ persona: "tom" }), (in_) => in_.token);
+        const phone = yield* signIn;
+        const laptop = yield* signIn;
+        const old = yield* signIn;
+
+        const idOf = (token: string) =>
+          Effect.map(
+            sessionOf(token),
+            Option.getOrElse(() => ""),
+          );
+
+        const [phoneId, laptopId] = [yield* idOf(phone), yield* idOf(laptop)];
+        yield* ageSession(old);
+
+        yield* sql`
+          insert into auth_user (id, name, email, "emailVerified")
+          values ('stranger', '', 'stranger@example.org', true)
+        `;
+
+        yield* sql`
+          insert into auth_session (id, "expiresAt", token, "userId")
+          values ('stranger-phone', now() + interval '1 day', 'token-stranger-phone', 'stranger')
+        `;
+
+        const listed = (yield* client["Devices.list"](undefined, bearer(laptop))).filter(
+          (device) => device.id === phoneId || device.id === laptopId,
+        );
+
+        const refused = {
+          stale: yield* Effect.flip(client["Devices.remove"]({ id: phoneId }, bearer(old))),
+          self: yield* Effect.flip(client["Devices.remove"]({ id: laptopId }, bearer(laptop))),
+          stranger: yield* Effect.flip(
+            client["Devices.remove"]({ id: "stranger-phone" }, bearer(laptop)),
+          ),
+          nobody: yield* Effect.flip(client["Devices.remove"]({ id: phoneId })),
+        };
+
+        const revoked = yield* Effect.forkChild(Stream.runHead(resolver.revoked), {
+          startImmediately: true,
+        });
+
+        yield* client["Devices.remove"]({ id: phoneId }, bearer(laptop));
+
+        const strangers = yield* sql`select 1 from auth_session where id = 'stranger-phone'`;
+        yield* sql`delete from auth_user where id = 'stranger'`;
+
+        expect({
+          listed: listed.map((device) => [device.id, device.current]),
+          refused: Object.fromEntries(
+            Object.entries(refused).map(([name, error]) => [name, error._tag]),
+          ),
+          revoked: Option.flatten(yield* Effect.timeoutOption(Fiber.join(revoked), "10 seconds")),
+          resolved: [yield* sessionOf(phone), yield* sessionOf(laptop)],
+          again: (yield* Effect.flip(client["Devices.remove"]({ id: phoneId }, bearer(laptop))))
+            ._tag,
+          deleted: yield* client["AccountDeletion.deleted"](undefined, bearer(phone)),
+          endedBy: {
+            phone: yield* client["AccountDeletion.endedBy"](undefined, bearer(phone)),
+            laptop: yield* client["AccountDeletion.endedBy"](undefined, bearer(laptop)),
+          },
+          strangers: strangers.length,
+        }).toEqual({
+          listed: [
+            [phoneId, false],
+            [laptopId, true],
+          ],
+          refused: {
+            stale: "Devices.NotFresh",
+            self: "Devices.NotFound",
+            stranger: "Devices.NotFound",
+            nobody: "Devices.SignedOut",
+          },
+          revoked: Option.some(phoneId),
+          resolved: [Option.none(), Option.some(laptopId)],
+          again: "Devices.NotFound",
+          deleted: true,
+          endedBy: { phone: "deviceRemoved", laptop: null },
+          strangers: 1,
+        });
       }),
     );
 

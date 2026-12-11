@@ -41,9 +41,28 @@ export class Service extends Context.Service<
       void,
       Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale | Keys.NotFresh
     >;
+    /** "Notfallkarte erstellen": `staged` when the card waits for its read-back (`Keys.newCard`). */
+    readonly newCard: (
+      wrapper: Keys.Sealed,
+      login: Redacted.Redacted,
+    ) => Effect.Effect<
+      "added" | "staged",
+      Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale | Keys.NotFresh
+    >;
+    /**
+     * The read-back of the card this session staged with `login`, sent as `wrapper` under the
+     * device's current key (`Keys.confirmCard`).
+     */
+    readonly confirmCard: (
+      login: Redacted.Redacted,
+      wrapper: Keys.Sealed,
+    ) => Effect.Effect<void, Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale>;
     readonly fetchSeals: (
       method: Keys.Method,
     ) => Effect.Effect<Keys.Seals, Unreachable | Keys.SignedOut | Keys.TooManyAttempts>;
+    readonly rotate: (
+      rotation: Keys.Rotation,
+    ) => Effect.Effect<void, Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale>;
     /** The root key the server derives for a demo account (ADR 0027). None for any other account. */
     readonly demoRootKey: Effect.Effect<
       Option.Option<Redacted.Redacted<Uint8Array>>,
@@ -71,8 +90,20 @@ export const layer = Layer.effect(Service)(
           wrapper,
           login: Option.getOrUndefined(Option.map(login, Redacted.value)),
         }).pipe(Effect.catchTags({ ...unreachable }), inTime),
+      newCard: (wrapper, login) =>
+        client["Keys.newCard"]({ wrapper, login: Redacted.value(login) }).pipe(
+          Effect.catchTags({ ...unreachable }),
+          inTime,
+        ),
+      confirmCard: (login, wrapper) =>
+        client["Keys.confirmCard"]({ login: Redacted.value(login), wrapper }).pipe(
+          Effect.catchTags({ ...unreachable }),
+          inTime,
+        ),
       fetchSeals: (method) =>
         client["Keys.fetchSeals"]({ method }).pipe(Effect.catchTags({ ...unreachable }), inTime),
+      rotate: (rotation) =>
+        client["Keys.rotate"]({ rotation }).pipe(Effect.catchTags({ ...unreachable }), inTime),
       demoRootKey: client["Demo.rootKey"]().pipe(
         Effect.map(({ rootKey }) => Option.some(Redacted.make(rootKey))),
         Effect.catchTags({

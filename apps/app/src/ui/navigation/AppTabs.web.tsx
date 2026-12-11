@@ -1,5 +1,6 @@
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLargeText } from "@stu/ui/useLargeText";
 import { TabList, TabSlot, TabTrigger, Tabs, type TabTriggerSlotProps } from "expo-router/ui";
 import { Image, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -11,7 +12,8 @@ import appIcon from "../../../assets/icon.png";
 
 // The web has no system tab bar, so it gets ours, from the same tokens: a bottom bar with Android's
 // pill indicator on phones, a side rail with the app icon from the wide breakpoint on
-// (design-language.md, section 3).
+// (design-language.md, section 3). Each tab is a link to its screen inside a nav landmark, and the
+// screen sits in the main landmark, as on a website.
 
 // Each tab's glyph on a 24-point grid, outlined and filled when selected, as the phones' symbols are.
 const glyphs = {
@@ -26,10 +28,12 @@ export function AppTabs() {
   const { color, elevation } = Theme.useTheme();
   const insets = useSafeAreaInsets();
   const wide = useWindowDimensions().width >= Tokens.layout.wideBreakpoint;
+  // At large text, as on Android, the bar shows the glyphs alone; each link keeps its name.
+  const labelled = !useLargeText();
 
   const list = (
     <TabList
-      role="tablist"
+      role="navigation"
       style={[
         wide ? styles.rail : styles.bar,
         {
@@ -47,16 +51,16 @@ export function AppTabs() {
         />
       ) : null}
       <TabTrigger name="(uebersicht)" href="/" asChild>
-        <TabItem label="Übersicht" glyph={glyphs.house} wide={wide} />
+        <TabItem label="Übersicht" glyph={glyphs.house} wide={wide} labelled={labelled} />
       </TabTrigger>
       <TabTrigger name="(woche)" href="/woche" asChild>
-        <TabItem label="Meine Woche" glyph={glyphs.calendar} wide={wide} />
+        <TabItem label="Meine Woche" glyph={glyphs.calendar} wide={wide} labelled={labelled} />
       </TabTrigger>
       <TabTrigger name="(noten)" href="/noten" asChild>
-        <TabItem label="Noten" glyph={glyphs.medal} wide={wide} />
+        <TabItem label="Noten" glyph={glyphs.medal} wide={wide} labelled={labelled} />
       </TabTrigger>
       <TabTrigger name="(profil)" href="/profil" asChild>
-        <TabItem label="Profil" glyph={glyphs.person} wide={wide} />
+        <TabItem label="Profil" glyph={glyphs.person} wide={wide} labelled={labelled} />
       </TabTrigger>
     </TabList>
   );
@@ -64,7 +68,9 @@ export function AppTabs() {
   return (
     <Tabs style={[styles.tabs, { flexDirection: wide ? "row" : "column" }]}>
       {wide ? list : null}
-      <TabSlot />
+      <View role="main" style={styles.screen}>
+        <TabSlot />
+      </View>
       {wide ? null : list}
     </Tabs>
   );
@@ -74,12 +80,14 @@ function TabItem({
   label,
   glyph,
   wide,
+  labelled,
   isFocused = false,
   ...props
 }: Omit<TabTriggerSlotProps, "ref"> & {
   readonly label: string;
   readonly glyph: string;
   readonly wide: boolean;
+  readonly labelled: boolean;
 }) {
   const { color } = Theme.useTheme();
   const tint = isFocused ? color.accent : color.inkSoft;
@@ -87,8 +95,9 @@ function TabItem({
   return (
     <Pressable
       {...props}
-      accessibilityRole="tab"
-      aria-selected={isFocused}
+      role="link"
+      aria-label={label}
+      aria-current={isFocused ? "page" : undefined}
       style={[styles.item, wide ? null : styles.barItem]}
     >
       <View
@@ -107,15 +116,18 @@ function TabItem({
           />
         </Svg>
       </View>
-      <Text variant="footnote" style={{ color: tint }}>
-        {label}
-      </Text>
+      {labelled ? (
+        <Text variant="footnote" style={{ color: tint }}>
+          {label}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   tabs: { flex: 1 },
+  screen: { flex: 1 },
   bar: {
     flexDirection: "row",
     justifyContent: "center",

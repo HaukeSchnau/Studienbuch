@@ -5,7 +5,8 @@ import * as Option from "effect/Option";
 import { Keyboard } from "react-native";
 
 import { PublicComputerChoice } from "../keys/PublicComputerChoice.tsx";
-import { CardCodeField, KeyProblemBox, keyReasonOf } from "../keys/KeysUi.tsx";
+import { CardCodeField } from "../keys/CardCodeField.tsx";
+import { KeyProblemBox, keyReasonOf } from "../keys/KeysUi.tsx";
 import { useTypedCode } from "../keys/RecoveryCodeScreen.tsx";
 import { Form, Lead, OtherWay, ProblemText, reasonOf } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
@@ -16,7 +17,7 @@ import { AccountState } from "./AccountState.ts";
  * device, so it gets its answer offline.
  */
 export function CardSignInScreen() {
-  const [code, setCode] = useTypedCode();
+  const [code, setCode] = useTypedCode(AccountState.signInWithCard);
   const [result, signIn] = useAtom(AccountState.signInWithCard, { mode: "promiseExit" });
   const keyReason = keyReasonOf(result);
   const reason = reasonOf(result);
@@ -43,6 +44,7 @@ export function CardSignInScreen() {
           value={code}
           onChangeText={setCode}
           onSubmitEditing={submit}
+          readOnly={attempting}
           invalid={Option.isSome(keyReason) || Option.isSome(reason)}
         />
         <KeyProblemBox reason={keyReason} />

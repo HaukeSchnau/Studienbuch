@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Keys } from "@stu/api/Keys";
-import { AccountKey, type CryptoSuite, RecoveryCode, Wrapper } from "@stu/e2ee";
+import { AccountKey, CryptoSuite, RecoveryCode, Wrapper } from "@stu/e2ee";
 import { TestCrypto } from "@stu/e2ee/testing";
 import { Ports } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
@@ -35,8 +36,11 @@ const typed = (code: Redacted.Redacted<Uint8Array>) =>
 const fresh = (code: Redacted.Redacted<Uint8Array>, endsAtSaved = false) =>
   NotebookKeys.holdCard({ code, endsAtSaved, unsaved: true });
 
-/** "Notfallkarte erstellen" with an answer that arrives, and the student saved it. */
-const createCard = Effect.tap(NotebookKeys.replaceCard, () => NotebookKeys.cardSaved);
+/** "Notfallkarte erstellen" with an answer that arrives, and the student saved it. Answers its text. */
+const createCard = Effect.map(
+  Effect.tap(NotebookKeys.replaceCard, () => NotebookKeys.cardSaved),
+  (made) => made.text,
+);
 
 /** How Lena signed in on a device: `demo` at a demo account's address with a password. */
 interface Setup {
@@ -66,15 +70,68 @@ const device = (
     const unlocked = yield* Ref.make<ReadonlyArray<AccountKey.Keys>>([]);
 
     const keyring = Layer.effect(NotebookKeys.Keyring)(
-      Effect.map(Ports.DeviceSecrets, (secrets) =>
-        NotebookKeys.Keyring.of({
-          unlock: (keys) =>
-            Effect.andThen(
-              secrets.set("root-key", Redacted.value(keys.rootKey)),
-              Ref.update(unlocked, (all) => [...all, keys]),
+      Effect.gen(function* () {
+        const secrets = yield* Ports.DeviceSecrets;
+        const suite = yield* CryptoSuite.Service;
+
+        // As the engine does, the keys it holds already change nothing.
+        const unlock = (keys: AccountKey.Keys) =>
+          Effect.flatMap(Ref.get(unlocked), (all) => {
+            const last = all.at(-1);
+
+            const same =
+              last !== undefined &&
+              last.generation === keys.generation &&
+              [...last.signingKey].join() === [...keys.signingKey].join();
+
+            return same
+              ? Effect.void
+              : Effect.andThen(
+                  secrets.set("root-key", Redacted.value(keys.rootKey)),
+                  Ref.update(unlocked, (each) => [...each, keys]),
+                );
+          });
+
+        // As the engine does: the device's own seal of the newest key, opened with its seed.
+        const renewTo = Effect.fn("TestDevice.renewTo")(function* (generation: number) {
+          const last = (yield* Ref.get(unlocked)).at(-1);
+          const seed = yield* secrets.get("device-seed");
+
+          if (last === undefined || Option.isNone(seed)) return false;
+          const secret = Redacted.make(seed.value);
+          const own = yield* Wrapper.derive("device", secret, account);
+          const { records, wrappers } = yield* Ref.get(server.stored);
+
+          const mine = wrappers.find(
+            ({ statement }) =>
+              statement.kind === Wrapper.kindByte.device &&
+              [...statement.publicKey].join() === [...own.publicKey].join(),
+          );
+
+          if (mine === undefined) return false;
+          const trusted = yield* AccountKey.record(last, "first");
+
+          const keys = yield* Effect.result(
+            Wrapper.renewed(secret, mine.statement.id, trusted, mine.seal, records),
+          );
+
+          if (Result.isFailure(keys) || keys.success.generation < generation) return false;
+          yield* unlock(keys.success);
+
+          return true;
+        });
+
+        return NotebookKeys.Keyring.of({
+          unlock,
+          renewTo: (generation) =>
+            renewTo(generation).pipe(
+              Effect.provideService(CryptoSuite.Service, suite),
+              Effect.orDie,
             ),
-        }),
-      ),
+          // No notebook was sealed on these devices.
+          rekey: () => Effect.succeedSome([]),
+        });
+      }),
     );
 
     const session = Layer.succeed(Ports.Session)({
@@ -678,7 +735,7 @@ describe("NotebookKeys", () => {
             unlocks: 1,
             status: "Unlocked",
             stale: "stale",
-            matches: [true, false, false],
+            matches: ["current", "mismatch", "mismatch"],
           },
         );
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
@@ -884,6 +941,103 @@ describe("NotebookKeys", () => {
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
+  it.effect(
+    "a removal makes the next reconcile renew the key: the card opens the new one, a device sealed to catches up, the removed one is behind, and a planted wrapper goes",
+    () =>
+      Effect.gen(function* () {
+        const server = yield* fakeServer;
+        const phone = yield* device(server);
+        const laptop = yield* device(server);
+        const tablet = yield* device(server);
+
+        yield* phone.run(NotebookKeys.status);
+        const code = Redacted.value(yield* phone.run(createCard));
+
+        for (const other of [laptop, tablet]) {
+          yield* other.run(NotebookKeys.unlockWithCode(code));
+          yield* other.run(NotebookKeys.reconcile);
+        }
+
+        const { records, wrappers } = yield* Ref.get(server.stored);
+        const tabletSeed = Option.getOrUndefined(yield* tablet.seed);
+
+        const tabletKey =
+          tabletSeed === undefined
+            ? undefined
+            : (yield* Wrapper.derive("device", Redacted.make(tabletSeed), account)).publicKey;
+
+        const tabletWrapper = wrappers.find(
+          ({ statement }) => [...statement.publicKey].join() === [...(tabletKey ?? [])].join(),
+        );
+
+        // A wrapper the server planted, which no key of the account endorsed.
+        const intruder = yield* AccountKey.derive(
+          Redacted.make(new Uint8Array(32).fill(8)),
+          account,
+          0,
+        );
+
+        const planted = Keys.Sealed.make(
+          yield* Wrapper.create(
+            { id: "planted", kind: "code", place: "card", credentialId: "" },
+            Redacted.make(new Uint8Array(16).fill(9)),
+            intruder,
+          ),
+        );
+
+        yield* Ref.set(server.stored, { records, wrappers: [...wrappers, planted] });
+        // The phone removed the tablet, whose wrapper's session ended with it.
+        yield* Ref.set(server.unbound, [tabletWrapper?.statement.id ?? "tablet"]);
+        yield* Ref.set(server.due, true);
+
+        const stands = yield* phone.run(NotebookKeys.reconcile);
+        const after = yield* Ref.get(server.stored);
+        const kept = after.wrappers.map(({ statement }) => statement.id);
+        const newest = after.records.at(-1);
+
+        const holdsNewest = (unlocked: Ref.Ref<ReadonlyArray<AccountKey.Keys>>) =>
+          Effect.map(Ref.get(unlocked), (all) => {
+            const last = all.at(-1);
+
+            return last !== undefined && newest !== undefined && AccountKey.matches(last, newest);
+          });
+
+        const laptopStands = yield* laptop.run(NotebookKeys.reconcile);
+        const tabletStands = yield* tablet.run(NotebookKeys.reconcile);
+        const newPhone = yield* device(server);
+        yield* newPhone.run(NotebookKeys.unlockWithCode(code));
+        // The tablet, behind, unlocks again with the card.
+        yield* tablet.run(NotebookKeys.unlockWithCode(code));
+
+        assert.deepStrictEqual(
+          {
+            stands,
+            planted: kept.includes("planted"),
+            generations: after.records.map((record) => record.generation),
+            kept: after.wrappers.length,
+            phone: yield* holdsNewest(phone.unlocked),
+            laptopStands,
+            laptop: yield* holdsNewest(laptop.unlocked),
+            tabletStands,
+            newPhone: yield* holdsNewest(newPhone.unlocked),
+            tablet: yield* holdsNewest(tablet.unlocked),
+          },
+          {
+            stands: "current",
+            planted: false,
+            generations: [0, 1],
+            kept: 3,
+            phone: true,
+            laptopStands: "current",
+            laptop: true,
+            tabletStands: "behind",
+            newPhone: true,
+            tablet: true,
+          },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
   it.effect("a passkey unlocks a device again after the account renewed its key elsewhere", () =>
     Effect.gen(function* () {
       const server = yield* fakeServer;
@@ -1022,6 +1176,21 @@ describe("NotebookKeys", () => {
 
       yield* laptop.run(use);
 
+      // An empty output, as an older build kept one, is dropped rather than failing every step.
+      const emptyOutput = new TextEncoder().encode('{"credentialId":"credential","prf":""}');
+
+      yield* phone.run(
+        Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
+          secrets.set("pending-passkey", emptyOutput),
+        ),
+      );
+
+      const oldBuild = yield* phone.run(NotebookKeys.settle);
+
+      const leftOver = yield* phone.run(
+        Effect.flatMap(Ports.DeviceSecrets, (secrets) => secrets.get("pending-passkey")),
+      );
+
       assert.deepStrictEqual(
         {
           phoneOffline,
@@ -1030,6 +1199,7 @@ describe("NotebookKeys", () => {
           tabletBack: [tabletBack.status._tag, tabletBack.passkey],
           tablet: Option.getOrUndefined(yield* tablet.rootKey),
           laptop: Option.getOrUndefined(yield* laptop.rootKey),
+          oldBuild: [oldBuild.status._tag, oldBuild.passkey, leftOver],
         },
         {
           phoneOffline: "offline",
@@ -1038,6 +1208,7 @@ describe("NotebookKeys", () => {
           tabletBack: ["Unlocked", Option.none()],
           tablet: Option.getOrUndefined(yield* phone.rootKey),
           laptop: Option.getOrUndefined(yield* phone.rootKey),
+          oldBuild: ["Unlocked", Option.none(), Option.none()],
         },
       );
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
@@ -1152,6 +1323,213 @@ describe("NotebookKeys", () => {
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
+  // QA P7: a card-only account's new card retired the old one before the student had typed it
+  // back once.
+  it.effect(
+    "a new card of an account without an address counts only once typed back, and an email account's at once",
+    () =>
+      Effect.gen(function* () {
+        const made = (address: boolean) =>
+          Effect.gen(function* () {
+            const server = yield* fakeServer;
+            yield* Ref.set(server.cardOnly, !address);
+            const phone = yield* device(server);
+            const laptop = yield* device(server);
+            yield* phone.run(NotebookKeys.status);
+
+            const old = (yield* phone.run(
+              Effect.tap(NotebookKeys.firstCard, () => NotebookKeys.cardSaved),
+            )).text;
+
+            const made = yield* phone.run(NotebookKeys.replaceCard);
+
+            const codes = Effect.map(
+              Ref.get(server.stored),
+              ({ wrappers }) =>
+                wrappers.filter(({ statement }) => statement.kind === Wrapper.kindByte.code).length,
+            );
+
+            const oldOpens = laptop.run(NotebookKeys.unlockWithCode(Redacted.value(old))).pipe(
+              Effect.as("opens"),
+              Effect.catchTags({
+                "NotebookKeys.Problem": ({ reason }) => Effect.succeed(reason),
+              }),
+              Effect.tap(() =>
+                laptop.run(
+                  Effect.flatMap(Ports.DeviceSecrets, (secrets) => secrets.remove("root-key")),
+                ),
+              ),
+            );
+
+            return { server, phone, old, made, codes, oldOpens };
+          });
+
+        const email = yield* made(true);
+        const pia = yield* made(false);
+
+        const confirm = pia.phone.run(NotebookKeys.confirmCard(Redacted.value(pia.made.text)));
+
+        // Typing the old card back confirms nothing.
+        const oldTyped = yield* reasonOf(
+          pia.phone.run(NotebookKeys.confirmCard(Redacted.value(pia.old))),
+        );
+
+        const flags = Effect.map(
+          pia.phone.run(NotebookKeys.pendingCard),
+          Option.map(({ replacing, unsaved }) => ({ replacing, unsaved })),
+        );
+
+        const staged = {
+          codes: yield* pia.codes,
+          oldOpens: yield* pia.oldOpens,
+          login: yield* Ref.get(pia.server.cardLogin),
+          flags: yield* flags,
+        };
+
+        // The student left, and the app started again: nothing changed, and nothing shows the card.
+        const settled = (yield* pia.phone.run(NotebookKeys.settle)).card;
+        // Offline the confirmation can't happen, and nothing is half done.
+        yield* Ref.set(pia.server.offline, true);
+        const offline = yield* reasonOf(confirm);
+        yield* Ref.set(pia.server.offline, false);
+        const afterOffline = { codes: yield* pia.codes, oldOpens: yield* pia.oldOpens };
+        // Later the sign-in is stale, and the old card answers "Kurz bestätigen". "Notfallkarte
+        // erstellen" then shows the same card again, and its confirmation's answer is lost.
+        yield* Ref.set(pia.server.notFresh, true);
+        const stale = yield* reasonOf(pia.phone.run(NotebookKeys.replaceCard));
+        yield* Ref.set(pia.server.notFresh, false);
+
+        yield* pia.phone.run(
+          Effect.gen(function* () {
+            const code = yield* NotebookKeys.typedCard(Redacted.value(pia.old));
+            yield* NotebookKeys.holdCard({ code, endsAtSaved: false, unsaved: false });
+            yield* NotebookKeys.settle;
+          }),
+        );
+
+        const again = yield* pia.phone.run(NotebookKeys.replaceCard);
+        yield* Ref.set(pia.server.loseAnswer, true);
+        const lost = yield* reasonOf(confirm);
+        yield* pia.phone.run(NotebookKeys.settle);
+
+        const shown = Option.exists(
+          yield* pia.phone.run(NotebookKeys.pendingCard),
+          (held) => held.unsaved && !held.replacing,
+        );
+
+        // The device settled the card away before "Prüfen" again, which still confirms.
+        yield* pia.phone.run(NotebookKeys.settle);
+        const settledAway = Option.isNone(yield* pia.phone.run(NotebookKeys.pendingCard));
+        yield* confirm;
+
+        assert.deepStrictEqual(
+          {
+            email: {
+              readBack: email.made.readBack,
+              codes: yield* email.codes,
+              oldOpens: yield* email.oldOpens,
+            },
+            readBack: pia.made.readBack,
+            staged: { ...staged, login: Option.isSome(staged.login) },
+            settled,
+            oldTyped,
+            offline,
+            afterOffline,
+            stale,
+            same: Redacted.value(again.text) === Redacted.value(pia.made.text),
+            lost,
+            shown,
+            settledAway,
+            confirmed: {
+              codes: yield* pia.codes,
+              oldOpens: yield* pia.oldOpens,
+              pending: Option.isNone(yield* pia.phone.run(NotebookKeys.pendingCard)),
+              staged: Option.isNone(yield* Ref.get(pia.server.staged)),
+            },
+          },
+          {
+            email: { readBack: false, codes: 1, oldOpens: "no-match" },
+            readBack: true,
+            staged: {
+              codes: 1,
+              oldOpens: "opens",
+              login: true,
+              flags: Option.some({ replacing: true, unsaved: true }),
+            },
+            settled: Option.none(),
+            oldTyped: "not-this-card",
+            offline: "offline",
+            afterOffline: { codes: 1, oldOpens: "opens" },
+            stale: "not-fresh",
+            same: true,
+            lost: "offline",
+            shown: false,
+            settledAway: true,
+            confirmed: { codes: 1, oldOpens: "no-match", pending: true, staged: true },
+          },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  // "Kurz bestätigen" for another step ends the session it replaces (`Account.keep`), and the
+  // server's staging with it: `pending_card` goes with its session.
+  it.effect("a staged card still counts once typed back after its session ended", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeServer;
+      yield* Ref.set(server.cardOnly, true);
+      const phone = yield* device(server);
+      yield* phone.run(NotebookKeys.status);
+      yield* phone.run(Effect.tap(NotebookKeys.firstCard, () => NotebookKeys.cardSaved));
+      const loginNow = Effect.map(Ref.get(server.cardLogin), Option.getOrUndefined);
+      const old = yield* loginNow;
+      const made = yield* phone.run(NotebookKeys.replaceCard);
+      const confirm = phone.run(NotebookKeys.confirmCard(Redacted.value(made.text)));
+      yield* Ref.set(server.staged, Option.none());
+
+      // Past the confirmation's 10 minutes the card can't be staged again, and nothing changed.
+      yield* Ref.set(server.notFresh, true);
+      const stale = yield* reasonOf(confirm);
+      const afterStale = (yield* loginNow) === old;
+      yield* Ref.set(server.notFresh, false);
+
+      yield* confirm;
+      const login = yield* loginNow;
+      const pending = Option.isNone(yield* phone.run(NotebookKeys.pendingCard));
+
+      // An account that has an address by now takes the card staged again at once.
+      const next = yield* phone.run(NotebookKeys.replaceCard);
+      const staged = yield* Ref.get(server.staged);
+      const nextId = Option.map(staged, ({ wrapper }) => wrapper.statement.id);
+
+      yield* Ref.set(server.staged, Option.none());
+      yield* Ref.set(server.cardOnly, false);
+      yield* phone.run(NotebookKeys.confirmCard(Redacted.value(next.text)));
+
+      const cards = (yield* Ref.get(server.stored)).wrappers
+        .filter(({ statement }) => statement.kind === Wrapper.kindByte.code)
+        .map(({ statement }) => statement.id);
+
+      assert.deepStrictEqual(
+        {
+          stale,
+          afterStale,
+          counts: login !== undefined && login !== old,
+          pending,
+          withAddress: cards,
+          withAddressPending: Option.isNone(yield* phone.run(NotebookKeys.pendingCard)),
+        },
+        {
+          stale: "not-staged",
+          afterStale: true,
+          counts: true,
+          pending: true,
+          withAddress: Option.toArray(nextId),
+          withAddressPending: true,
+        },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
   // Another device made a new card while this one still showed the old one, or held it to send.
   it.effect(
     "a card a newer one retired stops its work here: the card step says so, a saved one goes",
@@ -1236,7 +1614,7 @@ describe("NotebookKeys", () => {
             laptopStatus: "Locked",
             recordsAfterLaptop: 0,
             laptopKey: true,
-            phoneMatches: true,
+            phoneMatches: "current",
             back: true,
           },
         );

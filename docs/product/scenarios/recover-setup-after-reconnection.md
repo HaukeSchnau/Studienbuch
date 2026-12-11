@@ -1,38 +1,40 @@
 # Recover setup after reconnection
 
 Status: accepted
-Platforms: Android, iOS
+Platforms: Android, iOS, Web
 Confidence: established
 
 ## Rule
 
-Setup clearly explains when connectivity blocks progress and becomes usable again after connectivity
-returns without discarding entered data.
+Signing up needs the network once, for the Zugangscode and the account. A code refused for want of a
+connection stays in the field, so back online the same code goes through without being typed again.
+Once the device has pulled its notebook's and its school's first rows, the first start's name and
+course answers need no network: the device keeps them and sends them when it can.
 
 ## Example
 
-Given setup is incomplete with a complete licence key entered and the device offline
-When network connectivity is restored
-Then setup reports that the connection was restored
-And the complete licence key can be submitted without being entered again
+Given "Willkommen!" offline, where a whole code was refused for want of a connection
+When the network returns and the student presses "Weiter"
+Then "Konto anlegen" opens with the code's school named
+And the student never typed the code a second time
 
 ## Evidence contract
 
-| Outcome                         | Executable evidence                                                                        |
-| ------------------------------- | ------------------------------------------------------------------------------------------ |
-| The offline state is explained  | `network-notice` shows the offline message while disconnected                              |
-| Progress is blocked offline     | `setup-continue-button` is disabled while disconnected                                     |
-| Recovery is acknowledged        | `network-recovered-notice` shows `Verbindung wiederhergestellt! 🚀`                        |
-| Entered state survives recovery | `license-key-field` retains the normalized key and `setup-continue-button` becomes enabled |
+| Outcome                          | Executable evidence                                                               |
+| -------------------------------- | --------------------------------------------------------------------------------- |
+| The offline refusal is explained | "Keine Verbindung zum Server. Für den Zugangscode brauchst du einmal Internet."   |
+| The code survives the outage     | The field labelled "Zugangscode" still holds it after the network returns         |
+| Back online, the code goes on    | "Weiter" leads to "Konto anlegen" with "Demoschule am Wiesengrund, Schülerzugang" |
 
 ## State
 
-Initial state: Setup is incomplete, a complete valid key is entered, and all device networking is disabled
-Final state: Setup remains incomplete on licence entry with networking restored
-Side effects: Network connectivity is restored; the licence has not been submitted
+Initial state: Signed out on "Willkommen!" with the demo school's code typed, the device offline
+Final state: Online on "Konto anlegen", with a reservation for the code that expires unless a sign-up uses it
+Side effects: None on the code's uses: redeeming the code consumes none
 
 ## Sources
 
-- `flutter:Stubu-legacy-flutter/apps/flutter/lib/features/setup/forms/license_form.dart:37`
-- `flutter:Stubu-legacy-flutter/apps/flutter/lib/features/setup/forms/license_form.dart:134`
-- `flutter:Stubu-legacy-flutter/apps/flutter/lib/infrastructure/hooks/use_has_network.dart:32`
+- `apps/app/src/features/account/WelcomeScreen.tsx`
+- `apps/app/src/features/onboarding/OnboardingState.ts` (the first start's draft and writes)
+- `flutter:Stubu-legacy-flutter/apps/flutter/lib/features/setup/forms/license_form.dart:37`, the
+  licence form's network notice this replaces (D75)

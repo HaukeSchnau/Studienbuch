@@ -6,7 +6,6 @@
  */
 import { CivilTime, School, Studienbuch } from "@stu/core";
 import { SyncServer } from "@stu/sync/server";
-import * as Cause from "effect/Cause";
 import * as ClusterCron from "effect/cluster/ClusterCron";
 import * as Cron from "effect/Cron";
 import * as DateTime from "effect/DateTime";
@@ -23,11 +22,7 @@ import { SourceStore } from "./source/SourceStore.ts";
 
 export * as RetentionSweep from "./RetentionSweep.ts";
 
-/**
- * The school's hour of the sweep, before its nightly import. The first hourly slot from then on
- * sweeps, once per date of the school's, so a restart across the hour, or a clock change that skips
- * or repeats it, moves that day's sweep but never drops or doubles it.
- */
+/** The school's hour of the sweep, before its nightly import (`School.dailyDue`). */
 export const hour = 3;
 
 /** Whether the school is due at `now`: past `hour`, on a date of its own it wasn't swept on. */
@@ -35,13 +30,7 @@ export const due = (
   school: Option.Option<School.Row>,
   now: DateTime.Utc,
   sweptOn: Option.Option<CivilTime.PlainDate>,
-) => {
-  const { date, time } = School.now(Option.getOrUndefined(school), DateTime.toEpochMillis(now));
-
-  return (
-    time >= hour * 3_600_000 && !Option.exists(sweptOn, (last) => CivilTime.order(last, date) === 0)
-  );
-};
+) => School.dailyDue(Option.getOrUndefined(school), DateTime.toEpochMillis(now), hour, sweptOn);
 
 /**
  * Removes the school's lessons expired on `today`, its date, drops them from its import's
@@ -61,19 +50,6 @@ export const sweep = Effect.fn("RetentionSweep.sweep")(function* (
     versions: yield* SourceStore.prune(school, now),
   };
 });
-
-const decodeTagged = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }));
-
-/** What failed, such as `SqlError`, or `Defect` for a failure without a tag. */
-const tagOf = (cause: Cause.Cause<unknown>) =>
-  cause.pipe(
-    Cause.squash,
-    decodeTagged,
-    Option.match({
-      onNone: () => "Defect",
-      onSome: ({ _tag }) => _tag,
-    }),
-  );
 
 /** A sweep's counts, or the tag of what failed, as `retention_sweep` holds them. */
 interface Outcome {
@@ -143,7 +119,7 @@ export const sweepDue = Effect.gen(function* () {
             lessons: null,
             checkpoint: null,
             versions: null,
-            failure: tagOf(cause),
+            failure: Jobs.failureTag(cause),
           }),
         ),
       );
@@ -159,7 +135,7 @@ export const sweepDue = Effect.gen(function* () {
       // Unrecorded, so the next slot sweeps again.
       Effect.catchCause((cause) =>
         Effect.logWarning("A school's retention sweep wasn't recorded").pipe(
-          Effect.annotateLogs({ school, failure: tagOf(cause) }),
+          Effect.annotateLogs({ school, failure: Jobs.failureTag(cause) }),
         ),
       ),
     );

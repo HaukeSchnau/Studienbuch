@@ -16,6 +16,7 @@ import { Effect, Option, Schema } from "effect";
 import { flake } from "./flake.ts";
 
 const shell = flake.devShells.ci;
+/** Every check on main, and the reconcile of previews, run nightly. */
 const nightly = "0 3 * * *";
 const install = Pnpm.install({ shell });
 
@@ -91,12 +92,27 @@ const quickChecks = Task.make("quick-checks", {
  * The tests that need PostgreSQL start a throwaway PostgreSQL 18 of their own (`Postgres18.setup.ts`
  * in packages/sync) and skip without one. In CI they fail instead.
  */
-const postgres18 = [
-  "bash",
-  "-c",
-  `postgres --version | grep -q '(PostgreSQL) 18\\.' || { echo "The dev shell has no PostgreSQL 18" >&2; exit 1; }`,
-];
+const postgres18Check = `postgres --version | grep -q '(PostgreSQL) 18\\.' || { echo "The dev shell has no PostgreSQL 18" >&2; exit 1; }`;
+const postgres18 = ["bash", "-c", postgres18Check];
 const postgresSetup = "packages/sync/src/testing/Postgres18.setup.ts";
+
+/**
+ * The sync simulation every night: 500 random workloads on each database from the night's seed,
+ * where a pull request runs 10 from a fixed one. A failure prints its replay token and the shrunk
+ * workload's trace, and the log's first line names the night's seed.
+ */
+const simulationSoak = Task.make("simulation-soak", {
+  shell,
+  setup: install,
+  run: cmd`bash -c ${[
+    "set -euo pipefail",
+    postgres18Check,
+    "cd packages/sync",
+    "export SIMULATION_RUNS=500 SIMULATION_SEED=$(date -u +%Y%m%d)",
+    'echo "SIMULATION_RUNS=$SIMULATION_RUNS SIMULATION_SEED=$SIMULATION_SEED"',
+    "exec vp test run src/simulation/Simulation.test.ts",
+  ].join("\n")}`,
+});
 
 /** A package's tests, grouped as check:changed groups them: by the nearest vite.config.ts. */
 const tests = [
@@ -127,11 +143,13 @@ const tests = [
     tests: [
       "src/**/*.test.ts",
       "modules/**/*.test.ts",
+      "licenses/**/*.test.ts",
       "app.config.test.ts",
       "!src/**/*.browser.test.ts",
     ],
+    // The licence check reads native.json from disk and asks autolinking about the installed packages.
     inputs: Files.union(
-      Files.of("apps/app/vite.config.ts"),
+      Files.of("apps/app/vite.config.ts", "apps/app/licenses/native.json", "pnpm-lock.yaml"),
       Files.imports("apps/app/app.config.ts"),
       Files.glob("apps/app/src/app/**"),
     ),
@@ -302,12 +320,15 @@ const evaluation = (corpus: "pinned" | "synthetic") => ({
 
 /**
  * The corpus gate (m2-import-corpus.md, section 6, "CI"): the import's numbers on the pinned private
- * corpus against baseline.json. It needs the corpus's deploy key and age identity, so it runs in
- * trusted runs only: on pushes to main, again only when the import, the recorded client, the harness
- * or the pin changes, and every night. Its output and its comment hold aggregates, never corpus content.
+ * corpus against baseline.json. It needs the repository's deploy key and the corpus key, which no
+ * SOPS file holds (fleet's services/studienbuch-corpus-key), so it runs in trusted runs only: on
+ * pushes to main that change the import, the recorded client, the harness or the pin, and every
+ * night, on srv-2 alone. Its output and its comment hold aggregates, never corpus content.
  */
 const importEval = Task.make("import-eval", {
   shell: flake.devShells.corpus,
+  // The corpus key and the decrypted corpus stay on srv-2, the one CI host signing day erases.
+  offload: false,
   setup: install,
   inputs: Files.union(
     Files.imports([
@@ -323,12 +344,15 @@ const importEval = Task.make("import-eval", {
   ),
   secrets: {
     CORPUS_DEPLOY_KEY: Secret.file("import-corpus-deploy-key"),
-    SOPS_AGE_KEY_FILE: Secret.file("import-corpus-age-identity"),
+    CORPUS_AGE_KEY_FILE: Secret.file("import-corpus-key"),
   },
   run: cmd`bash -c ${[
     "set -euo pipefail",
     // The deploy key alone, against git.schnau.dev's pinned host key.
     'export GIT_SSH_COMMAND="ssh -F /dev/null -o IdentityAgent=none -o IdentitiesOnly=yes -i $CORPUS_DEPLOY_KEY -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$PWD/.calder/known_hosts -o GlobalKnownHostsFile=/dev/null"',
+    // A cache of its own, gone when the step ends, so no decrypted corpus stays in the job's home.
+    'export XDG_CACHE_HOME="$(mktemp -d)"',
+    `trap 'rm -rf "$XDG_CACHE_HOME"' EXIT`,
     ...evaluation("pinned").run,
   ].join("\n")}`,
   value: evaluation("pinned").value,
@@ -408,10 +432,9 @@ const storeBuilds = (ready: Step.Any) => [
     appStoreConnect,
     after: [ready],
   }).pipe(Step.timeout("90 minutes")),
-  // On m1, like hopwatch's, until the tower's workers get an Android SDK, a JDK and gplay.
+  // On the tower, whose default-branch jobs have the Android SDK, a JDK and gplay.
   Expo.playInternal({
     ...store,
-    platform: "aarch64-darwin",
     runtime: runtimeAndroid,
     keystore: "play-upload-keystore",
     password: "play-upload-password",
@@ -423,18 +446,60 @@ const storeBuilds = (ready: Step.Any) => [
   }).pipe(Step.timeout("90 minutes")),
 ];
 
-export default Environments.project({
-  stack: {
-    shell,
-    dir: "deploy",
-    setup: deployInstall,
-    env: "cloudflare",
-    secrets: { FLEET_TOKEN_FILE: "placement-token" },
-    outputs: {
-      name: "Studienbuch",
-      schema: Schema.Struct({ url: Schema.String, readiness: Schema.String }),
-    },
+const stack = {
+  shell,
+  dir: "deploy",
+  setup: deployInstall,
+  env: "cloudflare",
+  secrets: { FLEET_TOKEN_FILE: "placement-token" },
+  outputs: {
+    name: "Studienbuch",
+    schema: Schema.Struct({ url: Schema.String, readiness: Schema.String }),
   },
+};
+
+/**
+ * Destroys the preview stage of every closed pull request, as `destroy-preview` does on the close.
+ * Calder can miss a close (F54), and the stage then holds one of the six preview slots
+ * (`Environments.noRoomFor`). Remove it once Calder retries and catches up every closing.
+ */
+const reconcilePreviews = Task.make("reconcile-previews", {
+  shell,
+  setup: deployInstall,
+  secrets: {
+    FLEET_TOKEN_FILE: Secret.file(stack.secrets.FLEET_TOKEN_FILE),
+    ALCHEMY_ENV_FILE: Secret.file(stack.env),
+  },
+  // One at a time, with a fence newer than the closed pull request's last deploy.
+  lease: "reconcile-previews",
+  reuse: "never",
+  run: cmd`bash -c ${[
+    "set -euo pipefail",
+    "cd deploy",
+    "export DO_NOT_TRACK=1",
+    'listing=$(node_modules/.bin/alchemy state list Studienbuch --env-file "$ALCHEMY_ENV_FILE")',
+    // A listing without beta read the wrong store, so it can't tell which stages are left over.
+    `grep -qx 'Studienbuch/beta/' <<<"$listing" || { echo "No beta stage in the listing:" >&2; echo "$listing" >&2; exit 1; }`,
+    // A stage that fails keeps its state, and the step fails once every other stage had its turn.
+    "failed=0",
+    `for stage in $(sed -n 's|^Studienbuch/\\(pr-[1-9][0-9]*\\)/$|\\1|p' <<<"$listing"); do`,
+    `  if ! state=$(node --input-type=module -e 'const response = await fetch("https://git.schnau.dev/api/v1/repos/schnau/Studienbuch/pulls/" + process.argv[1]); if (!response.ok) { console.error("Gitea answered " + response.status); process.exit(1); } console.log((await response.json()).state);' "\${stage#pr-}"); then`,
+    '    echo "$stage: no state for pull request ${stage#pr-}, keeping its stage" >&2',
+    "    failed=1",
+    '  elif [ "$state" = closed ]; then',
+    '    echo "$stage: pull request ${stage#pr-} is closed, destroying its stage"',
+    // The command std's Alchemy.destroy runs when a pull request closes.
+    '    node_modules/.bin/alchemy destroy --stage "$stage" --yes --env-file "$ALCHEMY_ENV_FILE" || failed=1',
+    "  else",
+    '    echo "$stage: pull request ${stage#pr-} is $state, keeping its stage"',
+    "  fi",
+    "done",
+    'exit "$failed"',
+  ].join("\n")}`,
+});
+
+export default Environments.project({
+  stack,
   checks,
   artifacts: { CALDER_BUNDLE: bundle, CALDER_NODE: node },
   readiness: (outputs) => outputs.readiness,
@@ -449,7 +514,7 @@ export default Environments.project({
   // requests measure the synthetic school, which needs no secret.
   rules: [
     On.pullRequest([pnpmDeps, importEvalSynthetic, importEvalSyntheticGate]),
-    On.schedule(nightly, { reuse: "none" }, [importEval, importEvalGate]),
+    On.schedule(nightly, { reuse: "none" }, [importEval, importEvalGate, simulationSoak]),
     On.push("main", [
       pnpmDeps,
       importEval,
@@ -457,5 +522,7 @@ export default Environments.project({
       importEvalSynthetic,
       importEvalSyntheticGate,
     ]),
+    On.schedule(nightly, [reconcilePreviews]),
+    On.manual({ inputs: { reconcile: Schema.Literal("previews") } }, [reconcilePreviews]),
   ],
 });

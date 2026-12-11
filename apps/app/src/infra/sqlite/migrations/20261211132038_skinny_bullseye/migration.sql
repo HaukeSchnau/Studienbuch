@@ -1,0 +1,2 @@
+DROP VIEW `Grade`;--> statement-breakpoint
+CREATE VIEW `Grade` AS select space, id, data ->> '$."courseId"' as "courseId", data ->> '$."termId"' as "termId", data ->> '$."kind"' as "kind", data ->> '$."value"' as "value", data ->> '$."date"' as "date", data ->> '$."note"' as "note", data ->> '$."endOfTerm"' as "endOfTerm", data ->> '$."scale"' as "scale" from sync_row_view where tbl = 'Grade';

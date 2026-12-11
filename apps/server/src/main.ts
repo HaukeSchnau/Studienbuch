@@ -25,10 +25,13 @@ import * as NodeURL from "node:url";
 import { Connection } from "@stu/sync";
 import { SyncEpoch, SyncServer, Tables as SyncTables } from "@stu/sync/server";
 import packageJson from "../package.json" with { type: "json" };
+import { Deletion } from "./account/Deletion.ts";
+import { InactiveAccounts } from "./account/InactiveAccounts.ts";
 import { Auth } from "./auth/Auth.ts";
 import { Expiry } from "./auth/Expiry.ts";
 import { DemoAccounts } from "./demo/DemoAccounts.ts";
 import { Seed } from "./demo/Seed.ts";
+import { Worktree } from "./dev/Worktree.ts";
 import { Deployment } from "./infra/config/Deployment.ts";
 import { SecretFiles } from "./infra/config/SecretFiles.ts";
 import { Database } from "./infra/database/Database.ts";
@@ -47,6 +50,7 @@ import { AccessCommand } from "./school/AccessCommand.ts";
 import { SchoolWipe } from "./school/SchoolWipe.ts";
 import { WebBuilds } from "./routes/WebBuilds.ts";
 import { WellKnown } from "./routes/WellKnown.ts";
+import { CompactionJob } from "./sync/CompactionJob.ts";
 import { Notebooks } from "./sync/Notebooks.ts";
 import { Sync } from "./sync/Sync.ts";
 
@@ -106,9 +110,10 @@ const http = HttpRouter.serve(
     Auth.route,
     WellKnown.layer,
     noStore,
+    Worktree.layer,
   ),
 ).pipe(
-  Layer.provide(Auth.layer.pipe(Layer.provide(Mail.layer))),
+  Layer.provide(Auth.layer().pipe(Layer.provide(Mail.layer))),
   Layer.provide(
     NodeHttpServer.layerConfig(NodeHttp.createServer, {
       host: Config.String("HOST"),
@@ -136,7 +141,16 @@ const serve = Effect.gen(function* () {
   return yield* Layer.launch(
     Layer.mergeAll(
       SyncServer.closeFirst.pipe(Layer.provide(http)),
-      Jobs.layer({ import: ImportJob.layer, retention: RetentionSweep.layer, expiry }),
+      Jobs.layer({
+        import: ImportJob.layer,
+        retention: RetentionSweep.layer,
+        expiry,
+        compaction: CompactionJob.layer,
+        // The same layers as Auth's, so a deletion ends sessions for the resolver serving them.
+        "inactive-accounts": InactiveAccounts.layer.pipe(
+          Layer.provide([Mail.layer, Deletion.ended]),
+        ),
+      }),
     ),
   );
 }).pipe(Effect.provide(withDatabase(Database.layer)));
@@ -203,6 +217,7 @@ const cli = Command.make("studienbuch-server", {}, () => serve).pipe(
           Command.withDescription("Prints what /api/health/ready reports"),
         ),
         AccessCommand.command.pipe(Command.provide(runtime)),
+        InactiveAccounts.command.pipe(Command.provide(runtime)),
         ImportCommand.command.pipe(Command.provide(runtime)),
         SchoolWipe.command.pipe(Command.provide(runtime)),
         Seed.command.pipe(Command.provide(Layer.merge(runtime, DemoAccounts.seeding))),

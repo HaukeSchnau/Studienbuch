@@ -43,6 +43,7 @@ const grade = (
   date: date(on),
   note: undefined,
   endOfTerm: false,
+  scale: undefined,
   waiting: false,
 });
 
@@ -92,9 +93,41 @@ describe("Gradebook.terms", () => {
     expect(books.map(lines)).toEqual([
       ["Deutsch Entered 1", "Kunst Estimated 1", "Mathematik Estimated 2"],
     ]);
+
+    // Kunst shows, but only chosen courses count in the Schnitt, until it is chosen again.
+    const counts = (enrollments: Gradebook.Source["enrollments"]) =>
+      Gradebook.terms({ ...source, enrollments }).map((each) =>
+        Option.map(each.average, ({ counted, of }) => [counted, of]),
+      );
+
+    expect(counts(source.enrollments)).toEqual([Option.some([2, 2])]);
     expect(
-      Option.map(books[0]?.average ?? Option.none(), ({ counted, of }) => [counted, of]),
-    ).toEqual(Option.some([3, 3]));
+      counts([{ termId: winter.id, gradeLevel: 11, courseIds: ["ma-1", "de-1", "ku-1"] }]),
+    ).toEqual([Option.some([3, 3])]);
+  });
+
+  it("shows a grade on its own scale and leaves it out of the Stand after a Jahrgang change", () => {
+    // Points entered in Jahrgang 11, then a mark after the student corrected it to 10.
+    const [book] = Gradebook.terms({
+      ...source,
+      enrollments: [{ termId: winter.id, gradeLevel: 10, courseIds: ["ma-1"] }],
+      grades: [
+        { ...grade("a", "ma-1", "Written", 2, "2026-09-18"), scale: "Points" },
+        grade("b", "ma-1", "Written", 12, "2026-09-25"),
+        grade("c", "ma-1", "Written", 3, "2026-10-09"),
+      ],
+    });
+
+    const [math] = book?.courses ?? [];
+
+    expect(math?.entries.map(({ id, otherScale }) => [id, otherScale])).toEqual([
+      ["c", undefined],
+      ["b", "Points"],
+      ["a", "Points"],
+    ]);
+    expect(Option.map(math?.parts.written ?? Option.none(), BigDecimal.format)).toEqual(
+      Option.some("3"),
+    );
   });
 
   it("gives each chosen course its exams in the term, in order of time", () => {
@@ -122,12 +155,12 @@ describe("Gradebook.terms", () => {
       };
     };
 
-    // Mathematik ≈ 10.5 from 12 and 9, Deutsch 11, Kunst ≈ 13.
+    // Mathematik ≈ 10.5 from 12 and 9, Deutsch 11. Kunst was dropped, so it doesn't count.
     expect(average(11)).toEqual({
       marks: [undefined, undefined, undefined],
-      average: Option.some(11.5),
+      average: Option.some(10.75),
     });
-    expect(average(12)).toEqual({ marks: [undefined, undefined, 1], average: Option.some(11.25) });
+    expect(average(12)).toEqual({ marks: [undefined, undefined, 1], average: Option.some(32 / 3) });
   });
 
   it("leaves the mark off a dropped course of the same subject", () => {
@@ -190,28 +223,6 @@ describe("Gradebook.abitur", () => {
         }),
       ),
     );
-  });
-});
-
-describe("Gradebook.shown", () => {
-  const books = Gradebook.terms({
-    ...source,
-    enrollments: [
-      ...source.enrollments,
-      { termId: summer.id, gradeLevel: 11, courseIds: ["ma-1"] },
-    ],
-  });
-
-  const shown = (today: string, wanted?: string) =>
-    Option.map(Gradebook.shown(books, date(today), wanted), (each) => each.id);
-
-  it.each([
-    { rule: "the term the address names", today: "2026-11-16", wanted: "2026-2", is: "2026-2" },
-    { rule: "the term that holds today", today: "2027-03-01", wanted: "nope", is: "2026-2" },
-    { rule: "the latest that began, in the holidays", today: "2027-08-10", is: "2026-2" },
-    { rule: "the first, before any began", today: "2026-07-01", is: "2026-1" },
-  ])("$rule", ({ today, wanted, is }) => {
-    expect(shown(today, wanted)).toEqual(Option.some(is));
   });
 });
 
