@@ -4,6 +4,19 @@
     "allowArbitraryExtensions": true,
     "resolveJsonModule": true,
     "allowUnreachableCode": false,
-    "allowUnusedLabels": false
+    "allowUnusedLabels": false,
+    // `plugins` replaces the inherited list, so this repeats @schnau/tsconfig/effect's options.
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "diagnostics": false,
+        "namespaceImportPackages": ["effect"],
+        // `effecttsgo/missed-pipeable-opportunity` counts data-first calls since @effect/tsgo 0.75.
+        // At its default of 2 it asks to rewrite `run(Effect.flatMap(Tag, f))` as
+        // `Tag.pipe(Effect.flatMap(f), run)` (355 findings); from three nested calls on, the pipe
+        // reads better.
+        "pipeableMinArgCount": 3
+      }
+    ]
   }
 }

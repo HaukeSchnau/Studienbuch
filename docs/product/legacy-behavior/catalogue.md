@@ -94,7 +94,7 @@ Archival semantics and legacy attachment-storage defects remain quarantined.
 
 ## Grades, signatures, and local-first convergence
 
-- [Accept only grade points from zero through fifteen](../scenarios/grade-points-validation.md)
+- [Accept only values on the term's grade scale](../scenarios/grade-points-validation.md)
 - [Save a written grade within semester bounds](../scenarios/save-written-grade.md)
 - [Save an oral grade](../scenarios/save-oral-grade.md)
 - [Save a current overall grade](../scenarios/save-master-grade.md)

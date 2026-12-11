@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
 import { DateText } from "../calendar/DateText.ts";
+import { ExamLine } from "../exam/ExamLine.ts";
 import { SubjectMark } from "../subject/SubjectMark.ts";
 
 export * as AgendaItem from "./AgendaItem.ts";
@@ -43,6 +44,8 @@ export interface Lesson {
   readonly off?: string | undefined;
   /** "Hausaufgabe offen": the course has open homework due that day, and the lesson is ahead. */
   readonly homework?: boolean | undefined;
+  /** The exam written in it, by the school's name for its kind: "Klausur Sek2". */
+  readonly exam?: string | undefined;
 }
 
 /** A message in place of the rows, such as when school resumes after the holidays. */
@@ -59,7 +62,7 @@ export interface Agenda {
   readonly card: { readonly items: ReadonlyArray<Item>; readonly notice?: Notice } | undefined;
 }
 
-/** A lesson row with its course as the device names it. */
+/** A lesson row with its course as the device names it, and the exam written in it. */
 export interface Source extends Timetable.Timed {
   readonly id: string;
   readonly course: string;
@@ -86,8 +89,6 @@ export const changeText = Timetable.Change.$match({
   Off: ({ kind }) => (kind === "Cancelled" ? "Entfall" : "Freisetzung"),
   Note: ({ kind, text }) => text ?? notes[kind],
 });
-
-const range = (start: number, end: number) => `${DateText.time(start)}–${DateText.time(end)}`;
 
 const named = (
   ids: ReadonlyArray<string>,
@@ -129,6 +130,7 @@ const facts = (source: Source, names: Names) => {
     off: Option.getOrUndefined(
       Option.filter(change, Timetable.Change.$is("Off")).pipe(Option.map(changeText)),
     ),
+    exam: source.exam === undefined ? undefined : ExamLine.name(source.exam),
   };
 };
 
@@ -148,7 +150,7 @@ export const lesson = (
   return {
     kind: "lesson",
     ...shared,
-    time: range(source.start, source.end),
+    time: DateText.range(source.start, source.end),
     phase: phases[phase],
     remaining: phase === "Running" ? remaining(Timetable.minutesLeft(source, now)) : undefined,
     note: Option.getOrUndefined(Option.map(shared.note, changeText)),
@@ -171,6 +173,8 @@ export interface Detail {
   readonly off?: string | undefined;
   /** The school's stock phrase about the change, where the note doesn't say it already. */
   readonly phrase?: string | undefined;
+  /** The exam written in it, with its own time: "Klausur Sek2 · 09:50–11:20". */
+  readonly exam?: string | undefined;
   /** Under "Hausaufgabe eintragen": "Fällig zur nächsten Stunde: Fr, 20.11., 08:00". */
   readonly due: string;
 }
@@ -203,8 +207,12 @@ export const detail = (
 
   return {
     ...shared,
-    when: `${DateText.full(source.date, today)} · ${range(source.start, source.end)}`,
+    when: `${DateText.full(source.date, today)} · ${DateText.range(source.start, source.end)}`,
     note: Option.getOrUndefined(note),
+    exam:
+      source.exam === undefined
+        ? undefined
+        : `${ExamLine.name(source.exam)} · ${DateText.range(source.exam.start, source.exam.end)}`,
     // Not where the change's own word says it already, as `Other` does.
     phrase:
       phrase === (off ?? Option.getOrUndefined(Option.map(shared.note, changeText)))
@@ -231,7 +239,7 @@ export const items = (
       Free: ({ start, end }): Item => ({
         kind: "free",
         id: `free-${String(start)}`,
-        time: range(start, end),
+        time: DateText.range(start, end),
       }),
     }),
   );

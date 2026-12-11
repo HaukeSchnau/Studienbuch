@@ -37,6 +37,7 @@ const data: Schools.Data = {
   closures: {},
   weekLabels: {},
   lessons: {},
+  exams: {},
 };
 
 const choose = (course: string) =>

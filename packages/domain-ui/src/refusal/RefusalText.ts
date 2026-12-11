@@ -17,6 +17,10 @@ const sentences = {
   "Homework.CourseNotChosen":
     "Dieser Kurs ist nicht mehr in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
   "Homework.NotFound": "Diese Hausaufgabe wurde auf einem anderen Gerät gelöscht.",
+  "Grade.CourseNotChosen":
+    "Dieser Kurs ist in diesem Halbjahr nicht in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
+  "Grade.OffScale": "Diese Note gibt es in diesem Halbjahr nicht.",
+  "Grade.NotFound": "Diese Note wurde auf einem anderen Gerät gelöscht.",
   "Enrollment.UnknownTerm": "Dieses Halbjahr gibt es an deiner Schule nicht.",
   "Enrollment.ClassRequired": "Wähl zuerst deine Klasse, dann deine Kurse.",
   "Enrollment.CourseNotOffered": "Dieser Kurs wird in diesem Halbjahr nicht angeboten.",
@@ -31,6 +35,9 @@ const sentences = {
   // The device refuses this itself: the row came from a newer app, or its key is locked here.
   "SyncClient.Unreadable":
     "Dieses Gerät kann den Eintrag noch nicht lesen. Entsperr dein Notizbuch oder aktualisiere die App und versuch es noch einmal.",
+  // The device refuses this itself when a mutator gives rows of two tables one id, which is a bug.
+  "SyncClient.IdTaken":
+    "Diese Änderung hätte einen anderen Eintrag überschrieben, weil die App beiden dieselbe ID gibt. Das ist ein Fehler in der App.",
   // On the sign-in screen, after the device wiped itself.
   "Sync.DeviceRevoked":
     "Dieses Gerät wurde auf einem anderen Gerät entfernt. Seine Daten wurden gelöscht.",

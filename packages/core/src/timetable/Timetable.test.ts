@@ -191,6 +191,33 @@ describe("Timetable.change", () => {
   });
 });
 
+/** An exam as `"2026-11-18 09:50-11:20 ma"`, a Klausur unless `kind` says otherwise. */
+const written = (text: string, kind = "Klausur"): Timetable.Written => {
+  const { courseId, date: day, start, end } = lesson(text);
+
+  return { courseId, date: day, start, end, kind };
+};
+
+describe("Timetable.examOf", () => {
+  const exams = [
+    written("2026-11-18 08:00-09:30 de"),
+    written("2026-11-18 09:50-11:20 ma", "Lernkontrolle"),
+  ];
+
+  it.each([
+    {
+      name: "an exam of its course at its time",
+      text: "2026-11-18 10:35-11:20 ma",
+      kind: "Lernkontrolle",
+    },
+    { name: "no exam of another course", text: "2026-11-18 08:00-09:30 en", kind: undefined },
+    { name: "no exam on another day", text: "2026-11-19 09:50-11:20 ma", kind: undefined },
+    { name: "no exam that ends as it starts", text: "2026-11-18 11:20-12:05 ma", kind: undefined },
+  ])("gives a lesson $name", ({ text, kind }) => {
+    expect(Option.getOrUndefined(Timetable.examOf(exams, lesson(text)))?.kind).toBe(kind);
+  });
+});
+
 describe("Timetable.blocks", () => {
   const times = (lessons: ReadonlyArray<Listed>) =>
     lessons.map(({ courseId, start, end }) => `${courseId} ${clock(start)}-${clock(end)}`);
@@ -221,6 +248,29 @@ describe("Timetable.blocks", () => {
         ]),
       ),
     ).toEqual(["ma 09:50-10:35", "ma 10:35-11:20", "bi 11:40-12:25", "bi 12:25-13:10"]);
+  });
+
+  it("joins a double period an exam spans, and splits one it takes half of", () => {
+    const exam = Timetable.examOf(
+      [written("2026-11-18 09:50-11:20 ma")],
+      lesson("2026-11-18 09:50-10:35 ma"),
+    );
+
+    const half = Timetable.examOf(
+      [written("2026-11-18 10:35-11:20 bi")],
+      lesson("2026-11-18 10:35-11:20 bi"),
+    );
+
+    expect(
+      times(
+        Timetable.blocks([
+          lesson("2026-11-18 09:50-10:35 ma", { exam: Option.getOrUndefined(exam) }),
+          lesson("2026-11-18 10:35-11:20 ma", { exam: Option.getOrUndefined(exam) }),
+          lesson("2026-11-18 09:50-10:35 bi"),
+          lesson("2026-11-18 10:35-11:20 bi", { exam: Option.getOrUndefined(half) }),
+        ]),
+      ),
+    ).toEqual(["bi 09:50-10:35", "ma 09:50-11:20", "bi 10:35-11:20"]);
   });
 
   it("joins no lessons of different courses or days", () => {
@@ -659,15 +709,15 @@ describe("Timetable.staleSince", () => {
       stale: "fresh",
     },
     {
-      name: "is quiet until 06:30",
+      name: "is quiet until 06:00",
       read: berlin("2026-11-18", "21:50"),
-      now: berlin("2026-11-19", "06:29"),
+      now: berlin("2026-11-19", "05:59"),
       stale: "fresh",
     },
     {
-      name: "says yesterday's read from 06:30",
+      name: "says yesterday's read from 06:00, when the nightly run failed",
       read: berlin("2026-11-18", "21:50"),
-      now: berlin("2026-11-19", "06:30"),
+      now: berlin("2026-11-19", "06:00"),
       stale: "2026-11-18 21:50",
     },
   ])("$name", ({ read, now, stale }) => {

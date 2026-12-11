@@ -14,6 +14,10 @@ const base = new URL(self.registration.scope).pathname.replace(/\/$/u, "");
 const root = new URL(`${base}/`, self.location.origin);
 const shell = new URL("index.html", root).href;
 
+// Builds before that registered `/app/`, which ServiceWorker.ts unregisters. Until it has, a worker
+// of that registration keeps no copies and unregisters it, so only one registration writes them.
+const retired = self.registration.scope.endsWith("/");
+
 const isOurs = (url) => {
   const { origin, pathname } = new URL(url);
 
@@ -24,34 +28,72 @@ const isOurs = (url) => {
 const releaseCaches = () =>
   caches.keys().then((names) => names.filter((name) => name.startsWith(prefix)).sort());
 
-const ownCache = () =>
-  releaseCaches().then((names) => names.find((name) => name.endsWith(`-${release.version}`)));
+const installedAt = (name) => Number(name.slice(prefix.length).split("-")[0]);
+
+const isOwn = (name) => name.endsWith(`-${release.version}`);
+
+// `addAll` stores all of a release's files or none, so a cache that has the shell holds its whole
+// release. One without it belongs to an install that failed, was stopped, or is still filling it.
+const shellOf = (name) => caches.match(shell, { cacheName: name });
+
+// Unfinished caches older than this are taken for abandoned. Should one still be filling, its
+// install finds its copy gone and fills another (install).
+const unfinishedFor = 60 * 60 * 1000;
+
+/** The shell of this release's newest complete copy. */
+const ownShell = async () => {
+  for (const name of (await releaseCaches()).filter(isOwn).reverse()) {
+    const copy = await shellOf(name);
+
+    if (copy !== undefined) return copy;
+  }
+
+  return undefined;
+};
+
+// Fills a fresh copy unless a complete one exists. A copy deleted while it was being filled stays
+// empty, so the install fills another, whose new name is too young for anything to delete.
+const install = async () => {
+  if ((await ownShell()) !== undefined) return;
+
+  const name = `${prefix}${Date.now()}-${release.version}`;
+
+  await (await caches.open(name)).addAll(release.files.map((file) => new URL(file, root).href));
+
+  if ((await shellOf(name)) === undefined) await install();
+};
 
 self.addEventListener("install", (event) => {
   if (!built) return;
 
-  event.waitUntil(
-    ownCache()
-      .then(async (existing) => {
-        if (existing !== undefined) return;
-
-        const cache = await caches.open(`${prefix}${Date.now()}-${release.version}`);
-
-        await cache.addAll(release.files.map((file) => new URL(file, root).href));
-      })
-      .then(() => self.skipWaiting()),
-  );
+  event.waitUntil((retired ? Promise.resolve() : install()).then(() => self.skipWaiting()));
 });
+
+// Keeps every copy of this release, the newest complete copy of an older release, and whatever is
+// newer than that, which a later install may have filled before this worker activates. Drops older
+// complete copies and abandoned unfinished ones.
+const prune = async () => {
+  const names = await releaseCaches();
+  const complete = [];
+
+  for (const name of names) {
+    if ((await shellOf(name)) !== undefined) complete.push(name);
+  }
+
+  const own = complete.findLast(isOwn);
+  const previous = complete.findLast((name) => !isOwn(name) && own !== undefined && name < own);
+
+  const outdated = (name) =>
+    complete.includes(name)
+      ? !isOwn(name) && previous !== undefined && name < previous
+      : installedAt(name) < Date.now() - unfinishedFor;
+
+  await Promise.all(names.filter(outdated).map((name) => caches.delete(name)));
+};
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    Promise.all([releaseCaches(), ownCache()])
-      .then(([names, own]) => {
-        const others = names.filter((name) => name !== own);
-
-        return Promise.all(others.slice(0, -1).map((name) => caches.delete(name)));
-      })
-      .then(() => self.clients.claim()),
+    retired ? self.registration.unregister() : prune().then(() => self.clients.claim()),
   );
 });
 
@@ -63,12 +105,6 @@ const fromCopies = async (request) => {
   }
 
   return undefined;
-};
-
-const fromOwnCopy = async (url) => {
-  const own = await ownCache();
-
-  return own === undefined ? undefined : (await caches.open(own)).match(url);
 };
 
 const withPatience = (request) =>
@@ -93,7 +129,8 @@ const withPatience = (request) =>
 // A navigation asks the server first, so an online start gets the release it serves, which its
 // ETags keep fresh. Every other file is named by its content and comes from a copy.
 const navigate = async (request) => {
-  const copy = fromOwnCopy(shell);
+  // A retired worker kept no copy of its own, so it opens the newest release it finds.
+  const copy = retired ? fromCopies(shell) : ownShell();
 
   try {
     const response = await withPatience(request);

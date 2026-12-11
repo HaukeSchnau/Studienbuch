@@ -10,7 +10,9 @@
       // The lint plugin loads every file in its rules/ directory by name.
       "entry": ["tools/oxlint/studienbuch/rules/*.ts"],
       // Only CI's typecheck task (.calder/ci.ts, ignored below) and check:changed's spawn run it.
-      "ignoreDependencies": ["tsrs"],
+      // tsconfig.base.json names the Effect plugin, which @effect/tsgo provides; its standalone
+      // package isn't installed.
+      "ignoreDependencies": ["tsrs", "@effect/language-service"],
     },
     "apps/web": {
       // vite.config.ts resolves `react-native` to it by name.
@@ -22,6 +24,11 @@
       "entry": ["fingerprint.config.js", "src/infra/sqlite/opfs.worker.ts", "public/sw.js"],
       // app.config.ts hands the font files to expo-font by path.
       "ignoreDependencies": ["@expo-google-fonts/nunito"],
+    },
+    "apps/e2e": {
+      // Playwright runs the scenarios of playwright.config.ts, whose plugin knip enables only for
+      // `@playwright/test`.
+      "entry": ["playwright.config.ts", "src/scenarios/*.e2e.ts"],
     },
     "packages/ui": {
       // Metro bundles `X.web.tsx` in place of the `X.tsx` a relative import names, for the web.

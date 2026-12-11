@@ -13,12 +13,6 @@ export interface Environment {
   readonly hostName: string;
   /** Previews stay on the Tailnet. */
   readonly visibility: "public" | "tailnet";
-  /**
-   * The R2 bucket, by its name in infra's tokens stack, which also keeps its S3 key in SOPS under
-   * `projects/studienbuch/r2/<storage>/`. Previews share one bucket, each under its own prefix.
-   */
-  readonly storage: "previews" | "beta" | "prod";
-  readonly blobPrefix: string;
   /** The service's memory limit. At most six previews run at a time. */
   readonly memory: string;
   /** Only a preview's database goes with it; the host dumps it first. */
@@ -58,9 +52,20 @@ export interface NativeApps {
 
 /**
  * TestFlight, Play internal and the stores all ship `dev.schnau.studienbuch` (apps/app/app.config.ts).
- * Android stays empty until the Play app exists and its signing certificates' SHA-256 are known.
+ * Play signs every build it installs with its app signing key (`gplay generated-apks list`). A build
+ * installed outside Play carries the upload key, which passkeys would need listed too.
  */
-const studienbuchApps: NativeApps = { ios: ["2243J9RD68.dev.schnau.studienbuch"], android: [] };
+const studienbuchApps: NativeApps = {
+  ios: ["2243J9RD68.dev.schnau.studienbuch"],
+  android: [
+    {
+      package: "dev.schnau.studienbuch",
+      sha256: [
+        "89:32:C3:C4:EC:3E:FA:61:76:8A:75:26:03:F2:77:40:9A:AD:E8:D6:AB:1E:4E:B8:47:98:65:89:F5:B0:47:B7",
+      ],
+    },
+  ],
+};
 
 const preview = (pr: number): Environment => ({
   stage: `pr-${pr}`,
@@ -68,8 +73,6 @@ const preview = (pr: number): Environment => ({
   service: `studienbuch-pr-${pr}`,
   hostName: `pr-${pr}.studienbuch.schnau.dev`,
   visibility: "tailnet",
-  storage: "previews",
-  blobPrefix: `pr-${pr}/`,
   memory: "512M",
   dropDatabase: true,
   databaseConnections: 10,
@@ -83,8 +86,6 @@ const beta: Environment = {
   service: "studienbuch-beta",
   hostName: "beta.studienbuch.app",
   visibility: "public",
-  storage: "beta",
-  blobPrefix: "",
   memory: "1G",
   dropDatabase: false,
   databaseConnections: 40,
@@ -101,8 +102,6 @@ const prod: Environment = {
   service: "studienbuch",
   hostName: "studienbuch.app",
   visibility: "public",
-  storage: "prod",
-  blobPrefix: "",
   memory: "1G",
   dropDatabase: false,
   databaseConnections: 40,
@@ -137,8 +136,27 @@ export const noRoomFor = (
   return previews.includes(preview) || previews.length < maxPreviews
     ? Option.none()
     : Option.some(
-        `${previews.length} previews are running (${previews.join(", ")}); close a PR or wait`,
+        `${previews.length} running (${previews.join(", ")}); rerun preview once one of them closes`,
       );
 };
+
+/** The root files nix/bundle.nix and its pnpm install read. */
+const bundleRootFiles = [
+  "flake.nix",
+  "flake.lock",
+  "package.json",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "tsconfig.base.json",
+];
+
+/**
+ * Whether a changed file can change what a preview runs: the bundle's sources, which nix/bundle.nix
+ * takes from apps/ and packages/ without their tests, the Nix that builds it, and this stack.
+ */
+export const deploys = (path: string): boolean =>
+  ![".test.ts", ".test.tsx", ".bench.ts"].some((suffix) => path.endsWith(suffix)) &&
+  (["apps/", "packages/", "nix/", "patches/", "deploy/"].some((dir) => path.startsWith(dir)) ||
+    bundleRootFiles.includes(path));
 
 export * as Environments from "./environments.ts";
