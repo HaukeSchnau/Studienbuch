@@ -173,7 +173,7 @@ const answersOf = (snapshot: Onboarding.Snapshot, draft: OnboardingState.Draft) 
     chosen: (choices: Onboarding.TermChoices, chooser: CourseOffering.Chooser) =>
       draft.chosen === null
         ? Onboarding.startingChoice(choices, chooser)
-        : new Set(draft.chosen.map((id) => Course.Id.make(id))),
+        : Onboarding.tiles(choices, chooser, new Set(draft.chosen.map((id) => Course.Id.make(id)))),
   };
 };
 
@@ -282,7 +282,11 @@ function CoursesStep(props: StepsProps) {
       const chooser = Onboarding.chooser(term, gradeLevel, answers.classId);
       const groups = Onboarding.electiveGroups(term, chooser);
       const chosen = answers.chosen(term, chooser);
-      const leftOut = Onboarding.leftOut(term, chooser, chosen);
+
+      // Until the class is answered, a course its class offers may still come along.
+      const leftOut = Onboarding.classAnswered(term, chooser)
+        ? Onboarding.leftOut(term, chooser, chosen)
+        : [];
 
       const ready =
         Onboarding.classAnswered(term, chooser) &&

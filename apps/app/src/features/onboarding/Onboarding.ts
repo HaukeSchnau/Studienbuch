@@ -434,24 +434,29 @@ export const choose = (
 };
 
 /**
- * The electives of the {@link earlier} choice the term still offers, one per group as `set` keeps
- * them, as the tiles start.
+ * Of `wanted`, the electives the tiles show as chosen: those `set` would keep, one per group, so
+ * the tiles, their locks and notes, and Fertig all read one choice, also after the school's
+ * offerings changed under a draft.
  */
-export const startingChoice = (
+export const tiles = (
   term: TermChoices,
   chooser: CourseOffering.Chooser,
+  wanted: ReadonlySet<Course.Id>,
 ): ReadonlySet<Course.Id> => {
   const open = new Set(
     electiveGroups(term, chooser).flatMap((group) => group.electives.map((each) => each.courseId)),
   );
 
-  return new Set(
-    Option.match(earlier(term), {
-      onNone: () => [],
-      onSome: (enrollment) =>
-        Enrollment.courses(term.offerings, chooser, new Set(enrollment.courseIds)).filter((id) =>
-          open.has(id),
-        ),
-    }),
-  );
+  return new Set(Enrollment.courses(term.offerings, chooser, wanted).filter((id) => open.has(id)));
 };
+
+/** The electives of the {@link earlier} choice the term still offers, as the tiles start. */
+export const startingChoice = (
+  term: TermChoices,
+  chooser: CourseOffering.Chooser,
+): ReadonlySet<Course.Id> =>
+  tiles(
+    term,
+    chooser,
+    new Set(Option.match(earlier(term), { onNone: () => [], onSome: (each) => each.courseIds })),
+  );

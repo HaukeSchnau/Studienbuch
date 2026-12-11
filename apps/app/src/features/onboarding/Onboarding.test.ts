@@ -445,6 +445,13 @@ it("keeps a Prüfungsfach's course chosen in Jahrgang 13, and shows one the choi
   assert.deepStrictEqual(Onboarding.leftOut(thirteen, chooser, withChem), biologyLeftOut(true));
   assert.deepStrictEqual(ids(Onboarding.choose(withChem, group, bio)), ["bi-1"]);
 
+  // A draft from before the school put both in one group, Chemie first, shows what Fertig keeps.
+  const merged = termWith([[biology, 3]], [offeredTo13("ch-1"), offeredTo13("bi-1")]);
+  const drafted = Onboarding.tiles(merged, chooser, new Set([...withBio, ...withChem]));
+
+  assert.deepStrictEqual(ids(drafted), ["ch-1"]);
+  assert.deepStrictEqual(Onboarding.leftOut(merged, chooser, drafted), biologyLeftOut(true));
+
   // With Chemie a Prüfungsfach too, its group holds still, so Biologie changes only on Noten.
   const both = termWith([
     [biology, 3],
