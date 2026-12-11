@@ -583,11 +583,11 @@ export const observe = Effect.fn("Calibrate.observe")(function* (
       for (const view of attended) pitfalls.events.people.add(view.id);
     }
 
-    // Outings, as the profile calls them: entries without a subject under one teacher.
+    // Outings, as the profile calls them.
     for (const { entry, students: seen } of events.values()) {
       const teachers = entry.plannedTeachers.map(String);
 
-      if (!profile.outing({ subject: Option.none(), teachers })) continue;
+      if (profile.entryKind({ subject: Option.none(), teachers }) !== "Outing") continue;
 
       pitfalls.outings.count += 1;
 

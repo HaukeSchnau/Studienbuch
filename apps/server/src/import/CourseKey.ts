@@ -18,9 +18,7 @@ export const family = (subject: string, classes: Iterable<string>) =>
 
 /**
  * The family of an entry in the view of `viewClass`, and the classes it is taught to, which include
- * the view's own class although the view doesn't list it. An entry without a subject, such as a
- * day of events for the whole school, is one lesson of its classes too, but has no parallel
- * groups.
+ * the view's own class although the view doesn't list it.
  */
 export const familyOf = (
   subject: Option.Option<string>,
@@ -35,7 +33,6 @@ export const familyOf = (
       taughtTo,
     ),
     taughtTo,
-    grouped: Option.isSome(subject),
   };
 };
 
