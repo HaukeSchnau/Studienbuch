@@ -43,6 +43,8 @@ export interface Lesson {
   readonly off?: string | undefined;
   /** "Hausaufgabe offen": the course has open homework due that day, and the lesson is ahead. */
   readonly homework?: boolean | undefined;
+  /** The exam written in it, by the school's name for its kind: "Klausur Sek2". */
+  readonly exam?: string | undefined;
 }
 
 /** A message in place of the rows, such as when school resumes after the holidays. */
@@ -59,7 +61,7 @@ export interface Agenda {
   readonly card: { readonly items: ReadonlyArray<Item>; readonly notice?: Notice } | undefined;
 }
 
-/** A lesson row with its course as the device names it. */
+/** A lesson row with its course as the device names it, and the exam written in it. */
 export interface Source extends Timetable.Timed {
   readonly id: string;
   readonly course: string;
@@ -88,6 +90,9 @@ export const changeText = Timetable.Change.$match({
 });
 
 const range = (start: number, end: number) => `${DateText.time(start)}–${DateText.time(end)}`;
+
+/** An exam by the school's name for its kind, "Klausur" where the school gave none. */
+const examName = (exam: Timetable.Written) => exam.kind ?? "Klausur";
 
 const named = (
   ids: ReadonlyArray<string>,
@@ -129,6 +134,7 @@ const facts = (source: Source, names: Names) => {
     off: Option.getOrUndefined(
       Option.filter(change, Timetable.Change.$is("Off")).pipe(Option.map(changeText)),
     ),
+    exam: source.exam === undefined ? undefined : examName(source.exam),
   };
 };
 
@@ -171,6 +177,8 @@ export interface Detail {
   readonly off?: string | undefined;
   /** The school's stock phrase about the change, where the note doesn't say it already. */
   readonly phrase?: string | undefined;
+  /** The exam written in it, with its own time: "Klausur Sek2 · 09:50–11:20". */
+  readonly exam?: string | undefined;
   /** Under "Hausaufgabe eintragen": "Fällig zur nächsten Stunde: Fr, 20.11., 08:00". */
   readonly due: string;
 }
@@ -205,6 +213,10 @@ export const detail = (
     ...shared,
     when: `${DateText.full(source.date, today)} · ${range(source.start, source.end)}`,
     note: Option.getOrUndefined(note),
+    exam:
+      source.exam === undefined
+        ? undefined
+        : `${examName(source.exam)} · ${range(source.exam.start, source.exam.end)}`,
     // Not where the change's own word says it already, as `Other` does.
     phrase:
       phrase === (off ?? Option.getOrUndefined(Option.map(shared.note, changeText)))

@@ -21,6 +21,9 @@ import { Keyboard, StyleSheet, View } from "react-native";
 import { AuthShell } from "../../ui/AuthShell.tsx";
 import { Form, Lead, ProblemBox } from "../account/AccountForm.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
+import { KeysState } from "../keys/KeysState.ts";
+import { NotebookKeys } from "../keys/NotebookKeys.ts";
+import { CardStep } from "./CardStep.tsx";
 import { CourseTiles } from "./Choices.tsx";
 import { Onboarding } from "./Onboarding.ts";
 import { OnboardingState } from "./OnboardingState.ts";
@@ -33,8 +36,9 @@ export interface OnboardingScreenProps {
 
 /**
  * The first start after sign-up, in the Flutter app's two steps and the old web's card: who you
- * are (name, Jahrgang, "volljährig"), then Klasse and the elective courses. The answers are a
- * draft in the account's database, so a reload or a restart picks up where the student was.
+ * are (name, Jahrgang, "volljährig"), then Klasse and the elective courses. A Notfallkarte comes
+ * first (D39). The answers are a draft in the account's database, so a reload or a restart picks
+ * up where the student was.
  */
 export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) {
   const draft = useAtomValue(OnboardingState.draft(accountId));
@@ -58,12 +62,12 @@ export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) 
   );
 }
 
-/** Before the notebook's and the school's first rows arrived. */
-function Waiting() {
+/** Before the notebook's and the school's first rows arrived, or the server's word on the card. */
+function Waiting({ school = true }: { readonly school?: boolean }) {
   return (
     <>
       <AuthHeading>Einen Moment …</AuthHeading>
-      <Lead>Dein Studienbuch holt gerade die Daten deiner Schule.</Lead>
+      {school ? <Lead>Dein Studienbuch holt gerade die Daten deiner Schule.</Lead> : null}
     </>
   );
 }
@@ -75,7 +79,37 @@ interface StepsProps {
   readonly draft: OnboardingState.Draft;
 }
 
-function Steps({ accountId, snapshot, start, draft }: StepsProps) {
+/**
+ * The Notfallkarte first, unless the student passed it on this device (`Onboarding.asksForCard`).
+ * A card a restore loses after that shows in Profil, as it would after the first start.
+ */
+function Steps(props: StepsProps) {
+  return Onboarding.asksForCard(props.snapshot, props.draft.card !== undefined) ? (
+    <CardFirst {...props} />
+  ) : (
+    <Choices {...props} />
+  );
+}
+
+/** The card step while the account holds no card, then the choices. */
+function CardFirst(props: StepsProps) {
+  const summary = useAtomValue(KeysState.summary(props.accountId));
+  const save = useAtomSet(OnboardingState.draft(props.accountId));
+
+  if (AsyncResult.isInitial(summary)) return <Waiting school={false} />;
+
+  return Option.exists(AsyncResult.value(summary), NotebookKeys.holdsCard) ? (
+    <Choices {...props} />
+  ) : (
+    <CardStep
+      accountId={props.accountId}
+      summary={summary}
+      onPassed={(card) => save({ ...props.draft, card })}
+    />
+  );
+}
+
+function Choices({ accountId, snapshot, start, draft }: StepsProps) {
   const answers = answersOf(snapshot, draft);
   const canChoose = Option.isSome(answers.term) && answers.levels.length > 0;
   const step = canChoose ? (draft.step ?? (start === "courses" ? "courses" : "who")) : "who";

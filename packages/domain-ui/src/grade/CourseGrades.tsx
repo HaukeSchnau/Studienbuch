@@ -1,0 +1,244 @@
+import type { CivilTime, GradeRules, Standing } from "@stu/core";
+import { Card } from "@stu/ui/Card";
+import { Icon } from "@stu/ui/Icon";
+import { Text } from "@stu/ui/Text";
+import { Theme } from "@stu/ui/Theme";
+import { Tokens } from "@stu/ui/Tokens";
+import * as Option from "effect/Option";
+import { Pressable, StyleSheet, View } from "react-native";
+
+import { DateText } from "../calendar/DateText.ts";
+import { GradeMarker } from "./GradeMarker.tsx";
+import { GradeText } from "./GradeText.ts";
+
+export interface StandTilesProps {
+  readonly standing: Standing.Result;
+  readonly parts: Standing.Parts;
+  /** The course's colour, which the grade kinds' blobs take. */
+  readonly slot: Tokens.SubjectSlot;
+  readonly today: CivilTime.PlainDate;
+}
+
+/**
+ * The course's Stand, its Mitarbeit and its Klausuren's mean side by side (D83), and when grades
+ * came after an entered Gesamtnote, how many and the estimate with them (D84).
+ */
+export function StandTiles({ standing, parts, slot, today }: StandTilesProps) {
+  const { color } = Theme.useTheme();
+  const stand = GradeText.stand(standing);
+
+  return (
+    <View style={styles.tiles}>
+      <View style={styles.row}>
+        <Tile
+          kind="Overall"
+          slot={slot}
+          label={Option.match(stand, { onNone: () => "Stand", onSome: (shown) => shown.label })}
+          value={Option.map(stand, (shown) => (shown.approx ? `≈ ${shown.text}` : shown.text))}
+          spoken={Option.map(stand, GradeText.spoken)}
+        />
+        <Tile
+          kind="Oral"
+          slot={slot}
+          label="mündlich"
+          value={Option.map(parts.oral, (grade) => GradeText.value(grade.value))}
+        />
+        <Tile
+          kind="Written"
+          slot={slot}
+          label="schriftlich"
+          value={Option.map(parts.written, GradeText.decimal)}
+        />
+      </View>
+      {Option.match(GradeText.newer(standing, today), {
+        onNone: () => null,
+        onSome: (line) => (
+          <Text variant="footnote" style={[styles.newer, { color: color.inkSoft }]}>
+            {line}
+          </Text>
+        ),
+      })}
+    </View>
+  );
+}
+
+function Tile({
+  kind,
+  slot,
+  label,
+  value,
+  spoken = value,
+}: {
+  readonly kind: GradeRules.Kind;
+  readonly slot: Tokens.SubjectSlot;
+  readonly label: string;
+  readonly value: Option.Option<string>;
+  readonly spoken?: Option.Option<string>;
+}) {
+  const { color } = Theme.useTheme();
+
+  return (
+    <Card
+      style={styles.tile}
+      accessible
+      accessibilityLabel={`${label}: ${Option.getOrElse(spoken, () => "noch nichts")}`}
+    >
+      <GradeMarker kind={kind} slot={slot} size={36} />
+      <Text
+        variant="title2"
+        weight="bold"
+        style={[styles.value, { color: Option.isSome(value) ? color.ink : color.inkSoft }]}
+      >
+        {Option.getOrElse(value, () => "–")}
+      </Text>
+      <Text variant="footnote" style={{ color: color.inkSoft }}>
+        {label}
+      </Text>
+    </Card>
+  );
+}
+
+/** One grade as the course's list shows it. */
+export interface GradeLine {
+  readonly id: string;
+  readonly kind: GradeRules.Kind;
+  readonly value: number;
+  readonly date: CivilTime.PlainDate;
+  readonly note: string | undefined;
+  /** A Gesamtnote that is the term's Zeugnisnote. */
+  readonly endOfTerm: boolean;
+  /** This device hasn't sent it yet, shown while it is offline. */
+  readonly waiting: boolean;
+}
+
+export interface GradeListProps {
+  /** Newest first. */
+  readonly grades: ReadonlyArray<GradeLine>;
+  readonly slot: Tokens.SubjectSlot;
+  readonly today: CivilTime.PlainDate;
+  /** Opens a grade to correct or delete it; absent where grades can't be changed. */
+  readonly onOpen?: ((id: string) => void) | undefined;
+}
+
+/** "Alle Noten": every grade of the course in the term, newest first, each with its kind. */
+export function GradeList({ grades, slot, today, onOpen }: GradeListProps) {
+  const { color } = Theme.useTheme();
+
+  return (
+    <Card title="Alle Noten">
+      {grades.length === 0 ? (
+        <Text variant="callout" style={[styles.none, { color: color.inkSoft }]}>
+          Noch keine Noten in diesem Halbjahr.
+        </Text>
+      ) : (
+        grades.map((grade, index) => (
+          <GradeRow
+            key={grade.id}
+            grade={grade}
+            slot={slot}
+            today={today}
+            divided={index > 0}
+            onOpen={onOpen}
+          />
+        ))
+      )}
+    </Card>
+  );
+}
+
+function GradeRow({
+  grade,
+  slot,
+  today,
+  divided,
+  onOpen,
+}: {
+  readonly grade: GradeLine;
+  readonly slot: Tokens.SubjectSlot;
+  readonly today: CivilTime.PlainDate;
+  readonly divided: boolean;
+  readonly onOpen: ((id: string) => void) | undefined;
+}) {
+  const { color, subject } = Theme.useTheme();
+  const title = [GradeText.title(grade), ...(grade.note === undefined ? [] : [grade.note])];
+  const when = DateText.short(grade.date, today);
+  const value = GradeText.value(grade.value);
+
+  const content = (
+    <>
+      <View style={[styles.bubble, { backgroundColor: subject[slot].tint }]}>
+        <Text variant="headline" weight="bold" style={{ color: subject[slot].text }}>
+          {value}
+        </Text>
+      </View>
+      <View style={styles.text}>
+        <Text variant="headline" numberOfLines={2}>
+          {title.join(", ")}
+        </Text>
+        <View style={styles.when}>
+          <Text variant="subhead" style={{ color: color.inkSoft }}>
+            {when}
+          </Text>
+          {grade.waiting ? (
+            <Text variant="footnote" weight="semibold" style={{ color: color.inkSoft }}>
+              · wartet auf Verbindung
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      {onOpen === undefined ? null : <Icon name="chevron" color={color.inkSoft} size={18} />}
+    </>
+  );
+
+  const rowStyle = [
+    styles.grade,
+    divided ? { borderTopWidth: 1, borderColor: color.hairline } : null,
+  ];
+
+  return onOpen === undefined ? (
+    <View style={rowStyle}>{content}</View>
+  ) : (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${title.join(", ")}: ${value}, ${when}${grade.waiting ? ", wartet auf Verbindung" : ""}`}
+      onPress={() => onOpen(grade.id)}
+      style={({ pressed }) => [...rowStyle, styles.pressable, pressed ? styles.pressed : null]}
+    >
+      {content}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  tiles: { gap: Tokens.space.sm },
+  row: { flexDirection: "row", gap: Tokens.space.sm },
+  tile: {
+    flex: 1,
+    alignItems: "center",
+    gap: Tokens.space.xxs,
+    paddingVertical: Tokens.space.md,
+    paddingHorizontal: Tokens.space.xs,
+  },
+  value: { fontVariant: ["tabular-nums"] },
+  newer: { textAlign: "center" },
+  none: { paddingHorizontal: Tokens.layout.cardPadding, paddingBottom: Tokens.space.lg },
+  grade: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Tokens.space.md,
+    paddingHorizontal: Tokens.space.lg,
+    paddingVertical: Tokens.space.md,
+    minHeight: Tokens.layout.minTarget + Tokens.space.lg,
+  },
+  pressable: { cursor: "pointer" },
+  pressed: { opacity: 0.7 },
+  bubble: {
+    width: 44,
+    height: 44,
+    borderRadius: Tokens.radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  text: { flex: 1, gap: Tokens.space.xxs },
+  when: { flexDirection: "row", flexWrap: "wrap", gap: Tokens.space.xs },
+});

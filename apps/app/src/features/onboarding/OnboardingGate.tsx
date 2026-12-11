@@ -37,7 +37,9 @@ function Gate({
   const pending = useAtomValue(KeysState.pendingCard(accountId));
 
   // The first start's last step outlives its screen here, and goes with the account at sign-out.
+  // So does its draft, which the card step writes as the gate moves on to the new card.
   useAtomMount(OnboardingState.finish(accountId));
+  useAtomMount(OnboardingState.draft(accountId));
 
   if (AsyncResult.isInitial(pending)) return null;
 

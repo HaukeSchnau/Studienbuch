@@ -17,6 +17,10 @@ When the network is gone and the browser starts again at `/app`
 Then the app shows the same data and says the server can't be reached
 And `/app/<a deep link>` and `/app/?device=<a name it never used>` open as well, the latter empty
 
+Given the browser lost the network while it kept the release on its first start
+When it opens `/app/` online again and later starts without network
+Then the app opens
+
 Given a tab runs release A and the server deploys release B
 When that tab moves to a screen it hasn't loaded yet
 Then the screen loads from release A, and the next start shows release B
@@ -29,6 +33,7 @@ Then the screen loads from release A, and the next start shows release B
 | Offline start keeps the data          | After a new browser process starts offline at `/app/`, the stored data is on screen       |
 | Offline deep link                     | `/app/<route>` opens that screen offline                                                  |
 | Offline new device                    | `/app/?device=<new>` opens offline with an empty device, and the earlier device is intact |
+| Offline start after a failed install  | After a first install lost one file and one more online start, the app opens offline      |
 | Older tab across a deploy             | After a deploy, the old tab opens a route it hadn't loaded, with no failed chunk request  |
 | Online starts get the current release | With the network up, a start after a deploy runs release B                                |
 

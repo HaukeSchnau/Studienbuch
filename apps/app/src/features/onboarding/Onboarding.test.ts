@@ -148,6 +148,18 @@ it("asks for the name first, also when the school has no term today", () => {
   assert.strictEqual(Onboarding.next(ready({ profile: {}, term: Option.none() })), "who");
 });
 
+it("asks about a Notfallkarte before the name, and never again once passed or named", () => {
+  const unnamed = ready({ profile: {} });
+
+  const snapshot = (reading: Onboarding.Reading) =>
+    reading._tag === "Ready" ? reading.snapshot : assert.fail("not ready");
+
+  assert.isTrue(Onboarding.asksForCard(snapshot(unnamed), false));
+  assert.isFalse(Onboarding.asksForCard(snapshot(unnamed), true));
+  // A term's change brings the course step back, not this one.
+  assert.isFalse(Onboarding.asksForCard(snapshot(ready()), false));
+});
+
 it("lets nobody out with a name but no course choice for today's term", () => {
   assert.strictEqual(Onboarding.next(ready()), "courses");
   assert.strictEqual(Onboarding.next(ready({ term: chosen })), "done");

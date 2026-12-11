@@ -947,6 +947,12 @@ export interface SignOutWarning {
   readonly offerCard: boolean;
 }
 
+const changes = (count: number) => (count === 1 ? "1 Änderung" : `${count} Änderungen`);
+
+/** The changes this device hasn't sent, as Profil names them before "Abmelden". None for none. */
+export const unsentSummary = (count: number): Option.Option<string> =>
+  count === 0 ? Option.none() : Option.some(`${changes(count)} noch nicht übertragen`);
+
 const unsentLoss = (unsent: AsyncResult.AsyncResult<number, unknown>): Option.Option<string> => {
   if (!AsyncResult.isSuccess(unsent)) {
     return Option.some(
@@ -956,17 +962,17 @@ const unsentLoss = (unsent: AsyncResult.AsyncResult<number, unknown>): Option.Op
 
   if (unsent.value === 0) return Option.none();
 
+  const one = unsent.value === 1;
+
   return Option.some(
-    unsent.value === 1
-      ? "1 Änderung ist noch nicht übertragen. Wenn du dich jetzt abmeldest, ist sie weg."
-      : `${unsent.value} Änderungen sind noch nicht übertragen. Wenn du dich jetzt abmeldest, sind sie weg.`,
+    `${changes(unsent.value)} ${one ? "ist" : "sind"} noch nicht übertragen. Wenn du dich jetzt abmeldest, ${one ? "ist" : "sind"} sie weg.`,
   );
 };
 
 const notebookLoss: Record<NotebookKeys.AtSignOut, Option.Option<string>> = {
   kept: Option.none(),
   lost: Option.some(
-    "Dein Notizbuch hängt an diesem Gerät. Wenn du dich abmeldest, sind deine Hausaufgaben weg, und niemand kann sie zurückholen. Mit einer Notfallkarte kommst du wieder rein.",
+    "Dein Notizbuch hängt an diesem Gerät. Wenn du dich abmeldest, sind deine Noten und Hausaufgaben weg, und niemand kann sie zurückholen. Mit einer Notfallkarte kommst du wieder rein.",
   ),
   unknown: Option.some(
     "Dieses Gerät kann gerade nicht prüfen, ob du dein Notizbuch auch ohne dieses Gerät öffnen kannst. Ohne Passkey oder Notfallkarte ist es nach dem Abmelden weg.",

@@ -76,6 +76,14 @@ export function LessonSheet({
       </Text>
       {lesson.note === undefined ? null : <ChangeNote text={lesson.note} style={styles.note} />}
       {lesson.phrase === undefined ? null : <Text variant="callout">{lesson.phrase}</Text>}
+      {lesson.exam === undefined ? null : (
+        <View style={[styles.exam, { backgroundColor: color.warningTint }]}>
+          <Icon name="edit" color={color.warning} size={18} />
+          <Text variant="callout" weight="bold" style={{ color: color.warning }}>
+            {lesson.exam}
+          </Text>
+        </View>
+      )}
       <View>
         <Fact label="Lehrkraft" named={lesson.teacher} />
         <Fact label="Raum" named={lesson.room} />
@@ -179,6 +187,15 @@ const styles = StyleSheet.create({
   },
   factValue: { flexShrink: 1, textAlign: "right" },
   section: { marginTop: Tokens.space.md, marginBottom: Tokens.space.xs },
+  exam: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: Tokens.space.xs,
+    paddingHorizontal: Tokens.space.sm,
+    paddingVertical: Tokens.space.xs,
+    borderRadius: Tokens.radius.pill,
+  },
   add: { gap: Tokens.space.xs, marginTop: Tokens.space.lg },
   due: { textAlign: "center" },
 });

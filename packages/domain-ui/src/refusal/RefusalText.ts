@@ -17,6 +17,10 @@ const sentences = {
   "Homework.CourseNotChosen":
     "Dieser Kurs ist nicht mehr in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
   "Homework.NotFound": "Diese Hausaufgabe wurde auf einem anderen Gerät gelöscht.",
+  "Grade.CourseNotChosen":
+    "Dieser Kurs ist in diesem Halbjahr nicht in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
+  "Grade.OffScale": "Diese Note gibt es in diesem Halbjahr nicht.",
+  "Grade.NotFound": "Diese Note wurde auf einem anderen Gerät gelöscht.",
   "Enrollment.UnknownTerm": "Dieses Halbjahr gibt es an deiner Schule nicht.",
   "Enrollment.ClassRequired": "Wähl zuerst deine Klasse, dann deine Kurse.",
   "Enrollment.CourseNotOffered": "Dieser Kurs wird in diesem Halbjahr nicht angeboten.",

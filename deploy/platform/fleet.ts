@@ -11,12 +11,6 @@ export interface Release {
   readonly node: Input<string>;
 }
 
-/** An R2 bucket of infra's tokens stack, reached over the S3 API. */
-export interface Storage {
-  readonly endpoint: Input<string>;
-  readonly bucket: Input<string>;
-}
-
 /** A key of srv-2's SOPS file, or a value the host seals with its age key. */
 export type Secret = { readonly sops: string } | Input<Redacted.Redacted<string>>;
 
@@ -62,12 +56,7 @@ const server = (command: string) => ["{node}/bin/node", "{bundle}/server/main.mj
  * the runtime contract's variables (hosting.md section 1). The host adds `HOST`, `PORT`,
  * `DATABASE_URL` and a `<NAME>_FILE` for each secret.
  */
-export const spec = (
-  environment: Environment,
-  release: Release,
-  storage: Storage,
-  secrets: Secrets,
-) => ({
+export const spec = (environment: Environment, release: Release, secrets: Secrets) => ({
   host,
   name: environment.service,
   release: { revision: release.revision, paths: { bundle: release.bundle, node: release.node } },
@@ -102,18 +91,9 @@ export const spec = (
         WEBUNTIS_SERVER_URL: school.serverUrl,
       }),
     }),
-    S3_ENDPOINT: storage.endpoint,
-    S3_REGION: "auto",
-    S3_BUCKET: storage.bucket,
-    S3_PREFIX: environment.blobPrefix,
-    S3_FORCE_PATH_STYLE: "true",
   },
   secrets: {
     ...secrets,
-    S3_ACCESS_KEY_ID: { sops: `projects/studienbuch/r2/${environment.storage}/access-key-id` },
-    S3_SECRET_ACCESS_KEY: {
-      sops: `projects/studienbuch/r2/${environment.storage}/secret-access-key`,
-    },
     // With the school in `env` from the same field, because the server needs all four or none.
     // The import's weekly export pushes to the corpus repository with a token of a Gitea user who
     // can write nothing else (infra holds it), so only an environment that imports has it.
@@ -130,9 +110,5 @@ export const spec = (
 });
 
 /** Studienbuch's server on srv-2. Its attributes include the host's public addresses. */
-export const service = (
-  environment: Environment,
-  release: Release,
-  storage: Storage,
-  secrets: Secrets,
-) => Fleet.Service("Server", spec(environment, release, storage, secrets));
+export const service = (environment: Environment, release: Release, secrets: Secrets) =>
+  Fleet.Service("Server", spec(environment, release, secrets));

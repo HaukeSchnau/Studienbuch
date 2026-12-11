@@ -1061,6 +1061,14 @@ export interface Summary {
   readonly methods: ReadonlyArray<Method>;
 }
 
+/** Whether the account holds a Notfallkarte that counts. */
+export const holdsCard = (summary: Summary) =>
+  summary.methods.some((method) => method.kind === "code");
+
+/** Whether a passkey opens the notebook. */
+export const opensWithPasskey = (summary: Summary) =>
+  summary.methods.some((method) => method.kind === "prf");
+
 const kinds: ReadonlyArray<Wrapper.Kind> = ["device", "prf", "code"];
 
 /**

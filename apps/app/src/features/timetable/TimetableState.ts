@@ -3,6 +3,7 @@ import {
   Closure,
   Course,
   Enrollment,
+  Exam,
   ImportStatus,
   Lesson,
   Notebook,
@@ -27,8 +28,9 @@ import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 
 // The school's timetable as the device holds it, for the Übersicht's card, Meine Woche and the
-// lesson sheet: the student's lessons from a date on with their courses, and the school's teachers,
-// rooms, closures, week labels and Stand. Today and now at the school come from `DeviceStatus.now`.
+// lesson sheet: the student's lessons from a date on with their courses and exams, and the school's
+// teachers, rooms, closures, week labels and Stand. Today and now at the school come from
+// `DeviceStatus.now`.
 
 export * as TimetableState from "./TimetableState.ts";
 
@@ -53,6 +55,7 @@ const decode = {
   closure: DeviceSchema.decodeView(Closure.Row),
   status: DeviceSchema.decodeView(ImportStatus.Row),
   lesson: DeviceSchema.decodeView(Lesson.Row),
+  exam: DeviceSchema.decodeView(Exam.Row),
   term: DeviceSchema.decodeView(Term.Row),
   enrollment: DeviceSchema.decodeView(Enrollment.Row),
   weekLabel: DeviceSchema.decodeView(WeekLabel.Row),
@@ -60,9 +63,9 @@ const decode = {
 
 /**
  * The device receives the Course spaces of every course its notebook ever chose
- * (`Enrollment.courseMembership`), so a lesson counts only when its course is chosen for the term
- * of its date. Lessons are read from `from` on (as `CivilTime.format` writes it), and the school's
- * other rows whole, as a school holds a few hundred of them at most.
+ * (`Enrollment.courseMembership`), so a lesson or an exam counts only when its course is chosen for
+ * the term of its date. Lessons and exams are read from `from` on (as `CivilTime.format` writes
+ * it), and the school's other rows whole, as a school holds a few hundred of them at most.
  */
 const read = Effect.fn("TimetableState.read")(function* (from: string) {
   const db = yield* DeviceDatabase.make;
@@ -101,6 +104,11 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
     decode.lesson,
   );
 
+  const exams = yield* Effect.flatMap(
+    db.select().from(Device.Exam).where(gte(Device.Exam.date, from)),
+    decode.exam,
+  );
+
   const terms = inSchool(yield* Effect.flatMap(db.select().from(Device.Term), decode.term)).map(
     (row) => ({ id: row.id, row: Struct.omit(row, ["space", "id"]) }),
   );
@@ -114,8 +122,10 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
     yield* Effect.flatMap(db.select().from(Device.WeekLabel), decode.weekLabel),
   );
 
-  const chosen = (lesson: Lesson.Row) =>
-    Enrollment.chosenOn(enrollments, terms, lesson.date).includes(lesson.courseId);
+  const chosen = (row: Pick<Lesson.Row, "courseId" | "date">) =>
+    Enrollment.chosenOn(enrollments, terms, row.date).includes(row.courseId);
+
+  const written = exams.filter(chosen);
 
   const named = new Map(courses.map((course) => [course.id, course]));
 
@@ -128,6 +138,7 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
           ...lesson,
           course: course?.name ?? "",
           subject: Option.fromNullishOr(subjects.get(course?.subjectId ?? "")),
+          exam: Option.getOrUndefined(Timetable.examOf(written, lesson)),
         };
       }),
       closures,
@@ -153,6 +164,7 @@ const tables = [
   Closure.Row,
   ImportStatus.Row,
   Lesson.Row,
+  Exam.Row,
   Term.Row,
   Enrollment.Row,
   WeekLabel.Row,

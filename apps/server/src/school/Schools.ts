@@ -9,6 +9,7 @@ import {
   Course,
   CourseOffering,
   Enrollment,
+  Exam,
   ImportStatus,
   Lesson,
   Notebook,
@@ -23,6 +24,7 @@ import {
 } from "@stu/core";
 import { type Sync, Tx } from "@stu/sync";
 import { PostgresTx, Spaces, SyncWriter } from "@stu/sync/server";
+import * as CliError from "effect/cli/CliError";
 import * as Clock from "effect/Clock";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
@@ -61,28 +63,32 @@ export interface Data {
   readonly importStatus?: Encoded<typeof ImportStatus.Row>;
   /** Lessons by course, for courses that `courses` holds or that have a space already. */
   readonly lessons: { readonly [course: string]: Rows<typeof Lesson.Row> };
+  /** Exams by course, as `lessons`. */
+  readonly exams: { readonly [course: string]: Rows<typeof Exam.Row> };
 }
 
 /**
  * What a publish may remove of the published rows that `Data` lacks, which only its caller has
- * evidence for. A publish removes nothing else, and never a row that `Data` holds. Lessons and
- * closure dates are all it ever removes.
+ * evidence for. A publish removes nothing else, and never a row that `Data` holds. Lessons, exams
+ * and closure dates are all it ever removes.
  */
 export interface Removals {
   /** The school's date the evidence is from. Closure dates before it stay whatever it says. */
   readonly today: CivilTime.PlainDate;
   readonly lesson: (lesson: Tx.Entry<Lesson.Row>) => boolean;
+  readonly exam: (exam: Tx.Entry<Exam.Row>) => boolean;
   /** The dates the closure may lose. */
   readonly closureDates: (closure: Tx.Entry<Closure.Row>) => ReadonlyArray<CivilTime.DateRange>;
 }
 
 /**
- * Removes every lesson and every closure date from `today` on that `Data` lacks, for a caller that
+ * Removes every lesson, exam and closure date from `today` on that `Data` lacks, for a caller that
  * owns all of the school's rows, such as the demo seed.
  */
 export const removeMissing = (today: CivilTime.PlainDate): Removals => ({
   today,
   lesson: () => true,
+  exam: () => true,
   closureDates: ({ row }) => row.dates,
 });
 
@@ -281,22 +287,32 @@ export const publish = Effect.fn("Schools.publish")(function* (data: Data, remov
 
   const offerings = yield* entries(CourseOffering.Row, data.offerings);
 
-  const lessons = new Map(
-    yield* Effect.forEach(
-      Object.entries(data.lessons),
-      ([course, rows]) =>
-        Effect.gen(function* () {
-          const decoded = yield* entries(Lesson.Row, rows);
+  // A course's rows by course, each of which must name that course.
+  const byCourse = <T extends Sync.Any>(
+    table: T,
+    rows: { readonly [course: string]: Rows<T> },
+    courseOf: (row: Sync.Row<T>) => string,
+  ) =>
+    Effect.map(
+      Effect.forEach(
+        Object.entries(rows),
+        ([course, ofCourse]) =>
+          Effect.gen(function* () {
+            const decoded = yield* entries(table, ofCourse);
 
-          if (decoded.some(({ row }) => row.courseId !== course)) {
-            return yield* Effect.die(`The lessons of ${course} name another course`);
-          }
+            if (decoded.some(({ row }) => courseOf(row) !== course)) {
+              return yield* Effect.die(`The ${table.name} rows of ${course} name another course`);
+            }
 
-          return [course, decoded] as const;
-        }),
-      { concurrency: 1 },
-    ),
-  );
+            return [course, decoded] as const;
+          }),
+        { concurrency: 1 },
+      ),
+      (each) => new Map(each),
+    );
+
+  const lessons = yield* byCourse(Lesson.Row, data.lessons, (row) => row.courseId);
+  const exams = yield* byCourse(Exam.Row, data.exams, (row) => row.courseId);
 
   yield* sql.withTransaction(
     Effect.gen(function* () {
@@ -375,17 +391,20 @@ export const publish = Effect.fn("Schools.publish")(function* (data: Data, remov
 
       const reconciled = new Map([...courses, ...published]);
 
-      for (const course of lessons.keys()) {
+      for (const course of [...lessons.keys(), ...exams.keys()]) {
         if (!reconciled.has(course)) {
-          return yield* Effect.die(`The lessons of ${course} name a course without a space`);
+          return yield* Effect.die(`The rows of ${course} name a course without a space`);
         }
       }
 
-      // Every course's space, also one whose lessons are now none.
+      // Every course's space, also one whose lessons and exams are now none.
       for (const [course, space] of reconciled) {
         yield* writer
           .reconcile(space, Lesson.Row, lessons.get(course) ?? [], { covers: removals.lesson })
           .pipe(Effect.tap(count(Lesson.Row)));
+        yield* writer
+          .reconcile(space, Exam.Row, exams.get(course) ?? [], { covers: removals.exam })
+          .pipe(Effect.tap(count(Exam.Row)));
       }
     }),
   );
@@ -434,6 +453,30 @@ const encode = {
   schoolYear: Schema.encodeEffect(Schema.Struct(SchoolYear.Row.fields)),
   term: Schema.encodeEffect(Schema.Struct(Term.Row.fields)),
 };
+
+/** No School space has the id. */
+export class UnknownSchool extends Schema.TaggedError<
+  UnknownSchool,
+  { readonly brand: unique symbol }
+>()("Schools.UnknownSchool", { school: Schema.String }) {
+  override get [CliError.userMessage]() {
+    return `No school has the id ${this.school}`;
+  }
+}
+
+/** The school whose space has the id `text`, as an operator names it. */
+export const idOf = Effect.fn("Schools.idOf")(function* (text: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const id = School.Id.makeOption(text);
+
+  const found = Option.isNone(id)
+    ? []
+    : yield* sql`select 1 from space where id = ${id.value} and kind = ${School.Space.name}`;
+
+  if (Option.isNone(id) || found.length === 0) return yield* UnknownSchool.make({ school: text });
+
+  return id.value;
+});
 
 /** The school's published row with its rules, if it has one. */
 export const row = Effect.fn("Schools.row")(function* (school: School.Id) {
@@ -505,6 +548,7 @@ export const simple = Effect.fn("Schools.simple")(function* (options: {
     closures: {},
     weekLabels: {},
     lessons: {},
+    exams: {},
     courses: Object.fromEntries(
       options.subjects.map((subject) => [
         simpleCourse(subject.id),

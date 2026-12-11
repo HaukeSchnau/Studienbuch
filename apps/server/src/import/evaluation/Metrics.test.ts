@@ -115,10 +115,10 @@ describe("Metrics.scoreChanges", () => {
 
 describe("Metrics.scoreExams", () => {
   const enrollments = new Map([
-    [501, new Set(["MA-E/12"])],
-    [502, new Set(["MA-E/12"])],
-    [503, new Set(["MA-E/12"])],
-    [504, new Set(["DE/12"])],
+    [501, () => new Set(["MA-E/12"])],
+    [502, () => new Set(["MA-E/12"])],
+    [503, () => new Set(["MA-E/12"])],
+    [504, () => new Set(["DE/12"])],
   ]);
 
   const truth = [
@@ -154,7 +154,7 @@ describe("Metrics.scoreExams", () => {
       Metrics.scoreExams(
         truth,
         [{ ...exam, courseId }],
-        new Map([...sitters].map(([student]) => [student, new Set([courseId])])),
+        new Map([...sitters].map(([student]) => [student, () => new Set([courseId])])),
         teachers,
         subjects,
       ).exams;
@@ -163,6 +163,22 @@ describe("Metrics.scoreExams", () => {
       [scoreIn("MA-E/12"), scoreIn("MA-E/13"), scoreIn("PH/12")],
       [Metrics.fraction(1, 1), Metrics.fraction(0, 1), Metrics.fraction(0, 1)],
     );
+  });
+
+  it("counts the students of the course on the exam's date", () => {
+    // 503 left the course before the exam, and 504 joined it.
+    const moved = new Map([
+      ...enrollments,
+      [503, (date: string) => new Set(date < day ? ["MA-E/12"] : ["DE/12"])],
+      [504, (date: string) => new Set(date < day ? ["DE/12"] : ["MA-E/12"])],
+    ]);
+
+    const sitters = truth.map((each) => ({ ...each, students: [501, 502, 504] }));
+
+    assert.deepStrictEqual(Metrics.scoreExams(sitters, [exam], moved, teachers, subjects), {
+      exams: Metrics.fraction(1, 1),
+      students: { recall: Metrics.fraction(3, 3), precision: Metrics.fraction(3, 3) },
+    });
   });
 
   it.each([

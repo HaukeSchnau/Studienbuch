@@ -1,0 +1,7 @@
+CREATE INDEX `base_row_Grade_termId` ON `base_row` (space,data ->> '$."termId"',id) WHERE tbl = 'Grade';--> statement-breakpoint
+CREATE INDEX `base_row_Grade_courseId` ON `base_row` (space,data ->> '$."courseId"',id) WHERE tbl = 'Grade';--> statement-breakpoint
+CREATE INDEX `pending_row_Grade_termId` ON `pending_row` (space,data ->> '$."termId"',id) WHERE tbl = 'Grade';--> statement-breakpoint
+CREATE INDEX `pending_row_Grade_courseId` ON `pending_row` (space,data ->> '$."courseId"',id) WHERE tbl = 'Grade';--> statement-breakpoint
+DROP VIEW `School`;--> statement-breakpoint
+CREATE VIEW `Grade` AS select space, id, data ->> '$."courseId"' as "courseId", data ->> '$."termId"' as "termId", data ->> '$."kind"' as "kind", data ->> '$."value"' as "value", data ->> '$."date"' as "date", data ->> '$."note"' as "note", data ->> '$."endOfTerm"' as "endOfTerm" from sync_row_view where tbl = 'Grade';--> statement-breakpoint
+CREATE VIEW `School` AS select space, id, data ->> '$."name"' as "name", data ->> '$."timeZone"' as "timeZone", data ->> '$."state"' as "state", data ->> '$."firstGradedLevel"' as "firstGradedLevel", data -> '$."writtenShareBySubject"' as "writtenShareBySubject" from sync_row_view where tbl = 'School';

@@ -4,6 +4,7 @@ import {
   Closure,
   Course,
   CourseOffering,
+  Exam,
   Lesson,
   SchoolClass,
   SchoolYear,
@@ -27,6 +28,7 @@ const toJson = Schema.decodeUnknownEffect(Schema.Json);
 const decodeLesson = Schema.decodeUnknownEffect(Lesson.Row.codec);
 const decodeClosure = Schema.decodeUnknownEffect(Closure.Row.codec);
 const decodeOffering = Schema.decodeUnknownEffect(CourseOffering.Row.codec);
+const decodeExam = Schema.decodeUnknownEffect(Exam.Row.codec);
 
 const project = (
   result: SchoolImport.ImportResult,
@@ -493,6 +495,66 @@ describe("Projection", () => {
           },
           { loses: scenario.loses, waiting: scenario.waiting },
         );
+      }),
+    );
+  });
+
+  describe("exams", () => {
+    const exam = (id: string, course: string, date: string): SchoolImport.ImportedExam => ({
+      id,
+      courseId: Course.Id.make(course),
+      date,
+      start: 8 * 3_600_000,
+      end: 10 * 3_600_000,
+      kind: "Klausur Sek2",
+    });
+
+    it("lets in the exams of published courses, without their ids", () => {
+      const { data } = project({
+        ...school,
+        exams: [exam("exam-11", "ma-11", "2026-11-04"), exam("exam-10", "ma-10", "2026-11-04")],
+      });
+
+      assert.deepStrictEqual(data.exams, {
+        "ma-11": {
+          "exam-11": {
+            courseId: "ma-11",
+            date: "2026-11-04",
+            start: 8 * 3_600_000,
+            end: 10 * 3_600_000,
+            kind: "Klausur Sek2",
+          },
+        },
+      });
+    });
+
+    const examsRead = { rows: "exams" as const, start: "2026-11-02", end: "2026-11-29" };
+
+    it.effect.each([
+      {
+        name: "goes once a complete read of its day lacks it",
+        date: "2026-11-04",
+        covers: [examsRead],
+        removed: true,
+      },
+      {
+        name: "stays while no complete read covers its day",
+        date: "2026-11-04",
+        covers: [],
+        removed: false,
+      },
+      {
+        name: "stays once its day is past",
+        date: "2026-10-28",
+        covers: [{ ...examsRead, start: "2026-10-26" }],
+        removed: false,
+      },
+    ])("an exam WebUntis no longer lists $name", ({ date, covers, removed }) =>
+      Effect.gen(function* () {
+        const { removals } = project({ ...school, covers });
+        const { id, ...row } = exam("gone", "ma-11", date);
+
+        assert.strictEqual(removals.exam({ id, row: yield* decodeExam(row) }), removed);
       }),
     );
   });

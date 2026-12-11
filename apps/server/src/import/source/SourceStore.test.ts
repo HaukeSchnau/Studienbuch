@@ -80,6 +80,35 @@ describe.skipIf(Postgres18.socket === null)("SourceStore on PostgreSQL 18", () =
       }),
     );
 
+    it.effect("gives the newest version of each read on each day it holds", () =>
+      Effect.gen(function* () {
+        const school = School.Id.make("store-latest");
+        const body = (value: number) => ({ days: [], value });
+
+        yield* SourceStore.write(school, at("2026-11-01T05:00:00Z"), [
+          { path: "whole", day: "2026-11-02", body: body(1) },
+          { path: "whole", day: "2026-11-03", body: body(1) },
+          { path: "gap", day: "2026-11-02", body: body(1) },
+        ]);
+
+        yield* SourceStore.write(school, at("2026-11-02T05:00:00Z"), [
+          { path: "whole", day: "2026-11-03", body: body(2) },
+          { path: "gap", day: "2026-11-04", body: body(2) },
+        ]);
+
+        const held = yield* SourceStore.latest(school, ["whole", "gap", "unknown"], {
+          start: "2026-11-02",
+          end: "2026-11-03",
+        });
+
+        expect(held.map(({ path, day, body }) => [path, day, body])).toEqual([
+          ["gap", "2026-11-02", body(1)],
+          ["whole", "2026-11-02", body(1)],
+          ["whole", "2026-11-03", body(2)],
+        ]);
+      }),
+    );
+
     it.effect(
       "a window holds what each day showed at its start and every change up to its end",
       () =>

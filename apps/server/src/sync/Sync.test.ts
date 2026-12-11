@@ -311,6 +311,17 @@ describe.skipIf(Postgres18.socket === null)("Sync with Studienbuch's definition"
                 },
               },
             },
+            exams: {
+              "ma-e": {
+                "exam-1": {
+                  courseId: "ma-e",
+                  date: "2026-11-18",
+                  start: 28_800_000,
+                  end: 34_200_000,
+                  kind: "Klausur Sek2",
+                },
+              },
+            },
           },
           SchoolTesting.replacing,
         );
@@ -360,6 +371,7 @@ describe.skipIf(Postgres18.socket === null)("Sync with Studienbuch's definition"
             "Course",
             "CourseOffering",
             "Enrollment",
+            "Exam",
             "ImportStatus",
             "Lesson",
             "Notebook",

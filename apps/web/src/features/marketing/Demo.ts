@@ -332,7 +332,9 @@ export const weeks: ReadonlyArray<Week> = [
         ...cells(3, ["Deutsch", "Spanisch", "Chemie", "Bio", null], true, {
           1: { room: { now: "R 2.01", was: "R 1.15" }, note: "Raumänderung" },
         }),
-        ...cells(4, ["Englisch", "Mathe", "Gesch.", "PoWi", null], true),
+        ...cells(4, ["Englisch", "Mathe", "Gesch.", "PoWi", null], true, {
+          1: { exam: "Klausur" },
+        }),
       ],
       spans: [],
       now,

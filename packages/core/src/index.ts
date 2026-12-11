@@ -1,5 +1,13 @@
 export { CivilTime } from "./civil-time/CivilTime.ts";
 
+export { Grade } from "./grades/Grade.ts";
+
+export { GradeRules } from "./grades/GradeRules.ts";
+
+export { WrittenShare } from "./grades/WrittenShare.ts";
+
+export { Standing } from "./grades/Standing.ts";
+
 export { Homework } from "./homework/Homework.ts";
 
 export { HomeworkDates } from "./homework/HomeworkDates.ts";
@@ -15,6 +23,8 @@ export { Closure } from "./school/Closure.ts";
 export { Course } from "./school/Course.ts";
 
 export { CourseOffering } from "./school/CourseOffering.ts";
+
+export { Exam } from "./school/Exam.ts";
 
 export { ImportStatus } from "./school/ImportStatus.ts";
 

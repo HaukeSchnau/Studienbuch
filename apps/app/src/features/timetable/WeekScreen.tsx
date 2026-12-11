@@ -16,6 +16,7 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { ArrowKeys } from "../../ui/ArrowKeys.tsx";
+import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { TimetableRoutes } from "./TimetableRoutes.ts";
@@ -36,6 +37,7 @@ export function WeekScreen() {
 
 function AccountWeek({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
+  const refresh = DeviceStatus.useRefresh(accountId);
   const { color } = Theme.useTheme();
   const { width, fontScale } = useWindowDimensions();
   // The shown week and the list's day live in the address: `?kw=2026-W48&tag=2026-11-26`.
@@ -67,6 +69,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
       chips={chips}
       maxWidth={Tokens.layout.weekMaxWidth}
       status={<OfflineChip offline={offline} />}
+      refresh={refresh}
       actions={
         <>
           <Pill icon="back" iconOnly label="Vorige Woche" onPress={() => show(week.previous)} />
