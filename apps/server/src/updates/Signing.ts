@@ -74,9 +74,15 @@ export const keys = (privateKey: string, certificate: string) =>
  * unless the pinned certificate accepts it, so a key the apps don't trust never publishes.
  */
 export const sign = Effect.fn("Signing.sign")(function* (keys: Keys, body: Uint8Array) {
-  const signature = NodeCrypto.sign("sha256", body, keys.signing);
+  // Node would sign with EC or RSA-PSS keys too, which neither client accepts.
+  if (keys.signing.asymmetricKeyType !== "rsa" || keys.pinned.asymmetricKeyType !== "rsa") {
+    return yield* KeyRefused.make({ reason: "the signing key and the certificate must be RSA" });
+  }
 
-  if (!NodeCrypto.verify("sha256", body, keys.pinned, signature)) {
+  const padding = NodeCrypto.constants.RSA_PKCS1_PADDING;
+  const signature = NodeCrypto.sign("sha256", body, { key: keys.signing, padding });
+
+  if (!NodeCrypto.verify("sha256", body, { key: keys.pinned, padding }, signature)) {
     return yield* KeyRefused.make({
       reason: "the signing key doesn't match apps/app/updates/certificate.pem, which the app pins",
     });

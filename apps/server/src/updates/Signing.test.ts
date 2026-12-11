@@ -11,6 +11,8 @@ import * as Schema from "effect/Schema";
 import { Release } from "./Release.ts";
 import { Signing } from "./Signing.ts";
 import { UpdatesTesting } from "./UpdatesTesting.ts";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- an EC key, which Signing must refuse
+import * as NodeCrypto from "node:crypto";
 
 const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(Release.Manifest));
 
@@ -19,6 +21,8 @@ const decodeRollback = Schema.decodeUnknownEffect(
 );
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+
+const isRefused = Schema.is(Signing.KeyRefused);
 
 layer(NodeServices.layer)("Signing", (it) => {
   it.effect("signs each platform's manifest and rollback over the bytes the server sends", () =>
@@ -119,16 +123,25 @@ layer(NodeServices.layer)("Signing", (it) => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("publishes nothing signed with a key the app doesn't pin", () =>
+  it.effect("publishes nothing signed with a key the app doesn't pin or can't check", () =>
     Effect.gen(function* () {
-      const exit = yield* Effect.exit(
-        UpdatesTesting.release({
-          signing: UpdatesTesting.keyPair().privateKey,
-          pinned: UpdatesTesting.keyPair().publicKey,
-        }),
+      const ec = NodeCrypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+
+      const exits = yield* Effect.forEach(
+        [
+          {
+            signing: UpdatesTesting.keyPair().privateKey,
+            pinned: UpdatesTesting.keyPair().publicKey,
+          },
+          { signing: ec.privateKey, pinned: ec.publicKey },
+        ],
+        (keys) => Effect.exit(UpdatesTesting.release(keys)),
+        { concurrency: 1 },
       );
 
-      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(Signing.KeyRefused);
+      expect(
+        exits.map((exit) => Exit.isFailure(exit) && isRefused(Cause.squash(exit.cause))),
+      ).toEqual([true, true]);
     }).pipe(Effect.scoped),
   );
 });
