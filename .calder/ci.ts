@@ -261,11 +261,15 @@ const e2e = (
       reach: ["*.studienbuch.schnau.dev"],
       run: cmd`bash -c ${[
         "set -uo pipefail",
+        'readiness="$2"',
         // Only a ready preview's well-formed revision answers; anything else fails the step.
-        `revision=$(node -e 'fetch(process.argv[1]).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status + " from " + r.url)))).then((b) => { if (typeof b.revision !== "string" || !/^[0-9a-f]{40}$/.test(b.revision)) throw new Error("no revision in " + JSON.stringify(b)); console.log(b.revision) })' "$2") || exit 1`,
-        '[ "$revision" = "$CALDER_REVISION" ] || { echo "the preview runs $revision, not $CALDER_REVISION"; exit 1; }',
+        `revision() { node -e 'fetch(process.argv[1]).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status + " from " + r.url)))).then((b) => { if (typeof b.revision !== "string" || !/^[0-9a-f]{40}$/.test(b.revision)) throw new Error("no revision in " + JSON.stringify(b)); console.log(b.revision) })' "$readiness"; }`,
+        // This run's revision before the scenarios and still after them: a retried older run could
+        // otherwise test a newer push's preview and pass for the wrong commit.
+        'same() { r=$(revision) || exit 1; [ "$r" = "$CALDER_REVISION" ] || { echo "the preview runs $r, not $CALDER_REVISION"; exit 1; }; }',
+        "same",
         "cd apps/e2e",
-        'E2E_ORIGIN="$1" node_modules/.bin/playwright test && exit 0',
+        'E2E_ORIGIN="$1" node_modules/.bin/playwright test && { same; exit 0; }',
         "status=$?",
         // The run's excerpt is the log's last 40 lines: the screen each failed test ended on.
         "find test-results -name error-context.md -exec sed -n '/^# Page snapshot/,$p' {} + | tail -n 40",
