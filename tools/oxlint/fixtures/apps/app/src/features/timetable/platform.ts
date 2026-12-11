@@ -11,7 +11,7 @@ export const gap = Platform.select({ ios: 8, default: 12 });
 // oxlint-disable-next-line studienbuch/no-global-process-runtime -- fixture: the OS version
 export const version = Platform.Version;
 
-// oxlint-disable-next-line studienbuch/no-global-process-runtime -- fixture: destructured from Platform
+// oxlint-disable-next-line studienbuch/no-global-process-runtime, studienbuch/no-react-native-api-missing-on-web -- fixture: destructured from Platform, which lacks isPad on the web
 export const { isPad } = Platform;
 
 // oxlint-disable-next-line studienbuch/no-global-process-runtime -- fixture: through a namespace import
