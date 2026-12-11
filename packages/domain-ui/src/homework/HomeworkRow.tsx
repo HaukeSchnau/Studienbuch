@@ -49,7 +49,7 @@ export function HomeworkRow({ item, onToggle, onOpen, divided }: HomeworkRowProp
           <Text
             variant="footnote"
             weight="semibold"
-            numberOfLines={1}
+            numberOfLines={large ? undefined : 1}
             style={{ color: subject[item.mark.slot].text }}
           >
             {item.subject}
