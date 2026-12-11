@@ -1,3 +1,5 @@
+export { Compaction } from "./server/Compaction.ts";
+
 export { Listener } from "./server/Listener.ts";
 
 export { PostgresTx } from "./server/PostgresTx.ts";

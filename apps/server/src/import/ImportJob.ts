@@ -174,7 +174,6 @@ const exportWeek = Effect.fn("ImportJob.exportWeek")(function* (token: Redacted.
   yield* Export.run({
     profile: school.profile,
     until,
-    recipients: Export.recipients,
   }).pipe(
     Effect.provide(corpusRepository(token)),
     Effect.catchTags({

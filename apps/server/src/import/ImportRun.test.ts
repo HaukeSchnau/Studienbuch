@@ -185,7 +185,7 @@ const published = (school: string) =>
     `,
   ).pipe(Effect.map((rows) => rows.map(({ line }) => line)));
 
-const idsOf = (school: string, table: "Lesson" | "Closure") =>
+const idsOf = (school: string, table: "Lesson" | "Closure" | "WeekLabel") =>
   Effect.flatMap(
     SqlClient.SqlClient,
     (sql) => sql<{ readonly id: string }>`
@@ -569,6 +569,20 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         }
 
         expect(seen).toEqual([true, true, true, false]);
+      }),
+    );
+
+    it.effect("removes the labels of the weeks it reads once the profile gives them none", () =>
+      Effect.gen(function* () {
+        const school = "tiny-unlabelled";
+        const labelled = options(school);
+        const unlabelled = { ...labelled.profile, weekLabel: () => Option.none<string>() };
+
+        yield* runAt(morning, labelled);
+        const before = (yield* idsOf(school, "WeekLabel")).size;
+        yield* runAt(minutesAfter(10), options(school, { profile: unlabelled }));
+
+        expect([before, (yield* idsOf(school, "WeekLabel")).size]).toEqual([4, 0]);
       }),
     );
 

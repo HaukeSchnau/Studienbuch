@@ -29,6 +29,7 @@ export const {
   Enrollment,
   Homework,
   Grade,
+  ExamSubjects,
 } = DeviceSchema.make(Studienbuch.tables);
 
 /**

@@ -6,7 +6,6 @@
  */
 import { CivilTime, School, Studienbuch } from "@stu/core";
 import { SyncServer } from "@stu/sync/server";
-import * as Cause from "effect/Cause";
 import * as ClusterCron from "effect/cluster/ClusterCron";
 import * as Cron from "effect/Cron";
 import * as DateTime from "effect/DateTime";
@@ -61,19 +60,6 @@ export const sweep = Effect.fn("RetentionSweep.sweep")(function* (
     versions: yield* SourceStore.prune(school, now),
   };
 });
-
-const decodeTagged = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }));
-
-/** What failed, such as `SqlError`, or `Defect` for a failure without a tag. */
-const tagOf = (cause: Cause.Cause<unknown>) =>
-  cause.pipe(
-    Cause.squash,
-    decodeTagged,
-    Option.match({
-      onNone: () => "Defect",
-      onSome: ({ _tag }) => _tag,
-    }),
-  );
 
 /** A sweep's counts, or the tag of what failed, as `retention_sweep` holds them. */
 interface Outcome {
@@ -143,7 +129,7 @@ export const sweepDue = Effect.gen(function* () {
             lessons: null,
             checkpoint: null,
             versions: null,
-            failure: tagOf(cause),
+            failure: Jobs.failureTag(cause),
           }),
         ),
       );
@@ -159,7 +145,7 @@ export const sweepDue = Effect.gen(function* () {
       // Unrecorded, so the next slot sweeps again.
       Effect.catchCause((cause) =>
         Effect.logWarning("A school's retention sweep wasn't recorded").pipe(
-          Effect.annotateLogs({ school, failure: tagOf(cause) }),
+          Effect.annotateLogs({ school, failure: Jobs.failureTag(cause) }),
         ),
       ),
     );

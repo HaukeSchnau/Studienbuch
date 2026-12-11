@@ -1,36 +1,42 @@
-# Open a course from the weekly schedule
+# Open a lesson from the weekly schedule
 
 Status: accepted
-Platforms: Android, iOS
+Platforms: Android, iOS, Web
 Confidence: established
 
 ## Rule
 
-A course displayed in the weekly schedule links to that course's detail for the current semester.
+A lesson in Meine Woche opens its lesson sheet, as a lesson on the Übersicht does: when it is, what
+changed about it, teacher and room, the course's open homework and the done homework still in reach
+(the Übersicht's panel rule, D72), and "Hausaufgabe eintragen". The course's grades live in Noten
+(D83), so the sheet has no course page behind it.
 
 ## Example
 
-Given the current week contains a seeded Mathematics course
-When the student opens Mathematics from the schedule
-Then the Mathematics course detail is shown
-And the current semester identifies the displayed course context
+Given the current week has a Mathematik lesson
+When the student presses it in Meine Woche
+Then the lesson sheet shows Mathematik with its day and time, teacher and room
+And "Hausaufgaben in Mathematik" lists the course's open homework, with "Hausaufgabe eintragen" below
 
 ## Evidence contract
 
-| Outcome                                                             | Executable evidence                                                        |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `SCHEDULE_COURSE_ACTIONABLE` — the seeded course can be opened      | The Mathematics schedule entry exposes its course destination action       |
-| `COURSE_DESTINATION_REACHED` — the correct course opens             | `course-screen` is visible with the Mathematics heading and seeded teacher |
-| `CURRENT_SEMESTER_CONTEXT_VISIBLE` — the detail is scoped correctly | The current semester name is visible on `course-screen`                    |
+| Outcome                          | Executable evidence                                                        |
+| -------------------------------- | -------------------------------------------------------------------------- |
+| The lesson can be opened         | The Mathematik cell is a button                                            |
+| The right lesson opens           | The sheet's heading reads "Mathematik", with "Lehrkraft" and "Raum"        |
+| The course's homework is at hand | "Hausaufgaben in Mathematik" shows, and "Hausaufgabe eintragen" is enabled |
+| Closing returns to the week      | "Schließen" leads back to Meine Woche on the same week                     |
 
 ## State
 
-Initial state: A configured student with a completed tutorial is viewing a current week containing Mathematics
-Final state: Mathematics course detail for the current semester is open
+Initial state: A demo student (Lena) signed in on Meine Woche's current week, the notebook unlocked
+Final state: Meine Woche is open again; data is unchanged
 Side effects: Navigation state only
 
 ## Sources
 
-- `flutter:Stubu-legacy-flutter/apps/flutter/lib/features/schedule/schedule_entry.dart:72`
-- `flutter:Stubu-legacy-flutter/apps/flutter/lib/models/course.dart:136`
-- `flutter:Stubu-legacy-flutter/apps/flutter/lib/features/courses/course_page.dart:43`
+- `apps/app/src/features/timetable/WeekScreen.tsx`
+- `apps/app/src/features/timetable/LessonSheetScreen.tsx`
+- `packages/domain-ui/src/timetable/LessonSheet.tsx`
+- `flutter:Stubu-legacy-flutter/apps/flutter/lib/features/schedule/schedule_entry.dart:72`, which
+  opened the course's page
