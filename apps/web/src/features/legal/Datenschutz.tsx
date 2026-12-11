@@ -289,16 +289,17 @@ export function Datenschutz() {
         Abgelaufene Sitzungen sowie Bestätigungs- und Wiederherstellungstoken löscht der Server
         stündlich. Diese Einträge zu Abrufen der Schlüsselsicherung löschen wir nach
         12&nbsp;Monaten; löschen Sie Ihr Konto, löschen wir sie mit ihm. Die Angaben zu übertragenen
-        Änderungen löschen wir 90&nbsp;Tage, nachdem das Gerät die Antwort des Servers abgeholt hat.
-        Hat sich ein Gerät 12&nbsp;Monate lang nicht gemeldet, löschen wir seine Kennung für den
+        Änderungen löschen wir 90&nbsp;Tage, nachdem der Server die Änderung beantwortet hat. Hat
+        sich ein Gerät 12&nbsp;Monate lang nicht gemeldet, löschen wir seine Kennung für den
         Abgleich und alle Angaben, die noch für es bereitliegen. Von gelöschten Einträgen behalten
-        wir 180&nbsp;Tage lang nur ihre Kennung, damit auch Geräte, die so lange nicht abgeglichen
-        haben, sie löschen. Ihr Konto können Sie jederzeit in der App löschen. Geräte, die bei der
-        Löschung noch angemeldet sind, löschen ihre Kopie, sobald sie sich wieder verbinden. Auf
-        anderen Geräten bleiben Ihre Einträge, bis Sie dort die App oder die Websitedaten löschen.
-        Datensicherungen bewahren wir bis zu 35&nbsp;Tage auf, Server-Protokolle bis zu
-        10&nbsp;Tage. Mit einem Konto löschen wir auch die Sicherungen seiner Schlüssel. In den
-        Datensicherungen bleiben sie, solange wir diese aufbewahren (bis zu 35&nbsp;Tage).
+        wir 180&nbsp;Tage lang nur einen Vermerk ohne Inhalt: wo der Eintrag lag, seine Kennung und
+        den Tag der Löschung. So löschen ihn auch Geräte, die so lange nicht abgeglichen haben. Ihr
+        Konto können Sie jederzeit in der App löschen. Geräte, die bei der Löschung noch angemeldet
+        sind, löschen ihre Kopie, sobald sie sich wieder verbinden. Auf anderen Geräten bleiben Ihre
+        Einträge, bis Sie dort die App oder die Websitedaten löschen. Datensicherungen bewahren wir
+        bis zu 35&nbsp;Tage auf, Server-Protokolle bis zu 10&nbsp;Tage. Mit einem Konto löschen wir
+        auch die Sicherungen seiner Schlüssel. In den Datensicherungen bleiben sie, solange wir
+        diese aufbewahren (bis zu 35&nbsp;Tage).
       </p>
 
       <h2>6. Ihre Rechte</h2>
