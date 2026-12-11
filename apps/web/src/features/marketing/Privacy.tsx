@@ -2,7 +2,7 @@ import { Site } from "#/domain-ui/Site.ts";
 import { Blob } from "#/ui/Blob.tsx";
 import { Scramble } from "#/ui/Scramble.tsx";
 
-import type { Demo } from "./Demo.ts";
+import { Demo } from "./Demo.ts";
 
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -16,11 +16,14 @@ const ciphertext = (text: string) =>
       ],
   ).join("");
 
+const { course, exam, absence, homework, signature } = Demo.sealed;
+
+// The same records the cards above show, worded as they word them.
 const entries = [
-  { kind: "Note", text: "Deutsch: 13 Punkte, Erörterung" },
-  { kind: "Fehlzeit", text: "12.10.: krank, Attest folgt" },
-  { kind: "Hausaufgabe", text: "Mathe: S. 84, Nr. 3 bis 7" },
-  { kind: "Unterschrift", text: "Mama, am 23.10." },
+  { kind: "Note", text: `${course.name}: ${String(exam.points)} Punkte, ${exam.title}` },
+  { kind: "Fehlzeit", text: `${absence.date}: ${absence.reason}` },
+  { kind: "Hausaufgabe", text: `${homework.subject}: ${homework.title}` },
+  { kind: "Unterschrift", text: `${signature.by}, am ${signature.date}` },
 ] as const;
 
 // Benefits only: what the server still processes is in the FAQ and the Datenschutzerklärung,

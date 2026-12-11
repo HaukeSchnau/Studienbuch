@@ -8,7 +8,9 @@ import { StyleSheet, View } from "react-native";
 
 export interface AbsenceEntry {
   readonly id: string;
-  /** "Do, 15.10." */
+  /** "Do" */
+  readonly weekday: string;
+  /** "15.10." */
   readonly date: string;
   readonly hours: number;
   readonly reason: string | undefined;
@@ -17,17 +19,19 @@ export interface AbsenceEntry {
 
 /**
  * Stand-in for the app's absence card with the attention sticker (variant B) until M1 builds it in
- * packages/domain-ui: the summary, and below it the days in `entries`, when given.
+ * packages/domain-ui: the summary counted from `entries`, one entry per day, and below it the
+ * entries themselves when `listed`.
  */
 export function AbsenceCard({
-  unexcused,
-  days,
-  entries = [],
+  entries,
+  listed = false,
 }: {
-  unexcused: number;
-  days: number;
-  entries?: ReadonlyArray<AbsenceEntry>;
+  entries: ReadonlyArray<AbsenceEntry>;
+  listed?: boolean;
 }) {
+  const unexcused = entries.filter((entry) => !entry.excused);
+  const hours = unexcused.reduce((sum, entry) => sum + entry.hours, 0);
+  const days = unexcused.length;
   const { color } = Theme.useTheme();
 
   return (
@@ -44,7 +48,7 @@ export function AbsenceCard({
           <Text variant="callout" style={[styles.text, { color: color.ink }]}>
             Du hast noch{" "}
             <Text variant="callout" weight="bold">
-              {unexcused}
+              {hours}
             </Text>{" "}
             unentschuldigte Fehlzeiten an{" "}
             <Text variant="callout" weight="bold">
@@ -54,29 +58,34 @@ export function AbsenceCard({
           </Text>
         </View>
       </View>
-      {entries.map((entry) => (
-        <View key={entry.id} style={[styles.row, { borderTopColor: color.hairline }]}>
-          <View style={styles.text}>
-            <Text variant="footnote" weight="medium" style={{ color: color.inkSoft }}>
-              {entry.date}
-            </Text>
-            <Text variant="headline" style={{ color: color.ink }}>
-              {entry.hours} {entry.hours === 1 ? "Stunde" : "Stunden"}
-              {entry.reason === undefined ? null : (
-                <Text variant="headline" weight="regular" style={{ color: color.inkSoft }}>
-                  , {entry.reason}
+      {listed
+        ? entries.map((entry) => (
+            <View key={entry.id} style={[styles.row, { borderTopColor: color.hairline }]}>
+              <View style={styles.text}>
+                <Text variant="footnote" weight="medium" style={{ color: color.inkSoft }}>
+                  {entry.weekday}, {entry.date}
                 </Text>
-              )}
-            </Text>
-          </View>
-          <View style={styles.status}>
-            <StatusSticker status={entry.excused ? "confirmed" : "missing"} size={20} />
-            <Text variant="footnote" style={{ color: entry.excused ? color.accent : color.danger }}>
-              {entry.excused ? "entschuldigt" : "Entschuldigung fehlt"}
-            </Text>
-          </View>
-        </View>
-      ))}
+                <Text variant="headline" style={{ color: color.ink }}>
+                  {entry.hours} {entry.hours === 1 ? "Stunde" : "Stunden"}
+                  {entry.reason === undefined ? null : (
+                    <Text variant="headline" weight="regular" style={{ color: color.inkSoft }}>
+                      , {entry.reason}
+                    </Text>
+                  )}
+                </Text>
+              </View>
+              <View style={styles.status}>
+                <StatusSticker status={entry.excused ? "confirmed" : "missing"} size={20} />
+                <Text
+                  variant="footnote"
+                  style={{ color: entry.excused ? color.accent : color.danger }}
+                >
+                  {entry.excused ? "entschuldigt" : "Entschuldigung fehlt"}
+                </Text>
+              </View>
+            </View>
+          ))
+        : null}
     </Card>
   );
 }
