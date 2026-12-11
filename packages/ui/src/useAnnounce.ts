@@ -8,7 +8,8 @@ import { AccessibilityInfo, Platform } from "react-native";
  */
 export function useAnnounce(text: string | undefined) {
   useEffect(() => {
-    if (text !== undefined) {
+    // react-native-web has no announceForAccessibilityWithOptions, though the types say it has.
+    if (text !== undefined && Platform.OS !== "web") {
       AccessibilityInfo.announceForAccessibilityWithOptions(text, { queue: true });
     }
   }, [text]);
