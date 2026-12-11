@@ -43,7 +43,8 @@ export const createSchool = Effect.gen(function* () {
   const school = { name: `Schule ${suffix}`, timeZone: School.defaultTimeZone };
 
   const today = yield* Schools.today(school);
-  const { data, term } = yield* Schools.simple({ id, school, today, gradeLevel, subjects });
+  const gradeLevels = [gradeLevel];
+  const { data, term } = yield* Schools.simple({ id, school, today, gradeLevels, subjects });
   yield* Schools.publish(data, Schools.removeMissing(today));
 
   const { code } = yield* Effect.orDie(
