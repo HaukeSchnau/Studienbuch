@@ -4,7 +4,7 @@
  * the student's own data, so the table is encrypted, and they name subjects, not courses, so one
  * mark holds for every Halbjahr.
  */
-import { Ids, Sync, Tx } from "@stu/sync";
+import { Sync, Tx } from "@stu/sync";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -15,11 +15,13 @@ import { GradeRules } from "./GradeRules.ts";
 export * as ExamSubjects from "./ExamSubjects.ts";
 
 /**
- * One per notebook under `id`, so two offline devices write the same row and the second replays
- * its mark on the first's. The server sees that the row exists, as it sees the profile's.
+ * One per notebook, so two offline devices write the same row and the second replays its mark on
+ * the first's. The server sees that the row exists, as it sees the profile's. A row id per subject
+ * would show it which subjects they are.
  */
 export const Row = Sync.table("ExamSubjects", {
   class: "encrypted",
+  ids: "onePerSpace",
   fields: {
     p1: Schema.optional(Subject.Id),
     p2: Schema.optional(Subject.Id),
@@ -31,12 +33,6 @@ export const Row = Sync.table("ExamSubjects", {
 });
 
 export type Row = Sync.Row<typeof Row>;
-
-/**
- * Not the notebook's id: a space's rows share one range of ids, and `NotebookProfile` holds that
- * one. A row id per subject would show the server which subjects they are.
- */
-export const id = Ids.Id.make("exam-subjects");
 
 const fields = { 1: "p1", 2: "p2", 3: "p3", 4: "p4", 5: "p5" } as const;
 
@@ -51,6 +47,7 @@ const assign = Effect.fn("ExamSubjects.assign")(function* (
   among: ReadonlyArray<GradeRules.ExamSubject>,
 ) {
   const tx = yield* Tx.Service;
+  const id = Sync.idIn(Row, notebook);
   const existing = yield* tx.get(Row, notebook, id);
 
   if (Option.isNone(existing) && examSubject === null) return;

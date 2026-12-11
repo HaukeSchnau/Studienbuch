@@ -16,7 +16,7 @@ const german = Subject.Id.make("demo-de");
 const history = Subject.Id.make("demo-ge");
 
 const stored = (db: MemoryTx.Database) =>
-  Option.getOrUndefined(db.stored(notebook, ExamSubjects.Row.name, ExamSubjects.id));
+  Option.getOrUndefined(db.stored(notebook, ExamSubjects.Row.name, "exam-subjects"));
 
 const mark = (
   db: MemoryTx.Database,

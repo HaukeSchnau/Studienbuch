@@ -51,8 +51,9 @@ Confidence is separate from disposition:
 - **Inferred** — suggested by source but not yet demonstrated in a running legacy build.
 - **Questionable** — likely accidental, obsolete, incomplete, or harmful.
 
-Only accepted behavior belongs in [`../scenarios/`](../scenarios/). Unresolved observations remain in
-the catalogue so a future implementation cannot accidentally settle the product question.
+Only accepted behavior belongs in [`../scenarios/`](../scenarios/), with one exception: a contract a
+later decision rejected stays there, its Status line naming the decision. Unresolved observations
+remain in the catalogue so a future implementation cannot accidentally settle the product question.
 
 ## Readable executable specification
 

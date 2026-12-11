@@ -3,6 +3,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { ReactNode } from "react";
 
+import { CourseHistoryState } from "../course-history/CourseHistoryState.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { CardTrouble, SaveCardScreen } from "../keys/SaveCardScreen.tsx";
@@ -40,6 +41,8 @@ function Gate({
   // So does its draft, which the card step writes as the gate moves on to the new card.
   useAtomMount(OnboardingState.finish(accountId));
   useAtomMount(OnboardingState.draft(accountId));
+  // Every Kurswahl the device holds gets its copy in the notebook, whichever screen is open.
+  useAtomMount(CourseHistoryState.keep(accountId));
 
   if (AsyncResult.isInitial(pending)) return null;
 

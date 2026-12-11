@@ -20,7 +20,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { CivilTime } from "../civil-time/CivilTime.ts";
-import { Enrollment } from "../notebook/Enrollment.ts";
+import { CourseHistory } from "../notebook/CourseHistory.ts";
 import { Notebook } from "../notebook/Notebook.ts";
 import { Course } from "../school/Course.ts";
 import { School } from "../school/School.ts";
@@ -73,7 +73,7 @@ export const Row = Sync.table("Grade", {
 
 export type Row = Sync.Row<typeof Row>;
 
-/** The course isn't in the term's course choice. */
+/** The course isn't in the term's course choice, nor in its copy once the choice went. */
 export class CourseNotChosen extends Schema.TaggedError<
   CourseNotChosen,
   { readonly brand: unique symbol }
@@ -100,11 +100,12 @@ export type Refusal = typeof Refusal.Type;
 
 /**
  * The rules for the notebook's term: its school's settings and the grade level its course choice
- * pins. None without a course choice for the term, or at a school whose state core doesn't know.
+ * pins (`CourseHistory.takenIn`). None without a course choice for the term, or at a school whose
+ * state core doesn't know.
  */
 const rulesFor = Effect.fn("Grade.rulesFor")(function* (notebook: Notebook.Id, termId: Term.Id) {
   const tx = yield* Tx.Service;
-  const enrollment = yield* tx.get(Enrollment.Row, notebook, termId);
+  const enrollment = yield* CourseHistory.takenIn(notebook, termId);
   const owner = yield* tx.get(Notebook.Row, notebook, notebook);
 
   if (Option.isNone(enrollment) || Option.isNone(owner)) return Option.none<GradeRules.Rules>();
@@ -158,7 +159,7 @@ export const record = Sync.mutator("grade.record", {
     // Only a Gesamtnote can be the Zeugnisnote.
     const row = fields.kind === "Overall" && endOfTerm === true ? { ...fields, endOfTerm } : fields;
     const tx = yield* Tx.Service;
-    const enrollment = yield* tx.get(Enrollment.Row, notebook, row.termId);
+    const enrollment = yield* CourseHistory.takenIn(notebook, row.termId);
 
     if (!Option.exists(enrollment, ({ courseIds }) => courseIds.includes(row.courseId))) {
       return yield* CourseNotChosen.make({ courseId: row.courseId, termId: row.termId });

@@ -27,6 +27,7 @@ import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Deletion } from "./account/Deletion.ts";
 import { Auth } from "./auth/Auth.ts";
+import { AuthTesting } from "./auth/AuthTesting.ts";
 import { NamedSchoolTesting } from "./import/corpus/NamedSchoolTesting.ts";
 import { TinySchool } from "./import/evaluation/TinySchool.ts";
 import { ImportCommand } from "./import/ImportCommand.ts";
@@ -96,7 +97,7 @@ const server = Layer.unwrap(
 
     return Layer.merge(HttpRouter.serve(Auth.route, { disableListenLog: true }), engine).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
-      Layer.provideMerge(Auth.layer),
+      Layer.provideMerge(Auth.layer({ password: AuthTesting.password })),
       Layer.provideMerge(Mail.layer),
       Layer.provideMerge(Database.layer),
       Layer.provideMerge(Deployment.layer),
