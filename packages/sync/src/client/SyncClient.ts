@@ -267,6 +267,30 @@ export const spaces: SyncQuery.SyncQuery<
     ),
 };
 
+/**
+ * Whether a pull has listed the account's spaces, as the first page of the device's first pull
+ * does. Until then, an empty `spaces` says nothing about the account.
+ */
+export const listed: SyncQuery.SyncQuery<void, boolean, SqlError.SqlError> = {
+  keys: [keys.spaces],
+  run: () => Effect.map(Outbox.meta, (meta) => meta.syncEpoch !== null),
+};
+
+/**
+ * Whether the device holds row `id` of `space` sealed as it arrived, waiting for its key or for an
+ * update that opens its format. Its opening invalidates its table, so a query that reads that table
+ * runs again then.
+ */
+export const parked = (space: string, id: string) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    Effect.map(
+      sql`
+        select 1 from sync_sealed_row where space = ${space} and id = ${id} and tbl is null limit 1
+      `,
+      (rows) => rows.length > 0,
+    ),
+  );
+
 const isId = Schema.is(Ids.Id);
 
 /** Fails with the server's refusal for a command past a bound of `Bounds`. */
