@@ -28,6 +28,7 @@ export function DateChoice({ label, value, onChange, days, today }: DateChoicePr
   const { color } = Theme.useTheme();
   const calendar = useCalendarOpen();
   const { ref: dateButton, refocus: backToDate } = useRefocus();
+  const shown = value === null ? "Datum wählen" : short(value);
 
   return (
     <View style={[styles.part, { borderColor: color.hairline }]}>
@@ -37,7 +38,7 @@ export function DateChoice({ label, value, onChange, days, today }: DateChoicePr
           ref={dateButton}
           accessibilityRole="button"
           // The name starts with what the button shows, so a voice command that reads it finds it.
-          accessibilityLabel={`${value === null ? "Datum wählen" : short(value)}, ${label}`}
+          accessibilityLabel={`${shown}, ${label}`}
           aria-expanded={calendar.open}
           onPress={calendar.toggle}
           style={({ pressed }) => [
@@ -48,7 +49,7 @@ export function DateChoice({ label, value, onChange, days, today }: DateChoicePr
         >
           <Icon name="calendar" color={color.accent} size={20} />
           <Text variant="callout" weight="bold" style={{ color: color.accent }}>
-            {value === null ? "Datum wählen" : short(value)}
+            {shown}
           </Text>
         </Pressable>
       </View>
