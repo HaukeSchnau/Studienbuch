@@ -106,7 +106,9 @@ function Notice({
   return (
     <View style={styles.screen}>
       {notice === undefined ? null : (
+        // A banner landmark on the web, beside the tabs' nav and main, so its way out is found.
         <View
+          role="banner"
           accessibilityLiveRegion="polite"
           style={[
             styles.notice,

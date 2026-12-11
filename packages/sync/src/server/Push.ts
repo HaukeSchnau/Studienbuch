@@ -262,13 +262,17 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
       return yield* Effect.die(`The account ${account} is gone`);
     }
 
+    const today = DateTime.formatIsoDateUtc(yield* DateTime.now);
+
     const [bumped] = yield* sql<{
       readonly account: string;
       readonly lastMutationId: number;
       readonly inserted: boolean;
     }>`
-        insert into sync_client (id, account_id, last_mutation_id) values (${client}, ${account}, 1)
-        on conflict (id) do update set last_mutation_id = sync_client.last_mutation_id + 1
+        insert into sync_client (id, account_id, last_mutation_id, seen_on)
+        values (${client}, ${account}, 1, ${today}::date)
+        on conflict (id) do update
+        set last_mutation_id = sync_client.last_mutation_id + 1, seen_on = excluded.seen_on
         returning account_id as account, last_mutation_id::float8 as "lastMutationId",
           (xmax = 0) as inserted
       `;
@@ -328,6 +332,8 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
       if (sent !== row.sha256) return yield* Protocol.ClientUnknown.make();
     }
 
+    // `Compaction` deleted the entry 90 days on. Applied is the outcome nearly every command had,
+    // and running it again could overwrite what another device wrote since.
     if (row?.reason === undefined || row.reason === null) {
       return Protocol.Applied.make({ mutationId });
     }
@@ -465,6 +471,14 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
 
         if (outcome._tag !== "Applied" && outcome._tag !== "Rejected") break;
       }
+
+      // Contact counts for `Compaction` even when every command was a duplicate whose claim rolled back.
+      const today = DateTime.formatIsoDateUtc(yield* DateTime.now);
+
+      yield* sql`
+        update sync_client set seen_on = ${today}::date
+        where id = ${request.clientId} and account_id = ${account} and seen_on <> ${today}::date
+      `;
 
       const lastMutationId = (yield* clientRow(request.clientId))?.lastMutationId ?? 0;
 
