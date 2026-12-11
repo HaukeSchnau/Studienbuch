@@ -33,6 +33,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import { Deletion } from "../account/Deletion.ts";
+import { InactiveAccounts } from "../account/InactiveAccounts.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { Database } from "../infra/database/Database.ts";
@@ -98,6 +99,8 @@ export interface Callbacks {
   /** Admits the account to the school of the reservation the confirming device carries. */
   readonly confirmed: (account: string, reservation: Option.Option<string>) => Promise<void>;
   readonly sessionDeleted: (sessionId: string) => void;
+  /** A sign-in started a session for `account`, which counts as its day (`InactiveAccounts`). */
+  readonly sessionCreated: (account: string) => Promise<void>;
   readonly log: (level: "debug" | "info" | "success" | "warn" | "error") => void;
   readonly withoutAddress: WithoutAddress.Callbacks;
 }
@@ -282,7 +285,10 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       },
       session: {
         // The privacy claim lists what the server sees, and a client's IP address isn't on it.
-        create: { before: () => Promise.resolve({ data: { ipAddress: null } }) },
+        create: {
+          before: () => Promise.resolve({ data: { ipAddress: null } }),
+          after: (session) => callbacks.sessionCreated(session.userId),
+        },
         delete: { after: (session) => Promise.resolve(callbacks.sessionDeleted(session.id)) },
       },
     },
@@ -1010,6 +1016,7 @@ const make = Effect.gen(function* () {
       sessionDeleted: (sessionId) => {
         PubSub.publishUnsafe(deleted, sessionId);
       },
+      sessionCreated: (account) => run(InactiveAccounts.seen(account)),
       withoutAddress: { run, session: sessionOf },
       // Better Auth formats its messages itself, and they can quote a request's values, such as a
       // callback URL with an address in it. Only that it logged reaches the logs.
@@ -1032,15 +1039,27 @@ const make = Effect.gen(function* () {
   } = yield* Effect.promise(() => auth.$context);
 
   const resolve = Effect.fn("Auth.resolve")(function* (headers: Headers.Headers) {
-    const found = yield* Effect.promise(() =>
-      auth.api.getSession({ headers: new globalThis.Headers(headers) }),
+    const found = Option.fromNullishOr(
+      yield* Effect.promise(() =>
+        auth.api.getSession({ headers: new globalThis.Headers(headers) }),
+      ),
     );
 
-    return Option.map(Option.fromNullishOr(found), ({ session }) => ({
+    if (Option.isNone(found)) return Option.none();
+
+    const { session } = found.value;
+
+    // Every request with a session, a sync connection's checks among them, keeps the account.
+    yield* InactiveAccounts.seen(session.userId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.orDie,
+    );
+
+    return Option.some({
       accountId: session.userId,
       sessionId: session.id,
       expiresAt: DateTime.fromDateUnsafe(session.expiresAt),
-    }));
+    });
   });
 
   const signInDemo = Effect.fn("Auth.signInDemo")(function* (accountId: string) {

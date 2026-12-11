@@ -1,3 +1,4 @@
+import * as Cause from "effect/Cause";
 import * as ClusterCron from "effect/cluster/ClusterCron";
 import type * as Sharding from "effect/cluster/Sharding";
 import * as SingleRunner from "effect/cluster/SingleRunner";
@@ -6,12 +7,19 @@ import * as Cron from "effect/Cron";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Database } from "../database/Database.ts";
 import { Schema as Tables } from "../database/Schema.ts";
 
 /** Every job the server knows. */
-export const Name = Schema.Literals(["heartbeat", "import", "retention", "expiry"]);
+export const Name = Schema.Literals([
+  "heartbeat",
+  "import",
+  "retention",
+  "expiry",
+  "inactive-accounts",
+]);
 
 export type Name = typeof Name.Type;
 
@@ -24,6 +32,19 @@ export const enabled = Config.Literal("none", "STUDIENBUCH_JOBS").pipe(
   Config.orElse(() => Config.Array(Name, "STUDIENBUCH_JOBS")),
   Config.withDefault(Name.literals),
 );
+
+const decodeTagged = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }));
+
+/** What failed in a job's run, such as `SqlError`, or `Defect` for a failure without a tag. */
+export const failureTag = (cause: Cause.Cause<unknown>) =>
+  cause.pipe(
+    Cause.squash,
+    decodeTagged,
+    Option.match({
+      onNone: () => "Defect",
+      onSome: ({ _tag }) => _tag,
+    }),
+  );
 
 /** Notes that `name` ran now, for readiness. */
 export const recordRun = Effect.fn("Jobs.recordRun")(function* (name: Name) {

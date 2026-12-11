@@ -1,0 +1,281 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { describe, expect, it, layer } from "@effect/vitest";
+import { CivilTime, Inactivity } from "@stu/core";
+import { Ports } from "@stu/sync/server";
+import { Postgres18 } from "@stu/sync/testing";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Headers from "effect/http/Headers";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as SqlClient from "effect/sql/SqlClient";
+import { Auth } from "../auth/Auth.ts";
+import { DemoAccounts } from "../demo/DemoAccounts.ts";
+import { Seed } from "../demo/Seed.ts";
+import { Deployment } from "../infra/config/Deployment.ts";
+import { Database } from "../infra/database/Database.ts";
+import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
+import { Mail } from "../infra/mail/Mail.ts";
+import { InactiveAccounts } from "./InactiveAccounts.ts";
+
+/** A date written out, such as "2026-07-10", as the sweep reads it at noon that day. */
+const day = (iso: string) => Inactivity.dateAt(Date.parse(`${iso}T12:00:00Z`));
+
+const standing = (fields: {
+  readonly activeOn: string;
+  readonly warnedFor?: string;
+  readonly email?: string;
+}): InactiveAccounts.Standing => ({
+  account: "someone",
+  activeOn: day(fields.activeOn),
+  warnedFor: Option.map(Option.fromNullishOr(fields.warnedFor), day),
+  email: Option.fromNullishOr(fields.email),
+});
+
+/** The step on `today` as text: "Wait", "Delete", or "Warn for <deletion day>". */
+const stepOn = (of: InactiveAccounts.Standing, today: string) => {
+  const next = InactiveAccounts.step(of, day(today));
+
+  return next._tag === "Warn" ? `Warn for ${CivilTime.format(next.deletion)}` : next._tag;
+};
+
+describe("InactiveAccounts.step", () => {
+  it("deletes an account without an address on the day 13 months after its last day", () => {
+    const quiet = standing({ activeOn: "2025-12-03" });
+
+    expect(
+      ["2026-12-03", "2027-01-02", "2027-01-03", "2027-02-01"].map((today) => stepOn(quiet, today)),
+    ).toEqual(["Wait", "Wait", "Delete", "Delete"]);
+  });
+
+  it("mails an address 30 days ahead, and deletes on the day the mail named", () => {
+    const address = { activeOn: "2025-12-03", email: "tom@example.org" };
+    const mailed = standing({ ...address, warnedFor: "2027-01-03" });
+
+    expect({
+      before: stepOn(standing(address), "2026-12-03"),
+      warningDay: stepOn(standing(address), "2026-12-04"),
+      // The sweep missed its days: the mail still gives 30 of them.
+      late: stepOn(standing(address), "2027-01-10"),
+      mailed: ["2026-12-05", "2027-01-02", "2027-01-03"].map((today) => stepOn(mailed, today)),
+      mailedLate: stepOn(standing({ ...address, warnedFor: "2027-02-09" }), "2027-01-10"),
+    }).toEqual({
+      before: "Wait",
+      warningDay: "Warn for 2027-01-03",
+      late: "Warn for 2027-02-09",
+      mailed: ["Wait", "Wait", "Delete"],
+      mailedLate: "Wait",
+    });
+  });
+
+  it("forgets a mail once the account was used after it", () => {
+    // Warned for 3 January 2027, then signed in on 20 December 2026.
+    const back = standing({
+      activeOn: "2026-12-20",
+      warnedFor: "2027-01-03",
+      email: "tom@example.org",
+    });
+
+    // Its old day passes, and the mail for its new one goes 30 days before that.
+    expect(["2027-01-03", "2027-12-20", "2027-12-21"].map((today) => stepOn(back, today))).toEqual([
+      "Wait",
+      "Wait",
+      "Warn for 2028-01-20",
+    ]);
+  });
+});
+
+/** Every mail the sweep hands to `Mail`. */
+class Outbox extends Context.Service<Outbox, Queue.Queue<Mail.Message>>()(
+  "@stu/server/account/InactiveAccounts.test/Outbox",
+) {}
+
+const outbox = Layer.effect(Mail.Service)(
+  Effect.map(Outbox, (queue) =>
+    Mail.Service.of({ send: (message) => Queue.offer(queue, message) }),
+  ),
+).pipe(Layer.provideMerge(Layer.effect(Outbox)(Queue.unbounded<Mail.Message>())));
+
+/** Better Auth and its session resolver on a database the demo seed filled. */
+const server = Layer.unwrap(
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{ readonly name: string }>`select current_database() as name`;
+    const socket = encodeURIComponent(Postgres18.socket ?? "");
+
+    const env = {
+      STUDIENBUCH_ENVIRONMENT: "development",
+      DATABASE_URL: `postgresql://postgres@localhost/${row?.name}?host=${socket}`,
+      PUBLIC_URL: "http://localhost:3000",
+      AUTH_SECRET: "a test secret that is long enough for Better Auth",
+      PASSKEY_RP_ID: "localhost",
+      MAIL_URL: "capture:",
+      MAIL_FROM: "Studienbuch <studienbuch@localhost>",
+      DEMO_KEY_SEED: "a demo key seed that is long enough for the tests",
+      DEMO_PASSWORD: "a review password long enough",
+    };
+
+    yield* Seed.run.pipe(
+      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+      Effect.provideService(Deployment.Current, { revision: "test", environment: "development" }),
+    );
+
+    return Auth.layer.pipe(
+      Layer.provideMerge(outbox),
+      Layer.provideMerge(Database.layer),
+      Layer.provideMerge(Deployment.layer),
+      Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+    );
+  }),
+).pipe(
+  Layer.provide([DatabaseTesting.prepared, DemoAccounts.seeding]),
+  Layer.provideMerge(NodeServices.layer),
+);
+
+const bearer = (token: string) => Headers.fromInput({ authorization: `Bearer ${token}` });
+
+const activeOn = (account: string) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    Effect.map(
+      sql<{ readonly activeOn: string }>`
+        select active_on::text as "activeOn" from account_activity where account_id = ${account}
+      `,
+      ([row]) => row?.activeOn,
+    ),
+  );
+
+const exists = (account: string) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    Effect.map(sql`select 1 from auth_user where id = ${account}`, (rows) => rows.length === 1),
+  );
+
+describe.skipIf(Postgres18.socket === null)("Inactive accounts on PostgreSQL 18", () => {
+  // The live clock: a sign-in and a sync note the real day.
+  layer(server, { excludeTestServices: true })((it) => {
+    it.effect("a sign-in or a sync before the day keeps the account, and on the day it goes", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const auth = yield* Auth.Service;
+        const resolver = yield* Ports.SessionResolver;
+
+        const today = (yield* DateTime.now).pipe(
+          DateTime.toEpochMillis,
+          Inactivity.dateAt,
+          CivilTime.format,
+        );
+
+        // Lena as a student without an address, whom only her devices warn.
+        yield* sql`update auth_user set "emailVerified" = false where id = 'demo-lena'`;
+        const token = yield* auth.signInDemo("demo-lena");
+        const signedIn = yield* activeOn("demo-lena");
+        yield* sql`delete from demo_account where account_id = 'demo-lena'`;
+
+        const lastSeen = (date: string) =>
+          sql`update account_activity set active_on = ${date}::date where account_id = 'demo-lena'`;
+
+        // Her last day was 10 June 2025, so she goes on 10 July 2026.
+        yield* lastSeen("2025-06-10");
+        const dayBefore = yield* InactiveAccounts.sweep(day("2026-07-09"));
+        const keptTheDayBefore = yield* exists("demo-lena");
+
+        // A sync checks her session the day before, as a connection does every few minutes.
+        yield* resolver.resolve(bearer(token));
+        const synced = yield* activeOn("demo-lena");
+        const afterSync = yield* InactiveAccounts.sweep(day("2026-07-10"));
+        const keptAfterSync = yield* exists("demo-lena");
+
+        // A sign-in counts as much. Tom stays a persona, which the sweep never deletes.
+        yield* sql`
+          insert into account_activity (account_id, active_on) values ('demo-tom', '2025-06-10')
+          on conflict (account_id) do update set active_on = excluded.active_on
+        `;
+        yield* auth.signInDemo("demo-tom");
+        const tomSignedIn = yield* activeOn("demo-tom");
+
+        yield* lastSeen("2025-06-10");
+        const onTheDay = yield* InactiveAccounts.sweep(day("2026-07-10"));
+
+        expect({
+          signedIn,
+          dayBefore,
+          keptTheDayBefore,
+          synced,
+          afterSync,
+          keptAfterSync,
+          tomSignedIn,
+          onTheDay,
+          gone: !(yield* exists("demo-lena")),
+          activity: yield* activeOn("demo-lena"),
+          sessions: yield* resolver.resolve(bearer(token)),
+          school: (yield* sql`select 1 from space where id = 'demo-schule'`).length,
+          tom: yield* exists("demo-tom"),
+        }).toEqual({
+          signedIn: today,
+          dayBefore: { deleted: 0, warned: 0, failed: 0 },
+          keptTheDayBefore: true,
+          synced: today,
+          afterSync: { deleted: 0, warned: 0, failed: 0 },
+          keptAfterSync: true,
+          tomSignedIn: today,
+          onTheDay: { deleted: 1, warned: 0, failed: 0 },
+          gone: true,
+          activity: undefined,
+          sessions: Option.none(),
+          school: 1,
+          tom: true,
+        });
+      }),
+    );
+
+    it.effect("mails a confirmed address once, 30 days before its day, and deletes then", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const mails = yield* Outbox;
+
+        yield* sql`delete from demo_account where account_id = 'demo-tom'`;
+        yield* sql`
+          insert into account_activity (account_id, active_on) values ('demo-tom', '2025-06-10')
+          on conflict (account_id) do update set active_on = excluded.active_on, warned_for = null
+        `;
+
+        const before = yield* InactiveAccounts.sweep(day("2026-06-09"));
+        const warningDay = yield* InactiveAccounts.sweep(day("2026-06-10"));
+        const mail = yield* Queue.take(mails);
+        const nextDay = yield* InactiveAccounts.sweep(day("2026-06-11"));
+        const dayBefore = yield* InactiveAccounts.sweep(day("2026-07-09"));
+        const onTheDay = yield* InactiveAccounts.sweep(day("2026-07-10"));
+
+        expect({
+          before,
+          warningDay,
+          mail: {
+            to: mail.to,
+            subject: mail.subject,
+            mentions: mail.text.includes("10. Juni 2025"),
+          },
+          nextDay,
+          dayBefore,
+          onTheDay,
+          more: yield* Queue.size(mails),
+          gone: !(yield* exists("demo-tom")),
+        }).toEqual({
+          before: { deleted: 0, warned: 0, failed: 0 },
+          warningDay: { deleted: 0, warned: 1, failed: 0 },
+          mail: {
+            to: "tom@demo.studienbuch.app",
+            subject: "Dein Studienbuch-Konto wird am 10. Juli 2026 gelöscht",
+            mentions: true,
+          },
+          nextDay: { deleted: 0, warned: 0, failed: 0 },
+          dayBefore: { deleted: 0, warned: 0, failed: 0 },
+          onTheDay: { deleted: 1, warned: 0, failed: 0 },
+          more: 0,
+          gone: true,
+        });
+      }),
+    );
+  });
+});

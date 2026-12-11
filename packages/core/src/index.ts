@@ -1,3 +1,5 @@
+export { Inactivity } from "./account/Inactivity.ts";
+
 export { CivilTime } from "./civil-time/CivilTime.ts";
 
 export { Grade } from "./grades/Grade.ts";

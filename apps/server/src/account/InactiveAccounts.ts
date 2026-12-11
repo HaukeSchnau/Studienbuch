@@ -1,0 +1,380 @@
+/**
+ * D97 Q6 on the server, as the privacy notice's "Speicherdauer" states it: the day each account last
+ * signed in or used its session, and a daily sweep that mails an address 30 days ahead and deletes
+ * the account through `Deletion.run` on its day. Devices warn from their own last pull instead.
+ */
+import { CivilTime, Inactivity, School } from "@stu/core";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as ClusterCron from "effect/cluster/ClusterCron";
+import * as Console from "effect/Console";
+import * as Cron from "effect/Cron";
+import * as Data from "effect/Data";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import { DemoAccounts } from "../demo/DemoAccounts.ts";
+import { Jobs } from "../infra/jobs/Jobs.ts";
+import { Mail } from "../infra/mail/Mail.ts";
+import { Deletion } from "./Deletion.ts";
+
+export * as InactiveAccounts from "./InactiveAccounts.ts";
+
+const decodeDate = Schema.decodeUnknownOption(CivilTime.PlainDate);
+
+/**
+ * Notes that the account signed in or used its session today. A day already noted writes nothing,
+ * so the row changes at most once a day.
+ */
+export const seen = Effect.fn("InactiveAccounts.seen")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const today = Inactivity.dateAt(DateTime.toEpochMillis(yield* DateTime.now));
+
+  yield* sql`
+    insert into account_activity (account_id, active_on)
+    values (${account}, ${CivilTime.format(today)}::date)
+    on conflict (account_id) do update set active_on = excluded.active_on
+    where account_activity.active_on < excluded.active_on
+  `;
+});
+
+/** What the sweep knows of an account. */
+export const Standing = Schema.Struct({
+  account: Schema.String,
+  /** Its last sign-in or sync, or the day it was created if it never had a session. */
+  activeOn: CivilTime.PlainDate,
+  warnedFor: Schema.OptionFromNullOr(CivilTime.PlainDate),
+  /** Its confirmed address. An account without one is warned on its devices only. */
+  email: Schema.OptionFromNullOr(Schema.String),
+});
+
+export type Standing = typeof Standing.Type;
+
+const decodeStandings = Schema.decodeUnknownEffect(Schema.Array(Standing));
+
+/** What the sweep does with an account today. */
+export type Step = Data.TaggedEnum<{
+  Wait: {};
+  Warn: { readonly to: string; readonly deletion: CivilTime.PlainDate };
+  Delete: {};
+}>;
+
+export const Step = Data.taggedEnum<Step>();
+
+const onOrAfter = (date: CivilTime.PlainDate, than: CivilTime.PlainDate) =>
+  CivilTime.order(date, than) >= 0;
+
+/** An account's deletion day as of a date, and whether a mail names it. */
+export interface Plan {
+  readonly deletion: CivilTime.PlainDate;
+  /** `unsent` for a mail still to go out, whose day `deletion` is if it goes that date. */
+  readonly mail: "no address" | "sent" | "unsent";
+}
+
+/**
+ * The rule's day for an account without an address. One with an address goes on the day its mail
+ * named, which a late mail moves on so it still gives 30 days. A mail from before the account's
+ * last day named an earlier day than the rule's, and no longer counts.
+ */
+export const plan = (standing: Standing, today: CivilTime.PlainDate): Plan => {
+  const due = Inactivity.deletionDay(standing.activeOn);
+
+  if (Option.isNone(standing.email)) return { deletion: due, mail: "no address" };
+
+  const warned = Option.filter(standing.warnedFor, (day) => onOrAfter(day, due));
+
+  if (Option.isSome(warned)) return { deletion: warned.value, mail: "sent" };
+
+  const earliest = CivilTime.addDays(today, Inactivity.warningDays);
+
+  return { deletion: onOrAfter(due, earliest) ? due : earliest, mail: "unsent" };
+};
+
+/** A deletion on its day once nothing more is to be mailed, and a mail from its warning day. */
+export const step = (standing: Standing, today: CivilTime.PlainDate): Step => {
+  const { deletion, mail } = plan(standing, today);
+
+  if (mail !== "unsent") return onOrAfter(today, deletion) ? Step.Delete() : Step.Wait();
+
+  return Option.match(standing.email, {
+    onNone: () => Step.Wait(),
+    onSome: (to) =>
+      onOrAfter(today, Inactivity.warningDay(deletion)) ? Step.Warn({ to, deletion }) : Step.Wait(),
+  });
+};
+
+/**
+ * The accounts last seen on `latest` or before. An account without a row is dated by its creation,
+ * as a sign-up that never confirmed its address is. Only a confirmed address counts.
+ */
+const standings = Effect.fn("InactiveAccounts.standings")(function* (
+  latest: CivilTime.PlainDate,
+  account?: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql`
+    select account, active_on::text as "activeOn", warned_for::text as "warnedFor", email
+    from (
+      select u.id as account,
+        coalesce(a.active_on, (u."createdAt" at time zone ${School.defaultTimeZone})::date) as active_on,
+        a.warned_for,
+        case when u."emailVerified" then u.email end as email
+      from auth_user u left join account_activity a on a.account_id = u.id
+      where ${account === undefined ? sql`true` : sql`u.id = ${account}`}
+    ) s
+    where active_on <= ${CivilTime.format(latest)}::date
+    order by account
+  `;
+
+  return yield* decodeStandings(rows);
+});
+
+/**
+ * The latest last day of an account that may go or be warned by `day`. A deletion more than a month
+ * after it needs nothing, and two months leave room for the shortest. `plan` decides each account.
+ */
+const latestLastDay = (day: CivilTime.PlainDate) =>
+  CivilTime.addMonths(day, -(Inactivity.months - 2));
+
+/** A sign-in or a sync came before the deletion took the account's lock, so the account stays. */
+export class Kept extends Schema.TaggedError<Kept, { readonly brand: unique symbol }>()(
+  "InactiveAccounts.Kept",
+  {},
+) {}
+
+/**
+ * Under the deletion's account lock: the account's row, locked against a sign-in or a sync noting
+ * its day, still says it goes today. A sign-in that came first keeps the account.
+ */
+const stillDue = Effect.fn("InactiveAccounts.stillDue")(function* (
+  account: string,
+  today: CivilTime.PlainDate,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`select 1 from account_activity where account_id = ${account} for update`;
+  const [standing] = yield* standings(today, account);
+
+  if (standing === undefined || step(standing, today)._tag !== "Delete") {
+    return yield* Kept.make();
+  }
+});
+
+const writtenDate = new Intl.DateTimeFormat("de-DE", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** "3. Dezember 2025" */
+const written = (date: CivilTime.PlainDate) =>
+  writtenDate.format(Date.UTC(date.year, date.month - 1, date.day));
+
+/** The warning mail, in the words the legal thread approved on 11.12.2026. */
+export const warningMail = (
+  to: string,
+  lastDay: CivilTime.PlainDate,
+  deletion: CivilTime.PlainDate,
+): Mail.Message => ({
+  to,
+  subject: `Dein Studienbuch-Konto wird am ${written(deletion)} gelöscht`,
+  text: [
+    "Hallo,",
+    "",
+    `seit dem ${written(lastDay)} hat sich kein Gerät mehr mit deinem Studienbuch-Konto angemeldet oder abgeglichen. Ein Konto, mit dem sich ${Inactivity.months} Monate lang kein Gerät angemeldet oder abgeglichen hat, löschen wir mit allen Einträgen von unseren Servern. Dein Konto löschen wir deshalb am ${written(deletion)}.`,
+    "",
+    "Wenn du es behalten möchtest, öffne Studienbuch vorher mit Internetverbindung auf einem deiner Geräte und melde dich an, falls die App danach fragt. Dann bleibt alles, wie es ist.",
+    "",
+    "Wenn du dein Konto nicht mehr brauchst, musst du nichts tun.",
+  ].join("\n"),
+});
+
+type Outcome = "deleted" | "kept" | "warned" | "failed" | "skipped";
+
+/** Takes the account's step, and answers what came of it. Logs carry its id and tags only. */
+const apply = Effect.fn("InactiveAccounts.apply")(function* (
+  standing: Standing,
+  today: CivilTime.PlainDate,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const next = step(standing, today);
+  const { account } = standing;
+
+  if (next._tag === "Wait") return "skipped" satisfies Outcome;
+
+  // Every tester shares the personas (D98), so none goes for being quiet.
+  if (yield* DemoAccounts.isDemo(account)) return "skipped" satisfies Outcome;
+
+  if (next._tag === "Delete") {
+    return yield* Deletion.run(account, stillDue(account, today)).pipe(
+      Effect.as<Outcome>("deleted"),
+      Effect.catchTags({ "InactiveAccounts.Kept": () => Effect.succeed<Outcome>("kept") }),
+    );
+  }
+
+  const mail = yield* Mail.Service;
+
+  yield* mail.send(warningMail(next.to, standing.activeOn, next.deletion));
+
+  // An account that never had a session gets its row here, dated as the sweep read it.
+  yield* sql`
+    insert into account_activity (account_id, active_on, warned_for)
+    values (${account}, ${CivilTime.format(standing.activeOn)}::date,
+      ${CivilTime.format(next.deletion)}::date)
+    on conflict (account_id) do update set warned_for = excluded.warned_for
+  `;
+
+  return "warned" satisfies Outcome;
+});
+
+/** Takes every account's step for `today`. One that fails leaves the rest, and tries again tomorrow. */
+export const sweep = Effect.fn("InactiveAccounts.sweep")(function* (today: CivilTime.PlainDate) {
+  const counts = { deleted: 0, warned: 0, failed: 0 };
+
+  for (const standing of yield* standings(latestLastDay(today))) {
+    const outcome = yield* apply(standing, today).pipe(
+      Effect.catchCause((cause) =>
+        Effect.as(
+          Effect.logWarning(
+            "An inactive account's step failed, and its next date tries again",
+          ).pipe(
+            Effect.annotateLogs({ account: standing.account, failure: Jobs.failureTag(cause) }),
+          ),
+          "failed" satisfies Outcome,
+        ),
+      ),
+    );
+
+    if (outcome === "deleted" || outcome === "warned" || outcome === "failed") counts[outcome]++;
+  }
+
+  return counts;
+});
+
+/** The hour of the day the sweep runs (`School.dailyDue`), so its mail arrives in the morning. */
+export const hour = 9;
+
+/** Runs today's sweep once it's due, and records its counts, or the tag of what failed. */
+export const sweepDue = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* DateTime.now;
+
+  const [last] = yield* sql<{ readonly sweptOn: string }>`
+    select swept_on::text as "sweptOn" from inactivity_sweep order by swept_on desc limit 1
+  `;
+
+  const lastRun = Option.flatMap(Option.fromNullishOr(last), ({ sweptOn }) => decodeDate(sweptOn));
+
+  if (!School.dailyDue(undefined, DateTime.toEpochMillis(now), hour, lastRun)) return;
+
+  const today = Inactivity.dateAt(DateTime.toEpochMillis(now));
+
+  const outcome = yield* sweep(today).pipe(
+    Effect.map((counts) => ({ ...counts, failure: null })),
+    Effect.catchCause((cause) =>
+      Effect.succeed({
+        deleted: null,
+        warned: null,
+        failed: null,
+        failure: Jobs.failureTag(cause),
+      }),
+    ),
+  );
+
+  yield* sql`
+    insert into inactivity_sweep (swept_on, swept_at, deleted, warned, failed, failure)
+    values (${CivilTime.format(today)}::date, ${DateTime.toDateUtc(now)}, ${outcome.deleted},
+      ${outcome.warned}, ${outcome.failed}, ${outcome.failure})
+    on conflict (swept_on) do update set swept_at = excluded.swept_at, deleted = excluded.deleted,
+      warned = excluded.warned, failed = excluded.failed, failure = excluded.failure
+  `;
+
+  yield* (
+    outcome.failure === null
+      ? Effect.logInfo("Swept inactive accounts")
+      : Effect.logWarning("The inactive accounts' sweep failed, and the next date tries again")
+  ).pipe(Effect.annotateLogs(outcome));
+}).pipe(Effect.orDie);
+
+/** The hourly slot that runs `sweepDue`. */
+export const layer = ClusterCron.make({
+  name: "inactive-accounts",
+  cron: Cron.parseUnsafe("0 * * * *", "UTC"),
+  // One executor for every slot, so a slot replayed after a restart never overlaps a fresh one.
+  calculateNextRunFromPrevious: true,
+  execute: sweepDue.pipe(Effect.andThen(Jobs.recordRun("inactive-accounts"))),
+});
+
+const iso = (date: Date) => DateTime.formatIso(DateTime.fromDateUnsafe(date));
+
+/**
+ * The last sweeps by their counts, and each account the sweep deletes within `days` from today, by
+ * id with its day and its mail. Demo accounts never go, so none shows.
+ */
+export const report = Effect.fn("InactiveAccounts.report")(function* (days: number) {
+  const sql = yield* SqlClient.SqlClient;
+  const today = Inactivity.dateAt(DateTime.toEpochMillis(yield* DateTime.now));
+  const until = CivilTime.addDays(today, days);
+
+  const sweeps = yield* sql<{
+    readonly sweptOn: string;
+    readonly sweptAt: Date;
+    readonly deleted: number | null;
+    readonly warned: number | null;
+    readonly failed: number | null;
+    readonly failure: string | null;
+  }>`
+    select swept_on::text as "sweptOn", swept_at as "sweptAt", deleted, warned, failed, failure
+    from inactivity_sweep order by swept_on desc limit 7
+  `;
+
+  const planned: Array<{ readonly account: string } & Plan> = [];
+
+  for (const standing of yield* standings(latestLastDay(until))) {
+    const next = plan(standing, today);
+
+    if (onOrAfter(until, next.deletion) && !(yield* DemoAccounts.isDemo(standing.account))) {
+      planned.push({ account: standing.account, ...next });
+    }
+  }
+
+  planned.sort((a, b) => CivilTime.order(a.deletion, b.deletion));
+
+  return [
+    ...(sweeps.length === 0
+      ? ["last sweeps  none"]
+      : [
+          "last sweeps",
+          ...sweeps.map((sweep) =>
+            sweep.failure === null
+              ? `  ${sweep.sweptOn} at ${iso(sweep.sweptAt)}: ${sweep.deleted ?? 0} deleted, ${sweep.warned ?? 0} warned, ${sweep.failed ?? 0} failed`
+              : `  ${sweep.sweptOn} at ${iso(sweep.sweptAt)}: failed with ${sweep.failure}`,
+          ),
+        ]),
+    planned.length === 0
+      ? `deleted by ${CivilTime.format(until)}  none`
+      : `deleted by ${CivilTime.format(until)}  ${planned.length}`,
+    ...planned.map(
+      (account) =>
+        `  ${CivilTime.format(account.deletion)} ${account.account}, mail ${account.mail}`,
+    ),
+  ];
+});
+
+const days = Flag.Int("days").pipe(
+  Flag.withDefault(Inactivity.warningDays),
+  Flag.withDescription("How many days ahead to list the accounts the sweep deletes"),
+);
+
+export const command = Command.make("accounts").pipe(
+  Command.withDescription("Accounts and their deletion after 13 months without a sign-in or sync"),
+  Command.withSubcommands([
+    Command.make("inactive", { days }, (flags) =>
+      Effect.flatMap(report(flags.days), (lines) => Console.log(lines.join("\n"))),
+    ).pipe(Command.withDescription("The last sweeps, and the accounts it deletes within --days")),
+  ]),
+);
