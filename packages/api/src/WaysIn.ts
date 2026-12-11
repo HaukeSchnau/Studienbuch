@@ -1,0 +1,101 @@
+import * as Rpc from "effect/rpc/Rpc";
+import * as RpcGroup from "effect/rpc/RpcGroup";
+import * as Schema from "effect/Schema";
+import { Devices } from "./Devices.ts";
+import { Keys } from "./Keys.ts";
+
+// "Geräte und Schlüssel": every way into an account and its notebook, and removing some of them
+// with a renewal of the root key in one call (ADR 0043). The server answers ids, kinds and times.
+// A device's name is encrypted notebook content (`DeviceName`), and the device builds its rows
+// from the wrappers a renewal would seal to.
+
+export * as WaysIn from "./WaysIn.ts";
+
+/** A passkey of the account, as Better Auth keeps it. */
+export class Passkey extends Schema.Class<Passkey, { readonly brand: unique symbol }>(
+  "WaysIn.Passkey",
+)({
+  /** Better Auth's id of the passkey, which `remove` names. */
+  id: Schema.String,
+  /** The credential its notebook wrappers name (`Wrapper.Statement.credentialId`). */
+  credentialId: Schema.String,
+  /** The authenticator's AAGUID, which names a password manager. Apple's are all zeros. */
+  aaguid: Schema.NullOr(Schema.String),
+  /** WebAuthn's `singleDevice` or `multiDevice`. */
+  deviceType: Schema.String,
+  backedUp: Schema.Boolean,
+  /** How the authenticator is reached, such as `internal`, `hybrid` or `usb`. */
+  transports: Schema.Array(Schema.String),
+  createdAt: Schema.NullOr(Schema.DateTimeUtc),
+  /** When a new device last opened the notebook with it (`Keys.fetchSeals`). */
+  lastUsed: Schema.NullOr(Schema.DateTimeUtc),
+}) {}
+
+/** The account's Notfallkarte, beyond the wrappers `List.keys` lists. */
+export class Card extends Schema.Class<Card, { readonly brand: unique symbol }>("WaysIn.Card")({
+  /** Its login signs in, as the card of an account without an address does. */
+  signsIn: Schema.Boolean,
+  /** When a new device last opened the notebook with it (`Keys.fetchSeals`). */
+  lastUsed: Schema.NullOr(Schema.DateTimeUtc),
+}) {}
+
+/** The session that added one of the wrappers `List.keys` lists. */
+export class Added extends Schema.Class<Added, { readonly brand: unique symbol }>("WaysIn.Added")({
+  wrapperId: Schema.String,
+  /** It may have ended since. None for what the demo seed published. */
+  session: Schema.NullOr(Schema.String),
+}) {}
+
+/** Every way in, read in one snapshot with the key state a renewal is built from. */
+export class List extends Schema.Class<List, { readonly brand: unique symbol }>("WaysIn.List")({
+  /** The account's sessions that haven't expired, the oldest sign-in first. */
+  devices: Schema.Array(Devices.Device),
+  passkeys: Schema.Array(Passkey),
+  /** None while the account has neither a card login nor a card wrapper. */
+  card: Schema.NullOr(Card),
+  added: Schema.Array(Added),
+  keys: Keys.State,
+}) {}
+
+/**
+ * A chosen device, passkey or card isn't the account's any more: another removal, a sign-out or a
+ * new card came first. The device reads the list again.
+ */
+export class Gone extends Schema.TaggedError<Gone, { readonly brand: unique symbol }>()(
+  "WaysIn.Gone",
+  {},
+) {}
+
+/** An account without an address keeps at least one passkey or its card's login. */
+export class LastWayIn extends Schema.TaggedError<LastWayIn, { readonly brand: unique symbol }>()(
+  "WaysIn.LastWayIn",
+  {},
+) {}
+
+export const Rpcs = RpcGroup.make(
+  Rpc.make("WaysIn.list", { success: List, error: Keys.SignedOut }),
+  /**
+   * Ends sessions, deletes passkeys with their notebook wrappers and the card with its login, and
+   * renews the root key with `rotation`, in one transaction. A passkey or the card goes only with a
+   * rotation: what `keys` listed minus the removed ways in and every passkey link no kept device
+   * made. Without one, the renewal stays due for the next device that holds the key.
+   */
+  Rpc.make("WaysIn.remove", {
+    payload: {
+      sessions: Schema.Array(Schema.String),
+      /** By `Passkey.id`. */
+      passkeys: Schema.Array(Schema.String),
+      card: Schema.Boolean,
+      rotation: Schema.optional(Keys.Rotation),
+    },
+    error: Schema.Union([
+      Keys.SignedOut,
+      Keys.NotFresh,
+      Keys.Invalid,
+      Keys.Stale,
+      Devices.DemoAccount,
+      Gone,
+      LastWayIn,
+    ]),
+  }),
+);

@@ -141,18 +141,18 @@ const reservedRoutes = new Set([
 
 const passwordRoutes = new Set(["/sign-in/email", "/change-password"]);
 
-// Every tester and App Review share a demo account, so none of them may change its password or end
-// another device's session (D98). Signing out ends only the caller's own.
-const sharedRoutes = new Set([
-  "/change-password",
+// Routes the `before` hook refuses by the declared route, which `disabledPaths` can't name: it
+// compares the request's path, which may be spelled another way. The first two only ever end on
+// Better Auth's `/error` page. Passkeys and other devices' sessions go only through `WaysIn.remove`,
+// which counts the last way in under the account's lock and renews the root key (ADR 0043).
+const closedRoutes = new Set([
+  "/callback/:id",
+  "/reset-password/:token",
+  "/passkey/delete-passkey",
   "/revoke-session",
   "/revoke-sessions",
   "/revoke-other-sessions",
 ]);
-
-// Routes with a parameter, which `disabledPaths` can't name because it compares the request's path.
-// The `before` hook sees the declared route. Both only ever end on Better Auth's `/error` page.
-const closedRoutes = new Set(["/callback/:id", "/reset-password/:token"]);
 
 /** Better Auth's configuration without its database. `AuthTables.test.ts` reads its tables. */
 export const options = (settings: Settings, callbacks: Callbacks) =>
@@ -237,14 +237,14 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
           return Promise.reject(new APIError("NOT_FOUND"));
         }
 
-        if (sharedRoutes.has(context.path)) {
+        // Every tester and App Review share a demo account, so none of them may change its
+        // password (D98).
+        if (context.path === "/change-password") {
           return callbacks.isDemo(context.headers).then((demo) =>
             demo
               ? // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
                 Promise.reject(APIError.from("FORBIDDEN", demoRefused))
-              : context.path === "/change-password"
-                ? { context: { body: { ...context.body, revokeOtherSessions: true } } }
-                : undefined,
+              : { context: { body: { ...context.body, revokeOtherSessions: true } } },
           );
         }
 

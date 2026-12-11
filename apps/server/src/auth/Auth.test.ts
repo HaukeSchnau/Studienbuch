@@ -999,7 +999,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
         }),
       );
 
-      it.effect("reports every session that signing out everywhere ends, past a hundred", () =>
+      it.effect("reports every session a new password ends, past a hundred", () =>
         Effect.gen(function* () {
           const db = yield* Database.Drizzle;
           const resolver = yield* Ports.SessionResolver;
@@ -1019,7 +1019,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           );
 
           const revoked = yield* revocations(101);
-          const answer = yield* call("POST", "/revoke-sessions", { body: {}, token });
+
+          const answer = yield* call("POST", "/change-password", {
+            token,
+            body: { currentPassword: password, newPassword: "noch-laenger-456" },
+          });
 
           assert.strictEqual(answer.status, 200);
           assert.strictEqual(new Set(yield* Fiber.join(revoked)).size, 101);
@@ -1101,7 +1105,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
       );
 
       // Every tester and App Review share a persona, so none of them may lock out the others (D98).
-      it.effect("keeps a demo account's password and every other device's session", () =>
+      it.effect("keeps a demo account's password", () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const resolver = yield* Ports.SessionResolver;
@@ -1109,16 +1113,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           const first = yield* signUp(email);
           const second = yield* call("POST", "/sign-in/email", { body: { email, password } });
           const user = yield* userOf(email);
-          const other = yield* resolver.resolve(bearer(second.token ?? ""));
-
-          const [raw] = yield* sql<{ readonly token: string }>`
-            select token from auth_session
-            where id = ${Option.getOrElse(
-              Option.map(other, (found) => found.sessionId),
-              () => "",
-            )}
-          `;
-
           // A code mailed before the account became one counts as little as any other.
           yield* call("POST", "/email-otp/request-password-reset", { body: { email } });
           const code = yield* resetCodeFor(email);
@@ -1131,9 +1125,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 token: first,
                 body: { currentPassword: password, newPassword: "noch-laenger-456" },
               }),
-              call("POST", "/revoke-session", { token: first, body: { token: raw?.token ?? "" } }),
-              call("POST", "/revoke-sessions", { token: first, body: {} }),
-              call("POST", "/revoke-other-sessions", { token: first, body: {} }),
             ],
             (answer) => Effect.map(answer, ({ status, json }) => ({ status, json })),
             { concurrency: 1 },
@@ -2700,31 +2691,45 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             );
           }),
       );
-      it.effect("keeps an account without an address from deleting its last way in", () =>
+      // Passkeys and other devices' sessions go only through `WaysIn.remove`, which counts the last
+      // way in under the account's lock and renews the root key (ADR 0043).
+      it.effect("deletes no passkey and ends no other device's session through Better Auth", () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
+          const resolver = yield* Ports.SessionResolver;
           const code = yield* freshCode;
           const { registered } = yield* passkeySignUp(yield* code.reserve);
-          const token = registered.token;
+          const token = registered.token ?? "";
           const account = Option.getOrElse(yield* accountOf(token), () => "");
+          // A card that signs in, so deleting the passkey wouldn't leave the account without one.
+          yield* sql.withTransaction(CardLogins.replace(account, loginOf(9), ""));
 
           const [passkey] = yield* sql<{ readonly id: string }>`
             select id from auth_passkey where "userId" = ${account}
           `;
 
-          const remove = call("POST", "/passkey/delete-passkey", {
-            token,
-            body: { id: passkey?.id },
-          });
+          const answers = yield* Effect.forEach(
+            [
+              call("POST", "/passkey/delete-passkey", { token, body: { id: passkey?.id } }),
+              call("POST", "/revoke-session", { token, body: { token: "other" } }),
+              call("POST", "/revoke-sessions", { token, body: {} }),
+              call("POST", "/revoke-other-sessions", { token, body: {} }),
+            ],
+            (answer) => Effect.map(answer, ({ status }) => status),
+            { concurrency: 1 },
+          );
 
-          const last = yield* remove;
-
-          yield* sql.withTransaction(CardLogins.replace(account, loginOf(9), ""));
-          const withCard = yield* remove;
+          const [left] = yield* sql<{ readonly count: number }>`
+            select count(*)::int as count from auth_passkey where "userId" = ${account}
+          `;
 
           assert.deepStrictEqual(
-            [last.status, yield* decodeCode(last.json), withCard.status],
-            [400, { code: Accounts.lastWayIn }, 200],
+            {
+              answers,
+              passkeys: left?.count,
+              signedIn: Option.isSome(yield* resolver.resolve(bearer(token))),
+            },
+            { answers: [404, 404, 404, 404], passkeys: 1, signedIn: true },
           );
         }),
       );

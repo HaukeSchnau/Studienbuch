@@ -11,7 +11,6 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
-import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -28,130 +27,24 @@ import { SignedInDevices } from "../account/SignedInDevices.ts";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { SchoolTesting } from "../school/SchoolTesting.ts";
 import { KeyStore } from "./KeyStore.ts";
+import { KeyStoreTesting } from "./KeyStoreTesting.ts";
 
-const secret = (fill: number, length = 32) => Redacted.make(new Uint8Array(length).fill(fill));
-
-/** An account's generation 0 from a fixed root key, and its device wrapper. */
-const firstDevice = (account: string, fill: number) =>
-  Effect.gen(function* () {
-    const keys = yield* AccountKey.derive(secret(fill), account, 0);
-    const record = yield* AccountKey.record(keys, "first");
-
-    const device = yield* Wrapper.create(
-      { id: `${account}-device`, kind: "device", place: "", credentialId: "" },
-      secret(fill + 1),
-      keys,
-    );
-
-    return { keys, record, device: Keys.Sealed.make(device) };
-  });
-
-const device = (id: string, fill: number, keys: AccountKey.Keys) =>
-  Effect.map(
-    Wrapper.create({ id, kind: "device", place: "", credentialId: "" }, secret(fill), keys),
-    (created) => Keys.Sealed.make(created),
-  );
+const {
+  cardFrom,
+  device,
+  firstDevice,
+  loginOf,
+  passkey,
+  renewal,
+  sealedNotebook,
+  secret,
+  signedIn,
+  withoutAddress,
+} = KeyStoreTesting;
 
 const recordJson = Schema.encodeEffect(
   Schema.fromJsonString(Schema.toCodecJson(AccountKey.Record)),
 );
-
-const boxJson = Schema.encodeEffect(Schema.fromJsonString(Schema.toCodecJson(SpaceKey.KeyBox)));
-
-/**
- * A notebook of `account`'s with key epoch 0, as the sync server stores it once sealed: by
- * default the account owns it and its first sealed write left a key box signed by `keys`.
- */
-const sealedNotebook = (
-  account: string,
-  keys: AccountKey.Keys,
-  record: AccountKey.Record,
-  { role = "owner", box = true }: { readonly role?: string; readonly box?: boolean } = {},
-) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const space = `nb-${account}-${role}`;
-    const key = yield* SpaceKey.generate;
-    const sealed = yield* SpaceKey.box(space, [{ epoch: 0, key }], record, keys);
-
-    yield* sql`insert into space (id, kind, version, key_epoch) values (${space}, 'notebook', 1, 0)`;
-    yield* sql`insert into space_member (space_id, account_id, role) values (${space}, ${account}, ${role})`;
-
-    if (box) {
-      yield* sql`
-        insert into sync_row (space_id, tbl, id, version, data)
-        values (${space}, '_key', ${`${account}:0`}, 1, ${yield* boxJson(sealed)}::jsonb)
-      `;
-    }
-
-    return { space, key };
-  });
-
-/** A passkey's wrapper, from the PRF output `fill` makes. */
-const passkey = (id: string, credentialId: string, fill: number, keys: AccountKey.Keys) =>
-  Effect.map(
-    Wrapper.create({ id, kind: "prf", place: "", credentialId }, secret(fill), keys),
-    (created) => Keys.Sealed.make(created),
-  );
-
-/**
- * What a device that holds `keys` and nothing else sends to renew them: the next generation, every
- * listed wrapper and `staged` card endorsed again and sealed to, and for each notebook a box at its
- * next epoch with a new key and its older ones, newest first.
- */
-const renewal = (
-  keys: AccountKey.Keys,
-  record: AccountKey.Record,
-  listed: ReadonlyArray<Keys.Listed>,
-  notebooks: ReadonlyArray<{ readonly space: string; readonly key: Redacted.Redacted<Uint8Array> }>,
-  staged: ReadonlyArray<Wrapper.Statement> = [],
-) =>
-  Effect.gen(function* () {
-    const next = yield* AccountKey.generate(keys.accountId, keys.generation + 1);
-    const nextRecord = yield* AccountKey.record(next, { keys, record });
-
-    const sealTo = (statements: ReadonlyArray<Wrapper.Statement>) =>
-      Effect.forEach(
-        statements,
-        (statement) =>
-          Effect.gen(function* () {
-            const kept = yield* Wrapper.reendorse(statement, record, next);
-
-            return Keys.Sealed.make({ statement: kept, seal: yield* Wrapper.seal(kept, next) });
-          }),
-        { concurrency: 1 },
-      );
-
-    const wrappers = yield* sealTo(listed.map(({ statement }) => statement));
-
-    const boxes = yield* Effect.forEach(
-      notebooks,
-      ({ space, key }) =>
-        Effect.flatMap(SpaceKey.generate, (fresh) =>
-          SpaceKey.box(
-            space,
-            [
-              { epoch: 1, key: fresh },
-              { epoch: 0, key },
-            ],
-            nextRecord,
-            next,
-          ),
-        ),
-      { concurrency: 1 },
-    );
-
-    return {
-      next,
-      record: nextRecord,
-      rotation: Keys.Rotation.make({
-        record: nextRecord,
-        wrappers,
-        boxes,
-        staged: yield* sealTo(staged),
-      }),
-    };
-  });
 
 const decodeBox = Schema.decodeUnknownEffect(Schema.toCodecJson(SpaceKey.KeyBox));
 
@@ -172,28 +65,6 @@ const card = (account: string, keys: AccountKey.Keys) =>
       keys,
     ),
     (created) => Keys.Sealed.make(created),
-  );
-
-/** Another Notfallkarte of the account, from the card `fill` makes, saved in `place`. */
-const cardFrom = (
-  id: string,
-  fill: number,
-  keys: AccountKey.Keys,
-  place: "card" | "passwordManager" = "card",
-) =>
-  Effect.map(
-    Wrapper.create({ id, kind: "code", place, credentialId: "" }, secret(fill, 16), keys),
-    (created) => Keys.Sealed.make(created),
-  );
-
-/** An account without an address, as a sign-up without one leaves it. */
-const withoutAddress = (id: string) =>
-  Effect.flatMap(
-    SqlClient.SqlClient,
-    (sql) => sql`
-      insert into auth_user (id, name, email, "emailVerified")
-      values (${id}, '', ${`${id}x9@konto.placeholder.invalid`}, false)
-    `,
   );
 
 /**
@@ -265,24 +136,6 @@ const cardAccount = (account: string, fill: number) =>
           KeyStore.addWrapper(account, session, wrapper, Option.some(login)),
         ),
     };
-  });
-
-/** A card's login as the device sends it: 32 bytes, base64url. */
-const loginOf = (fill: number) => Base64Url.encode(new Uint8Array(32).fill(fill));
-
-/** A session of the account that signed in `minutes` ago. */
-const signedIn = (account: string, minutes: number) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) => {
-    const id = `${account}-${minutes}`;
-
-    return Effect.as(
-      sql`
-        insert into auth_session (id, "expiresAt", token, "createdAt", "userId")
-        values (${id}, now() + interval '90 days', ${id}, now() - make_interval(mins => ${minutes}),
-          ${account})
-      `,
-      id,
-    );
   });
 
 const fetches = (account: string) =>
@@ -444,8 +297,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
       }),
     );
 
+    // ADR 0043: a thief who holds the old root key can't add a way in the renewal seals to.
     it.effect(
-      "takes a Notfallkarte only from a sign-in in the last ten minutes, a device wrapper from any",
+      "takes a passkey or Notfallkarte only from a sign-in in the last ten minutes and while no renewal is due, a device wrapper from any",
       () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -471,14 +325,49 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           yield* KeyStore.addWrapper("mia", old, laptop, Option.none());
           yield* KeyStore.addWrapper("mia", fresh, notfallkarte, Option.none());
 
+          yield* KeyStore.removed("mia");
+          const phone = yield* signedIn("mia", 2);
+
+          const due = {
+            passkey: reason(
+              yield* Effect.flip(
+                KeyStore.addWrapper(
+                  "mia",
+                  phone,
+                  yield* passkey("mia-prf", "cred", 52, mia.keys),
+                  Option.none(),
+                ),
+              ),
+            ),
+            newCard: reason(
+              yield* Effect.flip(
+                KeyStore.newCard(
+                  "mia",
+                  phone,
+                  yield* cardFrom("mia-card-2", 53, mia.keys),
+                  loginOf(53),
+                ),
+              ),
+            ),
+          };
+
+          yield* KeyStore.addWrapper(
+            "mia",
+            phone,
+            yield* device("mia-phone", 54, mia.keys),
+            Option.none(),
+          );
+
           expect({
             refused: refused._tag,
+            due,
             wrappers: (yield* KeyStore.state("mia")).wrappers.map(
               (wrapper) => wrapper.statement.id,
             ),
           }).toEqual({
             refused: "Keys.NotFresh",
-            wrappers: ["mia-device", "mia-laptop", "mia-card"],
+            due: { passkey: "Keys.Stale", newCard: "Keys.Stale" },
+            wrappers: ["mia-device", "mia-laptop", "mia-card", "mia-phone"],
           });
         }),
     );
@@ -1502,7 +1391,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          const staging = (account: string, fill: number) =>
+          // `restage`: "Kurz bestätigen" stages the card again from a fresh session before the removal,
+          // and signing out the session it replaced failed.
+          const staging = (account: string, fill: number, restage = false) =>
             Effect.gen(function* () {
               yield* withoutAddress(account);
               const first = yield* firstDevice(account, fill);
@@ -1517,6 +1408,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               yield* KeyStore.addWrapper(account, phone, old, Option.some(loginOf(fill + 2)));
               const card = yield* cardFrom(`${account}-card-2`, fill + 3, first.keys);
               yield* KeyStore.newCard(account, phone, card, loginOf(fill + 3));
+              const fresh = yield* signedIn(account, 3);
+
+              if (restage) yield* KeyStore.newCard(account, fresh, card, loginOf(fill + 3));
               yield* SignedInDevices.remove(account, laptop, tablet);
               const before = yield* KeyStore.state(account);
 
@@ -1533,7 +1427,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
                 update auth_session set "createdAt" = now() - interval '1 hour' where id = ${phone}
               `;
 
-              return { ...first, phone, laptop, card, before, renewed, later };
+              return { ...first, phone, laptop, fresh, card, before, renewed, later };
             });
 
           const kian = yield* staging("kian", 220);
@@ -1613,22 +1507,10 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             KeyStore.confirmCard("lotte", lotte.phone, loginOf(233)),
           );
 
-          // "Kurz bestätigen" stages Mats's card again from a fresh session, and signing out the
-          // session it replaced failed. The newer staging waits, and the renewal goes through.
-          const mats = yield* staging("mats", 240);
-          const fresh = yield* signedIn("mats", 3);
-          yield* KeyStore.newCard("mats", fresh, mats.card, loginOf(243));
-          const restaged = yield* KeyStore.state("mats");
-
-          const matsRenewed = yield* renewal(
-            mats.keys,
-            mats.record,
-            restaged.wrappers,
-            [],
-            restaged.staged,
-          );
-
-          yield* KeyStore.rotate("mats", mats.laptop, matsRenewed.rotation);
+          // Mats's card is staged twice. The newer staging waits, and the renewal goes through.
+          const mats = yield* staging("mats", 240, true);
+          const { fresh } = mats;
+          yield* KeyStore.rotate("mats", mats.laptop, mats.renewed.rotation);
 
           const superseded = yield* Effect.flip(
             KeyStore.confirmCard("mats", mats.phone, loginOf(243)),
@@ -1652,7 +1534,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               waiting: (yield* KeyStore.state("lotte")).staged.length,
             },
             mats: {
-              staged: restaged.staged.map((statement) => statement.id),
+              staged: mats.before.staged.map((statement) => statement.id),
               superseded: reason(superseded),
               signsIn: Option.isSome(yield* CardLogins.owner(loginOf(243))),
             },

@@ -135,14 +135,17 @@ export class Invalid extends Schema.TaggedError<Invalid, { readonly brand: uniqu
       "unstaged",
       // A renewal's key box isn't signed by its record, or seals another space's next epoch.
       "box",
+      // A removal (`WaysIn.remove`) names the asking device, nothing, or a passkey or the card
+      // without a renewal.
+      "removal",
     ]),
   },
 ) {}
 
 /**
- * The account has no key chain, or a newer generation than the wrapper was made for. For a
- * renewal: another one came first, or the wrappers, spaces or key epochs changed since the device
- * read them.
+ * The account has no key chain, or a newer generation than the wrapper was made for. For a new
+ * passkey or card wrapper: a renewal is due, which the device makes first. For a renewal: another
+ * one came first, or the wrappers, spaces or key epochs changed since the device read them.
  */
 export class Stale extends Schema.TaggedError<Stale, { readonly brand: unique symbol }>()(
   "Keys.Stale",
@@ -173,8 +176,8 @@ export const Rpcs = RpcGroup.make(
   }),
   /**
    * A device that holds the root key adds a wrapper at the newest generation: its own device
-   * wrapper after an unlock, or a passkey or Notfallkarte, which need a fresh sign-in. The card of
-   * an account without an address needs its `login` (`KeyStore.addWrapper`).
+   * wrapper after an unlock, or a passkey or Notfallkarte, which need a fresh sign-in and no renewal
+   * due. The card of an account without an address needs its `login` (`KeyStore.addWrapper`).
    */
   Rpc.make("Keys.addWrapper", {
     payload: { wrapper: Sealed, login: Schema.optional(Accounts.Login) },
@@ -184,7 +187,7 @@ export const Rpcs = RpcGroup.make(
    * "Notfallkarte erstellen". An email account's new card is `added` at once, as by `addWrapper`.
    * When an account without an address replaces its card, the new one is `staged`: it signs in
    * nowhere and retires nothing until the student typed it back and `Keys.confirmCard` sent it.
-   * Needs a fresh sign-in either way.
+   * Needs a fresh sign-in and no renewal due either way.
    */
   Rpc.make("Keys.newCard", {
     payload: { wrapper: Sealed, login: Accounts.Login },

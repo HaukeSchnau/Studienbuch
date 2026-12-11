@@ -62,9 +62,3 @@ export const cardSignInPath = "/sign-in/recovery-code";
 
 /** The one answer to a login that belongs to no account. */
 export const unknownCard = "UNKNOWN_RECOVERY_CODE";
-
-/**
- * The answer to removing the last passkey of an account without an address that has no card
- * login, which would leave it without a way in.
- */
-export const lastWayIn = "LAST_WAY_IN";

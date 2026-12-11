@@ -1,0 +1,175 @@
+/**
+ * Accounts, sessions and key material for tests of the key store and the removals that renew: a
+ * chain's first generation from fixed secrets, wrappers of every kind, a sealed notebook, and the
+ * renewal a device that holds the key sends.
+ */
+import { Keys } from "@stu/api/Keys";
+import { AccountKey, SpaceKey, Wrapper } from "@stu/e2ee";
+import * as Effect from "effect/Effect";
+import * as Base64Url from "effect/encoding/Base64Url";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+export * as KeyStoreTesting from "./KeyStoreTesting.ts";
+
+export const secret = (fill: number, length = 32) =>
+  Redacted.make(new Uint8Array(length).fill(fill));
+
+/** An account's generation 0 from a fixed root key, and its device wrapper. */
+export const firstDevice = Effect.fn("KeyStoreTesting.firstDevice")(function* (
+  account: string,
+  fill: number,
+) {
+  const keys = yield* AccountKey.derive(secret(fill), account, 0);
+  const record = yield* AccountKey.record(keys, "first");
+
+  const device = yield* Wrapper.create(
+    { id: `${account}-device`, kind: "device", place: "", credentialId: "" },
+    secret(fill + 1),
+    keys,
+  );
+
+  return { keys, record, device: Keys.Sealed.make(device) };
+});
+
+export const device = (id: string, fill: number, keys: AccountKey.Keys) =>
+  Effect.map(
+    Wrapper.create({ id, kind: "device", place: "", credentialId: "" }, secret(fill), keys),
+    (created) => Keys.Sealed.make(created),
+  );
+
+const boxJson = Schema.encodeEffect(Schema.fromJsonString(Schema.toCodecJson(SpaceKey.KeyBox)));
+
+/**
+ * A notebook of `account`'s with key epoch 0, as the sync server stores it once sealed: by
+ * default the account owns it and its first sealed write left a key box signed by `keys`.
+ */
+export const sealedNotebook = Effect.fn("KeyStoreTesting.sealedNotebook")(function* (
+  account: string,
+  keys: AccountKey.Keys,
+  record: AccountKey.Record,
+  { role = "owner", box = true }: { readonly role?: string; readonly box?: boolean } = {},
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const space = `nb-${account}-${role}`;
+  const key = yield* SpaceKey.generate;
+  const sealed = yield* SpaceKey.box(space, [{ epoch: 0, key }], record, keys);
+
+  yield* sql`insert into space (id, kind, version, key_epoch) values (${space}, 'notebook', 1, 0)`;
+  yield* sql`insert into space_member (space_id, account_id, role) values (${space}, ${account}, ${role})`;
+
+  if (box) {
+    yield* sql`
+      insert into sync_row (space_id, tbl, id, version, data)
+      values (${space}, '_key', ${`${account}:0`}, 1, ${yield* boxJson(sealed)}::jsonb)
+    `;
+  }
+
+  return { space, key };
+});
+
+/** A passkey's wrapper, from the PRF output `fill` makes. */
+export const passkey = (id: string, credentialId: string, fill: number, keys: AccountKey.Keys) =>
+  Effect.map(
+    Wrapper.create({ id, kind: "prf", place: "", credentialId }, secret(fill), keys),
+    (created) => Keys.Sealed.make(created),
+  );
+
+/**
+ * What a device that holds `keys` and nothing else sends to renew them: the next generation, every
+ * listed wrapper and `staged` card endorsed again and sealed to, and for each notebook a box at its
+ * next epoch with a new key and its older ones, newest first.
+ */
+export const renewal = Effect.fn("KeyStoreTesting.renewal")(function* (
+  keys: AccountKey.Keys,
+  record: AccountKey.Record,
+  listed: ReadonlyArray<Keys.Listed>,
+  notebooks: ReadonlyArray<{ readonly space: string; readonly key: Redacted.Redacted<Uint8Array> }>,
+  staged: ReadonlyArray<Wrapper.Statement> = [],
+) {
+  const next = yield* AccountKey.generate(keys.accountId, keys.generation + 1);
+  const nextRecord = yield* AccountKey.record(next, { keys, record });
+
+  const sealTo = (statements: ReadonlyArray<Wrapper.Statement>) =>
+    Effect.forEach(
+      statements,
+      (statement) =>
+        Effect.gen(function* () {
+          const kept = yield* Wrapper.reendorse(statement, record, next);
+
+          return Keys.Sealed.make({ statement: kept, seal: yield* Wrapper.seal(kept, next) });
+        }),
+      { concurrency: 1 },
+    );
+
+  const wrappers = yield* sealTo(listed.map(({ statement }) => statement));
+
+  const boxes = yield* Effect.forEach(
+    notebooks,
+    ({ space, key }) =>
+      Effect.flatMap(SpaceKey.generate, (fresh) =>
+        SpaceKey.box(
+          space,
+          [
+            { epoch: 1, key: fresh },
+            { epoch: 0, key },
+          ],
+          nextRecord,
+          next,
+        ),
+      ),
+    { concurrency: 1 },
+  );
+
+  return {
+    next,
+    record: nextRecord,
+    rotation: Keys.Rotation.make({
+      record: nextRecord,
+      wrappers,
+      boxes,
+      staged: yield* sealTo(staged),
+    }),
+  };
+});
+
+/** Another Notfallkarte of the account, from the card `fill` makes, saved in `place`. */
+export const cardFrom = (
+  id: string,
+  fill: number,
+  keys: AccountKey.Keys,
+  place: "card" | "passwordManager" = "card",
+) =>
+  Effect.map(
+    Wrapper.create({ id, kind: "code", place, credentialId: "" }, secret(fill, 16), keys),
+    (created) => Keys.Sealed.make(created),
+  );
+
+/** An account without an address, as a sign-up without one leaves it. */
+export const withoutAddress = (id: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`
+      insert into auth_user (id, name, email, "emailVerified")
+      values (${id}, '', ${`${id}x9@konto.placeholder.invalid`}, false)
+    `,
+  );
+
+/** A card's login as the device sends it: 32 bytes, base64url. */
+export const loginOf = (fill: number) => Base64Url.encode(new Uint8Array(32).fill(fill));
+
+/** A session of the account that signed in `minutes` ago. */
+export const signedIn = (account: string, minutes: number) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) => {
+    const id = `${account}-${minutes}`;
+
+    return Effect.as(
+      sql`
+        insert into auth_session (id, "expiresAt", token, "createdAt", "userId")
+        values (${id}, now() + interval '90 days', ${id}, now() - make_interval(mins => ${minutes}),
+          ${account})
+      `,
+      id,
+    );
+  });

@@ -70,11 +70,6 @@ const unknownCard = { code: Accounts.unknownCard, message: "No account has this 
 
 const invalidEmail = { code: "INVALID_EMAIL", message: "Invalid email" };
 
-const lastWayIn = {
-  code: Accounts.lastWayIn,
-  message: "An account without an address keeps a passkey or a card",
-};
-
 /** Better Auth's account for a new account without an address. Its name lives in the notebook. */
 const newUser = () => ({
   // A random id that isn't the account's, so the address says nothing.
@@ -114,8 +109,6 @@ const LoginBody = Schema.toStandardSchemaV1(Schema.Struct({ login: Accounts.Logi
 
 const decodeEmail = Schema.decodeUnknownOption(Schema.Struct({ email: Schema.String }));
 
-const decodePasskeyId = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
-
 const decodeCreated = Schema.decodeUnknownResult(
   Schema.Struct({ user: Schema.Struct({ id: Schema.String }) }),
 );
@@ -134,33 +127,6 @@ const reservationOf = (context: Headed) =>
  */
 const signingUp = (context: Headed) =>
   context.headers?.has("authorization") !== true && Option.isSome(reservationOf(context));
-
-/** Whether deleting the passkey leaves an account without an address with no way in. */
-const isLastWayIn = Effect.fn("WithoutAddress.isLastWayIn")(function* (passkey: string) {
-  const sql = yield* SqlClient.SqlClient;
-
-  const [row] = yield* sql<{
-    readonly account: string;
-    readonly others: number;
-    readonly card: boolean;
-  }>`
-    select p."userId" as account,
-      (select count(*)::int from auth_passkey o
-        where o."userId" = p."userId" and o.id <> p.id) as others,
-      exists (
-        select 1 from auth_account a
-        where a."userId" = p."userId" and a."providerId" = ${CardLogins.provider}
-      ) as card
-    from auth_passkey p where p.id = ${passkey}
-  `;
-
-  return (
-    row !== undefined &&
-    row.others === 0 &&
-    !row.card &&
-    !(yield* CardLogins.hasAddress(row.account))
-  );
-});
 
 /**
  * Better Auth's database in the transaction `run` runs in, so the rows it creates commit or roll
@@ -411,18 +377,6 @@ export const plugin = (callbacks: Callbacks) => {
     ),
   );
 
-  const deletingPasskey = createAuthMiddleware((ctx) =>
-    run(
-      Option.match(decodePasskeyId(ctx.body), {
-        onNone: () => Effect.void,
-        onSome: ({ id }) =>
-          Effect.flatMap(isLastWayIn(id), (last) =>
-            last ? refused("BAD_REQUEST", lastWayIn) : Effect.void,
-          ),
-      }),
-    ),
-  );
-
   const registered = createAuthMiddleware((ctx) => {
     const reservation = Option.getOrElse(reservationOf(ctx), () => "");
     const created = decodeCreated(ctx.context.returned);
@@ -446,10 +400,6 @@ export const plugin = (callbacks: Callbacks) => {
           handler: refusePlaceholder,
         },
         { matcher: (context) => registrationPaths.has(context.path ?? ""), handler: registering },
-        {
-          matcher: (context) => context.path === "/passkey/delete-passkey",
-          handler: deletingPasskey,
-        },
       ],
       after: [
         {
