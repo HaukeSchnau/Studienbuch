@@ -11,11 +11,12 @@ export const title = "Nicht übernommen";
 
 export const fallback = "Der Server hat die Änderung abgelehnt.";
 
+/** Under the sentence once "Nochmal versuchen" was refused again. */
+export const retryFailed = "Auch der neue Versuch wurde nicht übernommen.";
+
 // Every refusal a command can end with, so a new or renamed tag doesn't compile until it has its
 // sentence.
 const sentences = {
-  "Homework.CourseNotChosen":
-    "Dieser Kurs ist nicht mehr in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
   "Homework.NotFound": "Diese Hausaufgabe wurde auf einem anderen Gerät gelöscht.",
   "Grade.CourseNotChosen":
     "Dieser Kurs ist in diesem Halbjahr nicht in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
@@ -62,7 +63,13 @@ const sentences = {
     "Der Text enthält ein Zeichen, das sich nicht speichern lässt. Entfern es und versuch es noch einmal.",
 } as const satisfies Record<Studienbuch.RefusalTag, string>;
 
-const byTag: ReadonlyMap<string, string> = new Map(Object.entries(sentences));
+// Tags no command ends with any more, for the refusals a device still holds from before.
+const retired = {
+  "Homework.CourseNotChosen":
+    "Dieser Kurs ist nicht mehr in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
+};
+
+const byTag: ReadonlyMap<string, string> = new Map(Object.entries({ ...retired, ...sentences }));
 
 /** The sentence for a refusal's tag. */
 export const sentence = (reason: { readonly _tag: string }): string =>

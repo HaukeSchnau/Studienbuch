@@ -1893,7 +1893,7 @@ const WALK = {
     {
       at: "a-mutate", form: "plain", token: "Arbeitsblatt S. 42",
       title: "The mutator runs on the phone",
-      text: ["<code>sync.mutate</code> runs <code>Homework.create</code> from packages/core against the phone's SQLite. It checks that Mathe is one of her chosen courses; if not, it would refuse right here with <code>Homework.CourseNotChosen</code>.", "Homework is an encrypted table, so the command's mode is <code>Seal</code>: the phone's result is final."],
+      text: ["<code>sync.mutate</code> runs <code>Homework.create</code> from packages/core against the phone's SQLite. It inserts the row there. It doesn't check her course choice again, since the sheet offers only chosen courses and a choice the server refuses later mustn't take the homework with it.", "Homework is an encrypted table, so the command's mode is <code>Seal</code>: the phone's result is final."],
       where: ["packages/sync/src/client/SyncClient.ts", "packages/sync/src/client/SqliteTx.ts"],
       data: "Tx.insert(Homework, notebook, id, row)\nmode: Seal (the table is encrypted)",
     },
