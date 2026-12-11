@@ -15,7 +15,7 @@ import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { CourseHistoryState } from "./CourseHistoryState.ts";
 
 // A device that holds Lena's Kurswahlen, offline, writes the notebook's copy of each once, again
-// for a Kurswahl that changed, and holds back while a refused copy waits for her.
+// for a Kurswahl that changed, and not again for a copy the server refused.
 
 const accountId = "course-history-lena";
 
@@ -24,6 +24,10 @@ const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeHistory = DeviceSchema.decodeView(CourseHistory.Row);
 
 const encodeReason = Schema.encodeSync(Schema.fromJsonString(Refusal.NotAllowed));
+
+const encodeArgs = Schema.encodeSync(
+  Schema.fromJsonString(Schema.toCodecJson(CourseHistory.keep.args)),
+);
 
 const winter = { termId: "2026-1", gradeLevel: 11, classId: "11.2", courseIds: ["de", "ma"] };
 
@@ -56,7 +60,7 @@ const seed = Effect.gen(function* () {
 
 const terms = (copies: ReadonlyArray<CourseHistoryState.Copy>) => copies.map((each) => each.termId);
 
-it.effect("writes each Kurswahl's copy once, and none while a refused copy waits", () =>
+it.effect("writes each Kurswahl's copy once, and a refused copy not again", () =>
   Effect.gen(function* () {
     const registry = AtomRegistry.make();
     yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
@@ -99,30 +103,36 @@ it.effect("writes each Kurswahl's copy once, and none while a refused copy waits
 
     assert.deepStrictEqual<unknown>(history?.enrollments, [winter, summer]);
 
-    // Lena changes the winter's courses (Profil & Kurse bearbeiten), and the server refused a copy
-    // earlier: nothing goes out until she dismisses it.
+    // Lena changes the winter's courses (Profil & Kurse bearbeiten), and the server refuses that
+    // copy: it doesn't go out again, but her next change does.
+    const chooseWinter = (courseIds: ReadonlyArray<string>) =>
+      onEngine(
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) => sql`
+            update base_row set data = ${json({ ...winter, courseIds })}
+            where space = 'nb-lena' and id = '2026-1'
+          `,
+        ),
+      );
+
+    yield* chooseWinter(["ma"]);
+    const [changed] = yield* owed;
+
+    assert.isDefined(changed);
     yield* onEngine(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const changed = { ...winter, courseIds: ["ma"] };
-
-        yield* sql`
-          update base_row set data = ${json(changed)} where space = 'nb-lena' and id = '2026-1'
-        `;
-        yield* sql`
+      Effect.flatMap(
+        SqlClient.SqlClient,
+        (sql) => sql`
           insert into sync_rejected_command (client_id, mutation_id, name, version, args, at, reason)
-          values ('old-client', 1, ${CourseHistory.keep.name}, 1, '{}', 0,
+          values ('other-client', 1, ${CourseHistory.keep.name}, 1, ${encodeArgs(changed)}, 0,
             ${encodeReason(Refusal.NotAllowed.make({ space: "nb-lena" }))})
-        `;
-      }),
+        `,
+      ),
     );
-
     assert.deepStrictEqual(terms(yield* owed), []);
 
-    const [refused] = yield* onEngine(SyncClient.refusals.run());
-
-    assert.isDefined(refused);
-    yield* onEngine(Effect.flatMap(SyncClient.Service, (sync) => sync.dismiss(refused)));
+    yield* chooseWinter(["de"]);
     assert.deepStrictEqual(terms(yield* owed), ["2026-1"]);
 
     const waiting = yield* onEngine(SyncClient.pending.run());

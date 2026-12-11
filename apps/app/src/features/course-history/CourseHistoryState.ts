@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import * as Schema from "effect/Schema";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
@@ -22,6 +23,8 @@ const decode = {
   notebook: DeviceSchema.decodeView(Notebook.Row),
   enrollment: DeviceSchema.decodeView(Enrollment.Row),
   history: DeviceSchema.decodeView(CourseHistory.Row),
+  // As the outbox stores a command's arguments: the mutator's JSON codec.
+  refused: Schema.decodeUnknownOption(Schema.toCodecJson(CourseHistory.keep.args)),
 };
 
 /** A `keep` the device owes the notebook. */
@@ -29,18 +32,14 @@ export type Copy = typeof CourseHistory.keep.args.Type;
 
 /**
  * The copies the notebook lacks: each Kurswahl the device holds whose copy is missing or differs
- * (`CourseHistory.unkept`). None while the student hasn't answered a refused copy, so a copy the
- * server refuses goes out again only once they retry or dismiss it, not on every round.
+ * (`CourseHistory.unkept`). A copy the server refused counts as kept until the student retries or
+ * dismisses it, so it doesn't go out again on every round; a newer Kurswahl of its term does.
  */
 const read = Effect.gen(function* () {
   const db = yield* DeviceDatabase.make;
   const [notebook] = yield* Effect.flatMap(db.select().from(Device.Notebook), decode.notebook);
 
   if (notebook === undefined) return [];
-
-  const refusals = yield* SyncClient.refusals.run();
-
-  if (refusals.some((each) => each.name === CourseHistory.keep.name)) return [];
 
   const ofNotebook = <A extends { readonly space: string }>(rows: ReadonlyArray<A>) =>
     rows.filter((row) => row.space === notebook.id);
@@ -53,7 +52,11 @@ const read = Effect.gen(function* () {
     yield* Effect.flatMap(db.select().from(Device.CourseHistory), decode.history),
   ).flatMap((row) => row.enrollments);
 
-  return CourseHistory.unkept(enrollments, kept).map(
+  const refused = (yield* SyncClient.refusals.run()).flatMap((each) =>
+    each.name === CourseHistory.keep.name ? Option.toArray(decode.refused(each.args)) : [],
+  );
+
+  return CourseHistory.unkept(enrollments, [...kept, ...refused]).map(
     ({ termId, gradeLevel, classId, courseIds }): Copy => ({
       notebook: Notebook.Id.make(notebook.id),
       termId,

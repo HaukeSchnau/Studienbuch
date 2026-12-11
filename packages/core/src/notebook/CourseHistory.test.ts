@@ -7,6 +7,7 @@ import { Course } from "../school/Course.ts";
 import { Fixture } from "../testing/Fixture.ts";
 import type { MemoryTx } from "../testing/MemoryTx.ts";
 import { CourseHistory } from "./CourseHistory.ts";
+import { Enrollment } from "./Enrollment.ts";
 
 const { notebook, term, nextTerm } = Fixture;
 
@@ -18,6 +19,22 @@ const winter: CourseHistory.Kept = {
 };
 
 const summer: CourseHistory.Kept = { termId: nextTerm, gradeLevel: 11, courseIds: [Fixture.mathG] };
+
+/** Lena's Kurswahlen as the server holds them. */
+const enrolled = (db: MemoryTx.Database, ...kurswahlen: ReadonlyArray<CourseHistory.Kept>) =>
+  Fixture.write(
+    db,
+    Enrollment.Row,
+    notebook,
+    kurswahlen.map((each) => [each.termId, each]),
+  );
+
+/** The year-end job deleting a term's Kurswahl. */
+const deleted = (db: MemoryTx.Database, termId: string) =>
+  db.transaction(
+    { actor: "server", writes: [Enrollment.Row], location: "server" },
+    Effect.flatMap(Tx.Service, (tx) => tx.remove(Enrollment.Row, notebook, termId)),
+  );
 
 const stored = (db: MemoryTx.Database) =>
   Option.getOrUndefined(db.stored(notebook, CourseHistory.Row.name, CourseHistory.id));
@@ -61,6 +78,8 @@ describe("courseHistory.keep", () => {
       const first = yield* Fixture.make;
       const second = yield* Fixture.make;
 
+      yield* enrolled(first, winter, summer);
+      yield* enrolled(second, winter, summer);
       yield* keep(first, winter);
       yield* keep(first, summer);
       yield* keep(second, summer);
@@ -81,10 +100,11 @@ describe("courseHistory.keep", () => {
     }),
   );
 
-  it.effect("replaces only a changed term's copy, and writes nothing for a copy it holds", () =>
+  it.effect("follows a changed Kurswahl, and keeps the last copy once the Kurswahl is gone", () =>
     Effect.gen(function* () {
       const db = yield* Fixture.make;
 
+      yield* enrolled(db, winter, summer);
       yield* keep(db, winter);
       yield* keep(db, summer);
 
@@ -95,13 +115,16 @@ describe("courseHistory.keep", () => {
       });
 
       // The student changed the winter's courses mid-term (Profil & Kurse bearbeiten).
-      const changed = yield* keep(db, {
-        termId: term,
-        gradeLevel: 11,
-        courseIds: [Fixture.mathE],
-      });
+      const lastChoice = { termId: term, gradeLevel: 11, courseIds: [Fixture.mathE] };
 
-      expect([again, changed]).toEqual([0, 1]);
+      yield* enrolled(db, lastChoice);
+      const changed = yield* keep(db, lastChoice);
+
+      // After the year-end deletion, a device offline since the first choice replays its keep.
+      yield* deleted(db, term);
+      const replayed = yield* keep(db, winter);
+
+      expect([again, changed, replayed]).toEqual([0, 1, 0]);
       expect(stored(db)).toEqual({
         enrollments: [
           { termId: "demo-2026-27-summer", gradeLevel: 11, courseIds: ["demo-ma-g"] },

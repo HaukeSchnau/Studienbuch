@@ -1,8 +1,8 @@
 /**
- * The notebook's own copy of each Kurswahl. The server deletes a school year's Kurswahlen once the
- * year is over (M5.18), and the copy keeps past terms in Noten and the Abitur projection. It is
- * encrypted, so the server no longer learns which courses the student took once the year is gone.
- * The app writes it from the Kurswahlen it holds (`unkept`, `keep`); readers take `taken`.
+ * The notebook's own copy of each Kurswahl, encrypted like the rest of the notebook. The server
+ * deletes a school year's Kurswahlen once the year is over (M5.18), and the copy keeps past terms
+ * in Noten and the Abitur projection. The app writes it from the Kurswahlen it holds (`unkept`,
+ * `keep`); readers take `taken`.
  */
 import { Ids, Sync, Tx } from "@stu/sync";
 import * as Arr from "effect/Array";
@@ -56,9 +56,9 @@ const same = (a: Kept, b: Kept) => equivalence(copyOf(a), copyOf(b));
 const byTerm = Order.mapInput(Order.String, (kept: Kept) => kept.termId);
 
 /**
- * Keeps one term's Kurswahl, replacing that term's earlier copy and leaving the others. A copy that
- * is already there writes nothing, so two devices that keep the same Kurswahl write it once, and
- * two that keep different terms offline both end in the row: the second replays on the first's.
+ * Keeps one term's Kurswahl beside the other terms' copies; an equal copy writes nothing. Keeps of
+ * two terms from two devices both end in the row, as the second replays on the first's. Once the
+ * term's Kurswahl is gone its copy stays, so a device offline since an older choice can't replay it.
  */
 export const keep = Sync.mutator("courseHistory.keep", {
   version: 1,
@@ -71,6 +71,10 @@ export const keep = Sync.mutator("courseHistory.keep", {
     const kept = Option.match(existing, { onNone: () => [], onSome: (row) => row.enrollments });
 
     if (kept.some((each) => same(each, enrollment))) return;
+
+    const current = yield* tx.get(Enrollment.Row, notebook, enrollment.termId);
+
+    if (Option.isNone(current) && kept.some(({ termId }) => termId === enrollment.termId)) return;
 
     const enrollments = Arr.sort(
       [...kept.filter((each) => each.termId !== enrollment.termId), copyOf(enrollment)],
