@@ -1,9 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Sync, Tx } from "@stu/sync";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Course } from "../school/Course.ts";
 import { CourseOffering } from "../school/CourseOffering.ts";
+import { ImportStatus } from "../school/ImportStatus.ts";
 import { SchoolClass } from "../school/SchoolClass.ts";
 import { Term } from "../school/Term.ts";
 import { Fixture } from "../testing/Fixture.ts";
@@ -147,6 +149,90 @@ describe("enrollment.set", () => {
       expect(
         Option.getOrUndefined(db.stored(args.notebook, Enrollment.Row.name, args.termId)),
       ).toBeUndefined();
+    }),
+  );
+});
+
+/** The import's Stand after it last read WebUntis at the UTC instant `observedAt`. */
+const stand = (db: MemoryTx.Database, observedAt: string) =>
+  Fixture.write(db, ImportStatus.Row, Fixture.school, [
+    [
+      Fixture.school,
+      { observedAt: DateTime.makeUnsafe(observedAt), coveredUntil: Fixture.date("2027-02-05") },
+    ],
+  ]);
+
+describe("enrollment.set after the term ended", () => {
+  // The winter term's last day is 31 January, and the school counts days in Berlin, an hour ahead
+  // of UTC in winter.
+  it.effect.each([
+    { observedAt: "2027-01-31T22:59:59.999Z", accepted: true },
+    { observedAt: "2027-01-31T23:00:00.000Z", accepted: false },
+  ])(
+    "takes the school's day at the import's last read $observedAt: accepted $accepted",
+    ({ observedAt, accepted }) =>
+      Effect.gen(function* () {
+        const db = yield* Fixture.make;
+        yield* stand(db, observedAt);
+
+        for (const location of ["client", "server"] as const) {
+          const outcome = yield* Effect.flip(
+            Fixture.run(db, Enrollment.set, choice, location),
+          ).pipe(
+            Effect.map((error) => error._tag),
+            Effect.orElseSucceed(() => "accepted"),
+          );
+
+          expect(outcome).toBe(accepted ? "accepted" : "Enrollment.TermEnded");
+        }
+
+        expect(stored(db) !== undefined).toBe(accepted);
+
+        // The summer term hasn't ended, so a choice for it goes through either way.
+        yield* Fixture.run(db, Enrollment.set, {
+          ...choice,
+          termId: Fixture.nextTerm,
+          courseIds: [],
+        });
+      }),
+  );
+
+  it.effect("keeps a past term's choice and its Course spaces, and adds no class to it", () =>
+    Effect.gen(function* () {
+      const db = yield* Fixture.make;
+
+      yield* Fixture.run(db, Enrollment.set, choice, "server");
+      yield* stand(db, "2027-02-01T05:00:00.000Z");
+
+      const error = yield* Effect.flip(
+        Fixture.run(
+          db,
+          Enrollment.set,
+          { ...choice, classId: Fixture.class111, courseIds: [] },
+          "server",
+        ),
+      );
+
+      expect(error).toBeInstanceOf(Enrollment.TermEnded);
+      expect(stored(db)).toMatchObject({
+        classId: "demo-11.2",
+        courseIds: ["demo-de-11.2", "demo-ma-e"],
+      });
+      expect(yield* granted(db)).toEqual(["demo-de-11.2", "demo-ma-e"]);
+    }),
+  );
+
+  it.effect("writes an ended term's choice when the server records history", () =>
+    Effect.gen(function* () {
+      const db = yield* Fixture.make;
+      yield* stand(db, "2027-02-01T05:00:00.000Z");
+
+      yield* db.transaction(
+        { actor: "server", writes: Enrollment.set.writes, location: "server" },
+        Enrollment.choose(choice, "ended too"),
+      );
+
+      expect(stored(db)).toMatchObject({ courseIds: ["demo-de-11.2", "demo-ma-e"] });
     }),
   );
 });

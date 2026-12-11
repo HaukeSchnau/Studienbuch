@@ -40,12 +40,13 @@ export interface Admission {
 }
 
 /**
- * Writes the notebook's course choice for the choice's term through `enrollment.set`, unless the
- * notebook already chose for that term. Answers whether it wrote.
+ * Writes the notebook's course choice for the choice's term with `enrollment.set`'s rules, unless
+ * the notebook already chose for that term. Answers whether it wrote.
  */
 export const enroll = Effect.fn("Access.enroll")(function* (
   notebook: Notebook.Id,
   choice: Schools.Choice,
+  terms: Enrollment.Terms = "open",
 ) {
   const sql = yield* SqlClient.SqlClient;
   const writer = yield* SyncWriter.Service;
@@ -58,7 +59,11 @@ export const enroll = Effect.fn("Access.enroll")(function* (
 
   if (chosen.length > 0) return false;
 
-  yield* writer.write(notebook, Enrollment.set.writes, Enrollment.set.run({ notebook, ...choice }));
+  yield* writer.write(
+    notebook,
+    Enrollment.set.writes,
+    Enrollment.choose({ notebook, ...choice }, terms),
+  );
 
   return true;
 });
