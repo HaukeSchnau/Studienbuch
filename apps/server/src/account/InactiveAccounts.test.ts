@@ -1,5 +1,7 @@
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it, layer } from "@effect/vitest";
+import { Accounts } from "@stu/api/Accounts";
 import { CivilTime, Inactivity } from "@stu/core";
 import { Ports } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
@@ -8,12 +10,14 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Headers from "effect/http/Headers";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpRouter from "effect/http/HttpRouter";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Auth } from "../auth/Auth.ts";
-import { Expiry } from "../auth/Expiry.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { Seed } from "../demo/Seed.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
@@ -100,7 +104,11 @@ const outbox = Layer.effect(Mail.Service)(
   ),
 ).pipe(Layer.provideMerge(Layer.effect(Outbox)(Queue.unbounded<Mail.Message>())));
 
-/** Better Auth and its session resolver on a database the demo seed filled. */
+const publicUrl = "http://localhost:3000";
+
+const password = "a review password long enough";
+
+/** Better Auth's route, its session resolver and the seed's personas, as a development server. */
 const server = Layer.unwrap(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -110,13 +118,13 @@ const server = Layer.unwrap(
     const env = {
       STUDIENBUCH_ENVIRONMENT: "development",
       DATABASE_URL: `postgresql://postgres@localhost/${row?.name}?host=${socket}`,
-      PUBLIC_URL: "http://localhost:3000",
+      PUBLIC_URL: publicUrl,
       AUTH_SECRET: "a test secret that is long enough for Better Auth",
       PASSKEY_RP_ID: "localhost",
       MAIL_URL: "capture:",
       MAIL_FROM: "Studienbuch <studienbuch@localhost>",
       DEMO_KEY_SEED: "a demo key seed that is long enough for the tests",
-      DEMO_PASSWORD: "a review password long enough",
+      DEMO_PASSWORD: password,
     };
 
     yield* Seed.run.pipe(
@@ -124,7 +132,9 @@ const server = Layer.unwrap(
       Effect.provideService(Deployment.Current, { revision: "test", environment: "development" }),
     );
 
-    return Auth.layer.pipe(
+    return HttpRouter.serve(Auth.route, { disableLogger: true, disableListenLog: true }).pipe(
+      Layer.provideMerge(NodeHttpServer.layerTest),
+      Layer.provideMerge(Auth.layer),
       Layer.provideMerge(outbox),
       Layer.provideMerge(Database.layer),
       Layer.provideMerge(Deployment.layer),
@@ -154,12 +164,11 @@ const exists = (account: string) =>
   );
 
 describe.skipIf(Postgres18.socket === null)("Inactive accounts on PostgreSQL 18", () => {
-  // The live clock: a sync notes the real day.
+  // The live clock: a sign-in and a sync note the real day.
   layer(server, { excludeTestServices: true })((it) => {
     it.effect("a sign-in or a sync before the day keeps the account, and on the day it goes", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const auth = yield* Auth.Service;
         const resolver = yield* Ports.SessionResolver;
 
         const today = (yield* DateTime.now).pipe(
@@ -173,50 +182,63 @@ describe.skipIf(Postgres18.socket === null)("Inactive accounts on PostgreSQL 18"
           on conflict (account_id) do update set active_on = excluded.active_on
         `;
 
-        // Lena as a student without an address, whom only her devices warn. Her last day was 10
-        // June 2025, so she goes on 10 July 2026.
-        yield* sql`update auth_user set "emailVerified" = false where id = 'demo-lena'`;
-        const token = yield* auth.signInDemo("demo-lena");
+        // Lena as a student whose last day was 10 June 2025, so she goes on 10 July 2026.
         yield* sql`delete from demo_account where account_id = 'demo-lena'`;
         yield* lastSeen("2025-06-10");
 
-        // She signed in, and the sweep came before her first request.
-        const signedIn = yield* InactiveAccounts.sweep(day("2026-07-10"));
+        // She signs in with her password, as a device does.
+        const response = yield* (yield* HttpClient.HttpClient).execute(
+          HttpClientRequest.post(`${Accounts.path}/sign-in/email`, {
+            headers: { origin: publicUrl },
+          }).pipe(
+            HttpClientRequest.bodyJsonUnsafe({ email: "lena@demo.studienbuch.app", password }),
+          ),
+        );
+
+        const token = Headers.get(response.headers, "set-auth-token").pipe(
+          Option.getOrElse(() => ""),
+        );
+
+        const signedIn = yield* activeOn("demo-lena");
+
+        // Only her devices warn her from here on.
+        yield* sql`update auth_user set "emailVerified" = false where id = 'demo-lena'`;
+
+        // The sweep reads her session's day even before anything noted it, as under the lock of a
+        // deletion that a sign-in beat.
+        yield* lastSeen("2025-06-10");
+        const heldSession = yield* InactiveAccounts.sweep(day("2026-07-10"));
 
         // A sync checks her session, as a connection does every few minutes, and notes today.
         yield* lastSeen("2025-06-10");
         yield* resolver.resolve(bearer(token));
         const synced = yield* activeOn("demo-lena");
 
-        // Her session expires unused, and the expiry job hands its day on as it deletes it.
-        yield* lastSeen("2025-06-10");
-        yield* sql`update auth_session set "expiresAt" = now() - interval '1 minute' where "userId" = 'demo-lena'`;
-        yield* Expiry.sweep(yield* DateTime.now);
-        const handedOn = yield* activeOn("demo-lena");
-
+        // She signs out everywhere, and no device comes back.
+        yield* sql`delete from auth_session where "userId" = 'demo-lena'`;
         yield* lastSeen("2025-06-10");
         const dayBefore = yield* InactiveAccounts.sweep(day("2026-07-09"));
         const onTheDay = yield* InactiveAccounts.sweep(day("2026-07-10"));
 
         expect({
+          token: token.length > 0,
           signedIn,
+          heldSession,
           synced,
-          handedOn,
           dayBefore,
           onTheDay,
           gone: !(yield* exists("demo-lena")),
           activity: yield* activeOn("demo-lena"),
-          sessions: yield* resolver.resolve(bearer(token)),
           school: (yield* sql`select 1 from space where id = 'demo-schule'`).length,
         }).toEqual({
-          signedIn: { deleted: 0, warned: 0, failed: 0 },
+          token: true,
+          signedIn: today,
+          heldSession: { deleted: 0, warned: 0, failed: 0 },
           synced: today,
-          handedOn: today,
           dayBefore: { deleted: 0, warned: 0, failed: 0 },
           onTheDay: { deleted: 1, warned: 0, failed: 0 },
           gone: true,
           activity: undefined,
-          sessions: Option.none(),
           school: 1,
         });
       }),

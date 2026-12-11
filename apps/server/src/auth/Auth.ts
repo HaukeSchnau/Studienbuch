@@ -1132,7 +1132,18 @@ export const route = HttpRouter.add("*", `${Accounts.path}/*`, (request) =>
     });
 
     const web = yield* HttpServerRequest.toWeb(request.modify({ headers }));
-    const response = HttpServerResponse.fromWeb(yield* auth.handler(web));
+    const answer = yield* auth.handler(web);
+    const token = answer.headers.get("set-auth-token");
+
+    // A sign-in counts before the device's first request: resolving the session it hands out notes
+    // the account's day (`InactiveAccounts.seen`). The sign-in stands if that fails.
+    if (token !== null) {
+      yield* auth.sessions
+        .resolve(Headers.fromInput({ authorization: `Bearer ${token}` }))
+        .pipe(Effect.catchCause(() => Effect.logWarning("A sign-in's day wasn't noted")));
+    }
+
+    const response = HttpServerResponse.fromWeb(answer);
 
     const withoutCookies = HttpServerResponse.updateCookies(response, () => Cookies.empty);
 

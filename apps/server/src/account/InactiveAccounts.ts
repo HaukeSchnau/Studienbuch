@@ -25,8 +25,8 @@ export * as InactiveAccounts from "./InactiveAccounts.ts";
 const decodeDate = Schema.decodeUnknownOption(CivilTime.PlainDate);
 
 /**
- * Notes that a request with the account's session came today, as every sync and every request
- * after a sign-in does. A day already noted writes nothing, so the row changes at most once a day.
+ * Notes that the account signed in or sent a request with its session today (`Auth.resolve`, which
+ * the auth route also runs for each session it hands out). A day already noted writes nothing.
  */
 export const seen = Effect.fn("InactiveAccounts.seen")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
