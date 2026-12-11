@@ -4,6 +4,7 @@ import { AuthHeading } from "@stu/ui/AuthHeading";
 import { Button } from "@stu/ui/Button";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
+import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Redirect } from "expo-router";
@@ -107,5 +108,5 @@ function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
 
 const styles = StyleSheet.create({
   center: { alignItems: "center", textAlign: "center" },
-  email: { alignItems: "center", marginTop: 20 },
+  email: { alignItems: "center", marginTop: Tokens.space.lg },
 });

@@ -248,11 +248,14 @@ export const type = {
   figure: { size: 34, line: 38, weight: "700", ios: "largeTitle" },
 } as const;
 
+// Every margin, padding and gap comes from here or `layout` (studienbuch/spacing-from-tokens).
 export const space = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xxxl: 48 } as const;
 
 export const layout = {
-  gutter: 16,
-  cardPadding: 20,
+  // From the screen's edge to a card's, and the hero's title, so both share one left edge.
+  gutter: space.lg,
+  // From a card's edge to its content, as legacy's cards.
+  cardPadding: space.lg,
   // The larger of Apple's 44 pt and Android's 48 dp, on every platform.
   minTarget: 48,
   wideBreakpoint: 768,

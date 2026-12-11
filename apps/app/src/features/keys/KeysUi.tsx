@@ -207,7 +207,12 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radius.field,
     padding: Tokens.space.lg,
   },
-  groups: { flexDirection: "row", flexWrap: "wrap", columnGap: Tokens.space.md, rowGap: 2 },
+  groups: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: Tokens.space.md,
+    rowGap: Tokens.space.xxs,
+  },
   // No letterSpacing: Android measured a group too narrow with it and broke its last letter off.
   code: { fontVariant: ["tabular-nums"], fontFamily: Theme.codeFontFamily },
   typed: { fontFamily: Theme.codeFontFamily, fontSize: 15, letterSpacing: 0 },
@@ -225,5 +230,5 @@ const styles = StyleSheet.create({
     minHeight: Tokens.layout.minTarget,
     paddingVertical: Tokens.space.md,
   },
-  grow: { flex: 1, gap: 2 },
+  grow: { flex: 1, gap: Tokens.space.xxs },
 });
