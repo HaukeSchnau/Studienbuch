@@ -659,7 +659,7 @@ svg .st { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
       <tr><th>IP address</th><td><span class="cell no">n/a</span></td><td><span class="cell meta">in memory for limits</span><span class="sub">sessions store none, but keep the user agent</span></td><td><span class="cell no">not stored by the app</span></td><td><span class="cell no">nothing</span></td><td><span class="cell meta">not checked</span><span class="sub">Caddy's access log is outside this repo</span></td></tr>
     </tbody>
   </table></div>
-  <p class="hint">"Logs and telemetry" means the server's own logs and OTLP spans (not exported anywhere today). The simulation searches Postgres, frames, logs and spans for planted plaintext markers; see section 17 for its gap.</p>
+  <p class="hint">"Logs and telemetry" means the server's own logs and OTLP spans, which beta and the previews export to the fleet's collector. The simulation searches Postgres, frames, logs and spans for planted plaintext markers; see section 17 for its gap.</p>
 </section>
 
 <section id="plan">

@@ -6,6 +6,8 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type * as Fiber from "effect/Fiber";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Otlp from "effect/observability/Otlp";
@@ -202,6 +204,28 @@ const specDefaults = ConfigProvider.layerAdd(
   }),
 );
 
+/**
+ * The exporters' client, with a deadline. An exporter whose batch fills starts another export
+ * without waiting for the last, so a collector that takes requests and never answers would
+ * otherwise pile them up in memory. A failed export drops its batch.
+ */
+const exportClient = Layer.effect(HttpClient.HttpClient)(
+  Effect.map(
+    HttpClient.HttpClient,
+    HttpClient.transform((response, request) =>
+      Effect.timeoutOrElse(response, {
+        duration: "5 seconds",
+        orElse: () =>
+          Effect.fail(
+            new HttpClientError.HttpClientError({
+              reason: new HttpClientError.TransportError({ request, description: "no answer" }),
+            }),
+          ),
+      }),
+    ),
+  ),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
 const otlp = Layer.unwrap(
   Effect.map(Deployment.Current, ({ revision, environment }) =>
     Otlp.layerFromConfig({
@@ -212,7 +236,7 @@ const otlp = Layer.unwrap(
       },
     }),
   ),
-).pipe(Layer.provide([OtlpSerialization.layerProtobuf, FetchHttpClient.layer, specDefaults]));
+).pipe(Layer.provide([OtlpSerialization.layerProtobuf, exportClient, specDefaults]));
 
 /**
  * Exports traces, logs and metrics over OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, and does
