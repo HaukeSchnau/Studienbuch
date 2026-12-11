@@ -252,6 +252,8 @@ const e2e = (
   return [
     origin,
     readiness,
+    // Its limit sits above apps/e2e's for all scenarios together in CI (`Waits.suite`, 25 minutes),
+    // so a slow run ends with Playwright's report rather than being stopped mid-scenario.
     Task.make("e2e", {
       shell,
       setup: install,
@@ -269,7 +271,7 @@ const e2e = (
         "find test-results -name error-context.md -exec sed -n '/^# Page snapshot/,$p' {} + | tail -n 40",
         'exit "$status"',
       ].join("\n")} e2e ${origin} ${readiness}`,
-    }).pipe(Step.timeout("15 minutes")),
+    }).pipe(Step.timeout("30 minutes")),
   ];
 };
 
