@@ -6,7 +6,7 @@ The npm packages come from the builds themselves: the three platforms' source ma
 
 ## When to look again
 
-`native.json`'s `reviewed` lists the packages with native code or wasm whose compiled-in libraries the entries account for. A package that links natively but isn't listed fails `licenses/NativeLicenses.test.ts` in CI, and both the generator and `build:web` (`licenses/check-wasm.mts`) refuse a wasm file from an unlisted package, or one of our own whose path isn't listed. Both catch a new package, not a new version.
+`native.json`'s `reviewed` lists the packages with native code or wasm whose compiled-in libraries the entries account for. A package that links natively but isn't listed fails `licenses/NativeLicenses.test.ts` in CI, and both the generator and `build:web` (`licenses/check-wasm.mts`) refuse a wasm file from an unlisted package, or one of our own whose path isn't listed. Both catch a new package, not a new version. The same test fails when `Licenses.json` misses an entry of `native.json`, so the list gets written again after each edit.
 
 Look again after a bump of Expo's SDK, React Native, `react-native-quick-crypto`, `expo-sqlite`, `expo-updates`, `react-native-passkeys` or `@journeyapps/wa-sqlite`, and when adding a package to `reviewed`. Compare what the steps below find with the entries, and update versions and texts.
 

@@ -1,0 +1,2 @@
+OkHttp 4.9.2 ships publicsuffixes.gz, compiled from the Public Suffix List and subject to the Mozilla Public License 2.0. The list it ships is at
+https://github.com/square/okhttp/blob/parent-4.9.2/okhttp/src/main/resources/okhttp3/internal/publicsuffix/publicsuffixes.gz

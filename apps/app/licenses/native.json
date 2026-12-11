@@ -95,11 +95,14 @@
     {
       "name": "Rust core and alloc",
       "version": "nightly-2026-04-10",
-      "license": "MIT OR Apache-2.0",
+      "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
       "author": "The Rust Project Contributors",
       "platforms": ["web"],
       "from": "PowerSync SQLite Core's libpowersync-wasm.a, built with -Z build-std=panic_abort,core,alloc (tool/build_wasm.sh, rust-toolchain.toml)",
-      "texts": ["https://raw.githubusercontent.com/rust-lang/rust/1.95.0/LICENSE-MIT"]
+      "texts": [
+        "https://raw.githubusercontent.com/rust-lang/rust/1.95.0/LICENSE-MIT",
+        "https://raw.githubusercontent.com/rust-lang/rust/1.95.0/LICENSES/Unicode-3.0.txt"
+      ]
     },
     {
       "name": "bytes",
@@ -568,6 +571,7 @@
       "texts": [
         "https://raw.githubusercontent.com/square/okhttp/parent-4.9.2/LICENSE.txt",
         "https://raw.githubusercontent.com/square/okhttp/parent-4.9.2/okhttp/src/main/resources/okhttp3/internal/publicsuffix/NOTICE",
+        "licenses/okhttp-public-suffix-list.txt",
         "https://www.mozilla.org/media/MPL/2.0/index.txt"
       ]
     },
