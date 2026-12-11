@@ -22,9 +22,10 @@ A sign-up row belongs to an account and to a reservation, and writes cross the t
 clears the passwords of every sign-up with its reservation. A confirmation, a password reset and a
 deletion write every sign-up of their account. So a sign-up row is written only under its
 reservation's lock, anywhere after it, and a path that writes an account's sign-ups first locks all
-the reservations they carry, not only the one it spends. Two writes take no reservation, because
-they wait for nothing once they hold a row: `rememberSignUp` writes one row, and `reserve` clears
-lapsed passwords only in rows nobody else holds.
+the reservations they carry, not only the one it spends. Two writes take no reservation and still
+join no cycle. `rememberSignUp` writes one row, which nothing but another sign-up of the same
+address with the same reservation waits for. `reserve` clears lapsed passwords only in rows nobody
+else holds, so it never waits.
 
 To show a new cycle in a test, stop two transactions behind a third one's lock, so each takes its
 first locks before either takes the rest, as `behind` does in

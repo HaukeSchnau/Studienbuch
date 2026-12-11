@@ -20,6 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { AccountLock } from "../account/AccountLock.ts";
+import { Database } from "../infra/database/Database.ts";
 import { Jobs } from "../infra/jobs/Jobs.ts";
 import type * as Statement from "effect/sql/Statement";
 import { Access } from "./Access.ts";
@@ -296,6 +297,9 @@ export const signUpPassword = Effect.fn("AccessCodes.signUpPassword")(function* 
  * rows, and answers their ids.
  */
 const holdSignUpsOf = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, account: string) {
+  // A deletion holds them while it waits for its school's publish (`Deletion`).
+  yield* Database.waitLonger;
+
   const held = yield* sql<{ readonly id: string }>`
     select id from access_reservation
     where id in (select reservation_id from access_sign_up where account_id = ${account})
