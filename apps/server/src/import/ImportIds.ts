@@ -72,14 +72,14 @@ export const closure = (school: School.Id, webUntisId: number) =>
  * IGS's 2026/27 courses were published with ids from the key alone, and homework, grades and
  * Kurswahlen name them. Only republishing that year's rows under new ids would let this go.
  */
-const firstKeyedYear = "2027";
+const unkeyedYear = "2026";
 
 /**
  * A course of one school year, by the key the import identifies it with, which `previous` keeps.
- * Class names come back every year, so the year is part of the key.
+ * Class names come back every year, so the year is part of the key, earlier years' included.
  */
 export const course = (school: School.Id, year: SchoolYear.Id, key: string) =>
-  Course.Id.make(keyed(school, "course", year < firstKeyedYear ? key : `${year}/${key}`));
+  Course.Id.make(keyed(school, "course", year === unkeyedYear ? key : `${year}/${key}`));
 
 /**
  * A lesson, by its course and its slot. A re-planned timetable keeps a slot's id even when WebUntis

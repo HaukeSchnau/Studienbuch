@@ -200,6 +200,11 @@ export const ImportResult = Schema.Struct({
   links: Schema.Array(ProviderLink),
   /** Carried into the next run as the run left it. Checkpoints older than it had none. */
   unlisted: Schema.Array(UnlistedClass).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  /**
+   * The school years whose Halbjahre a run read once after its publish (`Plan.pastYear`), which no
+   * run reads again. Checkpoints older than it had none.
+   */
+  pastRead: Schema.Array(SchoolYear.Id).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   /** This run's own, never carried into the next. */
   covers: Schema.Array(Coverage),
   /** This run's own, never carried into the next. */
@@ -224,6 +229,7 @@ export const empty: ImportResult = {
   weeks: [],
   links: [],
   unlisted: [],
+  pastRead: [],
   covers: [],
   unattributed: [],
   diagnostics: [],
@@ -401,6 +407,7 @@ export const apply = (state: ImportResult, result: ImportResult): ImportResult =
     weeks,
     links: byId(state.links, result.links).filter((link) => rowIds.has(link.id)),
     unlisted: result.unlisted,
+    pastRead: union<SchoolYear.Id>(Order.String)(state.pastRead, result.pastRead),
     covers: [],
     unattributed: [],
     diagnostics: result.diagnostics,

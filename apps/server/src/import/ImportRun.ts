@@ -17,7 +17,7 @@ import {
   TimetableFilterSchema,
   type TimetableResourceType,
 } from "@schnau/webuntis-api/schemas";
-import { CivilTime, School } from "@stu/core";
+import { CivilTime, School, type SchoolYear } from "@stu/core";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -132,6 +132,8 @@ export const Report = Schema.Struct({
   unplanned: Schema.Array(Schema.String),
   /** The tag of a failure that ended the run, never its message, which can quote a value. */
   failure: Schema.optional(Schema.String),
+  /** The session was lost after the publish, which stands. The import's pause counts it. */
+  sessionLost: Schema.optional(Schema.Boolean),
 });
 
 export type Report = typeof Report.Type;
@@ -434,6 +436,68 @@ const viewRead = (
     { start: year.first, end: year.last },
   );
 
+/** The year's directories, by `directories`' kinds; the class directory if it answered. */
+const readDirectories = Effect.fn("ImportRun.readDirectories")(function* (
+  read: ReturnType<typeof reader>["read"],
+  client: WebUntisClient["Service"],
+  year: YearRead,
+) {
+  const [classes] = yield* Effect.forEach(
+    directories,
+    (resourceType) =>
+      read(
+        RecordedWebUntis.paths.filter(year.id, resourceType),
+        withSchoolYear(year.id)(
+          client.timetable.getFilter({ resourceType, start: year.start, end: year.end }),
+        ),
+        encodeFilter,
+      ),
+    { concurrency: 1 },
+  );
+
+  return Option.flatMap(Option.fromUndefinedOr(classes), (each) => each);
+});
+
+/**
+ * The views of the classes `Plan.classes` names over the days `year` reads. A plan with more views
+ * than `left` requests reads none of them and fails.
+ */
+const readViews = Effect.fn("ImportRun.readViews")(function* (input: {
+  readonly reading: ReturnType<typeof reader>;
+  readonly client: WebUntisClient["Service"];
+  readonly left: Effect.Effect<number>;
+  readonly profile: SchoolProfile.SchoolProfile;
+  readonly previous: SchoolImport.ImportResult;
+  readonly directory: ReadonlyArray<{ readonly id: number; readonly shortName: string }>;
+  readonly schoolYear: SchoolYear.Id;
+  readonly year: YearRead;
+  /** The day the import over these reads takes as today. */
+  readonly today: CivilTime.PlainDate;
+}) {
+  const { reading, client, year } = input;
+
+  const { views } = Plan.classes({
+    profile: input.profile,
+    previous: input.previous,
+    directory: input.directory,
+    schoolYear: input.schoolYear,
+    today: input.today,
+  });
+
+  // Each view takes a request at least, so a plan larger than what is left can't complete.
+  if (views.length > (yield* input.left)) {
+    reading.failures.push({ read: "plan", tag: PlanTooLarge.make()._tag });
+
+    return;
+  }
+
+  yield* Effect.forEach(
+    views,
+    (resource) => viewRead(reading.read, client, year, "CLASS", resource),
+    { concurrency: 2, discard: true },
+  );
+});
+
 /**
  * Reads the plan's views of the year `Plan.schoolYear` chooses, and returns the reads that
  * answered, as JSON, and the failed ones by kind and tag. A failed read the plan depends on ends
@@ -449,7 +513,8 @@ const readSnapshot = Effect.fn("ImportRun.readSnapshot")(function* (input: {
   readonly today: CivilTime.PlainDate;
 }) {
   const { client, profile, previous } = input;
-  const { reads, failures, read } = reader();
+  const reading = reader();
+  const { reads, failures, read } = reading;
   const { paths } = RecordedWebUntis;
   const years = yield* read(paths.schoolYears, client.schoolyears.list, encodeYears);
 
@@ -471,49 +536,31 @@ const readSnapshot = Effect.fn("ImportRun.readSnapshot")(function* (input: {
   const last = CivilTime.format(days.end);
   const yearRead: YearRead = { id: year.id, start, end, first, last, days };
   const done = snapshotOf(Result.succeed(Option.some(yearRead)));
-  // WebUntis answers for the year a request names, else for the one it calls current.
-  const ofYear = withSchoolYear(year.id);
 
   yield* read(paths.appData, client.app.getData, encodeAppData);
   yield* read(paths.timeGrid, client.timetable.getTimeGrid, encodeTimeGrid);
 
-  const [classes] = yield* Effect.forEach(
-    directories,
-    (resourceType) =>
-      read(
-        paths.filter(year.id, resourceType),
-        ofYear(client.timetable.getFilter({ resourceType, start, end })),
-        encodeFilter,
-      ),
-    { concurrency: 1 },
-  );
+  const classes = yield* readDirectories(read, client, yearRead);
 
+  // WebUntis answers for the year a request names, else for the one it calls current.
   yield* read(
     paths.exams(year.id),
-    ofYear(client.exams.list({ start: first, end: last })),
+    withSchoolYear(year.id)(client.exams.list({ start: first, end: last })),
     encodeExams,
   );
 
-  if (classes === undefined || Option.isNone(classes)) return done;
+  if (Option.isNone(classes)) return done;
 
-  const { views } = Plan.classes({
+  yield* readViews({
+    reading,
+    client,
+    left: input.left,
     profile,
     previous,
     directory: classes.value.classes.map((each) => each.class),
     schoolYear,
+    year: yearRead,
     today: input.today,
-  });
-
-  // Each view takes a request at least, so a plan larger than what is left can't complete.
-  if (views.length > (yield* input.left)) {
-    failures.push({ read: "plan", tag: PlanTooLarge.make()._tag });
-
-    return done;
-  }
-
-  yield* Effect.forEach(views, (resource) => viewRead(read, client, yearRead, "CLASS", resource), {
-    concurrency: 2,
-    discard: true,
   });
 
   return done;
@@ -1082,23 +1129,188 @@ const checkSelf = Effect.fn("ImportRun.checkSelf")(function* (input: {
 });
 
 /**
- * A night's self-check that the deadline or a defect cut off after the publish says so, and the
- * row counts the requests it sent. One that finished keeps its result.
+ * A night's self-check that the deadline or a defect cut off after the publish says so, the row
+ * counts the requests the night sent, and its report what the steps after the publish did. A
+ * self-check that finished keeps its result.
  */
 const unfinished = Effect.fn("ImportRun.unfinished")(function* (
   run: string,
   reason: string,
   sent: number,
+  report: Report,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const selfCheck = yield* encodeSelfCheck(SelfCheck.Result.cases.NotMeasured.make({ reason }));
 
   yield* sql`
     update import_run
-    set self_check = coalesce(self_check, ${selfCheck}::jsonb), sent = greatest(sent, ${sent})
+    set self_check = coalesce(self_check, ${selfCheck}::jsonb), sent = greatest(sent, ${sent}),
+      report = ${yield* encodeReport(report)}::jsonb
     where id = ${run}::uuid
   `;
 }, Effect.orDie);
+
+/** Both publishes' rows, by table. */
+const addRows = (a: Report["rows"], b: Report["rows"]): Report["rows"] =>
+  Object.fromEntries(
+    [...new Set([...Object.keys(a), ...Object.keys(b)])].map((table) => [
+      table,
+      {
+        written: (a[table]?.written ?? 0) + (b[table]?.written ?? 0),
+        removed: (a[table]?.removed ?? 0) + (b[table]?.removed ?? 0),
+      },
+    ]),
+  );
+
+/**
+ * What a past year's import keeps (past-terms.md, section 1): the year, its terms and classes, and
+ * the courses with a subject it offered, with their offerings and any subject `state` lacks. Its
+ * lessons are past the 28 days a device keeps, and no student sees its exams or week labels.
+ */
+const pastStructure = (
+  state: SchoolImport.ImportResult,
+  result: SchoolImport.ImportResult,
+  year: SchoolYear.Id,
+): SchoolImport.ImportResult => {
+  const withSubject = new Set<string>(
+    result.courses.flatMap(({ id, subjectId }) => (subjectId === undefined ? [] : [id])),
+  );
+
+  const offerings = result.offerings.filter(({ courseId }) => withSubject.has(courseId));
+  const offered = new Set<string>(offerings.map(({ courseId }) => courseId));
+  const courses = result.courses.filter(({ id }) => offered.has(id));
+  const known = new Set<string>(state.subjects.map(({ id }) => id));
+  const named = new Set<string>(courses.flatMap(({ subjectId }) => subjectId ?? []));
+
+  return {
+    ...SchoolImport.empty,
+    schoolYears: result.schoolYears,
+    terms: result.terms,
+    subjects: result.subjects.filter(({ id }) => named.has(id) && !known.has(id)),
+    classes: result.classes,
+    courses,
+    offerings,
+    unlisted: state.unlisted,
+    pastRead: [year],
+  };
+};
+
+/**
+ * After the night's publish and self-check, reads a past year's directories and class views over
+ * the same connection (`Plan.pastYear`), and publishes its structure with a lease-fenced checkpoint
+ * write of its own. A failed read leaves the year for the next night; the publish stands.
+ */
+const readPastYear = Effect.fn("ImportRun.readPastYear")(function* (input: {
+  readonly options: Options;
+  readonly lease: Lease.Claim;
+  readonly requests: Effect.Success<ReturnType<typeof dispatch>>;
+  readonly report: Ref.Ref<Report>;
+  readonly client: WebUntisClient["Service"];
+  readonly now: DateTime.Utc;
+  readonly today: CivilTime.PlainDate;
+  /** The night's stored versions, which hold the year list. */
+  readonly snapshot: ReadonlyArray<SourceStore.Version>;
+  /** The checkpoint the night's publish wrote, and what it left pending. */
+  readonly state: SchoolImport.ImportResult;
+  readonly pending: ReadonlyArray<Projection.Candidate>;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const { options, requests, now, state } = input;
+  const { profile } = options;
+
+  const recordingOf = (versions: ReadonlyArray<SourceStore.Version>) =>
+    RecordedWebUntis.make(
+      SourceStore.recordingOf(versions.map((version) => ({ ...version, observedAt: now }))),
+      { asOf: now },
+    );
+
+  const years = yield* (yield* recordingOf(input.snapshot)).client.schoolyears.list;
+  const past = Plan.pastYear(years, input.today, profile.calendar, state);
+
+  if (Option.isNone(past)) return;
+
+  const { year, id: schoolYear, dates, first, last } = past.value;
+
+  const yearRead: YearRead = {
+    id: year.id,
+    start: CivilTime.format(dates.start),
+    end: CivilTime.format(dates.end),
+    first: CivilTime.format(first),
+    last: CivilTime.format(last),
+    days: { start: first, end: last },
+  };
+
+  const reading = reader();
+  const classes = yield* readDirectories(reading.read, input.client, yearRead);
+
+  if (Option.isSome(classes)) {
+    yield* readViews({
+      reading,
+      client: input.client,
+      left: Effect.map(requests.sent, (sent) => options.maximum - sent),
+      profile,
+      previous: state,
+      directory: classes.value.classes.map((each) => each.class),
+      schoolYear,
+      year: yearRead,
+      today: first,
+    });
+  }
+
+  const { versions, failures } = yield* store(profile.id, now, reading, input.report);
+
+  if (Option.isSome(yield* requests.account) || failures.length > 0) return;
+
+  const recorded = yield* recordingOf([...input.snapshot, ...versions]);
+
+  // The import reads the year as on the window's first day, so it plans the views read above.
+  const result = yield* SchoolImport.Service.use((service) =>
+    service.run({ profile, now, today: first, previous: Option.some(state), nightly: true }),
+  ).pipe(
+    Effect.provide(
+      NaiveImport.layer.pipe(Layer.provide(Layer.succeed(WebUntisClient)(recorded.client))),
+    ),
+  );
+
+  const projection = Projection.project({
+    profile,
+    previous: state,
+    result: pastStructure(state, result, schoolYear),
+    pending: input.pending,
+    today: input.today,
+  });
+
+  const nextJson = yield* encodePrevious(
+    checkpointOf(profile, projection.state, CivilTime.format(input.today)),
+  );
+
+  const pendingJson = yield* encodePending(projection.pending);
+
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      // The night's publish moved the revision by one, and nothing else may have since.
+      const [moved] = yield* sql`
+        update import_school
+        set revision = revision + 1, previous = ${nextJson}::jsonb, pending = ${pendingJson}::jsonb
+        where school_id = ${profile.id} and revision = ${input.lease.revision + 1}
+          and lease_owner = ${input.lease.owner}::uuid
+          and lease_until > ${DateTime.toDateUtc(yield* DateTime.now)}
+        returning 1
+      `;
+
+      if (moved === undefined) return yield* Superseded.make();
+
+      if (profile.publish) {
+        const rows = yield* Schools.publish(projection.data, projection.removals);
+
+        yield* Ref.update(input.report, (current) => ({
+          ...current,
+          rows: addRows(current.rows, rows),
+        }));
+      }
+    }),
+  );
+}, Effect.scoped);
 
 /** The run after it holds the lease and its requests. */
 const leased = Effect.fn("ImportRun.leased")(function* (
@@ -1268,6 +1480,30 @@ const leased = Effect.fn("ImportRun.leased")(function* (
       snapshot: versions,
       projection,
     });
+
+    yield* readPastYear({
+      options,
+      lease,
+      requests,
+      report,
+      client: client.value,
+      now,
+      today: date,
+      snapshot: versions,
+      state: next,
+      pending: projection.pending,
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("The read of a past school year failed").pipe(
+          Effect.annotateLogs({
+            reason: Option.match(Cause.findErrorOption(cause), {
+              onNone: () => "Defect",
+              onSome: tagOf,
+            }),
+          }),
+        ),
+      ),
+    );
   }
 
   return settled;
@@ -1352,6 +1588,7 @@ export const run = Effect.fn("ImportRun.run")(function* (options: Options) {
         reservation.id,
         outcome === settled ? "Unfinished" : outcome,
         yield* requests.sent,
+        outcome === "SessionLost" ? { ...recorded, sessionLost: true } : recorded,
       );
     }
 
