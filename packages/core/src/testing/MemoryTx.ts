@@ -3,7 +3,8 @@
  * conformance suite in packages/sync shows that SQLite and Postgres store and list rows alike, so
  * a mutator does here what it does on either engine. Core may not import a SQL client.
  */
-import { CanonicalJson, Tx } from "@stu/sync";
+import { CanonicalJson, Refusal, Tx } from "@stu/sync";
+import type { Sync } from "@stu/sync";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -15,6 +16,8 @@ interface Stored {
   readonly space: string;
   readonly table: string;
   readonly id: string;
+  /** Whether its table is encrypted, whose rows in a space share one set of ids on the server. */
+  readonly encrypted: boolean;
   /** Canonical JSON, as both engines store it. */
   readonly data: string;
 }
@@ -31,6 +34,12 @@ const parseObject = Schema.decodeUnknownOption(
 );
 
 const keyOf = (space: string, table: string, id: string) => JSON.stringify([space, table, id]);
+
+const isEncrypted = (table: Sync.Any) => table.class === "encrypted";
+
+/** Whether the run writes `table` as an encrypted table. A write elsewhere dies in `Tx`. */
+const encryptedIn = (runner: Runner, table: string) =>
+  runner.writes.some((each) => each.name === table && isEncrypted(each));
 
 // The engines list rows in UTF-8 byte order, which is code point order. JavaScript compares UTF-16
 // code units, which sorts characters above U+FFFF before U+E000 to U+FFFF.
@@ -83,17 +92,43 @@ export const make = () => {
         const key = keyOf(space, table, id);
 
         if (data === null) draft.delete(key);
-        else draft.set(key, { space, table, id, data });
+        else draft.set(key, { space, table, id, encrypted: encryptedIn(runner, table), data });
       }),
   });
+
+  /**
+   * Refuses the first encrypted row the run wrote or deleted under the id of another encrypted
+   * table's row, as a device does (`Refusal.IdTaken`), since the server would replace that row.
+   */
+  const idTaken = (
+    runner: Runner,
+    draft: Map<string, Stored>,
+    written: ReadonlyArray<Tx.Written>,
+  ) =>
+    Effect.forEach(
+      written,
+      ({ space, table, id }) => {
+        const heldBy = [...draft.values()].find(
+          (other) =>
+            other.encrypted && other.space === space && other.id === id && other.table !== table,
+        );
+
+        return encryptedIn(runner, table) && heldBy !== undefined
+          ? Effect.fail(Refusal.IdTaken.make({ space, id, table, heldBy: heldBy.table }))
+          : Effect.void;
+      },
+      { concurrency: 1, discard: true },
+    );
 
   return {
     /** Runs `effect` as one transaction. It keeps nothing it wrote when it fails. */
     transaction: <A, E>(runner: Runner, effect: Effect.Effect<A, E, Tx.Service>) =>
       Effect.suspend(() => {
         const draft = new Map(rows);
+        const { tx, written } = Tx.tracked(store(runner, draft));
 
-        return Effect.provideService(effect, Tx.Service, Tx.make(store(runner, draft))).pipe(
+        return Effect.provideService(effect, Tx.Service, tx).pipe(
+          Effect.tap(() => idTaken(runner, draft, written())),
           Effect.tap(() =>
             Effect.sync(() => {
               rows.clear();
@@ -111,9 +146,16 @@ export const make = () => {
       ),
 
     /** Stores JSON past the table's codec, such as a row a newer app wrote. */
-    seed: (space: string, table: string, id: string, json: Schema.Json) =>
+    seed: (space: string, table: Sync.Any, id: string, json: Schema.Json) =>
       Effect.map(Effect.fromResult(CanonicalJson.encode(json)), (data) => {
-        rows.set(keyOf(space, table, id), { space, table, id, data });
+        const { name } = table;
+        rows.set(keyOf(space, name, id), {
+          space,
+          table: name,
+          id,
+          encrypted: isEncrypted(table),
+          data,
+        });
       }),
   };
 };

@@ -1,5 +1,6 @@
 /** A device's network and restarts. A device is one browser context; its pages are app starts. */
 import { expect, type Page } from "playwright/test";
+import { Waits } from "./Waits.ts";
 
 export * as Device from "./Device.ts";
 
@@ -18,7 +19,7 @@ export const goOffline = async (page: Page) => {
       {
         message:
           "no active service worker: an offline start needs a release build, such as a preview",
-        timeout: 30_000,
+        timeout: Waits.keepRelease,
       },
     )
     .toBe(true);
