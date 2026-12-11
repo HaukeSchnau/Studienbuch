@@ -26,9 +26,8 @@ export function ChangeNote({ text, style }: ChangeNoteProps) {
 
 const styles = StyleSheet.create({
   note: {
-    paddingHorizontal: 9,
-    paddingTop: Tokens.space.xs,
-    paddingBottom: 5,
+    paddingHorizontal: Tokens.space.sm,
+    paddingVertical: Tokens.space.xs,
     borderTopLeftRadius: 2,
     borderTopRightRadius: 2,
     borderBottomLeftRadius: 2,

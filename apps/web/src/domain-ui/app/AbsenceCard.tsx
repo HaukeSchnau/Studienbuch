@@ -100,5 +100,5 @@ const styles = StyleSheet.create({
     paddingLeft: Tokens.layout.cardPadding,
     paddingRight: Tokens.space.lg,
   },
-  status: { flexDirection: "row", alignItems: "center", gap: 6 },
+  status: { flexDirection: "row", alignItems: "center", gap: Tokens.space.xs },
 });

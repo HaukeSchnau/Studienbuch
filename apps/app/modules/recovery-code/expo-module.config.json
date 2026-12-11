@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["RecoveryCodeModule"]
+  },
+  "android": {
+    "modules": ["dev.schnau.studienbuch.recoverycode.RecoveryCodeModule"]
+  }
+}

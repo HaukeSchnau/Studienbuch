@@ -108,6 +108,9 @@ function Glyph({
   );
 }
 
+// The sheet's content and the status start here, near the back arrow's drawn edge.
+const inset = Tokens.space.xl;
+
 // The panel is blue in both schemes, so its text is white.
 const onPanel = "#FFFFFF";
 
@@ -132,7 +135,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Tokens.layout.gutter - Tokens.space.xs,
   },
   title: { flex: 1, color: onPanel },
-  status: { paddingHorizontal: Tokens.layout.cardPadding, paddingTop: Tokens.space.xs },
+  status: { paddingHorizontal: inset },
   glyph: {
     width: Tokens.layout.minTarget,
     height: Tokens.layout.minTarget,
@@ -149,7 +152,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: Tokens.radius.panel,
     paddingTop: Tokens.space.xl,
     paddingBottom: Tokens.space.xxxl,
-    paddingHorizontal: Tokens.layout.cardPadding + Tokens.space.xs,
+    paddingHorizontal: inset,
   },
   statusStrip: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0.94 },
 });

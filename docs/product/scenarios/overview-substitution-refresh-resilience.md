@@ -1,38 +1,45 @@
-# Keep the local schedule available when substitution refresh fails
+# Keep the local schedule available when substitutions are old
 
 Status: accepted
-Platforms: Android, iOS
+Platforms: Android, iOS, Web
 Confidence: established
 
 ## Rule
 
-Returning to the foreground refreshes substitutions, and a failed refresh explains that current
-substitution information is unavailable without removing the student's local schedule.
+The device never fetches substitutions itself. The server imports them from the school, and the
+device syncs the imported lessons and shows them from its own database, online or offline. When the
+import's last read is more than an hour old during the school's day (06:00 to 22:00), the agenda and
+Meine Woche keep every lesson and add the Stand: when the data was read, and that newer
+substitutions may be missing. Offline, it says they show once the device is online again.
 
 ## Example
 
-Given a configured student has a local schedule and substitution refresh will fail offline
-When the app returns to the foreground
-Then the local course times remain available on Overview
-And the app explains that substitutions cannot currently be shown
+Given a demo student whose school's last import read was at 07:40 today
+When the student opens the Übersicht offline at 10:00
+Then today's lessons show with their times and changes
+And "Stand: heute, 07:40" shows with "Neuere Vertretungen siehst du, sobald du wieder online bist."
 
 ## Evidence contract
 
-| Outcome                                                                             | Executable evidence                                                                                                                      |
-| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `FOREGROUND_REFRESH_TRIGGERED` — returning activates substitution refresh           | The substitution-unavailable notice is absent before backgrounding and appears after the app resumes into the fixture-controlled failure |
-| `LOCAL_SCHEDULE_REMAINS_AVAILABLE` — local-first schedule data survives the failure | `overview-agenda` remains visible with the seeded course names and times                                                                 |
-| `SUBSTITUTION_REFRESH_FAILURE_EXPLAINED` — freshness failure is explicit            | A user-visible notice states that the student is offline and substitutions are not currently shown                                       |
+| Outcome                                | Executable evidence                                                                   |
+| -------------------------------------- | ------------------------------------------------------------------------------------- |
+| The local schedule stays               | Today's lessons show with their times, subjects and changes                           |
+| An old Stand is named                  | The agenda's foot reads "Stand: heute, 07:40"                                         |
+| Offline, the hint says when it updates | "Neuere Vertretungen siehst du, sobald du wieder online bist." and the "Offline" chip |
+| Online, the hint says what may be off  | Online with the same Stand: "Neuere Vertretungen fehlen vielleicht."                  |
+| A fresh Stand stays quiet              | With a read under an hour old, or at night, no Stand shows                            |
 
 ## State
 
-Initial state: A configured student has a deterministic local schedule and a lifecycle fixture that makes the next foreground substitution refresh fail offline
-Final state: The app is foregrounded with the unchanged local schedule visible; no substitution freshness is asserted
-Side effects: Network failure is fixture-controlled and restored after the scenario
+Initial state: A demo student with today's lessons synced, the import's last read at 07:40, the device offline at 10:00
+Final state: Unchanged
+Side effects: Network state is fixture-controlled and restored afterwards
 
 ## Sources
 
-- `flutter:Stubu-legacy-flutter/apps/flutter/lib/main.dart:22`
-- `flutter:Stubu-legacy-flutter/apps/flutter/lib/main.dart:31`
-- `flutter:Stubu-legacy-flutter/apps/flutter/lib/models/agenda_store.dart:54`
-- `flutter:Stubu-legacy-flutter/apps/flutter/lib/models/agenda_store.dart:62`
+- `packages/core/src/timetable/Timetable.ts` (`staleSince`, `staleAfter`)
+- `packages/domain-ui/src/timetable/AgendaItem.ts` (`stand`)
+- `packages/domain-ui/src/timetable/StandFoot.tsx`
+- Roadmap M2.6: freshness shown when offline
+- `flutter:Stubu-legacy-flutter/apps/flutter/lib/models/agenda_store.dart:54`, which refreshed
+  substitutions on the device when the app came to the foreground

@@ -4,6 +4,7 @@ import { Button } from "@stu/ui/Button";
 import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
+import { Tokens } from "@stu/ui/Tokens";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -18,6 +19,7 @@ import { CardPdfButton, useCardPdf } from "./CardPdfButton.tsx";
 import { CardCode, CardCodeField, KeyProblemBox, keyReasonOf, newCardLead } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
+import { FetchFromPasswordManager, SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
 import { useTypedCode } from "./RecoveryCodeScreen.tsx";
 
 type Step = "card" | "passkey" | "read-back";
@@ -187,6 +189,7 @@ function ShowCard({
           </>
         ) : null}
         <KeyProblemBox reason={keyReasonOf(released)} />
+        <SaveToPasswordManager text={card.text} />
         <CardPdfButton text={card.text} />
         {/* The student says so either way: a download the browser asked about may not have happened. */}
         <Button
@@ -248,7 +251,7 @@ function ReadBack({
   readonly accountId: string;
   readonly onShowAgain: () => void;
 }) {
-  const [code, setCode] = useTypedCode();
+  const [code, setCode] = useTypedCode(KeysState.readBack(accountId));
   const [checked, check] = useAtom(KeysState.readBack(accountId), { mode: "promiseExit" });
   const reason = keyReasonOf(checked);
 
@@ -273,8 +276,10 @@ function ReadBack({
           value={code}
           onChangeText={setCode}
           onSubmitEditing={submit}
+          readOnly={checked.waiting}
           invalid={Option.isSome(reason) || checked.pipe(reasonOf, Option.isSome)}
         />
+        <FetchFromPasswordManager onCard={setCode} />
         <KeyProblemBox reason={reason} />
         <ProblemText reason={reasonOf(checked)} />
         <Button
@@ -295,5 +300,5 @@ function ReadBack({
 
 const styles = StyleSheet.create({
   center: { textAlign: "center" },
-  again: { alignItems: "center", marginTop: 20 },
+  again: { alignItems: "center", marginTop: Tokens.space.lg },
 });

@@ -1022,6 +1022,21 @@ describe("NotebookKeys", () => {
 
       yield* laptop.run(use);
 
+      // An empty output, as an older build kept one, is dropped rather than failing every step.
+      const emptyOutput = new TextEncoder().encode('{"credentialId":"credential","prf":""}');
+
+      yield* phone.run(
+        Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
+          secrets.set("pending-passkey", emptyOutput),
+        ),
+      );
+
+      const oldBuild = yield* phone.run(NotebookKeys.settle);
+
+      const leftOver = yield* phone.run(
+        Effect.flatMap(Ports.DeviceSecrets, (secrets) => secrets.get("pending-passkey")),
+      );
+
       assert.deepStrictEqual(
         {
           phoneOffline,
@@ -1030,6 +1045,7 @@ describe("NotebookKeys", () => {
           tabletBack: [tabletBack.status._tag, tabletBack.passkey],
           tablet: Option.getOrUndefined(yield* tablet.rootKey),
           laptop: Option.getOrUndefined(yield* laptop.rootKey),
+          oldBuild: [oldBuild.status._tag, oldBuild.passkey, leftOver],
         },
         {
           phoneOffline: "offline",
@@ -1038,6 +1054,7 @@ describe("NotebookKeys", () => {
           tabletBack: ["Unlocked", Option.none()],
           tablet: Option.getOrUndefined(yield* phone.rootKey),
           laptop: Option.getOrUndefined(yield* phone.rootKey),
+          oldBuild: ["Unlocked", Option.none(), Option.none()],
         },
       );
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),

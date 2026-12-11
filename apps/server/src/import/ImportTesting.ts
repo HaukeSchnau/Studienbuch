@@ -30,7 +30,7 @@ export interface Run {
   readonly profile?: SchoolProfile.SchoolProfile;
 }
 
-/** The naive import over today to four weeks ahead, as the nightly run unless told otherwise. */
+/** The naive import on the morning of `today`, as the nightly run unless told otherwise. */
 export const naive = Effect.fn("ImportTesting.naive")(function* (
   corpus: Corpus.Corpus,
   options: Run = {},
@@ -47,7 +47,7 @@ export const naive = Effect.fn("ImportTesting.naive")(function* (
     service.run({
       profile: options.profile ?? TinySchool.profile,
       now,
-      window: { start: today, end: CivilTime.addDays(today, 27) },
+      today,
       previous: Option.fromUndefinedOr(options.previous),
       nightly: options.nightly ?? true,
     }),
