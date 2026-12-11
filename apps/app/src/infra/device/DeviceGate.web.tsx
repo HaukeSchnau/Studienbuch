@@ -13,10 +13,11 @@ import { VirtualDevice } from "./VirtualDevice.ts";
 
 /**
  * Renders the app only in the tab that owns this device's database (ADR 0014). Every other tab of
- * the device waits here until someone presses "Hier verwenden". Suspends while the browser decides.
+ * the device waits here until someone presses "Hier verwenden", and shows why when the owner
+ * stays. Suspends while the browser decides.
  */
 export function DeviceGate({ children }: { readonly children: ReactNode }) {
-  const { state, takeOver } = TabOwner.useOwnership(VirtualDevice.current);
+  const { state, refused, takeOver } = TabOwner.useOwnership(VirtualDevice.current);
 
   if (state === "owner") return children;
 
@@ -31,6 +32,10 @@ export function DeviceGate({ children }: { readonly children: ReactNode }) {
               `Gerät ${name} arbeitet immer nur in einem Tab, damit nichts durcheinandergerät.`,
           })}
         </Text>
+        {Option.match(refused, {
+          onNone: () => null,
+          onSome: (reason) => <Text role="alert">{reason}</Text>,
+        })}
         <Button label="Hier verwenden" busy={state === "taking over"} onPress={takeOver} />
       </Card>
     </HeroScreen>
