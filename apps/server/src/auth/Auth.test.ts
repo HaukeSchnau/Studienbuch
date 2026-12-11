@@ -34,6 +34,7 @@ import { MailTables } from "../infra/mail/MailTables.ts";
 import { Limits } from "../limits/Limits.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
 import { Auth } from "./Auth.ts";
+import { AuthTesting } from "./AuthTesting.ts";
 import { CardLogins } from "./CardLogins.ts";
 import { AuthTables } from "./AuthTables.ts";
 
@@ -85,12 +86,14 @@ const migrations = NodeURL.fileURLToPath(new URL("../../migrations/", import.met
 
 /**
  * The auth route on a fresh database with every migration, in one environment. Beta sends mail
- * over SMTP, which its tests never reach.
+ * over SMTP, which its tests never reach. Passwords take the cheap test hasher unless `hashing`
+ * names none, which leaves Better Auth's scrypt.
  */
 const server = (
   environment: string,
   overrides: Record<string, string> = {},
   afterSend: Effect.Effect<void, never, SqlClient.SqlClient> = Effect.void,
+  hashing: { readonly password?: Auth.Hasher } = { password: AuthTesting.password },
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
@@ -120,7 +123,7 @@ const server = (
 
       return HttpRouter.serve(Auth.route, { disableLogger: true, disableListenLog: true }).pipe(
         Layer.provideMerge(NodeHttpServer.layerTest),
-        Layer.provideMerge(Auth.layer),
+        Layer.provideMerge(Auth.layer(hashing)),
         Layer.provideMerge(watchedMail(afterSend)),
         Layer.provideMerge(Database.layer),
         Layer.provideMerge(Deployment.layer),
@@ -2170,7 +2173,36 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
       );
     });
 
-    it.layer(server("beta"))((it) => {
+    // Beta hashes passwords as production does.
+    it.layer(server("beta", {}, Effect.void, {}))((it) => {
+      it.effect("signs in with a password stored before, and refuses a wrong one", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const email = "lena.stored@example.org";
+
+          // `password` as Better Auth 1.7's scrypt stored it, so a change of parameters fails here.
+          const stored =
+            "946867e1e5360a75d69d36dbfcebaecf:8095cf7a98b09e67894cce101ba02b8de07dc1a321387071b9c542b627817316c2d5c18a18d9fecf335b22ad2c25374779fae152ee7bd6c3d20e8e8fdd80c299";
+
+          yield* sql`
+            insert into auth_user (id, name, email, "emailVerified")
+            values ('lena-stored', '', ${email}, true)
+          `;
+          yield* sql`
+            insert into auth_account (id, "accountId", "providerId", "userId", password)
+            values ('lena-stored-credential', 'lena-stored', 'credential', 'lena-stored', ${stored})
+          `;
+
+          const right = yield* call("POST", "/sign-in/email", { body: { email, password } });
+
+          const wrong = yield* call("POST", "/sign-in/email", {
+            body: { email, password: `${password}x` },
+          });
+
+          assert.deepStrictEqual([right.status, wrong.status], [200, 401]);
+        }),
+      );
+
       it.effect("refuses a sign-up without a school's access code, as everywhere", () =>
         Effect.gen(function* () {
           const created = yield* call("POST", "/sign-up/email", {
