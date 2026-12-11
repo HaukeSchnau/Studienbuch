@@ -16,6 +16,7 @@ import * as Stream from "effect/Stream";
 import { DeviceDatabase } from "../DeviceDatabase.ts";
 import { Ports } from "../Ports.ts";
 import NotesMigrations from "./migrations/migrations.js";
+import { Notes } from "./Notes.ts";
 
 export * as Devices from "./Devices.ts";
 
@@ -26,7 +27,8 @@ export type Driver = (typeof drivers)[number];
 /** The account every test device is signed in as. */
 export const actor = "account-lena";
 
-const client = (driver: Driver) =>
+/** A fresh, empty in-memory database on `driver`. */
+export const client = (driver: Driver) =>
   driver === "sqlite-wasm"
     ? WasmSqliteClient.layerMemory({})
     : NodeSqliteClient.layer({ filename: ":memory:" });
@@ -36,7 +38,7 @@ const client = (driver: Driver) =>
  * devices in one tab has.
  */
 export const databaseOn = <A, E, R>(client: Layer.Layer<A, E, R>) =>
-  DeviceDatabase.migrate(NotesMigrations.migrations).pipe(
+  DeviceDatabase.migrate(NotesMigrations.migrations, Notes.schema.tables).pipe(
     Effect.orDie,
     Layer.effectDiscard,
     Layer.provideMerge(client),

@@ -77,7 +77,8 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
     Option.map(Gradebook.abitur(books, held), (projection) => ({
       projection,
       subject: (id: string) =>
-        [...held.courses.values()].find((course) => course.subjectId === id)?.subject ?? id,
+        [...held.courses.values()].find((course) => (course.subjectId ?? course.id) === id)
+          ?.subject ?? id,
       onExam: Gradebook.examsWritten(books, today)
         ? (subjectId: string) => router.push(GradesRoutes.exam(subjectId))
         : undefined,

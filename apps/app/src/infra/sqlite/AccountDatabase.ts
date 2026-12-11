@@ -1,3 +1,4 @@
+import { Studienbuch } from "@stu/core";
 import { DeviceDatabase, Ports } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -35,7 +36,9 @@ const location = Effect.fn("AccountDatabase.location")(function* (
 export const layer = (accountId: string, memory: boolean) =>
   Layer.unwrap(Effect.map(location(accountId, memory), open)).pipe(
     Layer.tap((context) =>
-      DeviceDatabase.migrate(migrations.migrations).pipe(Effect.provide(context)),
+      DeviceDatabase.migrate(migrations.migrations, Studienbuch.tables).pipe(
+        Effect.provide(context),
+      ),
     ),
   );
 
