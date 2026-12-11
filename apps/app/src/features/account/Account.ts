@@ -3,6 +3,7 @@ import { Accounts } from "@stu/api/Accounts";
 import { Demo } from "@stu/api/Demo";
 import { RecoveryCode } from "@stu/e2ee";
 import * as Arr from "effect/Array";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -1225,17 +1226,29 @@ export const signOutWarning = (
 
 /**
  * What the device can show: an account with a live session, one whose session ended (its data
- * stays, and "Anmelden" brings sync back), none, or none possible because the build has no server
- * or the keychain is locked.
+ * stays, and "Anmelden" brings sync back), none, or none possible: because the keychain failed
+ * while the device started ("keychain-failed"), which the device can't tell from signed out, or
+ * because the build has no server ("unavailable").
  */
-export type Access = "loading" | "unavailable" | "signed-out" | "signed-in" | "ended";
+export type Access =
+  | "loading"
+  | "keychain-failed"
+  | "unavailable"
+  | "signed-out"
+  | "signed-in"
+  | "ended";
+
+const isKeychainFailure = Schema.is(Keychain.Unavailable);
 
 export const access = (
   current: AsyncResult.AsyncResult<Option.Option<SessionStore.Signed>, unknown>,
 ): Access =>
   AsyncResult.match(current, {
     onInitial: () => "loading",
-    onFailure: () => "unavailable",
+    onFailure: ({ cause }) =>
+      Option.exists(Cause.findErrorOption(cause), isKeychainFailure)
+        ? "keychain-failed"
+        : "unavailable",
     onSuccess: ({ value }) =>
       Option.match(value, {
         onNone: () => "signed-out",

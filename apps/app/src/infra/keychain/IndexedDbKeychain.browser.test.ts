@@ -129,6 +129,39 @@ it.effect("a failed database open fails one call, and the next one opens it", ()
   }),
 );
 
+// IndexedDB throws at `transaction` for a database without the keychain's store. A defect there
+// would pass `Keychain.Unavailable` by, and the app would start into empty tabs (`Account.access`).
+it.effect("a database without its store fails as unavailable", () =>
+  Effect.gen(function* () {
+    const name = "keychain-test-no-store";
+
+    yield* deleted(name);
+
+    yield* Effect.callback<void>((resume) => {
+      const bare = indexedDB.open(name, 1);
+
+      bare.addEventListener("success", () => {
+        bare.result.close();
+        resume(Effect.void);
+      });
+    });
+
+    const read = yield* Effect.exit(
+      Effect.provide(
+        Keychain.Store.use((store) => store.get(entry)),
+        IndexedDbKeychain.named(name),
+      ),
+    );
+
+    yield* deleted(name);
+
+    assert.deepStrictEqual(
+      Exit.findErrorOption(read).pipe(Option.map(Schema.is(Keychain.Unavailable))),
+      Option.some(true),
+    );
+  }),
+);
+
 // A tab that only reads, as on a public computer, must leave no database behind that shows
 // Studienbuch was used in this browser.
 it.effect("creates its database at the first write, never by reading", () =>
