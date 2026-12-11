@@ -105,8 +105,17 @@ const note = (group: Onboarding.ElectiveGroup, chosen: ReadonlySet<string>) =>
     text: `${Onboarding.label(kept)} ist dein Prüfungsfach. Ändern kannst du das unter Noten.`,
   }));
 
-/** One amber line per Prüfungsfach the choice leaves out, saying how the student adds it back. */
-export function LeftOutNotes({ leftOut }: { readonly leftOut: ReadonlyArray<Onboarding.LeftOut> }) {
+/**
+ * One amber line per Prüfungsfach the choice leaves out, saying how the student adds it back.
+ * `finish` is the step's button, such as "Fertig".
+ */
+export function LeftOutNotes({
+  leftOut,
+  finish,
+}: {
+  readonly leftOut: ReadonlyArray<Onboarding.LeftOut>;
+  readonly finish: string;
+}) {
   const { color } = Theme.useTheme();
 
   return leftOut.map(({ examSubject, subject, addable }) => (
@@ -114,7 +123,7 @@ export function LeftOutNotes({ leftOut }: { readonly leftOut: ReadonlyArray<Onbo
       {`${subject} ist dein Prüfungsfach (${GradeText.examSubject(examSubject)}), aber nicht belegt. ${
         addable
           ? "Tippe darauf, um es zu wählen."
-          : "Sobald du auf Fertig getippt hast, kannst du dein Prüfungsfach unter Noten ändern."
+          : `Sobald du auf ${finish} getippt hast, kannst du dein Prüfungsfach unter Noten ändern.`
       }`}
     </Text>
   ));

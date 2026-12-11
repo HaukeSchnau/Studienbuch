@@ -1,5 +1,6 @@
 import {
   Course,
+  CourseHistory,
   CourseOffering,
   Enrollment,
   ExamSubjects,
@@ -51,6 +52,7 @@ const decode = {
   course: DeviceSchema.decodeView(Course.Row),
   subject: DeviceSchema.decodeView(Subject.Row),
   enrollment: DeviceSchema.decodeView(Enrollment.Row),
+  history: DeviceSchema.decodeView(CourseHistory.Row),
   examSubjects: DeviceSchema.decodeView(ExamSubjects.Row),
 };
 
@@ -132,6 +134,9 @@ const read = Effect.gen(function* () {
         db.select().from(Device.Enrollment),
         decode.enrollment,
       )).flatMap((row) => (row.space === notebook.id ? [fields(row)] : [])),
+      kept: (yield* Effect.flatMap(db.select().from(Device.CourseHistory), decode.history))
+        .filter((row) => row.space === notebook.id)
+        .flatMap((row) => row.enrollments),
     },
   });
 });
@@ -152,6 +157,7 @@ export const query = SyncQuery.read({
     Course.Row,
     Subject.Row,
     Enrollment.Row,
+    CourseHistory.Row,
     ExamSubjects.Row,
   ],
   queries: [SyncClient.spaces, SyncClient.refusals],
@@ -243,10 +249,54 @@ export const draft = kept("onboarding-draft");
  */
 export const editDraft = kept("profile-edit-draft");
 
-/** Where the steps run: the first start, which the gate shows, or an edit from Profil. */
-export type Flow = "start" | "edit";
+/**
+ * The draft of a past term's courses from Noten, which empties it as it opens the steps, with the
+ * term and the Jahrgang they start from.
+ */
+export const pastDraft = kept("past-term-draft");
 
-export const draftOf = (flow: Flow) => (flow === "start" ? draft : editDraft);
+/** Where the steps run: the first start, which the gate shows, an edit from Profil, or a past term. */
+export type Flow = "start" | "edit" | "past";
+
+export const draftOf = (flow: Flow) =>
+  flow === "start" ? draft : flow === "edit" ? editDraft : pastDraft;
+
+/** The steps for the ended term `termId` (`Onboarding.past`), again whenever a table they read changes. */
+export const past = Atom.family((accountId: string) =>
+  Atom.family((termId: string) =>
+    Atom.make((get) =>
+      AsyncResult.map(get(held(accountId)), (value) => Onboarding.past(value, termId)),
+    ),
+  ),
+);
+
+/**
+ * Enters a past term's courses on this device (`courseHistory.record`), unless they didn't change,
+ * then drops the draft. A refusal stays in the step.
+ */
+export const record = Atom.family((accountId: string) =>
+  runtime(accountId).fn<Option.Option<typeof CourseHistory.record.args.Type>>()((choice, get) =>
+    Effect.gen(function* () {
+      const sync = yield* SyncClient.Service;
+
+      if (Option.isSome(choice)) yield* sync.mutate(CourseHistory.record, choice.value);
+
+      get.set(pastDraft(accountId), emptyDraft);
+    }),
+  ),
+);
+
+/** "Halbjahr entfernen": takes a recorded term's courses back on this device, and the draft. */
+export const removePast = Atom.family((accountId: string) =>
+  runtime(accountId).fn<typeof CourseHistory.remove.args.Type>()((args, get) =>
+    Effect.gen(function* () {
+      const sync = yield* SyncClient.Service;
+
+      yield* sync.mutate(CourseHistory.remove, args);
+      get.set(pastDraft(accountId), emptyDraft);
+    }),
+  ),
+);
 
 /** The answers of both steps. Without a term today there is no course choice to write. */
 export interface Answers {

@@ -173,7 +173,8 @@ export function Datenschutz() {
       </ul>
       <p>
         Nur verschlüsselt erreichen uns: Noten und Unterschriften, Fehlzeiten mit Gründen,
-        Hausaufgaben, Fotos und Ihr Profil im Studienbuch.
+        Hausaufgaben, Fotos, Ihr Profil im Studienbuch und die Kurse, die Sie für vergangene
+        Halbjahre nachtragen.
       </p>
 
       <h3>Konto und Schulzugang</h3>

@@ -5,6 +5,14 @@ export * as GradesRoutes from "./GradesRoutes.ts";
 
 export const tab = "/noten";
 
+/** Noten on one Halbjahr. */
+export const term = (termId: string) =>
+  ({ pathname: "/noten", params: { halbjahr: termId } }) as const;
+
+/** The steps that enter or change an ended Halbjahr's courses ("Kurse eintragen"). */
+export const past = (termId: string) =>
+  ({ pathname: "/kurse-eintragen", params: { halbjahr: termId } }) as const;
+
 /** A course's page in a term, or in the term Noten would show. */
 export const course = (courseId: string, termId: string | undefined) => ({
   pathname: "/noten/[courseId]" as const,

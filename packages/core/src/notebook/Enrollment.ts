@@ -184,23 +184,32 @@ export const unanswered = (
   );
 
 /**
- * Whether `term` ended before the school's day at its import's last read. The school's rows are the
- * one clock the device and the server read alike and no device sets: a date argument would be the
- * device's own claim, which the server runs again unchanged. Before an import published a Stand,
- * as at the dev shortcut's schools, every term stays open.
+ * The school's day at its import's last read, which {@link ended} compares a term's end with. The
+ * school's rows are the one clock the device and the server read alike and no device sets: a date
+ * argument would be the device's own claim. None before an import published a Stand.
  */
-const ended = Effect.fn("Enrollment.ended")(function* (school: School.Id, term: Term.Row) {
+export const lastRead = (
+  school: Pick<School.Row, "timeZone"> | undefined,
+  status: Option.Option<Pick<ImportStatus.Row, "observedAt">>,
+): Option.Option<CivilTime.PlainDate> =>
+  Option.map(status, ({ observedAt }) => School.today(school, DateTime.toEpochMillis(observedAt)));
+
+/**
+ * Whether `term` ended before the {@link lastRead} day. Without one, as at the dev shortcut's
+ * schools, every term stays open.
+ */
+export const endedBy = (
+  term: Pick<Term.Row, "dates">,
+  day: Option.Option<CivilTime.PlainDate>,
+): boolean => Option.exists(day, (each) => CivilTime.order(term.dates.end, each) < 0);
+
+/** Whether `term` ended before the school's {@link lastRead} day, as `set` and `record` read it. */
+export const ended = Effect.fn("Enrollment.ended")(function* (school: School.Id, term: Term.Row) {
   const tx = yield* Tx.Service;
   const status = yield* tx.get(ImportStatus.Row, school, school);
+  const row = yield* tx.get(School.Row, school, school);
 
-  if (Option.isNone(status)) return false;
-
-  const today = School.today(
-    Option.getOrUndefined(yield* tx.get(School.Row, school, school)),
-    DateTime.toEpochMillis(status.value.observedAt),
-  );
-
-  return CivilTime.order(term.dates.end, today) < 0;
+  return endedBy(term, lastRead(Option.getOrUndefined(row), status));
 });
 
 const Args = Schema.Struct({
@@ -212,20 +221,32 @@ const Args = Schema.Struct({
 });
 
 /**
- * Which terms a choice may name: those that haven't ended, as on every device, or ended ones too,
- * which only the server's own history writes, such as the demo personas' last school year.
+ * Which terms a choice may name, asked once the notebook's school and the term are known: refusing
+ * the term fails with `E`. {@link open} and {@link any} are the engine's; `courseHistory.record`
+ * asks for an ended term without a Kurswahl.
  */
-export type Terms = "open" | "ended too";
+export type Terms<E> = (
+  school: School.Id,
+  term: Tx.Entry<Term.Row, Term.Id>,
+) => Effect.Effect<void, E | Tx.Error, Tx.Service>;
+
+/** Terms that haven't ended, as on every device. */
+export const open: Terms<TermEnded> = Effect.fn("Enrollment.open")(function* (school, term) {
+  if (yield* ended(school, term.row)) return yield* TermEnded.make({ termId: term.id });
+});
+
+/** Ended terms too, which only the server's own history writes, such as the demo's last year. */
+export const any: Terms<never> = () => Effect.void;
 
 /**
- * Chooses the courses of one term at the notebook's school, replacing the term's earlier choice.
- * The row adds the required courses of the class ({@link asOffered}), which a device that hasn't
- * pulled a new one yet leaves out, so an empty list leaves every elective of the term. The checks
- * run in this order: the term, its end, the class, each course's offering, the elective groups.
+ * The row a choice of one term's courses makes, or why it can't: with the class's required courses
+ * added ({@link asOffered}), so an empty list leaves every elective. It checks the term, `terms`,
+ * the class, each course's offering and the elective groups, in that order, for `set`, the demo
+ * seed and `courseHistory.record` alike.
  */
-export const choose = Effect.fn("Enrollment.choose")(function* (
+export const check = Effect.fn("Enrollment.check")(function* <E>(
   args: typeof Args.Type,
-  terms: Terms,
+  terms: Terms<E>,
 ) {
   const tx = yield* Tx.Service;
 
@@ -238,9 +259,7 @@ export const choose = Effect.fn("Enrollment.choose")(function* (
 
   if (Option.isNone(term)) return yield* UnknownTerm.make({ termId: args.termId });
 
-  if (terms === "open" && (yield* ended(school, term.value))) {
-    return yield* TermEnded.make({ termId: args.termId });
-  }
+  yield* terms(school, { id: args.termId, row: term.value });
 
   const classes = yield* tx.list(SchoolClass.Row, school, {
     index: "schoolYearId",
@@ -279,11 +298,19 @@ export const choose = Effect.fn("Enrollment.choose")(function* (
     }
   }
 
-  const row = asOffered(
+  return asOffered(
     { termId: args.termId, gradeLevel: args.gradeLevel, classId: args.classId, courseIds },
     offerings.map((entry) => entry.row),
   );
+});
 
+/** Chooses one term's courses ({@link check}), replacing the term's earlier choice. */
+export const choose = Effect.fn("Enrollment.choose")(function* <E>(
+  args: typeof Args.Type,
+  terms: Terms<E>,
+) {
+  const tx = yield* Tx.Service;
+  const row = yield* check(args, terms);
   const existing = yield* tx.get(Row, args.notebook, args.termId);
 
   yield* Option.isNone(existing)
@@ -298,7 +325,7 @@ export const set = Sync.mutator("enrollment.set", {
   error: Refusal,
   writes: [Row],
   spaces: (args) => [args.notebook],
-  run: (args) => choose(args, "open"),
+  run: (args) => choose(args, open),
 });
 
 /**

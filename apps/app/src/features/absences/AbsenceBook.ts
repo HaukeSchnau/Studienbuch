@@ -3,7 +3,6 @@ import type { AbsenceLine } from "@stu/domain-ui/absence/AbsenceList";
 import type { Counted } from "@stu/domain-ui/absence/AbsenceSummary";
 import type { Tx } from "@stu/sync";
 import * as Arr from "effect/Array";
-import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 
 // The notebook's absences by term, as the Fehlzeiten screens and the Übersicht's card show them.
@@ -48,35 +47,39 @@ const newestFirst: Order.Order<Stored> = Order.flip(
   ),
 );
 
-/** Every term with a course choice, in the order of the school year. */
+/**
+ * Every term with courses, or with absences filed in it, in the order of the school year. A term
+ * whose courses the student removed in Noten (`courseHistory.remove`) and filed nothing in shows
+ * no more, as Noten counts it missing again.
+ */
 export const terms = (source: Source): ReadonlyArray<TermAbsences> =>
   source.terms
-    .flatMap((term) =>
-      Option.toArray(
-        Option.map(
-          Arr.findFirst(source.enrollments, (enrollment) => enrollment.termId === term.id),
-          ({ courseIds }) => {
-            const absences = Arr.sort(
-              source.absences.filter((absence) => absence.termId === term.id),
-              newestFirst,
-            );
+    .flatMap((term): ReadonlyArray<TermAbsences> => {
+      const enrollment = source.enrollments.find((each) => each.termId === term.id);
 
-            return {
+      const absences = Arr.sort(
+        source.absences.filter((absence) => absence.termId === term.id),
+        newestFirst,
+      );
+
+      return enrollment === undefined ||
+        (enrollment.courseIds.length === 0 && absences.length === 0)
+        ? []
+        : [
+            {
               id: term.id,
               name: term.row.name,
               dates: term.row.dates,
-              courseIds,
+              courseIds: enrollment.courseIds,
               absences,
               counted: {
                 absences: absences.length,
                 days: Absence.days(absences),
                 lessons: absences.reduce((sum, absence) => sum + Absence.lessons(absence), 0),
               },
-            };
-          },
-        ),
-      ),
-    )
+            },
+          ];
+    })
     .sort((a, b) => CivilTime.order(a.dates.start, b.dates.start));
 
 /** An absence as the list shows it, its courses by name in the order of the alphabet. */

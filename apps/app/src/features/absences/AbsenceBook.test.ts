@@ -68,4 +68,23 @@ describe("AbsenceBook.terms", () => {
       { id: "2026-2", absences: ["c"], counted: { absences: 1, days: 1, lessons: 1 } },
     ]);
   });
+
+  it("leaves out a term whose courses were removed, unless an absence was filed in it", () => {
+    const books = AbsenceBook.terms({
+      terms: [
+        term("2025-1", "2025-08-01", "2026-01-31"),
+        term("2025-2", "2026-02-01", "2026-07-31"),
+      ],
+      enrollments: [
+        { termId: "2025-1", courseIds: [] },
+        { termId: "2025-2", courseIds: [] },
+      ],
+      courses: new Map(),
+      absences: [absence("a", "2025-2", "2026-03-02", "2026-03-02", ["2026-03-02"])],
+    });
+
+    expect(books.map(({ id, courseIds }) => ({ id, courseIds }))).toEqual([
+      { id: "2025-2", courseIds: [] },
+    ]);
+  });
 });
