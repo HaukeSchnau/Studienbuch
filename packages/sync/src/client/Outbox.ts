@@ -288,14 +288,17 @@ export const take = Effect.fnUntraced(function* (clientId: string, mutationId: n
   return Option.fromNullishOr(row);
 });
 
-/** Keeps a `Seal` command's rows from its latest run, or the refusal that run ended with. */
+/**
+ * Keeps a `Seal` command's rows from its latest run, or the refusal that run ended with. Neither,
+ * after a run that gave no verdict, holds the push before it until a run gives one.
+ */
 export const materialize = Effect.fnUntraced(function* (
   mutationId: number,
-  writes: ReadonlyArray<Draft>,
+  writes: ReadonlyArray<Draft> | null,
   failure: Refusal.Reason | null,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const text = yield* Effect.orDie(encodeDrafts(writes));
+  const text = writes === null ? null : yield* Effect.orDie(encodeDrafts(writes));
   const reason = failure === null ? null : yield* Effect.orDie(encodeReason(failure));
 
   yield* sql`
