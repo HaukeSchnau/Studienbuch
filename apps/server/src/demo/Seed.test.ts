@@ -241,7 +241,7 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
             histories: [lena, tom].map((rows) =>
               rows.filter((row) => row.startsWith("CourseHistory")),
             ),
-            // Only Mia is in Jahrgang 13, so only she has Prüfungsfächer to enter results for.
+            // Tom and Mia are in the Qualifikationsphase, so both have Prüfungsfächer.
             exams: [lena, tom, mia].map((rows) =>
               rows.filter((row) => row.startsWith("ExamSubjects")),
             ),
@@ -267,8 +267,8 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
               'Grade {"courseId":"ma-1","date":"1969-11-02","kind":"Written","note":"Stochastik","scale":"Points","termId":"1969-1","value":12}',
             ],
             // Mia's Jahrgang 12 adds a Klausur, an oral grade and a Zeugnisnote per course.
-            grades: [14, 7, 53],
-            miasZeugnisnoten: { "1968-1": 7, "1968-2": 7 },
+            grades: [14, 14, 81],
+            miasZeugnisnoten: { "1968-1": 11, "1968-2": 11 },
             // A Klausur in the seventh week of 12/1, an oral grade in its eleventh and the
             // Zeugnisnote on a Friday three weeks before it ended.
             miasMathematik: [
@@ -287,10 +287,14 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
                 'CourseHistory {"enrollments":[{"classId":"1968-10a","courseIds":["de-10a","ku-10","ma-10"],"gradeLevel":10,"termId":"1968-1"},{"classId":"1968-10a","courseIds":["de-10a","ku-10","ma-10"],"gradeLevel":10,"termId":"1968-2"},{"courseIds":["bi-1","de-1","en-1","ge-1","ku-1","ma-1","sp-1"],"gradeLevel":11,"termId":"1969-1"}]}',
               ],
               [
-                'CourseHistory {"enrollments":[{"courseIds":["ch-1","de-1","en-1","ma-1","mu-1","pw-1","sp-1"],"gradeLevel":11,"termId":"1968-1"},{"courseIds":["ch-1","de-1","en-1","ma-1","mu-1","pw-1","sp-1"],"gradeLevel":11,"termId":"1968-2"},{"courseIds":["ch-1","de-1","en-1","ma-1","mu-1","pw-1","sp-1"],"gradeLevel":12,"termId":"1969-1"}]}',
+                'CourseHistory {"enrollments":[{"courseIds":["ch-1","de-1","en-1","ge-1","ma-1","mu-1","ph-1","pw-1","sf-1","sp-1","wn-1"],"gradeLevel":11,"termId":"1968-1"},{"courseIds":["ch-1","de-1","en-1","ge-1","ma-1","mu-1","ph-1","pw-1","sf-1","sp-1","wn-1"],"gradeLevel":11,"termId":"1968-2"},{"courseIds":["ch-1","de-1","en-1","ge-1","ma-1","mu-1","ph-1","pw-1","sf-1","sp-1","wn-1"],"gradeLevel":12,"termId":"1969-1"}]}',
               ],
             ],
-            exams: [[], [], ['ExamSubjects {"p1":"ma","p2":"en","p3":"bi","p4":"de","p5":"ge"}']],
+            exams: [
+              [],
+              ['ExamSubjects {"p1":"ma","p2":"ch","p3":"en","p4":"pw","p5":"de"}'],
+              ['ExamSubjects {"p1":"ma","p2":"bi","p3":"en","p4":"ge","p5":"de"}'],
+            ],
           });
         }),
     );
@@ -317,10 +321,10 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
         const thursday = yield* lessons;
         yield* TestClock.adjust("2 days");
 
-        // 21 lessons a week, and on a weekend up to the next week, which Meine Woche shows then.
+        // 23 lessons a week, and on a weekend up to the next week, which Meine Woche shows then.
         expect({ thursday, saturday: yield* lessons }).toEqual({
-          thursday: { days: 22, from: "1969-12-04", to: "1970-01-02", all: 92 },
-          saturday: { days: 25, from: "1969-12-08", to: "1970-01-09", all: 105 },
+          thursday: { days: 22, from: "1969-12-04", to: "1970-01-02", all: 101 },
+          saturday: { days: 25, from: "1969-12-08", to: "1970-01-09", all: 115 },
         });
       }),
     );
@@ -435,8 +439,8 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
       }).pipe(Effect.provide(seeding));
 
       expect(seeded).toEqual({
-        mia: { "1968-1": 7, "1968-2": 7, "1969-1": 7 },
-        tom: { "1969-1": 7 },
+        mia: { "1968-1": 11, "1968-2": 11, "1969-1": 11 },
+        tom: { "1969-1": 11 },
         lena: {},
         enrollments: ["demo-lena", "demo-mia", "demo-tom"].flatMap((notebook) =>
           ["1968-1", "1968-2", "1969-1", "1969-2"].map((term) => `${notebook} ${term}`),
@@ -483,7 +487,7 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
         };
       }).pipe(Effect.provide(seeding));
 
-      expect(seeded).toEqual({ refused: "Failure", rows: 81, history: 1 });
+      expect(seeded).toEqual({ refused: "Failure", rows: 121, history: 1 });
     }),
   );
 

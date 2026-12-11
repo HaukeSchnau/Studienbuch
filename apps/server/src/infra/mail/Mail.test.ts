@@ -108,6 +108,41 @@ describe("Mail", () => {
     ),
   );
 
+  // Only an address that takes no mail is the recipient's doing. The relay and the sender are ours.
+  it.live("tells an address that takes no mail from a relay that refuses", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const refusals = yield* Effect.forEach(
+          [
+            "no such mailbox",
+            "relaying denied",
+            "backend unavailable",
+            "no status",
+            "temporary",
+            "bad sender domain",
+            "refuse sender",
+          ] as const,
+          (greeting) =>
+            Effect.flatMap(
+              smtpServer(() => greeting),
+              (server) => Effect.flip(send(server)),
+            ),
+          { concurrency: 1 },
+        );
+
+        assert.deepStrictEqual(refusals.map(Mail.refusedRecipient), [
+          true,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+        ]);
+      }),
+    ),
+  );
+
   it.live(
     "closes the connection to a server that greets and then stalls within the send timeout",
     () =>
@@ -125,13 +160,35 @@ describe("Mail", () => {
   );
 });
 
-type Greeting = "busy" | "accept" | "stall";
+type Greeting =
+  | "busy"
+  | "accept"
+  | "stall"
+  | "refuse sender"
+  | "no such mailbox"
+  | "relaying denied"
+  | "backend unavailable"
+  | "no status"
+  | "temporary"
+  | "bad sender domain";
+
+/** The reply to RCPT TO of a server that refuses the recipient. */
+const recipientReplies: Partial<Record<Greeting, string>> = {
+  "no such mailbox": "550 5.1.1 No such mailbox",
+  "relaying denied": "550 5.7.1 Relaying denied",
+  "backend unavailable": "451 4.3.0 Relay backend unavailable",
+  "no status": "550 No such mailbox",
+  temporary: "451 5.1.1 Try again later",
+  // Postfix may answer for the sender at RCPT TO (smtpd_delay_reject).
+  "bad sender domain": "501 5.1.8 Sender address rejected: Domain not found",
+};
 
 const decodeAddress = Schema.decodeUnknownEffect(Schema.Struct({ port: Schema.Int }));
 
 /**
  * An SMTP server on a free local port. `greet` decides per connection, counted from 1: answer
- * `421` and hang up, take one mail, or greet and then never answer. `closed` completes when the
+ * `421` and hang up, take one mail, refuse its sender, answer its recipient with a given reply, or
+ * greet and never answer. `closed` completes when the
  * client hangs up a connection.
  */
 const smtpServer = Effect.fnUntraced(function* (greet: (connection: number) => Greeting) {
@@ -198,6 +255,10 @@ const speak = (socket: NodeNet.Socket, greeting: Greeting, delivered: () => void
       } else if (line.startsWith("DATA")) {
         inData = true;
         socket.write("354 Go ahead\r\n");
+      } else if (recipientReplies[greeting] !== undefined && line.startsWith("RCPT TO")) {
+        socket.write(`${recipientReplies[greeting]}\r\n`);
+      } else if (greeting === "refuse sender" && line.startsWith("MAIL FROM")) {
+        socket.write("550 5.7.1 Sender refused\r\n");
       } else if (line.startsWith("QUIT")) {
         socket.end("221 Bye\r\n");
       } else {

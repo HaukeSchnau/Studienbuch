@@ -437,7 +437,8 @@ export const newest = Effect.fn("KeyStore.newest")(function* (account: string) {
 /**
  * The wrappers a renewal seals to, oldest first: a device's only while the session it's bound to
  * lasts, as "Geräte" lists it. A device that isn't listed can't be removed, so it gets no new root
- * key.
+ * key. Neither does a passkey wrapper an empty PRF output made, whose seals the server opens
+ * (`scanEmptyPrf`), so the next renewal deletes it.
  */
 const listed = Effect.fn("KeyStore.listed")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -454,13 +455,17 @@ const listed = Effect.fn("KeyStore.listed")(function* (account: string) {
     order by w.created_at, w.id
   `;
 
-  return yield* Effect.forEach(
+  const all = yield* Effect.forEach(
     rows,
     (row) =>
       Effect.map(decodeStatement(row.statement), (statement) =>
         Keys.Listed.make({ statement, createdAt: DateTime.fromDateUnsafe(row.createdAt) }),
       ),
     { concurrency: 1 },
+  );
+
+  return yield* Effect.filter(all, ({ statement }) =>
+    Effect.map(Wrapper.fromEmptyPrf(statement), (empty) => !empty),
   );
 });
 
@@ -598,7 +603,6 @@ const verifyCurrent = Effect.fn("KeyStore.verifyCurrent")(function* (
 
 /** Checks a new wrapper for the newest generation, which it locks, in the caller's transaction. */
 const verify = Effect.fn("KeyStore.verify")(function* (account: string, wrapper: Keys.Sealed) {
-  const sql = yield* SqlClient.SqlClient;
   const { statement } = wrapper;
   const newest = yield* verifyCurrent(account, wrapper);
 
@@ -610,12 +614,14 @@ const verify = Effect.fn("KeyStore.verify")(function* (account: string, wrapper:
     return yield* Keys.Invalid.make({ reason: "seal" });
   }
 
+  // Counted as `Keys.state` lists them, so a device that sees room for one more gets it.
   if (statement.kind === Wrapper.kindByte.prf) {
-    const [{ count } = { count: 0 }] = yield* sql<{ readonly count: number }>`
-      select count(*)::int as count from key_wrapper
-      where account_id = ${account} and kind = ${statement.kind}
-        and credential_id = ${statement.credentialId} and id <> ${statement.id}
-    `;
+    const count = (yield* listed(account)).filter(
+      ({ statement: other }) =>
+        other.kind === statement.kind &&
+        other.credentialId === statement.credentialId &&
+        other.id !== statement.id,
+    ).length;
 
     if (count >= Keys.wrappersPerPasskey) return yield* Keys.Invalid.make({ reason: "limit" });
   }
@@ -670,6 +676,10 @@ export const addWrapper = Effect.fn("KeyStore.addWrapper")(function* (
 
       yield* admit(account, session, wrapper, replacing ? "update" : "share");
       yield* verify(account, wrapper);
+
+      // An older build's wrapper from an empty PRF output, whose seal the server opens: taken, and
+      // not kept, so `listed` never hides one that `Keys.wrappersPerPasskey` doesn't count.
+      if (yield* Wrapper.fromEmptyPrf(wrapper.statement)) return [];
 
       return yield* store(account, session, wrapper, login, replacing);
     }),
@@ -801,7 +811,8 @@ export const sweepFetches = Effect.fn("KeyStore.sweepFetches")(function* (now: D
 
 /**
  * Checks every passkey wrapper against the public key an empty PRF output derives for its account.
- * The server can open every seal to a match, so its account needs a key renewal. It only reads.
+ * The server can open every seal to a match. `listed` leaves a match out, so the account's next
+ * key renewal deletes it and seals it nothing. It only reads.
  */
 export const scanEmptyPrf = Effect.fn("KeyStore.scanEmptyPrf")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -815,11 +826,7 @@ export const scanEmptyPrf = Effect.fn("KeyStore.scanEmptyPrf")(function* () {
   `;
 
   const matching = yield* Effect.filter(rows, (row) =>
-    Effect.gen(function* () {
-      const { publicKey } = yield* decodeStatement(row.statement);
-
-      return sameBytes(publicKey, yield* Wrapper.emptyPrfPublicKey(row.accountId));
-    }),
+    Effect.flatMap(decodeStatement(row.statement), Wrapper.fromEmptyPrf),
   );
 
   const accountsOf = (of: ReadonlyArray<{ readonly accountId: string }>) => [

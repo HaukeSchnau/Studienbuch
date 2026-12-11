@@ -61,13 +61,51 @@ describe("IgsLilienthal", () => {
     assert.strictEqual(IgsLilienthal.profile.entryKind({ subject, teachers }), kind);
   });
 
+  // The corpus of 2026-11-18 plans the odd weeks' lessons for 2027-W02, the first week after
+  // Christmas, so the turn goes on through 2026-W53 instead of following the week number.
   it.each([
+    { week: "2026-W41", label: "A" },
     { week: "2026-W44", label: "B" },
     { week: "2026-W45", label: "A" },
+    { week: "2026-W52", label: "B" },
     { week: "2026-W53", label: "A" },
-    { week: "2027-W01", label: "A" },
+    { week: "2027-W01", label: "B" },
+    { week: "2027-W02", label: "A" },
+    { week: "2027-W03", label: "B" },
+    { week: "2027-W14", label: "A" },
   ])("labels $week $label", ({ week, label }) => {
     assert.deepStrictEqual(IgsLilienthal.profile.weekLabel(week), Option.some(label));
+  });
+
+  // The Qualifikationsphase's course subjects, as Jahrgang 12 and 13 name them in corpus v1.
+  it.each([
+    { shortName: "MA1", kind: Option.some("Mathematics") },
+    { shortName: "ma2", kind: Option.some("Mathematics") },
+    { shortName: "CH23", kind: Option.some("Chemistry") },
+    { shortName: "de4", kind: Option.some("German") },
+    { shortName: "sn1", kind: Option.some("Spanish") },
+    { shortName: "ds1", kind: Option.some("Drama") },
+    { shortName: "PW23", kind: Option.some("Politics") },
+    { shortName: "GE1", kind: Option.some("History") },
+    { shortName: "EK1", kind: Option.some("Geography") },
+    { shortName: "wn23", kind: Option.some("Ethics") },
+    { shortName: "re2", kind: Option.some("Religion") },
+    { shortName: "if23", kind: Option.some("ComputerScience") },
+    { shortName: "sf4", kind: Option.some("Seminar") },
+    { shortName: "sp3", kind: Option.some("Sport") },
+    { shortName: "st1", kind: Option.some("Sport") },
+    // The Einführungsphase's names, and anything else, stay without a kind.
+    { shortName: "MA", kind: Option.none() },
+    { shortName: "Biologie", kind: Option.none() },
+    { shortName: "Tutorium", kind: Option.none() },
+    { shortName: "ma123", kind: Option.none() },
+    { shortName: "m1", kind: Option.none() },
+    { shortName: "ma 1", kind: Option.none() },
+    { shortName: "ｍａ1", kind: Option.none() },
+    { shortName: "ma١", kind: Option.none() },
+    { shortName: "", kind: Option.none() },
+  ])("gives '$shortName' the kind $kind", ({ shortName, kind }) => {
+    assert.deepStrictEqual(IgsLilienthal.profile.subjectKind(shortName), kind);
   });
 
   // The phrase comes out in the profile's spelling, so the row never holds what WebUntis sent.

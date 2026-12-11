@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { CivilTime, type GradeRules, SchoolYear, Term } from "@stu/core";
+import { CivilTime, type GradeRules, SchoolYear, type Subject, Term } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
@@ -26,9 +26,15 @@ const q1 = term("2025-1", "2025-08-01", "2026-01-31", "1. Halbjahr 2025/26", "20
 
 const q2 = term("2025-2", "2026-02-01", "2026-07-31", "2. Halbjahr 2025/26", "2025");
 
-const course = (id: string, name: string, shortName: string): Gradebook.Course => ({
+const course = (
+  id: string,
+  name: string,
+  shortName: string,
+  kind?: Subject.Kind,
+): Gradebook.Course => ({
   id,
   subjectId: shortName.toLowerCase(),
+  kind: Option.fromUndefinedOr(kind),
   ...SubjectMark.named(id, Option.some({ name, shortName })),
 });
 
@@ -312,13 +318,11 @@ describe("Gradebook.abitur", () => {
   ]);
 
   it("projects nothing before the Qualifikationsphase", () => {
-    expect(Gradebook.abitur(books(11), { examSubjects: marks, examResults: new Map() })).toEqual(
-      Option.none(),
-    );
+    expect(Gradebook.abitur(books(11), { ...source, examSubjects: marks })).toEqual(Option.none());
   });
 
   it("counts the chosen courses by subject, so a dropped one's Stand stays out", () => {
-    const projection = Gradebook.abitur(books(12), { examSubjects: marks, examResults: new Map() });
+    const projection = Gradebook.abitur(books(12), { ...source, examSubjects: marks });
 
     expect(Option.map(projection, (each) => each._tag === "Waiting" && each.subjects)).toEqual(
       Option.some([
@@ -364,7 +368,7 @@ describe("Gradebook.abitur", () => {
               ...zeugnisnoten(winter.id, "26", 6),
             ],
           }),
-          { examSubjects: marks, examResults: new Map() },
+          { courses, examSubjects: marks, examResults: new Map() },
         ),
         (each) => (each._tag === "Projected" ? [each.halbjahre, each.blockI.points] : each._tag),
       );
@@ -377,6 +381,31 @@ describe("Gradebook.abitur", () => {
       ]),
     ).toEqual(Option.some([3, 480]));
     expect(projected([])).toEqual(Option.some([1, 240]));
+  });
+
+  it("gives the projection each subject's kind under the subject it counts by", () => {
+    const courses = new Map([
+      ["ma-1", course("ma-1", "Mathematik", "MA", "Mathematics")],
+      ["de-1", course("de-1", "Deutsch", "DE", "German")],
+      ["en-1", course("en-1", "Englisch", "EN", "English")],
+      ["bi-1", course("bi-1", "Biologie", "BI", "Biology")],
+      ["ge-1", course("ge-1", "Geschichte", "GE", "History")],
+      ["ku-1", course("ku-1", "Kunst", "KU")],
+    ]);
+
+    const twelfth = Gradebook.terms({
+      ...source,
+      courses,
+      enrollments: [{ termId: winter.id, gradeLevel: 12, courseIds: [...courses.keys()] }],
+      grades: [...courses.keys()].map((id) => grade(id, id, "Overall", 10, "2026-11-06")),
+    });
+
+    expect(
+      Option.map(
+        Gradebook.abitur(twelfth, { ...source, courses, examSubjects: marks }),
+        (each) => each._tag === "Projected" && each.unchecked,
+      ),
+    ).toEqual(Option.some(["ku"]));
   });
 
   it("takes exam results in Jahrgang 13 only, once its Halbjahr has begun", () => {

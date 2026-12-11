@@ -4,7 +4,7 @@
  * when its years and Halbjahre turn, how it labels weeks, and the phrases its substitution texts
  * use. A school's profile is a module of its own, such as `IgsLilienthal.ts`.
  */
-import type { School, SchoolYear } from "@stu/core";
+import type { School, SchoolYear, Subject } from "@stu/core";
 import type * as Cron from "effect/Cron";
 import * as Data from "effect/Data";
 import * as Option from "effect/Option";
@@ -56,6 +56,11 @@ export interface SchoolProfile {
   readonly calendar: SchoolYear.Calendar;
   /** The label of an ISO week such as `2026-W45`, if the school gives its weeks one. */
   readonly weekLabel: (week: string) => Option.Option<string>;
+  /**
+   * The kind of a subject by its WebUntis short name, for the Abitur's obligations. None where
+   * the school's convention doesn't say, which the Abitur card then reports rather than guesses.
+   */
+  readonly subjectKind: (shortName: string) => Option.Option<Subject.Kind>;
   /**
    * Whether a run writes the school's rows. Without it a run reads, stores and imports, and keeps
    * its checkpoint, so the first publish starts from ids and removals that have held for weeks.

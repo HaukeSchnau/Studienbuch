@@ -135,7 +135,7 @@ const both = {
   // The exam's course is both MA-E groups, so the other group's two students see it too.
   exams: of(0, 1),
   examStudents: { recall: of(2, 2), precision: of(2, 4) },
-  // ISO parity makes W44 a B-week; the school restarted the count after the autumn break.
+  // IGS's rule makes W44 a B-week; the invented school restarted its count after the autumn break.
   weekLabels: of(0, 2),
   hiddenDays: 0,
   invariants: {

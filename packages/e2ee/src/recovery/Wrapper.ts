@@ -168,6 +168,19 @@ export const derive = Effect.fn("Wrapper.derive")(function* (
 export const emptyPrfPublicKey = (accountId: string) =>
   Effect.map(derivation("prf", new Uint8Array(0), accountId), (derived) => derived.publicKey);
 
+/**
+ * Whether `statement` is a passkey wrapper an empty PRF output made (`emptyPrfPublicKey`). One whose
+ * account id encodes to no bytes isn't: no endorsement of it verifies.
+ */
+export const fromEmptyPrf = Effect.fn("Wrapper.fromEmptyPrf")(
+  function* (statement: Statement) {
+    if (statement.kind !== kindByte.prf) return false;
+
+    return Bytes.equal(statement.publicKey, yield* emptyPrfPublicKey(statement.accountId));
+  },
+  Effect.catchTags({ "E2ee.Malformed": () => Effect.succeed(false) }),
+);
+
 /** The statement bytes, which the anchor and the endorsement cover by their hash. */
 export const signed = (fields: Fields) =>
   Result.gen(function* () {

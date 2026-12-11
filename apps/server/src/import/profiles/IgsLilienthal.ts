@@ -1,5 +1,5 @@
 /** IGS Lilienthal, the first school: its upper school is grades 11 to 13. */
-import { School, SchoolYear } from "@stu/core";
+import { CivilTime, School, SchoolYear, type Subject } from "@stu/core";
 import * as Cron from "effect/Cron";
 import * as Option from "effect/Option";
 import { SchoolProfile } from "./SchoolProfile.ts";
@@ -45,9 +45,52 @@ export const entryKind = ({ subject, teachers }: SchoolProfile.Entry): SchoolPro
   return teachers.length === 1 ? "Outing" : "Joined";
 };
 
-/** A and B by the ISO week's parity, `2026-W45` an A week, until the corpus says otherwise. */
+const anAWeek = "2026-W45";
+
+/**
+ * A and B take turns every calendar week, `2026-W53` included: in the corpus of 2026-11-18 the odd
+ * weeks' lessons recur in `2027-W02` and the even weeks' in `2026-W52`. No break this school year
+ * skips an odd number of weeks, so none shows yet whether a week without school takes a turn.
+ */
 export const weekLabel = (week: string) =>
-  Option.some(Number(week.slice(-2)) % 2 === 1 ? "A" : "B");
+  Option.zipWith(CivilTime.mondayOf(week), CivilTime.mondayOf(anAWeek), (monday, aMonday) =>
+    CivilTime.daysUntil(aMonday, monday) % 14 === 0 ? "A" : "B",
+  );
+
+/**
+ * The Qualifikationsphase names a course's subject by two letters and its number, such as `MA1`
+ * for an eA course and `ma2` for a gA one (corpus v1, Jahrgang 12 and 13). Sporttheorie (`st`) is
+ * Sport, whose Prüfungsfach it is half of, so it never counts beside Sport's own results.
+ */
+const qualifying = /^(?<code>[A-Za-z]{2})[0-9]{1,2}$/u;
+
+/** The pinned corpus pseudonymizes `de` and `bi`, whose long names are Deutsch and Biologie. */
+const kinds = new Map<string, Subject.Kind>([
+  ["de", "German"],
+  ["en", "English"],
+  ["fr", "French"],
+  ["la", "Latin"],
+  ["sn", "Spanish"],
+  ["ku", "Art"],
+  ["mu", "Music"],
+  ["ds", "Drama"],
+  ["pw", "Politics"],
+  ["ge", "History"],
+  ["ek", "Geography"],
+  ["re", "Religion"],
+  ["wn", "Ethics"],
+  ["ma", "Mathematics"],
+  ["bi", "Biology"],
+  ["ch", "Chemistry"],
+  ["ph", "Physics"],
+  ["if", "ComputerScience"],
+  ["sf", "Seminar"],
+  ["sp", "Sport"],
+  ["st", "Sport"],
+]);
+
+export const subjectKind = (shortName: string): Option.Option<Subject.Kind> =>
+  Option.fromUndefinedOr(kinds.get(qualifying.exec(shortName)?.groups?.code?.toLowerCase() ?? ""));
 
 export const profile: SchoolProfile.SchoolProfile = {
   id: School.Id.make("igs-lilienthal"),
@@ -80,6 +123,7 @@ export const profile: SchoolProfile.SchoolProfile = {
   entryKind,
   calendar: SchoolYear.usual,
   weekLabel,
+  subjectKind,
   // Since go 2 (D114). Until the school signs the AVV, only Hauke's own accounts are admitted.
   publish: true,
   // What a student needs before seeing the import: about one wrong lesson in two weeks of 30, no

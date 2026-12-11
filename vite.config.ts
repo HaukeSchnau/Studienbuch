@@ -47,14 +47,27 @@ export default defineConfig({
     sortPackageJson: {},
   },
   test: {
-    exclude: [
-      ...defaultExclude,
-      // The lint fixtures include test files that exist to fail the lint, not to run.
-      "tools/oxlint/fixtures/**",
-      // Browser tests run in each package's browser project (apps/app/vite.config.ts), never in Node.
-      "**/*.browser.test.{ts,tsx}",
-      // The Alchemy stack's tests run on its own install's vitest (`test-deploy` in .calder/ci.ts).
-      "deploy/**",
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "root",
+          exclude: [
+            ...defaultExclude,
+            // The lint fixtures include test files that exist to fail the lint, not to run.
+            "tools/oxlint/fixtures/**",
+            // Browser tests run in each package's browser project (apps/app/vite.config.ts).
+            "**/*.browser.test.{ts,tsx}",
+            // The Alchemy stack's tests run on its own install's vitest (`test-deploy` in CI).
+            "deploy/**",
+            // These run in their own projects below, with the throwaway PostgreSQL 18 they need.
+            "apps/server/**",
+            "packages/sync/**",
+          ],
+        },
+      },
+      "apps/server",
+      "packages/sync",
     ],
   },
   lint: {
