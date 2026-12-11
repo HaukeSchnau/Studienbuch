@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Command } from "../protocol/Command.ts";
-import type { Protocol } from "../protocol/Protocol.ts";
+import { Protocol } from "../protocol/Protocol.ts";
 import { Postgres18 } from "../testing/Postgres18.ts";
 import { Fixture } from "../testing/Fixture.ts";
 import { Tx } from "../transaction/Tx.ts";
@@ -193,58 +193,52 @@ const named = (prefix: string, count: number) =>
 
 describe.skipIf(Postgres18.socket === null)("Compaction on PostgreSQL 18", () => {
   layer(Fixture.server)((it) => {
-    it.effect(
-      "the log keeps what its device hasn't settled, and forgets a device that settled all and stayed away",
-      () =>
-        Effect.gen(function* () {
-          const world = yield* Fixture.school("forget");
-          const phone = "forget-phone";
-          const tablet = "forget-tablet";
-          const { account } = world.lena;
+    it.effect("an entry goes 90 days after its answer, and a device a year away loses its id", () =>
+      Effect.gen(function* () {
+        const world = yield* Fixture.school("forget");
+        const phone = "forget-phone";
+        const tablet = "forget-tablet";
+        const { account } = world.lena;
 
-          expect(
-            outcomes(
-              yield* push(account, phone, [
-                enroll(1, world, ["ma"]),
-                enroll(2, world, ["bio"]),
-                enroll(3, world, ["de"]),
-              ]),
-            ),
-          ).toBe("1 Applied, 2 Rejected, 3 Applied");
+        expect(
+          outcomes(
+            yield* push(account, phone, [
+              enroll(1, world, ["ma"]),
+              enroll(2, world, ["bio"]),
+              enroll(3, world, ["de"]),
+            ]),
+          ),
+        ).toBe("1 Applied, 2 Rejected, 3 Applied");
 
-          // The phone settled 1, then went dark before it showed the refusal of 2. The tablet
-          // settled everything it sent.
-          yield* pull(account, phone, 1);
-          yield* push(account, tablet, [enroll(1, world, ["ma"])]);
-          yield* pull(account, tablet, 1);
-          yield* Compaction.forget(later({ days: 91 }));
-          expect(yield* logged(phone)).toEqual([2, 3]);
+        // The phone settled 1, then went dark before it showed the refusal of 2.
+        yield* pull(account, phone, 1);
+        yield* push(account, tablet, [enroll(1, world, ["ma"])]);
+        yield* pull(account, tablet, 1);
 
-          for (const at of [later({ years: 2 }), later({ years: 5 })]) {
-            yield* Compaction.forget(at);
-            yield* Compaction.purge(at);
-          }
+        yield* Compaction.forget(later({ days: 89 }));
+        expect(yield* logged(phone)).toEqual([1, 2, 3]);
+        yield* Compaction.forget(later({ days: 90 }));
+        expect([yield* logged(phone), yield* logged(tablet)]).toEqual([[], []]);
 
-          expect(yield* logged(phone)).toEqual([2, 3]);
-          expect(yield* known(phone)).toBe(1);
-          expect(yield* known(tablet)).toBe(0);
+        // Back, the phone can't learn what became of 2 and 3, so it sends them again under a
+        // new id, and meets the refusal again.
+        expect(yield* tagged(pull(account, phone, 1), () => "ok")).toBe("Sync.ClientUnknown");
 
-          // Back after five years, the phone still gets the refusal.
-          const back = yield* pull(account, phone, 1);
-          expect(back.refusals.map((refusal) => refusal.reason._tag)).toEqual([
-            "Enrollment.UnknownCourse",
-          ]);
+        expect(
+          outcomes(
+            yield* push(account, `${phone}-2`, [
+              enroll(1, world, ["bio"]),
+              enroll(2, world, ["de"]),
+            ]),
+          ),
+        ).toBe("1 Rejected, 2 Applied");
 
-          yield* pull(account, phone, 3);
-          yield* Compaction.forget(later({ days: 89 }));
-          expect(yield* logged(phone)).toEqual([2, 3]);
-          yield* Compaction.forget(later({ days: 91 }));
-          expect(yield* logged(phone)).toEqual([]);
-          yield* Compaction.forget(later({ months: 11 }));
-          expect(yield* known(phone)).toBe(1);
-          yield* Compaction.forget(later({ months: 13 }));
-          expect(yield* known(phone)).toBe(0);
-        }),
+        // Twelve months without contact is the limit, whatever the device left unsettled.
+        yield* Compaction.forget(later({ months: 12, days: -1 }));
+        expect([yield* known(phone), yield* known(tablet)]).toEqual([1, 1]);
+        yield* Compaction.forget(later({ months: 12 }));
+        expect([yield* known(phone), yield* known(tablet)]).toEqual([0, 0]);
+      }),
     );
 
     it.effect("a forgotten device gets ClientUnknown, takes a new id and converges", () =>
@@ -283,18 +277,25 @@ describe.skipIf(Postgres18.socket === null)("Compaction on PostgreSQL 18", () =>
 
     it.effect("a command sent again after its entry went answers ClientUnknown", () =>
       Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
         const world = yield* Fixture.school("rewound");
         const phone = "rewound-phone";
         const { account } = world.lena;
         const commands = [enroll(1, world, ["ma"]), enroll(2, world, ["de"])];
         yield* push(account, phone, commands);
         yield* pull(account, phone, 2);
+        yield* sql`update sync_client set seen_on = '1969-06-01' where id = ${phone}`;
 
-        // Before the entries go, the same bytes are a duplicate. After, only a device whose
-        // database went back in time sends them.
+        // Before the entries go, the same bytes are a duplicate, and the push counts as contact.
         expect(yield* tagged(push(account, phone, commands), outcomes)).toBe(
           "1 Applied, 2 Applied",
         );
+
+        const seen = yield* sql<{ readonly seenOn: string }>`
+          select seen_on::text as "seenOn" from sync_client where id = ${phone}
+        `;
+
+        expect(seen).toEqual([{ seenOn: "1970-01-01" }]);
 
         yield* Compaction.forget(later({ days: 91 }));
         expect(yield* tagged(push(account, phone, commands), outcomes)).toBe("Sync.ClientUnknown");
@@ -327,9 +328,9 @@ describe.skipIf(Postgres18.socket === null)("Compaction on PostgreSQL 18", () =>
             { id: "d", deletedOn: null },
           ]);
 
-          yield* Compaction.purge(later({ days: 180 }));
+          yield* Compaction.purge(later({ days: 179 }));
           expect(yield* floorOf(space)).toBe(0);
-          yield* Compaction.purge(later({ days: 181 }));
+          yield* Compaction.purge(later({ days: 180 }));
           expect(yield* floorOf(space)).toBe(2);
 
           // Offline since version 1, a device still holds `a`; at the floor, it saw `a` go.
@@ -391,9 +392,9 @@ describe.skipIf(Postgres18.socket === null)("Compaction on PostgreSQL 18", () =>
           `;
 
           expect(yield* undated).toEqual([{ deletedOn: "1970-07-01" }]);
-          yield* Compaction.purge(later({ days: 361 }));
+          yield* Compaction.purge(later({ days: 360 }));
           expect(yield* undated).toEqual([{ deletedOn: "1970-07-01" }]);
-          yield* Compaction.purge(later({ days: 362 }));
+          yield* Compaction.purge(later({ days: 361 }));
           expect(yield* undated).toEqual([]);
           expect(yield* floorOf(space)).toBe(4);
         }),
@@ -425,13 +426,35 @@ describe.skipIf(Postgres18.socket === null)("Compaction on PostgreSQL 18", () =>
 
         expect(outcomes(written)).toBe("1 Applied, 2 Applied");
 
-        const rows = () => sql<{ readonly version: number; readonly deletedOn: string | null }>`
-          select version::float8 as version, deleted_on::text as "deletedOn" from sync_row
-          where space_id = ${notebook} and id = 'homework-1'
+        const rows = () => sql<{
+          readonly id: string;
+          readonly version: number;
+          readonly deletedOn: string | null;
+          readonly envelope: boolean;
+          readonly writer: string | null;
+        }>`
+          select id, version::float8 as version, deleted_on::text as "deletedOn",
+            envelope is not null as envelope, written_by_client as writer
+          from sync_row where space_id = ${notebook} and written_by_client is not distinct from ${phone}
+            or space_id = ${notebook} and id = 'homework-1'
+          order by id
         `;
 
-        expect(yield* rows()).toEqual([{ version: 2, deletedOn: "1970-01-01" }]);
-        yield* Compaction.purge(later({ days: 181 }));
+        const boxId = Protocol.keyBoxId(box);
+
+        // The tombstone keeps no envelope, and who wrote it and the box goes with the log entries.
+        expect(yield* rows()).toEqual([
+          { id: boxId, version: 1, deletedOn: null, envelope: false, writer: phone },
+          { id: "homework-1", version: 2, deletedOn: "1970-01-01", envelope: false, writer: phone },
+        ]);
+
+        yield* Compaction.forget(later({ days: 90 }));
+
+        expect(yield* rows()).toEqual([
+          { id: "homework-1", version: 2, deletedOn: "1970-01-01", envelope: false, writer: null },
+        ]);
+
+        yield* Compaction.purge(later({ days: 180 }));
         expect(yield* rows()).toEqual([]);
         expect(yield* floorOf(notebook)).toBe(2);
       }),

@@ -112,11 +112,9 @@ export const syncClient = pgTable(
     /** The last command the server processed, applied or refused. Commands number from 1. */
     lastMutationId: counter("last_mutation_id").notNull(),
     /**
-     * The highest command the device said in a pull it has settled. The command log keeps every
-     * entry above it, so a refusal stays until its device has shown it.
+     * The day, in UTC, the device last pushed or pulled. After 12 months `Compaction` deletes the
+     * row with every command log entry still waiting for the device.
      */
-    settledMutationId: counter("settled_mutation_id").notNull().default(0),
-    /** The day, in UTC, the device last pushed or pulled. */
     seenOn: date("seen_on", { mode: "string" })
       .notNull()
       .default(sql`current_date`),
@@ -137,12 +135,13 @@ export const syncRow = pgTable(
     id: id("id").notNull(),
     version: counter("version").notNull(),
     data: jsonb("data"),
-    /** A sealed row's `SealedRow.Envelope` as the device sent it, kept for its tombstone too. */
+    /** A sealed row's `SealedRow.Envelope` as the device sent it, `null` for its tombstone. */
     envelope: jsonb("envelope"),
     ct: bytea("ct"),
     /**
      * The client and command that wrote the row last, so a sealed write whose base is
-     * `AfterMutation` can check that nothing wrote the row since. `null` for server writes.
+     * `AfterMutation` can check that nothing wrote the row since. `null` for server writes, and
+     * once `Compaction` deleted that command's log entry.
      */
     writtenByClient: id("written_by_client"),
     writtenByMutation: counter("written_by_mutation"),
@@ -156,6 +155,9 @@ export const syncRow = pgTable(
     index("sync_row_deleted_on")
       .on(table.deletedOn)
       .where(sql`deleted_on is not null`),
+    index("sync_row_written_by")
+      .on(table.writtenByClient, table.writtenByMutation)
+      .where(sql`written_by_client is not null`),
     // Tombstones a server before `deleted_on` wrote, which `Compaction` dates.
     index("sync_row_undated")
       .on(table.spaceId)
@@ -188,7 +190,7 @@ export const syncReset = pgTable(
 /**
  * Every command the server processed, the audit trail and the durable source of refusals: a pull
  * reads the refusals above the device's settled id from here, in the same snapshot as its rows.
- * `Compaction` deletes an entry once its device settled it and 90 days have passed.
+ * `Compaction` deletes an entry 90 days after the server processed it.
  */
 export const commandLog = pgTable(
   "command_log",
@@ -221,7 +223,7 @@ export const commandLog = pgTable(
     reason: jsonb("reason"),
     /** When the user acted, by the device's clock. */
     at: timestamp("at", { withTimezone: true, mode: "date" }).notNull(),
-    /** When the server processed the command. */
+    /** When the server processed the command, and answered it in the push's response. */
     processedAt: timestamp("processed_at", { withTimezone: true, mode: "date" }).notNull(),
   },
   (table) => [

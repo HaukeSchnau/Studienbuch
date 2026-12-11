@@ -272,7 +272,7 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
         insert into sync_client (id, account_id, last_mutation_id, seen_on)
         values (${client}, ${account}, 1, ${today}::date)
         on conflict (id) do update
-        set last_mutation_id = sync_client.last_mutation_id + 1, seen_on = excluded.seen_on
+        set last_mutation_id = sync_client.last_mutation_id + 1
         returning account_id as account, last_mutation_id::float8 as "lastMutationId",
           (xmax = 0) as inserted
       `;
@@ -325,8 +325,8 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
         where client_id = ${client} and mutation_id = ${mutationId}
       `;
 
-    // `Compaction` deletes an entry only after the device settled it, so a device that sends it
-    // again has a database that went back in time, like one that made a new command under the id.
+    // `Compaction` deleted the entry after 90 days, so the device was away that long or its database
+    // went back in time. A new id runs what it hasn't settled again, as for a different command.
     if (row === undefined) return yield* Protocol.ClientUnknown.make();
 
     if (row.sha256 !== null) {
@@ -470,6 +470,14 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
 
         if (outcome._tag !== "Applied" && outcome._tag !== "Rejected") break;
       }
+
+      // Contact counts for `Compaction` even when every command was a duplicate whose claim rolled back.
+      const today = DateTime.formatIsoDateUtc(yield* DateTime.now);
+
+      yield* sql`
+        update sync_client set seen_on = ${today}::date
+        where id = ${request.clientId} and account_id = ${account} and seen_on <> ${today}::date
+      `;
 
       const lastMutationId = (yield* clientRow(request.clientId))?.lastMutationId ?? 0;
 

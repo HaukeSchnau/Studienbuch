@@ -20,11 +20,11 @@ describe.skipIf(Postgres18.socket === null)("CompactionJob on PostgreSQL 18", ()
         const sql = yield* SqlClient.SqlClient;
         yield* SchoolTesting.account("ida");
 
-        // A device of Ida's unseen since January that settled everything, and a tombstone of the
-        // same day in a space of its own.
+        // A device of Ida's unseen since January, and a tombstone of the same day in a space of
+        // its own.
         yield* sql`
-          insert into sync_client (id, account_id, last_mutation_id, settled_mutation_id, seen_on)
-          values ('ida-phone', 'ida', 0, 0, '2026-01-05')
+          insert into sync_client (id, account_id, last_mutation_id, seen_on)
+          values ('ida-phone', 'ida', 0, '2026-01-05')
         `;
 
         yield* sql`insert into space (id, kind, version) values ('old-space', 'school', 2)`;

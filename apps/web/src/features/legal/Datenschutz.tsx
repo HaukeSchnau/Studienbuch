@@ -142,6 +142,10 @@ export function Datenschutz() {
           IP-Adressen speichern wir dabei nicht.
         </li>
         <li>
+          zu jeder Änderung, die ein Gerät überträgt, ohne ihren Inhalt: welches Gerät welchen
+          Eintrag wann geändert hat und ob der Server die Änderung übernommen hat
+        </li>
+        <li>
           Ruft ein Gerät die Schlüsselsicherung Ihres Kontos ab, um sie mit einem Passkey oder der
           Notfallkarte zu öffnen, speichern wir den Zeitpunkt und das Verfahren, bei einem Passkey
           auch dessen Kennung. Damit begrenzen wir diese Abrufe auf 20 am Tag, und auf Ihre Anfrage
@@ -284,13 +288,17 @@ export function Datenschutz() {
         Konten und die zugehörigen Zugangsdaten speichern wir, solange das Konto besteht.
         Abgelaufene Sitzungen sowie Bestätigungs- und Wiederherstellungstoken löscht der Server
         stündlich. Diese Einträge zu Abrufen der Schlüsselsicherung löschen wir nach
-        12&nbsp;Monaten; löschen Sie Ihr Konto, löschen wir sie mit ihm. Ihr Konto können Sie
-        jederzeit in der App löschen. Geräte, die bei der Löschung noch angemeldet sind, löschen
-        ihre Kopie, sobald sie sich wieder verbinden. Auf anderen Geräten bleiben Ihre Einträge, bis
-        Sie dort die App oder die Websitedaten löschen. Datensicherungen bewahren wir bis zu
-        35&nbsp;Tage auf, Server-Protokolle bis zu 10&nbsp;Tage. Mit einem Konto löschen wir auch
-        die Sicherungen seiner Schlüssel. In den Datensicherungen bleiben sie, solange wir diese
-        aufbewahren (bis zu 35&nbsp;Tage).
+        12&nbsp;Monaten; löschen Sie Ihr Konto, löschen wir sie mit ihm. Die Angaben zu übertragenen
+        Änderungen löschen wir 90&nbsp;Tage, nachdem das Gerät die Antwort des Servers abgeholt hat.
+        Hat sich ein Gerät 12&nbsp;Monate lang nicht gemeldet, löschen wir seine Kennung für den
+        Abgleich und alle Angaben, die noch für es bereitliegen. Von gelöschten Einträgen behalten
+        wir 180&nbsp;Tage lang nur ihre Kennung, damit auch Geräte, die so lange nicht abgeglichen
+        haben, sie löschen. Ihr Konto können Sie jederzeit in der App löschen. Geräte, die bei der
+        Löschung noch angemeldet sind, löschen ihre Kopie, sobald sie sich wieder verbinden. Auf
+        anderen Geräten bleiben Ihre Einträge, bis Sie dort die App oder die Websitedaten löschen.
+        Datensicherungen bewahren wir bis zu 35&nbsp;Tage auf, Server-Protokolle bis zu
+        10&nbsp;Tage. Mit einem Konto löschen wir auch die Sicherungen seiner Schlüssel. In den
+        Datensicherungen bleiben sie, solange wir diese aufbewahren (bis zu 35&nbsp;Tage).
       </p>
 
       <h2>6. Ihre Rechte</h2>

@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "179414c2-329c-4b27-bfe6-57ded2fbffee",
+  "id": "de6b0eb0-599d-4277-8ec9-3115cc7c7987",
   "prevIds": ["25b3a7c4-1cc9-4909-be48-55406482546d"],
   "footprints": [
     {
@@ -40,16 +40,6 @@
         "e|col|public.space.floor"
       ],
       "reads": ["n|tbl|public.space", "n|sch|public"]
-    },
-    {
-      "statementType": "add_column",
-      "statementTarget": ["column", "public", "sync_client", "settled_mutation_id"],
-      "writes": [
-        "s|col|public.sync_client.settled_mutation_id",
-        "n|col|public.sync_client.settled_mutation_id",
-        "e|col|public.sync_client.settled_mutation_id"
-      ],
-      "reads": ["n|tbl|public.sync_client", "n|sch|public"]
     },
     {
       "statementType": "add_column",
@@ -92,6 +82,22 @@
         "n|rel|public.sync_row_deleted_on"
       ],
       "reads": ["n|tbl|public.sync_row", "n|sch|public", "n|col|public.sync_row.deleted_on"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "sync_row", "sync_row_written_by"],
+      "writes": [
+        "s|idx|public.sync_row_written_by",
+        "n|idx|public.sync_row_written_by",
+        "e|idx|public.sync_row_written_by",
+        "n|rel|public.sync_row_written_by"
+      ],
+      "reads": [
+        "n|tbl|public.sync_row",
+        "n|sch|public",
+        "n|col|public.sync_row.written_by_client",
+        "n|col|public.sync_row.written_by_mutation"
+      ]
     },
     {
       "statementType": "create_index",
@@ -260,22 +266,6 @@
       "row": {
         "schema": "public",
         "table": "sync_client",
-        "name": "settled_mutation_id",
-        "type": "bigint",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": "0",
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "sync_client",
         "name": "seen_on",
         "type": "date",
         "typeSchema": null,
@@ -425,6 +415,37 @@
         ],
         "isUnique": false,
         "where": "deleted_on is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sync_row",
+        "name": "sync_row_written_by",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "written_by_client",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "written_by_mutation",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "written_by_client is not null",
         "with": "",
         "method": "btree",
         "concurrently": false,

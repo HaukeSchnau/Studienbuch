@@ -223,7 +223,10 @@ describe.skipIf(Postgres18.socket === null)("Pull on PostgreSQL 18", () => {
                 pull(lena.account, [], { settledMutationId: 3 }),
               ),
               pull(lena.account, [], { syncEpoch: "another" }),
-              pull(lena.account, []),
+              Effect.andThen(
+                sql`delete from sync_client where id = ${`${lena.account}-client`}`,
+                pull(lena.account, []),
+              ),
             ],
             (effect) =>
               effect.pipe(

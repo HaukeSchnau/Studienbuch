@@ -235,8 +235,9 @@ export const decide = Effect.fn("SealCommand.decide")(function* (
   }
 
   for (const write of writes) {
-    const envelope = yield* Effect.orDie(encodeEnvelope(write.envelope));
     const { space, id, ct } = write;
+    // A tombstone keeps only its id: the device needs nothing else to delete the row.
+    const envelope = ct === null ? null : yield* Effect.orDie(encodeEnvelope(write.envelope));
     puts.push({ space, tbl: sealedTable, id, data: null, envelope, ct });
   }
 

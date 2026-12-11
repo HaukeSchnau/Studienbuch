@@ -140,10 +140,22 @@ export const make = Effect.fn("Pull.make")(function* (minimum: Contract.Minimum)
 
     if (rewound) return yield* Protocol.EpochChanged.make({ syncEpoch, lastMutationId });
 
-    // `Compaction` forgot the client, unseen for a year with every command settled. Its device
-    // takes a new id for what it hasn't sent, and keeps its cursors.
+    // `Compaction` forgot the client, unseen for a year, or deleted outcomes the device hasn't
+    // settled, 90 days on. Its device takes a new id for what it hasn't settled, which runs again,
+    // and keeps its cursors.
     if (client === undefined && request.settledMutationId > 0) {
       return yield* Protocol.ClientUnknown.make();
+    }
+
+    if (client !== undefined && request.settledMutationId < lastMutationId) {
+      const [kept] = yield* sql<{ readonly count: number }>`
+          select count(*)::int as count from command_log
+          where client_id = ${request.clientId} and mutation_id > ${request.settledMutationId}
+        `;
+
+      if ((kept?.count ?? 0) < lastMutationId - request.settledMutationId) {
+        return yield* Protocol.ClientUnknown.make();
+      }
     }
 
     const spaces = listed.map(
@@ -259,8 +271,8 @@ export const make = Effect.fn("Pull.make")(function* (minimum: Contract.Minimum)
   });
 
   /**
-   * Notes that the device was here today and what it settled, writing only when either moved, and
-   * where each reset it pages through below a floor stopped.
+   * Notes that the device was here today, and where each reset it pages through below a floor
+   * stopped.
    */
   const record = Effect.fnUntraced(function* (
     account: string,
@@ -268,15 +280,11 @@ export const make = Effect.fn("Pull.make")(function* (minimum: Contract.Minimum)
     progress: ReadonlyArray<Progress>,
   ) {
     const today = DateTime.formatIsoDateUtc(yield* DateTime.now);
-    const settled = request.settledMutationId;
     const client = request.clientId;
 
     yield* sql`
-        update sync_client
-        set seen_on = ${today}::date, settled_mutation_id = greatest(settled_mutation_id, ${settled})
-        where id = ${client} and account_id = ${account}
-          and ${settled} <= last_mutation_id
-          and (seen_on <> ${today}::date or settled_mutation_id < ${settled})
+        update sync_client set seen_on = ${today}::date
+        where id = ${client} and account_id = ${account} and seen_on <> ${today}::date
       `;
 
     for (const { space, at } of progress) {
