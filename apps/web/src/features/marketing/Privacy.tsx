@@ -18,7 +18,7 @@ const ciphertext = (text: string) =>
 
 const entries = [
   { kind: "Note", text: "Deutsch: 13 Punkte, Erörterung" },
-  { kind: "Fehltag", text: "12.10.: krank, Attest folgt" },
+  { kind: "Fehlzeit", text: "12.10.: krank, Attest folgt" },
   { kind: "Hausaufgabe", text: "Mathe: S. 84, Nr. 3 bis 7" },
   { kind: "Unterschrift", text: "Mama, am 23.10." },
 ] as const;
