@@ -9,14 +9,14 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as Data from "effect/Data";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import type { GradeRules } from "./GradeRules.ts";
+import { GradeRules } from "./GradeRules.ts";
 
 export * as Abitur from "./Abitur.ts";
 
 /** A course's Stand at the end of, or so far in, one Halbjahr of the Qualifikationsphase. */
 export interface Result {
   readonly value: BigDecimal.BigDecimal;
-  /** The Stand is an estimate from Klausuren and Mitarbeit, not a Gesamtnote. */
+  /** Not yet the Halbjahr's Zeugnisnote: an ≈ estimate or a Zwischenstand. */
   readonly estimated: boolean;
 }
 
@@ -28,7 +28,7 @@ export type Halbjahr = ReadonlyMap<string, Result>;
 
 export interface Input {
   /** The Halbjahre of the Qualifikationsphase the student chose courses for, oldest first. */
-  readonly halbjahre: ReadonlyArray<Halbjahr>;
+  readonly halbjahre: ReadonlyArray<{ readonly gradeLevel: number; readonly results: Halbjahr }>;
   /** The Prüfungsfach of each marked subject (`ExamSubjects.bySubject`). */
   readonly examSubjects: ReadonlyMap<string, GradeRules.ExamSubject>;
 }
@@ -78,12 +78,12 @@ export type Projection = Data.TaggedEnum<{
 
 export const Projection = Data.taggedEnum<Projection>();
 
-/** § 15 Abs. 2: a repeated year's first results don't count, so the latest four Halbjahre do. */
 const qualifying = 4;
 
 const others = 12;
 
-const examSubjects = [1, 2, 3, 4, 5] as const;
+/** Every count of results a mean divides by, 1 to 12, divides it, so sums stay exact. */
+const common = 27_720;
 
 const decimal = (value: number) => BigDecimal.fromNumberUnsafe(value);
 
@@ -107,6 +107,13 @@ const filled = (results: Arr.NonEmptyReadonlyArray<Result>, count: number) => {
   };
 };
 
+/** A group's results, and their mean for each of its `count` places still to come, times `common`. */
+const total = (results: Arr.NonEmptyReadonlyArray<Result>, count: number) =>
+  BigDecimal.multiply(
+    BigDecimal.sumAll(results.map((each) => each.value)),
+    decimal(count * (common / results.length)),
+  );
+
 const byValue = Order.flip(Order.mapInput(BigDecimal.Order, (result: Result) => result.value));
 
 /** Anlage 2's table: 300 points give 4,0 and every 18 more a tenth less, down to 1,0 at 823. */
@@ -114,13 +121,21 @@ export const grade = (total: number): Option.Option<number> =>
   total < 300 ? Option.none() : Option.some(Math.max(10, Math.floor((1020 - total) / 18)));
 
 export const project = (input: Input): Projection => {
-  const halbjahre = input.halbjahre.slice(-qualifying);
+  // § 15 Abs. 2: a repeated year's first results don't count, so each Jahrgang's latest two do.
+  const halbjahre = input.halbjahre
+    .filter(
+      (each, index) =>
+        input.halbjahre.slice(index + 1).filter((later) => later.gradeLevel === each.gradeLevel)
+          .length < 2,
+    )
+    .map((each) => each.results);
+
   const subjectOf = new Map([...input.examSubjects].map(([subject, mark]) => [mark, subject]));
-  const missing = examSubjects.filter((mark) => !subjectOf.has(mark));
+  const missing = GradeRules.ExamSubject.literals.filter((mark) => !subjectOf.has(mark));
 
   if (missing.length > 0) return Projection.Unmarked({ missing });
 
-  const marked = examSubjects.map((examSubject) => {
+  const marked = GradeRules.ExamSubject.literals.map((examSubject) => {
     const subject = subjectOf.get(examSubject) ?? "";
 
     return {
@@ -143,7 +158,9 @@ export const project = (input: Input): Projection => {
   ).slice(0, others);
 
   const counted = marked.flatMap(({ examSubject, results }) =>
-    Arr.isReadonlyArrayNonEmpty(results) ? [{ examSubject, ...filled(results, qualifying) }] : [],
+    Arr.isReadonlyArrayNonEmpty(results)
+      ? [{ examSubject, results, ...filled(results, qualifying) }]
+      : [],
   );
 
   if (counted.length < marked.length || !Arr.isReadonlyArrayNonEmpty(best)) {
@@ -157,18 +174,31 @@ export const project = (input: Input): Projection => {
 
   const rest = filled(best, others);
 
-  // With 32 results, of them 8 counted twice, S is 40, so Block I is P.
+  // With 32 results, of them 8 counted twice, S is 40, so Block I is P. Divided once, so an
+  // exact half still rounds up.
   const blockI = round(
-    BigDecimal.sumAll([
-      ...counted.flatMap(({ examSubject, values }) =>
-        values.map((value) => BigDecimal.multiply(value, decimal(examSubject <= 2 ? 2 : 1))),
-      ),
-      ...rest.values,
-    ]),
+    BigDecimal.divideUnsafe(
+      BigDecimal.sumAll([
+        ...counted.map(({ examSubject, results }) =>
+          BigDecimal.multiply(
+            total(results, qualifying),
+            decimal(GradeRules.weight("BlockI", examSubject)),
+          ),
+        ),
+        total(best, others),
+      ]),
+      decimal(common),
+    ),
+  );
+
+  const blockII = round(
+    BigDecimal.divideUnsafe(
+      BigDecimal.sumAll(counted.map(({ results }) => total(results, 4))),
+      decimal(common),
+    ),
   );
 
   const exams = counted.map((each) => each.mean);
-  const blockII = round(BigDecimal.multiply(BigDecimal.sumAll(exams), decimal(4)));
   const results = [...counted.flatMap(({ values }) => values), ...rest.values];
 
   const atLeastFive = (value: BigDecimal.BigDecimal) =>
@@ -187,13 +217,11 @@ export const project = (input: Input): Projection => {
     ...(blockII < 100 ? ["BlockII" as const] : []),
   ];
 
-  const total = blockI + blockII;
-
   return Projection.Projected({
     blockI: { points: blockI, estimated: rest.estimated || counted.some((each) => each.estimated) },
     blockII,
-    total,
-    grade: shortfalls.length === 0 ? grade(total) : Option.none(),
+    total: blockI + blockII,
+    grade: shortfalls.length === 0 ? grade(blockI + blockII) : Option.none(),
     shortfalls,
     halbjahre: halbjahre.filter((halbjahr) => halbjahr.size > 0).length,
   });

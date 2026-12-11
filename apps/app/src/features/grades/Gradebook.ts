@@ -177,7 +177,8 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
 
 /**
  * Where the Qualifikationsphase leads (`Abitur.project`): each of its terms' chosen courses with a
- * Stand, by subject. None before the student chose courses for one.
+ * Stand, by subject. A Stand is final once it is the term's Zeugnisnote. None before the student
+ * chose courses for one.
  */
 export const abitur = (
   books: ReadonlyArray<TermBook>,
@@ -189,25 +190,29 @@ export const abitur = (
     ? Option.none()
     : Option.some(
         Abitur.project({
-          halbjahre: qualifying.map(
-            (book) =>
-              new Map(
-                book.courses.flatMap((course) =>
-                  course.chosen
-                    ? Option.toArray(
-                        Option.map(Standing.value(course.standing), (value) => [
-                          course.subjectId ?? course.id,
-                          { value, estimated: course.standing._tag === "Estimated" },
-                        ]),
-                      )
-                    : [],
-                ),
+          halbjahre: qualifying.map((book) => ({
+            gradeLevel: book.gradeLevel,
+            results: new Map(
+              book.courses.flatMap((course) =>
+                course.chosen
+                  ? Option.toArray(
+                      Option.map(Standing.value(course.standing), (value) => [
+                        course.subjectId ?? course.id,
+                        { value, estimated: !zeugnisnote(course) },
+                      ]),
+                    )
+                  : [],
               ),
-          ),
+            ),
+          })),
           examSubjects,
         }),
       );
 };
+
+const zeugnisnote = ({ standing, entries }: CourseBook) =>
+  standing._tag === "Entered" &&
+  entries.some((entry) => entry.id === standing.grade.id && entry.endOfTerm);
 
 /**
  * The term a screen shows: `wanted` when the student chose courses for it, else the one that holds

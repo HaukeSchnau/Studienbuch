@@ -40,16 +40,15 @@ export const id = Ids.Id.make("exam-subjects");
 
 const fields = { 1: "p1", 2: "p2", 3: "p3", 4: "p4", 5: "p5" } as const;
 
-const all = [fields[1], fields[2], fields[3], fields[4], fields[5]] as const;
-
 /**
- * A subject is one Prüfungsfach at most, so it leaves every other mark, and the subject that held
- * the mark before loses it. A field given to `Tx.patch` as `undefined` goes.
+ * A subject is one Prüfungsfach at most, so it leaves every other mark among `among`, and the
+ * subject that held the mark before loses it. A field given to `Tx.patch` as `undefined` goes.
  */
 const assign = Effect.fn("ExamSubjects.assign")(function* (
   notebook: Notebook.Id,
   subjectId: Subject.Id,
   examSubject: GradeRules.ExamSubject | null,
+  among: ReadonlyArray<GradeRules.ExamSubject>,
 ) {
   const tx = yield* Tx.Service;
   const existing = yield* tx.get(Row, notebook, id);
@@ -58,7 +57,7 @@ const assign = Effect.fn("ExamSubjects.assign")(function* (
 
   const changes: { -readonly [Field in keyof Row]?: Row[Field] } = {};
 
-  for (const field of all) {
+  for (const field of among.map((each) => fields[each])) {
     if (Option.exists(existing, (row) => row[field] === subjectId)) changes[field] = undefined;
   }
 
@@ -79,13 +78,14 @@ export const choose = Sync.mutator("examSubjects.choose", {
   }),
   writes: [Row],
   spaces: (args) => [args.notebook],
-  run: ({ notebook, subjectId, examSubject }) => assign(notebook, subjectId, examSubject),
+  run: ({ notebook, subjectId, examSubject }) =>
+    assign(notebook, subjectId, examSubject, GradeRules.ExamSubject.literals),
 });
 
 /**
  * P1 or P2 only, as the app before `choose` marked them. It stays for the commands that app queued
  * offline, since a mutator's arguments change only with a new version and the engine has no
- * upgrade from one version to the next yet.
+ * upgrade from one version to the next yet. Like that app, it leaves P3 to P5 alone.
  */
 export const mark = Sync.mutator("examSubjects.mark", {
   version: 1,
@@ -96,7 +96,7 @@ export const mark = Sync.mutator("examSubjects.mark", {
   }),
   writes: [Row],
   spaces: (args) => [args.notebook],
-  run: ({ notebook, subjectId, examSubject }) => assign(notebook, subjectId, examSubject),
+  run: ({ notebook, subjectId, examSubject }) => assign(notebook, subjectId, examSubject, [1, 2]),
 });
 
 /**
@@ -108,7 +108,7 @@ export const bySubject = (
 ): ReadonlyMap<string, GradeRules.ExamSubject> => {
   const marks = new Map<string, GradeRules.ExamSubject>();
 
-  for (const examSubject of [1, 2, 3, 4, 5] as const) {
+  for (const examSubject of GradeRules.ExamSubject.literals) {
     const subject = row?.[fields[examSubject]];
 
     if (subject !== undefined && !marks.has(subject)) marks.set(subject, examSubject);

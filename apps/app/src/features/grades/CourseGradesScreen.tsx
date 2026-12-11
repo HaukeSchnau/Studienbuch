@@ -1,5 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import type { GradeRules } from "@stu/core";
+import { GradeRules } from "@stu/core";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
 import { ExamList, GradeList, StandTiles } from "@stu/domain-ui/grade/CourseGrades";
 import { SubjectMarker } from "@stu/domain-ui/subject/SubjectMarker";
@@ -177,7 +177,7 @@ const examSubjects: ReadonlyArray<{
   readonly label: string;
 }> = [
   { value: 0, label: "Nein" },
-  ...([1, 2, 3, 4, 5] as const).map((each) => ({
+  ...GradeRules.ExamSubject.literals.map((each) => ({
     value: each,
     label: GradeText.examSubject(each),
   })),

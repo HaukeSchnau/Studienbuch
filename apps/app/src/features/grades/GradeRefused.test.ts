@@ -64,6 +64,12 @@ const marked = Schema.encodeSync(ExamSubjects.choose.args)({
   examSubject: 4,
 });
 
+const markedBefore = Schema.encodeSync(ExamSubjects.mark.args)({
+  notebook,
+  subjectId: Subject.Id.make("ma"),
+  examSubject: 1,
+});
+
 describe("GradeRefused.change", () => {
   it.each([
     ["a new grade", Grade.record.name, recorded, "Neue Note: Mathematik, 11,5"],
@@ -83,7 +89,7 @@ describe("GradeRefused.change", () => {
     [
       "a Prüfungsfach the app before P3 marked",
       ExamSubjects.mark.name,
-      marked,
+      markedBefore,
       "Prüfungsfach: Mathematik",
     ],
     ["another mutator", Homework.delete.name, { notebook, id }, "Eine Änderung"],

@@ -9,34 +9,34 @@ import { Abitur } from "./Abitur.ts";
 /** A subject's results by Halbjahr; `undefined` where it has none. */
 type Results = ReadonlyArray<number | undefined>;
 
-/** `estimated` names the estimated results as `subject@index`. */
+/** `estimated` names the estimated results as `subject@index`, `levels` each Halbjahr's Jahrgang. */
 const halbjahre = (
   subjects: Readonly<Record<string, Results>>,
   estimated: ReadonlySet<string>,
-): ReadonlyArray<Abitur.Halbjahr> => {
+  levels: ReadonlyArray<number>,
+): Abitur.Input["halbjahre"] => {
   const count = Math.max(...Object.values(subjects).map((results) => results.length));
 
-  return Array.from(
-    { length: count },
-    (_, index) =>
-      new Map(
-        Object.entries(subjects).flatMap(([subject, results]) => {
-          const result = results[index];
+  return Array.from({ length: count }, (_, index) => ({
+    gradeLevel: levels[index] ?? 13,
+    results: new Map(
+      Object.entries(subjects).flatMap(([subject, results]) => {
+        const result = results[index];
 
-          return result === undefined
-            ? []
-            : [
-                [
-                  subject,
-                  {
-                    value: BigDecimal.fromNumberUnsafe(result),
-                    estimated: estimated.has(`${subject}@${String(index)}`),
-                  },
-                ] as const,
-              ];
-        }),
-      ),
-  );
+        return result === undefined
+          ? []
+          : [
+              [
+                subject,
+                {
+                  value: BigDecimal.fromNumberUnsafe(result),
+                  estimated: estimated.has(`${subject}@${String(index)}`),
+                },
+              ] as const,
+            ];
+      }),
+    ),
+  }));
 };
 
 const marks = (...subjects: ReadonlyArray<string>) =>
@@ -65,7 +65,12 @@ const project = (
   subjects: Readonly<Record<string, Results>>,
   marked: ReadonlyArray<string>,
   estimated: ReadonlySet<string> = new Set(),
-) => Abitur.project({ halbjahre: halbjahre(subjects, estimated), examSubjects: marks(...marked) });
+  levels: ReadonlyArray<number> = [12, 12, 13, 13],
+) =>
+  Abitur.project({
+    halbjahre: halbjahre(subjects, estimated, levels),
+    examSubjects: marks(...marked),
+  });
 
 const p = ["ma", "bi", "en", "ge", "de"] as const;
 
@@ -124,13 +129,27 @@ describe("Abitur.project", () => {
     });
   });
 
-  it("counts the latest four Halbjahre, since a repeated year's first results don't count", () => {
-    const repeated = {
-      ...Object.fromEntries(p.map((each) => [each, [0, ...four(10)]])),
-      ku: [0, ...four(10)],
+  it("counts each Jahrgang's latest two Halbjahre, since a repeated year's first results don't count", () => {
+    const repeated = Object.fromEntries([...p, "ku"].map((each) => [each, [10, 10, 0, 0, 10, 10]]));
+
+    expect(project(repeated, p, new Set(), [12, 12, 13, 13, 13, 13])).toMatchObject({
+      blockI: { points: 400 },
+      shortfalls: [],
+    });
+  });
+
+  it("rounds an exact half of Block I up, though the means behind it recur", () => {
+    // P1 to P4 each make 10 in three Halbjahre and P5 12, so P is 80 + 16 = 96 in thirds. The
+    // eight others make 81, so 12 · 81 ÷ 8 = 121,5, and Block I is 217,5.
+    const subjects = {
+      ...Object.fromEntries(p.slice(0, 4).map((each) => [each, [3, 3, 4]])),
+      de: [4, 4, 4],
+      ku: [10, 10, 10],
+      mu: [10, 10, 11],
+      sp: [10, 10],
     };
 
-    expect(project(repeated, p)).toMatchObject({ blockI: { points: 400 }, shortfalls: [] });
+    expect(project(subjects, p)).toMatchObject({ blockI: { points: 218 } });
   });
 
   it("names every rule of § 15 Abs. 2 and 3 a weak projection breaks, and gives no grade", () => {

@@ -51,10 +51,10 @@ describe("examSubjects.choose", () => {
 
         expect(stored(db)).toEqual({ p4: german });
 
-        // The app before P3 marks through `mark`, which moves a subject the same way.
+        // The app before P3 marks through `mark`, which leaves P3 to P5 alone, as that app did.
         yield* Fixture.run(db, ExamSubjects.mark, { notebook, subjectId: german, examSubject: 1 });
 
-        expect(stored(db)).toEqual({ p1: german });
+        expect(stored(db)).toEqual({ p1: german, p4: german });
       }),
   );
 
