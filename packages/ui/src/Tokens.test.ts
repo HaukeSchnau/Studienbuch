@@ -21,6 +21,18 @@ const contrast = (foreground: string, background: string) => {
 
 const white = "#FFFFFF";
 
+// A translucent `rgba(r, g, b, a)` laid over an opaque `#RRGGBB`, as `#RRGGBB`.
+const over = (rgba: string, background: string) => {
+  const [r = 0, g = 0, b = 0, a = 1] = (rgba.match(/[\d.]+/g) ?? []).map(Number);
+
+  const mix = (value: number, offset: number) =>
+    Math.round(value * a + Number.parseInt(background.slice(offset, offset + 2), 16) * (1 - a))
+      .toString(16)
+      .padStart(2, "0");
+
+  return `#${mix(r, 1)}${mix(g, 3)}${mix(b, 5)}`;
+};
+
 // Body text needs 4.5:1. Text of at least 24 px, or 19 px bold, needs 3:1, and so does the edge
 // that shows where a control is (WCAG 1.4.11).
 const body = 4.5;
@@ -52,10 +64,13 @@ const pairs = (palette: Tokens.Palette, scheme: Tokens.Scheme) =>
     // A field fills with the canvas and sits on a card.
     ["fieldEdge on surface", palette.fieldEdge, palette.surface, edge],
     ["fieldEdge on canvas", palette.fieldEdge, palette.canvas, edge],
-    // The focus ring around a pill field or a code box, red on an invalid field.
+    // The focus ring around a pill field or a code box, red on an invalid field. Where a phone
+    // draws no shadow, the ring is only the edge, against the field's own fill.
     ["fieldRing on surface", palette.fieldRing, palette.surface, edge],
     ["fieldRing on canvas", palette.fieldRing, palette.canvas, edge],
+    ["fieldRing on fieldFill", palette.fieldRing, over(palette.fieldFill, palette.surface), edge],
     ["danger on surface", palette.danger, palette.surface, edge],
+    ["danger on fieldFill", palette.danger, over(palette.fieldFill, palette.surface), edge],
     ...Object.entries(Tokens.subject).flatMap(([slot, colors]) => {
       const [text, tint] =
         scheme === "light" ? [colors.text, colors.tint] : [colors.textDark, colors.tintDark];

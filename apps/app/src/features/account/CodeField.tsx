@@ -10,7 +10,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 
-import { useFocused } from "@stu/ui/Field";
+import { focusOutline, useFocused } from "@stu/ui/Field";
 import { Text } from "@stu/ui/Text";
 
 import type { Account } from "./Account.ts";
@@ -69,6 +69,7 @@ export function CodeField({ value, onChangeText }: CodeFieldProps) {
                   borderColor: active ? color.fieldRing : color.fieldEdge,
                   boxShadow: active ? `0 0 0 3px ${color.fieldRing}` : "none",
                 },
+                active ? focusOutline : null,
               ]}
             >
               <Text variant="title1">{value[index] ?? ""}</Text>

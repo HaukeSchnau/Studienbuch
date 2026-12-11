@@ -129,6 +129,7 @@ export function Field({
                     color: readOnly ? color.inkSoft : color.ink,
                   },
                 ],
+            focus.focused ? focusOutline : null,
             inputStyle,
           ]}
         />
@@ -179,6 +180,16 @@ export function useFocused({ onFocus, onBlur }: Pick<TextInputProps, "onFocus" |
 // A thicker outline would shift the text, so the padding gives back the extra points.
 const padding = Tokens.space.lg;
 const border = { normal: 1, emphasised: 2, invalidFocused: 3 } as const;
+
+/**
+ * The focus mark for forced colours (Windows contrast themes): they drop a ring's shadow and paint
+ * every border alike, but paint a transparent outline. Elsewhere it shows nothing.
+ */
+export const focusOutline = {
+  outlineStyle: "solid",
+  outlineWidth: 3,
+  outlineColor: "transparent",
+} as const;
 
 const styles = StyleSheet.create({
   field: { gap: Tokens.space.xs },
