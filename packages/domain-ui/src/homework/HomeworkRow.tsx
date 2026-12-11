@@ -3,6 +3,7 @@ import { Theme } from "@stu/ui/Theme";
 import { TickBox } from "@stu/ui/TickBox";
 import { Tokens } from "@stu/ui/Tokens";
 import { useKeptFocus } from "@stu/ui/useKeptFocus";
+import { useLargeText } from "@stu/ui/useLargeText";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { StatusSticker } from "../status/StatusSticker.tsx";
@@ -24,6 +25,7 @@ export interface HomeworkRowProps {
 export function HomeworkRow({ item, onToggle, onOpen, divided }: HomeworkRowProps) {
   const { color, subject } = Theme.useTheme();
   const { control, item: row } = useKeptFocus(item.id);
+  const large = useLargeText();
 
   return (
     <View
@@ -34,7 +36,11 @@ export function HomeworkRow({ item, onToggle, onOpen, divided }: HomeworkRowProp
         accessibilityRole="button"
         accessibilityLabel={`${item.subject}: ${item.title}, ${item.due}`}
         onPress={() => onOpen(item.id)}
-        style={({ pressed }) => [styles.open, pressed ? styles.pressed : null]}
+        style={({ pressed }) => [
+          styles.open,
+          large ? styles.stacked : null,
+          pressed ? styles.pressed : null,
+        ]}
       >
         <View style={item.dimmed ? styles.dimmed : null}>
           <SubjectMarker mark={item.mark} size={40} />
@@ -76,7 +82,7 @@ export function HomeworkRow({ item, onToggle, onOpen, divided }: HomeworkRowProp
           </View>
         </View>
       </Pressable>
-      <View style={styles.tick}>
+      <View style={[styles.tick, large ? styles.corner : null]}>
         <TickBox
           checked={item.done}
           onChange={(done) => onToggle(item.id, done)}
@@ -100,8 +106,12 @@ const styles = StyleSheet.create({
     paddingRight: Tokens.space.sm,
     cursor: "pointer",
   },
+  // At large text, as in StackingRow, the blob and the box share a first line and the text takes the
+  // whole width below them. Only styles change, so a focused box keeps its focus.
+  stacked: { flexDirection: "column", alignItems: "stretch", paddingRight: 0 },
+  corner: { position: "absolute", top: Tokens.space.md, right: 0 },
   pressed: { opacity: 0.6 },
-  text: { flex: 1, gap: Tokens.space.xxs },
+  text: { flexGrow: 1, flexShrink: 1, gap: Tokens.space.xxs },
   struck: { textDecorationLine: "line-through" },
   due: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: Tokens.space.sm },
   waiting: {
