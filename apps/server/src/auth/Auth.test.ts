@@ -14,7 +14,6 @@ import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Fiber from "effect/Fiber";
 import * as Headers from "effect/http/Headers";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -842,6 +841,12 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               ["POST", "/forget-password/email-otp"],
               ["POST", "/verify-password"],
               ["POST", "/delete-user"],
+              ["GET", "/error?error=state_mismatch"],
+              ["GET", "/callback/google?state=x&code=y"],
+              ["POST", "/callback/google"],
+              ["GET", "/reset-password/x?callbackURL="],
+              ["POST", "/sign-in/social"],
+              ["POST", "/link-social"],
             ] as const,
             ([method, path]) =>
               Effect.map(
@@ -851,21 +856,23 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             { concurrency: 1 },
           );
 
-          assert.deepStrictEqual(statuses, [404, 404, 404, 404, 404, 404, 404, 404]);
+          assert.deepStrictEqual(
+            statuses,
+            Array.from({ length: 14 }, () => 404),
+          );
         }),
       );
 
-      it.effect("sends its error page with a policy that loads nothing and runs no script", () =>
+      it.effect("answers with a policy that allows nothing", () =>
         Effect.gen(function* () {
           const client = yield* HttpClient.HttpClient;
-          // Better Auth redirects to `/` instead when NODE_ENV is "production".
-          const page = yield* client.get(`${Accounts.path}/error`);
+          const answer = yield* client.get(`${Accounts.path}/ok`);
 
           assert.strictEqual(
-            page.headers["content-security-policy"],
-            "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; style-src 'unsafe-inline'",
+            answer.headers["content-security-policy"],
+            "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
           );
-        }).pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" })),
+        }),
       );
 
       it.effect("tells the resolver when a session ends at sign-out", () =>

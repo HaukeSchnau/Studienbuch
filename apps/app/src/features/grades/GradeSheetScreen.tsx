@@ -10,6 +10,7 @@ import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 
+import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
 import { useDropWhenGone } from "../../ui/useDropWhenGone.ts";
@@ -80,7 +81,7 @@ function AccountSheet({
   // The sheet ends on the course's page, also when it was opened by its address.
   const close = () => {
     reset(Atom.Reset);
-    GradesRoutes.back(router, GradesRoutes.course(courseId, sheetTerm));
+    Navigate.back(router, GradesRoutes.course(courseId, sheetTerm));
   };
 
   const heading = id === undefined ? "Note eintragen" : "Note bearbeiten";

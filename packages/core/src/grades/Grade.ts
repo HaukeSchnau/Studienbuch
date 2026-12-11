@@ -27,7 +27,6 @@ import { Course } from "../school/Course.ts";
 import { School } from "../school/School.ts";
 import { Term } from "../school/Term.ts";
 import { Text } from "../text/Text.ts";
-import { ExamSubjects } from "./ExamSubjects.ts";
 import { GradeRules } from "./GradeRules.ts";
 import type { Standing } from "./Standing.ts";
 
@@ -301,19 +300,6 @@ const remove = Sync.mutator("grade.delete", {
 });
 
 export { remove as delete };
-
-/**
- * The names of the grade mutators and the Prüfungsfächer's, whose refusals the Noten screens show
- * and no other screen.
- */
-export const mutatorNames: ReadonlySet<string> = new Set([
-  record.name,
-  update.name,
-  remove.name,
-  ExamSubjects.choose.name,
-  ExamSubjects.mark.name,
-  ExamSubjects.enterResult.name,
-]);
 
 /**
  * A row as `Standing` counts it. Grades have no signatures yet (M4.3), so every grade the student

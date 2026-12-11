@@ -9,6 +9,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { Links } from "../../ui/Links.ts";
+import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { HomeworkRoutes } from "../homework/HomeworkRoutes.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
@@ -33,7 +34,7 @@ function AccountLesson({ accountId, id }: { readonly accountId: string; readonly
   const router = useRouter();
   const sheet = useAtomValue(LessonState.sheet(accountId)(id));
   const toggle = useAtomSet(HomeworkState.setDone(accountId));
-  const close = () => HomeworkRoutes.back(router, "/");
+  const close = () => Navigate.back(router, "/");
 
   return LessonState.Sheet.$match(sheet, {
     // A way out only: an empty sheet would trap the focus on nothing.
