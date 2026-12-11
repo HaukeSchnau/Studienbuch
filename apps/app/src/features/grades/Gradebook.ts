@@ -4,6 +4,7 @@ import {
   CourseHistory,
   type CourseOffering,
   Enrollment,
+  ExamSubjects,
   Grade,
   GradeRules,
   Standing,
@@ -212,6 +213,16 @@ export const missing = (source: Source, books: ReadonlyArray<TermBook>): Readonl
   });
 };
 
+/** Each subject's kind, by the subject a course counts under: its own, else the course. */
+const kindsOf = (courses: Source["courses"]): ReadonlyMap<string, Subject.Kind> =>
+  new Map(
+    [...courses.values()].flatMap((course) =>
+      Option.toArray(
+        Option.map(course.kind, (kind) => [course.subjectId ?? course.id, kind] as const),
+      ),
+    ),
+  );
+
 const byTime: Order.Order<ExamLine> = Order.combine(
   Order.mapInput(CivilTime.order, (exam: ExamLine) => exam.date),
   Order.mapInput(Order.Number, (exam: ExamLine) => exam.start),
@@ -221,6 +232,7 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
   const rules = GradeRules.forTerm(source.settings, enrollment.gradeLevel);
   const today = Grade.termScale(rules);
   const blockI = GradeRules.countsExamSubjects(rules);
+  const kinds = kindsOf(source.courses);
   const ofTerm = source.grades.filter((grade) => grade.termId === term.id);
   const ids = Arr.dedupe([...enrollment.courseIds, ...ofTerm.map((grade) => grade.courseId)]);
 
@@ -266,8 +278,13 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
         chosen,
         exams,
         subjectId: course.subjectId,
-        // A course dropped mid-term may share the chosen one's subject, and keeps its weight.
-        examSubject: blockI && chosen ? source.examSubjects.get(course.subjectId ?? "") : undefined,
+        // A course dropped mid-term may share the chosen one's Fach, and keeps its weight.
+        examSubject:
+          blockI && chosen
+            ? Option.getOrUndefined(
+                ExamSubjects.ofFach(source.examSubjects, kinds, course.subjectId ?? course.id),
+              )
+            : undefined,
         parts: Standing.parts(counted),
         standing: Option.match(rules, {
           onNone: () => Standing.Result.None(),
@@ -335,13 +352,7 @@ export const abitur = (
           })),
           examSubjects,
           results: examResults,
-          kinds: new Map(
-            [...courses.values()].flatMap((course) =>
-              Option.toArray(
-                Option.map(course.kind, (kind) => [course.subjectId ?? course.id, kind] as const),
-              ),
-            ),
-          ),
+          kinds: kindsOf(courses),
         }),
       );
 };
