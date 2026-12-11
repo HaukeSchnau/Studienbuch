@@ -1,8 +1,8 @@
 /**
  * Die Demoschule: a fictional school with the students Lena, Tom and Mia, which development servers and
  * previews offer persona sign-in for and the store's reviewers sign in to on beta. Its rows follow
- * from the school year and the school week the seed runs in, so two seeds in one week write the
- * same rows under the same ids. Names are invented.
+ * from the seed's school week, so two seeds in one week write the same rows under the same ids,
+ * but for past lessons that expired in between. Names are invented.
  */
 import { Demo } from "@stu/api/Demo";
 import {
@@ -176,36 +176,55 @@ const changes: ReadonlyArray<{
 
 const encodeDate = Schema.encodeEffect(CivilTime.PlainDate);
 
-/** The lessons of the school week that holds `date`, or of the next one on a weekend, by course. */
-const week = Effect.fn("DemoSchool.week")(function* (around: CivilTime.PlainDate) {
-  const monday = Timetable.schoolWeek(around);
+const encodeRange = Schema.encodeEffect(CivilTime.DateRange);
+
+/**
+ * The Mondays of the school weeks with lessons, oldest first: the one that holds `date`, or the
+ * next one on a weekend, and the four before it, the first of which holds the first school day
+ * a school still keeps on `date` (D113).
+ */
+const mondays = (date: CivilTime.PlainDate) =>
+  [4, 3, 2, 1, 0].map((weeksAgo) => CivilTime.addDays(Timetable.schoolWeek(date), -7 * weeksAgo));
+
+/**
+ * The lessons of {@link mondays}' weeks by course, each week with the same changes, from the
+ * oldest day a school keeps on `around`, as a real school's would be after the daily sweep.
+ */
+const weeks = Effect.fn("DemoSchool.weeks")(function* (around: CivilTime.PlainDate) {
   const lessons: Record<string, Record<string, EncodedLesson>> = {};
+  const oldest = Timetable.oldestKept(around);
 
-  for (const [day, plan] of timetable.entries()) {
-    const date = yield* encodeDate(CivilTime.addDays(monday, day));
+  for (const monday of mondays(around)) {
+    for (const [day, plan] of timetable.entries()) {
+      const on = CivilTime.addDays(monday, day);
 
-    for (const [block, time] of blocks.entries()) {
-      for (const subject of plan[block] ?? []) {
-        const courseId = course(subject);
-        const { teacher, room } = staff[subject];
+      if (CivilTime.order(on, oldest) < 0) continue;
 
-        const change = changes.find(
-          (planned) => planned.day === day && planned.block === block,
-        )?.change;
+      const date = yield* encodeDate(on);
 
-        const lesson: EncodedLesson = {
-          courseId,
-          date,
-          ...time,
-          teacherIds: [teacherId(teacher)],
-          roomIds: [roomId(room)],
-          status: "Regular",
-        };
+      for (const [block, time] of blocks.entries()) {
+        for (const subject of plan[block] ?? []) {
+          const courseId = course(subject);
+          const { teacher, room } = staff[subject];
 
-        lessons[courseId] = {
-          ...lessons[courseId],
-          [`${courseId}-${date}-${block + 1}`]: change === undefined ? lesson : change(lesson),
-        };
+          const change = changes.find(
+            (planned) => planned.day === day && planned.block === block,
+          )?.change;
+
+          const lesson: EncodedLesson = {
+            courseId,
+            date,
+            ...time,
+            teacherIds: [teacherId(teacher)],
+            roomIds: [roomId(room)],
+            status: "Regular",
+          };
+
+          lessons[courseId] = {
+            ...lessons[courseId],
+            [`${courseId}-${date}-${block + 1}`]: change === undefined ? lesson : change(lesson),
+          };
+        }
       }
     }
   }
@@ -225,6 +244,30 @@ const exams = Effect.fn("DemoSchool.exams")(function* (around: CivilTime.PlainDa
 
 /** Today at the demo school, by the clock. */
 export const today = Schools.today(school);
+
+/** The Ferien a seed on `date` publishes: Wednesday to Friday of the school week after it. */
+const ferien = (date: CivilTime.PlainDate): CivilTime.DateRange => {
+  const monday = Timetable.schoolWeek(date);
+
+  return { start: CivilTime.addDays(monday, 9), end: CivilTime.addDays(monday, 11) };
+};
+
+/**
+ * The day `count` school days after `date`, or before it for a negative count, with the school
+ * days of a seed on `date`: weekdays outside its Ferien.
+ */
+export const schoolDay = (date: CivilTime.PlainDate, count: number) => {
+  const off = ferien(date);
+  const step = count < 0 ? -1 : 1;
+  let day = date;
+
+  for (let left = Math.abs(count); left > 0; left -= 1) {
+    do day = CivilTime.addDays(day, step);
+    while (CivilTime.dayOfWeek(day) > 5 || CivilTime.contains(off, day));
+  }
+
+  return day;
+};
 
 /** A class of Jahrgang 10 in a school year: `10a` or `10b`. */
 const tenthClass = (schoolYearId: string, name: string) =>
@@ -271,32 +314,54 @@ const tenth = (schoolYearId: string, terms: ReadonlyArray<string>) => {
   };
 };
 
+/** A term that ended before the seed's day, of last school year or this one. */
+export interface PastTerm {
+  readonly id: Term.Id;
+  readonly schoolYearId: SchoolYear.Id;
+  readonly lastYear: boolean;
+  readonly half: SchoolYear.Half;
+}
+
 /**
- * The school's rows for the school year that holds `date`, with both terms offering every course,
- * the lessons of its school week with its A or B and a Klausur, a Stand read now that covers the
- * week, and three days off in the week after, which a seed in a later week moves along. Jahrgang 10
- * comes along without lessons ({@link tenth}), and so does last school year, the personas' tenth.
+ * The school's rows for `date`'s school year: both terms offer every course, {@link weeks} of
+ * lessons, a Klausur, a Stand that covers the week, {@link ferien}, Jahrgang 10 ({@link tenth}),
+ * and last school year, the personas' tenth. `past` is the terms that ended before `date`.
  */
 export const data = Effect.fn("DemoSchool.data")(function* (date: CivilTime.PlainDate) {
   const simple = yield* Schools.simple({ id, school, today: date, gradeLevels, subjects });
   const rooms = [...Object.values(staff).map(({ room }) => room), otherRoom];
   const monday = Timetable.schoolWeek(date);
-  const weekId = CivilTime.isoWeek(monday);
   const thisYear = SchoolYear.around(date);
   const dayBefore = CivilTime.addDays(thisYear.halves[0].dates.start, -1);
+  const lastYear = SchoolYear.around(dayBefore);
   const before = yield* Schools.simple({ id, school, today: dayBefore, gradeLevels, subjects });
 
-  const lastYear = {
-    id: SchoolYear.around(dayBefore).id,
-    terms: Object.keys(before.data.terms).map((each) => Term.Id.make(each)),
-  };
+  const past: ReadonlyArray<PastTerm> = [lastYear, thisYear].flatMap((year) =>
+    year.halves
+      .filter((half) => CivilTime.order(half.dates.end, date) < 0)
+      .map((half) => ({
+        id: Schools.simpleTerm(year.id, half),
+        schoolYearId: year.id,
+        lastYear: year === lastYear,
+        half,
+      })),
+  );
 
   const lower = tenth(thisYear.id, Object.keys(simple.data.terms));
-  const earlier = tenth(lastYear.id, lastYear.terms);
+  const earlier = tenth(lastYear.id, Object.keys(before.data.terms));
+
+  const weekLabels = mondays(date).flatMap((each) => {
+    const weekId = CivilTime.isoWeek(each);
+
+    // Its weeks are labelled as IGS Lilienthal's.
+    return Option.toArray(
+      Option.map(IgsLilienthal.profile.weekLabel(weekId), (label) => [weekId, { label }] as const),
+    );
+  });
 
   return {
     ...simple,
-    lastYear,
+    past,
     data: {
       ...simple.data,
       schoolYears: { ...before.data.schoolYears, ...simple.data.schoolYears },
@@ -316,23 +381,14 @@ export const data = Effect.fn("DemoSchool.data")(function* (date: CivilTime.Plai
         ]),
       ),
       rooms: Object.fromEntries(rooms.map((room) => [roomId(room), { name: room }])),
-      // Its weeks are labelled as IGS Lilienthal's.
-      weekLabels: Option.match(IgsLilienthal.profile.weekLabel(weekId), {
-        onNone: () => ({}),
-        onSome: (label) => ({ [weekId]: { label } }),
-      }),
+      weekLabels: Object.fromEntries(weekLabels),
       closures: {
         "demo-ferien": {
           name: "Ferien",
-          dates: [
-            {
-              start: yield* encodeDate(CivilTime.addDays(monday, 9)),
-              end: yield* encodeDate(CivilTime.addDays(monday, 11)),
-            },
-          ],
+          dates: [yield* encodeRange(ferien(date))],
         },
       },
-      lessons: yield* week(date),
+      lessons: yield* weeks(date),
       exams: yield* exams(date),
       importStatus: {
         observedAt: DateTime.formatIso(yield* DateTime.now),
@@ -392,22 +448,20 @@ export const choice = (persona: Persona, term: Term.Id): Schools.Choice => ({
   courseIds: [...persona.courses].toSorted(),
 });
 
-/** The persona's course choice in a term of last school year, `schoolYearId`, a Jahrgang lower. */
-export const lastYearChoice = (
-  persona: Persona,
-  schoolYearId: string,
-  term: Term.Id,
-): Schools.Choice => {
+/** The persona's course choice in a past term: today's, or last school year's a Jahrgang lower. */
+export const pastChoice = (persona: Persona, term: PastTerm): Schools.Choice => {
   const { tenth } = persona;
 
+  if (!term.lastYear) return choice(persona, term.id);
+
   if (tenth === undefined) {
-    return { ...choice(persona, term), gradeLevel: persona.gradeLevel - 1 };
+    return { ...choice(persona, term.id), gradeLevel: persona.gradeLevel - 1 };
   }
 
   return {
-    termId: term,
+    termId: term.id,
     gradeLevel: 10,
-    classId: tenthClass(schoolYearId, tenth.className),
+    classId: tenthClass(term.schoolYearId, tenth.className),
     courseIds: [`de-${tenth.className}`, "ma-10", `${tenth.elective}-10`]
       .map((each) => Course.Id.make(each))
       .toSorted(),
