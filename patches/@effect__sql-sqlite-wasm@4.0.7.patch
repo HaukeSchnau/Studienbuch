@@ -1,0 +1,37 @@
+diff --git a/dist/SqliteClient.js b/dist/SqliteClient.js
+index fa5e60f4899b0f7b4be7767786d2b6538a2df714..ab3b686d38109882a0b6ce9b0716e46ae9646948 100644
+--- a/dist/SqliteClient.js
++++ b/dist/SqliteClient.js
+@@ -253,6 +253,9 @@ export const make = options => Effect.gen(function* () {
+       const exit = Exit.fail(new SqlError({
+         reason: classifyError(cause, "SQLite WASM worker failed", "worker")
+       }));
++      // A worker that fails before it is ready fails this connection. Restarting would read
++      // `connectionRef` before the first connection assigned it.
++      if (Deferred.doneUnsafe(readyDeferred, exit)) return;
+       const requests = Array.from(pending.values());
+       pending.clear();
+       for (const resume of requests) {
+diff --git a/src/SqliteClient.ts b/src/SqliteClient.ts
+index e9d7ca41b08530b1128edbcddfbd5fe26386f90c..cfe614ea098a70560117222899dc93776177c43b 100644
+--- a/src/SqliteClient.ts
++++ b/src/SqliteClient.ts
+@@ -318,7 +318,7 @@ export const make = (
+       let currentId = 0
+       const pending = new Map<number, (effect: Exit.Exit<any, SqlError>) => void>()
+       const scope = yield* Effect.scope
+-      const readyDeferred = yield* Deferred.make<void>()
++      const readyDeferred = yield* Deferred.make<void, SqlError>()
+ 
+       const worker = yield* options.worker
+       const port = "port" in worker ? worker.port : worker
+@@ -359,6 +359,9 @@ export const make = (
+         const exit = Exit.fail(
+           new SqlError({ reason: classifyError(cause, "SQLite WASM worker failed", "worker") })
+         )
++        // A worker that fails before it is ready fails this connection. Restarting would read
++        // `connectionRef` before the first connection assigned it.
++        if (Deferred.doneUnsafe(readyDeferred, exit)) return
+         const requests = Array.from(pending.values())
+         pending.clear()
+         for (const resume of requests) {

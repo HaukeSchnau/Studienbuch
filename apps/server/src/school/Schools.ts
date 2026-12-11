@@ -511,14 +511,14 @@ export const simpleCourse = (subject: string) => Course.Id.make(`${subject}-1`);
 /**
  * A school for the demo and the dev shortcuts: the usual school year around `today` with its two
  * halves as terms (`2026-1`, `2026-2`), no classes, and one course per subject offered in both
- * terms to one grade level, without lessons. The same arguments give the same rows. `term` is the one that holds
+ * terms to the grade levels given, without lessons. The same arguments give the same rows. `term` is the one that holds
  * `today`.
  */
 export const simple = Effect.fn("Schools.simple")(function* (options: {
   readonly id: School.Id;
   readonly school: School.Row;
   readonly today: CivilTime.PlainDate;
-  readonly gradeLevel: School.GradeLevel;
+  readonly gradeLevels: ReadonlyArray<School.GradeLevel>;
   readonly subjects: ReadonlyArray<SimpleSubject>;
 }) {
   const year = SchoolYear.around(options.today);
@@ -563,7 +563,7 @@ export const simple = Effect.fn("Schools.simple")(function* (options: {
           const offering = {
             courseId,
             termId: termId(half),
-            gradeLevels: [options.gradeLevel],
+            gradeLevels: options.gradeLevels,
             classIds: [],
           };
 
