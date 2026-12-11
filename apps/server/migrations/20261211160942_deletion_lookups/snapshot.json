@@ -1,0 +1,89 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "0815dc87-c52f-4c1b-9f12-eba349ee6c8d",
+  "prevIds": ["938ae225-3268-4ee5-91ee-deef1b5ce820"],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "access_reservation", "access_reservation_spent_by"],
+      "writes": [
+        "s|idx|public.access_reservation_spent_by",
+        "n|idx|public.access_reservation_spent_by",
+        "e|idx|public.access_reservation_spent_by",
+        "n|rel|public.access_reservation_spent_by"
+      ],
+      "reads": [
+        "n|tbl|public.access_reservation",
+        "n|sch|public",
+        "n|col|public.access_reservation.spent_by"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "school_access", "school_access_school"],
+      "writes": [
+        "s|idx|public.school_access_school",
+        "n|idx|public.school_access_school",
+        "e|idx|public.school_access_school",
+        "n|rel|public.school_access_school"
+      ],
+      "reads": [
+        "n|tbl|public.school_access",
+        "n|sch|public",
+        "n|col|public.school_access.school_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "access_reservation",
+        "name": "access_reservation_spent_by",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "spent_by",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "spent_by is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "school_access",
+        "name": "school_access_school",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "school_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    }
+  ]
+}
