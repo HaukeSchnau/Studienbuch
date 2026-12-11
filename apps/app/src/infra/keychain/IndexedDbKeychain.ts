@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
@@ -27,6 +28,12 @@ const decodeSealed = Schema.decodeUnknownEffect(Sealed);
 const unavailable = (operation: Keychain.Unavailable["operation"]) => (cause: unknown) =>
   Keychain.Unavailable.make({ operation, cause });
 
+// IndexedDB throws instead of failing a request when the browser blocks the site's storage (at
+// `open`), or when the database closed or lacks its store (at `transaction`). The listeners go on in
+// the same task as the call, so no event can come before them.
+const attempt = <A>(run: () => A) =>
+  Result.try({ try: run, catch: (cause) => (cause instanceof DOMException ? cause : null) });
+
 /** Resolves with the request's result once its transaction committed. */
 const committed = <T>(
   database: IDBDatabase,
@@ -34,10 +41,17 @@ const committed = <T>(
   request: (store: IDBObjectStore) => IDBRequest<T>,
 ) =>
   Effect.callback<T, DOMException | null>((resume) => {
-    // A committed write survives a crash of the system: the plaintext database goes only once its
-    // new key is stored (database.web.ts).
-    const transaction = database.transaction(entries, mode, { durability: "strict" });
-    const pending = request(transaction.objectStore(entries));
+    const started = attempt(() => {
+      // A committed write survives a crash of the system: the plaintext database goes only once
+      // its new key is stored (database.web.ts).
+      const transaction = database.transaction(entries, mode, { durability: "strict" });
+
+      return { transaction, pending: request(transaction.objectStore(entries)) };
+    });
+
+    if (Result.isFailure(started)) return resume(Effect.fail(started.failure));
+
+    const { transaction, pending } = started.success;
 
     transaction.addEventListener("complete", () => resume(Effect.succeed(pending.result)));
     transaction.addEventListener("error", () => resume(Effect.fail(transaction.error)));
@@ -46,7 +60,11 @@ const committed = <T>(
 
 const open = (name: string) =>
   Effect.callback<IDBDatabase, DOMException | null>((resume) => {
-    const request = indexedDB.open(name, 1);
+    const opened = attempt(() => indexedDB.open(name, 1));
+
+    if (Result.isFailure(opened)) return resume(Effect.fail(opened.failure));
+
+    const request = opened.success;
 
     request.addEventListener("upgradeneeded", () => request.result.createObjectStore(entries));
     request.addEventListener("success", () => resume(Effect.succeed(request.result)));
