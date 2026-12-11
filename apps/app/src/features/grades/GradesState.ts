@@ -2,7 +2,10 @@ import {
   type CivilTime,
   Course,
   Enrollment,
+  Exam,
+  ExamSubjects,
   Grade,
+  type GradeRules,
   Notebook,
   School,
   Subject,
@@ -54,6 +57,8 @@ const decode = {
   term: DeviceSchema.decodeView(Term.Row),
   enrollment: DeviceSchema.decodeView(Enrollment.Row),
   grade: DeviceSchema.decodeView(Grade.Row),
+  exam: DeviceSchema.decodeView(Exam.Row),
+  examSubjects: DeviceSchema.decodeView(ExamSubjects.Row),
   pending: Schema.decodeUnknownEffect(
     Schema.Array(Schema.Struct({ space: Schema.String, tbl: Schema.String, id: Schema.String })),
   ),
@@ -118,6 +123,14 @@ const read = Effect.gen(function* () {
     decode.enrollment,
   )).filter((row) => row.space === notebook.id);
 
+  // The device holds the Course spaces of every course the notebook ever chose, and no other.
+  const exams = yield* Effect.flatMap(db.select().from(Device.Exam), decode.exam);
+
+  const examSubjects = (yield* Effect.flatMap(
+    db.select().from(Device.ExamSubjects),
+    decode.examSubjects,
+  )).find((row) => row.space === notebook.id && row.id === ExamSubjects.id);
+
   const refusals = (yield* SyncClient.refusals.run()).filter((refusal) =>
     Grade.mutatorNames.has(refusal.name),
   );
@@ -128,6 +141,8 @@ const read = Effect.gen(function* () {
     terms,
     enrollments,
     grades,
+    exams,
+    examSubjects: ExamSubjects.bySubject(examSubjects),
     refusals,
     courses: new Map(
       courses.map((course) => [
@@ -150,7 +165,17 @@ const read = Effect.gen(function* () {
  * rows in `pending_row` change, so `Grade` covers which of them wait.
  */
 const query = SyncQuery.read({
-  tables: [Notebook.Row, School.Row, Course.Row, Subject.Row, Term.Row, Enrollment.Row, Grade.Row],
+  tables: [
+    Notebook.Row,
+    School.Row,
+    Course.Row,
+    Subject.Row,
+    Term.Row,
+    Enrollment.Row,
+    Grade.Row,
+    Exam.Row,
+    ExamSubjects.Row,
+  ],
   queries: [SyncClient.refusals],
   run: () => read.pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
@@ -315,6 +340,23 @@ export const save = Atom.family((accountId: string) =>
 
         return Saved.Done();
       }),
+  ),
+);
+
+/** Makes the course's subject one of P1 to P5, or none with `null`, on this device at once. */
+export const markExamSubject = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{
+    readonly notebook: Notebook.Id;
+    readonly subjectId: string;
+    readonly examSubject: GradeRules.ExamSubject | null;
+  }>()(({ notebook, subjectId, examSubject }) =>
+    Effect.flatMap(SyncClient.Service, (sync) =>
+      sync.mutate(ExamSubjects.choose, {
+        notebook,
+        subjectId: Subject.Id.make(subjectId),
+        examSubject,
+      }),
+    ).pipe(Effect.mapError(unsaved)),
   ),
 );
 
