@@ -74,6 +74,7 @@ export interface TermBook {
   readonly rules: Option.Option<GradeRules.Rules>;
   /** The term's chosen courses, and a dropped one that still has grades, by subject. */
   readonly courses: ReadonlyArray<CourseBook>;
+  /** Over the chosen courses: a dropped one shows but doesn't count, as in legacy's Semesterschnitt. */
   readonly average: Option.Option<Standing.Average>;
   /** A Halbjahr of the Qualifikationsphase: Block I weighs its Schnitt, and it counts for the Abitur. */
   readonly examSubjects: boolean;
@@ -168,7 +169,9 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
     average: Option.flatMap(rules, (each) =>
       Standing.average(
         each,
-        courses.map(({ standing, examSubject }) => ({ standing, examSubject })),
+        courses
+          .filter(({ chosen }) => chosen)
+          .map(({ standing, examSubject }) => ({ standing, examSubject })),
       ),
     ),
     examSubjects: blockI,

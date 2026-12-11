@@ -4,7 +4,7 @@
  * in Noten and the Abitur projection. The app writes it from the Kurswahlen it holds (`unkept`,
  * `keep`); readers take `taken`.
  */
-import { Ids, Sync, Tx } from "@stu/sync";
+import { Sync, Tx } from "@stu/sync";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -22,22 +22,17 @@ export const Kept = Schema.Struct(Enrollment.Row.fields);
 export type Kept = typeof Kept.Type;
 
 /**
- * One row per notebook under {@link id}, with every term's Kurswahl in one list, sorted by term.
- * A row per term would show the server which terms the notebook had after their Kurswahlen went.
+ * One row per notebook, with every term's Kurswahl in one list, sorted by term. A row per term
+ * would show the server which terms the notebook had after their Kurswahlen went.
  */
 export const Row = Sync.table("CourseHistory", {
   class: "encrypted",
+  ids: "onePerSpace",
   fields: { enrollments: Schema.Array(Kept) },
   writableBy: { notebook: ["owner"] },
 });
 
 export type Row = Sync.Row<typeof Row>;
-
-/**
- * Not the notebook's id, which `NotebookProfile` holds: the server keeps a space's encrypted rows
- * under one set of ids.
- */
-export const id = Ids.Id.make("course-history");
 
 /**
  * The copy `keep` stores: the Kurswahl's own fields, its courses sorted once each, and no class
@@ -67,6 +62,7 @@ export const keep = Sync.mutator("courseHistory.keep", {
   spaces: (args) => [args.notebook],
   run: Effect.fn("CourseHistory.keep")(function* ({ notebook, ...enrollment }) {
     const tx = yield* Tx.Service;
+    const id = Sync.idIn(Row, notebook);
     const existing = yield* tx.get(Row, notebook, id);
     const kept = Option.match(existing, { onNone: () => [], onSome: (row) => row.enrollments });
     const current = yield* tx.get(Enrollment.Row, notebook, enrollment.termId);
@@ -115,7 +111,7 @@ export const takenIn = Effect.fn("CourseHistory.takenIn")(function* (
 ) {
   const tx = yield* Tx.Service;
   const enrollment = yield* tx.get(Enrollment.Row, notebook, termId);
-  const history = yield* tx.get(Row, notebook, id);
+  const history = yield* tx.get(Row, notebook, Sync.idIn(Row, notebook));
 
   return Arr.findFirst(
     taken(

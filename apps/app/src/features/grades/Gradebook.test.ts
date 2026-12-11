@@ -92,9 +92,17 @@ describe("Gradebook.terms", () => {
     expect(books.map(lines)).toEqual([
       ["Deutsch Entered 1", "Kunst Estimated 1", "Mathematik Estimated 2"],
     ]);
+
+    // Kunst shows, but only chosen courses count in the Schnitt, until it is chosen again.
+    const counts = (enrollments: Gradebook.Source["enrollments"]) =>
+      Gradebook.terms({ ...source, enrollments }).map((each) =>
+        Option.map(each.average, ({ counted, of }) => [counted, of]),
+      );
+
+    expect(counts(source.enrollments)).toEqual([Option.some([2, 2])]);
     expect(
-      Option.map(books[0]?.average ?? Option.none(), ({ counted, of }) => [counted, of]),
-    ).toEqual(Option.some([3, 3]));
+      counts([{ termId: winter.id, gradeLevel: 11, courseIds: ["ma-1", "de-1", "ku-1"] }]),
+    ).toEqual([Option.some([3, 3])]);
   });
 
   it("gives each chosen course its exams in the term, in order of time", () => {
@@ -122,12 +130,12 @@ describe("Gradebook.terms", () => {
       };
     };
 
-    // Mathematik ≈ 10.5 from 12 and 9, Deutsch 11, Kunst ≈ 13.
+    // Mathematik ≈ 10.5 from 12 and 9, Deutsch 11. Kunst was dropped, so it doesn't count.
     expect(average(11)).toEqual({
       marks: [undefined, undefined, undefined],
-      average: Option.some(11.5),
+      average: Option.some(10.75),
     });
-    expect(average(12)).toEqual({ marks: [undefined, undefined, 1], average: Option.some(11.25) });
+    expect(average(12)).toEqual({ marks: [undefined, undefined, 1], average: Option.some(32 / 3) });
   });
 
   it("leaves the mark off a dropped course of the same subject", () => {

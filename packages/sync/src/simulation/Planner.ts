@@ -28,6 +28,7 @@ export const Course = Sync.spaceKind("course", {
 /** A note's title holds a `Leaks.marker`, which must never reach the server in plaintext. */
 export const Note = Sync.table("Note", {
   class: "encrypted",
+  ids: "random",
   fields: { course: Schema.String, title: Schema.String, done: Schema.optional(Schema.Boolean) },
   indexes: ["course"],
   writableBy: { notebook: ["owner"] },
@@ -39,6 +40,7 @@ export const Note = Sync.table("Note", {
  */
 export const Profile = Sync.table("Profile", {
   class: "encrypted",
+  ids: "spaceId",
   fields: { name: Schema.String },
   writableBy: { notebook: ["owner"] },
 });
@@ -91,7 +93,9 @@ export class NotOffered extends Schema.TaggedError<NotOffered, { readonly brand:
   { course: Schema.String },
 ) {}
 
-const InNotebook = { notebook: Schema.String, id: Schema.String };
+export const NoteId = Schema.String.pipe(Schema.brand("NoteId"));
+
+const InNotebook = { notebook: Schema.String, id: NoteId };
 
 export const add = Sync.mutator("note.add", {
   version: 1,
@@ -154,11 +158,12 @@ export const name = Sync.mutator("profile.set", {
   spaces: (args) => [args.notebook],
   run: Effect.fn("Planner.name")(function* (args) {
     const tx = yield* Tx.Service;
-    const existing = yield* tx.get(Profile, args.notebook, args.notebook);
+    const id = Sync.idIn(Profile, args.notebook);
+    const existing = yield* tx.get(Profile, args.notebook, id);
 
     yield* existing._tag === "None"
-      ? tx.insert(Profile, args.notebook, args.notebook, { name: args.name })
-      : tx.patch(Profile, args.notebook, args.notebook, { name: args.name });
+      ? tx.insert(Profile, args.notebook, id, { name: args.name })
+      : tx.patch(Profile, args.notebook, id, { name: args.name });
   }),
 });
 

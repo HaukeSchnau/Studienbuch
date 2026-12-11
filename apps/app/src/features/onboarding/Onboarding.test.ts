@@ -204,20 +204,56 @@ it("writes the name and the age only where they changed, a missing age reading a
   );
 });
 
+it("writes a course choice only where it differs from the term's", () => {
+  const stored = {
+    termId: term,
+    gradeLevel: 9,
+    classId: SchoolClass.Id.make("c10"),
+    courseIds: ["de", "ma"].map((id) => Course.Id.make(id)),
+  };
+
+  const held = { ...choices, enrollment: Option.some(stored) };
+  const musik = { ...stored, courseIds: [...stored.courseIds, Course.Id.make("mu")] };
+  const otherClass = { ...stored, classId: SchoolClass.Id.make("c2") };
+
+  assert.deepStrictEqual(Onboarding.choiceChange(held, stored), Option.none());
+  assert.deepStrictEqual(Onboarding.choiceChange(held, musik), Option.some(musik));
+  assert.deepStrictEqual(Onboarding.choiceChange(held, otherClass), Option.some(otherClass));
+  assert.deepStrictEqual(Onboarding.choiceChange(choices, stored), Option.some(stored));
+});
+
+it("names the required electives a course choice lacks, as after a term change made offline", () => {
+  const classOnly = {
+    termId: term,
+    gradeLevel: 9,
+    classId: SchoolClass.Id.make("c10"),
+    courseIds: ["de", "ma"].map((id) => Course.Id.make(id)),
+  };
+
+  // Französisch is a free choice; Kunst or Musik is required.
+  assert.deepStrictEqual(Onboarding.missing(choices, classOnly), ["ku oder mu"]);
+
+  assert.deepStrictEqual(
+    Onboarding.missing(choices, { ...classOnly, courseIds: [Course.Id.make("mu")] }),
+    [],
+  );
+});
+
 it("lets a student without a school through to the overview", () => {
   assert.strictEqual(Onboarding.next(Onboarding.Reading.NoSchool()), "done");
 });
 
-it("a class answered for another grade level doesn't count for this one", () => {
+it("a class answered for another grade level doesn't count for this one, and a lone class needs no answer", () => {
   const earlier = Option.some(SchoolClass.Id.make("c10"));
 
-  // Grade 11 has a class of its own, and grade 12 has none.
-  for (const gradeLevel of [11, 12]) {
-    const each = Onboarding.chooser(choices, gradeLevel, earlier);
+  // Grade 12 has no class, and grade 11 one, which it takes unasked.
+  const twelfth = Onboarding.chooser(choices, 12, earlier);
+  const eleventh = Onboarding.chooser(choices, 11, earlier);
 
-    assert.isUndefined(each.classId);
-    assert.strictEqual(Onboarding.classAnswered(choices, each), gradeLevel === 12);
-  }
+  assert.isUndefined(twelfth.classId);
+  assert.isTrue(Onboarding.classAnswered(choices, twelfth));
+  assert.strictEqual(eleventh.classId, "c11");
+  assert.isTrue(Onboarding.classAnswered(choices, eleventh));
 
   const ninth = Onboarding.chooser(choices, 9, earlier);
 
