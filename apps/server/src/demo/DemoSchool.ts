@@ -1,8 +1,8 @@
 /**
  * Die Demoschule: a fictional school with the students Lena, Tom and Mia, which development servers and
  * previews offer persona sign-in for and the store's reviewers sign in to on beta. Its rows follow
- * from the school year and the school week the seed runs in, so two seeds in one week write the
- * same rows under the same ids. Names are invented.
+ * from the seed's school week, so two seeds in one week write the same rows under the same ids,
+ * but for past lessons that expired in between. Names are invented.
  */
 import { Demo } from "@stu/api/Demo";
 import {
@@ -180,19 +180,27 @@ const encodeRange = Schema.encodeEffect(CivilTime.DateRange);
 
 /**
  * The Mondays of the school weeks with lessons, oldest first: the one that holds `date`, or the
- * next one on a weekend, and the three before it, which the 28 days a school keeps past lessons
- * for (D113) always cover.
+ * next one on a weekend, and the four before it, the first of which holds the first school day
+ * a school still keeps on `date` (D113).
  */
 const mondays = (date: CivilTime.PlainDate) =>
-  [3, 2, 1, 0].map((weeksAgo) => CivilTime.addDays(Timetable.schoolWeek(date), -7 * weeksAgo));
+  [4, 3, 2, 1, 0].map((weeksAgo) => CivilTime.addDays(Timetable.schoolWeek(date), -7 * weeksAgo));
 
-/** The lessons of {@link mondays}' weeks by course, each week with the same changes. */
+/**
+ * The lessons of {@link mondays}' weeks by course, each week with the same changes, from the
+ * oldest day a school keeps on `around`, as a real school's would be after the daily sweep.
+ */
 const weeks = Effect.fn("DemoSchool.weeks")(function* (around: CivilTime.PlainDate) {
   const lessons: Record<string, Record<string, EncodedLesson>> = {};
+  const oldest = Timetable.oldestKept(around);
 
   for (const monday of mondays(around)) {
     for (const [day, plan] of timetable.entries()) {
-      const date = yield* encodeDate(CivilTime.addDays(monday, day));
+      const on = CivilTime.addDays(monday, day);
+
+      if (CivilTime.order(on, oldest) < 0) continue;
+
+      const date = yield* encodeDate(on);
 
       for (const [block, time] of blocks.entries()) {
         for (const subject of plan[block] ?? []) {

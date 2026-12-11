@@ -295,23 +295,33 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
         }),
     );
 
-    it.effect("publishes the lessons of the seed's school week and the three before it", () =>
+    it.effect("publishes the lessons of the 28 days a school keeps, up to the week it shows", () =>
       Effect.gen(function* () {
-        yield* seedWith({});
+        const lessons = Effect.gen(function* () {
+          yield* seedWith({});
 
-        const days = (yield* state).rows.flatMap(({ tbl, id }) =>
-          tbl === "Lesson" ? [String(id).slice(-12, -2)] : [],
-        );
+          const sql = yield* SqlClient.SqlClient;
 
-        expect({
-          days: new Set(days).size,
-          first: days.toSorted()[0],
-          lessons: days.length,
-        }).toEqual(
-          // Four weeks of five days, from the Monday three weeks before Thursday's seed, each with
-          // 21 lessons.
-          { days: 20, first: "1969-12-08", lessons: 84 },
-        );
+          // A removed lesson stays as a row without data.
+          const rows = yield* sql<{ readonly id: string }>`
+            select id from sync_row where tbl = 'Lesson' and data is not null
+          `;
+
+          const days = rows.map(({ id }) => id.slice(-12, -2));
+
+          const sorted = days.toSorted();
+
+          return { days: new Set(days).size, from: sorted[0], to: sorted.at(-1), all: days.length };
+        });
+
+        const thursday = yield* lessons;
+        yield* TestClock.adjust("2 days");
+
+        // 21 lessons a week, and on a weekend up to the next week, which Meine Woche shows then.
+        expect({ thursday, saturday: yield* lessons }).toEqual({
+          thursday: { days: 22, from: "1969-12-04", to: "1970-01-02", all: 92 },
+          saturday: { days: 25, from: "1969-12-08", to: "1970-01-09", all: 105 },
+        });
       }),
     );
 
@@ -432,6 +442,48 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
           ["1968-1", "1968-2", "1969-1", "1969-2"].map((term) => `${notebook} ${term}`),
         ),
       });
+    }),
+  );
+
+  it.effect("a refused part of a notebook's content leaves it to the next seed to seal whole", () =>
+    Effect.gen(function* () {
+      // Mia's 81 rows in March take two commands. Postgres refuses the second's first row.
+      yield* TestClock.adjust("60 days");
+
+      const refuseMore = Effect.flatMap(SqlClient.SqlClient, (sql) =>
+        Effect.andThen(
+          sql.unsafe(`
+            create function demo_refuse() returns trigger language plpgsql as $$ begin
+              if new.space_id = 'demo-mia' and new.tbl = ''
+                and (select count(*) from sync_row where space_id = 'demo-mia' and tbl = '') >= 64
+              then raise exception 'refused' using errcode = '22023'; end if;
+              return new;
+            end $$
+          `),
+          sql`create trigger demo_refuse before insert on sync_row for each row execute function demo_refuse()`,
+        ),
+      );
+
+      const dropRefusal = Effect.flatMap(
+        SqlClient.SqlClient,
+        (sql) => sql`drop trigger demo_refuse on sync_row`,
+      );
+
+      const seeded = yield* Effect.gen(function* () {
+        yield* refuseMore;
+        const refused = yield* Effect.exit(seedWith({}));
+        yield* dropRefusal;
+        yield* seedWith({});
+        const mia = yield* opened("demo-mia", "demo-mia");
+
+        return {
+          refused: refused._tag,
+          rows: mia.length,
+          history: mia.filter((row) => row.startsWith("CourseHistory")).length,
+        };
+      }).pipe(Effect.provide(seeding));
+
+      expect(seeded).toEqual({ refused: "Failure", rows: 81, history: 1 });
     }),
   );
 

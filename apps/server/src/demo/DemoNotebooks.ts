@@ -528,20 +528,26 @@ export const seal = Effect.fn("DemoNotebooks.seal")(function* (
     }),
   );
 
-  const { outcomes } = yield* push.push(account, {
-    clientId: clientOf(persona),
-    syncEpoch: null,
-    contract: Studienbuch.schema.contract,
-    commands,
-  });
+  // In one transaction, so a command the server refuses takes the epoch back with it, and the
+  // next seed seals the notebook again instead of finding it opened and skipping it.
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const { outcomes } = yield* push.push(account, {
+        clientId: clientOf(persona),
+        syncEpoch: null,
+        contract: Studienbuch.schema.contract,
+        commands,
+      });
 
-  const declined = outcomes.find((outcome) => outcome._tag !== "Applied");
+      const declined = outcomes.find((outcome) => outcome._tag !== "Applied");
 
-  if (declined !== undefined || outcomes.length !== commands.length) {
-    return yield* Effect.die(
-      `The server didn't apply ${notebook}'s demo content: ${declined?._tag ?? "no outcome"}`,
-    );
-  }
+      if (declined !== undefined || outcomes.length !== commands.length) {
+        return yield* Effect.die(
+          `The server didn't apply ${notebook}'s demo content: ${declined?._tag ?? "no outcome"}`,
+        );
+      }
+    }),
+  );
 });
 
 /**

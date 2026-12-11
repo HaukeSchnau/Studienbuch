@@ -1,7 +1,8 @@
 /**
  * The demo school, and its personas with their key records, their courses this term and in the
  * terms before it since last school year, and encrypted content. `prepare` runs it when `STUDIENBUCH_DEMO_SCHOOL=seed`, and
- * `console demo seed` on request. A second run that week writes only a new Stand.
+ * `console demo seed` on request. A second run that week writes only a new Stand, and removes the
+ * past lessons that expired in between.
  */
 import { Demo } from "@stu/api/Demo";
 import { Dev } from "@stu/api/Dev";
