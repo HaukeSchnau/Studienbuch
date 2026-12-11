@@ -31,6 +31,7 @@ export type Name =
   | "convergence"
   | "nothing-lost"
   | "exactly-once"
+  | "ran-once"
   | "overwrite"
   | "id-clash"
   | "liveness";
@@ -593,6 +594,13 @@ export interface Entry {
   readonly reason: string | null;
   /** When the device made the command, in epoch milliseconds. */
   readonly at: number;
+  /** When the server answered it, in epoch milliseconds. */
+  readonly processed_at: number;
+}
+
+/** A copy of an entry `Compaction` deleted, and when, in epoch milliseconds. */
+export interface Forgotten extends Entry {
+  readonly forgotten_at: number;
 }
 
 /** Every entry of the command log, by client and mutation id. */
@@ -602,10 +610,46 @@ export const entries = Effect.gen(function* () {
   return yield* sql<Entry>`
     select client_id, mutation_id::float8 as mutation_id, kind, name, version,
       detail::text as detail, reason::text as reason,
-      (extract(epoch from at) * 1000)::float8 as at
+      (extract(epoch from at) * 1000)::float8 as at,
+      (extract(epoch from processed_at) * 1000)::float8 as processed_at
     from command_log order by client_id, mutation_id
   `;
 }).pipe(Effect.orDie);
+
+/** What the server can tell of one entry: its refusal, and what the command said. */
+const processed = Effect.fnUntraced(function* (row: Entry, forgotten: boolean) {
+  const refused = row.reason === null ? undefined : yield* reasonOf(row.reason);
+
+  if (row.kind === "Seal") {
+    const detail = yield* Effect.option(decodeSealDetail(row.detail));
+
+    const empty =
+      detail._tag === "Some" && detail.value.writes.length === 0 && detail.value.keys.length === 0;
+
+    return {
+      mutationId: row.mutation_id,
+      refused,
+      content: empty ? emptySeal(row.at) : sealed(row.at),
+      empty,
+      forgotten,
+    } satisfies Processed;
+  }
+
+  const detail = yield* Effect.option(decodeDetail(row.detail));
+
+  const content =
+    detail._tag === "Some"
+      ? yield* contentOf(row.name, row.version, detail.value.args)
+      : `${row.name}@${row.version} unreadable ${row.detail}`;
+
+  return {
+    mutationId: row.mutation_id,
+    refused,
+    content,
+    empty: false,
+    forgotten,
+  } satisfies Processed;
+});
 
 /**
  * The server's record of one client: each command it processed, what it said and any refusal. The
@@ -613,7 +657,7 @@ export const entries = Effect.gen(function* () {
  */
 export const serverLog = Effect.fn("Invariants.serverLog")(function* (
   clientId: string,
-  forgotten: ReadonlyArray<Entry>,
+  forgotten: ReadonlyArray<Forgotten>,
 ) {
   const rows = [
     ...forgotten.map((row) => ({ ...row, forgotten: true })),
@@ -622,46 +666,7 @@ export const serverLog = Effect.fn("Invariants.serverLog")(function* (
     .filter((row) => row.client_id === clientId)
     .sort((left, right) => left.mutation_id - right.mutation_id);
 
-  return yield* Effect.forEach(
-    rows,
-    (row) =>
-      Effect.gen(function* () {
-        const refused = row.reason === null ? undefined : yield* reasonOf(row.reason);
-
-        if (row.kind === "Seal") {
-          const detail = yield* Effect.option(decodeSealDetail(row.detail));
-
-          const empty =
-            detail._tag === "Some" &&
-            detail.value.writes.length === 0 &&
-            detail.value.keys.length === 0;
-
-          return {
-            mutationId: row.mutation_id,
-            refused,
-            content: empty ? emptySeal(row.at) : sealed(row.at),
-            empty,
-            forgotten: row.forgotten,
-          } satisfies Processed;
-        }
-
-        const detail = yield* Effect.option(decodeDetail(row.detail));
-
-        const content =
-          detail._tag === "Some"
-            ? yield* contentOf(row.name, row.version, detail.value.args)
-            : `${row.name}@${row.version} unreadable ${row.detail}`;
-
-        return {
-          mutationId: row.mutation_id,
-          refused,
-          content,
-          empty: false,
-          forgotten: row.forgotten,
-        } satisfies Processed;
-      }),
-    { concurrency: 1 },
-  );
+  return yield* Effect.forEach(rows, (row) => processed(row, row.forgotten), { concurrency: 1 });
 }, Effect.orDie);
 
 const decodeOutcomeUnknown = Schema.decodeUnknownOption(
@@ -743,8 +748,13 @@ export const nothingLost = (
     [...device.applied, ...device.refused].map(({ mutationId }) => mutationId),
   );
 
+  // The device keeps an applied command a week, which `Forget` skips past.
   for (const mutationId of ownVerdicts) {
-    if (!accounted.has(mutationId) && !dismissed.has(mutationId)) {
+    if (
+      !accounted.has(mutationId) &&
+      !dismissed.has(mutationId) &&
+      byId.get(mutationId)?.forgotten !== true
+    ) {
       violation(`#${mutationId} went out as an empty Seal, and the device shows no refusal of it`);
     }
   }
@@ -761,6 +771,97 @@ export const nothingLost = (
 
   return found;
 };
+
+/** A command as the device and the server can both name it: what it says, and when it was made. */
+const keyOf = (kind: string, said: Effect.Effect<string>, at: number) =>
+  kind === "Seal"
+    ? Effect.succeed(`a Seal ${madeAt(at)}`)
+    : Effect.map(said, (each) => `${each} ${madeAt(at)}`);
+
+/** A log entry's key, as `keyOf` names it. */
+const entryKey = (row: Entry) =>
+  keyOf(
+    row.kind,
+    Effect.map(Effect.option(decodeDetail(row.detail)), (detail) =>
+      detail._tag === "Some"
+        ? contentOf(row.name, row.version, detail.value.args)
+        : Effect.succeed(`${row.name}@${row.version} unreadable ${row.detail}`),
+    ).pipe(Effect.flatten, Effect.orDie),
+    row.at,
+  );
+
+/** A device's command's key, as `keyOf` names it. */
+export const commandKey = (command: Outbox.Command) =>
+  keyOf(
+    command.mode,
+    Effect.orDie(contentOf(command.name, command.version, command.args)),
+    command.at,
+  );
+
+/**
+ * Every command a device confirmed as applied is on the server: an entry of one of its `clients`
+ * has its key, and was applied or forgotten, which the device decided by its rows. Renumbering drops
+ * the device's own history of a client id, so the run keeps the keys the handles confirmed.
+ */
+export const confirmedOnServer = Effect.fn("Invariants.confirmedOnServer")(function* (
+  place: string,
+  confirmed: ReadonlyArray<string>,
+  clients: ReadonlySet<string>,
+  forgotten: ReadonlyArray<Forgotten>,
+) {
+  const known = new Set<string>();
+  const applied = (yield* entries).filter((row) => row.reason === null);
+
+  for (const row of [...forgotten, ...applied]) {
+    if (clients.has(row.client_id)) known.add(yield* entryKey(row));
+  }
+
+  return confirmed.flatMap((key): Array<Violation> =>
+    known.has(key)
+      ? []
+      : [
+          {
+            invariant: "nothing-lost",
+            place,
+            detail: `confirmed as applied, but the server never applied ${key}`,
+          },
+        ],
+  );
+}, Effect.orDie);
+
+/**
+ * A command whose entry `Compaction` deleted never applies again under another of the device's
+ * `clients`: no entry answered after the deletion says the same, made at the same time. The device
+ * sends such a command again only when it was made after the server forgot, the rule that keeps an
+ * old edit from replacing a newer one (ADR 0040).
+ */
+export const ranOnce = Effect.fn("Invariants.ranOnce")(function* (
+  place: string,
+  clients: ReadonlySet<string>,
+  forgotten: ReadonlyArray<Forgotten>,
+) {
+  const mine = (row: Entry) => clients.has(row.client_id) && row.reason === null;
+  const found: Array<Violation> = [];
+  const applied = [...forgotten, ...(yield* entries)].filter(mine);
+
+  for (const gone of forgotten.filter(mine)) {
+    const what = yield* entryKey(gone);
+
+    for (const again of applied) {
+      if (again.client_id === gone.client_id || again.processed_at <= gone.forgotten_at) continue;
+
+      if ((yield* entryKey(again)) === what) {
+        found.push({
+          invariant: "ran-once",
+          place,
+          detail: `#${gone.mutation_id} of a forgotten client id applied again as #${again.mutation_id}: ${what}`,
+        });
+      }
+    }
+  }
+
+  return found;
+}, Effect.orDie);
 
 /**
  * A device keeps its client id, so the server applies each of its commands once. A new id has the
