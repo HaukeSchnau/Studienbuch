@@ -1,6 +1,6 @@
 # Previews on srv-2, deployed before checks finish
 
-Status: accepted 2026-10-28 ([D33](https://files.schnau.dev/html/studienbuch-roadmap/#D33), [D35](https://files.schnau.dev/html/studienbuch-roadmap/#D35), [D36](https://files.schnau.dev/html/studienbuch-roadmap/#D36))
+Status: accepted 2026-10-28, amended by [ADR 0033](0033-previews-are-best-effort.md) ([D33](https://files.schnau.dev/html/studienbuch-roadmap/#D33), [D35](https://files.schnau.dev/html/studienbuch-roadmap/#D35), [D36](https://files.schnau.dev/html/studienbuch-roadmap/#D36))
 
 Every PR from a branch of this repository gets a preview: the release bundle as its own `Fleet.Service` at `pr-<n>.studienbuch.schnau.dev` on the Tailnet, with its own database and the demo school. It deploys as soon as the bundle exists, and the checks report into the same PR comment while it runs. Beta still waits for every check. Previews run on srv-2 next to beta, at most six at a time with 512 MB and 10 database connections each, and closing the PR removes the preview.
 

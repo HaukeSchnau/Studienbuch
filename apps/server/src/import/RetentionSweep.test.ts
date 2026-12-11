@@ -40,7 +40,7 @@ const dataOf = Effect.fn("RetentionSweepTest.dataOf")(function* (
     id: school,
     school: { name: "Retention", timeZone: School.defaultTimeZone },
     today,
-    gradeLevel: 11,
+    gradeLevels: [11],
     subjects,
   });
 
