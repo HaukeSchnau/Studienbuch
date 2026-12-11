@@ -67,41 +67,53 @@ const watchedMail = Layer.effect(Mail.Service)(
   Layer.provideMerge(Layer.effect(Outbox)(Queue.unbounded<Mail.Message>())),
 );
 
+const authSecret = "a test secret that is long enough for Better Auth";
+
+/** A development server's environment on the test's database, with `secrets` over the defaults. */
+const envOf = Effect.fn(function* (secrets: Readonly<Record<string, string>> = {}) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ readonly name: string }>`select current_database() as name`;
+  const socket = encodeURIComponent(Postgres18.socket ?? "");
+
+  return {
+    STUDIENBUCH_ENVIRONMENT: "development",
+    DATABASE_URL: `postgresql://postgres@localhost/${row?.name}?host=${socket}`,
+    PUBLIC_URL: publicUrl,
+    AUTH_SECRET: authSecret,
+    PASSKEY_RP_ID: "localhost",
+    MAIL_URL: "capture:",
+    MAIL_FROM: "Studienbuch <studienbuch@localhost>",
+    DEMO_KEY_SEED: "a demo key seed that is long enough for the tests",
+    DEMO_PASSWORD: "a review password long enough",
+    ...secrets,
+  };
+});
+
+/** The auth route and every RPC as a development server under `env`. */
+const serving = (env: Readonly<Record<string, string>>) =>
+  HttpRouter.serve(Layer.mergeAll(Auth.route, Rpc.layer), {
+    disableLogger: true,
+    disableListenLog: true,
+  }).pipe(
+    Layer.provideMerge(NodeHttpServer.layerTest),
+    Layer.provideMerge(Auth.layer({ password: AuthTesting.password })),
+    Layer.provideMerge(watchedMail),
+    Layer.provideMerge(Database.layer),
+    Layer.provideMerge(Deployment.layer),
+    Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+  );
+
 /** The auth route and every RPC on a database the demo seed filled, as a development server. */
 const server = Layer.unwrap(
   Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const [row] = yield* sql<{ readonly name: string }>`select current_database() as name`;
-    const socket = encodeURIComponent(Postgres18.socket ?? "");
-
-    const env = {
-      STUDIENBUCH_ENVIRONMENT: "development",
-      DATABASE_URL: `postgresql://postgres@localhost/${row?.name}?host=${socket}`,
-      PUBLIC_URL: publicUrl,
-      AUTH_SECRET: "a test secret that is long enough for Better Auth",
-      PASSKEY_RP_ID: "localhost",
-      MAIL_URL: "capture:",
-      MAIL_FROM: "Studienbuch <studienbuch@localhost>",
-      DEMO_KEY_SEED: "a demo key seed that is long enough for the tests",
-      DEMO_PASSWORD: "a review password long enough",
-    };
+    const env = yield* envOf();
 
     yield* Seed.run.pipe(
       Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
       Effect.provideService(Deployment.Current, { revision: "test", environment: "development" }),
     );
 
-    return HttpRouter.serve(Layer.mergeAll(Auth.route, Rpc.layer), {
-      disableLogger: true,
-      disableListenLog: true,
-    }).pipe(
-      Layer.provideMerge(NodeHttpServer.layerTest),
-      Layer.provideMerge(Auth.layer({ password: AuthTesting.password })),
-      Layer.provideMerge(watchedMail),
-      Layer.provideMerge(Database.layer),
-      Layer.provideMerge(Deployment.layer),
-      Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
-    );
+    return serving(env);
   }),
 ).pipe(
   Layer.provide([DatabaseTesting.prepared, DemoAccounts.seeding]),
@@ -779,6 +791,115 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
             after: [],
             mailed: 0,
           });
+        }),
+    );
+  });
+
+  // An operator rotates `AUTH_SECRET` in an incident (docs/operations/incident-response.md). Tom
+  // removed his lost phone before, and it comes back after the rotation with a bearer the old
+  // secret signed.
+  layer(server, { excludeTestServices: true })((it) => {
+    it.effect(
+      "a removed device still wipes itself after AUTH_SECRET rotates, and the old secret opens nothing else",
+      () =>
+        Effect.gen(function* () {
+          const client = yield* rpc;
+          const sql = yield* SqlClient.SqlClient;
+          const signIn = Effect.map(client["Demo.signIn"]({ persona: "tom" }), (in_) => in_.token);
+          const phone = yield* signIn;
+          const laptop = yield* signIn;
+          // A shared persona's devices stay (D98), so Tom's account stands for a student's own.
+          yield* sql`delete from demo_account where account_id = 'demo-tom'`;
+          const phoneId = Option.getOrElse(yield* sessionOf(phone), () => "");
+          yield* client["Devices.remove"]({ id: phoneId }, bearer(laptop));
+
+          const tagOf = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
+            Effect.match(effect, { onFailure: (error) => error._tag, onSuccess: () => "answered" });
+
+          /** `effect` against a second server on this database, under `secrets`. */
+          const under = <A, E, R>(
+            secrets: Readonly<Record<string, string>>,
+            effect: Effect.Effect<A, E, R>,
+          ) =>
+            Effect.flatMap(envOf(secrets), (env) =>
+              // Local, so it builds its own handlers rather than reuse the first server's.
+              Effect.provide(effect, serving(env), { local: true }),
+            );
+
+          /** What Tom's devices hear from a server under `secrets`. */
+          const heard = (secrets: Readonly<Record<string, string>>) =>
+            under(
+              secrets,
+              Effect.gen(function* () {
+                const rotated = yield* rpc;
+
+                return {
+                  phone: yield* rotated["AccountDeletion.endedBy"](undefined, bearer(phone)),
+                  deleted: yield* rotated["AccountDeletion.deleted"](undefined, bearer(phone)),
+                  // A backup holds the phone's raw token, without the signature only it has.
+                  raw: yield* rotated["AccountDeletion.deleted"](undefined, bearer(rawOf(phone))),
+                  laptop: yield* rotated["AccountDeletion.endedBy"](undefined, bearer(laptop)),
+                  devices: yield* tagOf(rotated["Devices.list"](undefined, bearer(laptop))),
+                };
+              }),
+            );
+
+          const rotation = {
+            AUTH_SECRET: "the secret after the rotation, long enough for Better Auth",
+            AUTH_SECRET_PREVIOUS: authSecret,
+          };
+
+          expect({
+            before: yield* heard({}),
+            // A server that wasn't told the old secret.
+            rotated: yield* heard({ AUTH_SECRET: rotation.AUTH_SECRET }),
+            within: yield* heard({ ...rotation, AUTH_SECRET_PREVIOUS_UNTIL: "2999-01-01" }),
+            over: yield* heard({ ...rotation, AUTH_SECRET_PREVIOUS_UNTIL: "2020-01-01" }),
+          }).toEqual({
+            before: {
+              phone: "deviceRemoved",
+              deleted: true,
+              raw: false,
+              laptop: null,
+              devices: "answered",
+            },
+            rotated: {
+              phone: null,
+              deleted: false,
+              raw: false,
+              laptop: null,
+              devices: "Devices.SignedOut",
+            },
+            within: {
+              phone: "deviceRemoved",
+              deleted: true,
+              raw: false,
+              laptop: null,
+              devices: "Devices.SignedOut",
+            },
+            over: {
+              phone: null,
+              deleted: false,
+              raw: false,
+              laptop: null,
+              devices: "Devices.SignedOut",
+            },
+          });
+
+          // The old secret deletes nothing either: the laptop is signed out under the new one.
+          const deleting = yield* under(
+            { ...rotation, AUTH_SECRET_PREVIOUS_UNTIL: "2999-01-01" },
+            tagOf(
+              Effect.flatMap(rpc, (rotated) =>
+                rotated["AccountDeletion.delete"](undefined, bearer(laptop)),
+              ),
+            ),
+          );
+
+          expect({
+            deleting,
+            account: (yield* sql`select 1 from auth_user where id = 'demo-tom'`).length,
+          }).toEqual({ deleting: "AccountDeletion.SignedOut", account: 1 });
         }),
     );
   });
