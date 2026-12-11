@@ -84,3 +84,24 @@ describe("Refused.canRetry", () => {
     assert.strictEqual(Refused.canRetry({ name, args }, titles), retryable);
   });
 });
+
+describe("Refused.kept", () => {
+  const gone = Homework.Id.make("6f9619ff-8b86-4011-b42d-00c04fc964ff");
+  const description = Homework.Description.make("Seite 12, Aufgabe 3");
+
+  it.each([
+    [
+      "an edit of homework deleted since",
+      encodeUpdate({ notebook, id: gone, description }),
+      description,
+    ],
+    ["an edit of homework still here", encodeUpdate({ notebook, id, description }), undefined],
+    [
+      "an edit that removed the description",
+      encodeUpdate({ notebook, id: gone, description: null }),
+      undefined,
+    ],
+  ])("keeps the typed description for %s", (_, args, kept) => {
+    assert.strictEqual(Refused.kept({ name: Homework.update.name, args }, titles), kept);
+  });
+});

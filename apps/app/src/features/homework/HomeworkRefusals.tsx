@@ -47,6 +47,7 @@ export function HomeworkRefusals({
             card={card}
             change={Refused.change(rejected, titles)}
             reason={rejected.reason}
+            kept={Refused.kept(rejected, titles)}
             retry={
               Refused.canRetry(rejected, titles)
                 ? HomeworkState.Retry.Rejected({ rejected })
@@ -89,6 +90,7 @@ function Card({
   card,
   change,
   reason,
+  kept,
   retry,
   onDismiss,
   announce,
@@ -97,6 +99,7 @@ function Card({
   readonly card: string;
   readonly change: string;
   readonly reason: { readonly _tag: string };
+  readonly kept?: string | undefined;
   /** Absent when a retry can't work. */
   readonly retry: HomeworkState.Retry | undefined;
   readonly onDismiss: () => void;
@@ -118,6 +121,7 @@ function Card({
         onSome: (again) => ({ _tag: again.reason }),
       })}
       retryFailed={Option.isSome(failed)}
+      kept={kept}
       onRetry={retry === undefined ? undefined : () => run(retry)}
       onDismiss={onDismiss}
       announce={announce}

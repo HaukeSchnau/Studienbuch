@@ -19,6 +19,8 @@ export interface RefusalCardProps {
   readonly onRetry?: (() => void) | undefined;
   /** A retry was refused again, so `reason` is that retry's. */
   readonly retryFailed?: boolean | undefined;
+  /** Text the student typed that the change can't bring back, shown so they can copy it. */
+  readonly kept?: string | undefined;
   readonly onDismiss: () => void;
   /** False while the card's screen is behind another one, which reads the same refusal out. */
   readonly announce: boolean;
@@ -33,6 +35,7 @@ export function RefusalCard({
   reason,
   onRetry,
   retryFailed = false,
+  kept,
   onDismiss,
   announce,
 }: RefusalCardProps) {
@@ -66,6 +69,15 @@ export function RefusalCard({
             </Text>
           ) : null}
         </View>
+        {kept === undefined ? null : (
+          <Text
+            variant="callout"
+            selectable
+            style={[styles.kept, { borderColor: color.hairline, backgroundColor: color.canvas }]}
+          >
+            {kept}
+          </Text>
+        )}
         <View style={styles.actions}>
           {onRetry === undefined ? null : (
             <Button small kind="outline" icon="retry" label="Nochmal versuchen" onPress={onRetry} />
@@ -82,5 +94,6 @@ const styles = StyleSheet.create({
   bar: { position: "absolute", left: 0, top: 0, bottom: 0, width: 4 },
   title: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm },
   text: { gap: Tokens.space.xxs },
+  kept: { borderWidth: 1, borderRadius: Tokens.radius.cell, padding: Tokens.space.sm },
   actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: Tokens.space.md },
 });

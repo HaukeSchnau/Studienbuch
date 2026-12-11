@@ -19,6 +19,7 @@ const decodeArgs = Schema.decodeUnknownOption(
       id: Schema.optional(Schema.String),
       title: Schema.optional(Schema.String),
       doneOn: Schema.optional(Schema.String),
+      description: Schema.optional(Schema.String),
     }),
   ),
 );
@@ -38,6 +39,7 @@ const argsOf = (rejected: Pick<Outbox.Rejected, "args">) =>
     id: undefined,
     title: undefined,
     doneOn: undefined,
+    description: undefined,
   }));
 
 /** "Neue Hausaufgabe: …", "Abgehakt: …", "Eine Änderung". */
@@ -86,6 +88,18 @@ export const canRetry = (
 
   return !changesHomework.has(rejected.name) || (id !== undefined && titles.has(id));
 };
+
+/**
+ * The description an edit carried when its homework is gone, so the student can still read and
+ * copy it: the card can't bring the edit back, and "Verwerfen" drops the only copy.
+ */
+export const kept = (
+  rejected: Pick<Outbox.Rejected, "name" | "args">,
+  titles: ReadonlyMap<string, string>,
+): string | undefined =>
+  rejected.name === Homework.update.name && !canRetry(rejected, titles)
+    ? argsOf(rejected).description
+    : undefined;
 
 /**
  * The lines for the ticks and deletes this device refused itself, each with its refusal and whether
