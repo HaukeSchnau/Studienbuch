@@ -1,8 +1,7 @@
 /**
- * The demo seed: the demo school for the current school year, and Lena and Tom with their first key
- * records, admitted with their courses for today's term and their notebooks' encrypted content. `prepare` runs it when
- * `STUDIENBUCH_DEMO_SCHOOL=seed`, and `console demo seed` on request. A second run in the same
- * week and term writes nothing but a new Stand, read at the time of the run.
+ * The demo school, and Lena and Tom with their key records, their courses this term and last
+ * school year, and encrypted content. `prepare` runs it when `STUDIENBUCH_DEMO_SCHOOL=seed`, and
+ * `console demo seed` on request. A second run that week writes only a new Stand.
  */
 import { Demo } from "@stu/api/Demo";
 import { Dev } from "@stu/api/Dev";
@@ -37,7 +36,7 @@ export const run = Effect.gen(function* () {
 
   return yield* Effect.gen(function* () {
     const today = yield* DemoSchool.today;
-    const { data, term } = yield* DemoSchool.data(today);
+    const { data, term, lastYear } = yield* DemoSchool.data(today);
     yield* Schools.publish(data, Schools.removeMissing(today));
 
     // Anyone may sign up to the demo school where anyone may sign in as its students. A
@@ -56,8 +55,16 @@ export const run = Effect.gen(function* () {
       // Publishing the same record again stores nothing, so a second seed writes no key.
       yield* KeyStore.publishFirst(account, (yield* DemoKeys.chain(account)).record, Option.none());
       yield* Access.admit(account, DemoSchool.id, Option.some(choice), notebook);
+
       // A term that began since the last seed gets the persona's courses again.
       yield* Access.enroll(notebook, choice);
+
+      // Last school year's choices, so Noten has Halbjahre to switch between.
+      for (const each of lastYear.terms) {
+        const earlier = DemoSchool.lastYearChoice(DemoSchool.personas[persona], lastYear.id, each);
+        yield* Access.enroll(notebook, earlier);
+      }
+
       yield* DemoNotebooks.seal(persona, today, term);
     }
 

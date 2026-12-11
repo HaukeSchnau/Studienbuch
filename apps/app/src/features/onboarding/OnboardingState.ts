@@ -25,8 +25,9 @@ import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { Onboarding } from "./Onboarding.ts";
 
-// The first start as atoms for its screen, on the account's engine: what the device holds of the
-// notebook and its school, the answers typed so far, and the two writes that finish it.
+// The first start and Profil's edit as atoms for their screen, on the account's engine: what the
+// device holds of the notebook and its school, the answers typed so far, and the writes that
+// finish them.
 
 export * as OnboardingState from "./OnboardingState.ts";
 
@@ -208,22 +209,37 @@ export const draftFor = (
     },
   });
 
+const kept = (key: string) =>
+  Atom.family((accountId: string) =>
+    Atom.kvs({
+      runtime: runtime(accountId),
+      key,
+      schema: Draft,
+      defaultValue: () => emptyDraft,
+      mode: "async",
+    }),
+  );
+
 /** The draft of the first start, kept across a reload or a restart until it finishes. */
-export const draft = Atom.family((accountId: string) =>
-  Atom.kvs({
-    runtime: runtime(accountId),
-    key: "onboarding-draft",
-    schema: Draft,
-    defaultValue: () => emptyDraft,
-    mode: "async",
-  }),
-);
+export const draft = kept("onboarding-draft");
+
+/**
+ * The draft of an edit from Profil, kept across a reload until it is saved or dropped. Profil
+ * empties it as it opens the edit, so each edit starts from what the notebook holds.
+ */
+export const editDraft = kept("profile-edit-draft");
+
+/** Where the steps run: the first start, which the gate shows, or an edit from Profil. */
+export type Flow = "start" | "edit";
+
+export const draftOf = (flow: Flow) => (flow === "start" ? draft : editDraft);
 
 /** The answers of both steps. Without a term today there is no course choice to write. */
 export interface Answers {
   readonly notebook: Notebook.Id;
   /** The name and "volljährig" if they changed (`Onboarding.profileChange`). */
   readonly profile: ReturnType<typeof Onboarding.profileChange>;
+  /** The course choice if it changed (`Onboarding.choiceChange`). */
   readonly choice: Option.Option<typeof Enrollment.set.args.Type>;
   /** The refusal the course step showed, which this choice answers. */
   readonly refused: Option.Option<Onboarding.Refused>;
@@ -231,25 +247,45 @@ export interface Answers {
 
 /**
  * Writes the course choice, then the profile, on this device first; the engine sends both when it
- * can. The profile goes last, so a refused choice leaves the student in the first start. The draft
- * goes once the gate reads both, so the first step never shows again in between. The gate mounts
- * it, so it runs on while the screen gives way to the tabs and goes with the account.
+ * can. The profile goes last, so a refused choice leaves the student in the first start.
+ */
+const write = Effect.fn("OnboardingState.write")(function* (answers: Answers) {
+  const sync = yield* SyncClient.Service;
+
+  if (Option.isSome(answers.refused)) yield* sync.dismiss(answers.refused.value);
+
+  if (Option.isSome(answers.choice)) yield* sync.mutate(Enrollment.set, answers.choice.value);
+
+  if (Option.isSome(answers.profile)) {
+    yield* sync.mutate(NotebookProfile.set, {
+      notebook: answers.notebook,
+      ...answers.profile.value,
+    });
+  }
+});
+
+/**
+ * Finishes an edit from Profil: its answers {@link write} on this device, so it needs no connection,
+ * and its draft goes.
+ */
+export const edit = Atom.family((accountId: string) =>
+  runtime(accountId).fn<Answers>()((answers, get) =>
+    Effect.gen(function* () {
+      yield* write(answers);
+      get.set(editDraft(accountId), emptyDraft);
+    }),
+  ),
+);
+
+/**
+ * Finishes the first start: its answers {@link write} on this device. The draft goes once the gate
+ * reads both, so the first step never shows again in between. The gate mounts it, so it runs on
+ * while the screen gives way to the tabs and goes with the account.
  */
 export const finish = Atom.family((accountId: string) =>
   runtime(accountId).fn<Answers>()((answers, get) =>
     Effect.gen(function* () {
-      const sync = yield* SyncClient.Service;
-
-      if (Option.isSome(answers.refused)) yield* sync.dismiss(answers.refused.value);
-
-      if (Option.isSome(answers.choice)) yield* sync.mutate(Enrollment.set, answers.choice.value);
-
-      if (Option.isSome(answers.profile)) {
-        yield* sync.mutate(NotebookProfile.set, {
-          notebook: answers.notebook,
-          ...answers.profile.value,
-        });
-      }
+      yield* write(answers);
 
       // A term that ends meanwhile ends the wait too, and the next one asks for its own choice.
       const answered = (now: Onboarding.Reading) =>

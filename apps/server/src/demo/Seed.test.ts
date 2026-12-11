@@ -334,9 +334,14 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
           { id: "demo-lena", email: "lena@demo.studienbuch.app", persona: "lena" },
           { id: "demo-tom", email: "tom@demo.studienbuch.app", persona: "tom" },
         ],
-        // The TestClock starts on January 1, 1970, in the first half of 1969/70.
+        // The TestClock starts on January 1, 1970, in the first half of 1969/70, after a
+        // school year in Jahrgang 10.
         enrollments: [
+          { space: "demo-lena", tbl: "Enrollment", id: "1968-1", version: 3 },
+          { space: "demo-lena", tbl: "Enrollment", id: "1968-2", version: 4 },
           { space: "demo-lena", tbl: "Enrollment", id: "1969-1", version: 2 },
+          { space: "demo-tom", tbl: "Enrollment", id: "1968-1", version: 3 },
+          { space: "demo-tom", tbl: "Enrollment", id: "1968-2", version: 4 },
           { space: "demo-tom", tbl: "Enrollment", id: "1969-1", version: 2 },
         ],
       });

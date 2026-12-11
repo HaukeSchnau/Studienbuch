@@ -104,7 +104,11 @@ function Term({
       {Option.match(scale, {
         onNone: () => <Unscaled term={term} />,
         onSome: (each) => (
-          <SchnittCard scale={each} average={term.average} courses={term.courses} />
+          <SchnittCard
+            scale={each}
+            average={term.average}
+            courses={term.courses.filter((course) => course.chosen)}
+          />
         ),
       })}
       <Text
