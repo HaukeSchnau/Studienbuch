@@ -1745,7 +1745,7 @@ const INFO = {
 
   "sp-nbrow": { t: "Notebook row", k: "read", d: ["The notebook's school, under the notebook's id. Only the server writes it, at admission, so <code>enrollment.set</code> can't choose another school's courses. <code>verify</code> checks that it agrees with the space's parent."], f: ["packages/core/src/notebook/Notebook.ts", "apps/server/src/sync/Notebooks.ts"] },
 
-  "sp-enr": { t: "Enrollment (Kurswahl)", k: "read", d: ["The courses a student takes in one term, one row per term. It stays readable because the server derives course memberships from it, so <code>enrollment.set</code> is the one mutator the server runs again and may refuse (unknown term, class required, course not offered, two in one group)."], f: ["packages/core/src/notebook/Enrollment.ts"], a: [17] },
+  "sp-enr": { t: "Enrollment (Kurswahl)", k: "read", d: ["The courses a student takes in one term, one row per term. It stays readable because the server derives course memberships from it, so <code>enrollment.set</code> is the one mutator the server runs again and may refuse (unknown term, a term that ended before the import's Stand, class required, course not offered, two in one group). A choice already held for an ended term stays, and its courses with it."], f: ["packages/core/src/notebook/Enrollment.ts"], a: [17] },
 
   "sp-keys": { i: "k-boxes" },
 

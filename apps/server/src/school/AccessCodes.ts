@@ -361,6 +361,7 @@ const admitTo = Effect.fn("AccessCodes.admitTo")(function* (account: string, hel
       "Access.UnknownSchool": (error) => refused(error._tag),
       "Access.DemoAccount": (error) => refused(error._tag),
       "Enrollment.UnknownTerm": (error) => refused(error._tag),
+      "Enrollment.TermEnded": (error) => refused(error._tag),
       "Enrollment.ClassRequired": (error) => refused(error._tag),
       "Enrollment.CourseNotOffered": (error) => refused(error._tag),
       "Enrollment.TwoInOneGroup": (error) => refused(error._tag),

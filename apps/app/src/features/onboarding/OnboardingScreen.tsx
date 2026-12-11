@@ -313,10 +313,6 @@ function CoursesStep(props: StepsProps) {
                 }
               />
             )}
-            {Option.match(snapshot.refused, {
-              onNone: () => null,
-              onSome: (refused) => <ProblemBox>{RefusalText.sentence(refused.reason)}</ProblemBox>,
-            })}
             <Finish
               {...props}
               disabled={!ready}
@@ -372,8 +368,13 @@ function Finish({
     if (flow.kind === "edit" && Exit.isSuccess(exit)) flow.saved();
   };
 
+  // Both steps show a refused choice, since the first one finishes alone when no term holds today.
   return (
     <>
+      {Option.match(snapshot.refused, {
+        onNone: () => null,
+        onSome: (refused) => <ProblemBox>{RefusalText.sentence(refused.reason)}</ProblemBox>,
+      })}
       {Option.match(AsyncResult.error(result), {
         onNone: () => null,
         onSome: (error) => <ProblemBox>{RefusalText.sentence(error)}</ProblemBox>,

@@ -64,8 +64,9 @@ export const run = Effect.gen(function* () {
       // A term that began since the last seed gets the persona's courses again.
       yield* Access.enroll(notebook, choice);
 
-      // Last school year's choices, so Noten has Halbjahre to switch between.
-      for (const earlier of lastYearChoices) yield* Access.enroll(notebook, earlier);
+      // Last school year's choices, so Noten has Halbjahre to switch between. Their terms ended,
+      // which a device's `enrollment.set` refuses.
+      for (const earlier of lastYearChoices) yield* Access.enroll(notebook, earlier, "ended too");
 
       yield* DemoNotebooks.seal(persona, today, term, [...lastYearChoices, choice]);
     }

@@ -29,6 +29,8 @@ const sentences = {
     "Dieses Fach ist nicht mehr eins deiner Prüfungsfächer. Vielleicht hast du es auf einem anderen Gerät geändert.",
   "ExamSubjects.OffScale": "Ein Prüfungsergebnis hat ganze Punkte von 0 bis 15.",
   "Enrollment.UnknownTerm": "Dieses Halbjahr gibt es an deiner Schule nicht.",
+  "Enrollment.TermEnded":
+    "Dieses Halbjahr ist vorbei. Seine Kurswahl lässt sich nicht mehr ändern.",
   "Enrollment.ClassRequired": "Wähl zuerst deine Klasse, dann deine Kurse.",
   "Enrollment.CourseNotOffered": "Dieser Kurs wird in diesem Halbjahr nicht angeboten.",
   "Enrollment.TwoInOneGroup": "Von diesen Kursen kannst du nur einen wählen.",
