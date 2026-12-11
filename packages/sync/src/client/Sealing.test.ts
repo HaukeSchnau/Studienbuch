@@ -14,6 +14,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { Command } from "../protocol/Command.ts";
 import { Protocol } from "../protocol/Protocol.ts";
+import { Refusal } from "../protocol/Refusal.ts";
 import { DeviceSqlite } from "../simulation/DeviceSqlite.ts";
 import { DeviceDatabase } from "./DeviceDatabase.ts";
 import { Devices } from "./fixture/Devices.ts";
@@ -89,6 +90,19 @@ const rename = (id: string, title: string) =>
   Effect.flatMap(SyncClient.Service, (sync) =>
     sync.mutate(Notes.rename, { notebook: "nb-lena", id, title }),
   );
+
+const pin = (id: string, title: string) =>
+  Effect.flatMap(SyncClient.Service, (sync) =>
+    sync.mutate(Notes.pin, { notebook: "nb-lena", id, title }),
+  );
+
+const pins = Effect.flatMap(DeviceDatabase.make, (db) => db.select().from(NotesDevice.Pin));
+
+/** The refusal of a pin under a note's id. */
+const takenBy = (id: string, heldBy: string) =>
+  Refusal.IdTaken.make({ space: "nb-lena", id, table: Notes.Pin.name, heldBy });
+
+const encodeTaken = Schema.encodeEffect(Refusal.IdTaken);
 
 const encodeBox = Schema.encodeEffect(Schema.toCodecJson(SpaceKey.KeyBox));
 const encodeEnvelope = Schema.encodeEffect(Schema.toCodecJson(SealedRow.Envelope));
@@ -543,6 +557,82 @@ describe("Seal", () => {
     ),
   );
 
+  it.effect("pins whose ids another device's rows took go out without rows, refused", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            yield* established;
+            yield* pin("n2", "Oben");
+            yield* pin("n3", "Oben");
+            const key = yield* Keyring.spaceKey("nb-lena", 0);
+
+            if (Option.isNone(key)) return yield* Effect.die("No space key");
+
+            const sealed = (id: string, table: string, json: string) =>
+              SealedRow.seal({ space: "nb-lena", id, table, json }, Devices.actor, 0, key.value);
+
+            // Lena's other device made a note n2 first, and a newer app's row n3 in a table this
+            // build doesn't know. The server holds both at version 2.
+            const other = yield* sealed("n2", "Note", '{"title":"Andere"}');
+            const newer = yield* sealed("n3", "Later", "{}");
+
+            const server = Scripted.scripted({
+              push: [staleFirst, Scripted.applyAll],
+              pull: [
+                Scripted.page({
+                  spaces: notebook(2, 0),
+                  patches: [
+                    {
+                      space: "nb-lena",
+                      reset: false,
+                      to: 2,
+                      ops: [yield* rowOp("n2", other, 2), yield* rowOp("n3", newer, 2)],
+                    },
+                  ],
+                  lastMutationId: 1,
+                }),
+                Scripted.page({ spaces: notebook(2, 0), lastMutationId: 3 }),
+              ],
+            });
+
+            yield* replicate(server.remote);
+
+            expect(
+              server.pushes.map((request) =>
+                request.commands.map((command) =>
+                  command._tag === "Seal" ? command.writes.length : undefined,
+                ),
+              ),
+              driver,
+            ).toEqual([
+              [1, 1],
+              [0, 0],
+            ]);
+            expect(
+              (yield* notes).map((note) => [note.id, note.title]),
+              driver,
+            ).toEqual([
+              ["n1", "Geheimnis 4711"],
+              ["n2", "Andere"],
+            ]);
+            expect(yield* pins, driver).toEqual([]);
+            expect(
+              (yield* Outbox.rejected).map((each) => each.reason),
+              driver,
+            ).toEqual([
+              yield* encodeTaken(takenBy("n2", "Note")),
+              yield* encodeTaken(takenBy("n3", "Later")),
+            ]);
+          }),
+          a,
+        );
+      }).pipe(Effect.scoped),
+    ),
+  );
+
   it.effect("a database error in a replay rolls the page back instead of refusing the entry", () =>
     Effect.forEach(
       [
@@ -705,6 +795,34 @@ describe("Seal", () => {
         );
 
         expect(refusal, driver).toBe("Sync.TooLarge");
+      }).pipe(Effect.scoped),
+    ),
+  );
+
+  it.effect("a pin under a note's id never enters the outbox, the note sent or waiting", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+
+        const refused = yield* Effect.provide(
+          Effect.gen(function* () {
+            yield* established;
+            yield* create("n2", "Wartet");
+            const sent = yield* Effect.flip(pin("n1", "Oben"));
+            const waiting = yield* Effect.flip(pin("n2", "Oben"));
+            yield* pin("p1", "Oben");
+
+            return { sent, waiting, pins: yield* pins, waits: (yield* Outbox.pending).length };
+          }),
+          a,
+        );
+
+        expect(refused, driver).toEqual({
+          sent: takenBy("n1", "Note"),
+          waiting: takenBy("n2", "Note"),
+          pins: [{ space: "nb-lena", id: "p1", title: "Oben" }],
+          waits: 2,
+        });
       }).pipe(Effect.scoped),
     ),
   );

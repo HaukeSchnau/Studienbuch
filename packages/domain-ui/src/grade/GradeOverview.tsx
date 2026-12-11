@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { DateText } from "../calendar/DateText.ts";
+import { ExamLine } from "../exam/ExamLine.ts";
 import { SubjectMarker } from "../subject/SubjectMarker.tsx";
 import type { SubjectMark } from "../subject/SubjectMark.ts";
 import { GradeMarker } from "./GradeMarker.tsx";
@@ -23,6 +24,10 @@ export interface CourseLine {
   readonly parts: Standing.Parts;
   /** How many grades the course has in the term. */
   readonly grades: number;
+  /** The course's exams in the term, in order of time. */
+  readonly exams: ReadonlyArray<ExamLine>;
+  /** P1 or P2 where the term's Schnitt weighs them (`GradeRules.weight`). */
+  readonly examSubject: GradeRules.ExamSubject | undefined;
 }
 
 /** A scale that has grades to enter. */
@@ -117,6 +122,14 @@ export function SchnittCard({ scale, average, courses }: SchnittCardProps) {
           })}
         </Text>
       </View>
+      {Option.match(GradeText.doubled(courses), {
+        onNone: () => null,
+        onSome: (line) => (
+          <Text variant="footnote" style={{ color: color.inkSoft }}>
+            {line}
+          </Text>
+        ),
+      })}
       <View
         style={[styles.line, { height: 30 + levels * (blob - 4) }]}
         accessibilityElementsHidden
@@ -201,15 +214,28 @@ function CourseRow({
   const oral = Option.map(course.parts.oral, (grade) => GradeText.value(grade.value));
   const written = Option.map(course.parts.written, GradeText.decimal);
 
-  const detail =
-    course.standing._tag === "Entered"
-      ? `Gesamtnote vom ${DateText.dayMonth(course.standing.grade.date, today)}`
-      : course.grades === 0
-        ? "Noch keine Noten"
-        : `${String(course.grades)} ${course.grades === 1 ? "Note" : "Noten"}`;
+  const exam = Option.map(
+    ExamLine.next(course.exams, today),
+    (next) => `${ExamLine.name(next)} ${DateText.short(next.date, today)}`,
+  );
+
+  const detail = [
+    ...(course.examSubject === undefined ? [] : [GradeText.examSubject(course.examSubject)]),
+    Option.getOrElse(exam, () =>
+      course.standing._tag === "Entered"
+        ? `Gesamtnote vom ${DateText.dayMonth(course.standing.grade.date, today)}`
+        : course.grades === 0
+          ? "Noch keine Noten"
+          : `${String(course.grades)} ${course.grades === 1 ? "Note" : "Noten"}`,
+    ),
+  ].join(" · ");
 
   const label = [
     course.subject,
+    ...(course.examSubject === undefined
+      ? []
+      : [`Prüfungsfach ${GradeText.examSubject(course.examSubject)}`]),
+    ...Option.toArray(Option.map(exam, (text) => `als Nächstes ${text}`)),
     Option.match(stand, {
       onNone: () => "noch kein Stand",
       onSome: (shown) => `${shown.label} ${GradeText.spoken(shown)}`,

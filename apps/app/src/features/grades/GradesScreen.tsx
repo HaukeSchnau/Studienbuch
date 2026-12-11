@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { CivilTime } from "@stu/core";
+import type { Abitur, CivilTime } from "@stu/core";
+import { AbiturCard } from "@stu/domain-ui/grade/AbiturCard";
 import { CourseRows, SchnittCard } from "@stu/domain-ui/grade/GradeOverview";
 import { PillChoice } from "@stu/ui/PillChoice";
 import { Text } from "@stu/ui/Text";
@@ -22,7 +23,8 @@ import { GradesState } from "./GradesState.ts";
 /**
  * Noten, D83's tab: one term's Semesterschnitt with every course on the scale's line, and the
  * courses with their Mitarbeit, their Klausuren and their Stand. A course opens one level down.
- * The Halbjahr switch shows once the student has chosen courses for more than one term.
+ * The Halbjahr switch shows once the student has chosen courses for more than one term. In the
+ * Qualifikationsphase, the Abitur the grades lead to follows the Schnitt.
  */
 export function GradesScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -45,6 +47,14 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
   const { today, offline, reading } = status.value;
   const books = Option.match(reading, { onNone: () => [], onSome: Gradebook.terms });
   const term = Gradebook.shown(books, today, halbjahr);
+
+  const abitur = Option.flatMap(reading, (held) =>
+    Option.map(Gradebook.abitur(books, held.examSubjects), (projection) => ({
+      projection,
+      subject: (id: string) =>
+        [...held.courses.values()].find((course) => course.subjectId === id)?.subject ?? id,
+    })),
+  );
 
   return (
     <HeroScreen
@@ -77,6 +87,7 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
           ) : null}
           <Term
             term={term.value}
+            abitur={abitur}
             today={today}
             onOpen={(courseId) => router.push(GradesRoutes.course(courseId, term.value.id))}
           />
@@ -88,16 +99,24 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
 
 function Term({
   term,
+  abitur,
   today,
   onOpen,
 }: {
   readonly term: Gradebook.TermBook;
+  readonly abitur: Option.Option<{
+    readonly projection: Abitur.Projection;
+    readonly subject: (id: string) => string;
+  }>;
   readonly today: CivilTime.PlainDate;
   readonly onOpen: (courseId: string) => void;
 }) {
   const { color } = Theme.useTheme();
   const scale = Gradebook.scale(term);
   const estimated = term.courses.some((course) => course.standing._tag === "Estimated");
+
+  const unmarked =
+    term.examSubjects && term.courses.every((course) => course.examSubject === undefined);
 
   return (
     <>
@@ -107,6 +126,12 @@ function Term({
           <SchnittCard scale={each} average={term.average} courses={term.courses} />
         ),
       })}
+      {term.examSubjects
+        ? Option.match(abitur, {
+            onNone: () => null,
+            onSome: (each) => <AbiturCard projection={each.projection} subject={each.subject} />,
+          })
+        : null}
       <Text
         variant="title3"
         weight="bold"
@@ -120,6 +145,12 @@ function Term({
       {estimated ? (
         <Text variant="footnote" style={{ color: color.inkSoft }}>
           ≈ heißt geschätzt: aus Klausuren und Mitarbeit, bis du eine Gesamtnote einträgst.
+        </Text>
+      ) : null}
+      {unmarked ? (
+        <Text variant="footnote" style={{ color: color.inkSoft }}>
+          Im Semesterschnitt zählt jeder Kurs einfach. Markiere auf der Seite eines Kurses, ob er
+          dein P1 oder P2 ist, dann zählen die beiden doppelt.
         </Text>
       ) : null}
     </>
