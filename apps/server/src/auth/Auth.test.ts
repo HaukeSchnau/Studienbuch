@@ -2308,6 +2308,49 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             );
           }),
       );
+      it.effect("answers a card sign-up's retry that overlaps it with the account it makes", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const code = yield* freshCode;
+          const login = loginOf(11);
+          const reservation = yield* code.reserve;
+          const signUp = call("POST", Accounts.cardSignUpPath, { body: { login }, reservation });
+
+          // Holds the first sign-up after it took the use, before its account commits.
+          const { release } = yield* DatabaseTesting.holding(
+            sql`lock table auth_session in share mode`,
+          );
+
+          const first = yield* Effect.forkChild(signUp);
+          yield* DatabaseTesting.someoneWaits;
+
+          // The app sends the sign-up again after its first request timed out.
+          const retry = yield* Effect.forkChild(signUp);
+          yield* DatabaseTesting.waiting(2);
+          yield* release;
+
+          const answers = [yield* Fiber.join(first), yield* Fiber.join(retry)];
+
+          const accounts = yield* Effect.forEach(answers, ({ token }) => accountOf(token), {
+            concurrency: 1,
+          });
+
+          assert.deepStrictEqual(
+            {
+              statuses: answers.map(({ status }) => status),
+              accounts: accounts[1],
+              owner: yield* CardLogins.owner(login),
+              uses: yield* code.uses,
+            },
+            {
+              statuses: [200, 200],
+              accounts: accounts[0],
+              owner: accounts[0],
+              uses: 1,
+            },
+          );
+        }),
+      );
       it.effect(
         "confirms nothing when a confirmation's admission fails, and the same code then admits the account",
         () =>
