@@ -85,6 +85,8 @@ export interface Course {
   readonly subject: string;
   readonly mark: SubjectMark.Mark;
   readonly subjectId: string | undefined;
+  /** What its subject counts as in the Abitur (`Subject.kindOf`). */
+  readonly kind: Option.Option<Subject.Kind>;
 }
 
 /** A course in one term: what its row shows, and its grades newest first. */
@@ -296,15 +298,18 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
 };
 
 /**
- * Where the Qualifikationsphase leads (`Abitur.project`): each of its terms' chosen courses with a
- * Stand, by subject. A Stand is final once it is the term's Zeugnisnote. None before the student
- * chose courses for one.
+ * Where the Qualifikationsphase leads (`Abitur.project`): each of its terms' chosen courses and
+ * their Stände, by subject. A Stand is final once it is the term's Zeugnisnote. None before the
+ * student chose courses for one.
  */
 export const abitur = (
   books: ReadonlyArray<TermBook>,
-  { examSubjects, examResults }: Pick<Source, "examSubjects" | "examResults">,
+  { examSubjects, examResults, courses }: Pick<Source, "examSubjects" | "examResults" | "courses">,
 ): Option.Option<Abitur.Projection> => {
-  const qualifying = books.filter((book) => book.examSubjects);
+  // A term whose courses were all removed but that keeps a grade is still missing, not taken.
+  const qualifying = books.filter(
+    (book) => book.examSubjects && book.courses.some(({ chosen }) => chosen),
+  );
 
   return qualifying.length === 0
     ? Option.none()
@@ -312,6 +317,9 @@ export const abitur = (
         Abitur.project({
           halbjahre: qualifying.map((book) => ({
             gradeLevel: book.gradeLevel,
+            chosen: book.courses.flatMap((course) =>
+              course.chosen ? [course.subjectId ?? course.id] : [],
+            ),
             results: new Map(
               book.courses.flatMap((course) =>
                 course.chosen
@@ -327,6 +335,13 @@ export const abitur = (
           })),
           examSubjects,
           results: examResults,
+          kinds: new Map(
+            [...courses.values()].flatMap((course) =>
+              Option.toArray(
+                Option.map(course.kind, (kind) => [course.subjectId ?? course.id, kind] as const),
+              ),
+            ),
+          ),
         }),
       );
 };

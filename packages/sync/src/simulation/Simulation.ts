@@ -1042,7 +1042,7 @@ export const run = (workload: Workload) =>
             Effect.flatMap(SyncClient.Service, (sync) =>
               Effect.andThen(
                 sync.opened(made.value, next.keys, next.record),
-                sync.unlock(next.keys),
+                sync.unlock(next.keys, world.holding(on.account).chain),
               ),
             ),
           );

@@ -120,6 +120,10 @@ const admit = Effect.fn("AccessCommand.admit")(
 
     const [covered, admitted] = yield* sql.withTransaction(
       Effect.gen(function* () {
+        // The school before the account (docs/internals/sign-up-locks.md), so a publish keeps
+        // this admission waiting before it holds what the account's pushes wait for.
+        yield* Schools.holdSpaces(school, "share");
+
         const signed = yield* ProcessingAgreement.covers(school);
 
         if (!signed && !options.owner) return yield* NoAdmissionYet.make({ school });

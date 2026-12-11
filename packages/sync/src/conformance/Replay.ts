@@ -31,7 +31,7 @@ export interface Result {
 export const run = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
-  yield* DeviceDatabase.migrate(ProbeMigrations.migrations);
+  yield* DeviceDatabase.migrate(ProbeMigrations.migrations, [Probe.table]);
 
   const engine: Probe.Engine = {
     side: "device",

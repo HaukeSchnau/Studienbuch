@@ -374,11 +374,27 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
   for (const command of yield* Outbox.pending) {
     const mutator = definition.byName.mutators[command.mode].get(command.name);
 
-    if (mutator === undefined) {
-      yield* Effect.logWarning("A waiting command's mutator is missing from this build", {
+    // A newer build wrote it, and this one runs after it, as after a rollback. It waits with the
+    // drafts that build left, which the push sends: the server never runs a sealed mutator. They
+    // are its effect, so the overlay shows them and later commands build on them. If another
+    // device changed those rows since, the server answers `Stale`, and it waits for a newer build.
+    if (mutator === undefined || command.version > mutator.version) {
+      yield* Effect.logWarning("A waiting command is from a newer build than this one", {
         mutationId: command.mutationId,
         mutator: command.name,
+        version: command.version,
       });
+
+      for (const draft of command.failure === null ? (command.writes ?? []) : []) {
+        yield* sql`
+          insert into pending_row (space, tbl, id, data)
+          values (${draft.space}, ${draft.table}, ${draft.id}, ${draft.data})
+          on conflict (space, tbl, id) do update set data = excluded.data
+        `;
+        tables.add(draft.table);
+        writers.set(rowKey(draft.space, draft.id), command.mutationId);
+      }
+
       continue;
     }
 

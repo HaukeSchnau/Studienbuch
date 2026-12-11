@@ -255,7 +255,7 @@ export const engines = Layer.effect(Engines)(
                   ...sync,
                   mutate: (mutator, args) => gated(sync.mutate(mutator, args)),
                   redo: (rejected) => gated(sync.redo(rejected)),
-                  unlock: (keys) => gated(sync.unlock(keys)),
+                  unlock: (keys, records) => gated(sync.unlock(keys, records)),
                 }),
               ),
               Context.add(

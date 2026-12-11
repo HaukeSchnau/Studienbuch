@@ -18,6 +18,7 @@
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 
 import { Bytes } from "../format/Bytes.ts";
 import { E2ee } from "../format/E2ee.ts";
@@ -266,4 +267,47 @@ export const verifyChain = Effect.fn("AccountKey.verifyChain")(function* (
   }
 
   return current;
+});
+
+/**
+ * The newest record a device verified, as the device keeps it: its generation and the SHA-256 of
+ * `signed`. Not the link or the signatures, because the engine rebuilds a self-signed record from
+ * the root key.
+ */
+export const Pin = Schema.Struct({ generation: Bytes.U32, hash: Schema.Uint8Array });
+
+export type Pin = typeof Pin.Type;
+
+/** Whether two pins name the same record. */
+export const samePin = (a: Pin, b: Pin): boolean =>
+  a.generation === b.generation && Bytes.equal(a.hash, b.hash);
+
+/** The pin of a record. */
+export const pinOf = Effect.fn("AccountKey.pinOf")(function* (fields: Fields) {
+  const suite = yield* CryptoSuite.Service;
+
+  return {
+    generation: fields.generation,
+    hash: yield* suite.sha256(yield* Effect.fromResult(signed(fields))),
+  } satisfies Pin;
+});
+
+/**
+ * `verifyChain` from the pinned record, which `records` must hold. So a chain cut below the pin,
+ * or forked under it, is `Untrusted`, whatever newer record it reaches.
+ */
+export const verifyFromPin = Effect.fn("AccountKey.verifyFromPin")(function* (
+  pin: Pin,
+  records: ReadonlyArray<Record>,
+) {
+  for (const candidate of records) {
+    if (candidate.generation !== pin.generation) continue;
+    const own = yield* Effect.result(pinOf(candidate));
+
+    if (Result.isSuccess(own) && Bytes.equal(own.success.hash, pin.hash)) {
+      return yield* verifyChain(candidate, records);
+    }
+  }
+
+  return yield* E2ee.Untrusted.make({ format: "accountKey", reason: "chain" });
 });

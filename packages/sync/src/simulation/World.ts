@@ -126,6 +126,12 @@ export interface Device {
   readonly generation: Effect.Effect<Option.Option<number>>;
 }
 
+/** An account's newest keys, and its key records from the first, as the server lists them. */
+export interface Holding {
+  readonly keys: AccountKey.Keys;
+  readonly chain: ReadonlyArray<AccountKey.Record>;
+}
+
 /** Where a device's engine was when it stopped before a statement. */
 export interface Stopped {
   /** Counting from 1 when the stop was set. */
@@ -265,7 +271,7 @@ const seedServer = Effect.gen(function* () {
  * crypto suite whose random bytes follow `seed`, which keeps the key of each row it seals in `seals`.
  */
 const devicePlatform = (before: DeviceSqlite.Before, seed: string, seals: Model.Seals) =>
-  DeviceDatabase.migrate(PlannerMigrations.migrations).pipe(
+  DeviceDatabase.migrate(PlannerMigrations.migrations, Planner.schema.tables).pipe(
     Effect.orDie,
     Layer.effectDiscard,
     Layer.provideMerge(Layer.effect(SqlClient.SqlClient, DeviceSqlite.make(before))),
@@ -333,8 +339,8 @@ const makeDevice = Effect.fnUntraced(function* (
   id: DeviceId,
   network: Network.Network,
   sessions: Sessions.Sessions,
-  /** The account's newest keys, which unlocking hands the device. */
-  keys: () => AccountKey.Keys,
+  /** The account's newest keys and the chain of its records, which unlocking hands the device. */
+  held: () => Holding,
   seals: Model.Seals,
 ) {
   const account = devices[id];
@@ -377,7 +383,7 @@ const makeDevice = Effect.fnUntraced(function* (
 
   const platform = yield* Layer.build(devicePlatform(before, yield* uuid, seals));
   const secrets = Context.get(platform, ClientPorts.DeviceSecrets);
-  yield* Effect.orDie(secrets.set("root-key", Redacted.value(keys().rootKey)));
+  yield* Effect.orDie(secrets.set("root-key", Redacted.value(held().keys.rootKey)));
 
   const faults = yield* Faults.make.pipe(
     Effect.provideService(Faults.Allowed, { environment: "development" }),
@@ -526,7 +532,13 @@ const makeDevice = Effect.fnUntraced(function* (
       Effect.asVoid,
     ),
     unlock: engine(
-      Effect.flatMap(SyncClient.Service, (sync) => Effect.suspend(() => sync.unlock(keys()))),
+      Effect.flatMap(SyncClient.Service, (sync) =>
+        Effect.suspend(() => {
+          const { keys, chain } = held();
+
+          return sync.unlock(keys, chain);
+        }),
+      ),
     ),
     unlocked: Effect.map(Effect.orDie(secrets.get("root-key")), Option.isSome),
     generation: Effect.gen(function* () {
@@ -583,14 +595,14 @@ export const make = Effect.gen(function* () {
 
   // The newest key record and keys of each account, which a restore of the server takes back, as
   // its key store lives in the same database.
-  const records = new Map<string, AccountKey.Record>();
+  const chains = new Map<string, ReadonlyArray<AccountKey.Record>>();
   const keys = new Map<string, AccountKey.Keys>();
-  let atBackup = { records: new Map(records), keys: new Map(keys) };
+  let atBackup = { chains: new Map(chains), keys: new Map(keys) };
 
   const accountKeys = Layer.succeed(
     Ports.AccountKeys,
     Ports.AccountKeys.of({
-      newest: (account) => Effect.sync(() => Option.fromNullishOr(records.get(account))),
+      newest: (account) => Effect.sync(() => Option.fromNullishOr(chains.get(account)?.at(-1))),
       renewing: () => Effect.succeed(false),
     }),
   );
@@ -634,11 +646,14 @@ export const make = Effect.gen(function* () {
   );
 
   for (const account of accountIds) {
-    records.set(account, yield* Effect.provide(Fixture.recordOf(account), server));
+    chains.set(account, [yield* Effect.provide(Fixture.recordOf(account), server)]);
     keys.set(account, first[account]);
   }
 
-  const keysOf = (account: Account) => () => keys.get(account) ?? first[account];
+  const holding = (account: Account) => (): Holding => ({
+    keys: keys.get(account) ?? first[account],
+    chain: chains.get(account) ?? [],
+  });
 
   const closes: Array<string> = [];
 
@@ -661,7 +676,7 @@ export const make = Effect.gen(function* () {
 
   const all = yield* Effect.forEach(
     deviceIds,
-    (id) => makeDevice(id, network, sessions, keysOf(devices[id]), seals),
+    (id) => makeDevice(id, network, sessions, holding(devices[id]), seals),
     { concurrency: 1 },
   );
 
@@ -701,7 +716,7 @@ export const make = Effect.gen(function* () {
     backupServer: Effect.provide(backupServer, server).pipe(
       Effect.andThen(
         Effect.sync(() => {
-          atBackup = { records: new Map(records), keys: new Map(keys) };
+          atBackup = { chains: new Map(chains), keys: new Map(keys) };
         }),
       ),
     ),
@@ -712,7 +727,7 @@ export const make = Effect.gen(function* () {
     restoreServer: Effect.provide(restoreServer, server).pipe(
       Effect.andThen(
         Effect.sync(() => {
-          for (const [account, record] of atBackup.records) records.set(account, record);
+          for (const [account, chain] of atBackup.chains) chains.set(account, chain);
 
           for (const [account, held] of atBackup.keys) keys.set(account, held);
         }),
@@ -725,7 +740,9 @@ export const make = Effect.gen(function* () {
     loseListen: Effect.asVoid(PubSub.publish(losses, undefined)),
     sessions,
     /** The generation of the account's newest root key. */
-    generation: (account: Account) => records.get(account)?.generation ?? 0,
+    generation: (account: Account) => chains.get(account)?.at(-1)?.generation ?? 0,
+    /** The account's newest keys and the chain of its key records, oldest first. */
+    holding: (account: Account) => holding(account)(),
     /**
      * Takes a renewal of the account's root key to `next`, opening the next key epoch of each of
      * its sealed spaces with `boxes`, as `Keys.rotate` does. `false` when the boxes are stale.
@@ -747,7 +764,7 @@ export const make = Effect.gen(function* () {
       ).pipe(
         Effect.andThen(
           Effect.sync(() => {
-            records.set(account, next.record);
+            chains.set(account, [...(chains.get(account) ?? []), next.record]);
             keys.set(account, next.keys);
 
             return true;

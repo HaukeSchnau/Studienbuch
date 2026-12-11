@@ -1,18 +1,27 @@
 import { describe, expect, it, layer } from "@effect/vitest";
+import type { Demo } from "@stu/api/Demo";
+import { Course, Enrollment, Studienbuch, Term } from "@stu/core";
 import { AccountKey, CryptoSuite, SealedRow, SpaceKey } from "@stu/e2ee";
+import { Command } from "@stu/sync";
+import { Pull, Push, SyncWriter } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { Deployment } from "../infra/config/Deployment.ts";
+import { Access } from "../school/Access.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
 import { SchoolTesting } from "../school/SchoolTesting.ts";
 import { DemoAccounts } from "./DemoAccounts.ts";
 import { DemoKeys } from "./DemoKeys.ts";
+import { DemoNotebooks } from "./DemoNotebooks.ts";
+import { DemoSchool } from "./DemoSchool.ts";
 import { Seed } from "./Seed.ts";
 
 const demoKeySeed = { DEMO_KEY_SEED: "a demo key seed that is long enough for the tests" };
@@ -116,11 +125,8 @@ const decodeBox = Schema.decodeUnknownEffect(Schema.toCodecJson(SpaceKey.KeyBox)
 
 const decodeEnvelope = Schema.decodeUnknownEffect(Schema.toCodecJson(SealedRow.Envelope));
 
-/**
- * The persona's notebook as a device holding its root key opens it: the box's key, then every
- * sealed row, as `<table> <JSON>`.
- */
-const opened = (account: string, notebook: string) =>
+/** The key of the notebook's epoch 0, from the persona's box, as its device opens it. */
+const keyOf = (account: string, notebook: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const { keys, record } = yield* DemoKeys.chain(account);
@@ -130,6 +136,18 @@ const opened = (account: string, notebook: string) =>
     `;
 
     const [epoch] = yield* SpaceKey.openBox(yield* decodeBox(box?.data), notebook, keys, record);
+
+    return epoch?.key ?? Redacted.make(new Uint8Array(32));
+  });
+
+/**
+ * The persona's notebook as a device holding its root key opens it: the box's key, then every
+ * sealed row, as `<table> <JSON>`.
+ */
+const opened = (account: string, notebook: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const key = yield* keyOf(account, notebook);
 
     const sealed = yield* sql<{
       readonly id: string;
@@ -145,7 +163,6 @@ const opened = (account: string, notebook: string) =>
       (row) =>
         Effect.gen(function* () {
           const envelope = yield* decodeEnvelope(row.envelope);
-          const key = epoch?.key ?? Redacted.make(new Uint8Array(32));
 
           const { table, json } = yield* SealedRow.open(
             { space: notebook, id: row.id },
@@ -178,6 +195,156 @@ const seeding = Layer.mergeAll(
   DemoAccounts.seeding,
   CryptoSuite.layer,
   Layer.succeed(Deployment.Current, { revision: "test", environment: "beta" }),
+);
+
+/** The seed's server with the engine's push and pull, for a tester's device. */
+const following = Layer.mergeAll(DemoNotebooks.layer, Pull.layer(Studienbuch.schema.contract)).pipe(
+  Layer.provideMerge(seeding),
+);
+
+/**
+ * Writes the persona's notebook as a tester's device does: each row sealed under the notebook's
+ * key over the version the device read, and `null` deletes it.
+ */
+const asTester = (
+  persona: Demo.Persona,
+  rows: Readonly<Record<string, { readonly table: string; readonly json: string } | null>>,
+) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const push = yield* Push.Service;
+    const { account, notebook } = DemoSchool.personas[persona];
+    const key = yield* keyOf(account, notebook);
+
+    const envelope = SealedRow.Envelope.make({
+      format: SealedRow.format,
+      suite: CryptoSuite.id,
+      keyEpoch: 0,
+      author: account,
+    });
+
+    const writes = yield* Effect.forEach(
+      Object.entries(rows),
+      ([id, row]) =>
+        Effect.gen(function* () {
+          const [stored] = yield* sql<{ readonly version: number }>`
+            select version::float8 as version from sync_row
+            where space_id = ${notebook} and tbl = '' and id = ${id} and ct is not null
+          `;
+
+          const base =
+            stored === undefined
+              ? Command.Absent.make({})
+              : Command.AtVersion.make({ version: stored.version });
+
+          const sealed =
+            row === null
+              ? { envelope, ct: null }
+              : yield* SealedRow.seal({ space: notebook, id, ...row }, account, 0, key);
+
+          return { space: notebook, id, base, ...sealed };
+        }),
+      { concurrency: 1 },
+    );
+
+    const clientId = `${persona}-tester`;
+
+    const [client] = yield* sql<{ readonly last: number }>`
+      select last_mutation_id::float8 as last from sync_client where id = ${clientId}
+    `;
+
+    const command = Command.Seal.make({
+      mutationId: (client?.last ?? 0) + 1,
+      at: yield* DateTime.now,
+      writes,
+      boxes: [],
+      links: [],
+    });
+
+    const { outcomes } = yield* push.push(account, {
+      clientId,
+      syncEpoch: null,
+      contract: Studienbuch.schema.contract,
+      commands: [command],
+    });
+
+    expect(outcomes.map((outcome) => outcome._tag)).toEqual(["Applied"]);
+  }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: demoKeySeed }))));
+
+/** A tester's Kurswahl for this term, as the server runs `enrollment.set` for their device. */
+const testerChooses = (persona: Demo.Persona, courses: ReadonlyArray<string>) =>
+  Effect.flatMap(SyncWriter.Service, (writer) => {
+    const { notebook, gradeLevel } = DemoSchool.personas[persona];
+
+    return writer.write(
+      notebook,
+      Enrollment.set.writes,
+      Enrollment.choose(
+        {
+          notebook,
+          termId: Term.Id.make("1969-1"),
+          gradeLevel,
+          courseIds: courses.map((each) => Course.Id.make(each)),
+        },
+        Enrollment.open,
+      ),
+    );
+  });
+
+/** A grade a tester added. */
+const testerGrade = {
+  table: "Grade",
+  json: '{"courseId":"ma-1","date":"1969-12-30","kind":"Oral","scale":"Points","termId":"1969-1","value":3}',
+};
+
+/** The notebook's opened rows and Kurswahlen, as the seed would write them today. */
+const seedOf = (persona: Demo.Persona) =>
+  Effect.gen(function* () {
+    const { rows, choices } = yield* DemoNotebooks.content(persona, yield* DemoSchool.today);
+
+    return {
+      rows: rows
+        .toSorted((a, b) => (a.id < b.id ? -1 : 1))
+        .map((row) => `${row.table} ${row.json}`),
+      kurswahlen: Object.fromEntries(choices.map((each) => [each.termId, each.courseIds])),
+    };
+  });
+
+/** The notebook's opened rows and Kurswahlen, as a device holding the persona's key sees them. */
+const notebookOf = (persona: Demo.Persona) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const { account, notebook } = DemoSchool.personas[persona];
+
+    const chosen = yield* sql<{ readonly term: string; readonly courses: ReadonlyArray<string> }>`
+      select id as term, data->'courseIds' as courses from sync_row
+      where space_id = ${notebook} and tbl = 'Enrollment' and data is not null order by id
+    `;
+
+    return {
+      rows: yield* opened(account, notebook),
+      kurswahlen: Object.fromEntries(chosen.map((each) => [each.term, each.courses])),
+    };
+  });
+
+/** Every row of a space with its version and whether it is live, and the space's version. */
+const versionsOf = (space: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+
+    return {
+      space: yield* sql`select version::int as version from space where id = ${space}`,
+      rows: yield* sql`
+        select tbl, id, version::int as version, (data is not null or ct is not null) as live
+        from sync_row where space_id = ${space} order by tbl, id
+      `,
+    };
+  });
+
+/** Forgets what the seed wrote for the personas, as on a database seeded before M6.6. */
+const seededBefore = Effect.flatMap(
+  SqlClient.SqlClient,
+  (sql) => sql`update demo_account set seeded_sha256 = null, seeded_on = null`,
 );
 
 describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
@@ -241,7 +408,7 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
             histories: [lena, tom].map((rows) =>
               rows.filter((row) => row.startsWith("CourseHistory")),
             ),
-            // Only Mia is in Jahrgang 13, so only she has Prüfungsfächer to enter results for.
+            // Tom and Mia are in the Qualifikationsphase, so both have Prüfungsfächer.
             exams: [lena, tom, mia].map((rows) =>
               rows.filter((row) => row.startsWith("ExamSubjects")),
             ),
@@ -267,8 +434,8 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
               'Grade {"courseId":"ma-1","date":"1969-11-02","kind":"Written","note":"Stochastik","scale":"Points","termId":"1969-1","value":12}',
             ],
             // Mia's Jahrgang 12 adds a Klausur, an oral grade and a Zeugnisnote per course.
-            grades: [14, 7, 53],
-            miasZeugnisnoten: { "1968-1": 7, "1968-2": 7 },
+            grades: [14, 14, 81],
+            miasZeugnisnoten: { "1968-1": 11, "1968-2": 11 },
             // A Klausur in the seventh week of 12/1, an oral grade in its eleventh and the
             // Zeugnisnote on a Friday three weeks before it ended.
             miasMathematik: [
@@ -287,10 +454,14 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
                 'CourseHistory {"enrollments":[{"classId":"1968-10a","courseIds":["de-10a","ku-10","ma-10"],"gradeLevel":10,"termId":"1968-1"},{"classId":"1968-10a","courseIds":["de-10a","ku-10","ma-10"],"gradeLevel":10,"termId":"1968-2"},{"courseIds":["bi-1","de-1","en-1","ge-1","ku-1","ma-1","sp-1"],"gradeLevel":11,"termId":"1969-1"}]}',
               ],
               [
-                'CourseHistory {"enrollments":[{"courseIds":["ch-1","de-1","en-1","ma-1","mu-1","pw-1","sp-1"],"gradeLevel":11,"termId":"1968-1"},{"courseIds":["ch-1","de-1","en-1","ma-1","mu-1","pw-1","sp-1"],"gradeLevel":11,"termId":"1968-2"},{"courseIds":["ch-1","de-1","en-1","ma-1","mu-1","pw-1","sp-1"],"gradeLevel":12,"termId":"1969-1"}]}',
+                'CourseHistory {"enrollments":[{"courseIds":["ch-1","de-1","en-1","ge-1","ma-1","mu-1","ph-1","pw-1","sf-1","sp-1","wn-1"],"gradeLevel":11,"termId":"1968-1"},{"courseIds":["ch-1","de-1","en-1","ge-1","ma-1","mu-1","ph-1","pw-1","sf-1","sp-1","wn-1"],"gradeLevel":11,"termId":"1968-2"},{"courseIds":["ch-1","de-1","en-1","ge-1","ma-1","mu-1","ph-1","pw-1","sf-1","sp-1","wn-1"],"gradeLevel":12,"termId":"1969-1"}]}',
               ],
             ],
-            exams: [[], [], ['ExamSubjects {"p1":"ma","p2":"en","p3":"bi","p4":"de","p5":"ge"}']],
+            exams: [
+              [],
+              ['ExamSubjects {"p1":"ma","p2":"ch","p3":"en","p4":"pw","p5":"de"}'],
+              ['ExamSubjects {"p1":"ma","p2":"bi","p3":"en","p4":"ge","p5":"de"}'],
+            ],
           });
         }),
     );
@@ -317,10 +488,10 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
         const thursday = yield* lessons;
         yield* TestClock.adjust("2 days");
 
-        // 21 lessons a week, and on a weekend up to the next week, which Meine Woche shows then.
+        // 23 lessons a week, and on a weekend up to the next week, which Meine Woche shows then.
         expect({ thursday, saturday: yield* lessons }).toEqual({
-          thursday: { days: 22, from: "1969-12-04", to: "1970-01-02", all: 92 },
-          saturday: { days: 25, from: "1969-12-08", to: "1970-01-09", all: 105 },
+          thursday: { days: 22, from: "1969-12-04", to: "1970-01-02", all: 101 },
+          saturday: { days: 25, from: "1969-12-08", to: "1970-01-09", all: 115 },
         });
       }),
     );
@@ -435,8 +606,8 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
       }).pipe(Effect.provide(seeding));
 
       expect(seeded).toEqual({
-        mia: { "1968-1": 7, "1968-2": 7, "1969-1": 7 },
-        tom: { "1969-1": 7 },
+        mia: { "1968-1": 11, "1968-2": 11, "1969-1": 11 },
+        tom: { "1969-1": 11 },
         lena: {},
         enrollments: ["demo-lena", "demo-mia", "demo-tom"].flatMap((notebook) =>
           ["1968-1", "1968-2", "1969-1", "1969-2"].map((term) => `${notebook} ${term}`),
@@ -483,7 +654,7 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
         };
       }).pipe(Effect.provide(seeding));
 
-      expect(seeded).toEqual({ refused: "Failure", rows: 81, history: 1 });
+      expect(seeded).toEqual({ refused: "Failure", rows: 121, history: 1 });
     }),
   );
 
@@ -509,20 +680,212 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
           { id: "demo-tom", email: "tom@demo.studienbuch.app", persona: "tom" },
         ],
         // The TestClock starts on January 1, 1970, in the first half of 1969/70, after a
-        // school year in Jahrgang 10.
+        // school year in Jahrgang 10. One write makes every Kurswahl, after the notebook and its
+        // content. Mia's 88 sealed rows take two commands of at most 64, so hers comes one later.
         enrollments: [
           { space: "demo-lena", tbl: "Enrollment", id: "1968-1", version: 3 },
-          { space: "demo-lena", tbl: "Enrollment", id: "1968-2", version: 4 },
-          { space: "demo-lena", tbl: "Enrollment", id: "1969-1", version: 2 },
-          { space: "demo-mia", tbl: "Enrollment", id: "1968-1", version: 3 },
+          { space: "demo-lena", tbl: "Enrollment", id: "1968-2", version: 3 },
+          { space: "demo-lena", tbl: "Enrollment", id: "1969-1", version: 3 },
+          { space: "demo-mia", tbl: "Enrollment", id: "1968-1", version: 4 },
           { space: "demo-mia", tbl: "Enrollment", id: "1968-2", version: 4 },
-          { space: "demo-mia", tbl: "Enrollment", id: "1969-1", version: 2 },
+          { space: "demo-mia", tbl: "Enrollment", id: "1969-1", version: 4 },
           { space: "demo-tom", tbl: "Enrollment", id: "1968-1", version: 3 },
-          { space: "demo-tom", tbl: "Enrollment", id: "1968-2", version: 4 },
-          { space: "demo-tom", tbl: "Enrollment", id: "1969-1", version: 2 },
+          { space: "demo-tom", tbl: "Enrollment", id: "1968-2", version: 3 },
+          { space: "demo-tom", tbl: "Enrollment", id: "1969-1", version: 3 },
         ],
       });
       expect(yield* seeded).toEqual(one);
+    }),
+  );
+
+  it.effect(
+    "a database seeded before M6.6, as beta is, holds exactly the seed after the next one, and a device that pulled before converges on it",
+    () =>
+      Effect.gen(function* () {
+        const seeded = yield* Effect.gen(function* () {
+          yield* seedWith({});
+          const sql = yield* SqlClient.SqlClient;
+          const { rows } = yield* DemoNotebooks.content("mia", yield* DemoSchool.today);
+          const homework = rows.find((row) => row.table === "Homework")?.id ?? "";
+
+          // A tester renamed Mia, added a grade, deleted a homework entry and chose other courses.
+          yield* asTester("mia", {
+            "demo-mia": { table: "NotebookProfile", json: '{"displayName":"Mia K."}' },
+            "a7d3c2b1-0000-4000-8000-000000000001": testerGrade,
+            [homework]: null,
+          });
+
+          yield* testerChooses("mia", ["ch-1", "de-1", "en-1", "ma-1", "mu-1", "pw-1", "sp-1"]);
+          const edited = yield* notebookOf("mia");
+
+          // What Mia's phone holds once it synced the tester's changes.
+          const phone = yield* SchoolTesting.pullOnce("demo-mia", []);
+          yield* seededBefore;
+          yield* TestClock.adjust("1 hour");
+          yield* seedWith({});
+
+          const cursors = phone.patches.map(({ space, to }) => ({ space, version: to }));
+          const next = yield* SchoolTesting.pullOnce("demo-mia", cursors);
+          const held = new Set<string>();
+
+          for (const pulled of [phone, next]) {
+            for (const { space, ops } of pulled.patches) {
+              for (const op of ops) {
+                if (space !== "demo-mia" || op.tbl !== "") continue;
+
+                if (op.row._tag === "Deleted") held.delete(op.id);
+                else held.add(op.id);
+              }
+            }
+          }
+
+          const live = yield* sql<{ readonly id: string }>`
+            select id from sync_row where space_id = 'demo-mia' and tbl = '' and ct is not null
+            order by id
+          `;
+
+          return {
+            edited: {
+              renamed: edited.rows.includes('NotebookProfile {"displayName":"Mia K."}'),
+              rows: edited.rows.length - rows.length,
+              biologie: edited.kurswahlen["1969-1"]?.includes("bi-1"),
+            },
+            after: yield* notebookOf("mia"),
+            seed: yield* seedOf("mia"),
+            phone: [...held].toSorted(),
+            live: live.map((row) => row.id),
+          };
+        }).pipe(Effect.provide(following));
+
+        // The tester's rows were there: one more grade, one homework entry fewer.
+        expect(seeded.edited).toEqual({ renamed: true, rows: 0, biologie: false });
+        expect(seeded.after).toEqual(seeded.seed);
+        expect(seeded.phone).toEqual(seeded.live);
+      }),
+  );
+
+  it.effect(
+    "a seed that writes a persona otherwise writes that persona again, and leaves the others and their testers' rows",
+    () =>
+      Effect.gen(function* () {
+        const seeded = yield* Effect.gen(function* () {
+          yield* seedWith({});
+          yield* asTester("lena", { "a7d3c2b1-0000-4000-8000-000000000002": testerGrade });
+          yield* asTester("mia", { "a7d3c2b1-0000-4000-8000-000000000003": testerGrade });
+          const lena = yield* versionsOf("demo-lena");
+          const tom = yield* versionsOf("demo-tom");
+          const lenasRows = (yield* notebookOf("lena")).rows;
+
+          // As a seed with other content for Mia finds what the one before wrote.
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`update demo_account set seeded_sha256 = 'an earlier seed' where persona = 'mia'`;
+          yield* TestClock.adjust("1 hour");
+          const changed = yield* seedWith({});
+          const after = yield* state;
+          yield* TestClock.adjust("1 hour");
+          const unchanged = yield* seedWith({});
+
+          return {
+            written: [changed.written, unchanged.written],
+            mia: yield* notebookOf("mia"),
+            seed: yield* seedOf("mia"),
+            others: [lena, tom],
+            othersAfter: [yield* versionsOf("demo-lena"), yield* versionsOf("demo-tom")],
+            lenasRows: [lenasRows, (yield* notebookOf("lena")).rows],
+            third: [after, yield* state].map((each) => ({
+              ...each,
+              spaces: each.spaces.filter(({ kind }) => kind !== "school"),
+              rows: each.rows.filter(({ tbl }) => tbl !== "ImportStatus"),
+            })),
+          };
+        }).pipe(Effect.provide(following));
+
+        expect(seeded.written).toEqual([["mia"], []]);
+        expect(seeded.mia).toEqual(seeded.seed);
+        expect(seeded.othersAfter).toEqual(seeded.others);
+        expect(seeded.lenasRows[0]).toContain(`Grade ${testerGrade.json}`);
+        expect(seeded.lenasRows[1]).toEqual(seeded.lenasRows[0]);
+        // Only a new Stand.
+        expect(seeded.third[1]).toEqual(seeded.third[0]);
+      }),
+  );
+
+  it.effect("the first seed of a new school week writes every persona again", () =>
+    Effect.gen(function* () {
+      const seeded = yield* Effect.gen(function* () {
+        yield* seedWith({});
+        yield* asTester("tom", { "a7d3c2b1-0000-4000-8000-000000000004": testerGrade });
+        // Friday, still the seed's week.
+        yield* TestClock.adjust("1 day");
+        const friday = yield* seedWith({});
+        const kept = (yield* notebookOf("tom")).rows.includes(`Grade ${testerGrade.json}`);
+        // Saturday, when Meine Woche shows the week ahead.
+        yield* TestClock.adjust("1 day");
+        const saturday = yield* seedWith({});
+
+        return {
+          written: [friday.written, saturday.written],
+          kept,
+          tom: yield* notebookOf("tom"),
+          seed: yield* seedOf("tom"),
+        };
+      }).pipe(Effect.provide(following));
+
+      expect(seeded.written).toEqual([[], ["lena", "tom", "mia"]]);
+      expect(seeded.kept).toBe(true);
+      expect(seeded.tom).toEqual(seeded.seed);
+    }),
+  );
+
+  it.effect("a term that begins within a school week writes every persona again", () =>
+    Effect.gen(function* () {
+      // Monday, January 31, 1972, the first Halbjahr's last day.
+      yield* TestClock.adjust("760 days");
+
+      const seeded = yield* Effect.gen(function* () {
+        yield* seedWith({});
+        // Tuesday, the second Halbjahr's first day.
+        yield* TestClock.adjust("1 day");
+        const tuesday = yield* seedWith({});
+        yield* TestClock.adjust("1 hour");
+        const again = yield* seedWith({});
+
+        return {
+          written: [tuesday.written, again.written],
+          terms: [tuesday.term, again.term],
+          mia: yield* notebookOf("mia"),
+          seed: yield* seedOf("mia"),
+        };
+      }).pipe(Effect.provide(following));
+
+      expect(seeded.written).toEqual([["lena", "tom", "mia"], []]);
+      expect(seeded.terms).toEqual(["1971-2", "1971-2"]);
+      expect(seeded.mia).toEqual(seeded.seed);
+    }),
+  );
+
+  it.effect("never writes a notebook that isn't a persona's, at the demo school either", () =>
+    Effect.gen(function* () {
+      const seeded = yield* Effect.gen(function* () {
+        yield* seedWith({});
+        yield* SchoolTesting.account("student");
+
+        const { notebook } = yield* Access.admit(
+          "student",
+          DemoSchool.id,
+          Option.some(DemoSchool.choice(DemoSchool.personas.lena, Term.Id.make("1969-1"))),
+        );
+
+        const before = yield* versionsOf(notebook);
+        yield* seededBefore;
+        const reset = yield* seedWith({});
+
+        return { written: reset.written, before, after: yield* versionsOf(notebook) };
+      }).pipe(Effect.provide(following));
+
+      expect(seeded.written).toEqual(["lena", "tom", "mia"]);
+      expect(seeded.before.rows).toHaveLength(2);
+      expect(seeded.after).toEqual(seeded.before);
     }),
   );
 });

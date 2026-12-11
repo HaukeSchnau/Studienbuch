@@ -514,6 +514,7 @@ export interface SimpleSubject {
   readonly groupKey?: string;
   /** Whether a student must choose one course of its group. */
   readonly choiceRequired?: boolean;
+  readonly kind?: Subject.Kind;
 }
 
 /** The one course of a {@link simple} school's subject, such as `ma-1`. */
@@ -555,7 +556,10 @@ export const simple = Effect.fn("Schools.simple")(function* (options: {
     schoolYears: { [year.id]: yield* encode.schoolYear(year.row) },
     terms: Object.fromEntries(terms),
     subjects: Object.fromEntries(
-      options.subjects.map(({ id, name, shortName }) => [id, { name, shortName }]),
+      options.subjects.map(({ id, name, shortName, kind }) => [
+        id,
+        kind === undefined ? { name, shortName } : { name, shortName, kind },
+      ]),
     ),
     classes: {},
     teachers: {},

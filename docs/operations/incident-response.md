@@ -131,10 +131,12 @@ Urbs learns of it another way, such as a status page, the news or a mail naming 
 clock starts once Urbs knows with reasonable certainty that Studienbuch's data was affected (EDPB
 Guidelines 9/2022).
 
-Vulnerability reports will reach Urbs through `/.well-known/security.txt` on beta.studienbuch.app
-and studienbuch.app, with `Contact: mailto:info@urbs.one`, `Preferred-Languages: de, en` and an `Expires` date. Neither site serves it yet (checked
-11.12.2026). Urbs reads that mailbox weekly, which is too slow for an exploited flaw, so Urbs
-plans an alias that pushes to the Geschäftsführer's phone. The clocks start when Urbs learns of a
+Vulnerability reports reach Urbs through `/.well-known/security.txt`, with `Contact:
+mailto:info@urbs.one`, `Preferred-Languages: de, en` and an `Expires` date. The server serves it on
+every origin, beta.studienbuch.app included (`apps/server/src/routes/WellKnown.ts`, whose test fails
+30 days before it expires). The legacy studienbuch.app doesn't serve one yet; that waits for the
+Geschäftsführer's decision. Urbs reads that mailbox weekly, which is too slow for an exploited flaw,
+so Urbs plans an alias that pushes to the Geschäftsführer's phone. The clocks start when Urbs learns of a
 report, not when someone sends it.
 
 ## What to check first
@@ -169,16 +171,48 @@ Each lever writes to production and needs the Geschäftsführer's go.
   <incident id>` once it is safe.
 - **Stop new sign-ups at a school:** `access code revoke --id <code id>` for each code that
   `access code list` shows.
-- **Rotate a leaked secret:** replace it in fleet's SOPS under `projects/studienbuch/<stage>/`, and
-  redeploy beta. A leaked WebUntis password is the school's to change.
-- **End sessions:** no console command ends one account's sessions or all of them yet. It must
-  exist before the first pupil uses an access code (AVV § 7(2), GDPR Art. 32). Until then, rotating `AUTH_SECRET`, as above, ends every
-  session, because every bearer token carries its signature: each device signs in again, and codes
-  already mailed stop working. Taking beta offline only blocks sessions while it is down. Before
-  rotating, weigh what it breaks:
-  - A device whose account was deleted, or that a student removed, wipes itself when it next comes
-    online. The server finds that out by checking the device's token under the current secret, so
-    after a rotation a device that hasn't come back yet keeps its data.
+- **Rotate a leaked secret:** replace it in fleet's SOPS under `projects/studienbuch/<stage>/`,
+  run `just sync-secrets`, merge the fleet pull request, and redeploy beta. srv-2 reads a SOPS
+  change only once that pull request is merged. A leaked WebUntis password is the school's to
+  change.
+- **End sessions:** `sessions end --account <id>`, `--school <id>` or `--all`, exactly one of them
+  (AVV § 7(2), GDPR Art. 32). Without `--confirm` it only counts and ends nothing; run it again with
+  `--confirm` to end them. It prints ids and counts only, and it also counts accounts that can sign
+  in again only with their Notfallkarte.
+  - Open sync connections close within seconds, or within 6 minutes while the server reconnects
+    to the database. Each device keeps its entries and its outbox, says its sign-in expired, and
+    sends what waited after the next sign-in. Taking beta offline only blocks sessions while it is
+    down.
+  - It ends sessions and nothing else: accounts, keys, passkeys and passwords stay, so a leaked
+    password signs in again. When credentials leaked, reset them as well.
+  - A device whose session was ended drops out of "Geräte" until it signs in again. Meanwhile it
+    can't be removed remotely, and a later "Konto löschen" doesn't wipe it, as after a password
+    reset. Wipes that were already pending still happen.
+- **Rotate `AUTH_SECRET`** only when the secret itself may have leaked. It ends every session,
+  because every bearer token carries its signature: each device signs in again, and codes already
+  mailed stop working. The old secret keeps one job for 90 days: it still tells a device whose
+  account was deleted, or that a student removed, to wipe itself when it comes back. Rotate in this
+  order, so that no deploy runs the new secret without the old one, and none names a SOPS key that
+  doesn't exist yet:
+  1. In fleet's SOPS under `projects/studienbuch/<stage>/`, add `auth-secret-previous` with the
+     current secret. Run `just sync-secrets` and merge the fleet pull request.
+  2. In a pull request, set the stage's `previousAuthSecretUntil` in `deploy/environments.ts` to
+     the day 90 days after the rotation, as `YYYY-MM-DD`, and merge it. 90 days is how long an old
+     session stays listed in "Geräte", where a student can still remove it.
+  3. Put a new secret of at least 32 bytes in `auth-secret`, run `just sync-secrets`, merge the
+     fleet pull request, and redeploy beta.
+  4. After that day, remove `previousAuthSecretUntil` in a pull request, then the SOPS key: run
+     `just sync-secrets` and merge the fleet pull request.
+
+  Before rotating, weigh what it breaks:
+  - A device whose account was deleted, or that a student removed before the rotation or in
+    "Geräte" after it, wipes itself if it comes back before `previousAuthSecretUntil` begins
+    (UTC). After that it keeps its data, even one removed long before. Rotating without steps 1
+    and 2 leaves every such device that hasn't come back yet with its data, and so does a second
+    rotation within the 90 days, which replaces `auth-secret-previous`.
+  - Until that day, whoever holds the old secret and a copy of the database from before the
+    rotation can learn which of those sessions a deletion or a removal ended. The old secret opens
+    nothing else: no session and no sign-in.
   - The old sessions stay in the database until they expire, up to 90 days. Rotating back to the
     old secret brings every one of them back, the stolen ones included. Until they expire,
     "Geräte" lists each device twice. Never rotate back to a secret that may have leaked.

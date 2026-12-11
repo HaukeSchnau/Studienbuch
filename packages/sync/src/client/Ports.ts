@@ -3,6 +3,7 @@
  * `SqlClient` (one per device database) and `CryptoSuite` from `@stu/e2ee`. The Sync Lab provides
  * one set per virtual device.
  */
+import type { AccountKey } from "@stu/e2ee";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
@@ -35,7 +36,9 @@ export type SecretName = typeof SecretName.Type;
 export class SecretsUnavailable extends Schema.TaggedError<
   SecretsUnavailable,
   { readonly brand: unique symbol }
->()("DeviceSecrets.SecretsUnavailable", { secret: SecretName }) {}
+>()("DeviceSecrets.SecretsUnavailable", {
+  secret: Schema.Literals([...SecretName.literals, "key-pin"]),
+}) {}
 
 /**
  * Named bytes that survive restarts and never leave the device: the keychain on iOS and Android,
@@ -53,6 +56,19 @@ export class DeviceSecrets extends Context.Service<
     readonly remove: (name: SecretName) => Effect.Effect<void, SecretsUnavailable>;
   }
 >()("@stu/sync/client/Ports/DeviceSecrets") {}
+
+/**
+ * The newest key record of the account that this device verified (`AccountKey.Pin`), kept apart
+ * from `DeviceSecrets`: sign-out and a wipe keep it, so a server that makes the device unlock again
+ * can't hand it an older generation or a fork. A public computer keeps it in memory only.
+ */
+export class KeyPin extends Context.Service<
+  KeyPin,
+  {
+    readonly get: Effect.Effect<Option.Option<AccountKey.Pin>, SecretsUnavailable>;
+    readonly set: (pin: AccountKey.Pin) => Effect.Effect<void, SecretsUnavailable>;
+  }
+>()("@stu/sync/client/Ports/KeyPin") {}
 
 /** The signed-in account that the device database belongs to, and its bearer token. */
 export class Session extends Context.Service<

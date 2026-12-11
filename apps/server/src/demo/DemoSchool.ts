@@ -47,26 +47,52 @@ const school = {
 };
 
 /**
- * One course of each subject, `ma-1` and so on. A student takes Biologie or Chemie, Geschichte or
- * Politik-Wirtschaft, and Kunst or Musik, and every other course.
+ * One course of each subject, `ma-1` and so on, with the kind the Abitur's obligations read. A
+ * student takes Biologie or Chemie and Kunst or Musik, and the Qualifikationsphase's personas
+ * every other course, so their selection meets AVO-GOBAK Anlage 3.
  */
 const subjects = [
-  { id: "ma", name: "Mathematik", shortName: "MA" },
-  { id: "de", name: "Deutsch", shortName: "DE" },
-  { id: "en", name: "Englisch", shortName: "EN" },
-  { id: "bi", name: "Biologie", shortName: "BI", groupKey: "bio-chemie", choiceRequired: true },
-  { id: "ch", name: "Chemie", shortName: "CH", groupKey: "bio-chemie", choiceRequired: true },
-  { id: "ge", name: "Geschichte", shortName: "GE", groupKey: "ge-pw", choiceRequired: true },
+  { id: "ma", name: "Mathematik", shortName: "MA", kind: "Mathematics" },
+  { id: "de", name: "Deutsch", shortName: "DE", kind: "German" },
+  { id: "en", name: "Englisch", shortName: "EN", kind: "English" },
   {
-    id: "pw",
-    name: "Politik-Wirtschaft",
-    shortName: "PW",
-    groupKey: "ge-pw",
+    id: "bi",
+    name: "Biologie",
+    shortName: "BI",
+    kind: "Biology",
+    groupKey: "bio-chemie",
     choiceRequired: true,
   },
-  { id: "ku", name: "Kunst", shortName: "KU", groupKey: "kunst-musik", choiceRequired: true },
-  { id: "mu", name: "Musik", shortName: "MU", groupKey: "kunst-musik", choiceRequired: true },
-  { id: "sp", name: "Sport", shortName: "SP" },
+  {
+    id: "ch",
+    name: "Chemie",
+    shortName: "CH",
+    kind: "Chemistry",
+    groupKey: "bio-chemie",
+    choiceRequired: true,
+  },
+  { id: "ph", name: "Physik", shortName: "PH", kind: "Physics" },
+  { id: "ge", name: "Geschichte", shortName: "GE", kind: "History" },
+  { id: "pw", name: "Politik-Wirtschaft", shortName: "PW", kind: "Politics" },
+  { id: "wn", name: "Werte und Normen", shortName: "WN", kind: "Ethics" },
+  {
+    id: "ku",
+    name: "Kunst",
+    shortName: "KU",
+    kind: "Art",
+    groupKey: "kunst-musik",
+    choiceRequired: true,
+  },
+  {
+    id: "mu",
+    name: "Musik",
+    shortName: "MU",
+    kind: "Music",
+    groupKey: "kunst-musik",
+    choiceRequired: true,
+  },
+  { id: "sp", name: "Sport", shortName: "SP", kind: "Sport" },
+  { id: "sf", name: "Seminarfach", shortName: "SF", kind: "Seminar" },
 ] as const satisfies ReadonlyArray<Schools.SimpleSubject>;
 
 type SubjectId = (typeof subjects)[number]["id"];
@@ -89,6 +115,9 @@ const staff: Readonly<
   ku: { teacher: "FEL", name: "Feldmann", room: "Kunstraum" },
   mu: { teacher: "OST", name: "Ostermann", room: "Musikraum" },
   sp: { teacher: "DRE", name: "Dreyer", room: "Sporthalle" },
+  ph: { teacher: "NEU", name: "Neumann", room: "NW4" },
+  wn: { teacher: "KRA", name: "Krause", room: "B203" },
+  sf: { teacher: "BEC", name: "Becker", room: "Bibliothek" },
 };
 
 /** Who stands in for a teacher. */
@@ -112,15 +141,15 @@ const blocks = [
 ] as const;
 
 /**
- * Monday to Friday, the subjects of each block. Lena's and Tom's own courses share a block, so each
- * of them has a full week, with a single period on Tuesday and a free period on Friday.
+ * Monday to Friday, the subjects of each block. Lena's and Tom's electives share a block, so each
+ * of them has a full morning, with single periods after lunch and a free period on Friday.
  */
 const timetable: ReadonlyArray<ReadonlyArray<ReadonlyArray<SubjectId>>> = [
-  [["ma"], ["de"], ["bi", "ch"]],
-  [["en"], ["ge", "pw"], ["sp"], ["de"]],
-  [["de"], ["ma"], ["ku", "mu"]],
-  [["bi", "ch"], ["en"], ["ge", "pw"]],
-  [["ma"], [], ["ku", "mu"]],
+  [["ma"], ["de"], ["bi", "ch"], ["sf"]],
+  [["en"], ["ge"], ["sp"], ["de"]],
+  [["de"], ["ma"], ["ku", "mu"], ["wn"]],
+  [["bi", "ch"], ["en"], ["ge"], ["ph"]],
+  [["ma"], [], ["ku", "mu"], ["pw"]],
 ];
 
 /**
@@ -430,14 +459,18 @@ export const personas: Readonly<Record<Demo.Persona, Persona>> = {
     email: `tom@${Demo.emailDomain}`,
     notebook: Notebook.Id.make("demo-tom"),
     gradeLevel: 12,
-    courses: (["ma", "de", "en", "ch", "pw", "mu", "sp"] as const).map(course),
+    courses: (["ma", "de", "en", "ch", "ph", "ge", "pw", "wn", "mu", "sp", "sf"] as const).map(
+      course,
+    ),
   },
   mia: {
     account: Demo.accounts.mia,
     email: `mia@${Demo.emailDomain}`,
     notebook: Notebook.Id.make("demo-mia"),
     gradeLevel: 13,
-    courses: (["ma", "de", "en", "bi", "ge", "ku", "sp"] as const).map(course),
+    courses: (["ma", "de", "en", "bi", "ph", "ge", "pw", "wn", "ku", "sp", "sf"] as const).map(
+      course,
+    ),
   },
 };
 

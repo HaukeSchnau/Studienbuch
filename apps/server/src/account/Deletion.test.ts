@@ -44,6 +44,7 @@ import { Database } from "../infra/database/Database.ts";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { Mail } from "../infra/mail/Mail.ts";
 import { Rpc } from "../routes/Rpc.ts";
+import { AccessCodes } from "../school/AccessCodes.ts";
 
 const publicUrl = "http://localhost:3000";
 
@@ -66,41 +67,55 @@ const watchedMail = Layer.effect(Mail.Service)(
   Layer.provideMerge(Layer.effect(Outbox)(Queue.unbounded<Mail.Message>())),
 );
 
+const authSecret = "a test secret that is long enough for Better Auth";
+
+/** A development server's environment on the test's database, with `secrets` over the defaults. */
+const envOf = Effect.fn("DeletionTest.envOf")(function* (
+  secrets: Readonly<Record<string, string>> = {},
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ readonly name: string }>`select current_database() as name`;
+  const socket = encodeURIComponent(Postgres18.socket ?? "");
+
+  return {
+    STUDIENBUCH_ENVIRONMENT: "development",
+    DATABASE_URL: `postgresql://postgres@localhost/${row?.name}?host=${socket}`,
+    PUBLIC_URL: publicUrl,
+    AUTH_SECRET: authSecret,
+    PASSKEY_RP_ID: "localhost",
+    MAIL_URL: "capture:",
+    MAIL_FROM: "Studienbuch <studienbuch@localhost>",
+    DEMO_KEY_SEED: "a demo key seed that is long enough for the tests",
+    DEMO_PASSWORD: "a review password long enough",
+    ...secrets,
+  };
+});
+
+/** The auth route and every RPC as a development server under `env`. */
+const serving = (env: Readonly<Record<string, string>>) =>
+  HttpRouter.serve(Layer.mergeAll(Auth.route, Rpc.layer), {
+    disableLogger: true,
+    disableListenLog: true,
+  }).pipe(
+    Layer.provideMerge(NodeHttpServer.layerTest),
+    Layer.provideMerge(Auth.layer({ password: AuthTesting.password })),
+    Layer.provideMerge(watchedMail),
+    Layer.provideMerge(Database.layer),
+    Layer.provideMerge(Deployment.layer),
+    Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+  );
+
 /** The auth route and every RPC on a database the demo seed filled, as a development server. */
 const server = Layer.unwrap(
   Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const [row] = yield* sql<{ readonly name: string }>`select current_database() as name`;
-    const socket = encodeURIComponent(Postgres18.socket ?? "");
-
-    const env = {
-      STUDIENBUCH_ENVIRONMENT: "development",
-      DATABASE_URL: `postgresql://postgres@localhost/${row?.name}?host=${socket}`,
-      PUBLIC_URL: publicUrl,
-      AUTH_SECRET: "a test secret that is long enough for Better Auth",
-      PASSKEY_RP_ID: "localhost",
-      MAIL_URL: "capture:",
-      MAIL_FROM: "Studienbuch <studienbuch@localhost>",
-      DEMO_KEY_SEED: "a demo key seed that is long enough for the tests",
-      DEMO_PASSWORD: "a review password long enough",
-    };
+    const env = yield* envOf();
 
     yield* Seed.run.pipe(
       Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
       Effect.provideService(Deployment.Current, { revision: "test", environment: "development" }),
     );
 
-    return HttpRouter.serve(Layer.mergeAll(Auth.route, Rpc.layer), {
-      disableLogger: true,
-      disableListenLog: true,
-    }).pipe(
-      Layer.provideMerge(NodeHttpServer.layerTest),
-      Layer.provideMerge(Auth.layer({ password: AuthTesting.password })),
-      Layer.provideMerge(watchedMail),
-      Layer.provideMerge(Database.layer),
-      Layer.provideMerge(Deployment.layer),
-      Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
-    );
+    return serving(env);
   }),
 ).pipe(
   Layer.provide([DatabaseTesting.prepared, DemoAccounts.seeding]),
@@ -623,38 +638,72 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
       }),
     );
 
-    it.effect("waits out a publish that holds the account's school past the pool's limits", () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`insert into space (id, kind) values ('held-school', 'school')`;
+    it.effect(
+      "a deletion, and a reset of a sign-up that shares its reservation, wait out a publish past the pool's limits",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`insert into space (id, kind) values ('held-school', 'school')`;
 
-        yield* sql`
+          yield* sql`
           insert into auth_user (id, name, email, "emailVerified")
           values ('held-ida', '', 'held-ida@example.org', true)
         `;
 
-        yield* sql`
+          yield* sql`
           insert into space_member (space_id, account_id, role) values ('held-school', 'held-ida', 'reader')
         `;
 
-        // As a publish holds its school's space for its whole run.
-        const { release } = yield* DatabaseTesting.holding(
-          sql`select 1 from space where id = 'held-school' for no key update`,
-        );
+          // Ida's code use, with which Ole's unconfirmed sign-up of a mistyped address came too.
+          const [code] = yield* sql<{ readonly id: string }>`
+          insert into access_code (school_id, kind, secret_hash, max_uses, uses)
+          values ('held-school', 'student', 'held-code', 30, 1) returning id
+        `;
 
-        const deleting = yield* Effect.forkChild(Deletion.run("held-ida"));
+          const [reservation] = yield* sql<{ readonly id: string }>`
+          insert into access_reservation (code_id, token_hash, expires_at, spent_at, spent_by)
+          values (${code?.id}, 'held-token', now() + interval '1 hour', now(), 'held-ida')
+          returning id
+        `;
 
-        // A deletion that gave up fails the race with the pool's lock timeout.
-        yield* Effect.raceFirst(
-          DatabaseTesting.waitedFor(1, Database.limits.lock + 1_000),
-          Effect.asVoid(Fiber.join(deleting)),
-        );
+          yield* sql`
+          insert into auth_user (id, name, email, "emailVerified")
+          values ('held-ole', '', 'held-ole@example.org', false)
+        `;
 
-        yield* release;
-        yield* Fiber.join(deleting);
+          yield* sql`
+          insert into access_sign_up (account_id, reservation_id, password_hash)
+          values ('held-ole', ${reservation?.id}, 'hash-ole')
+        `;
 
-        expect(yield* sql`select 1 from auth_user where id = 'held-ida'`).toEqual([]);
-      }),
+          // As a publish holds its school's space for its whole run.
+          const { release } = yield* DatabaseTesting.holding(
+            sql`select 1 from space where id = 'held-school' for no key update`,
+          );
+
+          const deleting = yield* Effect.forkChild(Deletion.run("held-ida"));
+          yield* DatabaseTesting.someoneWaits;
+          // Ole asks for a reset meanwhile, which waits for the reservation the deletion holds.
+          const forgetting = yield* Effect.forkChild(AccessCodes.forgetSignUpPasswords("held-ole"));
+
+          const both = Effect.all([Fiber.join(deleting), Fiber.join(forgetting)], {
+            concurrency: 2,
+          });
+
+          // A path that gave up fails the race with the pool's lock timeout.
+          yield* Effect.raceFirst(
+            DatabaseTesting.waitedFor(2, Database.limits.lock + 1_000),
+            Effect.asVoid(both),
+          );
+
+          yield* release;
+          yield* both;
+
+          expect({
+            ida: yield* sql`select 1 from auth_user where id = 'held-ida'`,
+            ole: yield* sql`select password_hash as hash from access_sign_up where account_id = 'held-ole'`,
+          }).toEqual({ ida: [], ole: [{ hash: null }] });
+        }),
     );
 
     it.effect(
@@ -743,6 +792,136 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
             before: ["auth_account 1", "auth_passkey 1", "auth_user 1"],
             after: [],
             mailed: 0,
+          });
+        }),
+    );
+  });
+
+  // An operator rotates `AUTH_SECRET` in an incident (docs/operations/incident-response.md). Tom
+  // removed his lost phone before, and it comes back after the rotation with a bearer the old
+  // secret signed.
+  layer(server, { excludeTestServices: true })((it) => {
+    it.effect(
+      "a removed device still wipes itself after AUTH_SECRET rotates, and the old secret opens nothing else",
+      () =>
+        Effect.gen(function* () {
+          const client = yield* rpc;
+          const sql = yield* SqlClient.SqlClient;
+          const signIn = Effect.map(client["Demo.signIn"]({ persona: "tom" }), (in_) => in_.token);
+          const phone = yield* signIn;
+          const laptop = yield* signIn;
+          // A shared persona's devices stay (D98), so Tom's account stands for a student's own.
+          yield* sql`delete from demo_account where account_id = 'demo-tom'`;
+          const phoneId = Option.getOrElse(yield* sessionOf(phone), () => "");
+          yield* client["Devices.remove"]({ id: phoneId }, bearer(laptop));
+
+          const tagOf = <A, E extends { readonly _tag: string }, R>(
+            effect: Effect.Effect<A, E, R>,
+          ) =>
+            Effect.match(effect, { onFailure: (error) => error._tag, onSuccess: () => "answered" });
+
+          /** `effect` against a second server on this database, under `secrets`. */
+          const under = <A, E, R>(
+            secrets: Readonly<Record<string, string>>,
+            effect: Effect.Effect<A, E, R>,
+          ) =>
+            Effect.flatMap(envOf(secrets), (env) =>
+              // Local, so it builds its own handlers rather than reuse the first server's.
+              Effect.provide(effect, serving(env), { local: true }),
+            );
+
+          /** What Tom's devices hear from a server under `secrets`. */
+          const heard = (secrets: Readonly<Record<string, string>>) =>
+            under(
+              secrets,
+              Effect.gen(function* () {
+                const rotated = yield* rpc;
+
+                return {
+                  phone: yield* rotated["AccountDeletion.endedBy"](undefined, bearer(phone)),
+                  deleted: yield* rotated["AccountDeletion.deleted"](undefined, bearer(phone)),
+                  // A backup holds the phone's raw token, without the signature only it has.
+                  raw: yield* rotated["AccountDeletion.deleted"](undefined, bearer(rawOf(phone))),
+                  laptop: yield* rotated["AccountDeletion.endedBy"](undefined, bearer(laptop)),
+                  devices: yield* tagOf(rotated["Devices.list"](undefined, bearer(laptop))),
+                };
+              }),
+            );
+
+          const rotation = {
+            AUTH_SECRET: "the secret after the rotation, long enough for Better Auth",
+            AUTH_SECRET_PREVIOUS: authSecret,
+          };
+
+          expect({
+            before: yield* heard({}),
+            // A server that wasn't told the old secret.
+            rotated: yield* heard({ AUTH_SECRET: rotation.AUTH_SECRET }),
+            within: yield* heard({ ...rotation, AUTH_SECRET_PREVIOUS_UNTIL: "2999-01-01" }),
+            over: yield* heard({ ...rotation, AUTH_SECRET_PREVIOUS_UNTIL: "2020-01-01" }),
+          }).toEqual({
+            before: {
+              phone: "deviceRemoved",
+              deleted: true,
+              raw: false,
+              laptop: null,
+              devices: "answered",
+            },
+            rotated: {
+              phone: null,
+              deleted: false,
+              raw: false,
+              laptop: null,
+              devices: "Devices.SignedOut",
+            },
+            within: {
+              phone: "deviceRemoved",
+              deleted: true,
+              raw: false,
+              laptop: null,
+              devices: "Devices.SignedOut",
+            },
+            over: {
+              phone: null,
+              deleted: false,
+              raw: false,
+              laptop: null,
+              devices: "Devices.SignedOut",
+            },
+          });
+
+          // The old secret deletes nothing either: the laptop is signed out under the new one.
+          const deleting = yield* under(
+            { ...rotation, AUTH_SECRET_PREVIOUS_UNTIL: "2999-01-01" },
+            tagOf(
+              Effect.flatMap(rpc, (rotated) =>
+                rotated["AccountDeletion.delete"](undefined, bearer(laptop)),
+              ),
+            ),
+          );
+
+          // Nor does a server start with an old secret anyone could sign with, or without its day.
+          const starts = (secrets: Readonly<Record<string, string>>) =>
+            Effect.map(Effect.exit(under(secrets, rpc)), Exit.isSuccess);
+
+          expect({
+            deleting,
+            account: (yield* sql`select 1 from auth_user where id = 'demo-tom'`).length,
+            short: yield* starts({
+              ...rotation,
+              AUTH_SECRET_PREVIOUS: "guessable",
+              AUTH_SECRET_PREVIOUS_UNTIL: "2999-01-01",
+            }),
+            undated: yield* starts(rotation),
+            unsigned: yield* starts({ AUTH_SECRET_PREVIOUS_UNTIL: "2999-01-01" }),
+            german: yield* starts({ ...rotation, AUTH_SECRET_PREVIOUS_UNTIL: "12.03.2999" }),
+          }).toEqual({
+            deleting: "AccountDeletion.SignedOut",
+            account: 1,
+            short: false,
+            undated: false,
+            unsigned: false,
+            german: false,
           });
         }),
     );
