@@ -19,6 +19,7 @@ import { Containment } from "./Containment.ts";
 import { Deletion } from "./Deletion.ts";
 import { KeyStoreTesting } from "../keys/KeyStoreTesting.ts";
 import { Access } from "../school/Access.ts";
+import { Schools } from "../school/Schools.ts";
 import { SchoolTesting } from "../school/SchoolTesting.ts";
 import { AccountLookupTesting } from "./AccountLookupTesting.ts";
 import { AccountsCommand } from "./AccountsCommand.ts";
@@ -51,6 +52,22 @@ const run = (args: ReadonlyArray<string>, stdin = "") =>
       onNone: () => printed.join("\n").split("\n"),
       onSome: (tag) => tag,
     });
+  });
+
+/** How a `delete` without `--confirm` fails, and what it printed from its "Deleting" line on. */
+const dryRun = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const before = (yield* TestConsole.logLines).length;
+    const failed = yield* run(args);
+
+    const printed = (yield* TestConsole.logLines)
+      .slice(before)
+      .flatMap((line) => String(line).split("\n"));
+
+    return {
+      failed,
+      asks: printed.slice(printed.findIndex((line) => line.startsWith("Deleting "))),
+    };
   });
 
 /** An account's generation 0 published from `session`, as its first device does. */
@@ -393,13 +410,24 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
           const sql = yield* SqlClient.SqlClient;
           const benAddress = "Ben.Beispiel@example.test";
 
-          yield* sql`insert into space (id, kind) values ('am-berg', 'school')`;
+          const amBerg = yield* Schools.simple({
+            id: School.Id.make("am-berg"),
+            school: { name: "Am Berg", timeZone: School.defaultTimeZone },
+            today: School.today(undefined, 0),
+            gradeLevels: [],
+            subjects: [],
+          });
 
+          yield* Schools.publish(amBerg.data, SchoolTesting.replacing);
+
+          // 23:30 UTC is already the next day in Germany, where the operator reads the date.
           yield* sql`
-            insert into auth_user (id, name, email, "emailVerified") values
-              ('ben', 'Ben Beispiel', ${benAddress.toLowerCase()}, true),
-              ('demo-ole', '', 'ole@demo.example.test', true)
+            insert into auth_user (id, name, email, "emailVerified", "createdAt") values
+              ('ben', 'Ben Beispiel', ${benAddress.toLowerCase()}, true, '2026-09-01T23:30:00Z'),
+              ('demo-ole', '', 'ole@demo.example.test', true, default)
           `;
+          // At no school and without an address.
+          yield* withoutAddress("pia");
 
           yield* sql`insert into demo_account (account_id, persona) values ('demo-ole', 'ole')`;
 
@@ -436,7 +464,8 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
             nobody: yield* run([...ben.slice(0, 5), "--by", " ", "--confirm"]),
             unknown: yield* run(["delete", "--account", "noa", ...ben.slice(3), "--confirm"]),
             demo: yield* run(["delete", "--account", "demo-ole", ...ben.slice(3)]),
-            dryRun: yield* run(ben),
+            dryRun: yield* dryRun(ben),
+            pia: yield* dryRun(["delete", "--account", "pia", ...ben.slice(3)]),
             deleted: yield* run([...ben, "--confirm"]),
             again: yield* run([...ben, "--confirm"]),
           };
@@ -447,7 +476,6 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
 
           expect({
             ...steps,
-            counted: printed.filter((line) => /^(?:Deleting|It records) /u.test(line)),
             told: [...(yield* Fiber.join(told))],
             why: { phone: yield* Deletion.endedBy(phone), laptop: yield* Deletion.endedBy(laptop) },
             left: yield* sql`
@@ -463,16 +491,35 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
             nobody: "ShowHelp",
             unknown: "AccountLookup.UnknownAccount",
             demo: "InstructedDeletion.DemoAccount",
-            dryRun: "LockoutsCommand.NotConfirmed",
             deleted: [
               `Deleted ben on the school's instruction ${instruction}, recorded with the time and hauke.`,
               "Ended 1 session. Their open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each of those devices wipes its entries and unsent changes when it connects again, and opens at the start. Devices signed out before, as by a lock, keep their copy.",
             ],
             again: "AccountLookup.UnknownAccount",
-            counted: [
-              `Deleting ben on the school's instruction ${instruction} deletes it as "Konto löschen" does: its notebooks at 1 school, its 1 session, passkeys, Notfallkarte and keys. Check that the school that instructed is among its schools.`,
-              "It records the instruction, the time and hauke, not the account.",
-            ],
+            dryRun: {
+              failed: "LockoutsCommand.NotConfirmed",
+              asks: [
+                `Deleting ben on the school's instruction ${instruction} deletes it as "Konto löschen" does: its notebooks at 1 school, its 1 session, passkeys, Notfallkarte and keys.`,
+                "Match it against the instruction before --confirm:",
+                "  Schule: am-berg (Am Berg)",
+                "  Angemeldet am 02.09.2026",
+                "  Adresse: ja",
+                "The school that instructed must be among these. If it isn't, ask it again and delete nothing.",
+                "It records the instruction, the time and hauke, not the account.",
+              ],
+            },
+            pia: {
+              failed: "LockoutsCommand.NotConfirmed",
+              asks: [
+                `Deleting pia on the school's instruction ${instruction} deletes it as "Konto löschen" does: its notebooks at 0 schools, its 0 sessions, passkeys, Notfallkarte and keys.`,
+                "Match it against the instruction before --confirm:",
+                "  Schule: keine",
+                expect.stringMatching(/^ {2}Angemeldet am \d{2}\.\d{2}\.\d{4}$/u),
+                "  Adresse: nein",
+                "The account is at no school, so no instruction can name it. Ask the school again and delete nothing.",
+                "It records the instruction, the time and hauke, not the account.",
+              ],
+            },
             told: [laptop],
             why: { phone: Option.none(), laptop: Option.some("accountDeleted") },
             left: [{ account: 0, lock: 0, schools: 0 }],
