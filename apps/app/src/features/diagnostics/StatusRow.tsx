@@ -19,6 +19,8 @@ export interface StatusRowProps {
   readonly onPress?: (() => void) | undefined;
   /** The mark at the end of a row whose press does something else than open a screen. */
   readonly icon?: IconName | undefined;
+  /** What the press does, for a screen reader, when the icon says it only to the eye. */
+  readonly hint?: string | undefined;
   /** The title is a code someone may type off the screen, so it takes the monospaced face. */
   readonly code?: boolean;
   /** The first row of a card has no line above it. */
@@ -34,6 +36,7 @@ export function StatusRow({
   accent,
   onPress,
   icon,
+  hint,
   code = false,
   first = false,
 }: StatusRowProps) {
@@ -51,6 +54,7 @@ export function StatusRow({
       onPress={onPress}
       disabled={onPress === undefined}
       accessibilityRole={onPress === undefined ? undefined : "button"}
+      accessibilityHint={hint}
       style={({ pressed }) => [
         styles.row,
         { borderTopColor: color.hairline, borderTopWidth: first ? 0 : StyleSheet.hairlineWidth },

@@ -67,6 +67,7 @@ export function DiagnosticsScreen() {
               status="ok"
               accent={Tokens.subject.slate.fill}
               icon="copy"
+              hint="Kopiert die Konto-ID"
               onPress={() => copy(id)}
             />
           ),
