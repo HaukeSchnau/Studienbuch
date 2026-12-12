@@ -3,6 +3,7 @@ import { PanelWave } from "@stu/ui/PanelWave";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useKeptRows } from "@stu/ui/useKeptFocus";
 import type { ReactElement, ReactNode } from "react";
 import { FlatList, Platform, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -51,6 +52,7 @@ export function PanelScreen<A>({
   const { color } = Theme.useTheme();
   const insets = useSafeAreaInsets();
   const { overCanvas, onHeroEnd, onScroll } = useHeroCover(insets.top);
+  const kept = useKeptRows(rows?.data ?? [], (row, key) => rows?.keyOf(row) === key);
 
   return (
     <View style={[styles.screen, { backgroundColor: color.surface }]}>
@@ -58,6 +60,8 @@ export function PanelScreen<A>({
       {/* Overscroll above the header shows its blue. */}
       <View style={[styles.overscroll, { backgroundColor: color.panel }]} />
       <FlatList
+        ref={kept.ref}
+        onScrollToIndexFailed={kept.onScrollToIndexFailed}
         style={styles.screen}
         contentContainerStyle={[styles.grow, { backgroundColor: color.surface }]}
         // On iOS the content then ends above the tab bar, and starts below the status bar.

@@ -5,6 +5,7 @@ import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { TickedBox } from "@stu/ui/TickBox";
 import { Tokens } from "@stu/ui/Tokens";
+import { useKeptRows } from "@stu/ui/useKeptFocus";
 import { useLargeText } from "@stu/ui/useLargeText";
 import { useLayout } from "@stu/ui/useLayout";
 import { useLingeringOrder } from "@stu/ui/useLingeringOrder";
@@ -65,6 +66,8 @@ export function HomeworkPanel({
   const width = layout?.width ?? screen.width;
   const wide = width >= Tokens.layout.wideBreakpoint;
   const shown = useLingeringOrder(items ?? [], (item) => item.id, HomeworkItem.linger);
+  const grid = columns(shown);
+  const kept = useKeptRows(grid, (column, key) => column.some((item) => item.id === key));
 
   return (
     <View onLayout={onLayout} style={[styles.panel, { backgroundColor: color.panel }, style]}>
@@ -113,11 +116,19 @@ export function HomeworkPanel({
           </View>
         ) : (
           <FlatList
+            ref={kept.ref}
+            onScrollToIndexFailed={kept.onScrollToIndexFailed}
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.grid}
-            data={columns(shown)}
+            data={grid}
             keyExtractor={(column) => column[0].id}
+            // Every column is as wide as its cards, so the list knows where each one is.
+            getItemLayout={(_, index) => ({
+              length: narrowCard(width),
+              offset: inset + index * (narrowCard(width) + gap),
+              index,
+            })}
             renderItem={({ item: column }) => (
               <View style={styles.gridColumn}>
                 {column.map((item) => (
