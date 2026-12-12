@@ -14,6 +14,11 @@ export const lockout = pgTable(
     /** The operator's tag, such as an incident id (`Lockouts.Reason`). */
     reason: text("reason").notNull(),
     lockedAt: timestamp("locked_at", { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * The one way in the lock still admits (`Lockouts.Only`), or none. `only` itself is a word
+     * PostgreSQL reserves.
+     */
+    onlyWay: text("only_way"),
   },
   (table) => [
     foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(

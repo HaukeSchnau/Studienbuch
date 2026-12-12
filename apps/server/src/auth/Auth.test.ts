@@ -479,6 +479,42 @@ const accountOf = (token: string | undefined) =>
     Option.map(({ accountId }) => accountId),
   );
 
+/**
+ * Each sign-in's way, status, refusal code and whether its token signs in, in the order `found`
+ * names them.
+ */
+const signIns = (
+  found: Record<
+    string,
+    { readonly status: number; readonly json: unknown; readonly token?: string | undefined }
+  >,
+) =>
+  Effect.forEach(
+    Object.entries(found),
+    ([way, answer]) =>
+      Effect.map(accountOf(answer.token), (signedIn) => [
+        way,
+        answer.status,
+        Option.getOrNull(Option.map(decodeCodeOption(answer.json), ({ code }) => code)),
+        Option.isSome(signedIn),
+      ]),
+    { concurrency: 1 },
+  );
+
+/** A sign-in with the passkey `authenticator` holds, as "Mit Passkey anmelden" makes it. */
+const passkeySignIn = Effect.fnUntraced(function* (
+  authenticator: Effect.Success<typeof VirtualAuthenticator.make>,
+) {
+  const asked = yield* call("GET", "/passkey/generate-authenticate-options");
+
+  return yield* call("POST", "/passkey/verify-authentication", {
+    challenge: asked.challenge,
+    body: {
+      response: yield* authenticator.get(yield* decodeChallenge(asked.json), { verified: true }),
+    },
+  });
+});
+
 /** What the server keeps of an account without an address. */
 const kept = (account: Option.Option<string>) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) =>
@@ -1141,51 +1177,16 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             const ended = yield* Containment.lock(account, "incident-1");
             yield* Containment.lock((yield* userOf(waiting))?.id ?? "", "incident-1");
 
-            const passkey = Effect.gen(function* () {
-              const asked = yield* call("GET", "/passkey/generate-authenticate-options");
-
-              return yield* call("POST", "/passkey/verify-authentication", {
-                challenge: asked.challenge,
-                body: {
-                  response: yield* authenticator.get(yield* decodeChallenge(asked.json), {
-                    verified: true,
-                  }),
-                },
-              });
-            });
-
             const waysIn = Effect.all(
               {
                 password: call("POST", "/sign-in/email", { body: { email, password } }),
-                passkey,
+                passkey: passkeySignIn(authenticator),
                 card: call("POST", Accounts.cardSignInPath, { body: { login } }),
               },
               { concurrency: 1 },
             );
 
-            const answers = (
-              found: Record<
-                string,
-                {
-                  readonly status: number;
-                  readonly json: unknown;
-                  readonly token?: string | undefined;
-                }
-              >,
-            ) =>
-              Effect.forEach(
-                Object.entries(found),
-                ([way, answer]) =>
-                  Effect.map(accountOf(answer.token), (signedIn) => [
-                    way,
-                    answer.status,
-                    Option.getOrNull(Option.map(decodeCodeOption(answer.json), ({ code }) => code)),
-                    Option.isSome(signedIn),
-                  ]),
-                { concurrency: 1 },
-              );
-
-            const locked = yield* answers({
+            const locked = yield* signIns({
               ...(yield* waysIn),
               code: yield* call("POST", "/email-otp/verify-email", {
                 body: { email: waiting, otp: yield* codeFor(waiting), password },
@@ -1206,7 +1207,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 sessions,
                 old: yield* accountOf(token),
                 unlocked,
-                again: yield* answers(yield* waysIn),
+                again: yield* signIns(yield* waysIn),
               },
               {
                 ended: 1,
@@ -1224,6 +1225,123 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                   ["passkey", 200, null, true],
                   ["card", 200, null, true],
                 ],
+              },
+            );
+          }),
+      );
+
+      // After a stolen phone, the unlock admits a way only the student holds, so the student's
+      // device signs in and renews the key before the thief's password, passkey or card can.
+      it.effect(
+        "admits only the way an unlock names, and a new password from its session, until a plain unlock",
+        () =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const email = "lena.only@example.org";
+            const token = yield* signUp(email);
+            const account = (yield* userOf(email))?.id ?? "";
+
+            const register = Effect.gen(function* () {
+              const authenticator = yield* VirtualAuthenticator.make;
+              const offered = yield* call("GET", "/passkey/generate-register-options", { token });
+
+              const response = authenticator.create(yield* decodeChallenge(offered.json), {
+                verified: true,
+              });
+
+              yield* call("POST", "/passkey/verify-registration", {
+                token,
+                challenge: offered.challenge,
+                body: { response },
+              });
+
+              const [passkey] = yield* sql<{ readonly id: string }>`
+                select id from auth_passkey where "credentialID" = ${response.id}
+              `;
+
+              return { authenticator, id: passkey?.id ?? "no passkey" };
+            });
+
+            const own = yield* register;
+            const stolen = yield* register;
+            const login = loginOf(8);
+
+            yield* sql`
+              insert into auth_account (id, "accountId", "providerId", "userId")
+              values ('lena-only-card', ${yield* CardLogins.digest(login)}, ${CardLogins.provider}, ${account})
+            `;
+
+            // Another account, signed up and waiting for its code, which would sign it in.
+            const waiting = "tom.only@example.org";
+            const held = yield* reservation;
+
+            yield* call("POST", "/sign-up/email", {
+              body: { email: waiting, password, name: "" },
+              reservation: held,
+            });
+
+            const tom = (yield* userOf(waiting))?.id ?? "";
+            yield* Containment.lock(account, "incident-2");
+            yield* Containment.lock(tom, "incident-2");
+            yield* Lockouts.admitOnly(tom, "password");
+
+            const waysIn = Effect.all(
+              {
+                password: call("POST", "/sign-in/email", { body: { email, password } }),
+                own: passkeySignIn(own.authenticator),
+                stolen: passkeySignIn(stolen.authenticator),
+                card: call("POST", Accounts.cardSignInPath, { body: { login } }),
+              },
+              { concurrency: 1 },
+            );
+
+            const admitting = (only: typeof Lockouts.Only.Type) =>
+              Effect.andThen(Lockouts.admitOnly(account, only), Effect.flatMap(waysIn, signIns));
+
+            const card = yield* admitting("card");
+            const viaCard = yield* call("POST", Accounts.cardSignInPath, { body: { login } });
+
+            const changed = yield* call("POST", "/change-password", {
+              token: viaCard.token ?? "",
+              body: { currentPassword: password, newPassword: password },
+            });
+
+            const onlyPassword = yield* admitting("password");
+            const onlyOwn = yield* admitting(`passkey:${own.id}`);
+
+            const code = yield* signIns({
+              code: yield* call("POST", "/email-otp/verify-email", {
+                body: { email: waiting, otp: yield* codeFor(waiting), password },
+                reservation: held,
+              }),
+            });
+
+            yield* Lockouts.unlock(account);
+
+            const refused = (way: string) => [way, 403, Accounts.locked, false];
+            const admitted = (way: string) => [way, 200, null, true];
+
+            assert.deepStrictEqual(
+              {
+                card,
+                changed: [changed.status, yield* accountOf(changed.token)],
+                onlyPassword,
+                onlyOwn,
+                code,
+                unlocked: yield* signIns(yield* waysIn),
+              },
+              {
+                card: [refused("password"), refused("own"), refused("stolen"), admitted("card")],
+                changed: [200, Option.some(account)],
+                onlyPassword: [
+                  admitted("password"),
+                  refused("own"),
+                  refused("stolen"),
+                  refused("card"),
+                ],
+                onlyOwn: [refused("password"), admitted("own"), refused("stolen"), refused("card")],
+                code: [refused("code")],
+                unlocked: ["password", "own", "stolen", "card"].map(admitted),
               },
             );
           }),

@@ -5,6 +5,7 @@ import { TestCrypto } from "@stu/e2ee/testing";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import type * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -137,6 +138,17 @@ const outcome = <A, E extends { readonly _tag: string }, R>(attempt: Effect.Effe
       Effect.succeed(isInvalid(error) ? `${error._tag} ${error.reason}` : error._tag),
     ),
   );
+
+/** What each of two attempts answered, or why it failed (`DatabaseTesting.settled`). */
+const bothSettled = <
+  A,
+  E extends { readonly _tag: string },
+  B,
+  F extends { readonly _tag: string },
+>([one, other]: readonly [Exit.Exit<A, E>, Exit.Exit<B, F>]) => [
+  DatabaseTesting.settled(one),
+  DatabaseTesting.settled(other),
+];
 
 /** `WaysIn.remove` of nothing but what `removal` names. */
 const removing = (account: string, session: string, removal: Partial<WaysIn.Removal>) =>
@@ -555,6 +567,111 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
             sessions: [uta.browser],
             due: true,
             ben: [[ben], ["pk-ben"]],
+          });
+        }),
+    );
+
+    // Ria's phone was stolen, and she tells her school which device it was. The console removes it
+    // without a sign-in of hers, so it can't touch a passkey or the card (ADR 0043).
+    it.effect(
+      "an operator removes the devices a student names: each wipes at its next connection, and the renewal due leaves out their key and their passkey links",
+      () =>
+        Effect.gen(function* () {
+          const ria = yield* keyed("ria", 80);
+          const phone = yield* signedIn("ria", 1);
+          const laptop = yield* signedIn("ria", 2);
+          yield* passkeyRow("ria", "ria-pk", "cred");
+          yield* ria.add(ria.browser, yield* passkey("ria-prf", "cred", 81, ria.keys));
+          yield* ria.add(phone, yield* device("ria-phone", 82, ria.keys));
+          yield* ria.add(phone, yield* passkey("ria-prf-planted", "cred", 83, ria.keys));
+          yield* SchoolTesting.account("bo");
+          const bo = yield* signedIn("bo", 0);
+
+          const ended = yield* WaysIn.removeDevices("ria", [phone, laptop, phone]);
+          const { wrappers } = yield* KeyStore.state("ria", Option.some(ria.browser));
+
+          expect({
+            ended: ended.toSorted(),
+            why: [yield* Deletion.endedBy(phone), yield* Deletion.endedBy(laptop)],
+            sessions: yield* sessionIds("ria"),
+            due: yield* KeyStore.renewalDue("ria"),
+            drops: yield* KeyStore.dropsEndedLinks("ria"),
+            listed: wrappers.map(({ statement }) => statement.id),
+            passkeys: yield* passkeyIds("ria"),
+            again: yield* outcome(WaysIn.removeDevices("ria", [phone])),
+            others: yield* outcome(WaysIn.removeDevices("ria", [bo])),
+            bos: yield* sessionIds("bo"),
+          }).toEqual({
+            ended: [phone, laptop].toSorted(),
+            why: [Option.some("deviceRemoved"), Option.some("deviceRemoved")],
+            sessions: [ria.browser],
+            due: true,
+            drops: true,
+            listed: ["ria-device", "ria-prf"],
+            passkeys: ["ria-pk"],
+            again: "WaysIn.Gone",
+            others: "WaysIn.Gone",
+            bos: [bo],
+          });
+        }),
+    );
+
+    // The console removes the phone while the browser renews. Whichever waits for the other's lock,
+    // the phone ends up removed and gets no key it didn't have.
+    it.effect(
+      "an operator's removal waits for a renewal under way and makes the next one due, or the renewal waits for it and is refused",
+      () =>
+        Effect.gen(function* () {
+          const race = (account: string, fill: number, consoleFirst: boolean) =>
+            Effect.gen(function* () {
+              const keyedAccount = yield* keyed(account, fill);
+              const phone = yield* signedIn(account, 1);
+              const own = yield* device(`${account}-phone`, fill + 1, keyedAccount.keys);
+              yield* keyedAccount.add(phone, own);
+
+              // A password change made a renewal due, and the browser is about to renew.
+              yield* KeyStore.removed(account);
+              const browser = Option.some(keyedAccount.browser);
+              const { wrappers } = yield* KeyStore.state(account, browser);
+              const renewed = yield* keeping(keyedAccount, wrappers, []);
+
+              const renewing = Effect.as(
+                KeyStore.rotateKept(account, keyedAccount.browser, renewed.rotation),
+                "renewed",
+              );
+
+              const removing = Effect.as(WaysIn.removeDevices(account, [phone]), "removed");
+
+              const held = AccountLock.hold(account, "update");
+
+              const settled = consoleFirst
+                ? bothSettled(yield* DatabaseTesting.behind(held, removing, renewing))
+                : bothSettled(yield* DatabaseTesting.behind(held, renewing, removing));
+
+              return {
+                settled,
+                generation: (yield* KeyStore.state(account, Option.none())).records.length - 1,
+                due: yield* KeyStore.renewalDue(account),
+                why: yield* Deletion.endedBy(phone),
+              };
+            });
+
+          expect({
+            renewalFirst: yield* race("pia", 90, false),
+            consoleFirst: yield* race("rob", 95, true),
+          }).toEqual({
+            renewalFirst: {
+              settled: ["renewed", "removed"],
+              generation: 1,
+              due: true,
+              why: Option.some("deviceRemoved"),
+            },
+            consoleFirst: {
+              settled: ["removed", "Keys.Stale"],
+              generation: 0,
+              due: true,
+              why: Option.some("deviceRemoved"),
+            },
           });
         }),
     );

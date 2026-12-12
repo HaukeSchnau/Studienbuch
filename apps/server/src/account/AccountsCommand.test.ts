@@ -6,19 +6,25 @@ import { Postgres18 } from "@stu/sync/testing";
 import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import * as TestConsole from "effect/testing/TestConsole";
+import { Sessions } from "../auth/Sessions.ts";
 import { KeyStore } from "../keys/KeyStore.ts";
 import { Containment } from "./Containment.ts";
+import { Deletion } from "./Deletion.ts";
 import { KeyStoreTesting } from "../keys/KeyStoreTesting.ts";
 import { Access } from "../school/Access.ts";
 import { SchoolTesting } from "../school/SchoolTesting.ts";
 import { AccountLookupTesting } from "./AccountLookupTesting.ts";
 import { AccountsCommand } from "./AccountsCommand.ts";
 
-const { cardFrom, firstDevice, loginOf, passkey, signedIn, withoutAddress } = KeyStoreTesting;
+const { cardFrom, device, firstDevice, loginOf, passkey, signedIn, withoutAddress } =
+  KeyStoreTesting;
 
 /** `console accounts <args>`, with `stdin` as its standard input. */
 const cli = (args: ReadonlyArray<string>, stdin = "") =>
@@ -238,6 +244,139 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
               "account   demo-ben  created 2026-08-01T06:00:00.000Z  address confirmed  password no",
               "lock      none",
               "activity  never deleted (demo account)",
+            ],
+          });
+        }),
+    );
+
+    // incident-response.md's containment: Ida's phone was stolen, and she names it via her school.
+    // She has no address, so her Notfallkarte signs in.
+    it.effect(
+      "removes the device a student names and tells the serving process, locks, unlocks for one way in, and locks every way again",
+      () =>
+        Effect.gen(function* () {
+          yield* withoutAddress("ida");
+          const browser = yield* signedIn("ida", 0);
+          const phone = yield* signedIn("ida", 1);
+          const ida = yield* keyed("ida", browser, 30);
+          yield* passkeyRow("ida", "ida-pk", "cred-ida", "2026-10-01T10:00:00Z");
+          yield* ida.add(browser, yield* passkey("ida-prf", "cred-ida", 31, ida.keys));
+          yield* ida.add(phone, yield* device("ida-phone", 32, ida.keys));
+          yield* ida.add(phone, yield* passkey("ida-prf-planted", "cred-ida", 33, ida.keys));
+          yield* ida.add(
+            browser,
+            yield* cardFrom("ida-card", 34, ida.keys),
+            Option.some(loginOf(34)),
+          );
+
+          const told = yield* Effect.forkChild(
+            Stream.runCollect(Stream.take(yield* Sessions.listen, 1)),
+            { startImmediately: true },
+          );
+
+          const timeless = (line: string) =>
+            line.replaceAll(/\d{4}-\d\d-\d\dT[\d:.]+Z/gu, "<time>");
+
+          /** What `args` print, each time as `<time>`, or the tag they fail with. */
+          const step = (args: ReadonlyArray<string>) =>
+            Effect.map(run(args), (printed) =>
+              Predicate.isString(printed) ? printed : printed.map(timeless),
+            );
+
+          // Its sessions, lock and keys, as `accounts show` prints them.
+          const shown = Effect.map(step(["show", "--account", "ida"]), (lines) =>
+            Predicate.isString(lines)
+              ? lines
+              : lines.filter((line) => /^(?:lock|sessions|keys) /u.test(line)),
+          );
+
+          const steps = {
+            removeCounted: yield* step(["remove", "--account", "ida", "--session", phone]),
+            notIts: yield* step(["remove", "--account", "ida", "--session", "ben-0", "--confirm"]),
+            removed: yield* step(["remove", "--account", "ida", "--session", phone, "--confirm"]),
+            removedAgain: yield* step(["remove", "--account", "ida", "--session", phone]),
+            afterRemove: yield* shown,
+            locked: yield* step(["lock", "--account", "ida", "--reason", "inc-3", "--confirm"]),
+            notItsWay: [
+              yield* step(["unlock", "--account", "ida", "--only", "passkey:pk-thief"]),
+              yield* step(["unlock", "--account", "ida", "--only", "password"]),
+            ],
+            noSuchWay: yield* step(["unlock", "--account", "ida", "--only", "fingerprint"]),
+            onlyCounted: yield* step(["unlock", "--account", "ida", "--only", "card"]),
+            onlyCard: yield* step(["unlock", "--account", "ida", "--only", "card", "--confirm"]),
+            onlyPasskey: yield* step([
+              "unlock",
+              "--account",
+              "ida",
+              "--only",
+              "passkey:ida-pk",
+              "--confirm",
+            ]),
+            afterOnly: yield* shown,
+            lockedAgain: yield* step([
+              "lock",
+              "--account",
+              "ida",
+              "--reason",
+              "inc-3",
+              "--confirm",
+            ]),
+            afterLockAgain: yield* shown,
+          };
+
+          expect({
+            ...steps,
+            told: [...(yield* Fiber.join(told))],
+            why: yield* Deletion.endedBy(phone),
+            // What the dry runs said, which only the console shows.
+            counted: (yield* TestConsole.logLines)
+              .flatMap((line) => String(line).split("\n"))
+              .filter((line) => /^(?:Removing|Unlocking) /u.test(line))
+              .map(timeless),
+          }).toEqual({
+            removeCounted: "LockoutsCommand.NotConfirmed",
+            notIts: "LockoutsCommand.NotItsSession",
+            removed: [
+              `Removed 1 device of ida (${phone}).`,
+              "Their open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each wipes its entries and unsent changes when it connects again, and says it was removed from the account.",
+              "Its key renewal is due. The first of its other devices that holds the key renews it, leaving out the removed devices and the passkey links of sessions that ended. Until then its encrypted changes wait.",
+            ],
+            removedAgain: "LockoutsCommand.NotItsSession",
+            afterRemove: [
+              "lock      none",
+              "sessions  1",
+              "keys      generation 0  renewal due (drops ended links)  listed: device 1, passkey links 1, card 1",
+            ],
+            locked: expect.any(Array),
+            notItsWay: ["LockoutsCommand.NotItsWay", "LockoutsCommand.NotItsWay"],
+            noSuchWay: "ShowHelp",
+            onlyCounted: "LockoutsCommand.NotConfirmed",
+            onlyCard: [
+              "ida now signs in only with its Notfallkarte; every other way in still refuses.",
+              'The first of its devices that signs in this way and holds the key renews it. Once `accounts show` prints no renewal due and the student has checked "Geräte und Schlüssel", run `accounts unlock` without --only.',
+            ],
+            onlyPasskey: [
+              "ida now signs in only with passkey:ida-pk; every other way in still refuses.",
+              'The first of its devices that signs in this way and holds the key renews it. Once `accounts show` prints no renewal due and the student has checked "Geräte und Schlüssel", run `accounts unlock` without --only.',
+            ],
+            afterOnly: [
+              "lock      since <time>, reason inc-3, only passkey:ida-pk",
+              "sessions  0",
+              "keys      generation 0  renewal due (drops ended links)  listed: device 0, passkey links 0, card 1",
+            ],
+            lockedAgain: expect.arrayContaining([
+              "ida is locked already, since <time>, reason inc-3, only passkey:ida-pk.",
+            ]),
+            afterLockAgain: [
+              "lock      since <time>, reason inc-3",
+              "sessions  0",
+              "keys      generation 0  renewal due (drops ended links)  listed: device 0, passkey links 0, card 1",
+            ],
+            told: [phone],
+            why: Option.some("deviceRemoved"),
+            counted: [
+              `Removing 1 device of ida (${phone}) signs each out, wipes it at its next connection, and makes its key renewal due. Its passkeys and Notfallkarte stay.`,
+              "Unlocking ida, locked since <time>, reason inc-3, lets only its Notfallkarte sign in, until `accounts unlock` without --only. Admit it only if no photo or file of the card was on a lost device.",
             ],
           });
         }),

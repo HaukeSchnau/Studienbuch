@@ -21,6 +21,7 @@ import { FreshSignIn } from "../auth/FreshSignIn.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { KeyStore } from "../keys/KeyStore.ts";
 import { Receipts } from "../keys/Receipts.ts";
+import { AccountLock } from "./AccountLock.ts";
 import { Deletion } from "./Deletion.ts";
 
 export * as WaysIn from "./WaysIn.ts";
@@ -189,6 +190,21 @@ const isLastWayIn = Effect.fn("WaysIn.isLastWayIn")(function* (
 });
 
 /**
+ * The named sessions of the account that live, with their tokens' SHA-256, which a renewal due
+ * keeps. Held, so a sign-out or a passkey sign-in on Better Auth's pool waits for the removal.
+ */
+const held = Effect.fn("WaysIn.held")(function* (account: string, sessions: ReadonlyArray<string>) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql<{ readonly id: string; readonly hash: string }>`
+    select id, encode(sha256(convert_to(token, 'UTF8')), 'hex') as hash from auth_session
+    where "userId" = ${account} and id = any(${sessions}::text[]) and "expiresAt" > now()
+    order by id
+    for update
+  `;
+});
+
+/**
  * Removes ways in for the caller's fresh `session` in one transaction: the account's lock, the
  * removal's deletes, then the renewal (`KeyStore.renew`), so a refused renewal rolls all back.
  * Answers the sessions that ended, which the caller tells the resolver after the commit, and the
@@ -224,13 +240,7 @@ export const remove = Effect.fn("WaysIn.remove")(function* (
 
       if (!(yield* FreshSignIn.isFresh(account, session))) return yield* Keys.NotFresh.make();
 
-      // Held, so a sign-out or a passkey sign-in on Better Auth's pool waits for the removal.
-      const live = yield* sql<{ readonly id: string; readonly hash: string }>`
-        select id, encode(sha256(convert_to(token, 'UTF8')), 'hex') as hash from auth_session
-        where "userId" = ${account} and id = any(${sessions}::text[]) and "expiresAt" > now()
-        order by id
-        for update
-      `;
+      const live = yield* held(account, sessions);
 
       const found = yield* sql<{ readonly id: string }>`
         select id from auth_passkey
@@ -293,6 +303,39 @@ export const remove = Effect.fn("WaysIn.remove")(function* (
       );
 
       return { ended, kept: Option.some(kept) };
+    }),
+  );
+});
+
+/**
+ * Removes devices the student named to an operator (`Containment.removeDevices`), as `remove`
+ * removes them without a renewal, but under the account's lock alone: the console has no session.
+ * So it never removes a passkey or the card (ADR 0043), and its renewal due drops the passkey links
+ * of ended sessions, as the console's other containment does (ADR 0047). Answers the ended ids.
+ */
+export const removeDevices = Effect.fn("WaysIn.removeDevices")(function* (
+  account: string,
+  sessions: ReadonlyArray<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const named = [...new Set(sessions)];
+
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* AccountLock.hold(account, "update");
+      const live = yield* held(account, named);
+
+      if (live.length !== named.length) return yield* Api.Gone.make();
+
+      const ended = yield* Deletion.endSessions(account, "deviceRemoved", Option.some(named));
+
+      yield* KeyStore.removed(
+        account,
+        live.map((each) => each.hash),
+        true,
+      );
+
+      return ended;
     }),
   );
 });

@@ -27,6 +27,7 @@ import * as RpcClient from "effect/rpc/RpcClient";
 import { hashPassword } from "better-auth/crypto";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Auth } from "../auth/Auth.ts";
+import { Lockouts } from "../auth/Lockouts.ts";
 import { Containment } from "../account/Containment.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { Database } from "../infra/database/Database.ts";
@@ -478,12 +479,19 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
           // An operator locked Tom's account, so the persona's button signs nobody in either.
           yield* Containment.lock("demo-tom", "incident-1");
           const locked = yield* Effect.flip(client["Demo.signIn"]({ persona: "tom" }));
+          // The button signs in by none of the ways an unlock can admit alone.
+          yield* Lockouts.admitOnly("demo-tom", "password");
+          const onlyPassword = yield* Effect.flip(client["Demo.signIn"]({ persona: "tom" }));
 
           const [toms] = yield* sql<{ readonly count: number }>`
             select count(*)::int as count from auth_session where "userId" = 'demo-tom'
           `;
 
-          expect([locked._tag, toms?.count]).toEqual(["Demo.Locked", 0]);
+          expect([locked._tag, onlyPassword._tag, toms?.count]).toEqual([
+            "Demo.Locked",
+            "Demo.Locked",
+            0,
+          ]);
         }),
     );
   });

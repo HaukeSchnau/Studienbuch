@@ -46,6 +46,13 @@ export const deletionText = (deletion: Deletion) =>
     ? "never deleted (demo account)"
     : `deletion ${CivilTime.format(deletion.deletion)}, mail ${deletion.mail}`;
 
+/** "since 2026-12-12T21:04:00.000Z, reason inc-1", with ", only card" while it admits one way. */
+export const lockText = ({ lockedAt, reason, only }: Lockouts.Lockout) =>
+  [
+    `since ${DateTime.formatIso(lockedAt)}, reason ${reason}`,
+    ...Option.toArray(Option.map(only, (way) => `only ${way}`)),
+  ].join(", ");
+
 /** Everything `accounts show` prints about an account. */
 export interface Report {
   readonly account: AccountLookup.Account;
@@ -137,8 +144,7 @@ export const lines = (report: Report): ReadonlyArray<string> => {
     ].join("  "),
     Option.match(report.lock, {
       onNone: () => "lock      none",
-      onSome: ({ lockedAt, reason }) =>
-        `lock      since ${DateTime.formatIso(lockedAt)}, reason ${reason}`,
+      onSome: (lockout) => `lock      ${lockText(lockout)}`,
     }),
     Option.match(report.deletion, {
       // The lookup found the account, so only a deletion since then leaves no standing.
