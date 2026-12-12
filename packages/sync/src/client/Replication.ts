@@ -664,22 +664,24 @@ export const make = (device: Device) => {
 
         // The server took nothing after `last`, so what the push sent of those seals again.
         const unsent = last !== null && !parted && (yield* Outbox.forgetSealedAfter(last));
-        // Once every command of a client id taken back settled, the rest goes back to the id held
-        // before at its own ids, if it waits whole, so a backup holding them meets the count.
-        const [left] = yield* Outbox.after(0, 1);
 
-        const back =
-          meta.returnTo !== null &&
-          meta.resumeThrough !== null &&
-          (left === undefined || left.mutationId > meta.resumeThrough)
-            ? meta.returnTo
-            : null;
+        // Once every command of a client id taken back settled, the rest goes back to the id held
+        // before at its own ids, so a backup holding them meets the count. Those the server holds
+        // another command for go first, under a new id of their own, and the return waits for them.
+        const returnTo = meta.resumeThrough === null ? null : meta.returnTo;
+
+        const kept =
+          meta.resumeThrough === null ? 0 : yield* Outbox.waitingThrough(meta.resumeThrough);
 
         const renumbered = parted
           ? Option.some(
-              yield* back === null ? renumberTo(to) : renumberTo(back.clientId, [], back.after),
+              yield* returnTo === null || kept > 0
+                ? renumberTo(to)
+                : renumberTo(returnTo.clientId, [], returnTo.after),
             )
           : Option.none();
+
+        if (parted && returnTo !== null && kept > 0) yield* Outbox.resumeThrough(kept, returnTo);
 
         const refused = Option.exists(settled, (each) => each.refused.length > 0);
 

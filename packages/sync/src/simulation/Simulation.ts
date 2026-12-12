@@ -1439,14 +1439,26 @@ export const run = (workload: Workload) =>
           forgedIds.delete(on.id);
           yield* dropLost(on, "device");
 
-          // A Seal the backup holds unsealed under an id the server used may be what the old copy
-          // sealed and sent. Sealed again it has other bytes, so it may run once more (ADR 0042).
-          for (const command of yield* on.sql(Outbox.pending).pipe(Effect.orDie)) {
-            if (command.mode !== "Seal" || command.sealed !== null || command.mutationId > held) {
-              continue;
-            }
+          // A Seal the backup holds unsealed may be what the old copy sealed and sent, under an id
+          // the server used or one the device goes back to after a restore. Sealed again it has
+          // other bytes, so it may run once more (ADR 0042).
+          const mine = clientIds.get(on.id) ?? new Set<string>();
 
-            allowOnce(on.id, yield* Invariants.commandKey(command));
+          const applied = new Set(
+            yield* Effect.forEach(
+              (yield* world.server(Invariants.entries)).filter(
+                (entry) => mine.has(entry.client_id) && entry.reason === null,
+              ),
+              Invariants.entryKey,
+              { concurrency: 1 },
+            ),
+          );
+
+          for (const command of yield* on.sql(Outbox.pending).pipe(Effect.orDie)) {
+            if (command.mode !== "Seal" || command.sealed !== null) continue;
+            const key = yield* Invariants.commandKey(command);
+
+            if (command.mutationId <= held || applied.has(key)) allowOnce(on.id, key);
           }
 
           return "restored the backup";

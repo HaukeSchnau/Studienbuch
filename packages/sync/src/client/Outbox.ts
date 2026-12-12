@@ -264,6 +264,17 @@ export const waiting = Effect.gen(function* () {
   return row?.count ?? 0;
 });
 
+/** How many waiting commands have a mutation id up to `mutationId`. */
+export const waitingThrough = Effect.fnUntraced(function* (mutationId: number) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql<{ readonly count: number }>`
+    select count(*) as count from sync_outbox where mutation_id <= ${mutationId}
+  `;
+
+  return row?.count ?? 0;
+});
+
 export const rejected = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 

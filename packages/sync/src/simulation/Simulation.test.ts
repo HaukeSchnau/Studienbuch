@@ -1033,6 +1033,45 @@ const cases = {
       Simulation.Sync.make({ device: "b" }),
     ],
   },
+  // As above, but a is locked through the server's restore, so the note it takes the old id back
+  // for waits unsealed while a backs up again. Restored later, that backup seals the note again,
+  // which the server holds under the old id already: the note alone takes a new id, and the
+  // commands after it still go back to the id held before, where the server counts them.
+  "a command taken back that meets another under its id leaves the rest to the id held before": {
+    seed: 301,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-ma" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Lock.make({ device: "a" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-bio"] }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Unlock.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-bio"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.RestoreEarlier.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.RestoreEarlier.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+  },
 } satisfies Record<string, Case>;
 
 /** One small case, a test of its own, so a slow machine times out no other and a failure hides none. */
