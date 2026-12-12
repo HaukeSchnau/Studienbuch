@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { Protocol } from "../protocol/Protocol.ts";
+import { Protocol } from "../protocol/Protocol.ts";
 import { Postgres18 } from "../testing/Postgres18.ts";
 import { Tx } from "../transaction/Tx.ts";
 import { Fixture } from "../testing/Fixture.ts";
@@ -23,13 +23,14 @@ const pull = (
     readonly limit?: number;
     readonly settledMutationId?: number;
     readonly syncEpoch?: string;
+    readonly protocol?: number;
   } = {},
 ) =>
   Effect.flatMap(Pull.Service, (service) =>
     service.pull(account, {
       clientId: `${account}-client`,
       syncEpoch: options.syncEpoch ?? null,
-      contract,
+      contract: { ...contract, protocol: options.protocol ?? contract.protocol },
       cursors,
       settledMutationId: options.settledMutationId ?? 0,
       limit: options.limit ?? 1000,
@@ -62,6 +63,9 @@ describe.skipIf(Postgres18.socket === null)("Pull on PostgreSQL 18", () => {
             yield* spaces.create(space, Fixture.School);
             yield* spaces.addMember(space, account, "reader");
           }
+
+          // A sealed space, which pages after the others.
+          yield* sql`update space set key_epoch = 0 where id = ${Arr.getUnsafe(ids, 0)}`;
 
           for (const [index, { space, rows, deletes }] of commits.entries()) {
             const id = Arr.getUnsafe(ids, space);
@@ -165,6 +169,54 @@ describe.skipIf(Postgres18.socket === null)("Pull on PostgreSQL 18", () => {
           }
         }),
       { arbitrary: { runs: 25 } },
+    );
+
+    it.effect("a new device's first page holds the school, before the notebook that fills it", () =>
+      Effect.gen(function* () {
+        const spaces = yield* Spaces.Service;
+        const writer = yield* SyncWriter.Service;
+        const sql = yield* SqlClient.SqlClient;
+        const account = "order-account";
+        // A notebook's random id sorts before the school's as often as not.
+        const notebook = "order-a-notebook";
+        const school = "order-b-school";
+
+        yield* spaces.create(school, Fixture.School);
+        yield* spaces.create(notebook, Fixture.Notebook);
+        yield* spaces.addMember(school, account, "reader");
+        yield* spaces.addMember(notebook, account, "owner");
+        yield* sql`update space set key_epoch = 0 where id = ${notebook}`;
+
+        const lesson = (space: string, id: string) =>
+          writer.write(
+            space,
+            [Fixture.Lesson],
+            Effect.flatMap(Tx.Service, (tx) =>
+              tx.put(Fixture.Lesson, space, id, { room: "A", day: "mon" }),
+            ),
+          );
+
+        for (const id of ["n1", "n2", "n3", "n4"]) yield* lesson(notebook, id);
+        yield* lesson(school, "s1");
+
+        const pages = yield* Effect.forEach(
+          [Protocol.readableFirst, Protocol.readableFirst - 1],
+          (protocol) => pull(account, [], { limit: 3, protocol }),
+          { concurrency: 1 },
+        );
+
+        // An older client opens once the school's rows arrive, so they still come after its notebook.
+        expect(
+          pages.map((page) => page.patches.map((patch) => [patch.space, patch.ops.length])),
+        ).toEqual([
+          [
+            [school, 1],
+            [notebook, 2],
+          ],
+          [[notebook, 3]],
+        ]);
+        expect(pages[0]?.spaces.map((space) => space.id)).toEqual([notebook, school]);
+      }),
     );
 
     it.effect(
