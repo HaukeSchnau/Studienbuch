@@ -79,8 +79,9 @@ const signOutUrl = new URL(`${Accounts.path}/sign-out`, window.location.origin).
 /** How many sign-outs this page sent: the browser lists every request it finished. */
 const signOutsSent = () => performance.getEntriesByName(signOutUrl).length;
 
-/** Closes the tab, as far as the page can tell: `pagehide` for a page that won't come back. */
-const leave = () => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+/** Closes the tab, or leaves the page for Back when `persisted`, as far as the page can tell. */
+const leave = (persisted = false) =>
+  window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted }));
 
 /** Renders the guard once `AccountState.current` names the account the device holds. */
 const guard = (registry: AtomRegistry.AtomRegistry) =>
@@ -210,8 +211,11 @@ it.effect("ends a public computer's session on the server when its tab closes", 
     yield* write();
     yield* Effect.promise(() => expect.poll(asksBeforeLeaving).toBe(true));
     leave();
-
     yield* Effect.promise(() => expect.poll(signOutsSent).toBe(1));
+
+    // A page the browser keeps for Back would let the next person reopen it, so it ends too.
+    leave(true);
+    yield* Effect.promise(() => expect.poll(signOutsSent).toBe(2));
     yield* signOut(registry, "leaving-lena");
   }).pipe(Effect.scoped),
 );
