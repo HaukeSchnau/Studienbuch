@@ -22,6 +22,7 @@ import { Sessions } from "../auth/Sessions.ts";
 import { DemoSchool } from "../demo/DemoSchool.ts";
 import { Lease } from "../import/Lease.ts";
 import { Database } from "../infra/database/Database.ts";
+import { AccessCodes } from "./AccessCodes.ts";
 import { ProcessingAgreement } from "./ProcessingAgreement.ts";
 import { Schools } from "./Schools.ts";
 
@@ -279,8 +280,9 @@ export const record = Effect.fn("SchoolExit.record")(function* (
 });
 
 /**
- * Takes the school's exit back until its deletion starts, so its codes admit again and its
- * devices drop the day. Answers whether one was on record.
+ * Takes the school's exit back until its deletion starts, so its codes admit again, the sign-ups
+ * confirmed during it are admitted (`AccessCodes.admitKept`), and its devices drop the day. Answers
+ * whether one was on record.
  */
 export const cancel = Effect.fn("SchoolExit.cancel")(function* (school: School.Id) {
   const sql = yield* SqlClient.SqlClient;
@@ -296,6 +298,7 @@ export const cancel = Effect.fn("SchoolExit.cancel")(function* (school: School.I
       if (before.value.deletingSince !== null) return yield* Deleting.make({ school });
 
       yield* sql`delete from school_exit where school_id = ${school}`;
+      yield* AccessCodes.admitKept(school);
       yield* setEnd(school, Option.none());
 
       return true;
@@ -820,7 +823,7 @@ export const letter = Effect.fn("SchoolExit.letter")(function* (exit: Exit, hand
       `- Protokolleinträge von Konten, die an einer anderen Schule bleiben, mit Kennungen, Größen und Prüfsummen, ohne lesbare Angaben, bis spätestens ${after(Compaction.commandDays)}`,
       `- Datensicherungen, bis ${after(lasting.backups)}. Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut.`,
       "- Protokolle unseres E-Mail-Dienstleisters über frühere E-Mails an Konten, nach dessen Aufbewahrungsfrist",
-      "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte gelöschter Konten entfernen sie, sobald sie sich wieder verbinden. Die übrigen Kopien sind nicht in unserem Besitz.",
+      "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte, die bei der Löschung noch angemeldet sind, entfernen sie, sobald sie sich wieder verbinden. Die übrigen Kopien sind nicht in unserem Besitz.",
       `- ${handedOver ? "dieser Nachweis und die Aufzeichnungen über die Herausgabe (Zeitpunkt, Prüfsumme, Weisung)" : "dieser Nachweis, mit Daten und Zahlen"}, ohne Daten über Schülerinnen und Schüler, bis 31.12.${deleted.date.year + recordYears}`,
       "",
       "Hauke Schnau, Geschäftsführer",

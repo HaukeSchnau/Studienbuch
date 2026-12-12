@@ -7,6 +7,7 @@ import m0003 from "./20261211013724_pin/migration.sql";
 import m0004 from "./20261211214751_views_from_code/migration.sql";
 import m0005 from "./20261212015413_kept_boxes/migration.sql";
 import m0006 from "./20261212064306_earlier_commands/migration.sql";
+import m0007 from "./20261212090907_rejoin_hold/migration.sql";
 
 export default {
   migrations: {
@@ -17,5 +18,6 @@ export default {
     "20261211214751_views_from_code": m0004,
     "20261212015413_kept_boxes": m0005,
     "20261212064306_earlier_commands": m0006,
+    "20261212090907_rejoin_hold": m0007,
   },
 };

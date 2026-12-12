@@ -1,8 +1,8 @@
 /**
- * "Geräte und Schlüssel" on the server: every way into an account, and removing some of them with
- * the renewal of the root key in one transaction (ADR 0043). Only a removal that renews deletes a
- * passkey or the card, so a sign-in without the key can't strip the account of its ways back to the
- * notebook, and the renewal seals to exactly the list the student confirmed.
+ * "Geräte und Schlüssel" on the server: every way into an account, and removing some or none of
+ * them with the renewal of the root key in one transaction (ADR 0043, 0048). Only a removal that
+ * renews deletes a passkey or the card, so a sign-in without the key can't strip the account of
+ * its ways back to the notebook, and the renewal seals to exactly the list the student confirmed.
  */
 import { Devices } from "@stu/api/Devices";
 import { Keys } from "@stu/api/Keys";
@@ -206,9 +206,9 @@ const held = Effect.fn("WaysIn.held")(function* (account: string, sessions: Read
 
 /**
  * Removes ways in for the caller's fresh `session` in one transaction: the account's lock, the
- * removal's deletes, then the renewal (`KeyStore.renew`), so a refused renewal rolls all back.
- * Answers the sessions that ended, which the caller tells the resolver after the commit, and the
- * renewal as the server keeps it.
+ * removal's deletes, then the renewal (`KeyStore.renew`), so a refused renewal rolls all back. With
+ * a rotation it may name nothing, and then only renews. Answers the sessions that ended, which the
+ * caller tells the resolver after the commit, and the renewal as the server keeps it.
  */
 export const remove = Effect.fn("WaysIn.remove")(function* (
   account: string,
@@ -220,11 +220,12 @@ export const remove = Effect.fn("WaysIn.remove")(function* (
   const chosen = [...new Set(removal.passkeys)];
 
   // A device leaves by signing out, which asks about its unsent changes first. Only a device that
-  // holds the key, and so renews in the same call, removes a way back to the notebook.
+  // holds the key, and so renews in the same call, removes a way back to the notebook, or nothing:
+  // one that rejoined the account's chain renews once the student kept every way in (ADR 0048).
   if (
     sessions.includes(session) ||
-    (sessions.length === 0 && chosen.length === 0 && !removal.card) ||
-    (Option.isNone(removal.rotation) && (chosen.length > 0 || removal.card))
+    (Option.isNone(removal.rotation) &&
+      (sessions.length === 0 || chosen.length > 0 || removal.card))
   ) {
     return yield* Keys.Invalid.make({ reason: "removal" });
   }
