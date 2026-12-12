@@ -1,9 +1,13 @@
 import { Tokens } from "@stu/ui/Tokens";
 
-import { useCopy } from "../../infra/device/clipboard.ts";
+import { useCopy } from "../../infra/device/copy.ts";
 import { StatusRow } from "./StatusRow.tsx";
 
-const outcomeText = { copied: "Kopiert", failed: "Kopieren hat nicht geklappt" } as const;
+const outcomeText = {
+  pending: "",
+  copied: "Kopiert",
+  failed: "Kopieren hat nicht geklappt",
+} as const;
 
 /** Diagnose's Konto-ID, which a press copies, so a student can pass it on to the school. */
 export function AccountIdRow({ id }: { readonly id: string }) {
