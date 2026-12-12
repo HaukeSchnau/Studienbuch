@@ -1,17 +1,40 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as PgClient from "@effect/sql-pg/PgClient";
+import { WebUntisClient } from "@schnau/webuntis-api";
 import { describe, expect, layer } from "@effect/vitest";
-import { CivilTime, School, SchoolEnd, Studienbuch } from "@stu/core";
-import { Pull } from "@stu/sync/server";
+import { CivilTime, Enrollment, School, SchoolEnd, Studienbuch, Term } from "@stu/core";
+import { CryptoSuite } from "@stu/e2ee";
+import { Command as SyncCommand } from "@stu/sync";
+import { Listener, Ports, Pull, Push, SyncServer } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Command from "effect/cli/Command";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
+import * as Stream from "effect/Stream";
 import * as TestConsole from "effect/testing/TestConsole";
+import { Deletion } from "../account/Deletion.ts";
+import { Sessions } from "../auth/Sessions.ts";
 import { DemoSchool } from "../demo/DemoSchool.ts";
+import { TinySchool } from "../import/evaluation/TinySchool.ts";
+import { Export } from "../import/corpus/Export.ts";
+import { ImportRun } from "../import/ImportRun.ts";
+import { ImportTesting } from "../import/ImportTesting.ts";
+import { Lease } from "../import/Lease.ts";
+import { RetentionSweep } from "../import/RetentionSweep.ts";
+import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
+import { Gitea } from "../infra/gitea/Gitea.ts";
+import { RecordedWebUntis } from "../infra/webuntis/RecordedWebUntis.ts";
+import { Sync } from "../sync/Sync.ts";
 import { Access } from "./Access.ts";
+import { AccessCodes } from "./AccessCodes.ts";
 import { ProcessingAgreement } from "./ProcessingAgreement.ts";
 import { SchoolCommand } from "./SchoolCommand.ts";
 import { SchoolExit } from "./SchoolExit.ts";
@@ -183,6 +206,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit on PostgreSQL 18", () =>
                 "  instructed on: 2027-06-15",
                 "  ends on: 2027-07-31",
                 "  AVV signed on: 2027-01-15",
+                "  exported: no archive yet",
                 "  deleting since: not started",
               ].join("\n"),
               first: [`${school} ${school} 2027-07-31`],
@@ -287,4 +311,627 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit on PostgreSQL 18", () =>
       );
     },
   );
+});
+
+/** Runs `effect` at 09:00 in Germany on `day`, on the live clock moved there. */
+const on = (day: string) => ImportTesting.at(DateTime.makeUnsafe(`${day}T08:00:00Z`));
+
+/** The fixture's exit: instructed on the invented school's Monday, deleted 30 days later. */
+const instructedOn = "2026-11-02";
+const endsOn = "2026-12-02";
+
+/** The school's nightly import as beta runs it, over the invented school's recorded reads. */
+const imported = (school: School.Id) =>
+  ImportRun.run({
+    profile: { ...TinySchool.profile, id: school },
+    nightly: true,
+    maximum: 350,
+    source: () =>
+      Layer.effect(WebUntisClient)(
+        Effect.map(
+          RecordedWebUntis.make(TinySchool.corpus.reads, { asOf: ImportTesting.morning }),
+          ({ client }) => client,
+        ),
+      ),
+  });
+
+/**
+ * A school with its exit recorded, and `other`, which stays. Lena reads only the school, Tom both;
+ * his phone's command log holds a Kurswahl at each, one from before the log named spaces, and a
+ * sealed write. `withImport` runs the school's import; else it has one course and the import's row.
+ */
+const leaving = Effect.fn("SchoolExitTest.leaving")(function* (tag: string, withImport: boolean) {
+  const sql = yield* SqlClient.SqlClient;
+  const school = School.Id.make(`leaving-${tag}`);
+  const other = School.Id.make(`staying-${tag}`);
+
+  if (withImport) {
+    expect((yield* imported(school).pipe(ImportTesting.at(ImportTesting.morning))).outcome).toBe(
+      "Published",
+    );
+  } else {
+    yield* publish(school);
+    yield* sql`
+      insert into space (id, kind, parent_id, key)
+      values (${`${school}-course`}, 'course', ${school}, 'c1')
+    `;
+    // The import's row, as a live test's pause leaves it.
+    yield* Lease.pause(school, "fixture");
+    yield* Lease.resume(school, "fixture");
+  }
+
+  yield* publish(other);
+  yield* ProcessingAgreement.set(school, Option.some(yield* decodeDay("2026-10-01")), "hauke");
+
+  const lena = `lena-${tag}`;
+  const tom = `tom-${tag}`;
+  yield* SchoolTesting.account(lena);
+  yield* SchoolTesting.account(tom);
+  yield* Access.admit(lena, school, Option.none());
+  const { notebook } = yield* Access.admit(tom, school, Option.none());
+  const kept = (yield* Access.admit(tom, other, Option.none())).notebook;
+
+  const [course] = yield* sql<{ readonly id: string }>`
+    select id from space where parent_id = ${school} and kind = 'course' order by id limit 1
+  `;
+
+  const courseId = course?.id ?? "";
+
+  yield* sql`
+    insert into space_member (space_id, account_id, role, granted_by)
+    values (${courseId}, ${tom}, 'reader', ${notebook})
+  `;
+
+  const session = { id: `${lena}-session`, token: `${lena}-token` };
+
+  yield* sql`
+    insert into auth_session (id, "expiresAt", token, "userId")
+    values (${session.id}, now() + interval '30 days', ${session.token}, ${lena})
+  `;
+
+  const code = yield* AccessCodes.mint({ school, kind: "student", maxUses: 30 });
+  yield* AccessCodes.reserve(code.code);
+
+  const client = `${tom}-phone`;
+  yield* sql`insert into sync_client (id, account_id, last_mutation_id) values (${client}, ${tom}, 4)`;
+
+  const logged = (
+    mutationId: number,
+    kind: "Mutate" | "Seal",
+    detail: Statement.Fragment,
+    spaces: ReadonlyArray<string> | null,
+  ) => sql`
+    insert into command_log
+      (client_id, mutation_id, account_id, kind, name, version, detail, space_ids, sha256,
+        applied, at, processed_at)
+    values (
+      ${client}, ${mutationId}, ${tom}, ${kind}, ${kind === "Mutate" ? "enrollment.set" : null},
+      ${kind === "Mutate" ? 1 : null}::int, ${detail}, ${spaces}::text[], ${`sha-${mutationId}`},
+      true, now(), now()
+    )
+  `;
+
+  const kurswahl = (at: string) =>
+    sql`jsonb_build_object('args', jsonb_build_object('notebook', ${at}::text, 'courseIds', jsonb_build_array(${courseId}::text)))`;
+
+  yield* logged(1, "Mutate", kurswahl(notebook), [notebook]);
+  yield* logged(2, "Mutate", kurswahl(kept), [kept]);
+  yield* logged(3, "Mutate", kurswahl(notebook), null);
+
+  yield* logged(
+    4,
+    "Seal",
+    sql`jsonb_build_object('writes', jsonb_build_array(jsonb_build_object('space', ${notebook}::text, 'id', 'h1', 'bytes', 10, 'sha256', 'c0ffee')), 'keys', jsonb_build_array())`,
+    null,
+  );
+
+  yield* SchoolExit.record(school, {
+    choice: "delete",
+    instructedOn: yield* decodeDay(instructedOn),
+    endsOn: yield* decodeDay(endsOn),
+    earlier: false,
+    by: "hauke",
+  });
+
+  return { school, other, lena, tom, notebook, kept, course: courseId, session, client };
+});
+
+type Leaving = Effect.Success<ReturnType<typeof leaving>>;
+
+const remove = (school: string, ...more: ReadonlyArray<string>) =>
+  outcome("exit", "delete", "--school", school, "--by", "hauke", ...more);
+
+/**
+ * Where rows still name the school, by table: every table with a `school_id` column but
+ * `school_exit`, and spaces by id or parent. `read` names the tables it read.
+ */
+const naming = (school: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+
+    const tables = yield* sql<{ readonly name: string }>`
+      select table_name as name from information_schema.columns
+      where table_schema = current_schema() and column_name = 'school_id'
+        and table_name <> 'school_exit'
+      order by table_name
+    `;
+
+    const counted = yield* Effect.forEach(
+      tables,
+      ({ name }) =>
+        Effect.map(
+          sql<{ readonly count: number }>`
+            select count(*)::int as count from ${sql(name)} where school_id = ${school}
+          `,
+          ([row]) => [name, row?.count ?? 0] as const,
+        ),
+      { concurrency: 1 },
+    );
+
+    const [spaces] = yield* sql<{ readonly count: number }>`
+      select count(*)::int as count from space where id = ${school} or parent_id = ${school}
+    `;
+
+    return {
+      read: tables.map(({ name }) => name),
+      left: Object.fromEntries(
+        [...counted, ["space", spaces?.count ?? 0] as const].filter(([, count]) => count > 0),
+      ),
+    };
+  });
+
+/** Tom's phone's command log: each entry's detail, by mutation id. */
+const commandsOf = (client: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ readonly mutationId: number; readonly detail: unknown }>`
+      select mutation_id::int as "mutationId", detail from command_log
+      where client_id = ${client}
+      order by mutation_id
+    `,
+  );
+
+const accountExists = (account: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`select 1 from auth_user where id = ${account}`,
+  ).pipe(Effect.map((rows) => rows.length > 0));
+
+/** What a deletion leaves of the fixture, which must be the same however it got there. */
+const after = (fixture: Leaving) =>
+  Effect.gen(function* () {
+    const exit = yield* SchoolExit.recordOf(fixture.school);
+
+    return {
+      lena: yield* accountExists(fixture.lena),
+      tom: yield* SchoolTesting.memberships(fixture.tom),
+      named: (yield* naming(fixture.school)).left,
+      deleted: Option.map(exit, (it) => it.deletedAt !== null && it.deletedBy === "hauke"),
+    };
+  });
+
+const afterExpected = (fixture: Leaving) => ({
+  lena: false,
+  tom: [`notebook ${fixture.kept} owner`, `school ${fixture.other} reader`],
+  named: {},
+  deleted: Option.some(true),
+});
+
+/** A trigger that fails `on`'s statements for rows `when` matches, for as long as `effect` runs. */
+const crashing =
+  (on: string, when: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.flatMap(SqlClient.SqlClient, (sql) =>
+      Effect.acquireUseRelease(
+        Effect.orDie(
+          Effect.andThen(
+            sql.unsafe(`
+              create function exit_crash() returns trigger language plpgsql
+              as $$ begin raise exception 'the process died'; end $$
+            `),
+            sql.unsafe(
+              `create trigger exit_crash before ${on} for each row when (${when}) execute function exit_crash()`,
+            ),
+          ),
+        ),
+        () => effect,
+        () => Effect.orDie(sql`drop function exit_crash() cascade`),
+      ),
+    );
+
+/** The sync engine as the server runs it, with pushes and pulls, and no session resolves. */
+const engine = SyncServer.layer(Studienbuch.schema).pipe(
+  Layer.provideMerge(Listener.layer(PgClient.PgClient, (notification) => notification.payload)),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      Layer.succeed(
+        Ports.SessionResolver,
+        Ports.SessionResolver.of({ resolve: () => Effect.succeedNone, revoked: Stream.never }),
+      ),
+      Sync.accountKeys,
+      Deletion.accounts,
+      Deletion.ended,
+    ),
+  ),
+  Layer.provideMerge(CryptoSuite.layer),
+  Layer.provideMerge(DatabaseTesting.prepared),
+  Layer.provideMerge(NodeServices.layer),
+);
+
+/** A Kurswahl from Tom's phone for `notebook`, as its outbox sends it: each outcome's tag. */
+const kurswahl = (fixture: Leaving, mutationId: number) =>
+  Effect.flatMap(Push.Service, (service) =>
+    service.push(fixture.tom, {
+      clientId: fixture.client,
+      syncEpoch: null,
+      contract: Studienbuch.schema.contract,
+      commands: [
+        SyncCommand.Mutate.make({
+          mutationId,
+          name: Enrollment.set.name,
+          version: Enrollment.set.version,
+          args: {
+            notebook: fixture.notebook,
+            termId: Term.Id.make("2026-1"),
+            gradeLevel: 11,
+            courseIds: [fixture.course],
+          },
+          at: DateTime.makeUnsafe(0),
+        }),
+      ],
+    }),
+  ).pipe(Effect.map(({ outcomes }) => outcomes.map((outcome) => outcome._tag)));
+
+/** Command-log entries that keep readable arguments for `notebook`, from any account. */
+const keptFor = (notebook: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) =>
+      sql`select mutation_id from command_log where detail -> 'args' ->> 'notebook' = ${notebook}`,
+  );
+
+/** A repository that no export may reach. */
+const nowhere = Layer.succeed(Gitea.Service)(
+  Gitea.Service.of({ commit: () => Effect.die("An ended school's export committed") }),
+);
+
+// On the live clock, which `on` moves to the day: a `TestClock` that far ahead hangs the database.
+describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL 18", () => {
+  layer(engine.pipe(Layer.provideMerge(TestConsole.layer)), { excludeTestServices: true })((it) => {
+    it.effect(
+      "deletes the school on its day: a one-school account goes, a kept one leaves it, and nothing names it but its record",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const fixture = yield* leaving("day", true);
+          const { school, other, tom, notebook, kept, course, session, client } = fixture;
+
+          const heard = yield* Sessions.listen;
+          const ended = yield* heard.pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
+
+          const dryRun = yield* printed("exit", "delete", "--school", school, "--by", "hauke").pipe(
+            on(endsOn),
+          );
+
+          const notStarted = Option.map(
+            yield* SchoolExit.recordOf(school),
+            (it) => it.deletingSince,
+          );
+
+          const deleted = yield* remove(school, "--confirm").pipe(on(endsOn));
+
+          const versions = yield* sql<{ readonly space: string; readonly version: number }>`
+            select id as space, version::float8 as version from space where id in (${other}, ${kept})
+          `;
+
+          // Tom's phone pulls with the cursors it held: the school's at 0, the other's current.
+          const pulled = yield* SchoolTesting.pullOnce(tom, [
+            ...[school, course, notebook].map((space) => ({ space, version: 0 })),
+            ...versions,
+          ]);
+
+          const exit = yield* SchoolExit.recordOf(school);
+
+          expect({
+            dryRun,
+            notStarted,
+            deleted,
+            notified: yield* Fiber.join(ended),
+            lenasPhone: yield* Deletion.endedBy(session.token),
+            removed: pulled.removed,
+            commands: yield* commandsOf(client),
+            planned: Option.map(exit, (it) => Option.getOrUndefined(it.planned)),
+          }).toEqual({
+            dryRun: "SchoolCommand.NotConfirmed",
+            notStarted: Option.some(null),
+            deleted: "ok",
+            notified: [session.id],
+            lenasPhone: Option.some("accountDeleted"),
+            removed: [course, notebook, school].toSorted(),
+            commands: [
+              { mutationId: 1, detail: { argsBytes: expect.any(Number) } },
+              {
+                mutationId: 2,
+                detail: { args: { notebook: kept, courseIds: [course] } },
+              },
+              { mutationId: 3, detail: { argsBytes: expect.any(Number) } },
+              {
+                mutationId: 4,
+                detail: {
+                  writes: [{ space: notebook, id: "h1", bytes: 10, sha256: "c0ffee" }],
+                  keys: [],
+                },
+              },
+            ],
+            planned: Option.some({
+              accounts: 1,
+              keptAccounts: 1,
+              notebooks: 2,
+              notebookRows: 2,
+              courses: expect.any(Number),
+              schoolRows: expect.any(Number),
+              codes: 1,
+              reads: expect.any(Number),
+              importRuns: 1,
+              corpusExports: 0,
+              commands: 2,
+            }),
+          });
+
+          expect(yield* after(fixture)).toEqual(afterExpected(fixture));
+          // Every table that names a school, which a new one joins without a change here.
+          expect((yield* naming(school)).read).toEqual([
+            "access_code",
+            "import_export",
+            "import_run",
+            "import_school",
+            "processing_agreement",
+            "retention_sweep",
+            "school_access",
+            "source_version",
+          ]);
+
+          const letter = yield* printed("exit", "show", "--school", school);
+
+          expect(String(letter).split("\n")).toEqual(
+            expect.arrayContaining([
+              `Löschbestätigung für ${school}`,
+              "Auftragsverarbeitungsvertrag: unterzeichnet am 2026-10-01",
+              `Weisung der Schule vom ${instructedOn}: Löschung`,
+              `Löschtag laut Weisung: ${endsOn}`,
+              "- 1 Konto ohne weitere Schule, mit Anmeldedaten, Schlüsseln, Geräten und Notizbüchern",
+              "- Zugang, Mitgliedschaften und Notizbuch an dieser Schule bei 1 Konto, das an einer anderen Schule bleibt",
+              "- 1 Zugangscode samt Reservierungen",
+              "- bei bis zu 2 Protokolleinträgen bleibender Konten die lesbaren Argumente, etwa die Kurswahl",
+              "- Traces bis 2026-12-09",
+              "- Logs bis 2026-12-12, mit Kennungen und Zahlen, ohne Inhalte",
+              "- Sicherungen bis 2027-01-06",
+              "- dieser Nachweis, mit Daten und Zahlen und ohne Daten über Schülerinnen und Schüler, bis 2032-12-31",
+            ]),
+          );
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "nothing brings an ended school's import back: its next run, a pause, an export or a sweep",
+      () =>
+        Effect.gen(function* () {
+          const { school } = yield* leaving("import", true);
+          yield* remove(school, "--confirm").pipe(on(endsOn));
+
+          const run = yield* imported(school).pipe(on("2026-12-03"));
+          yield* Lease.pause(school, "live-test");
+
+          const exported = yield* Export.run({
+            profile: { ...TinySchool.profile, id: school },
+            until: DateTime.makeUnsafe("2026-12-03T08:00:00Z"),
+          }).pipe(Effect.provide(nowhere), Effect.exit);
+
+          yield* RetentionSweep.sweepDue.pipe(on("2026-12-03"));
+
+          expect({
+            run: run.outcome,
+            exported: DatabaseTesting.settled(exported),
+            named: (yield* naming(school)).left,
+          }).toEqual({ run: "Paused", exported: "Export.Ended", named: {} });
+        }),
+    );
+
+    it.effect(
+      "refuses before the day, without the archive the school chose, and without --confirm, and finishes once",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const { school, other } = yield* leaving("refusals", false);
+
+          const returning = [
+            "exit",
+            "record",
+            "--school",
+            school,
+            "--by",
+            "hauke",
+            "--choice",
+            "return",
+            "--instructed-on",
+            instructedOn,
+            "--ends-on",
+            endsOn,
+          ];
+
+          expect({
+            notRecorded: yield* remove(other, "--confirm").pipe(on(endsOn)),
+            dayBefore: yield* remove(school, "--confirm").pipe(on("2026-12-01")),
+            returning: yield* outcome(...returning),
+            notExported: yield* remove(school, "--confirm").pipe(on(endsOn)),
+            untouched: Option.map(yield* SchoolExit.recordOf(school), (it) => it.deletingSince),
+          }).toEqual({
+            notRecorded: "SchoolExit.NotRecorded",
+            dayBefore: "SchoolExit.BeforeTheDay",
+            returning: "ok",
+            notExported: "SchoolExit.NotExported",
+            untouched: Option.some(null),
+          });
+
+          yield* sql`
+            update school_exit set exported_at = now(), export_sha256 = 'c0ffee'
+            where school_id = ${school}
+          `;
+
+          expect({
+            deleted: yield* remove(school, "--confirm").pipe(on(endsOn)),
+            again: yield* printed("exit", "delete", "--school", school, "--by", "hauke").pipe(
+              on(endsOn),
+            ),
+            record: yield* outcome(...returning),
+            cancel: yield* outcome("exit", "cancel", "--school", school, "--by", "hauke"),
+          }).toEqual({
+            deleted: "ok",
+            again: expect.stringMatching(/^leaving-refusals was deleted at /u),
+            record: "Schools.UnknownSchool",
+            cancel: "Schools.UnknownSchool",
+          });
+        }),
+    );
+
+    // Each crash leaves its step half done, and the run after it finishes the job.
+    it.effect.each([
+      {
+        tag: "crash-1",
+        step: "step 1, as it pauses the import",
+        statement: "update on import_school",
+        when: "new.paused_by = 'exit'",
+      },
+      {
+        tag: "crash-2",
+        step: "step 2, deleting Lena",
+        statement: "delete on auth_user",
+        when: "old.id = 'lena-crash-2'",
+      },
+      {
+        tag: "crash-3",
+        step: "step 2, as Tom leaves",
+        statement: "delete on school_access",
+        when: "old.account_id = 'tom-crash-3'",
+      },
+      {
+        tag: "crash-4",
+        step: "step 3",
+        statement: "update on school_exit",
+        when: "new.deleted_at is not null",
+      },
+    ])("a crash in $step leaves a run that converges", ({ tag, statement, when }) =>
+      Effect.gen(function* () {
+        const fixture = yield* leaving(tag, false);
+
+        const crashed = yield* cli([
+          "exit",
+          "delete",
+          "--school",
+          fixture.school,
+          "--by",
+          "hauke",
+          "--confirm",
+        ]).pipe(on(endsOn), crashing(statement, when), Effect.exit);
+
+        const started = Option.map(
+          yield* SchoolExit.recordOf(fixture.school),
+          (it) => it.deletingSince !== null && it.deletedAt === null,
+        );
+
+        expect({ crashed: Exit.isFailure(crashed), started }).toEqual({
+          crashed: true,
+          started: Option.some(true),
+        });
+
+        expect(yield* remove(fixture.school, "--confirm").pipe(on(endsOn))).toBe("ok");
+        expect(yield* after(fixture)).toEqual(afterExpected(fixture));
+      }),
+    );
+
+    // `sign-up-locks.md`: each path takes its account before the other's spaces, so whichever
+    // holds Tom's lock first finishes and the other finds him gone or kept.
+    it.effect.each([
+      { first: "the deletion", tag: "locks-1" },
+      { first: "Konto löschen", tag: "locks-2" },
+    ])(
+      'the deletion and "Konto löschen" of a kept account, $first first, both finish',
+      ({ first, tag }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const fixture = yield* leaving(tag, false);
+
+          const deletion = remove(fixture.school, "--confirm").pipe(on(endsOn));
+
+          const kontoLöschen = Deletion.run(fixture.tom).pipe(
+            Effect.provide(Deletion.ended),
+            Effect.as("ok"),
+          );
+
+          const [one, other] = yield* DatabaseTesting.behind(
+            sql`select 1 from space where id = ${fixture.notebook} for update`,
+            first === "the deletion" ? deletion : kontoLöschen,
+            first === "the deletion" ? kontoLöschen : deletion,
+          );
+
+          expect({
+            one: DatabaseTesting.settled(one),
+            other: DatabaseTesting.settled(other),
+            tom: yield* accountExists(fixture.tom),
+            named: (yield* naming(fixture.school)).left,
+          }).toEqual({ one: "ok", other: "ok", tom: false, named: {} });
+        }),
+    );
+
+    it.effect(
+      "a kept account's queued Kurswahl, sent after it left and after the deletion, keeps no arguments, and the deletion finishes",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const fixture = yield* leaving("outbox", false);
+
+          // Step 3 waits behind the school's codes, after Tom left the school in step 2.
+          const { release } = yield* DatabaseTesting.holding(
+            sql`select 1 from access_code where school_id = ${fixture.school} for update`,
+          );
+
+          const deletion = yield* Effect.forkChild(
+            remove(fixture.school, "--confirm").pipe(on(endsOn)),
+          );
+
+          yield* DatabaseTesting.waiting(1);
+          // Tom's phone was offline through the day, and its outbox still holds a Kurswahl.
+          const between = yield* kurswahl(fixture, 5);
+          yield* release;
+          const deleted = yield* Fiber.join(deletion);
+
+          expect({
+            between,
+            deleted,
+            after: yield* kurswahl(fixture, 6),
+            kept: yield* keptFor(fixture.notebook),
+          }).toEqual({ between: ["Rejected"], deleted: "ok", after: ["Rejected"], kept: [] });
+        }),
+    );
+
+    it.effect("a sweep that waited for the deletion records nothing that names the school", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const fixture = yield* leaving("sweep", false);
+
+        // The deletion waits in step 3 holding the school, the sweep for the school.
+        const [deletion, sweep] = yield* DatabaseTesting.behind(
+          sql`select 1 from access_code where school_id = ${fixture.school} for update`,
+          remove(fixture.school, "--confirm").pipe(on(endsOn)),
+          RetentionSweep.sweepDue.pipe(on(endsOn), Effect.as("ok")),
+        );
+
+        expect({
+          deletion: DatabaseTesting.settled(deletion),
+          sweep: DatabaseTesting.settled(sweep),
+          named: (yield* naming(fixture.school)).left,
+        }).toEqual({ deletion: "ok", sweep: "ok", named: {} });
+      }),
+    );
+  });
 });

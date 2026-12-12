@@ -487,16 +487,19 @@ describe.skipIf(Postgres18.socket === null)("Push on PostgreSQL 18", () => {
               },
               at,
             }),
+            // A Kurswahl for a notebook Lena doesn't read, such as hers at a school that left.
+            enroll(9, world, { notebook: world.tom.notebook, courseIds: ["MARKER-not-hers"] }),
           ]),
         );
 
-        const logged = yield* sql<{ readonly row: string }>`
-          select concat_ws(' ', name, version, detail::text) as row from command_log
-          where client_id = 'bounds-c1'
+        const logged = yield* sql<{ readonly row: string; readonly spaces: string | null }>`
+          select concat_ws(' ', name, version, detail::text) as row, space_ids::text as spaces
+          from command_log where client_id = 'bounds-c1'
+          order by mutation_id
         `;
 
         expect(outcomes).toEqual({
-          lastMutationId: 8,
+          lastMutationId: 9,
           outcomes: [
             "1 Sync.UnknownMutator",
             "2 Sync.InvalidArgs",
@@ -506,11 +509,18 @@ describe.skipIf(Postgres18.socket === null)("Push on PostgreSQL 18", () => {
             "6 Sync.InvalidArgs",
             "7 Sync.InvalidArgs",
             "8 Applied",
+            "9 Sync.NotMember",
           ],
         });
 
-        expect(logged).toHaveLength(8);
+        expect(logged).toHaveLength(9);
         expect(logged.filter(({ row }) => row.includes("MARKER"))).toEqual([]);
+        // Only the arguments it keeps name their spaces, so they can go when the school leaves.
+        expect(logged.map(({ spaces }) => spaces)).toEqual([
+          ...Array.from({ length: 7 }, () => null),
+          `{${lena.notebook}}`,
+          null,
+        ]);
       }),
     );
 

@@ -11,6 +11,9 @@ him (section 7). No step has a fallback that leaves a copy in place.
 
 The examples name IGS on beta. Another school uses its own id and environment.
 
+When a school's contract ends, [school-exit.md](school-exit.md) deletes everything it holds, the
+records this runbook keeps among them.
+
 ## What exists from before the signature
 
 | What                                                           | Where                                                         | Section |
