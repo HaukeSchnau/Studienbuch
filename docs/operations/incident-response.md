@@ -206,8 +206,9 @@ Each lever writes to production and needs the Geschäftsführer's go.
     unlocks once with the Notfallkarte, or with a passkey once it linked again. `accounts show`
     prints "renewal due (drops ended links)" until it ran.
   - An account without a Notfallkarte (`accounts show`: "card none") then has only the renewing
-    device as its way back. Ask the student, via the school, to sign in once with each passkey on
-    that device, or to make a Notfallkarte there.
+    device as its way back. Ask the student, via the school, to make a Notfallkarte on that device.
+    If the app asks "Kurz bestätigen" first, confirming with a passkey links that passkey again.
+    Until then they must not sign out there.
   - `--school` and `--all` leave keys alone: a leaked token carries no key.
   - It ends nothing else: accounts, passkeys and passwords stay, so a leaked password signs in
     again, and whoever signs in first with the key renews it. When credentials leaked, lock the

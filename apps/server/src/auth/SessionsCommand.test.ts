@@ -113,7 +113,7 @@ describe.skipIf(Postgres18.socket === null)("SessionsCommand on PostgreSQL 18", 
           `;
 
           const told = yield* Effect.forkChild(
-            Stream.runCollect(Stream.take(yield* Sessions.listen, 5)),
+            Stream.runCollect(Stream.take(yield* Sessions.listen, 6)),
             { startImmediately: true },
           );
 
@@ -133,6 +133,19 @@ describe.skipIf(Postgres18.socket === null)("SessionsCommand on PostgreSQL 18", 
           const account = yield* outcome(["--account", "mia", "--confirm"]);
           const afterAccount = yield* left;
           const dueAfterAccount = yield* due;
+
+          // Kai signed up but never made a key, so ending his sessions makes nothing due.
+          yield* sql`
+            insert into auth_user (id, name, email, "emailVerified")
+            values ('kai', '', 'kai@example.org', true)
+          `;
+
+          yield* sql`
+            insert into auth_session (id, "expiresAt", token, "userId")
+            values ('kai-phone', now() + interval '1 day', 'token-kai-phone', 'kai')
+          `;
+
+          const keyless = yield* outcome(["--account", "kai", "--confirm"]);
           const all = yield* outcome(["--all", "--confirm"]);
 
           expect({
@@ -146,6 +159,7 @@ describe.skipIf(Postgres18.socket === null)("SessionsCommand on PostgreSQL 18", 
             account,
             afterAccount,
             dueAfterAccount,
+            keyless,
             all,
             afterAll: yield* left,
             dueAfterAll: yield* due,
@@ -177,12 +191,13 @@ describe.skipIf(Postgres18.socket === null)("SessionsCommand on PostgreSQL 18", 
             dueAfterAccount: [
               { account: "mia", ended: [yield* tokenHash("token-mia-phone")], drop: true },
             ],
+            keyless: "ok",
             all: "ok",
             afterAll: ["lena-tablet"],
             dueAfterAll: [
               { account: "mia", ended: [yield* tokenHash("token-mia-phone")], drop: true },
             ],
-            told: ["ben-phone", "lena-laptop", "lena-phone", "mia-phone", "tom-phone"],
+            told: ["ben-phone", "kai-phone", "lena-laptop", "lena-phone", "mia-phone", "tom-phone"],
             // No session ended this way tells its device to wipe itself.
             wipes: [],
             printed: [
@@ -190,6 +205,7 @@ describe.skipIf(Postgres18.socket === null)("SessionsCommand on PostgreSQL 18", 
               [`Ended 3 sessions of 2 accounts at am-see. ${tomsCard}.`, closing].join("\n"),
               `Ending them ends 1 session of 1 account (account mia), and makes its key renewal due.`,
               ["Ended 1 session of 1 account (account mia).", closing, renewal].join("\n"),
+              ["Ended 1 session of 1 account (account kai).", closing].join("\n"),
               ["Ended 1 session of 1 account, every account's.", closing].join("\n"),
             ],
           });
