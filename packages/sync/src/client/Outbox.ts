@@ -76,6 +76,11 @@ export interface Meta {
    * restore of the server to send its own commands again; `null` when every command does.
    */
   readonly resumeThrough: number | null;
+  /**
+   * The client id held before the one taken back, and its count on the restored server, which
+   * the commands after `resumeThrough` go back to; `null` when they take a new client id.
+   */
+  readonly returnTo: { readonly clientId: string; readonly after: number } | null;
 }
 
 /** A command the server refused, kept until the user dismisses or redoes it. */
@@ -91,6 +96,8 @@ const MetaRow = Schema.Struct({
   settled_mutation_id: Schema.Int,
   replay_due: Schema.Int,
   resume_through: Schema.NullOr(Schema.Int),
+  return_to: Schema.NullOr(Schema.String),
+  return_after: Schema.NullOr(Schema.Int),
 });
 
 const commandFields = {
@@ -167,7 +174,7 @@ export const meta = Effect.gen(function* () {
   const rows = yield* decodeMeta(
     yield* sql`
       select client_id, sync_epoch, last_mutation_id, settled_mutation_id, replay_due,
-        resume_through
+        resume_through, return_to, return_after
       from sync_meta where id = 1
     `,
   );
@@ -183,6 +190,10 @@ export const meta = Effect.gen(function* () {
     settledMutationId: row.settled_mutation_id,
     replayDue: row.replay_due === 1,
     resumeThrough: row.resume_through,
+    returnTo:
+      row.return_to === null || row.return_after === null
+        ? null
+        : { clientId: row.return_to, after: row.return_after },
   } satisfies Meta;
 });
 
@@ -545,7 +556,7 @@ export const renumber = Effect.fnUntraced(function* (
   yield* sql`
     update sync_meta set client_id = ${clientId},
       last_mutation_id = ${after + first.length + commands.length}, settled_mutation_id = ${after},
-      resume_through = null
+      resume_through = null, return_to = null, return_after = null
     where id = 1
   `;
 
@@ -637,11 +648,21 @@ export const takeEarlier = Effect.fnUntraced(function* (counts: ReadonlyMap<stri
   return taken;
 });
 
-/** Lets nothing after `mutationId` go out under the current client id (`Meta.resumeThrough`). */
-export const resumeThrough = Effect.fnUntraced(function* (mutationId: number) {
+/**
+ * Lets nothing after `mutationId` go out under the current client id, and names where the rest goes
+ * (`Meta.resumeThrough`, `Meta.returnTo`).
+ */
+export const resumeThrough = Effect.fnUntraced(function* (
+  mutationId: number,
+  returnTo: Meta["returnTo"],
+) {
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`update sync_meta set resume_through = ${mutationId} where id = 1`;
+  yield* sql`
+    update sync_meta set resume_through = ${mutationId},
+      return_to = ${returnTo?.clientId ?? null}, return_after = ${returnTo?.after ?? null}
+    where id = 1
+  `;
 });
 
 export const setReplayDue = Effect.fnUntraced(function* (due: boolean) {
@@ -672,7 +693,7 @@ export const reset = Effect.fnUntraced(function* (clientId: string) {
 
   yield* sql`
     update sync_meta set client_id = ${clientId}, sync_epoch = null, last_mutation_id = 0,
-      settled_mutation_id = 0, resume_through = null
+      settled_mutation_id = 0, resume_through = null, return_to = null, return_after = null
     where id = 1
   `;
 });

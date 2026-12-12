@@ -28,6 +28,12 @@ export const sync_meta = sqliteTable("sync_meta", {
    * commands that settled under it: the last of them. Nothing after it goes out under that id.
    */
   resume_through: integer(),
+  /**
+   * The client id the device held before it took one back, and that id's count on the restored
+   * server, when the commands after `resume_through` go back to it once those before it settled.
+   */
+  return_to: text(),
+  return_after: integer(),
 });
 
 /**

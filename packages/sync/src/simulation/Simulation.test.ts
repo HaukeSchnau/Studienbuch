@@ -1002,6 +1002,37 @@ const cases = {
       Simulation.Sync.make({ device: "b" }),
     ],
   },
+  // As above, but a backs up again under its new client id, after a choice there, before the
+  // server's restore. Once a's note went again under the old id, its commands of the new id go back
+  // to that id at their own ids, so the backup that holds them meets the server's count.
+  "a device's commands of its current client id go again under that id after one taken back": {
+    seed: 301,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-ma" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-bio"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.RestoreEarlier.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+  },
 } satisfies Record<string, Case>;
 
 /** One small case, a test of its own, so a slow machine times out no other and a failure hides none. */

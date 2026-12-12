@@ -1,21 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "65d5af24-fb62-4e29-9638-344d9b8c9163",
-  "prevIds": ["9a01607e-176e-4683-9b42-8b3c8cffeb90"],
+  "id": "5a8b0adb-dabd-4996-8c8b-610c7d8b9d7d",
+  "prevIds": ["708e38ec-8346-46ba-a432-bf87e5c34150"],
   "ddl": [
-    {
-      "name": "base_row",
-      "entityType": "tables"
-    },
-    {
-      "name": "homework_local_refusal",
-      "entityType": "tables"
-    },
-    {
-      "name": "pending_row",
-      "entityType": "tables"
-    },
     {
       "name": "sync_earlier_command",
       "entityType": "tables"
@@ -57,124 +45,12 @@
       "entityType": "tables"
     },
     {
-      "table": "base_row",
-      "name": "space",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
+      "name": "base_row",
+      "entityType": "tables"
     },
     {
-      "table": "base_row",
-      "name": "tbl",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "base_row",
-      "name": "id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "base_row",
-      "name": "version",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "base_row",
-      "name": "data",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "homework_local_refusal",
-      "name": "kind",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "homework_local_refusal",
-      "name": "homework",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "homework_local_refusal",
-      "name": "refusal",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "pending_row",
-      "name": "space",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "pending_row",
-      "name": "tbl",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "pending_row",
-      "name": "id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "pending_row",
-      "name": "data",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
+      "name": "pending_row",
+      "entityType": "tables"
     },
     {
       "table": "sync_earlier_command",
@@ -419,6 +295,26 @@
     {
       "table": "sync_meta",
       "name": "resume_through",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sync_meta",
+      "name": "return_to",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sync_meta",
+      "name": "return_after",
       "type": "integer",
       "notNull": false,
       "autoincrement": false,
@@ -818,24 +714,93 @@
     },
     {
       "table": "base_row",
-      "name": "base_row_pk",
-      "columns": ["space", "tbl", "id"],
-      "nameExplicit": false,
-      "entityType": "pks"
+      "name": "space",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
     },
     {
-      "table": "homework_local_refusal",
-      "name": "homework_local_refusal_pk",
-      "columns": ["kind", "homework"],
-      "nameExplicit": false,
-      "entityType": "pks"
+      "table": "base_row",
+      "name": "tbl",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "base_row",
+      "name": "id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "base_row",
+      "name": "version",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "base_row",
+      "name": "data",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
     },
     {
       "table": "pending_row",
-      "name": "pending_row_pk",
-      "columns": ["space", "tbl", "id"],
-      "nameExplicit": false,
-      "entityType": "pks"
+      "name": "space",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "pending_row",
+      "name": "tbl",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "pending_row",
+      "name": "id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "pending_row",
+      "name": "data",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
     },
     {
       "table": "sync_earlier_command",
@@ -869,6 +834,20 @@
       "table": "sync_space_key",
       "name": "sync_space_key_pk",
       "columns": ["space", "key_epoch"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "base_row",
+      "name": "base_row_pk",
+      "columns": ["space", "tbl", "id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "pending_row",
+      "name": "pending_row_pk",
+      "columns": ["space", "tbl", "id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
@@ -908,14 +887,7 @@
       "entityType": "pks"
     },
     {
-      "name": "Absence",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "Closure",
+      "name": "Choice",
       "definition": null,
       "isExisting": true,
       "error": null,
@@ -929,140 +901,14 @@
       "entityType": "views"
     },
     {
-      "name": "CourseHistory",
+      "name": "Note",
       "definition": null,
       "isExisting": true,
       "error": null,
       "entityType": "views"
     },
     {
-      "name": "CourseOffering",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "DeviceName",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "Enrollment",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "Exam",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "ExamSubjects",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "Grade",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "Homework",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "ImportStatus",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "Lesson",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "Notebook",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "NotebookProfile",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "Room",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "School",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "SchoolClass",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "SchoolYear",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "Subject",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "Teacher",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "Term",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
-      "name": "WeekLabel",
+      "name": "Pin",
       "definition": null,
       "isExisting": true,
       "error": null,

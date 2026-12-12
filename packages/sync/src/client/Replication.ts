@@ -259,6 +259,7 @@ export const make = (device: Device) => {
     const { renumbered } = yield* device.commit(
       Effect.gen(function* () {
         yield* Rebase.forgetCursors;
+        const { clientId: held } = yield* Outbox.meta;
         const taken = yield* Outbox.takeEarlier(counts);
         const gapless = yield* Outbox.restore(changed.lastMutationId, changed.syncEpoch);
         // The restored server holds nothing past its count, so what the push sealed of those seals
@@ -276,8 +277,15 @@ export const make = (device: Device) => {
               ? Option.some(yield* renumberTo(oldest.clientId, first, oldest.count))
               : Option.some(yield* renumberTo(to, first));
 
+        // The commands of the id held until now follow on from its count when no hole stopped them
+        // and no other earlier id's go before them, so they can go back to it at their own ids.
         if (oldest?.resumable === true) {
-          yield* Outbox.resumeThrough(oldest.count + oldest.commands.length);
+          yield* Outbox.resumeThrough(
+            oldest.count + oldest.commands.length,
+            taken.length === 1 && gapless
+              ? { clientId: held, after: changed.lastMutationId }
+              : null,
+          );
         }
 
         const replayed = yield* Rebase.replay(definition, actor);
@@ -656,7 +664,22 @@ export const make = (device: Device) => {
 
         // The server took nothing after `last`, so what the push sent of those seals again.
         const unsent = last !== null && !parted && (yield* Outbox.forgetSealedAfter(last));
-        const renumbered = parted ? Option.some(yield* renumberTo(to)) : Option.none();
+        // Once every command of a client id taken back settled, the rest goes back to the id held
+        // before at its own ids, if it waits whole, so a backup holding them meets the count.
+        const [left] = yield* Outbox.after(0, 1);
+
+        const back =
+          meta.returnTo !== null &&
+          meta.resumeThrough !== null &&
+          (left === undefined || left.mutationId > meta.resumeThrough)
+            ? meta.returnTo
+            : null;
+
+        const renumbered = parted
+          ? Option.some(
+              yield* back === null ? renumberTo(to) : renumberTo(back.clientId, [], back.after),
+            )
+          : Option.none();
 
         const refused = Option.exists(settled, (each) => each.refused.length > 0);
 

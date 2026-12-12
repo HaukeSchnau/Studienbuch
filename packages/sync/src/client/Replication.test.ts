@@ -988,20 +988,20 @@ describe("SyncClient.replicate client ids", () => {
 
   it.effect("a restore after a new client id brings back what settled under the old one", () => {
     // How many of the old client id's two commands the restored backup holds, and what the device
-    // then sends again, once each, under which client id: the old one for its own commands only.
+    // then sends again, once each, under which client id: each under the one it settled under.
     const cases = [
       {
         held: 0,
         resent: [
           ["old", ["ma", "de"]],
-          ["new", ["en"]],
+          ["renamed", ["en"]],
         ],
       },
       {
         held: 1,
         resent: [
           ["old", ["de"]],
-          ["new", ["en"]],
+          ["renamed", ["en"]],
         ],
       },
       { held: 2, resent: [["renamed", ["en"]]] },
