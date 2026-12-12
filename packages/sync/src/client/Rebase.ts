@@ -344,6 +344,34 @@ export const applyPull = Effect.fnUntraced(function* (
 });
 
 /**
+ * Whether the overlay holds a row of an encrypted table under an id where the base rows hold
+ * another encrypted table's row. The server keeps one row per id for them, so the screens would
+ * show both until a replay takes the overlay's back.
+ */
+export const clashes = Effect.fnUntraced(function* (definition: Sync.Definition) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const encrypted = definition.tables.flatMap((table) =>
+    table.class === "encrypted" ? [table.name] : [],
+  );
+
+  // A parked row has no table and shows nowhere, so `<>` leaves it out.
+  const found = yield* sql`
+    select 1 from pending_row as pending
+    join sync_sealed_row as sealed on sealed.space = pending.space and sealed.id = pending.id
+    where pending.data is not null and pending.tbl in ${sql.in(encrypted)}
+      and sealed.tbl <> pending.tbl
+      and not exists (
+        select 1 from pending_row as shadow
+        where shadow.space = sealed.space and shadow.tbl = sealed.tbl and shadow.id = sealed.id
+      )
+    limit 1
+  `;
+
+  return found.length > 0;
+});
+
+/**
  * The spaces whose rows come back whole, as after a restore of the server: from the moment the
  * device forgot the cursor, or a snapshot began, until it holds the space at a version the server
  * listed. Their rows may be from before.
@@ -416,8 +444,9 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
       (command.sealed !== null ||
         (Exit.isSuccess(invoked) && invoked.value.spaces.some((space) => awaiting.has(space))));
 
-    // A sealed command's drafts belong to its savepoint, so a row it can't read takes back its
-    // effect like any other refusal.
+    // A sealed command's drafts belong to its savepoint, so a row it can't read, or one under an id
+    // another encrypted table holds, takes back its effect like any other refusal. A sent command's
+    // too: that row is newer than what it sent, which the server answers `Stale` or replaced.
     const exit = Exit.isFailure(invoked)
       ? Exit.failCause(invoked.cause)
       : yield* Effect.exit(
@@ -428,7 +457,7 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
               const rows = written();
 
               const drafts =
-                command.mode === "Seal" && !sent
+                command.mode === "Seal"
                   ? yield* Sealing.drafts(definition, rows, (space, id) =>
                       Effect.succeed(Option.fromNullishOr(writers.get(rowKey(space, id)))),
                     )

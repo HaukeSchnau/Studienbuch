@@ -79,7 +79,7 @@ class Replayed extends Schema.TaggedError<Replayed, { readonly brand: unique sym
 /**
  * The device's rows as its base rows and its outbox give them: the overlay emptied, then every
  * waiting command run again in order, each in a savepoint, as the engine's rebase does (m1-plan,
- * choice 5). A sealed command not yet sent fails where the rebase refuses it (`Sealing.drafts`),
+ * choice 5). A sealed command fails where the rebase refuses it (`Sealing.drafts`), sent or not,
  * and one the push sent without rows, as its drafts show, has no effect.
  */
 const replayed = Effect.fn("Invariants.replayed")(function* (
@@ -98,7 +98,7 @@ const replayed = Effect.fn("Invariants.replayed")(function* (
 
     yield* Effect.provideService(invocation.run, Tx.Service, tx);
 
-    if (command.mode !== "Seal" || command.sealed !== null) return;
+    if (command.mode !== "Seal") return;
     yield* Sealing.drafts(definition, written(), () => Effect.succeedNone);
   });
 
