@@ -452,57 +452,45 @@ describe("NotebookKeys", () => {
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
-  // A public computer starts no notebook key. A passkey made there would let the student's own
-  // device start the notebook without the card, which could then never open it (Sol N1).
-  it.effect(
-    "a card from a public computer gives the own device's new key its wrapper, and opens a third",
-    () =>
-      Effect.gen(function* () {
-        const server = yield* fakeServer;
-        const kiosk = yield* device(server, { publicComputer: true });
-        const own = yield* device(server);
-        const third = yield* device(server);
-        const { bytes: code, text } = yield* RecoveryCode.generate;
-        yield* kiosk.run(fresh(code));
-        const atKiosk = (yield* kiosk.run(NotebookKeys.settle)).status;
-        // The read-back ends the step there; the card can do no more on a public computer.
-        yield* kiosk.run(NotebookKeys.cardSaved);
-        const kioskKeeps = Option.isSome(yield* kiosk.run(NotebookKeys.pendingCard));
+  // A public computer keeps the key in the tab's memory, so it starts one only with a card that
+  // outlives the tab. The card step offers no passkey there (Sol N1).
+  it.effect("a new card on a public computer starts the notebook's key there, and opens the own device", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeServer;
+      const kiosk = yield* device(server, { publicComputer: true });
+      const own = yield* device(server);
+      const { bytes: code, text } = yield* RecoveryCode.generate;
+      yield* kiosk.run(fresh(code));
+      const atKiosk = (yield* kiosk.run(NotebookKeys.settle)).status;
+      yield* kiosk.run(NotebookKeys.cardSaved);
+      const kioskKeeps = Option.isSome(yield* kiosk.run(NotebookKeys.pendingCard));
 
-        // The own device signs in with the card as typed, which starts the notebook's key.
-        const card = yield* text.pipe(Redacted.value, NotebookKeys.typedCard);
-        const started = (yield* own.run(typed(card))).status;
+      const card = yield* text.pipe(Redacted.value, NotebookKeys.typedCard);
+      const opened = (yield* own.run(typed(card))).status;
 
-        const locked = yield* third.run(NotebookKeys.status);
-        yield* third.run(typed(card));
+      const unsaved = { code, text, endsAtSaved: false, unsaved: true, replacing: false };
 
-        const unsaved = { code, text, endsAtSaved: false, unsaved: true, replacing: false };
-
-        assert.deepStrictEqual(
-          {
-            next: [
-              NotebookKeys.afterSaved(unsaved, true),
-              NotebookKeys.afterSaved(unsaved, false),
-              NotebookKeys.afterSaved({ ...unsaved, endsAtSaved: true }, false),
-            ],
-            atKiosk: atKiosk._tag,
-            kioskKeeps,
-            started: started._tag,
-            locked: locked._tag,
-            third: (yield* third.run(NotebookKeys.status))._tag,
-            sameKey: Option.getOrUndefined(yield* third.rootKey),
-          },
-          {
-            next: ["read-back", "passkey", "done"],
-            atKiosk: "NotHere",
-            kioskKeeps: false,
-            started: "Unlocked",
-            locked: "Locked",
-            third: "Unlocked",
-            sameKey: Option.getOrUndefined(yield* own.rootKey),
-          },
-        );
-      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+      assert.deepStrictEqual(
+        {
+          next: [
+            NotebookKeys.afterSaved(unsaved, true),
+            NotebookKeys.afterSaved(unsaved, false),
+            NotebookKeys.afterSaved({ ...unsaved, endsAtSaved: true }, false),
+          ],
+          atKiosk: atKiosk._tag,
+          kioskKeeps,
+          opened: opened._tag,
+          sameKey: Option.getOrUndefined(yield* own.rootKey),
+        },
+        {
+          next: ["read-back", "passkey", "done"],
+          atKiosk: "Unlocked",
+          kioskKeeps: false,
+          opened: "Unlocked",
+          sameKey: Option.getOrUndefined(yield* kiosk.rootKey),
+        },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
   // The card that signed in on the account's first own device waits through a first key whose
