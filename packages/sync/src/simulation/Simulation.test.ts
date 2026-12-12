@@ -1072,6 +1072,24 @@ const cases = {
       Simulation.Sync.make({ device: "b" }),
     ],
   },
+  // a sends its profile while b's pin holds the id on the server. Over a slow link, a's pull brings
+  // the pin on its first page and the school's change on its second, and every quarter second a
+  // check reads the screens between them.
+  "a page that brings another table's row under a sent write's id shows only one of them": {
+    seed: 0,
+    steps: [
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Misplace.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offer.make({ course: "course-de", offered: false }),
+      Simulation.Name.make({ device: "a" }),
+      Simulation.Latency.make({ device: "a", millis: 1_000 }),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      ...Array.from({ length: 32 }, () => Simulation.Wait.make({ millis: 250 })),
+    ],
+    reaches: ["settled a idle, refused #1 SyncClient.IdTaken"],
+    timed: true,
+  },
 } satisfies Record<string, Case>;
 
 /** One small case, a test of its own, so a slow machine times out no other and a failure hides none. */
