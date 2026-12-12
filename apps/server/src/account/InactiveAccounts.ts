@@ -27,8 +27,9 @@ const decodeDate = Schema.decodeUnknownOption(CivilTime.PlainDate);
 
 /**
  * Notes that the account signed in or sent a request with its session today (`Auth.resolve`, which
- * the auth route also runs for each session it hands out). A day already noted writes nothing. A
- * new day moves the deletion past 30 days after any lift, so it forgets when its lock was lifted.
+ * the auth route also runs for each session it hands out). A day already noted writes nothing. It
+ * forgets when the account's lock was lifted, as the privacy notice promises: from a sign-in after
+ * the lift, its 13-month day lies past the lift's 30 days, even on the same day.
  */
 export const seen = Effect.fn("InactiveAccounts.seen")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -40,9 +41,8 @@ export const seen = Effect.fn("InactiveAccounts.seen")(function* (account: strin
       values (${account}, ${CivilTime.format(today)}::date)
       on conflict (account_id) do update set active_on = excluded.active_on
       where account_activity.active_on < excluded.active_on
-      returning account_id
     )
-    delete from account_unlock where account_id in (select account_id from noted)
+    delete from account_unlock where account_id = ${account} and unlocked_at < now()
   `;
 });
 
