@@ -1,6 +1,6 @@
 import { WebUntisClient } from "@schnau/webuntis-api";
 import { assert, describe, expect, it, layer } from "@effect/vitest";
-import { School } from "@stu/core";
+import { CivilTime, School } from "@stu/core";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Age from "age-encryption";
 import * as Cause from "effect/Cause";
@@ -8,6 +8,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
@@ -15,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Gitea } from "../../infra/gitea/Gitea.ts";
 import { RecordedWebUntis } from "../../infra/webuntis/RecordedWebUntis.ts";
+import { ProcessingAgreement } from "../../school/ProcessingAgreement.ts";
 import { SchoolTesting } from "../../school/SchoolTesting.ts";
 import { TinySchool } from "../evaluation/TinySchool.ts";
 import { ImportRun } from "../ImportRun.ts";
@@ -30,6 +32,7 @@ import { Policy } from "./Policy.ts";
 const { morning } = ImportTesting;
 const decodePushed = Schema.decodeUnknownEffect(Schema.fromJsonString(Export.Pushed));
 const isFailure = Schema.is(Export.Failure);
+const decodeDay = Schema.decodeEffect(CivilTime.PlainDate);
 
 /** The store as beta's runs leave it: one run over `corpus` at 06:00. */
 const stored = (school: School.Id, corpus: Corpus.Corpus) =>
@@ -274,6 +277,43 @@ describe.skipIf(Postgres18.socket === null)("Export on PostgreSQL 18", () => {
             pushed: (yield* Ref.get(target.files)).length,
             rows: (yield* rows).map(({ outcome }) => outcome),
           }).toEqual({ late: "Export.Forgotten", pushed: 0, rows: ["Export.Forgotten"] });
+        }),
+    );
+
+    it.effect(
+      "a school with a signed AVV on record exports nothing until the record is cleared",
+      () =>
+        Effect.gen(function* () {
+          const school = School.Id.make("export-signed");
+          const sql = yield* SqlClient.SqlClient;
+          const target = yield* repository;
+
+          yield* stored(school, NamedSchoolTesting.corpus);
+          yield* ProcessingAgreement.set(
+            school,
+            Option.some(yield* decodeDay("2026-11-01")),
+            "hauke",
+          );
+
+          const refused = yield* Export.run({
+            profile: { ...TinySchool.profile, id: school },
+            until: ImportTesting.noon,
+          }).pipe(Effect.provide(target.layer), ImportTesting.at(ImportTesting.noon), Effect.flip);
+
+          const rows = sql<{ readonly outcome: string | null }>`
+          select outcome from import_export where school_id = ${school}
+        `;
+
+          expect({
+            refused: refused._tag,
+            pushed: (yield* Ref.get(target.files)).length,
+            rows: (yield* rows).length,
+          }).toEqual({ refused: "Export.Signed", pushed: 0, rows: 0 });
+
+          // A cleared record is no signed AVV, as `ProcessingAgreement.covers` reads it.
+          yield* ProcessingAgreement.set(school, Option.none(), "hauke");
+
+          assert.strictEqual((yield* exported(school)).pushed.commit, "c0ffee");
         }),
     );
 
