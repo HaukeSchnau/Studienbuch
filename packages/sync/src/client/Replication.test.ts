@@ -986,6 +986,117 @@ describe("SyncClient.replicate client ids", () => {
     ),
   );
 
+  it.effect("a restore after a new client id brings back what settled under the old one", () => {
+    // How many of the old client id's two commands the restored backup holds, and what the device
+    // then sends again, once each, under which client id: each under the one it settled under.
+    const cases = [
+      {
+        held: 0,
+        resent: [
+          ["old", ["ma", "de"]],
+          ["renamed", ["en"]],
+        ],
+      },
+      {
+        held: 1,
+        resent: [
+          ["old", ["de"]],
+          ["renamed", ["en"]],
+        ],
+      },
+      { held: 2, resent: [["renamed", ["en"]]] },
+    ];
+
+    return Effect.forEach(
+      cases,
+      ({ held, resent }) =>
+        onEachDevice((driver) =>
+          Effect.gen(function* () {
+            const sync = yield* SyncClient.Service;
+            yield* enrolled;
+            yield* choose("ma");
+            yield* choose("de");
+            const old = (yield* Outbox.meta).clientId;
+            const server = Scripted.logged();
+            expect(yield* sync.replicate(server.remote), driver).toBe("idle");
+
+            // A copy of the device's database sent another #3, so the choice of en moves to a new
+            // client id and applies there.
+            yield* choose("en");
+            const [third] = yield* sent;
+
+            if (third === undefined) return yield* Effect.die("No command");
+
+            server.hold(old, {
+              command: { ...third, args: forged },
+              outcome: Protocol.Applied.make({ mutationId: 3 }),
+            });
+
+            expect(yield* sync.replicate(server.remote), driver).toBe("idle");
+            const renamed = (yield* Outbox.meta).clientId;
+            expect(renamed, driver).not.toBe(old);
+
+            // The server comes back from a backup that holds the first `held` commands of the old
+            // client id and nothing of the new one. It answers every push, one of none too, with
+            // the client's count.
+            const counts = new Map<string, number>([[old, held]]);
+
+            const answer: Scripted.PushAnswer = (request) => {
+              const last = Math.max(
+                counts.get(request.clientId) ?? 0,
+                ...(Scripted.ids(request) ?? []),
+              );
+
+              counts.set(request.clientId, last);
+
+              return Effect.succeed({
+                lastMutationId: last,
+                outcomes: request.commands.map((command) =>
+                  Protocol.Applied.make({ mutationId: command.mutationId }),
+                ),
+              });
+            };
+
+            const page: Scripted.PullAnswer = (request) =>
+              Scripted.page({
+                syncEpoch: "epoch-2",
+                patches: [Scripted.schoolPatch],
+                lastMutationId: counts.get(request.clientId) ?? 0,
+              })(request);
+
+            const restored = Scripted.scripted({
+              push: [answer, answer, answer],
+              pull: [
+                () =>
+                  Effect.fail(
+                    Protocol.EpochChanged.make({ syncEpoch: "epoch-2", lastMutationId: 0 }),
+                  ),
+                page,
+                page,
+              ],
+            });
+
+            expect(yield* sync.replicate(restored.remote), driver).toBe("idle");
+
+            const label = (clientId: string) =>
+              clientId === old ? "old" : clientId === renamed ? "renamed" : "new";
+
+            expect(
+              restored.pushes.flatMap((push) =>
+                push.commands.length === 0
+                  ? []
+                  : [[label(push.clientId), push.commands.map(courseOf)]],
+              ),
+              `${driver} ${held}`,
+            ).toEqual(resent);
+
+            expect(yield* Outbox.pending, driver).toEqual([]);
+          }),
+        ),
+      { concurrency: 1, discard: true },
+    );
+  });
+
   it.effect("a server waiting for a command the device settled moves the rest to a new id", () =>
     onEachDevice((driver) =>
       Effect.gen(function* () {

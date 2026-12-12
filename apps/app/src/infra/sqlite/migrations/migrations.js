@@ -18,6 +18,7 @@ import m0014 from "./20261211133443_device_names/migration.sql";
 import m0015 from "./20261211143411_exam_results/migration.sql";
 import m0016 from "./20261211214658_views_from_code/migration.sql";
 import m0017 from "./20261212015401_kept_boxes/migration.sql";
+import m0018 from "./20261212064310_earlier_commands/migration.sql";
 
 export default {
   migrations: {
@@ -39,5 +40,6 @@ export default {
     "20261211143411_exam_results": m0015,
     "20261211214658_views_from_code": m0016,
     "20261212015401_kept_boxes": m0017,
+    "20261212064310_earlier_commands": m0018,
   },
 };

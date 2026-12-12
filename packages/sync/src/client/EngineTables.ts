@@ -23,6 +23,17 @@ export const sync_meta = sqliteTable("sync_meta", {
   key_generation: integer().notNull().default(0),
   /** The formats the build that started last opened sealed rows and boxes with (`Keyring.opens`). */
   opened_with: text(),
+  /**
+   * Set while the device sends again, under a client id it took back after a restore, the
+   * commands that settled under it: the last of them. Nothing after it goes out under that id.
+   */
+  resume_through: integer(),
+  /**
+   * The client id the device held before it took one back, and that id's count on the restored
+   * server, when the commands after `resume_through` go back to it once those before it settled.
+   */
+  return_to: text(),
+  return_after: integer(),
 });
 
 /**
@@ -135,6 +146,27 @@ export const sync_settled_command = sqliteTable("sync_settled_command", {
   mode: text({ enum: ["Mutate", "Seal"] }).notNull(),
   settled_at: integer().notNull(),
 });
+
+/**
+ * The same, for the client ids the device used before its current one, which a new client id
+ * numbers again from 1. `retired` counts the moves to a new client id, so the oldest id's commands
+ * go first.
+ */
+export const sync_earlier_command = sqliteTable(
+  "sync_earlier_command",
+  {
+    client_id: text().notNull(),
+    mutation_id: integer().notNull(),
+    name: text().notNull(),
+    version: integer().notNull(),
+    args: text().notNull(),
+    at: integer().notNull(),
+    mode: text({ enum: ["Mutate", "Seal"] }).notNull(),
+    settled_at: integer().notNull(),
+    retired: integer().notNull(),
+  },
+  (row) => [primaryKey({ columns: [row.client_id, row.mutation_id] })],
+);
 
 /**
  * Commands the server refused, with its reason as JSON, until the user dismisses or redoes them.

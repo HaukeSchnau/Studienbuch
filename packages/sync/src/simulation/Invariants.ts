@@ -684,7 +684,7 @@ export const settledState = Effect.gen(function* () {
     { concurrency: 1 },
   );
 
-  // Kept for a week, and only the current client id's: renumbering forgets the old one's.
+  // Kept for a week, and only the current client id's: renumbering moves the old one's aside.
   const settledRows = yield* sql<{
     readonly mutation_id: number;
     readonly name: string;
@@ -1045,12 +1045,19 @@ const decodeSaid = Schema.decodeUnknownEffect(
   ),
 );
 
-/** The keys of the commands the device holds as settled, which it sends again after a restore. */
+/**
+ * The keys of the commands the device holds as settled, under its current client id or an earlier
+ * one, which it sends again after a restore.
+ */
 export const settledKeys = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   const commands = yield* decodeSaid(
-    yield* sql`select mode, name, version, args, at from sync_settled_command`,
+    yield* sql`
+      select mode, name, version, args, at from sync_settled_command
+      union all
+      select mode, name, version, args, at from sync_earlier_command
+    `,
   );
 
   return yield* Effect.forEach(commands, commandKey, { concurrency: 1 });

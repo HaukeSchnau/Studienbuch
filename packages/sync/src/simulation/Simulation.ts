@@ -166,6 +166,12 @@ export const Backup = Schema.TaggedStruct("Backup", { device: Device });
 export const Restore = Schema.TaggedStruct("Restore", { device: Device });
 
 /**
+ * The backup before the device's last one comes back in place of its database, as an older copy of
+ * it does while a newer one lives on. Random workloads leave it out; fixed cases use it.
+ */
+export const RestoreEarlier = Schema.TaggedStruct("RestoreEarlier", { device: Device });
+
+/**
  * 91 days pass without a timer firing, and the server's daily compaction runs: the command log
  * forgets every entry answered 90 days before or earlier.
  */
@@ -317,7 +323,7 @@ const readableSteps = [
 const serverSteps = [Forget, ServerBackup, ServerRestore, LoseListen] as const;
 
 /** One thing that happens. */
-export const Step = Schema.Union([...noteSteps, ...readableSteps, ...serverSteps]);
+export const Step = Schema.Union([...noteSteps, ...readableSteps, ...serverSteps, RestoreEarlier]);
 
 export type Step = typeof Step.Type;
 
@@ -622,7 +628,7 @@ export const run = (workload: Workload) =>
     const forgotten: Array<Invariants.Forgotten> = [];
 
     /** What each device's user had dismissed when its last backup was made. */
-    const dismissedAtBackup = new Map<World.DeviceId, ReadonlySet<string>>();
+    const dismissedAtBackup = new Map<World.DeviceId, Array<ReadonlySet<string>>>();
 
     // What the run knew of the server when its last backup was made, which a restore brings back.
     let forgottenAtBackup: ReadonlyArray<Invariants.Forgotten> = [];
@@ -891,6 +897,18 @@ export const run = (workload: Workload) =>
     /** The keys of the commands each device's `confirmed` handles counted as applied. */
     const confirmed = new Map<World.DeviceId, Array<string>>();
 
+    /** When each device's handle counted each key as applied, by `"<device> <key>"`. */
+    const confirmedAt = new Map<string, number>();
+
+    /**
+     * The confirmed keys each device no longer held when its database came back from a backup. A
+     * restore of the server may lose them, since nothing holds them to send again (ADR 0021).
+     */
+    const letGo = new Map<World.DeviceId, Set<string>>();
+
+    /** The confirmed keys `dropLost` stopped expecting, which a later restore may hold again. */
+    const aside = new Map<World.DeviceId, Set<string>>();
+
     /** How many commands each device made under each key, which the server may apply once each. */
     const made = new Map<World.DeviceId, Map<string, number>>(
       World.deviceIds.map((id) => [id, new Map<string, number>()]),
@@ -941,7 +959,10 @@ export const run = (workload: Workload) =>
 
         yield* Effect.forkScoped(
           Effect.andThen(handle, () =>
-            Effect.sync(() => confirmed.set(on.id, [...(confirmed.get(on.id) ?? []), key])),
+            Effect.map(Clock.currentTimeMillis, (now) => {
+              confirmed.set(on.id, [...(confirmed.get(on.id) ?? []), key]);
+              confirmedAt.set(`${on.id} ${key}`, now);
+            }),
           ).pipe(Effect.ignore),
         );
       }
@@ -950,10 +971,11 @@ export const run = (workload: Workload) =>
     });
 
     /**
-     * Forgets the confirmations of `on` that neither the server's log nor the device holds any more,
-     * after a restore of either: what the device still holds goes again (ADR 0021), the rest is lost.
+     * Forgets the confirmations of `on` that a restore lost as ADR 0021 accepts: of the device's,
+     * those neither the server's log nor the device holds; of the server's, those the device let go
+     * or confirmed over 7 days before. Its history isn't asked, so a history the engine lost shows.
      */
-    const dropLost = Effect.fnUntraced(function* (on: World.Device) {
+    const dropLost = Effect.fnUntraced(function* (on: World.Device, restored: "device" | "server") {
       const mine = clientIds.get(on.id) ?? new Set<string>();
 
       const logged = yield* Effect.forEach(
@@ -970,11 +992,39 @@ export const run = (workload: Workload) =>
         { concurrency: 1 },
       );
 
-      const survives = new Set([...logged, ...waiting, ...(yield* on.sql(Invariants.settledKeys))]);
-      confirmed.set(
-        on.id,
-        (confirmed.get(on.id) ?? []).filter((key) => survives.has(key)),
-      );
+      const kept = new Set([...logged, ...waiting]);
+      const gone = letGo.get(on.id) ?? new Set<string>();
+      const dropped = aside.get(on.id) ?? new Set<string>();
+      letGo.set(on.id, gone);
+      aside.set(on.id, dropped);
+
+      const keep = (keys: ReadonlyArray<string>, expected: (key: string) => boolean) => {
+        confirmed.set(on.id, keys.filter(expected));
+
+        for (const key of keys) if (!expected(key)) dropped.add(key);
+      };
+
+      if (restored === "device") {
+        const holds = new Set([...waiting, ...(yield* on.sql(Invariants.settledKeys))]);
+        const back = [...dropped].filter((key) => holds.has(key));
+
+        for (const key of back) dropped.delete(key);
+
+        for (const key of gone) if (holds.has(key)) gone.delete(key);
+        const keys = [...(confirmed.get(on.id) ?? []), ...back];
+
+        for (const key of keys) if (!holds.has(key)) gone.add(key);
+        keep(keys, (key) => kept.has(key) || holds.has(key));
+
+        return;
+      }
+
+      const now = yield* Clock.currentTimeMillis;
+
+      const recent = (key: string) =>
+        now - (confirmedAt.get(`${on.id} ${key}`) ?? now) <= Outbox.keepSettledFor;
+
+      keep(confirmed.get(on.id) ?? [], (key) => kept.has(key) || (!gone.has(key) && recent(key)));
     });
 
     /** The commands `on` shows as refused, under any of its client ids. */
@@ -1372,16 +1422,21 @@ export const run = (workload: Workload) =>
           const on = yield* device(step.device);
 
           yield* on.backup;
-          dismissedAtBackup.set(on.id, dismissed.get(on.id) ?? new Set());
+          dismissedAtBackup.set(on.id, [
+            ...(dismissedAtBackup.get(on.id) ?? []),
+            dismissed.get(on.id) ?? new Set(),
+          ]);
 
           return "backed up";
         }
 
-        case "Restore": {
+        case "Restore":
+        case "RestoreEarlier": {
           const on = yield* device(step.device);
+          const earlier = step._tag === "Restore" ? 0 : 1;
 
-          if (!(yield* on.restore)) return "no backup";
-          dismissed.set(on.id, dismissedAtBackup.get(on.id) ?? new Set());
+          if (!(yield* on.restore(earlier))) return "no backup";
+          dismissed.set(on.id, dismissedAtBackup.get(on.id)?.at(-1 - earlier) ?? new Set());
           yield* world.quiet;
           const restored = yield* clientOf(on);
           const held = yield* world.server(Invariants.lastMutationId(restored.id));
@@ -1389,16 +1444,28 @@ export const run = (workload: Workload) =>
           if (held > restored.settled) restoredBehind.set(restored.id, held);
           noteClient(on.id, restored);
           forgedIds.delete(on.id);
-          yield* dropLost(on);
+          yield* dropLost(on, "device");
 
-          // A Seal the backup holds unsealed under an id the server used may be what the old copy
-          // sealed and sent. Sealed again it has other bytes, so it may run once more (ADR 0042).
+          // A Seal the backup holds unsealed may be what the old copy sealed and sent, under an id
+          // the server used or one the device goes back to after a restore. Sealed again it has
+          // other bytes, so it may run once more (ADR 0042).
+          const mine = clientIds.get(on.id) ?? new Set<string>();
+
+          const applied = new Set(
+            yield* Effect.forEach(
+              (yield* world.server(Invariants.entries)).filter(
+                (entry) => mine.has(entry.client_id) && entry.reason === null,
+              ),
+              Invariants.entryKey,
+              { concurrency: 1 },
+            ),
+          );
+
           for (const command of yield* on.sql(Outbox.pending).pipe(Effect.orDie)) {
-            if (command.mode !== "Seal" || command.sealed !== null || command.mutationId > held) {
-              continue;
-            }
+            if (command.mode !== "Seal" || command.sealed !== null) continue;
+            const key = yield* Invariants.commandKey(command);
 
-            allowOnce(on.id, yield* Invariants.commandKey(command));
+            if (command.mutationId <= held || applied.has(key)) allowOnce(on.id, key);
           }
 
           return "restored the backup";
@@ -1482,7 +1549,7 @@ export const run = (workload: Workload) =>
           pulled.clear();
 
           for (const each of devices) {
-            yield* dropLost(each);
+            yield* dropLost(each, "server");
             underRestore.add(each.id);
           }
 
