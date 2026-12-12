@@ -379,16 +379,20 @@ export const make = Effect.fnUntraced(function* (actor: string) {
     return yield* withRecord(yield* AccountKey.derive(Redacted.make(rootKey), actor, at));
   }, Effect.orDie);
 
+  // A keychain locked at one call can answer the next, so each read asks it again.
+  const rootKey = Effect.suspend(() => secrets.get("root-key")).pipe(
+    Effect.map(Option.filter((bytes) => bytes.length === rootKeyLength)),
+    Effect.catchTags({
+      "DeviceSecrets.SecretsUnavailable": () => Effect.succeed(Option.none<Uint8Array>()),
+    }),
+  );
+
   const load = Effect.fnUntraced(function* (generation: number) {
-    const rootKey = yield* secrets
-      .get("root-key")
-      .pipe(Effect.catchTags({ "DeviceSecrets.SecretsUnavailable": () => Effect.succeedNone }));
+    const held = yield* rootKey;
 
-    if (Option.isNone(rootKey) || rootKey.value.length !== rootKeyLength) {
-      return Option.none<Account>();
-    }
+    if (Option.isNone(held)) return Option.none<Account>();
 
-    return Option.some(yield* derive(rootKey.value, generation));
+    return Option.some(yield* derive(held.value, generation));
   });
 
   /** The account's keys, or `None` while the device holds no root key ("Notizbuch entsperren"). */
@@ -399,6 +403,17 @@ export const make = Effect.fnUntraced(function* (actor: string) {
           load(current.generation),
           (loaded) => [loaded, { ...current, account: loaded }] as const,
         ),
+  );
+
+  /**
+   * The generation of `account`'s keys, without deriving them. Deriving computes two public keys on
+   * the JavaScript thread, long enough to hold up the first screen, so the engine's start and its
+   * pulls, which only compare generations, ask this instead.
+   */
+  const generation = SynchronizedRef.modifyEffect(state, (current) =>
+    Option.isSome(current.account)
+      ? Effect.succeed([Option.some(current.generation), current] as const)
+      : Effect.map(rootKey, (held) => [Option.as(held, current.generation), current] as const),
   );
 
   /**
@@ -563,7 +578,7 @@ export const make = Effect.fnUntraced(function* (actor: string) {
     return yield* Effect.forEach(rows, (row) => openWith(keys, row), { concurrency: 1 });
   });
 
-  return { account, unlock, pin, renewed, forget, openBox, openRows };
+  return { account, generation, unlock, pin, renewed, forget, openBox, openRows };
 });
 
 export type Keyring = Effect.Success<ReturnType<typeof make>>;

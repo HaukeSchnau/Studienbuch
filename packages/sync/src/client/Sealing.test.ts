@@ -2000,6 +2000,69 @@ describe("Seal", () => {
       ),
   );
 
+  // Deriving the account's public keys holds up the first screen, and a start that only reads rows
+  // needs none of them. The keys a seal derives later must be the root key's all the same.
+  it.effect("a start derives no key, and the first box opens with the root key's keys", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        let derived = 0;
+        const count = Effect.sync(() => void (derived += 1));
+
+        const counting = Layer.effect(
+          CryptoSuite.Service,
+          Effect.map(CryptoSuite.Service, (suite) =>
+            CryptoSuite.Service.of({
+              ...suite,
+              sign: {
+                ...suite.sign,
+                publicKey: (seed) => count.pipe(Effect.andThen(suite.sign.publicKey(seed))),
+              },
+              kem: {
+                ...suite.kem,
+                publicKey: (seed) => count.pipe(Effect.andThen(suite.kem.publicKey(seed))),
+              },
+            }),
+          ),
+        ).pipe(Layer.provide(TestCrypto.layer("a")));
+
+        const start = SyncClient.layer(Notes.schema).pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(Devices.session, Devices.unlocked, counting, Devices.disconnected),
+          ),
+        );
+
+        const atFirstStart = yield* Effect.scoped(
+          Effect.provide(
+            Effect.gen(function* () {
+              const started = derived;
+              const { seal } = yield* established;
+
+              return { started, box: Option.fromNullishOr(seal.boxes[0]) };
+            }),
+            start,
+          ),
+        );
+
+        // Again on the same database, which now holds the box and the key it delivered.
+        const before = derived;
+        yield* Effect.scoped(Layer.build(start));
+        const again = derived - before;
+
+        const keys = yield* AccountKey.derive(Redacted.make(Devices.rootKey), Devices.actor, 0);
+        const record = yield* AccountKey.record(keys, "first");
+
+        if (Option.isNone(atFirstStart.box)) return yield* Effect.die("No box was pushed");
+        const opened = yield* SpaceKey.openBox(atFirstStart.box.value, "nb-lena", keys, record);
+
+        expect({ first: atFirstStart.started, again, opened: opened.length }, driver).toEqual({
+          first: 0,
+          again: 0,
+          opened: 1,
+        });
+      }).pipe(Effect.provide([Devices.database(driver), TestCrypto.layer("check")])),
+    ),
+  );
+
   it.effect("a keychain that comes back opens the box a locked start couldn't", () =>
     onEachDriver((driver) =>
       Effect.gen(function* () {

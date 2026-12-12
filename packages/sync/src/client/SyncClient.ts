@@ -712,12 +712,12 @@ export const make = Effect.fnUntraced(function* (
    */
   const renewTo = Effect.fn("SyncClient.renewTo")(
     function* (generation: number) {
-      const own = yield* withSuite(keyring.account);
+      const own = yield* keyring.generation;
 
-      if (Option.isSome(own) && generation <= own.value.keys.generation) {
+      if (Option.isSome(own) && generation <= own.value) {
         yield* Effect.logWarning("The server holds an older key generation than this device", {
           server: generation,
-          device: own.value.keys.generation,
+          device: own.value,
         });
 
         return false;
@@ -749,7 +749,7 @@ export const make = Effect.fnUntraced(function* (
    * device's own seal and unlocks with its key. A box that doesn't open yet stays, and opens then.
    */
   const renew = Effect.gen(function* () {
-    const own = yield* withSuite(keyring.account);
+    const own = yield* keyring.generation;
 
     if (Option.isNone(own)) return;
 
@@ -760,15 +760,15 @@ export const make = Effect.fnUntraced(function* (
 
     const generation = newest?.generation ?? null;
 
-    if (generation !== null && generation > own.value.keys.generation) {
+    if (generation !== null && generation > own.value) {
       yield* renewTo(generation);
 
       // Against the key held now, read inside the status's own update: an unlock that came while
       // the seal was asked for clears `behind` through the same update, before or after this.
       yield* SubscriptionRef.updateEffect(status, (current) =>
-        Effect.map(withSuite(keyring.account), (now) => ({
+        Effect.map(keyring.generation, (now) => ({
           ...current,
-          behind: Option.exists(now, (held) => held.keys.generation < generation),
+          behind: Option.exists(now, (held) => held < generation),
         })),
       );
     }
@@ -782,7 +782,7 @@ export const make = Effect.fnUntraced(function* (
    * sealed to them that delivered no key yet, as after a start with the keychain locked.
    */
   const retryBoxes = Effect.gen(function* () {
-    const own = yield* withSuite(keyring.account);
+    const own = yield* keyring.generation;
 
     if (boxesRetried || Option.isNone(own)) return;
     boxesRetried = true;
@@ -790,7 +790,7 @@ export const make = Effect.fnUntraced(function* (
     const waiting = yield* sql`
       select 1 from base_row as box
       where box.tbl = ${Protocol.keyBoxTable} and box.data ->> '$.recipient' = ${actor}
-        and box.data ->> '$.recipientGeneration' = ${own.value.keys.generation}
+        and box.data ->> '$.recipientGeneration' = ${own.value}
         and not exists (
           select 1 from sync_key_box as known
           where known.space = box.space and known.key_epoch = box.data ->> '$.keyEpoch'
