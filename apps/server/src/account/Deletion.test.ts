@@ -1094,17 +1094,19 @@ describe.skipIf(Postgres18.socket === null)("Session hashes on PostgreSQL 18", (
       }),
     );
 
+    // 13 months after 31 March end on 30 April, which has no 31st.
     it.effect("a removed device learns why for 13 months, and after them no more", () =>
       Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
         yield* SchoolTesting.account("hash-removed");
         yield* signedIn("hash-removed", 0);
         const phone = yield* signedIn("hash-removed", 1);
         yield* Containment.removeDevices("hash-removed", [phone]);
-        const until = DateTime.add(yield* stamped("deleted_session", phone), { months: 13 });
+        yield* sql`update deleted_session set deleted_at = '2027-03-31T10:00:00Z'`;
 
-        yield* Deletion.forgetSessions(DateTime.subtract(until, { milliseconds: 1 }));
+        yield* Deletion.forgetSessions(DateTime.makeUnsafe("2028-04-30T09:59:59.999Z"));
         const before = yield* Deletion.endedBy(phone);
-        yield* Deletion.forgetSessions(until);
+        yield* Deletion.forgetSessions(DateTime.makeUnsafe("2028-04-30T10:00:00Z"));
 
         expect({ before, after: yield* Deletion.endedBy(phone) }).toEqual({
           before: Option.some("deviceRemoved"),

@@ -479,13 +479,19 @@ export const endedBy = Effect.fn("Deletion.endedBy")(function* (token: string) {
  */
 export const forgetSessions = Effect.fn("Deletion.forgetSessions")(function* (now: DateTime.Utc) {
   const sql = yield* SqlClient.SqlClient;
-  const endedBefore = DateTime.toDate(DateTime.subtract(now, { days: 90 }));
-  const deletedBefore = DateTime.toDate(DateTime.subtract(now, { months: 13 }));
+  // Months and days count in UTC, from each row's own instant, as `DateTime.add` counts them.
+  const utcNow = sql`(${DateTime.toDate(now)}::timestamptz at time zone 'UTC')`;
 
-  const ended = yield* sql`delete from ended_session where ended_at <= ${endedBefore} returning 1`;
+  const ended = yield* sql`
+    delete from ended_session
+    where (ended_at at time zone 'UTC') + interval '90 days' <= ${utcNow}
+    returning 1
+  `;
 
   const deleted = yield* sql`
-    delete from deleted_session where deleted_at <= ${deletedBefore} returning 1
+    delete from deleted_session
+    where (deleted_at at time zone 'UTC') + interval '13 months' <= ${utcNow}
+    returning 1
   `;
 
   const counts = { ended: ended.length, deleted: deleted.length };

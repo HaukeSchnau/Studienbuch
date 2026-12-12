@@ -311,8 +311,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
     `accounts remove`, `accounts lock`, `accounts unlock --only` and `sessions end` commands again
     from the incident record.
   - A full lock holds the 13-month deletion of an inactive account while it stands, and an unlock
-    leaves at least 30 days. It doesn't hold a school's exit, and pending device wipes still
-    happen. `accounts locked` and `accounts show` print both days.
+    leaves at least 30 days. It doesn't hold a school's exit. Devices the lock signed out
+    wipe themselves only if the account is deleted within 90 days of the lock (ADR 0049). `accounts locked` and `accounts show` print both days.
 - **Delete a student's data on their school's instruction**, for a student who can't use "Konto
   löschen" because they can't sign in, as during a lock: `accounts delete --account <id> --school
   <instructing school> --instruction <reference> --by <you>`, first without `--confirm`, which
