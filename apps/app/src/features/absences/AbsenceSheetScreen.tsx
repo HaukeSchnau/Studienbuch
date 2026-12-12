@@ -141,7 +141,7 @@ function TermForm({
   readonly close: () => void;
 }) {
   const navigation = useNavigation();
-  const [draft, setDraft] = useAtom(AbsencesState.draft(accountId)(term.id));
+  const [draft, setDraft] = useAtom(AbsencesState.draft({ accountId, termId: term.id }));
   const saved = useAtomValue(AbsencesState.save(accountId));
   const save = useAtomSet(AbsencesState.save(accountId), { mode: "promiseExit" });
   const discard = useAtomSet(AbsencesState.discard(accountId), { mode: "promise" });

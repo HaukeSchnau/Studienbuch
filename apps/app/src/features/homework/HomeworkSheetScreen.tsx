@@ -54,7 +54,7 @@ function AccountSheet({
   const navigation = useNavigation();
   const key = HomeworkInput.draftKey(id, params);
   const status = useAtomValue(HomeworkState.screen(accountId));
-  const [draft, setDraft] = useAtom(HomeworkState.draft(accountId)(key));
+  const [draft, setDraft] = useAtom(HomeworkState.draft({ accountId, key }));
   const [saved, reset] = useAtom(HomeworkState.save(accountId));
   const save = useAtomSet(HomeworkState.save(accountId), { mode: "promiseExit" });
   const discard = useAtomSet(HomeworkState.discard(accountId), { mode: "promise" });

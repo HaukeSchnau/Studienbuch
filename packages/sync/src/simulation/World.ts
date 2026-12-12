@@ -4,10 +4,13 @@
  * A device's database and secrets outlive its engine, so a crash interrupts the engine and its
  * calls wherever they are, and a restart resumes on the same database.
  */
+import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { AccountKey, type CryptoSuite, type SpaceKey } from "@stu/e2ee";
+import { bytesToHex } from "@noble/hashes/utils.js";
+import { AccountKey, type CryptoSuite, SpaceKey } from "@stu/e2ee";
 import { NobleCrypto } from "@stu/e2ee/testing";
 import { eq } from "drizzle-orm";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -20,7 +23,9 @@ import * as PubSub from "effect/PubSub";
 import * as Random from "effect/Random";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Redacted from "effect/Redacted";
+import * as Result from "effect/Result";
 import type * as RpcMessage from "effect/rpc/RpcMessage";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
@@ -28,9 +33,11 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { DeviceDatabase } from "../client/DeviceDatabase.ts";
 import { Devices } from "../client/fixture/Devices.ts";
+import { Keyring } from "../client/Keyring.ts";
 import { Ports as ClientPorts } from "../client/Ports.ts";
 import { SyncClient } from "../client/SyncClient.ts";
 import { Faults } from "../lab/Faults.ts";
+import { Protocol } from "../protocol/Protocol.ts";
 import type { Connections } from "../server/Connections.ts";
 import { Fixture } from "../testing/Fixture.ts";
 import { Listener } from "../server/Listener.ts";
@@ -41,6 +48,7 @@ import { Spaces } from "../server/Spaces.ts";
 import { SyncEpoch } from "../server/SyncEpoch.ts";
 import { SyncServer } from "../server/SyncServer.ts";
 import { SyncWriter } from "../server/SyncWriter.ts";
+import { CanonicalJson } from "../transaction/CanonicalJson.ts";
 import { DeviceSqlite } from "./DeviceSqlite.ts";
 import PlannerMigrations from "./migrations/migrations.js";
 import { Model } from "./Model.ts";
@@ -96,6 +104,8 @@ export interface Device {
   readonly idle: Effect.Effect<boolean>;
   /** Whether a round is pushing or pulling. */
   readonly syncing: Effect.Effect<boolean>;
+  /** Whether the engine is connected to the server. */
+  readonly online: Effect.Effect<boolean>;
   /** The app goes to the background and comes back at once, which runs a round. */
   readonly resume: Effect.Effect<void>;
   /**
@@ -119,8 +129,13 @@ export interface Device {
    * locked. The space keys it opened stay in its database.
    */
   readonly lock: Effect.Effect<void>;
-  /** Hands the engine the account's newest keys, as a passkey or the Notfallkarte would. */
+  /**
+   * Hands the engine the account's newest keys, as a passkey or the Notfallkarte would, and once it
+   * installed them, the renewals the server kept, which come with the device's own seal.
+   */
   readonly unlock: Effect.Effect<Exit.Exit<void, { readonly _tag: string }>>;
+  /** The record the device's keychain pins, which a wipe and a restored backup keep. */
+  readonly pin: Effect.Effect<Option.Option<AccountKey.Pin>>;
   /** Whether the device holds the account's root key. */
   readonly unlocked: Effect.Effect<boolean>;
   /**
@@ -136,6 +151,42 @@ export interface Holding {
   readonly keys: AccountKey.Keys;
   readonly chain: ReadonlyArray<AccountKey.Record>;
 }
+
+/** What a renewal changed, as the server keeps it beside the record it made (M5.35). */
+const Operation = Schema.Struct({
+  record: AccountKey.Record,
+  boxes: Schema.Array(SpaceKey.KeyBox),
+  basis: Schema.Array(
+    Schema.Struct({ space: Schema.String, epoch: Schema.Int, signature: Schema.String }),
+  ),
+});
+
+/** A renewal as the server answers it to the account's devices, with its receipt. */
+const Kept = Schema.Struct({ ...Operation.fields, receipt: Schema.String });
+
+const encodeOperation = Schema.encodeEffect(Schema.toCodecJson(Operation));
+const encodeKept = Schema.encodeEffect(Schema.toCodecJson(Kept));
+const decodeKept = Schema.decodeUnknownEffect(Schema.toCodecJson(Kept));
+
+/**
+ * The server's key for receipts, which lives outside its database, as `AUTH_SECRET` does, so a
+ * restore doesn't touch it.
+ */
+const receiptKey = new TextEncoder().encode("simulated receipt key");
+
+/** The server's receipt of an operation: an HMAC over its canonical JSON. */
+const receiptOf = Effect.fnUntraced(function* (operation: typeof Operation.Type) {
+  const encoded = yield* encodeOperation(operation);
+  const text = yield* Effect.fromResult(CanonicalJson.encode(encoded));
+
+  return bytesToHex(hmac(sha256, receiptKey, new TextEncoder().encode(text)));
+}, Effect.orDie);
+
+/** How long the server keeps a renewal to hand out, and quarantines renewals after a restore. */
+const keepFor = Keyring.keepFor;
+
+/** What a renewal the device asked for came to. */
+export type Renewed = Keyring.KeptOperation | "stale" | "not-fresh";
 
 /** Where a device's engine was when it stopped before a statement. */
 export interface Stopped {
@@ -232,18 +283,24 @@ const restoreServer = Effect.gen(function* () {
   const tables = yield* serverTables;
   const id = yield* uuid;
 
-  yield* sql.withTransaction(
-    Effect.gen(function* () {
-      yield* sql`set local session_replication_role = replica`;
-      yield* sql.unsafe(`truncate ${tables.join(", ")}`);
+  yield* sql
+    .withTransaction(
+      Effect.gen(function* () {
+        yield* sql`set local session_replication_role = replica`;
+        yield* sql.unsafe(`truncate ${tables.join(", ")}`);
 
-      for (const table of tables) {
-        yield* sql.unsafe(`insert into public.${table} select * from ${backupSchema}.${table}`);
-      }
+        for (const table of tables) {
+          yield* sql.unsafe(`insert into public.${table} select * from ${backupSchema}.${table}`);
+        }
 
-      yield* sql`update sync_epoch set id = ${id}`;
-    }),
-  );
+        yield* sql`update sync_epoch set id = ${id}`;
+      }),
+    )
+    .pipe(
+      // No server here stops for its restore, so a request may still hold a table the truncate
+      // needs and then wait for one it took. PostgreSQL ends the restore then, which starts over.
+      Effect.retry({ times: 3, while: (error) => error.reason._tag === "DeadlockError" }),
+    );
 }).pipe(Effect.orDie);
 
 /** The school, its courses, the two notebooks and their owners, as admission would leave them. */
@@ -346,6 +403,8 @@ const makeDevice = Effect.fnUntraced(function* (
   sessions: Sessions.Sessions,
   /** The account's newest keys and the chain of its records, which unlocking hands the device. */
   held: () => Holding,
+  /** The renewals the server keeps for the account, which come with the device's own seal. */
+  kept: Effect.Effect<ReadonlyArray<Keyring.KeptOperation>>,
   seals: Model.Seals,
 ) {
   const account = devices[id];
@@ -388,6 +447,7 @@ const makeDevice = Effect.fnUntraced(function* (
 
   const platform = yield* Layer.build(devicePlatform(before, yield* uuid, seals));
   const secrets = Context.get(platform, ClientPorts.DeviceSecrets);
+  const pins = Context.get(platform, ClientPorts.KeyPin);
   yield* Effect.orDie(secrets.set("root-key", Redacted.value(held().keys.rootKey)));
 
   const faults = yield* Faults.make.pipe(
@@ -506,6 +566,7 @@ const makeDevice = Effect.fnUntraced(function* (
       (now) => now.connection === "online" && !now.pushing && !now.pulling && now.waiting === 0,
     ),
     syncing: Effect.map(status, (now) => now.pushing || now.pulling),
+    online: Effect.map(status, (now) => now.connection === "online"),
     resume: Effect.andThen(
       SubscriptionRef.set(foreground, false),
       SubscriptionRef.set(foreground, true),
@@ -541,10 +602,11 @@ const makeDevice = Effect.fnUntraced(function* (
         Effect.suspend(() => {
           const { keys, chain } = held();
 
-          return sync.unlock(keys, chain);
+          return Effect.andThen(sync.unlock(keys, chain), Effect.flatMap(kept, sync.keep));
         }),
       ),
     ),
+    pin: Effect.orDie(pins.get),
     unlocked: Effect.map(Effect.orDie(secrets.get("root-key")), Option.isSome),
     holds: Effect.fnUntraced(function* (keys: AccountKey.Keys) {
       const held = yield* secrets.get("root-key");
@@ -602,17 +664,43 @@ export const make = Effect.gen(function* () {
     }),
   });
 
-  // The newest key record and keys of each account, which a restore of the server takes back, as
+  // The newest key record and keys of each account, the renewals the server took with their
+  // receipts, and the accounts a renewal is due for, which a restore of the server takes back, as
   // its key store lives in the same database.
   const chains = new Map<string, ReadonlyArray<AccountKey.Record>>();
   const keys = new Map<string, AccountKey.Keys>();
-  let atBackup = { chains: new Map(chains), keys: new Map(keys) };
+
+  const operations = new Map<
+    string,
+    ReadonlyArray<{ readonly kept: Keyring.KeptOperation; readonly at: number }>
+  >();
+
+  const due = new Set<string>();
+
+  const copy = () => ({
+    chains: new Map(chains),
+    keys: new Map(keys),
+    operations: new Map(operations),
+    due: new Set(due),
+  });
+
+  let atBackup = copy();
+
+  // Every root key a device of the world made, by its record's signature, as the devices that hold
+  // it would hand it over. The server never sees one.
+  const made = new Map<string, AccountKey.Keys>();
+  const madeId = (record: AccountKey.Record) => bytesToHex(record.signature);
+
+  // When the server first started on its last restored backup, and the accounts whose renewals a
+  // device sent again since, as `prepare` and the key store record them.
+  let restoredAt = Option.none<number>();
+  const landed = new Set<string>();
 
   const accountKeys = Layer.succeed(
     Ports.AccountKeys,
     Ports.AccountKeys.of({
       newest: (account) => Effect.sync(() => Option.fromNullishOr(chains.get(account)?.at(-1))),
-      renewing: () => Effect.succeed(false),
+      renewing: (account) => Effect.sync(() => due.has(account)),
     }),
   );
 
@@ -655,14 +743,99 @@ export const make = Effect.gen(function* () {
   );
 
   for (const account of accountIds) {
-    chains.set(account, [yield* Effect.provide(Fixture.recordOf(account), server)]);
+    const record = yield* Effect.provide(Fixture.recordOf(account), server);
+    chains.set(account, [record]);
     keys.set(account, first[account]);
+    made.set(madeId(record), first[account]);
   }
 
   const holding = (account: Account) => (): Holding => ({
     keys: keys.get(account) ?? first[account],
     chain: chains.get(account) ?? [],
   });
+
+  /** The renewals the server keeps for `account`, which it hands out for 35 days. */
+  const kept = (account: Account) =>
+    Effect.map(Clock.currentTimeMillis, (now) =>
+      (operations.get(account) ?? []).flatMap((each) =>
+        now - each.at < Duration.toMillis(keepFor) ? [each.kept] : [],
+      ),
+    );
+
+  /** Keeps a renewal the server took, with its receipt, and answers it as devices keep it. */
+  const keep = Effect.fnUntraced(function* (account: Account, operation: typeof Operation.Type) {
+    const receipt = yield* receiptOf(operation);
+    const json = yield* Effect.orDie(encodeKept({ ...operation, receipt }));
+    const answer = { generation: operation.record.generation, operation: json };
+    const at = yield* Clock.currentTimeMillis;
+
+    operations.set(account, [...(operations.get(account) ?? []), { kept: answer, at }]);
+
+    return answer satisfies Keyring.KeptOperation;
+  });
+
+  /** Whether the server lists, as each `basis` names, the account's box at that epoch. */
+  const listsBasis = Effect.fnUntraced(function* (
+    account: Account,
+    basis: ReadonlyArray<Keyring.Basis>,
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+
+    for (const { space, epoch, signature } of basis) {
+      const [box] = yield* sql<{ readonly signature: string | null }>`
+        select data ->> 'signature' as signature from sync_row
+        where space_id = ${space} and tbl = ${Protocol.keyBoxTable} and id = ${`${epoch}:${account}`}
+      `;
+
+      if (box?.signature !== signature) return false;
+    }
+
+    return true;
+  });
+
+  // Checks records outside the server, whose tracer would log each check into its lines.
+  const verifier = yield* Layer.build(NobleCrypto.layer("verifier"));
+
+  /** What the server makes of a renewal a device sends again, before it applies it (`resend`). */
+  const judge = Effect.fnUntraced(function* (account: Account, kept: Keyring.KeptOperation) {
+    const decoded = yield* Effect.option(decodeKept(kept.operation));
+
+    if (Option.isNone(decoded)) return { verdict: "invalid" } as const;
+    const { receipt, ...operation } = decoded.value;
+
+    if (receipt !== (yield* receiptOf(operation))) return { verdict: "invalid" } as const;
+    const chain = chains.get(account) ?? [];
+    const { record } = operation;
+    const held = chain.find((each) => each.generation === record.generation);
+
+    if (held !== undefined) {
+      return { verdict: madeId(held) === madeId(record) ? "taken already" : "fork" } as const;
+    }
+
+    const newest = chain.at(-1);
+
+    const follows =
+      newest !== undefined &&
+      record.generation === newest.generation + 1 &&
+      (yield* Effect.provide(AccountKey.verify(record, newest), verifier).pipe(
+        Effect.orElseSucceed(() => false),
+      ));
+
+    const recordKeys = made.get(madeId(record));
+
+    if (!follows || recordKeys === undefined) return { verdict: "stale" } as const;
+
+    return { verdict: "takes", operation, recordKeys } as const;
+  });
+
+  /** Whether automatic renewals of `account` wait for a fresh sign-in after a restore (M5.35). */
+  const quarantined = (account: Account) =>
+    Effect.map(
+      Clock.currentTimeMillis,
+      (now) =>
+        Option.exists(restoredAt, (at) => now - at < Duration.toMillis(keepFor)) &&
+        !landed.has(account),
+    );
 
   const closes: Array<string> = [];
 
@@ -685,7 +858,7 @@ export const make = Effect.gen(function* () {
 
   const all = yield* Effect.forEach(
     deviceIds,
-    (id) => makeDevice(id, network, sessions, holding(devices[id]), seals),
+    (id) => makeDevice(id, network, sessions, holding(devices[id]), kept(devices[id]), seals),
     { concurrency: 1 },
   );
 
@@ -725,7 +898,7 @@ export const make = Effect.gen(function* () {
     backupServer: Effect.provide(backupServer, server).pipe(
       Effect.andThen(
         Effect.sync(() => {
-          atBackup = { chains: new Map(chains), keys: new Map(keys) };
+          atBackup = copy();
         }),
       ),
     ),
@@ -735,10 +908,18 @@ export const make = Effect.gen(function* () {
      */
     restoreServer: Effect.provide(restoreServer, server).pipe(
       Effect.andThen(
-        Effect.sync(() => {
+        Effect.map(Clock.currentTimeMillis, (now) => {
           for (const [account, chain] of atBackup.chains) chains.set(account, chain);
 
           for (const [account, held] of atBackup.keys) keys.set(account, held);
+          operations.clear();
+
+          for (const [account, each] of atBackup.operations) operations.set(account, each);
+          due.clear();
+
+          for (const account of atBackup.due) due.add(account);
+          restoredAt = Option.some(now);
+          landed.clear();
         }),
       ),
       Effect.andThen(
@@ -775,35 +956,144 @@ export const make = Effect.gen(function* () {
       ).pipe(Effect.orDie);
     }),
     /**
-     * Takes a renewal of the account's root key to `next`, opening the next key epoch of each of
-     * its sealed spaces with `boxes`, as `Keys.rotate` does. `false` when the boxes are stale.
+     * Takes a renewal to `next` with its boxes, as `Keys.rotateKept` does, and answers it as kept.
+     * `stale` when the boxes are, or a basis names a box the server no longer lists. An `automatic`
+     * renewal, as a due one, waits 35 days after a restore until a re-send landed (`not-fresh`).
      */
-    renew: (
+    renew: Effect.fn("World.renew")(function* (
       account: Account,
       next: { readonly keys: AccountKey.Keys; readonly record: AccountKey.Record },
-      boxes: ReadonlyArray<SpaceKey.KeyBox>,
-    ) =>
-      Effect.provide(
+      renewal: Keyring.Renewal,
+      automatic: boolean,
+    ) {
+      if (automatic && (yield* quarantined(account))) return "not-fresh" satisfies Renewed;
+
+      const took = yield* Effect.provide(
         Effect.flatMap(SqlClient.SqlClient, (sql) =>
           sql.withTransaction(
-            Effect.flatMap(Rekey.lock(account), (epochs) =>
-              Rekey.open(account, epochs, boxes, next.record),
-            ),
+            Effect.gen(function* () {
+              const epochs = yield* Rekey.lock(account);
+
+              if (!(yield* listsBasis(account, renewal.basis))) return false;
+              yield* Rekey.open(account, epochs, renewal.boxes, next.record);
+
+              return true;
+            }),
           ),
         ),
         server,
-      ).pipe(
-        Effect.andThen(
-          Effect.sync(() => {
-            chains.set(account, [...(chains.get(account) ?? []), next.record]);
-            keys.set(account, next.keys);
+      ).pipe(Effect.catchTags({ "Rekey.Stale": () => Effect.succeed(false) }), Effect.orDie);
 
-            return true;
-          }),
-        ),
-        Effect.catchTags({ "Rekey.Stale": () => Effect.succeed(false) }),
-        Effect.orDie,
-      ),
+      if (!took) return "stale" satisfies Renewed;
+      chains.set(account, [...(chains.get(account) ?? []), next.record]);
+      keys.set(account, next.keys);
+      made.set(madeId(next.record), next.keys);
+      due.delete(account);
+
+      return yield* keep(account, { record: next.record, ...renewal });
+    }),
+    /**
+     * Takes renewals a device sends again after a restore took them back, oldest first, as
+     * `Keys.resend` does (M5.35): each needs its receipt and must follow the newest record. Each
+     * box whose basis the server still lists opens its space's next epoch; a sealed space left
+     * without one makes a renewal due. Answers how each went, up to the first that didn't.
+     */
+    resend: Effect.fn("World.resend")(function* (
+      account: Account,
+      sent: ReadonlyArray<Keyring.KeptOperation>,
+    ) {
+      const answers: Array<string> = [];
+
+      for (const each of sent) {
+        const judged = yield* judge(account, each);
+
+        if (judged.verdict === "taken already") {
+          answers.push(judged.verdict);
+          continue;
+        }
+
+        if (judged.verdict !== "takes") {
+          answers.push(judged.verdict);
+          break;
+        }
+
+        const { operation, recordKeys } = judged;
+        const { record } = operation;
+        const chain = chains.get(account) ?? [];
+
+        const left = yield* Effect.provide(
+          Effect.flatMap(SqlClient.SqlClient, (sql) =>
+            sql.withTransaction(
+              Effect.gen(function* () {
+                const epochs = yield* Rekey.lock(account);
+                const opening = new Map<string, number>();
+                const boxes: Array<SpaceKey.KeyBox> = [];
+
+                for (const box of operation.boxes) {
+                  const basis = operation.basis.filter((item) => item.space === box.space);
+                  const epoch = epochs.get(box.space);
+
+                  if (
+                    epoch !== undefined &&
+                    basis.length === 1 &&
+                    basis.every((item) => item.epoch === epoch) &&
+                    (yield* listsBasis(account, basis))
+                  ) {
+                    opening.set(box.space, epoch);
+                    boxes.push(box);
+                  }
+                }
+
+                if (boxes.length > 0) yield* Rekey.open(account, opening, boxes, record);
+
+                return epochs.size - opening.size;
+              }),
+            ),
+          ),
+          server,
+        ).pipe(Effect.orDie);
+
+        chains.set(account, [...chain, record]);
+        keys.set(account, recordKeys);
+        landed.add(account);
+        yield* keep(account, operation);
+
+        if (left > 0) due.add(account);
+        else due.delete(account);
+
+        answers.push(left > 0 ? "taken, a renewal is due" : "taken");
+      }
+
+      return answers;
+    }),
+    /** Whether the server would take `kept` if a device sent it again now. */
+    wouldTake: (account: Account, kept: Keyring.KeptOperation) =>
+      Effect.map(judge(account, kept), (judged) => judged.verdict === "takes"),
+    /** Whether a renewal of the account's root key is due: a re-send left a sealed space boxless. */
+    due: (account: Account) => due.has(account),
+    /**
+     * Why a device's pin stands outside the account's chain: another record at its generation
+     * (`fork`), which the device must refuse for good, or none yet, as after a restore took a
+     * renewal back (`behind`). `None` while the chain holds the record it pins.
+     */
+    refusal: (account: Account, pin: Option.Option<AccountKey.Pin>) => {
+      if (Option.isNone(pin)) return Option.none<"fork" | "behind">();
+      const chain = chains.get(account) ?? [];
+      const held = chain.find((record) => record.generation === pin.value.generation);
+
+      if (held === undefined) return Option.some<"fork" | "behind">("behind");
+
+      // `AccountKey.pinOf` without the suite: the checks between steps ask often, and the server's
+      // tracer would log each time, under the simulation's own trace.
+      const pinned = Result.map(AccountKey.signed(held), (signed) => ({
+        generation: held.generation,
+        hash: sha256(signed),
+      }));
+
+      return Result.isSuccess(pinned) && AccountKey.samePin(pinned.success, pin.value)
+        ? Option.none<"fork" | "behind">()
+        : Option.some<"fork" | "behind">("fork");
+    },
     /**
      * Sends the device's push `request` again on a connection of its own, as a copy that arrives
      * late, under the session the device holds now. `false` while it holds none.

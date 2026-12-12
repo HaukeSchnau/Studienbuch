@@ -1,6 +1,8 @@
 /**
  * Who may read a school's WebUntis now (m2-import-path.md, section 2): one run at a time under a
  * lease that only its own claim clears, and a pause that waits for the lease and stops new claims.
+ * Once a school's exit starts its deletion (`SchoolExit`), no run claims the lease again, and the
+ * import's row, once deleted, never comes back.
  */
 import type { School } from "@stu/core";
 import * as DateTime from "effect/DateTime";
@@ -57,17 +59,32 @@ export interface Claim {
   readonly kurswahl: unknown;
 }
 
+/** Who holds the pause of a school whose exit started its deletion, for good. */
+export const exitPause = "exit";
+
+/** Whether the school's exit has started its deletion, which ends its import for good. */
+const ended = (sql: SqlClient.SqlClient, school: School.Id) => sql`
+  exists (select 1 from school_exit where school_id = ${school} and deleting_since is not null)
+`;
+
 const row = (school: School.Id) =>
   Effect.flatMap(
     SqlClient.SqlClient,
-    (sql) => sql`insert into import_school (school_id) values (${school}) on conflict do nothing`,
+    (sql) => sql`
+      insert into import_school (school_id) select ${school} where not ${ended(sql, school)}
+      on conflict do nothing
+    `,
   );
 
 const state = (school: School.Id) =>
   Effect.flatMap(
     SqlClient.SqlClient,
-    (sql) => sql<{ readonly pausedBy: string | null; readonly leaseUntil: Date | null }>`
-      select paused_by as "pausedBy", lease_until as "leaseUntil"
+    (sql) => sql<{
+      readonly pausedBy: string | null;
+      readonly leaseUntil: Date | null;
+      readonly ended: boolean;
+    }>`
+      select paused_by as "pausedBy", lease_until as "leaseUntil", ${ended(sql, school)} as ended
       from import_school where school_id = ${school}
     `,
   ).pipe(Effect.map(([current]) => current));
@@ -75,7 +92,8 @@ const state = (school: School.Id) =>
 /**
  * Takes the school's lease until the deadline, when the import isn't paused and no other lease is
  * current, and returns the checkpoint with it. The check and the claim are one statement, so a
- * pause written first stops the claim, and a claim written first makes the pause wait.
+ * pause written first stops the claim, and a claim written first makes the pause wait. A school
+ * whose exit started its deletion answers `Paused` by `exitPause`, and gets no row.
  */
 export const claim = Effect.fn("Lease.claim")(
   function* (school: School.Id) {
@@ -94,7 +112,7 @@ export const claim = Effect.fn("Lease.claim")(
     }>`
       update import_school
       set lease_until = ${DateTime.toDateUtc(until)}, lease_owner = gen_random_uuid()
-      where school_id = ${school} and paused_by is null
+      where school_id = ${school} and paused_by is null and not ${ended(sql, school)}
         and (lease_until is null or lease_until <= ${DateTime.toDateUtc(now)})
       returning lease_owner::text as owner, revision, previous, pending, kurswahl
     `;
@@ -103,7 +121,9 @@ export const claim = Effect.fn("Lease.claim")(
 
     const current = yield* state(school);
 
-    const pausedBy = current?.pausedBy ?? null;
+    if (current === undefined || current.ended) return yield* Paused.make({ by: exitPause });
+
+    const pausedBy = current.pausedBy;
 
     return yield* pausedBy === null ? Busy.make() : Paused.make({ by: pausedBy });
   },
@@ -147,7 +167,8 @@ export const drained = Effect.fn("Lease.drained")(function* (school: School.Id) 
 /**
  * Pauses the school's import for `by`, such as a live test's ref, and waits until the lease has
  * passed, at most the deadline. When it returns, no run reads and none will start. Pausing again
- * with the same owner waits again.
+ * with the same owner waits again. A school whose exit deleted the import's row has nothing to
+ * pause.
  */
 export const pause = Effect.fn("Lease.pause")(
   function* (school: School.Id, by: string) {
@@ -163,7 +184,11 @@ export const pause = Effect.fn("Lease.pause")(
     `;
 
     if (paused === undefined) {
-      return yield* PausedByOther.make({ by: (yield* state(school))?.pausedBy ?? "" });
+      const current = yield* state(school);
+
+      if (current === undefined) return;
+
+      return yield* PausedByOther.make({ by: current.pausedBy ?? "" });
     }
 
     // Each look reads the pause and the lease from one row: once its owner resumed, the pause it
