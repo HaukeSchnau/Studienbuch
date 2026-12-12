@@ -163,7 +163,11 @@ function Step({
   // list says: the step doesn't claim an outcome it didn't see.
   if (lost === undefined) {
     return (
-      <HeroScreen title="Erledigt" subtitle="Das Gerät ist abgemeldet" back="/notizbuch-schluessel">
+      <HeroScreen
+        title="Gerät entfernen"
+        subtitle="Diese Anmeldung ist beendet"
+        back="/notizbuch-schluessel"
+      >
         <Card padded>
           <Text variant="subhead">
             Was jetzt noch in dein Notizbuch kommt, zeigt dir Geräte und Schlüssel.
