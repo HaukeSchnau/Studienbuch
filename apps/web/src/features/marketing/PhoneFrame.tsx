@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { outOfTabOrder } from "../../ui/out-of-tab-order.ts";
 import { Demo } from "./Demo.ts";
 
 type Tab = "today" | "week";
@@ -34,16 +35,19 @@ export function PhoneFrame({
   children,
 }: {
   tab: Tab;
-  /** What the screen shows, for people who can't see it. */
+  /**
+   * What the screen shows, for people who can't see it. Legal ruled the demo phone an illustration
+   * (12.12.): screen readers get only this name, and the keyboard passes it by.
+   */
   label: string;
   className: string;
   children: ReactNode;
 }) {
   return (
     <figure aria-label={label} className={`phone ${className}`}>
-      <div className="phone-device">
+      <div aria-hidden className="phone-device" ref={outOfTabOrder}>
         <div className="phone-screen">
-          <div aria-hidden className="phone-status">
+          <div className="phone-status">
             <span>{Demo.clock}</span>
             <svg className="phone-status-icons" viewBox="0 0 66 14">
               <path d="M1 13h3V9H1zM6 13h3V6.5H6zM11 13h3V4h-3zM16 13h3V1.5h-3z" />
@@ -55,7 +59,7 @@ export function PhoneFrame({
             </svg>
           </div>
           <div className="phone-content">{children}</div>
-          <div aria-hidden className="phone-tabs">
+          <div className="phone-tabs">
             {tabs.map((each) => (
               <span className="phone-tab" data-active={each.id === tab} key={each.id}>
                 <svg className="phone-tab-icon" viewBox="0 0 24 24">

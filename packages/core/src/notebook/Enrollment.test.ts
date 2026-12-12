@@ -140,6 +140,37 @@ describe("enrollment.set", () => {
       args: { ...choice, courseIds: [Fixture.mathE, Fixture.mathG] },
       refusal: Enrollment.TwoInOneGroup,
     },
+    // A modified app's text in place of an id, which a refusal must not repeat.
+    {
+      name: "text as a course id",
+      args: { ...choice, courseIds: [Fixture.mathE, Course.Id.make("Mathe bei Frau Berg")] },
+      refusal: Enrollment.InvalidId,
+    },
+    {
+      name: "text as a term id",
+      args: { ...choice, termId: Term.Id.make("ich heiße lena") },
+      refusal: Enrollment.InvalidId,
+    },
+    {
+      name: "text as a class id",
+      args: { ...choice, classId: SchoolClass.Id.make("Lena,11.2") },
+      refusal: Enrollment.InvalidId,
+    },
+    {
+      name: "text as a notebook id",
+      args: { ...choice, notebook: Notebook.Id.make("Lena Berg") },
+      refusal: Enrollment.InvalidId,
+    },
+    {
+      name: "an id in capitals",
+      args: { ...choice, courseIds: [Course.Id.make("DEMO-MA-E")] },
+      refusal: Enrollment.InvalidId,
+    },
+    {
+      name: "an id of another script",
+      args: { ...choice, courseIds: [Course.Id.make("demo-mа-e")] },
+      refusal: Enrollment.InvalidId,
+    },
   ])("refuses $name on the server, and writes nothing", ({ args, refusal }) =>
     Effect.gen(function* () {
       const db = yield* Fixture.make;

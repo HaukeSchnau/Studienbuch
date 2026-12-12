@@ -81,10 +81,10 @@ export function MethodRow({ glyph, title, detail, onPress, busy = false }: Metho
   return onPress === undefined ? (
     <View style={styles.row}>{content}</View>
   ) : (
+    // Named by its text, title and detail: react-native-web drops a hint, and a label alone would
+    // leave the web with only the title, such as seven rows "Chrome auf Linux" in Geräte.
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={title}
-      accessibilityHint={detail}
       accessibilityState={{ busy }}
       disabled={busy}
       onPress={onPress}
