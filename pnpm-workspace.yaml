@@ -6,14 +6,14 @@ catalogMode: strict
 pmOnFail: error
 
 catalog:
-  "@effect/tsgo": 0.76.0
+  "@effect/tsgo": 0.76.2
   knip: 6.43.0
   # Exactly the tsrs that Vite+ bundles, so the lint's type check and `tsrs -p` are one compiler.
-  tsrs: 7.1.0-beta.tsrs7
+  tsrs: 7.1.0-rc.1
   # Vite+ bundles Vite and Vitest. These two follow its release, so every package and plugin
   # resolves the same copies as `vp`.
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
-  vite-plus: 1.9.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+  vite-plus: 1.10.0
   vitest: 5.1.2
   # Effect's unstable modules change in patch releases, so `effect` and every `@effect/*` sit at one
   # exact version and move together.
