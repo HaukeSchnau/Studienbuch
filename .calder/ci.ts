@@ -542,16 +542,17 @@ const storeBuilds = (ready: Step.Any) => [
     appStoreConnect,
     after: [ready],
   }).pipe(Step.timeout("90 minutes")),
-  // On the tower, whose default-branch jobs have the Android SDK, a JDK and gplay.
+  // On dev-hauke, whose agent takes it as too large for the tower's (Calder #234, fleet #331); both
+  // hosts' default-branch jobs have the Android SDK, a JDK and gplay.
   Expo.playInternal({
     ...store,
     runtime: runtimeAndroid,
     keystore: "play-upload-keystore",
     password: "play-upload-password",
     serviceAccount: "play-service-account",
-    // A Play build takes 16 to 40 minutes on the tower, longer than main stays still on a busy day, so
-    // a superseded run's build uploads and the newest waiting run builds next (11.12.: stopping them
-    // left Play without an upload from 13:21 to 16:00).
+    // A Play build takes about 18 minutes on dev-hauke (16 to 40 on the tower), longer than main stays
+    // still on a busy day, so a superseded run's build uploads and the newest waiting run builds next
+    // (11.12.: stopping them left Play without an upload from 13:21 to 16:00).
     finishesWhenSuperseded: true,
     // Play requires `changesNotSentForReview: true` while the live "IGS Lilienthal" record has a
     // rejected change, and refuses it otherwise. Before setting it again, read the record's Publishing

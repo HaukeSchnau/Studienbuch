@@ -148,8 +148,9 @@ export function Datenschutz() {
           IP-Adressen speichern wir dabei nicht.
         </li>
         <li>
-          zu jeder Änderung, die ein Gerät überträgt, ohne ihren Inhalt: welches Gerät welchen
-          Eintrag wann geändert hat und ob der Server die Änderung übernommen hat
+          zu jeder Änderung, die ein Gerät überträgt: welches Gerät welchen Eintrag wann geändert
+          hat und ob der Server die Änderung übernommen hat; bei verschlüsselten Einträgen ohne
+          ihren Inhalt, bei der Kurswahl mit den gewählten Kursen
         </li>
         <li>
           Ruft ein Gerät die Schlüsselsicherung Ihres Kontos ab, um sie mit einem Passkey oder der
