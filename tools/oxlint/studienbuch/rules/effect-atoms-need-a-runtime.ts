@@ -17,6 +17,17 @@ const WHEN_EFFECTFUL = new Set(["Atom.make", "Atom.subscriptionRef"]);
 
 type Identifier = Extract<ESTree.Node, { type: "Identifier" }>;
 
+// Expressions whose value is never an effect.
+const PLAIN = new Set([
+  "Literal",
+  "TemplateLiteral",
+  "ObjectExpression",
+  "ArrayExpression",
+  "UnaryExpression",
+  "BinaryExpression",
+  "NewExpression",
+]);
+
 const EFFECT_MODULES = new Set(["effect/Effect", "effect/Stream"]);
 
 /** The identifier a member or call chain such as `Effect.succeed(1).pipe(…)` starts from. */
@@ -40,6 +51,16 @@ function fromEffectModule(context: Context, node: ESTree.Node): boolean {
   return binding.module === "effect"
     ? binding.name === "Effect" || binding.name === "Stream"
     : EFFECT_MODULES.has(binding.module) && binding.name === "*";
+}
+
+/** Whether `node` starts from one of Effect's data modules, such as `Option.none()`. */
+function fromDataModule(context: Context, node: ESTree.Node): boolean {
+  const root = rootOf(node);
+  const binding = root.type === "Identifier" ? importOf(context, root) : null;
+
+  if (binding === null || fromEffectModule(context, node)) return false;
+
+  return binding.module === "effect" || binding.module.startsWith("effect/");
 }
 
 /** The function `identifier` names in this file: a declaration, or a `const` holding one. */
@@ -93,7 +114,8 @@ export const rule = defineRule({
 
     /**
      * Whether `node` is, or returns, an effect or a stream, following the file's own `const`s and
-     * functions. A value from another module counts as plain: the rule sees one file at a time.
+     * functions. A read's call of another module's function counts as plain: derivations call
+     * imported pure functions all the time, and the rule sees one file at a time.
      */
     const effectful = (node: ESTree.Node, seen: Set<ESTree.Node>): boolean => {
       const expression = unwrap(node);
@@ -132,6 +154,59 @@ export const rule = defineRule({
       return called !== null && returnsOf(called).some((returned) => effectful(returned, seen));
     };
 
+    /**
+     * Whether an atom's starting value is one the rule can see is plain: a literal, a value from
+     * one of Effect's data modules such as `Option.none()`, or the file's own plain `const` or
+     * function result. A value from another module may be an effect, such as `Replay.run`.
+     */
+    const plain = (node: ESTree.Node, seen: Set<ESTree.Node>): boolean => {
+      const expression = unwrap(node);
+
+      if (seen.has(expression)) return true;
+
+      seen.add(expression);
+
+      if (PLAIN.has(expression.type)) return true;
+
+      if (expression.type === "ConditionalExpression") {
+        return plain(expression.consequent, seen) && plain(expression.alternate, seen);
+      }
+
+      if (expression.type === "LogicalExpression") {
+        return plain(expression.left, seen) && plain(expression.right, seen);
+      }
+
+      if (expression.type === "Identifier") {
+        if (expression.name === "undefined") return true;
+
+        // A parameter, such as a family's key, is the caller's value.
+        const definition = resolve(context, expression, expression.name)?.defs[0];
+
+        if (definition?.type === "Parameter") return true;
+
+        const value = localValue(context, expression);
+
+        return value !== null && plain(value, seen);
+      }
+
+      if (fromDataModule(context, expression)) return true;
+
+      const called =
+        expression.type === "CallExpression"
+          ? localFunction(context, unwrap(expression.callee))
+          : null;
+
+      return called !== null && returnsOf(called).every((returned) => plain(returned, seen));
+    };
+
+    /** Whether `argument` makes `Atom.make` or `Atom.subscriptionRef` run an effect or a stream. */
+    const runsEffect = (argument: ESTree.Node): boolean => {
+      const read =
+        isFunction(unwrap(argument)) || localFunction(context, unwrap(argument)) !== null;
+
+      return effectful(argument, new Set()) || (!read && !plain(argument, new Set()));
+    };
+
     return {
       ReturnStatement(node) {
         const fn = enclosingFunction(node);
@@ -151,8 +226,7 @@ export const rule = defineRule({
         for (const { node, call } of candidates) {
           const argument = node.arguments[0];
 
-          const flagged =
-            ALWAYS.has(call) || (argument !== undefined && effectful(argument, new Set()));
+          const flagged = ALWAYS.has(call) || (argument !== undefined && runsEffect(argument));
 
           if (!flagged) continue;
 

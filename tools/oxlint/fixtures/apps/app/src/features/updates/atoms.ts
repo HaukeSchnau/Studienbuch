@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 import * as Stream from "effect/Stream";
 
@@ -58,3 +59,16 @@ export const readViaRuntime = runtime.atom(() => Effect.map(check(), Boolean));
 export const pressViaRuntime = runtime.fn(() => Effect.void);
 
 export const pulledViaRuntime = runtime.pull(ticks);
+
+/** Another module's effect, as far as this fixture sees it: an untyped import. */
+declare const Replay: { readonly run: unknown };
+
+// oxlint-disable-next-line studienbuch/effect-atoms-need-a-runtime -- fixture: a value from another module may be an effect
+export const replay = Atom.make(Replay.run);
+
+// No directive: a family's key, and a value from one of Effect's data modules.
+export const keyed = Atom.family((key: string) => Atom.make(key));
+
+export const nothing = Atom.make(Option.none());
+
+export const either = Atom.make(Math.random() > 0.5 ? "a" : "b");
