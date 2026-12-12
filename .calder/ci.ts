@@ -148,8 +148,8 @@ const testClockAhead = Task.make("test-clock-ahead", {
     "suite test-sync packages/sync",
     '[ "${#failed[@]}" -eq 0 ] && exit 0',
     // The run's excerpt is the log's last 40 lines. A suite that failed without a failed test, such
-    // as one whose setup failed, shows its last lines instead.
-    'for name in "${failed[@]}"; do echo "=== $name failed:"; grep -E "^ FAIL " "$logs/$name" || tail -n 10 "$logs/$name"; done',
+    // as one whose setup failed, shows its last lines instead. Vitest colours its output in CI.
+    'for name in "${failed[@]}"; do echo "=== $name failed:"; sed "s/\\x1b\\[[0-9;]*m//g" "$logs/$name" | grep -E "^ FAIL " || tail -n 10 "$logs/$name"; done',
     "exit 1",
   ].join("\n")}`,
 }).pipe(Step.timeout("30 minutes"));
