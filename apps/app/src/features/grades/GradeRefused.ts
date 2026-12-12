@@ -4,7 +4,7 @@ import type { Outbox } from "@stu/sync/client";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import type { Gradebook } from "./Gradebook.ts";
+import { Gradebook } from "./Gradebook.ts";
 
 // What a refused grade change was, in one line for its card, built from the command's stored
 // arguments and what the device still holds (sync.md, "Refusals stay visible").
@@ -33,12 +33,9 @@ const verbs: ReadonlyMap<string, string> = new Map([
   [Grade.delete.name, "Gelöscht"],
 ]);
 
-const subjectName = (subjectId: string | undefined, held: Pick<Gradebook.Source, "courses">) =>
-  [...held.courses.values()].find((each) => each.subjectId === subjectId)?.subject;
-
 /** "Prüfungsfach: Mathematik", "Prüfungsfach: ein Fach". */
 const examSubject = (subjectId: string | undefined, held: Pick<Gradebook.Source, "courses">) =>
-  `Prüfungsfach: ${subjectName(subjectId, held) ?? "ein Fach"}`;
+  `Prüfungsfach: ${Gradebook.subjectName(held.courses, subjectId) ?? "ein Fach"}`;
 
 /** A past term's courses, entered or removed in Noten. */
 const terms: ReadonlyMap<string, string> = new Map([
@@ -78,7 +75,7 @@ export const change = (
   }
 
   if (rejected.name === ExamSubjects.enterResult.name) {
-    const name = subjectName(args.subjectId, held) ?? "ein Fach";
+    const name = Gradebook.subjectName(held.courses, args.subjectId) ?? "ein Fach";
 
     return args.points === undefined
       ? `Prüfungsergebnis gelöscht: ${name}`
