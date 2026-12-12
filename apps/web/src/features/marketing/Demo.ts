@@ -304,7 +304,7 @@ const cells = (
         end,
         lane: 0,
         lanes: 1,
-        time: `${DateText.time(start)}–${DateText.time(end)}`,
+        time: DateText.range(start, end),
         subject: name,
         short: subject,
         mark: SubjectMark.ofSubject({ name, shortName }),
