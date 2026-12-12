@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the app for the iOS simulator on m1 and prints the .app's path. Run it from a git checkout,
+# Builds the app for the iOS simulator on m1 and prints the .app's path. Run it from a git clone of your pushed
+# bookmark in ~/Developer/agents/<task>/ on m1 (fleet's nightly cleanup lists copies left there),
 # outside any Nix shell, since it installs the dependencies itself: `apps/app/build-ios-simulator.sh
 # [<server URL>]`. The server defaults to beta. Each step's log and Xcode's output go to apps/app/build/.
 set -euo pipefail

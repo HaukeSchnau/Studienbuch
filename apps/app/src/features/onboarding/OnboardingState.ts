@@ -67,20 +67,24 @@ const read = Effect.gen(function* () {
   const [notebook] = yield* Effect.flatMap(db.select().from(Device.Notebook), decode.notebook);
   const spaces = yield* SyncClient.spaces.run();
 
-  // Until the notebook's and the school's first rows arrived, an answer could only be a guess.
-  const pulled = (kind: string, id?: string) =>
-    spaces.some(
-      (space) =>
-        space.kind === kind && space.version !== null && (id === undefined || space.id === id),
-    );
-
+  // Until the notebook's and the school's first rows arrived, an answer could only be a guess. So
+  // is an account without a notebook before a pull listed its spaces, or while one lists it.
   if (notebook === undefined) {
-    return pulled(Notebook.Space.name) ? waiting : noSchool;
+    const known = yield* SyncClient.listed.run();
+
+    return !known || spaces.some((space) => space.kind === Notebook.Space.name)
+      ? waiting
+      : noSchool;
   }
 
   const school = notebook.schoolId;
 
-  if (!pulled(School.Space.name, school)) return waiting;
+  if (!spaces.some((space) => space.id === school && space.version !== null)) return waiting;
+
+  // A profile still sealed, as when a sign-in pulled it before its key arrived, may hold a name.
+  if (yield* SyncClient.parked(notebook.id, Sync.idIn(NotebookProfile.Row, notebook.id))) {
+    return waiting;
+  }
 
   const inSchool = <A extends { readonly space: string }>(rows: ReadonlyArray<A>) =>
     rows.filter((row) => row.space === school);
@@ -160,7 +164,7 @@ export const query = SyncQuery.read({
     CourseHistory.Row,
     ExamSubjects.Row,
   ],
-  queries: [SyncClient.spaces, SyncClient.refusals],
+  queries: [SyncClient.spaces, SyncClient.listed, SyncClient.refusals],
   run: () => read.pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
 

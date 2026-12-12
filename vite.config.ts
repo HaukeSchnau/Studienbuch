@@ -60,6 +60,8 @@ export default defineConfig({
             "**/*.browser.test.{ts,tsx}",
             // The Alchemy stack's tests run on its own install's vitest (`test-deploy` in CI).
             "deploy/**",
+            // The app's tests run under its own config, from apps/app (`test-app` in CI).
+            "apps/app/**",
             // These run in their own projects below, with the throwaway PostgreSQL 18 they need.
             "apps/server/**",
             "packages/sync/**",
