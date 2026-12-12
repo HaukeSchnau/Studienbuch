@@ -97,8 +97,8 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
         </Text>
         <Text variant="subhead" style={{ color: color.inkSoft }}>
           Auf diesem Gerät ist danach alles weg. Geräte, die bei der Löschung noch angemeldet sind,
-          löschen ihre Kopie, sobald sie sich wieder verbinden. Auf anderen Geräten bleiben deine
-          Einträge, bis du dort die App oder die Websitedaten löschst.
+          löschen ihre Kopie, wenn sie sich innerhalb von 13 Monaten wieder verbinden. Auf anderen
+          Geräten bleiben deine Einträge, bis du dort die App oder die Websitedaten löschst.
         </Text>
       </Card>
       {waiting ? (
