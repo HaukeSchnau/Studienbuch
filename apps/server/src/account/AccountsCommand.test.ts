@@ -14,24 +14,26 @@ import { KeyStore } from "../keys/KeyStore.ts";
 import { KeyStoreTesting } from "../keys/KeyStoreTesting.ts";
 import { Access } from "../school/Access.ts";
 import { SchoolTesting } from "../school/SchoolTesting.ts";
+import { AccountLookupTesting } from "./AccountLookupTesting.ts";
 import { AccountsCommand } from "./AccountsCommand.ts";
 
 const { cardFrom, firstDevice, loginOf, passkey, signedIn, withoutAddress } = KeyStoreTesting;
 
-const cli = (args: ReadonlyArray<string>) =>
+/** `console accounts <args>`, with `stdin` as its standard input. */
+const cli = (args: ReadonlyArray<string>, stdin = "") =>
   Command.runWith(
     Command.make("console").pipe(Command.withSubcommands([AccountsCommand.command])),
     {
       version: "test",
     },
-  )(["accounts", ...args]);
+  )(["accounts", ...args]).pipe(Effect.provide(AccountLookupTesting.onStdin(stdin)));
 
 /** What `args` print, or the tag they fail with. */
-const run = (args: ReadonlyArray<string>) =>
+const run = (args: ReadonlyArray<string>, stdin = "") =>
   Effect.gen(function* () {
     const before = (yield* TestConsole.logLines).length;
 
-    const failed = yield* cli(args).pipe(
+    const failed = yield* cli(args, stdin).pipe(
       Effect.as(Option.none<string>()),
       Effect.catch((error) => Effect.succeedSome(error._tag)),
     );
@@ -144,7 +146,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
             values ('lena', 'inc-2026-12-12a', '2026-12-12T21:04:00Z')
           `;
 
-          const byAddress = yield* run(["show", "--email", address]);
+          const byAddress = yield* run(["show", "--email", "-"], address);
 
           expect({
             byAddress,
@@ -206,7 +208,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
 
           expect({
             tom: yield* run(["show", "--account", "tom"]),
-            mia: yield* run(["show", "--email", "MIA.NEU@example.test"]),
+            mia: yield* run(["show", "--email", "-"], "MIA.NEU@example.test"),
             ben: (yield* run(["show", "--account", "demo-ben"])).slice(0, 3),
           }).toEqual({
             tom: [
@@ -254,8 +256,8 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
             values ('code-noa', ${`email-verification-otp-${known}`}, '123456', now() + interval '1 hour')
           `;
 
-          const failure = (args: ReadonlyArray<string>) =>
-            cli(args).pipe(
+          const failure = (args: ReadonlyArray<string>, stdin = "") =>
+            cli(args, stdin).pipe(
               Effect.flip,
               Effect.map((error) => ({
                 tag: error._tag,
@@ -265,8 +267,8 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
             );
 
           const [knownAddress, unknownAddress] = [
-            yield* failure(["show", "--email", known]),
-            yield* failure(["show", "--email", "nie.gesehen@example.test"]),
+            yield* failure(["show", "--email", "-"], known),
+            yield* failure(["show", "--email", "-"], "nie.gesehen@example.test"),
           ];
 
           expect({
@@ -274,8 +276,10 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
             unknownAddress,
             repeated: knownAddress.message.includes("noa"),
             unknownId: (yield* failure(["show", "--account", "noa"])).tag,
-            both: yield* run(["show", "--account", "noa", "--email", known]),
+            both: yield* run(["show", "--account", "noa", "--email", "-"], known),
             neither: yield* run(["show"]),
+            inArguments: yield* run(["show", "--email", known]),
+            emptyStdin: yield* run(["show", "--email", "-"]),
           }).toEqual({
             same: unknownAddress,
             unknownAddress: {
@@ -286,6 +290,8 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
             unknownId: "AccountLookup.UnknownAccount",
             both: "AccountLookup.AccountRequired",
             neither: "AccountLookup.AccountRequired",
+            inArguments: "AccountLookup.AddressInArguments",
+            emptyStdin: "AccountLookup.NoAddress",
           });
         }),
     );

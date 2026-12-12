@@ -4,7 +4,6 @@
  */
 import { CryptoSuite } from "@stu/e2ee";
 import * as Command from "effect/cli/Command";
-import * as Flag from "effect/cli/Flag";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import { LockoutsCommand } from "../auth/LockoutsCommand.ts";
@@ -29,20 +28,7 @@ export const command = Command.make("accounts").pipe(
     "Accounts: their state, their locks, and their deletion after 13 months away",
   ),
   Command.withSubcommands([
-    Command.make(
-      "show",
-      {
-        account: Flag.String("account").pipe(
-          Flag.withDescription("The account's id"),
-          Flag.optional,
-        ),
-        email: Flag.String("email").pipe(
-          Flag.withDescription("The account's address, which the output never repeats"),
-          Flag.optional,
-        ),
-      },
-      show,
-    ).pipe(
+    Command.make("show", AccountLookup.flags, show).pipe(
       Command.withDescription(
         "Prints an account's lock, deletion day, schools, sessions, passkeys, Notfallkarte and key state, as ids, times and counts",
       ),
