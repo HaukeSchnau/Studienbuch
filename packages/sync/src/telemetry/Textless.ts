@@ -110,10 +110,10 @@ const tooDeep = "(too deep)";
 
 /* oxlint-disable anti-slop/no-unknown-parameters, anti-slop/no-unknown-returns, anti-slop/no-known-value-widening -- logs and spans take values of any type, and this is where they are read. */
 /**
- * `input` with every failure in it as `shown` and every cause as `withoutText` leaves them, at any
- * depth down to `deepest`, such as an error in an `Option`, an array or an exit. Everything else
- * stays as it was, and a container without a failure in it stays the same value; one with a
- * failure becomes a copy with the same prototype.
+ * `input` with every failure in it as `shown` and every cause as `withoutText` leaves them, such as
+ * an error in an `Option`, an array or an exit. Below `deepest` levels an object leaves as
+ * `tooDeep`. A container without a failure stays the same value, one with a failure becomes a
+ * copy with the same prototype. Maps, sets and binary data pass as they are.
  */
 export const value = (input: unknown): unknown => walk(input, 0);
 
@@ -122,7 +122,7 @@ const walk = (input: unknown, level: number): unknown => {
 
   if (input instanceof Error) return shown(input);
 
-  if (!Predicate.isObjectOrArray(input)) return input;
+  if (!Predicate.isObjectOrArray(input) || ArrayBuffer.isView(input)) return input;
 
   if (level === deepest) return tooDeep;
 
@@ -142,21 +142,29 @@ const walk = (input: unknown, level: number): unknown => {
 /* oxlint-enable anti-slop/no-unknown-parameters, anti-slop/no-unknown-returns, anti-slop/no-known-value-widening */
 
 /**
- * `fiber` as a logger sees it, with its log annotations as `value` leaves them. A logger reads them
+ * `fiber` as a logger sees it, with `annotations` as its log annotations. A logger reads them
  * through `getRef`; everything else stays the fiber's.
  */
-const annotated = (fiber: Fiber.Fiber<unknown, unknown>): Fiber.Fiber<unknown, unknown> => {
+export const withAnnotations = (
+  fiber: Fiber.Fiber<unknown, unknown>,
+  // oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- Effect's own type of log annotations
+  annotations: Readonly<Record<string, unknown>>,
+): Fiber.Fiber<unknown, unknown> =>
+  Object.create(fiber, {
+    getRef: {
+      value: <A>(reference: Context.Reference<A>) =>
+        reference === References.CurrentLogAnnotations ? annotations : fiber.getRef(reference),
+    },
+  });
+
+/** `fiber` with its log annotations as `value` leaves them. */
+const annotated = (fiber: Fiber.Fiber<unknown, unknown>) => {
   const annotations = fiber.getRef(References.CurrentLogAnnotations);
   const textless = value(annotations);
 
-  if (textless === annotations) return fiber;
-
-  return Object.create(fiber, {
-    getRef: {
-      value: <A>(reference: Context.Reference<A>) =>
-        reference === References.CurrentLogAnnotations ? textless : fiber.getRef(reference),
-    },
-  });
+  return textless === annotations || !Predicate.isObject(textless)
+    ? fiber
+    : withAnnotations(fiber, textless);
 };
 
 /** `logger`, given each log line's message, cause and annotations as `value` leaves them. */

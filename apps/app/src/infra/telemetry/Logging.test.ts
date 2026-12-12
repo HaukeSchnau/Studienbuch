@@ -7,8 +7,7 @@ import * as Predicate from "effect/Predicate";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as TestConsole from "effect/testing/TestConsole";
-// oxlint-disable-next-line import/no-unassigned-import -- installs the loggers, as `index.ts` does
-import "./textless.ts";
+import { Logging } from "./Logging.ts";
 
 /** A sealed row's plaintext, which only the device holds, cut short as a broken write leaves it. */
 const plaintext = "Quendolin Amselreuter: Referat über Kafka";
@@ -58,15 +57,21 @@ it.effect("a failure that quotes an opened row reaches the device's console as i
       return yield* TestConsole.logLines;
     }).pipe(Effect.provide(TestConsole.layer));
 
-    // Any atom runtime of the app, as every screen reads and writes through one.
-    const logged = reachable(
-      yield* AtomRegistry.getResult(registry, Atom.runtime(Layer.empty).atom(logging)),
-    );
+    // Any atom runtime of the app, as every screen reads and writes through one, and the
+    // loggers-only runtime for atoms that need no service.
+    const logged = yield* Effect.forEach(
+      [Atom.runtime(Layer.empty), Logging.runtime],
+      (runtime) =>
+        Effect.map(AtomRegistry.getResult(registry, runtime.atom(logging)), (lines) =>
+          reachable(lines),
+        ),
+      { concurrency: 1 },
+    ).pipe(Effect.map((each) => each.flat()));
 
     expect({
       plaintext: logged.filter((text) => text.includes("Quendolin")),
       tag: logged.some((text) => text.includes("SyntaxError")),
-      id: logged.includes("h1"),
-    }).toEqual({ plaintext: [], tag: true, id: true });
+      lines: logged.filter((text) => text.includes("didn't decode")).length,
+    }).toEqual({ plaintext: [], tag: true, lines: 6 });
   }),
 );

@@ -3,7 +3,7 @@
 // oxlint-disable-next-line import/no-unassigned-import -- installing is the import's purpose
 import "./src/infra/crypto/runtime.ts";
 // oxlint-disable-next-line import/no-unassigned-import -- installs textless loggers before any screen builds a runtime
-import "./src/infra/telemetry/textless.ts";
+import "./src/infra/telemetry/Logging.ts";
 import "expo-router/entry";
 
 import { ServiceWorker } from "./src/infra/offline/ServiceWorker.ts";

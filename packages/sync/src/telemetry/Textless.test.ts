@@ -86,7 +86,7 @@ describe("Textless.value", () => {
   });
 
   it("leaves a value without a failure as the same value", () => {
-    const logged = { mutationId: 7, ids: ["h1"], when: Option.some(1) };
+    const logged = { mutationId: 7, ids: ["h1"], when: Option.some(1), bytes: new Uint8Array(4) };
 
     expect(Textless.value(logged)).toBe(logged);
   });

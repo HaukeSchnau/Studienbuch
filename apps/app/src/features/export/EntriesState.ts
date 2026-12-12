@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 import { PdfFile } from "../../infra/pdf/PdfFile.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
+import { Logging } from "../../infra/telemetry/Logging.ts";
 import { AbsencesState } from "../absences/AbsencesState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { GradesState } from "../grades/GradesState.ts";
@@ -147,7 +148,7 @@ export const source = Atom.family((accountId: string) =>
 
 /** "Einträge sichern": the PDF of what the device holds, handed over (`PdfFile.save`). */
 export const save = Atom.family((accountId: string) =>
-  Atom.fn((_: void, get) =>
+  Logging.runtime.fn((_: void, get) =>
     Effect.flatMap(
       get.result(source(accountId)),
       Option.match({

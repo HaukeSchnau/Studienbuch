@@ -36,14 +36,10 @@ const routed = (fiber: Fiber.Fiber<unknown, unknown>): Fiber.Fiber<unknown, unkn
 
   const span = Context.getOrUndefined(fiber.context, Tracer.ParentSpan);
   const route = span?._tag === "Span" ? span.attributes.get("http.route") : undefined;
-  const shown = { ...annotations, "http.url": Predicate.isString(route) ? route : "unmatched" };
 
-  // A logger reads the fiber's annotations through `getRef`; everything else stays the fiber's.
-  return Object.create(fiber, {
-    getRef: {
-      value: <A>(reference: Context.Reference<A>) =>
-        reference === References.CurrentLogAnnotations ? shown : fiber.getRef(reference),
-    },
+  return Textless.withAnnotations(fiber, {
+    ...annotations,
+    "http.url": Predicate.isString(route) ? route : "unmatched",
   });
 };
 
