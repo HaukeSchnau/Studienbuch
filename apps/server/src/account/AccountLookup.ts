@@ -1,16 +1,21 @@
 /**
- * How a console command finds the account it names: by `--account <id>`, or by `--email <address>`
- * for `access admit` and `accounts show`. Nothing here prints, logs or fails with the address, since
- * the journal keeps what the console prints. sudo still logs the command line with it.
+ * How a console command finds the account it names: by `--account <id>`, or for `access admit` and
+ * `accounts show` by `--email -` with the address on standard input. sudo logs every command line
+ * to the journal, so an address never goes on it. Nothing here prints, logs or fails with the
+ * address either, since the journal keeps what the console prints.
  */
 import { Accounts } from "@stu/api/Accounts";
 import * as CliError from "effect/cli/CliError";
+import * as Flag from "effect/cli/Flag";
+import * as Console from "effect/Console";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stdio from "effect/Stdio";
+import * as Stream from "effect/Stream";
 
 export * as AccountLookup from "./AccountLookup.ts";
 
@@ -28,7 +33,27 @@ export class AccountRequired extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("AccountLookup.AccountRequired", {}) {
   override get [CliError.userMessage]() {
-    return "Name the account by --account <id> or by --email <address>, one of them";
+    return "Name the account by --account <id>, or by --email - with its address on standard input, one of them";
+  }
+}
+
+/** `--email` came with an address, which sudo has already logged with the command line. */
+export class AddressInArguments extends Schema.TaggedError<
+  AddressInArguments,
+  { readonly brand: unique symbol }
+>()("AccountLookup.AddressInArguments", {}) {
+  override get [CliError.userMessage]() {
+    return "sudo logs the command line, so pass the address on standard input instead: `echo <address> | ssh srv-2 sudo -n fleet console <service> … --email -`, or name the account by --account <id>";
+  }
+}
+
+/** `--email -` found no line on standard input. */
+export class NoAddress extends Schema.TaggedError<NoAddress, { readonly brand: unique symbol }>()(
+  "AccountLookup.NoAddress",
+  {},
+) {
+  override get [CliError.userMessage]() {
+    return "--email - reads the address from standard input, which held none";
   }
 }
 
@@ -61,19 +86,45 @@ export class Unconfirmed extends Schema.TaggedError<
   }
 }
 
+/** The flags a command names an account by, one of them. */
+export const flags = {
+  account: Flag.String("account").pipe(Flag.withDescription("The account's id"), Flag.optional),
+  email: Flag.String("email").pipe(
+    Flag.withDescription(
+      "`-`, to read the account's address from standard input, which keeps it off the command line sudo logs. The output never repeats it",
+    ),
+    Flag.optional,
+  ),
+};
+
+/** The first line on standard input, after a prompt when a person types it. */
+const addressFromStdin = Effect.fn("AccountLookup.addressFromStdin")(function* () {
+  const stdio = yield* Stdio.Stdio;
+
+  if (yield* stdio.stdinIsTerminal) yield* Console.error("The account's address:");
+
+  const line = yield* stdio.stdin.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead);
+  const address = Option.getOrElse(line, () => "").trim();
+
+  return address === "" ? yield* NoAddress.make() : address;
+});
+
 /** The one of `--email` and `--account` the command was given. */
-export const named = Effect.fn("AccountLookup.named")(function* (flags: {
+export const named = Effect.fn("AccountLookup.named")(function* (given: {
   readonly email: Option.Option<string>;
   readonly account: Option.Option<string>;
 }) {
-  if (Option.isSome(flags.email) === Option.isSome(flags.account)) {
+  if (Option.isSome(given.email) === Option.isSome(given.account)) {
     return yield* AccountRequired.make();
   }
 
-  return Option.match(flags.email, {
-    onNone: () => Named.Id({ account: Option.getOrElse(flags.account, () => "") }),
-    onSome: (address) => Named.Email({ address }),
-  });
+  if (Option.isNone(given.email)) {
+    return Named.Id({ account: Option.getOrElse(given.account, () => "") });
+  }
+
+  if (given.email.value !== "-") return yield* AddressInArguments.make();
+
+  return Named.Email({ address: yield* addressFromStdin() });
 });
 
 /** An account as the console names it: `none` for one without an address. */

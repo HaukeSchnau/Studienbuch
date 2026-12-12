@@ -25,6 +25,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
+import { AccountLookupTesting } from "./account/AccountLookupTesting.ts";
 import { Deletion } from "./account/Deletion.ts";
 import { Auth } from "./auth/Auth.ts";
 import { AuthTesting } from "./auth/AuthTesting.ts";
@@ -226,13 +227,14 @@ const imports = Effect.gen(function* () {
   return [published, ran, refused].map((run) => Option.map(run, ({ outcome }) => outcome));
 });
 
-const cli = (args: ReadonlyArray<string>) =>
+/** `console <args>`, with `stdin` as its standard input. */
+const cli = (args: ReadonlyArray<string>, stdin = "") =>
   CliCommand.runWith(
     CliCommand.make("console").pipe(
       CliCommand.withSubcommands([AccessCommand.command, ImportCommand.command]),
     ),
     { version: "test" },
-  )(args);
+  )(args).pipe(Effect.provide(AccountLookupTesting.onStdin(stdin)));
 
 describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
   layer(server, { excludeTestServices: true })((it) => {
@@ -266,7 +268,8 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           yield* visit(`/nirgends/${email}?code=${code}`, `${code.toLowerCase()}.example.test`),
         ];
 
-        yield* Effect.exit(cli(["access", "admit", "--email", email, "--school", school]));
+        const admit = ["access", "admit", "--email", "-", "--school", school];
+        yield* Effect.exit(cli(admit, email));
         yield* cli([
           "access",
           "avv",
@@ -279,8 +282,8 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           operator,
         ]);
         yield* cli(["access", "avv", "show", "--school", school]);
-        yield* cli(["access", "admit", "--email", email, "--school", school]);
-        yield* Effect.exit(cli(["access", "admit", "--email", `x${email}`, "--school", school]));
+        yield* cli(admit, email);
+        yield* Effect.exit(cli(admit, `x${email}`));
         yield* cli(["access", "code", "list", "--school", school]);
         yield* cli(["import", "status"]);
 

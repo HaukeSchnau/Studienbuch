@@ -1,7 +1,7 @@
 /**
  * `console access`: an operator admits an account to a school, mints, lists and revokes its codes,
  * and records the day it signed its AVV, which both admissions and new codes wait for. `admit`
- * finds the account by `--email` or `--account`, and chooses `--course` for today's term.
+ * finds the account as `AccountLookup` does, and chooses `--course` for today's term.
  */
 import { Access as Api } from "@stu/api/Access";
 import { CivilTime, Course, School, Studienbuch } from "@stu/core";
@@ -426,8 +426,7 @@ export const command = Command.make("access").pipe(
     Command.make(
       "admit",
       {
-        email: Flag.String("email").pipe(Flag.optional),
-        account: Flag.String("account").pipe(Flag.optional),
+        ...AccountLookup.flags,
         school: Flag.String("school"),
         grade: Flag.Int("grade").pipe(Flag.optional),
         course: Flag.String("course").pipe(Flag.atLeast(0)),
@@ -441,7 +440,7 @@ export const command = Command.make("access").pipe(
       admit,
     ).pipe(
       Command.withDescription(
-        "Admits the account of --email or --account to the school with a notebook there, and the courses for today's term. Needs a confirmed address or none, the school's AVV on record, or --owner, and no exit on record",
+        "Admits the account of --account, or of --email - with its address on standard input, to the school with a notebook there, and the courses for today's term. Needs a confirmed address or none, the school's AVV on record, or --owner, and no exit on record",
       ),
     ),
     codes,

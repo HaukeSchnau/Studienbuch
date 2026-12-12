@@ -7,6 +7,7 @@ import * as Fiber from "effect/Fiber";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestConsole from "effect/testing/TestConsole";
 import { AccountLock } from "../account/AccountLock.ts";
+import { AccountLookupTesting } from "../account/AccountLookupTesting.ts";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { AccessCodes } from "./AccessCodes.ts";
 import { AccessCommand } from "./AccessCommand.ts";
@@ -15,14 +16,15 @@ import { SchoolExitTesting } from "./SchoolExitTesting.ts";
 import { SchoolTesting } from "./SchoolTesting.ts";
 import { Schools } from "./Schools.ts";
 
-const cli = (args: ReadonlyArray<string>) =>
+/** `console access <args>`, with `stdin` as its standard input. */
+const cli = (args: ReadonlyArray<string>, stdin = "") =>
   Command.runWith(Command.make("console").pipe(Command.withSubcommands([AccessCommand.command])), {
     version: "test",
-  })(["access", ...args]);
+  })(["access", ...args]).pipe(Effect.provide(AccountLookupTesting.onStdin(stdin)));
 
 /** The tag `args` fail with, or `ok`. */
-const outcome = (args: ReadonlyArray<string>) =>
-  cli(args).pipe(
+const outcome = (args: ReadonlyArray<string>, stdin = "") =>
+  cli(args, stdin).pipe(
     Effect.as("ok"),
     Effect.catch((error) => Effect.succeed(error._tag)),
   );
@@ -61,7 +63,7 @@ const create = (school: string, ...more: ReadonlyArray<string>) =>
   outcome(["code", "create", "--school", school, "--kind", "student", "--uses", "30", ...more]);
 
 const admit = (account: string, school: string, ...more: ReadonlyArray<string>) =>
-  outcome(["admit", "--email", `${account}@example.test`, "--school", school, ...more]);
+  outcome(["admit", "--email", "-", "--school", school, ...more], `${account}@example.test`);
 
 /** What `access code list` prints for the school. */
 const listed = (school: string) =>
@@ -302,6 +304,13 @@ describe.skipIf(Postgres18.socket === null)("AccessCommand on PostgreSQL 18", ()
             admit: yield* admit("mia", school),
             owner: yield* admit("mia", school, "--owner"),
             byId: yield* outcome(["admit", "--account", "mia", "--school", school]),
+            inArguments: yield* outcome([
+              "admit",
+              "--email",
+              "mia@example.test",
+              "--school",
+              school,
+            ]),
             mia: yield* SchoolTesting.memberships("mia"),
           };
 
@@ -314,6 +323,7 @@ describe.skipIf(Postgres18.socket === null)("AccessCommand on PostgreSQL 18", ()
               admit: "AccountLookup.Unconfirmed",
               owner: "AccountLookup.Unconfirmed",
               byId: "AccountLookup.Unconfirmed",
+              inArguments: "AccountLookup.AddressInArguments",
               mia: [],
             },
             card: "ok",
