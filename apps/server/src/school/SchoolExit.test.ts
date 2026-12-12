@@ -628,9 +628,12 @@ const nowhere = Layer.succeed(Gitea.Service)(
   Gitea.Service.of({ commit: () => Effect.die("An ended school's export committed") }),
 );
 
-// On the live clock, which `on` moves to the day: a `TestClock` that far ahead hangs the database.
+// On the live clock from the invented school's morning, which `on` moves to the day: a `TestClock`
+// that far ahead hangs the database.
 describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL 18", () => {
-  layer(engine.pipe(Layer.provideMerge(TestConsole.layer)), { excludeTestServices: true })((it) => {
+  layer(engine.pipe(Layer.provideMerge(TestConsole.layer), Layer.merge(ImportTesting.clock)), {
+    excludeTestServices: true,
+  })((it) => {
     it.effect(
       "deletes the school on its day: a one-school account goes, a kept one leaves it, and nothing names it but its record",
       () =>
