@@ -214,7 +214,8 @@ deletion under the AVV's Ziffer 9. Ask the legal thread what to send it.
 
 The school's `school_exit` row stays as the record: the school's name, the dates, the choice, the
 operators, the archive's hash and the counts, and no data about any student. So do the rows of
-`account_handover` for each account-data run of step 2b.
+`account_handover` for each account-data run of step 2b. The hourly `retention` job deletes both
+on 1 January of the seventh year after the deletion, by Germany's calendar, as the letter says.
 
 ## After the deletion day
 

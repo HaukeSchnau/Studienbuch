@@ -211,9 +211,14 @@ Each lever writes to production and needs the Geschäftsführer's go.
   6. The student checks "Geräte und Schlüssel", removes what they don't recognise, and makes a new
      Notfallkarte if the old one may be copied. Once `accounts show` prints a higher generation
      and no renewal due, unlock fully.
-- **Remove a lost device** the student names: `accounts remove --account <id> --session <id>`,
-  with `--session` once for each device, first without `--confirm`, then with it. Match the device
-  to `accounts show`'s sessions by when it signed in and was last renewed.
+- **Remove a lost device** the student names: `accounts remove --account <id> --session <id>`, with
+  `--session` once for each device, first without `--confirm`, then with it. Match the device to
+  `accounts show`'s sessions by what the student reads under "Geräte": the sign-in to the minute in
+  German time ("angemeldet am 12.12.2026 um 10:13", the console's `signed in` before the ISO time)
+  and the name. A browser carries the same name on both sides ("Chrome auf Linux"), except that the
+  console can't tell an iPad from a Mac and prints "Safari auf macOS oder iPad". A phone's name is
+  encrypted, so the console prints the app only as "App auf iOS" or "App" where "Geräte" says
+  "iPhone" or "Google Pixel 8"; match those by the time alone.
   - Each named device signs out within seconds, wipes its entries and unsent changes when it
     connects again, and says it was removed from the account, as after a removal under "Geräte und
     Schlüssel". The key renewal becomes due and drops the passkey links of sessions that ended
