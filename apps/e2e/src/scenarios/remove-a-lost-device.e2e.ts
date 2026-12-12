@@ -35,6 +35,10 @@ RunSchool.test(
     const other = await browser.newContext({ baseURL, locale, timezoneId });
     const b = await other.newPage();
     await Student.signInWithCard(b, card, "Mira");
+    // B links a passkey, which the removal drops without a tick, as no kept device made the link.
+    await Student.withPasskeys(b);
+    await Student.addPasskey(b);
+    await b.goto("/app/");
     const third = await browser.newContext({ baseURL, locale, timezoneId });
     const c = await third.newPage();
     await Student.signInWithCard(c, card, "Mira");
@@ -58,6 +62,7 @@ RunSchool.test(
     ).toBeVisible();
     await a.getByRole("button", { name: removeDevice }).click();
     await expect(a.getByRole("heading", { name: "Erledigt" })).toBeVisible();
+    await expect(a.getByRole("heading", { name: "Passkey neu verbinden" })).toBeVisible();
     await a.getByRole("button", { name: "Fertig" }).click();
     await expect(others).toHaveCount(1);
 

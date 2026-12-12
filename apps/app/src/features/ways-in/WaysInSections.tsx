@@ -46,12 +46,8 @@ export function WaysInSections({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
   const { color } = Theme.useTheme();
   const confirm = useConfirm();
-  // This device's own wrapper goes first, so a renewal built from the list keeps it.
-  useAtomValue(WaysInState.prepared(accountId));
   const shown = useAtomValue(WaysInState.shown(accountId));
   const readAgain = useAtomRefresh(WaysInState.listed(accountId));
-  const prepareAgain = useAtomRefresh(WaysInState.prepared(accountId));
-  const locked = useAtomValue(WaysInState.locked(accountId));
   const [removal, remove] = useAtom(WaysInState.remove(accountId), { mode: "promiseExit" });
   const state = useSectionsState();
 
@@ -67,7 +63,7 @@ export function WaysInSections({ accountId }: { readonly accountId: string }) {
   }
 
   if (!AsyncResult.isSuccess(shown)) return null;
-  const { list, rows } = shown.value;
+  const { list, rows, devicesOnly } = shown.value;
 
   const ask = async (row: WaysIn.Passkey | WaysIn.Card) => {
     const answer = await confirm.ask({
@@ -93,7 +89,9 @@ export function WaysInSections({ accountId }: { readonly accountId: string }) {
   };
 
   const removable = (row: WaysIn.Passkey | WaysIn.Card) =>
-    locked ? null : <RemoveLink row={row} busy={removal.waiting} onPress={() => void ask(row)} />;
+    devicesOnly ? null : (
+      <RemoveLink row={row} busy={removal.waiting} onPress={() => void ask(row)} />
+    );
 
   return (
     <>
@@ -140,7 +138,7 @@ export function WaysInSections({ accountId }: { readonly accountId: string }) {
           </Card>
         ),
       })}
-      {locked ? (
+      {devicesOnly ? (
         <Text variant="subhead" style={{ color: color.inkSoft }}>
           Passkeys und die Notfallkarte entfernst du, sobald dein Notizbuch hier offen ist.
         </Text>
@@ -152,7 +150,7 @@ export function WaysInSections({ accountId }: { readonly accountId: string }) {
           onConfirmed={() => {
             state.setWaiting(false);
             // The new session replaced this one, so this device sends its wrapper again first.
-            prepareAgain();
+            readAgain();
           }}
         />
       ) : null}

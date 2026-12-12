@@ -47,9 +47,15 @@ interface Done {
   readonly cardRemoved: boolean;
 }
 
+const why =
+  "Bevor du ein Gerät entfernst, meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät deine anderen Wege in dein Notizbuch entfernen.";
+
+const capitalized = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
 /**
  * The step's own memory: the ticked rows by key, what the last refusal said, whether a fresh
- * sign-in is asked for, and the outcome once the removal went through.
+ * sign-in is asked for, the removal sent last, so a lost answer still ends on its outcome, and that
+ * outcome once it went through.
  */
 export function useReview() {
   const [ticks, setTicks] = useState<ReadonlySet<string>>(new Set());
@@ -59,6 +65,7 @@ export function useReview() {
   );
 
   const [confirming, setConfirming] = useState(false);
+  const [sent, setSent] = useState(Option.none<Done>());
   const [done, setDone] = useState(Option.none<Done>());
 
   const tick = (key: string, checked: boolean) =>
@@ -71,7 +78,18 @@ export function useReview() {
       return next;
     });
 
-  return { ticks, tick, refusal, setRefusal, confirming, setConfirming, done, setDone };
+  return {
+    ticks,
+    tick,
+    refusal,
+    setRefusal,
+    confirming,
+    setConfirming,
+    sent,
+    setSent,
+    done,
+    setDone,
+  };
 }
 
 function Review({
@@ -100,93 +118,87 @@ function Step({
 }) {
   const router = useRouter();
   const { color } = Theme.useTheme();
-  const prepared = useAtomValue(WaysInState.prepared(accountId));
-  const prepareAgain = useAtomRefresh(WaysInState.prepared(accountId));
   const shown = useAtomValue(WaysInState.shown(accountId));
   const readAgain = useAtomRefresh(WaysInState.listed(accountId));
   const ways = useAtomValue(KeysState.waysIn(accountId));
   const [removal, remove] = useAtom(WaysInState.remove(accountId), { mode: "promiseExit" });
-
-  const back = () => router.replace("/notizbuch-schluessel");
 
   if (state.confirming) {
     return (
       <HeroScreen title="Gerät entfernen" subtitle="Kurz bestätigen" back="/notizbuch-schluessel">
         <ConfirmSignIn
           accountId={accountId}
-          why="Bevor du ein Gerät entfernst, meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät deine anderen Wege in dein Notizbuch entfernen."
+          why={why}
           onConfirmed={() => {
             state.setConfirming(false);
             // The new session replaced this one, so this device sends its wrapper again first.
-            prepareAgain();
+            readAgain();
           }}
         />
       </HeroScreen>
     );
   }
 
-  if (!AsyncResult.isSuccess(prepared) || !AsyncResult.isSuccess(shown)) {
-    const failed = AsyncResult.isFailure(prepared) || AsyncResult.isFailure(shown);
-
+  if (!AsyncResult.isSuccess(shown)) {
     return (
       <HeroScreen title="Gerät entfernen" back="/notizbuch-schluessel">
-        {failed ? (
+        {AsyncResult.isFailure(shown) ? (
           <Card padded>
-            <KeyProblem reason={keyReasonOf(prepared)} />
+            <KeyProblem reason={keyReasonOf(shown)} />
             <Text variant="subhead" style={{ color: color.danger }}>
               Was dein Konto öffnet, zeigt nur der Server. Dafür braucht dein Gerät eine Verbindung.
             </Text>
-            <Link label="Noch einmal" onPress={prepareAgain} />
+            <Link label="Noch einmal" onPress={readAgain} />
           </Card>
         ) : null}
       </HeroScreen>
     );
   }
 
-  const locked = prepared.value;
-  const { list, rows } = shown.value;
+  const { list, rows, devicesOnly } = shown.value;
   const lost = rows.devices.find((row) => row.session === removing && !row.current);
 
-  if (lost === undefined) return <Redirect href="/notizbuch-schluessel" />;
+  if (lost === undefined) {
+    // A removal whose answer was lost went through; otherwise another device came first.
+    return Option.match(state.sent, {
+      onSome: (sent) => <DoneView accountId={accountId} done={sent} />,
+      onNone: () => (
+        <HeroScreen title="Gerät entfernen" back="/notizbuch-schluessel">
+          <Card padded>
+            <Text variant="subhead">
+              Dieses Gerät ist schon abgemeldet, vielleicht von einem anderen deiner Geräte aus.
+            </Text>
+            <Link label="Zurück" onPress={() => router.replace("/notizbuch-schluessel")} />
+          </Card>
+        </HeroScreen>
+      ),
+    });
+  }
 
-  if (!list.fresh && !state.confirming) {
+  if (!list.fresh) {
     return (
       <HeroScreen title="Gerät entfernen" subtitle="Kurz bestätigen" back="/notizbuch-schluessel">
-        <ConfirmSignIn
-          accountId={accountId}
-          why="Bevor du ein Gerät entfernst, meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät deine anderen Wege in dein Notizbuch entfernen."
-          onConfirmed={prepareAgain}
-        />
+        <ConfirmSignIn accountId={accountId} why={why} onConfirmed={readAgain} />
       </HeroScreen>
     );
   }
 
-  const removingSet = new Set([removing]);
-  const all = [...rows.devices, ...rows.passkeys, ...Option.toArray(rows.card), ...rows.unknown];
-  const present = new Set(all.map((row) => row.key));
-  // Ticks stay only on rows that remain after the list changed.
-  const ticks = new Set([...state.ticks].filter((key) => present.has(key)));
-  const choice = WaysIn.chosen(rows, ticks, [removing]);
-  const dropped = WaysIn.dropped(list, rows, choice);
-  const reconnecting = new Set(WaysIn.reconnecting(rows, choice, dropped).map((row) => row.key));
-  const others = all.filter((row) => row !== lost);
-  const marked = others.filter((row) => WaysIn.marked(list, row, removingSet));
-  const kept = others.filter((row) => !WaysIn.marked(list, row, removingSet));
+  const step = WaysIn.review(list, rows, removing, state.ticks, devicesOnly);
   const mailbox = AsyncResult.isSuccess(ways) && ways.value.password;
+  const markedPasskeys = step.marked.some((row) => row.kind === "passkey");
 
-  // A locked device can't renew, so it removes devices only.
   const tickable = (row: WaysIn.Row) =>
-    row.kind === "device" ? !row.current : row.kind !== "unknown" && !locked;
+    row.kind === "device" ? !row.current : row.kind !== "unknown" && !devicesOnly;
 
   const detailOf = (row: WaysIn.Row) =>
-    row.kind === "unknown"
+    row.kind === "unknown" && !devicesOnly
       ? `${row.detail} · kommt danach nicht mehr in dein Notizbuch`
-      : row.kind === "passkey" && reconnecting.has(row.key)
+      : row.kind === "passkey" && step.reconnecting.has(row.key)
         ? [row.facts, "öffnet dein Notizbuch wieder, wenn du ihn hier einmal benutzt"]
             .filter((part) => part !== "")
             .join(" · ")
         : row.kind === "card"
-          ? `${row.detail}\nLag sie als PDF oder Foto auf dem ${lost.title}? Dann entfern sie und erstell gleich eine neue.`
+          ? `${row.detail}\nLag sie als PDF oder Foto ${WaysIn.onDevice(lost.title)}? Dann entfern sie und erstell gleich eine neue.`
           : row.detail;
 
   const rowOf = (row: WaysIn.Row) => (
@@ -198,7 +210,7 @@ function Step({
         tickable(row) ? (
           <RemoveTick
             row={row}
-            checked={ticks.has(row.key)}
+            checked={state.ticks.has(row.key)}
             onChange={(checked) => state.tick(row.key, checked)}
           />
         ) : null
@@ -208,23 +220,29 @@ function Step({
 
   const run = async () => {
     state.setRefusal(Option.none());
-    const exit = await remove({ list, choice, dropped, renew: !locked });
 
-    if (Exit.isSuccess(exit)) {
-      return state.setDone(
-        Option.some({
-          name: lost.title,
-          renewed: !locked,
-          keeps: [...rows.devices, ...rows.passkeys, ...Option.toArray(rows.card)].filter(
-            (row) =>
-              row.wrappers.some((wrapper) => !dropped.has(wrapper)) &&
-              !(row.kind === "device" && choice.sessions.has(row.session)),
-          ),
-          reconnecting: rows.passkeys.filter((row) => reconnecting.has(row.key)),
-          cardRemoved: choice.card,
-        }),
-      );
-    }
+    const outcome: Done = {
+      name: lost.title,
+      renewed: !devicesOnly,
+      keeps: [...rows.devices, ...rows.passkeys, ...Option.toArray(rows.card)].filter(
+        (row) =>
+          row.wrappers.some((wrapper) => !step.dropped.has(wrapper)) &&
+          !(row.kind === "device" && step.choice.sessions.has(row.session)),
+      ),
+      reconnecting: rows.passkeys.filter((row) => step.reconnecting.has(row.key)),
+      cardRemoved: step.choice.card,
+    };
+
+    state.setSent(Option.some(outcome));
+
+    const exit = await remove({
+      list,
+      choice: step.choice,
+      dropped: step.dropped,
+      renew: !devicesOnly,
+    });
+
+    if (Exit.isSuccess(exit)) return state.setDone(Option.some(outcome));
 
     const refusal = refusalOf(exit.cause);
 
@@ -242,17 +260,16 @@ function Step({
       back="/notizbuch-schluessel"
     >
       <Card padded>
-        <WayRow row={lost} struck detail={lost.detail} />
+        <WayRow row={lost} struck />
         <Text variant="subhead" style={{ color: color.inkSoft }}>
-          Es wird abgemeldet und löscht alles von deinem Konto, sobald es online ist. Bis dahin
-          schützt es seine Displaysperre.
+          {`${capitalized(WaysIn.theDevice(lost.title))} wird abgemeldet und löscht alles von deinem Konto, sobald es online ist. Bis dahin schützt es seine Displaysperre.`}
         </Text>
         <Text variant="headline">
-          {locked
+          {devicesOnly
             ? "Dein Notizbuch bekommt einen neuen Schlüssel, sobald ein Gerät es öffnet. Passkeys und die Notfallkarte entfernst du, sobald dein Notizbuch hier offen ist."
             : "Dein Notizbuch bekommt einen neuen Schlüssel. Den bekommt nur, was du unten behältst."}
         </Text>
-        {locked ? (
+        {devicesOnly ? (
           <Button
             label="Notizbuch entsperren"
             kind="quiet"
@@ -271,44 +288,48 @@ function Step({
           </View>
         ),
       })}
-      {marked.length === 0 ? null : (
+      {step.marked.length === 0 ? null : (
         <View style={[styles.marked, { backgroundColor: color.warningTint }]}>
           <Text variant="title2" style={{ color: color.warning }} accessibilityRole="header">
-            {`Auf dem ${lost.title} verbunden`}
+            {`${capitalized(WaysIn.onDevice(lost.title))} verbunden`}
           </Text>
           <Text variant="subhead" style={{ color: color.warning }}>
-            {locked
-              ? "Entsperr dein Notizbuch hier, um diese Passkeys zu prüfen."
-              : "Diese Passkeys öffnen dein Notizbuch erst wieder, wenn du sie hier einmal benutzt. Kennst du einen nicht, entfern ihn ganz."}
+            {devicesOnly
+              ? "Entsperr dein Notizbuch hier, um diese Wege in dein Notizbuch zu prüfen."
+              : markedPasskeys
+                ? "Diese Passkeys öffnen dein Notizbuch erst wieder, wenn du sie hier einmal benutzt. Kennst du einen nicht, entfern ihn ganz."
+                : "Prüf, ob du sie kennst. Kennst du einen nicht, entfern ihn."}
           </Text>
-          <View>{marked.map(rowOf)}</View>
+          <View>{step.marked.map(rowOf)}</View>
         </View>
       )}
       <Card padded title="Funktioniert weiter">
-        <View>{kept.map(rowOf)}</View>
+        <View>{step.kept.map(rowOf)}</View>
       </Card>
       <View style={styles.notes}>
         <Text variant="subhead" style={{ color: color.inkSoft }}>
-          {`Kann jemand das ${lost.title} entsperren, kann er auch die Passkeys darin benutzen. Lösch es dann aus der Ferne („Wo ist?“ bei Apple, „Mein Gerät finden“ bei Android).`}
+          {`Kann jemand ${WaysIn.theDevice(lost.title)} entsperren, kann er auch die Passkeys darin benutzen. Lösch es dann aus der Ferne („Wo ist?“ bei Apple, „Mein Gerät finden“ bei Android).`}
         </Text>
         {mailbox ? (
           <Text variant="subhead" style={{ color: color.inkSoft }}>
-            {`Ist dein E-Mail-Postfach auf dem ${lost.title}, ändere dein E-Mail-Passwort.`}
+            {`Ist dein E-Mail-Postfach ${WaysIn.onDevice(lost.title)}, ändere dein E-Mail-Passwort.`}
           </Text>
         ) : null}
       </View>
       <View style={styles.actions}>
         <Button
-          label={WaysIn.removeLabel(
-            lost.title,
-            choice.sessions.size - 1 + choice.passkeys.size + Number(choice.card),
-          )}
+          label={WaysIn.removeLabel(lost.title, step.others)}
           kind="danger"
           block
-          busy={removal.waiting}
+          busy={removal.waiting || shown.waiting}
           onPress={() => void run()}
         />
-        <Button label="Abbrechen" kind="quiet" block onPress={back} />
+        <Button
+          label="Abbrechen"
+          kind="quiet"
+          block
+          onPress={() => router.replace("/notizbuch-schluessel")}
+        />
       </View>
     </HeroScreen>
   );
@@ -323,7 +344,7 @@ function DoneView({ accountId, done }: { readonly accountId: string; readonly do
   return (
     <HeroScreen
       title="Erledigt"
-      subtitle={`Das ${done.name} ist abgemeldet`}
+      subtitle={`${capitalized(WaysIn.theDevice(done.name))} ist abgemeldet`}
       back="/notizbuch-schluessel"
     >
       <Card padded>
@@ -354,7 +375,7 @@ function DoneView({ accountId, done }: { readonly accountId: string; readonly do
             Passkey neu verbinden
           </Text>
           <Text variant="subhead" style={{ color: color.warning }}>
-            {`Dein Passkey vom ${done.name} meldet dich weiter an. Dein Notizbuch öffnet er wieder, sobald du ihn hier einmal benutzt.`}
+            {`Dein Passkey ${WaysIn.fromDevice(done.name)} meldet dich weiter an. Dein Notizbuch öffnet er wieder, sobald du ihn hier einmal benutzt.`}
           </Text>
           <View>
             {done.reconnecting.map((row) => (

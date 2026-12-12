@@ -153,6 +153,7 @@ export const rows = (list: Api.List, names: Names, now: DateTime.Utc): Rows => {
         ? undefined
         : joined(" ", `Hinzugefügt am ${Dates.day(passkey.createdAt)}`, on(wrappers)),
       passkey.lastUsed === null ? undefined : `zuletzt benutzt am ${Dates.day(passkey.lastUsed)}`,
+      passkey.backedUp ? "synchronisiert" : undefined,
     );
 
     return {
@@ -299,6 +300,70 @@ export const reconnecting = (all: Rows, choice: Chosen, drops: ReadonlySet<strin
 /** "iPhone entfernen", or "iPhone und 2 weitere entfernen". */
 export const removeLabel = (name: string, others: number) =>
   others === 0 ? `${name} entfernen` : `${name} und ${others} weitere entfernen`;
+
+/** A device in a sentence, with its article: "das iPhone", or "das andere Gerät" when it's unnamed. */
+export const theDevice = (name: string) => (name === unnamed ? "das andere Gerät" : `das ${name}`);
+
+/** "auf dem iPhone", or "auf dem anderen Gerät". */
+export const onDevice = (name: string) =>
+  name === unnamed ? "auf dem anderen Gerät" : `auf dem ${name}`;
+
+/** "vom iPhone", or "vom anderen Gerät". */
+export const fromDevice = (name: string) =>
+  name === unnamed ? "vom anderen Gerät" : `vom ${name}`;
+
+/** What the review step shows and sends for removing `removing` with the rows ticked in `keys`. */
+export interface Review {
+  readonly choice: Chosen;
+  /** The wrappers the renewal leaves out; none when the notebook is locked here, as no renewal goes. */
+  readonly dropped: ReadonlySet<string>;
+  /** The passkeys that lose every link in this removal (`reconnecting`). */
+  readonly reconnecting: ReadonlySet<string>;
+  /** The other rows the removed device or an ended session added, shown first. */
+  readonly marked: ReadonlyArray<Row>;
+  /** The other rows. */
+  readonly kept: ReadonlyArray<Row>;
+  /** How many ways in go besides the removed device. */
+  readonly others: number;
+}
+
+/**
+ * The review step for removing the device of session `removing`. Ticks stay only on rows that
+ * remain. A device whose notebook is `locked` removes devices only and sends no renewal, so it
+ * drops nothing and nothing reconnects.
+ */
+export const review = (
+  list: Api.List,
+  all: Rows,
+  removing: string,
+  ticks: ReadonlySet<string>,
+  locked: boolean,
+): Review => {
+  const removed = new Set([removing]);
+
+  const others = [
+    ...all.devices,
+    ...all.passkeys,
+    ...Option.toArray(all.card),
+    ...all.unknown,
+  ].filter((row) => !(row.kind === "device" && row.session === removing));
+
+  const tickable = (row: Row) =>
+    row.kind === "device" ? !row.current : row.kind !== "unknown" && !locked;
+
+  const present = new Set(others.flatMap((row) => (tickable(row) ? [row.key] : [])));
+  const choice = chosen(all, new Set([...ticks].filter((key) => present.has(key))), [removing]);
+  const drops = locked ? new Set<string>() : dropped(list, all, choice);
+
+  return {
+    choice,
+    dropped: drops,
+    reconnecting: new Set(locked ? [] : reconnecting(all, choice, drops).map((row) => row.key)),
+    marked: others.filter((row) => marked(list, row, removed)),
+    kept: others.filter((row) => !marked(list, row, removed)),
+    others: choice.sessions.size - 1 + choice.passkeys.size + Number(choice.card),
+  };
+};
 
 const decodeName = Schema.decodeUnknownOption(DeviceName.Name);
 

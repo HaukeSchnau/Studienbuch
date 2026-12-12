@@ -120,7 +120,7 @@ describe("WaysIn", () => {
         ["Passkey", ["own-ipad", "own-iphone", "own-replaced", "planted"]],
         ["Passkey · 1Password", ["thief"]],
       ],
-      own: "Hinzugefügt am 03.10.2026 auf iPad · öffnet dein Notizbuch",
+      own: "Hinzugefügt am 03.10.2026 auf iPad · synchronisiert · öffnet dein Notizbuch",
       card: Option.some(["card"]),
       unknown: [["Unbekannter Zugang", ["gone"]]],
     });
@@ -156,10 +156,42 @@ describe("WaysIn", () => {
     });
   });
 
+  // A device without the key sends no renewal, so it must not say that links are dropped.
+  it("drops and reconnects nothing where the notebook is locked, and takes only device ticks there", () => {
+    const keys = new Set(["device:laptop", "passkey:pk-1pw", "card"]);
+    const locked = WaysIn.review(list, rows, "iphone", keys, true);
+    const open = WaysIn.review(list, rows, "iphone", keys, false);
+
+    assert.deepStrictEqual(
+      {
+        locked: [
+          [...locked.choice.sessions],
+          [...locked.choice.passkeys],
+          locked.choice.card,
+          locked.dropped.size,
+          locked.reconnecting.size,
+          locked.others,
+        ],
+        open: [[...open.choice.sessions], [...open.choice.passkeys], open.choice.card, open.others],
+        marked: open.marked.map((row) => row.key),
+      },
+      {
+        locked: [["iphone", "laptop"], [], false, 0, 0, 1],
+        open: [["iphone", "laptop"], ["pk-1pw"], true, 3],
+        marked: ["passkey:pk-own", "passkey:pk-1pw", "unknown:gone"],
+      },
+    );
+  });
+
   it("names the button after the lost device and counts the rest", () => {
     assert.deepStrictEqual(
-      [WaysIn.removeLabel("iPhone", 0), WaysIn.removeLabel("iPhone", 2)],
-      ["iPhone entfernen", "iPhone und 2 weitere entfernen"],
+      [
+        WaysIn.removeLabel("iPhone", 0),
+        WaysIn.removeLabel("iPhone", 2),
+        WaysIn.theDevice("iPhone"),
+        WaysIn.onDevice(WaysIn.unnamed),
+      ],
+      ["iPhone entfernen", "iPhone und 2 weitere entfernen", "das iPhone", "auf dem anderen Gerät"],
     );
   });
 });
