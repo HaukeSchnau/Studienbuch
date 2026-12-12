@@ -201,20 +201,23 @@ export const results = (row: Partial<Row> | undefined): ReadonlyMap<string, numb
 
 /**
  * The courses among `courses` that a term's Kurswahl keeps, each with its Prüfungsfach: those of a
- * marked subject, in a term whose Prüfungsfächer count. A student changes a Prüfungsfach on Noten,
- * where it is marked, so the Kurswahl can't drop one unseen.
+ * marked subject's Fach ({@link ofFach}), in a term whose Prüfungsfächer count. A student changes
+ * a Prüfungsfach on Noten, where it is marked, so the Kurswahl can't drop one unseen.
  */
 export const fixed = (
   marks: ReadonlyMap<string, GradeRules.ExamSubject>,
+  kinds: ReadonlyMap<string, Subject.Kind>,
   rules: Option.Option<GradeRules.Rules>,
   courses: ReadonlyArray<{ readonly id: string; readonly subjectId?: string | undefined }>,
 ): ReadonlyMap<string, GradeRules.ExamSubject> =>
   new Map(
     GradeRules.countsExamSubjects(rules)
-      ? courses.flatMap(({ id, subjectId }) => {
-          const mark = marks.get(subjectId ?? "");
-
-          return mark === undefined ? [] : [[id, mark] as const];
-        })
+      ? courses.flatMap(({ id, subjectId }) =>
+          Option.fromUndefinedOr(subjectId).pipe(
+            Option.flatMap((subject) => ofFach(marks, kinds, subject)),
+            Option.map(({ examSubject }) => [id, examSubject] as const),
+            Option.toArray,
+          ),
+        )
       : [],
   );
