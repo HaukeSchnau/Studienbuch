@@ -176,6 +176,12 @@ Each lever writes to production and needs the Geschäftsführer's go.
 - **Take beta offline:** `ssh srv-2 sudo -n fleet stop studienbuch-beta`. It stops the server and
   removes its route. Devices keep working offline and their outboxes wait. The next stack run
   deploys it again, which every push to `main` starts, so hold merges until the Geschäftsführer says.
+- **Keep a backup through a backup outage:** since fleet #333 the nightly B2 backup deletes
+  snapshots older than 30 days by the clock, also on nights it fails, so an outage longer than 30
+  days leaves no backup. When `BackupStale` has fired for about three weeks, fix the cause and take
+  a fresh dump and snapshot by hand, with the Geschäftsführer's go:
+  `ssh srv-2 sudo systemctl start restic-backups-studienbuch` (it runs `fleet-dump` first and
+  refuses a dump that run didn't write), then check its journal.
 - **Ship a fix or a revert:** a pull request to `main`. Beta deploys from every green push to
   `main`, server first.
 - **Stop the WebUntis import:** `import pause --by <incident id>`, then `import resume --by
