@@ -3,6 +3,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { Platform } from "react-native";
 
 import { keepsDatabases } from "../sqlite/database.ts";
+import { Logging } from "../telemetry/Logging.ts";
 
 // A browser may delete an origin's storage under pressure, the outbox included, unless the origin
 // may keep it (client-platform.md, open risk 3). Phones keep an app's files until it is removed.
@@ -39,5 +40,5 @@ export const current = (publicComputer: boolean) =>
 
 /** `current` for screens, asked once. */
 export const state = Atom.family((publicComputer: boolean) =>
-  Atom.make(current(publicComputer)).pipe(Atom.keepAlive),
+  Logging.runtime.atom(current(publicComputer)).pipe(Atom.keepAlive),
 );
