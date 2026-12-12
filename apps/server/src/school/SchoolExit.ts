@@ -10,6 +10,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { AccountLock } from "../account/AccountLock.ts";
@@ -333,7 +334,7 @@ export class NotGone extends Schema.TaggedError<NotGone, { readonly brand: uniqu
       .map(([where, count]) => `${where} ${count}`)
       .join(", ");
 
-    return `The last step rolled back, because rows still named ${this.school} after it: ${left}. The deletion doesn't know where they live yet. Teach SchoolExit.erase to delete them, then run it again.`;
+    return `The last step rolled back, because rows still named ${this.school} after it: ${left}. Run it again. If it fails the same way, the deletion misses these rows and needs a change in SchoolExit.erase.`;
   }
 }
 
@@ -442,11 +443,20 @@ const begin = Effect.fn("SchoolExit.begin")(function* (school: School.Id) {
 
 /**
  * Step 1's other half, on its own because it waits up to five minutes: pauses the import for good
- * and waits out a run that still reads. Another owner's pause stops it just as well.
+ * and waits out a run that still reads, whose store writes have no fence. Another owner's pause
+ * stops new runs just as well, so then it only waits.
  */
 const stopImport = (school: School.Id) =>
   Lease.pause(school, Lease.exitPause).pipe(
-    Effect.catchTags({ "Lease.PausedByOther": () => Effect.void }),
+    Effect.catchTags({
+      "Lease.PausedByOther": () =>
+        Effect.asVoid(
+          Effect.repeat(Lease.drained(school), {
+            schedule: Schedule.spaced("1 second"),
+            until: (drained) => drained,
+          }),
+        ),
+    }),
   );
 
 /** Under the account's lock, fails with `OtherSchool` unless this school is its only one. */
@@ -701,7 +711,7 @@ export const confirmation = (school: School.Id, exit: Exit, deletedAt: Date): st
       `- ${counted(planned.codes, "Zugangscode", "Zugangscodes")} samt Reservierungen`,
       `- ${counted(planned.reads, "gespeicherter Abruf", "gespeicherte Abrufe")} aus WebUntis, ${counted(planned.importRuns, "Importlauf", "Importläufe")} und ${counted(planned.corpusExports, "Export", "Exporte")} des Imports`,
       "- der Eintrag zum Auftragsverarbeitungsvertrag",
-      `- bei ${counted(planned.commands, "Protokolleintrag", "Protokolleinträgen")} bleibender Konten die lesbaren Argumente, etwa die Kurswahl`,
+      `- bei bis zu ${counted(planned.commands, "Protokolleintrag", "Protokolleinträgen")} bleibender Konten die lesbaren Argumente, etwa die Kurswahl`,
     ],
   });
 

@@ -48,13 +48,16 @@ export class Service extends Context.Service<
   }
 >()("@stu/sync/server/Push/Service") {}
 
-/** What the command log keeps of a `Mutate`: arguments a readable table's mutator decoded. */
+/**
+ * What the command log keeps of a `Mutate`: arguments a readable table's mutator decoded, for spaces
+ * the account reads.
+ */
 const MutateDetail = Schema.Struct({ args: Schema.Json });
 
 /**
- * What it keeps of a command it can't read safely: one naming no readable table's mutator, with
- * arguments that mutator doesn't decode, or past a bound. Such arguments may be anything, a
- * homework's title sent as a `Mutate` included, so only their size and hash stay.
+ * What it keeps of a command it can't read safely, whose arguments may be anything, such as a
+ * homework's title sent as a `Mutate`, or for a space the account doesn't read, such as its
+ * notebook at a school that left (`SchoolExit`): only their size and hash.
  */
 const OpaqueDetail = Schema.Struct({ bytes: Schema.Int, sha256: Schema.String });
 
@@ -216,13 +219,20 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
    * What the command log keeps of a command: never content it can't read, and of a command past a
    * bound only its kind, size and hash, because its name or version may not fit the columns.
    */
-  const loggedOf = Effect.fnUntraced(function* (command: Command.Any, print: Fingerprint) {
+  const loggedOf = Effect.fnUntraced(function* (
+    command: Command.Any,
+    print: Fingerprint,
+    reason: Refusal.Reason | null,
+  ) {
     const unnamed = { name: null, version: null, spaces: null };
     const opaque = encodeOpaqueDetail(print);
 
     if (Option.isSome(Bounds.refusalOf(command))) return { ...unnamed, detail: yield* opaque };
 
     if (command._tag === "Seal") return { ...unnamed, detail: yield* sealDetail(command) };
+    const named = { name: command.name, version: command.version };
+
+    if (reason?._tag === "Sync.NotMember") return { ...named, detail: yield* opaque, spaces: null };
     const mutator = definition.byName.mutators.Mutate.get(command.name);
 
     const invoked =
@@ -236,8 +246,6 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
       mutator !== undefined && Option.isSome(invoked)
         ? yield* Effect.option(argsAsRead(mutator, command.args))
         : Option.none();
-
-    const named = { name: command.name, version: command.version };
 
     return Option.isSome(args) && Option.isSome(invoked)
       ? {
@@ -307,7 +315,7 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
     reason: Refusal.Reason | null,
   ) {
     const print = yield* Effect.orDie(fingerprint(command));
-    const { name, version, detail, spaces } = yield* Effect.orDie(loggedOf(command, print));
+    const { name, version, detail, spaces } = yield* Effect.orDie(loggedOf(command, print, reason));
     const encodedReason = reason === null ? null : yield* Effect.orDie(encodeReason(reason));
     const processedAt = DateTime.toDateUtc(yield* DateTime.now);
 

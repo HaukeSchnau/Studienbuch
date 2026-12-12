@@ -137,8 +137,8 @@ The deletion refuses a school that chose return until an export exists.
       any more, and records the deletion.
 
    If it stops partway, from a crash, a lost connection or an error, run it again. If it fails
-   with "rows still named" the school, a table the deletion doesn't know holds them. Stop and ask
-   Hauke: the deletion needs a code change for that table.
+   twice in a row with "rows still named" the school, the deletion misses those rows. Stop and ask
+   Hauke: it needs a code change.
 
 3. Check: `school exit show --school igs-lilienthal` prints `deleted:` and, below it, the
    Löschbestätigung. `school exit delete` without `--confirm` now says when the school was

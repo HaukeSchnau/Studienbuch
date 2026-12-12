@@ -1,7 +1,11 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as PgClient from "@effect/sql-pg/PgClient";
 import { WebUntisClient } from "@schnau/webuntis-api";
 import { describe, expect, layer } from "@effect/vitest";
-import { CivilTime, School, SchoolEnd, Studienbuch } from "@stu/core";
-import { Pull } from "@stu/sync/server";
+import { CivilTime, Enrollment, School, SchoolEnd, Studienbuch, Term } from "@stu/core";
+import { CryptoSuite } from "@stu/e2ee";
+import { Command as SyncCommand } from "@stu/sync";
+import { Listener, Ports, Pull, Push, SyncServer } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Command from "effect/cli/Command";
 import * as DateTime from "effect/DateTime";
@@ -28,6 +32,7 @@ import { RetentionSweep } from "../import/RetentionSweep.ts";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { Gitea } from "../infra/gitea/Gitea.ts";
 import { RecordedWebUntis } from "../infra/webuntis/RecordedWebUntis.ts";
+import { Sync } from "../sync/Sync.ts";
 import { Access } from "./Access.ts";
 import { AccessCodes } from "./AccessCodes.ts";
 import { ProcessingAgreement } from "./ProcessingAgreement.ts";
@@ -534,6 +539,57 @@ const crashing =
       ),
     );
 
+/** The sync engine as the server runs it, with pushes and pulls, and no session resolves. */
+const engine = SyncServer.layer(Studienbuch.schema).pipe(
+  Layer.provideMerge(Listener.layer(PgClient.PgClient, (notification) => notification.payload)),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      Layer.succeed(
+        Ports.SessionResolver,
+        Ports.SessionResolver.of({ resolve: () => Effect.succeedNone, revoked: Stream.never }),
+      ),
+      Sync.accountKeys,
+      Deletion.accounts,
+      Deletion.ended,
+    ),
+  ),
+  Layer.provideMerge(CryptoSuite.layer),
+  Layer.provideMerge(DatabaseTesting.prepared),
+  Layer.provideMerge(NodeServices.layer),
+);
+
+/** A Kurswahl from Tom's phone for `notebook`, as its outbox sends it: each outcome's tag. */
+const kurswahl = (fixture: Leaving, mutationId: number) =>
+  Effect.flatMap(Push.Service, (service) =>
+    service.push(fixture.tom, {
+      clientId: fixture.client,
+      syncEpoch: null,
+      contract: Studienbuch.schema.contract,
+      commands: [
+        SyncCommand.Mutate.make({
+          mutationId,
+          name: Enrollment.set.name,
+          version: Enrollment.set.version,
+          args: {
+            notebook: fixture.notebook,
+            termId: Term.Id.make("2026-1"),
+            gradeLevel: 11,
+            courseIds: [fixture.course],
+          },
+          at: DateTime.makeUnsafe(0),
+        }),
+      ],
+    }),
+  ).pipe(Effect.map(({ outcomes }) => outcomes.map((outcome) => outcome._tag)));
+
+/** Command-log entries that keep readable arguments for `notebook`, from any account. */
+const keptFor = (notebook: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) =>
+      sql`select mutation_id from command_log where detail -> 'args' ->> 'notebook' = ${notebook}`,
+  );
+
 /** A repository that no export may reach. */
 const nowhere = Layer.succeed(Gitea.Service)(
   Gitea.Service.of({ commit: () => Effect.die("An ended school's export committed") }),
@@ -541,13 +597,7 @@ const nowhere = Layer.succeed(Gitea.Service)(
 
 // On the live clock, which `on` moves to the day: a `TestClock` that far ahead hangs the database.
 describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL 18", () => {
-  layer(
-    Pull.layer(Studienbuch.schema.contract).pipe(
-      Layer.provideMerge(SchoolTesting.database),
-      Layer.provideMerge(TestConsole.layer),
-    ),
-    { excludeTestServices: true },
-  )((it) => {
+  layer(engine.pipe(Layer.provideMerge(TestConsole.layer)), { excludeTestServices: true })((it) => {
     it.effect(
       "deletes the school on its day: a one-school account goes, a kept one leaves it, and nothing names it but its record",
       () =>
@@ -652,7 +702,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
               "- 1 Konto ohne weitere Schule, mit Anmeldedaten, Schlüsseln, Geräten und Notizbüchern",
               "- Zugang, Mitgliedschaften und Notizbuch an dieser Schule bei 1 Konto, das an einer anderen Schule bleibt",
               "- 1 Zugangscode samt Reservierungen",
-              "- bei 2 Protokolleinträgen bleibender Konten die lesbaren Argumente, etwa die Kurswahl",
+              "- bei bis zu 2 Protokolleinträgen bleibender Konten die lesbaren Argumente, etwa die Kurswahl",
               "- Traces bis 2026-12-09",
               "- Logs bis 2026-12-12, mit Kennungen und Zahlen, ohne Inhalte",
               "- Sicherungen bis 2027-01-06",
@@ -830,6 +880,37 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
             tom: yield* accountExists(fixture.tom),
             named: (yield* naming(fixture.school)).left,
           }).toEqual({ one: "ok", other: "ok", tom: false, named: {} });
+        }),
+    );
+
+    it.effect(
+      "a kept account's queued Kurswahl, sent after it left and after the deletion, keeps no arguments, and the deletion finishes",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const fixture = yield* leaving("outbox", false);
+
+          // Step 3 waits behind the school's codes, after Tom left the school in step 2.
+          const { release } = yield* DatabaseTesting.holding(
+            sql`select 1 from access_code where school_id = ${fixture.school} for update`,
+          );
+
+          const deletion = yield* Effect.forkChild(
+            remove(fixture.school, "--confirm").pipe(on(endsOn)),
+          );
+
+          yield* DatabaseTesting.waiting(1);
+          // Tom's phone was offline through the day, and its outbox still holds a Kurswahl.
+          const between = yield* kurswahl(fixture, 5);
+          yield* release;
+          const deleted = yield* Fiber.join(deletion);
+
+          expect({
+            between,
+            deleted,
+            after: yield* kurswahl(fixture, 6),
+            kept: yield* keptFor(fixture.notebook),
+          }).toEqual({ between: ["Rejected"], deleted: "ok", after: ["Rejected"], kept: [] });
         }),
     );
 
