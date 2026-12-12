@@ -323,6 +323,9 @@ catalogs:
     expo-updates:
       specifier: 58.0.18
       version: 58.0.18
+    fflate:
+      specifier: 0.8.3
+      version: 0.8.3
     knip:
       specifier: 6.43.0
       version: 6.43.0
@@ -658,6 +661,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.0.7
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.3
       nodemailer:
         specifier: 'catalog:'
         version: 10.2.1
