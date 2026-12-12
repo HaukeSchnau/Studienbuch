@@ -15,9 +15,10 @@ Profil → Diagnose, "Konto-ID", which the student passes on to the school. "Pas
 password by mailed code, but it signs nobody in until an unlock admits the password. An unlock for
 one way in admits only that way, and every other way is still refused. A command for a way the
 account doesn't have changes nothing. After a full unlock, the student signs in as before, and what
-the devices wrote during the lock reaches every device. If the school has the account deleted instead,
-within 90 days of the lock, each device wipes its copy when the app next starts or comes back on
-screen online, and says the account was deleted; after that, the devices keep their copies. A lock keeps the account from the 13-month
+the devices wrote during the lock reaches every device. If the school has the account deleted
+instead, within 90 days of the lock, each device wipes its copy when the app next starts or comes
+back on screen online within 13 months of the deletion, and says the account was deleted. A device
+that misses either bound keeps its copy. A lock keeps the account from the 13-month
 inactivity deletion while it refuses every way in, and an unlock, full or for one way, leaves the
 account at least 30 days before that deletion.
 

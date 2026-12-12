@@ -19,8 +19,8 @@ sichern". A cancelled exit makes the codes work again. A student who confirmed t
 the exit, on the device that redeemed the code, is admitted with a use of it, if the code still has
 one and no other school admitted them meanwhile. On the deletion day, an account that belongs to no
 other school is deleted as "Konto löschen" deletes it, and each of its devices that is still signed
-in wipes its copy when it next connects within 13 months and shows "Willkommen!" with the sentence that Studienbuch
-ended at the school and the account was deleted. An account kept at another school
+in wipes its copy when it next connects within 13 months and shows "Willkommen!" with the sentence
+that Studienbuch ended at the school and the account was deleted. An account kept at another school
 loses only this school's notebook, courses and access.
 
 ## Example
