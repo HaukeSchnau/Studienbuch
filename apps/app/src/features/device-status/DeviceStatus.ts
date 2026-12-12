@@ -147,13 +147,21 @@ export const spaces = Atom.family((accountId: string) =>
   SyncQuery.family(runtime(accountId), SyncClient.spaces)(),
 );
 
+/**
+ * The notebook's first rows are still arriving. Until the device has read its spaces it can't tell,
+ * so it counts as arriving, as the key counts as missing until read.
+ */
+export const notebookArriving = (
+  held: AsyncResult.AsyncResult<ReadonlyArray<typeof SyncClient.SyncedSpace.Type>, unknown>,
+) =>
+  AsyncResult.isInitial(held) ||
+  Option.exists(AsyncResult.value(held), (spaces) =>
+    spaces.some((space) => space.kind === Notebook.Space.name && space.arriving),
+  );
+
 // A boolean, so the screens that read `status` don't render again with every pull.
 const arriving = Atom.family((accountId: string) =>
-  Atom.make((get) =>
-    Option.exists(AsyncResult.value(get(spaces(accountId))), (held) =>
-      held.some((space) => space.kind === Notebook.Space.name && space.arriving),
-    ),
-  ),
+  Atom.make((get) => notebookArriving(get(spaces(accountId)))),
 );
 
 /** The notebook's key and the connection of the account's device. */
