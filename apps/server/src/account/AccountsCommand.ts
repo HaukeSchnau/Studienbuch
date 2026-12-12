@@ -1,6 +1,7 @@
 /**
- * `console accounts`: one account's state (`show`), its lock (`lock`, `unlock`, `locked`) and the
- * 13-month sweep (`inactive`). Everything here prints ids, kinds, times and counts.
+ * `console accounts`: one account's state (`show`), its containment (`remove`, `lock`, `unlock`,
+ * `locked`) and the 13-month sweep (`inactive`). Everything here prints ids, kinds, times and
+ * counts.
  */
 import { CryptoSuite } from "@stu/e2ee";
 import * as Command from "effect/cli/Command";
@@ -25,7 +26,7 @@ const show = Effect.fn("AccountsCommand.show")(
 
 export const command = Command.make("accounts").pipe(
   Command.withDescription(
-    "Accounts: their state, their locks, and their deletion after 13 months away",
+    "Accounts: their state, their containment in an incident, and their deletion after 13 months away",
   ),
   Command.withSubcommands([
     Command.make("show", AccountLookup.flags, show).pipe(

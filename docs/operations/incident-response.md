@@ -190,6 +190,32 @@ Each lever writes to production and needs the Geschäftsführer's go.
   run `just sync-secrets`, merge the fleet pull request, and redeploy beta. srv-2 reads a SOPS
   change only once that pull request is merged. A leaked WebUntis password is the school's to
   change.
+- **Contain one account** whose phone was stolen, or whose password, passkey or Notfallkarte someone
+  else may hold. The student reports it through the school. Only the student can tell their ways
+  in from the thief's, and only a device with the key can renew it, so the console holds the
+  account shut to everyone but the student until the student's device has renewed. In this order:
+  1. `accounts show --account <id>`: go through its sessions, passkeys and card with the student,
+     via the school.
+  2. If the student names the lost device, remove it (below). After step 3 nothing is left to name.
+  3. Lock the account (below). Every session ends, and the key renewal is due.
+  4. For a leaked password, the student resets it by email code now. For a synced passkey, they
+     remove the phone from their Apple or Google account.
+  5. Unlock for the one way only the student holds (below). The student signs in that way, and
+     their device renews.
+  6. The student checks "Geräte und Schlüssel", removes what they don't recognise, and makes a new
+     Notfallkarte if the old one may be copied. Once `accounts show` prints a higher generation
+     and no renewal due, unlock fully.
+- **Remove a lost device** the student names: `accounts remove --account <id> --session <id>`,
+  with `--session` once for each device, first without `--confirm`, then with it. Match the device
+  to `accounts show`'s sessions by when it signed in and was last renewed.
+  - Each named device signs out within seconds, wipes its entries and unsent changes when it
+    connects again, and says it was removed from the account, as after a removal under "Geräte und
+    Schlüssel". The key renewal becomes due and drops the passkey links of sessions that ended
+    (ADR 0047); the first of the student's other devices with the key renews it.
+  - It removes sessions only. Passkeys and the Notfallkarte stay, and the student removes them in
+    the app (ADR 0043).
+  - A lock or `sessions end --account` ends every session, and an ended device can't be removed
+    remotely. So remove first, then lock.
 - **End sessions:** `sessions end --account <id>`, `--school <id>` or `--all`, exactly one of them
   (AVV § 7(2), GDPR Art. 32). Without `--confirm` it only counts and ends nothing; run it again with
   `--confirm` to end them. It prints ids and counts only, and it also counts accounts that can sign
@@ -229,16 +255,36 @@ Each lever writes to production and needs the Geschäftsführer's go.
   - Each device keeps its entries and its outbox and says the account is locked when it signs in.
     After the unlock it signs in and sends what waited.
   - A reset by email code stays open, so the student can replace a leaked password before the
-    unlock. The unlock lets every way in back, a copied passkey or Notfallkarte too, and the first
-    device that signs in with the key renews it. When that is the student's, the stolen phone and
-    every planted passkey link get no new key, but a copied Notfallkarte still opens the notebook
-    and a passkey on the stolen phone still signs in, until the student replaces the card or
-    removes the passkey under "Geräte und Schlüssel". When it is the thief's, the thief holds the
-    new key. Weigh that with the Geschäftsführer before unlocking, and check with `accounts show`
-    afterwards that the generation went up and no renewal is due.
-  - A restore to a backup from before the lock takes back the lock and the renewal due, and brings
-    back the sessions it ended. After a restore, run the incident's `accounts lock` and
-    `sessions end` commands again from the incident record.
+    unlock. A plain unlock lets every way in back, a copied passkey or Notfallkarte too, and the
+    first device that signs in with the key renews it. When that is the thief's, the thief holds
+    the new key. So unlock for one way in first.
+  - **Unlock for one way in:** `accounts unlock --account <id> --only <way> --confirm`, with a way
+    only the student holds. Every other way still gets the locked message.
+    - `card` when only the phone was stolen and no photo or file of the card was on it. A card
+      signs in only for an account without an address (`accounts show`: "address none" and "card
+      signs in").
+    - `passkey:<id>`, with an id `accounts show` lists, for a passkey on a device or security key
+      the thief never had. A synced passkey (iCloud, Google) may sit on the stolen phone too.
+    - `password` once the student has reset it by email code, and only when no lost device can
+      still read their mail: a reset stays open during the lock, so whoever reads the code sets a
+      password and signs in that way.
+
+    The command refuses a way the account can't sign in with. The student's device signs in that
+    way, sends its key again and renews it, leaving out the removed and ended devices and every
+    passkey link, since the lock ended every session; each of the student's passkeys links itself
+    again at its next use. A new password set from that session keeps it signed in. `accounts
+    show` and `accounts locked` print "only <way>" on the lock. Once the student has checked
+    "Geräte und Schlüssel" and `accounts show` prints a higher generation and no renewal due,
+    `accounts unlock --account <id> --confirm` lets every way back. `accounts lock` again refuses
+    every way, the admitted one too. To admit another way instead, run `accounts lock` first, which
+    ends the sessions the earlier way made, then `accounts unlock --only` with the new way.
+
+  - If the thief holds every way the student holds, such as a copied card on an account without an
+    address and no passkey elsewhere, nothing tells the two apart, and containment ends at the lock.
+  - A restore to a backup from before the lock takes back the lock, the removals and the renewal
+    due, and brings back the sessions they ended. After a restore, run the incident's
+    `accounts remove`, `accounts lock`, `accounts unlock --only` and `sessions end` commands again
+    from the incident record.
   - A lock doesn't stop the 13-month deletion of an inactive account, and pending device wipes
     still happen. `accounts locked` and `accounts show` print the day, so a forgotten lock shows
     up long before it.

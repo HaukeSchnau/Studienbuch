@@ -134,11 +134,11 @@ export interface Callbacks {
    */
   readonly proven: (account: string, request: Request | undefined) => Promise<Proven>;
   readonly sessionDeleted: (sessionId: string) => void;
-  /** Ends a new session and rejects when its account is locked (`Lockouts`). */
-  readonly sessionCreated: (session: {
-    readonly userId: string;
-    readonly token: string;
-  }) => Promise<void>;
+  /** Ends a new session and rejects when its account's lock doesn't admit `way` (`Lockouts`). */
+  readonly sessionCreated: (
+    session: { readonly userId: string; readonly token: string },
+    way: Lockouts.Way,
+  ) => Promise<void>;
   /** A new password ended the account's other sessions (`KeySteps.removed`). */
   readonly passwordChanged: (account: string) => Promise<void>;
   /** Whether the request's session belongs to a demo account. */
@@ -183,6 +183,36 @@ const closedRoutes = new Set([
   "/revoke-sessions",
   "/revoke-other-sessions",
 ]);
+
+const decodeAssertion = Schema.decodeUnknownOption(
+  Schema.Struct({ response: Schema.Struct({ id: Schema.String }) }),
+);
+
+/**
+ * How Better Auth made a session, by the endpoint whose context its hook gets (`Lockouts.Way`):
+ * the route Better Auth declared, not the request's spelling. The passkey plugin finds the passkey
+ * by the credential the request names, and makes the session for that passkey's account.
+ */
+const wayOf = (
+  context: { readonly path?: string | undefined; readonly body?: unknown } | null,
+): Lockouts.Way => {
+  switch (context?.path) {
+    case "/sign-in/email":
+      return Lockouts.Way.Password();
+    case Accounts.cardSignInPath:
+      return Lockouts.Way.Card();
+    case "/change-password":
+      return Lockouts.Way.NewPassword();
+    case "/passkey/verify-authentication":
+      return Option.match(decodeAssertion(context?.body), {
+        onNone: () => Lockouts.Way.Other(),
+        onSome: ({ response }) => Lockouts.Way.Passkey({ credentialId: response.id }),
+      });
+    case undefined:
+    default:
+      return Lockouts.Way.Other();
+  }
+};
 
 /** Better Auth's configuration without its database. `AuthTables.test.ts` reads its tables. */
 export const options = (settings: Settings, callbacks: Callbacks) =>
@@ -384,7 +414,7 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
         // sign-in racing the lock either finds it or has its session ended by it.
         create: {
           before: () => Promise.resolve({ data: { ipAddress: null } }),
-          after: (session) => callbacks.sessionCreated(session),
+          after: (session, context) => callbacks.sessionCreated(session, wayOf(context)),
         },
         delete: { after: (session) => Promise.resolve(callbacks.sessionDeleted(session.id)) },
       },
@@ -1224,14 +1254,14 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
         PubSub.publishUnsafe(deleted, sessionId);
       },
       // Better Auth's own pool and delete, whose hook tells the resolver (`sessionDeleted`).
-      sessionCreated: ({ userId, token }) =>
-        Lockouts.isLockedOn(pool, userId).then((locked) =>
-          locked
-            ? context.internalAdapter.deleteSession(token).then(() =>
+      sessionCreated: ({ userId, token }, way) =>
+        Lockouts.admitsOn(pool, userId, way).then((admitted) =>
+          admitted
+            ? undefined
+            : context.internalAdapter.deleteSession(token).then(() =>
                 // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
                 Promise.reject(APIError.from("FORBIDDEN", accountLocked)),
-              )
-            : undefined,
+              ),
         ),
       passwordChanged: (account) => run(keys.removed(account)),
       isDemo: demoSession,
