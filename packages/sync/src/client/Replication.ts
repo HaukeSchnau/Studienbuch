@@ -376,6 +376,9 @@ export const make = (device: Device) => {
             // An answer that moves nothing would send the same batch forever.
             if (fence.pushedUpTo === error.expected - 1) return "retry";
             fence.pushedUpTo = error.expected - 1;
+
+            // The server no longer holds what it answered from here on.
+            fence.answered = Math.min(fence.answered, fence.pushedUpTo);
             continue;
           }
 

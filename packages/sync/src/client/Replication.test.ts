@@ -1017,6 +1017,44 @@ describe("SyncClient.replicate client ids", () => {
     ),
   );
 
+  it.effect("a command the server asks for again settles only once a push answers it again", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* enrolled;
+
+        for (const course of ["ma", "de", "en"]) yield* choose(course);
+
+        // The server answers #1 and #2, then loses #2 without a new restore epoch and asks for it
+        // again. Its next answer stops at #2, and meanwhile a copy sent another #2, which the
+        // pull counts.
+        const server = Scripted.scripted({
+          push: [
+            () =>
+              Effect.succeed({
+                lastMutationId: 2,
+                outcomes: [
+                  Protocol.Applied.make({ mutationId: 1 }),
+                  Protocol.Applied.make({ mutationId: 2 }),
+                ],
+              }),
+            () => Effect.fail(Protocol.OutOfOrder.make({ expected: 2 })),
+            Scripted.retryFirst,
+          ],
+          pull: [Scripted.page({ lastMutationId: 2 })],
+        });
+
+        expect(yield* sync.replicate(server.remote), driver).toBe("retry");
+        expect(server.pushes.map(Scripted.ids), driver).toEqual([[1, 2, 3], [3], [2, 3]]);
+
+        expect(
+          (yield* Outbox.pending).map((command) => command.mutationId),
+          driver,
+        ).toEqual([2, 3]);
+      }),
+    ),
+  );
+
   it.effect(
     "a server that counts more commands than the device made settles what it answered, then a new id follows",
     () =>
