@@ -93,7 +93,10 @@ export type Status = Data.TaggedEnum<{
   Locked: {};
   /** The device holds no key, and the server didn't answer, so it can't tell which of the two. */
   Offline: {};
-  /** A public computer forgets the key at sign-out, so it never starts an account's notebook. */
+  /**
+   * A public computer forgets the key at sign-out, so it starts an account's notebook only with a
+   * Notfallkarte that waits here to keep the key's way back.
+   */
   NotHere: {};
 }>;
 
@@ -619,7 +622,12 @@ const keyStatus = Effect.gen(function* () {
     );
   }
 
-  if (records.length === 0 && (yield* Device.PublicComputer)) {
+  // `settle` sends the waiting card's wrapper right after the key.
+  if (
+    records.length === 0 &&
+    (yield* Device.PublicComputer) &&
+    Option.isNone(yield* pendingCard)
+  ) {
     return Status.NotHere();
   }
 
@@ -1336,9 +1344,7 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
     case "Offline":
       return settled(now, Option.some("offline"));
     case "NotHere":
-      // No key starts here: the card's first sign-in on an own device sends its wrapper.
-      yield* done;
-
+      // A waiting card starts a key even here (`keyStatus`), so none reaches this.
       return settled(now);
   }
 });
@@ -1381,9 +1387,8 @@ export const cardSaved = guarded(
 
 /**
  * What follows "Ich habe ihn aufgeschrieben". An account with a passkey is done; one without is
- * offered a passkey, then types the code back once (D97 Q7). A public computer skips the offer:
- * no notebook key starts there, so a passkey made there would let the student's own device start
- * the notebook without the card, which could then never open it.
+ * offered a passkey, then types the code back once (D97 Q7). A public computer skips the offer: the
+ * card is the key's only way back once the tab is gone, so the student types it back right away.
  */
 export const afterSaved = (card: PendingCard, publicComputer: boolean) =>
   card.endsAtSaved
