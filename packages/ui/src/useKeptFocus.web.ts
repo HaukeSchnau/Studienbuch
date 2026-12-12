@@ -115,6 +115,9 @@ export function useKeptRows<A>(
 
     if (focus === undefined || before === undefined || index < 0 || index === before.index) return;
 
+    // Still rendered, so useKeptFocus brings it into view if it has to.
+    if (focus.control.isConnected) return;
+
     kept = { ...focus, until: Date.now() + followFor };
     scrollTo(index);
   });
@@ -136,8 +139,11 @@ export function useKeptRows<A>(
       list.scrollToIndex({ index: highestMeasuredFrameIndex, viewPosition: 0, animated: false });
     }
 
+    // The row's place as of the last render, and only while its control keeps the focus.
     requestAnimationFrame(() => {
-      if (keeping() !== undefined) scrollTo(index);
+      const target = at.current;
+
+      if (target !== undefined && keeping()?.key === target.key) scrollTo(target.index);
     });
   };
 
