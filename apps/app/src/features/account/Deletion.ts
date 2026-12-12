@@ -1,4 +1,5 @@
 import type { AccountDeletion } from "@stu/api/AccountDeletion";
+import { Ports } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -205,10 +206,10 @@ const questionOf = (ended: Option.Option<Ended>) =>
   });
 
 /**
- * `leave`s the account whose session ended if the server says it was deleted or this device removed
- * (`AccountDeletion.endedBy`), asking with the ended session's token. The question and a `leave`
- * that changed nothing wait for the server and the keychain, until another account or none holds
- * the device (`askingAbout`). Any other end keeps the data (D27).
+ * `leave`s the account whose session ended once the server says it was deleted or this device
+ * removed (`AccountDeletion.endedBy`), asking with the ended session's token now and at each return
+ * to the screen, until another account or none holds the device (`askingAbout`). Any other end
+ * keeps the data (D27); the account may still be deleted later, as during a lock.
  */
 export const forgetWhenDeleted = Effect.fn("Deletion.forgetWhenDeleted")(function* <R>(
   leave: Leave<R>,
@@ -216,6 +217,14 @@ export const forgetWhenDeleted = Effect.fn("Deletion.forgetWhenDeleted")(functio
   const store = yield* SessionStore.Service;
   const sessions = yield* DeviceSessions.Service;
   const server = yield* DeletionServer.Service;
+  const lifecycle = yield* Ports.Lifecycle;
+
+  /** The app on screen and online: now, if it is, and at each return. */
+  const awake = lifecycle.changes.pipe(
+    Stream.map((state) => state.foreground && state.online),
+    Stream.changes,
+    Stream.filter((now) => now),
+  );
 
   const stored = (accountId: string) =>
     Effect.map(sessions.all, (all) =>
@@ -225,20 +234,28 @@ export const forgetWhenDeleted = Effect.fn("Deletion.forgetWhenDeleted")(functio
       ),
     );
 
+  /** Asks once, and answers whether the device keeps the account, so it may ask again later. */
   const check = Effect.fn("Deletion.check")(
     function* ({ accountId, token }: Ended) {
       const asked = Option.isSome(token)
         ? token
         : yield* stored(accountId).pipe(Effect.retry({ schedule: askAgain }));
 
-      if (Option.isNone(asked)) return;
+      if (Option.isNone(asked)) return false;
 
       const ended = yield* server.endedBy(asked.value).pipe(Effect.retry({ schedule: askAgain }));
 
-      if (Option.isSome(ended)) yield* leaving(leave(accountId, ended.value));
+      if (Option.isNone(ended)) return true;
+      yield* leaving(leave(accountId, ended.value));
+
+      return false;
     },
+    // A `leave` that failed past its point of no return finishes at the next start (`leaving`).
     Effect.catchCause((cause) =>
-      Effect.logWarning("A device of a deleted account didn't forget it yet", cause),
+      Effect.as(
+        Effect.logWarning("A device of a deleted account didn't forget it yet", cause),
+        false,
+      ),
     ),
   );
 
@@ -255,7 +272,11 @@ export const forgetWhenDeleted = Effect.fn("Deletion.forgetWhenDeleted")(functio
     Stream.switchMap((ended) =>
       Option.match(ended, {
         onNone: () => Stream.empty,
-        onSome: (each) => Stream.fromEffect(check(each)),
+        onSome: (each) =>
+          awake.pipe(
+            Stream.mapEffect(() => check(each)),
+            Stream.takeWhile((keeps) => keeps),
+          ),
       }),
     ),
     Stream.runDrain,

@@ -1,4 +1,5 @@
-import { pgTable, text } from "drizzle-orm/pg-core";
+import { foreignKey, index, pgTable, text } from "drizzle-orm/pg-core";
+import { AuthTables } from "../auth/AuthTables.ts";
 
 export * as DeletionTables from "./DeletionTables.ts";
 
@@ -13,3 +14,23 @@ export const deletedSession = pgTable("deleted_session", {
   /** `AccountDeletion.Ending`. */
   reason: text("reason").notNull().default("accountDeleted"),
 });
+
+/**
+ * One session the console ended while its account stays, as a lock does (`Containment`). Its
+ * device keeps its copy, and if the account is deleted later, the deletion turns the row into a
+ * `deletedSession`, so the device wipes itself after all. The row goes with the account.
+ */
+export const endedSession = pgTable(
+  "ended_session",
+  {
+    /** As `deletedSession.tokenHash`. */
+    tokenHash: text("token_hash").primaryKey(),
+    accountId: text("account_id").notNull(),
+  },
+  (table) => [
+    foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(
+      "cascade",
+    ),
+    index("ended_session_account_id_idx").on(table.accountId),
+  ],
+);
