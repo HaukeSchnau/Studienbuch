@@ -143,7 +143,10 @@ The deletion refuses a school that chose return until an export exists.
       notebooks and the School space. Then it checks that no table and no space names the school
       any more and that no account its codes made is left at no school, and records the deletion.
 
-   If it stops partway, from a crash, a lost connection or an error, run it again. If it fails
+   If it stops partway, from a crash, a lost connection or an error, run it again. Don't roll beta
+   back between recording an exit and the end of its deletion: the release before drops the sign-up
+   that ties a student who confirms meanwhile to the school, neither deletes the accounts that only
+   signed up nor checks for them, and the letter would count accounts that survived. If it fails
    twice in a row with "rows still named" the school, the deletion misses those rows. Stop and ask
    Hauke: it needs a code change.
 

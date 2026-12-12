@@ -752,12 +752,39 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
           const ida = yield* inFlight(fixture.school, "ida-in-flight");
           yield* inFlight(fixture.school, "ben-in-flight");
           yield* inFlight(fixture.school, "eva-in-flight");
+          yield* inFlight(fixture.school, "mia-in-flight");
+
+          // Mia signed up at the other school too, and confirms with its code.
+          const elsewhere = yield* AccessCodes.mint({
+            school: fixture.other,
+            kind: "student",
+            maxUses: 30,
+          });
+
+          const mia = (yield* AccessCodes.reserve(elsewhere.code)).token;
+          yield* SchoolTesting.signUp("mia-in-flight", mia);
+
+          // Zoe's passkey took a use before the record, and her admission never came.
+          yield* SchoolExit.cancel(fixture.school);
+
+          const passkey = yield* AccessCodes.mint({
+            school: fixture.school,
+            kind: "student",
+            maxUses: 1,
+          });
+
+          const zoe = (yield* AccessCodes.reserve(passkey.code)).token;
+          yield* AccessCodes.takeUse(zoe);
+          yield* SchoolTesting.account("zoe-in-flight");
+          yield* AccessCodes.claim(zoe, "zoe-in-flight");
+          yield* recordExit(fixture.school);
 
           // Ida and Ben confirm their addresses after the record, so no school admits them. Ben's
           // device lost its reservation. Eva never confirms.
           const admitted = [
             yield* confirmed("ida-in-flight", Option.some(ida)),
             yield* confirmed("ben-in-flight", Option.none()),
+            Option.isSome(yield* confirmed("mia-in-flight", Option.some(mia))),
           ];
 
           const deleted = yield* remove(fixture.school, "--confirm").pipe(on(endsOn));
@@ -770,6 +797,8 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
             ida: yield* accountExists("ida-in-flight"),
             ben: yield* accountExists("ben-in-flight"),
             eva: yield* accountExists("eva-in-flight"),
+            zoe: yield* accountExists("zoe-in-flight"),
+            mia: yield* SchoolTesting.memberships("mia-in-flight"),
             accounts: Option.flatMap(exit, (it) =>
               Option.map(it.planned, (counts) => counts.accounts),
             ),
@@ -778,15 +807,18 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
               .filter((line) => line.includes("ohne weitere Schule")),
             after: yield* after(fixture),
           }).toEqual({
-            admitted: [Option.none(), Option.none()],
+            admitted: [Option.none(), Option.none(), true],
             deleted: "ok",
             ida: false,
             ben: false,
             eva: false,
-            // Lena, Ida, Ben and Eva.
-            accounts: Option.some(4),
+            zoe: false,
+            // The other school keeps her, and her sign-up here went with the codes.
+            mia: [expect.stringMatching(/^notebook /), `school ${fixture.other} reader`],
+            // Lena, Ida, Ben, Eva and Zoe.
+            accounts: Option.some(5),
             letter: [
-              "- 4 Konten ohne weitere Schule, mit Anmeldedaten, Schlüsseln, Geräten und Notizbüchern",
+              "- 5 Konten ohne weitere Schule, mit Anmeldedaten, Schlüsseln, Geräten und Notizbüchern",
             ],
             after: afterExpected(fixture),
           });
