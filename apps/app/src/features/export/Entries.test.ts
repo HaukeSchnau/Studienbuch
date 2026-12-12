@@ -1,0 +1,203 @@
+import { assert, it } from "@effect/vitest";
+import { Absence, CivilTime, Course, Notebook, School, SchoolYear, Teacher, Term } from "@stu/core";
+import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+import { Pdf } from "../../infra/pdf/Pdf.ts";
+import type { Gradebook } from "../grades/Gradebook.ts";
+import { Entries } from "./Entries.ts";
+
+const date = Schema.decodeSync(CivilTime.PlainDate);
+
+const term = (id: string, start: string, end: string, name: string, year: string) => ({
+  id: Term.Id.make(id),
+  row: {
+    schoolYearId: SchoolYear.Id.make(year),
+    name,
+    dates: { start: date(start), end: date(end) },
+  },
+});
+
+const earlier = term("2025-2", "2026-02-01", "2026-07-31", "2. Halbjahr 2025/26", "2025");
+const winter = term("2026-1", "2026-08-01", "2027-01-31", "1. Halbjahr 2026/27", "2026");
+
+const subject = (id: string, name: string, shortName: string): Gradebook.Course => ({
+  id,
+  subjectId: shortName.toLowerCase(),
+  kind: Option.none(),
+  ...SubjectMark.named(id, Option.some({ name, shortName })),
+});
+
+const grade = (id: string, courseId: string, termId: string, value: number, on: string) => ({
+  id,
+  courseId,
+  termId,
+  kind: "Written" as const,
+  value,
+  date: date(on),
+  note: undefined,
+  endOfTerm: false,
+  scale: undefined,
+  waiting: false,
+});
+
+const typed = "Lies „Kapitel 3“ – Lena’s Notizen, 5 €, ğ ş ł 😀";
+
+/** Lena in Jahrgang 12: this Halbjahr's Kurswahl, and the one before entered afterwards. */
+const source: Entries.Source = {
+  facts: {
+    name: Option.some("Lena Beispiel"),
+    school: Option.some("Demo-Gesamtschule"),
+    gradeLevel: Option.some(12),
+    schoolClass: Option.none(),
+    missing: [],
+  },
+  grades: {
+    settings: { state: "DE-NI", firstGradedLevel: 8 },
+    terms: [winter, earlier],
+    enrollments: [{ termId: winter.id, gradeLevel: 12, courseIds: ["ma-1", "de-1"] }],
+    kept: [{ termId: earlier.id, gradeLevel: 11, courseIds: ["ma-0"] }],
+    offerings: [],
+    lastRead: Option.none(),
+    courses: new Map([
+      ["ma-1", subject("ma-1", "Mathematik", "MA")],
+      ["de-1", subject("de-1", "Deutsch", "DE")],
+      ["ku-1", subject("ku-1", "Kunst", "KU")],
+      ["ma-0", subject("ma-0", "Mathematik", "MA")],
+    ]),
+    grades: [
+      { ...grade("a", "ma-1", winter.id, 12, "2026-09-18"), note: "Analysis" },
+      // Kunst left the course choice after its Klausur.
+      grade("b", "ku-1", winter.id, 13, "2026-10-09"),
+      grade("c", "ma-0", earlier.id, 10, "2026-03-12"),
+    ],
+    exams: [],
+    examSubjects: new Map([["ma", 1]]),
+    examResults: new Map([["ma", 14]]),
+  },
+  homework: [
+    {
+      id: "hw-done",
+      courseId: "de-1",
+      title: "Gedicht lernen",
+      description: undefined,
+      dueOn: date("2026-11-02"),
+      doneOn: date("2026-11-01"),
+      course: "DE-G1",
+      subject: Option.none(),
+      waiting: false,
+    },
+    {
+      id: "hw-open",
+      courseId: "ma-1",
+      title: "Aufgaben 1 bis 4",
+      description: typed,
+      dueOn: date("2026-12-14"),
+      doneOn: undefined,
+      course: "MA-E1",
+      subject: Option.none(),
+      waiting: true,
+    },
+  ],
+  absences: {
+    notebook: Notebook.Id.make("nb-lena"),
+    refusals: [],
+    terms: [earlier, winter],
+    enrollments: [{ termId: winter.id, courseIds: ["ma-1", "de-1"] }],
+    kept: [{ termId: earlier.id, gradeLevel: 11, courseIds: [Course.Id.make("ma-0")] }],
+    courses: new Map(),
+    absences: [
+      {
+        id: Absence.Id.make("1b4e28ba-2fa1-41d2-883f-0016d3cca427"),
+        termId: winter.id,
+        days: { start: date("2026-11-23"), end: date("2026-11-24") },
+        reason: Schema.decodeSync(Absence.Reason)("krank"),
+        courses: [
+          {
+            courseId: Course.Id.make("ma-1"),
+            lessons: [date("2026-11-23"), date("2026-11-23"), date("2026-11-24")],
+          },
+        ],
+        waiting: false,
+      },
+    ],
+  },
+  courses: new Map([
+    ["ma-1", { subject: "Mathematik", code: "MA-E1", teachers: ["Müller"] }],
+    ["de-1", { subject: "Deutsch", code: "DE-G1", teachers: [] }],
+    ["ma-0", { subject: "Mathematik", code: "MA-E0", teachers: ["Kowalski", "Şahin"] }],
+  ]),
+  now: School.now({ timeZone: School.defaultTimeZone }, Date.UTC(2026, 11, 12, 13, 5)),
+  synced: Option.some(Date.UTC(2026, 11, 12, 12, 58)),
+  pulling: false,
+};
+
+const texts = (document: Pdf.Document) =>
+  Pdf.Document.$match(document, {
+    Flow: ({ blocks, footer }) => ({ lines: blocks.map((block) => block.text), footer }),
+    Sheet: () => ({ lines: [], footer: "" }),
+  });
+
+it("holds the profile, each Halbjahr's courses with their grades, the Prüfungsfächer, homework and absences", () => {
+  const { lines } = texts(Entries.document(source));
+  const at = (text: string) => lines.findIndex((line) => line.includes(text));
+
+  assert.include(lines, "Lena Beispiel · Jahrgang 12 · Demo-Gesamtschule");
+  // The earlier Halbjahr first, entered afterwards, with its course by name and teachers.
+  assert.isBelow(at("2. Halbjahr 2025/26 · Jahrgang 11 · nachgetragen"), at("1. Halbjahr 2026/27"));
+  assert.include(lines, "Mathematik (MA-E0) · Lehrkräfte: Kowalski, Şahin");
+  assert.include(lines, "Mathematik (MA-E1) · Lehrkraft: Müller");
+  assert.include(lines, "18. September 2026 · Klausur · 12 Punkte");
+  assert.include(lines, "Analysis");
+  assert.include(lines, "Kunst · nicht mehr gewählt");
+  assert.include(lines, "P1 Mathematik · Prüfung: 14 Punkte");
+  // Open homework before done, each with its text.
+  assert.isBelow(at("Bis 14. Dezember 2026 · Mathematik (MA-E1)"), at("Erledigt (1)"));
+  assert.include(lines, typed);
+  assert.include(lines, "Bis 2. November 2026 · Deutsch (DE-G1) · erledigt am 1. November 2026");
+  assert.include(lines, "23. November 2026 bis 24. November 2026 · krank");
+  assert.include(lines, "Mathematik (MA-E1): 3 Stunden");
+  // A Halbjahr without absences doesn't list itself under Fehlzeiten.
+  assert.strictEqual(lines.filter((line) => line.startsWith("2. Halbjahr 2025/26")).length, 1);
+});
+
+it("says in the footer when the device last synced at the school's time, and that it was still pulling", () => {
+  assert.strictEqual(
+    texts(Entries.document(source)).footer,
+    "Erstellt am 12. Dezember 2026 um 14:05 Uhr auf diesem Gerät; dabei wurde nichts gesendet. Zuletzt synchronisiert am 12. Dezember 2026 um 13:58 Uhr.",
+  );
+
+  const { footer } = texts(Entries.document({ ...source, synced: Option.none(), pulling: true }));
+
+  assert.include(footer, "Dieses Gerät hat noch nie mit Studienbuch synchronisiert.");
+  assert.include(footer, "Das Gerät holte gerade noch Einträge, es fehlt also vielleicht etwas.");
+});
+
+it("names a course's teachers from its lessons, a substitution by whom it replaced", () => {
+  const names = new Map([
+    ["t-mue", "Müller"],
+    ["t-sch", "Schmidt"],
+  ]);
+
+  const lesson = (
+    teacherIds: ReadonlyArray<string>,
+    previousTeacherIds?: ReadonlyArray<string>,
+  ) => ({
+    courseId: Course.Id.make("ma-1"),
+    teacherIds: teacherIds.map((id) => Teacher.Id.make(id)),
+    change:
+      previousTeacherIds === undefined
+        ? undefined
+        : {
+            kind: "Substitution" as const,
+            previousTeacherIds: previousTeacherIds.map((id) => Teacher.Id.make(id)),
+            previousRoomIds: [],
+          },
+  });
+
+  assert.deepStrictEqual(
+    Entries.teachers([lesson(["t-mue"]), lesson(["t-sch"], ["t-mue"]), lesson(["t-gone"])], names),
+    new Map([["ma-1", ["Müller"]]]),
+  );
+});

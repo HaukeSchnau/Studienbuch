@@ -4,6 +4,7 @@
  * finds the account by `--email` or `--account`, and chooses `--course` for today's term.
  */
 import { Access as Api } from "@stu/api/Access";
+import { Accounts } from "@stu/api/Accounts";
 import { CivilTime, Course, School, Studienbuch } from "@stu/core";
 import { SyncServer } from "@stu/sync/server";
 import * as CliError from "effect/cli/CliError";
@@ -29,6 +30,19 @@ export class UnknownAccount extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("AccessCommand.UnknownAccount", { account: Schema.String }) {}
 
+/**
+ * The account's address isn't confirmed, so it may be a stranger's, which `Expiry` deletes within
+ * hours unless the account holds a school by then.
+ */
+export class Unconfirmed extends Schema.TaggedError<
+  Unconfirmed,
+  { readonly brand: unique symbol }
+>()("AccessCommand.Unconfirmed", { account: Schema.String }) {
+  override get [CliError.userMessage]() {
+    return `${this.account} hasn't confirmed its address, so it can't be admitted yet. The student confirms it with the code from the sign-up mail, or signs up again for a new mail, which admits it to the access code's school. For anything else, run admit again once it is confirmed.`;
+  }
+}
+
 /** `admit` names the account by `--email` or by `--account`, and not both. */
 export class AccountRequired extends Schema.TaggedError<
   AccountRequired,
@@ -48,6 +62,16 @@ export class NoAdmissionYet extends Schema.TaggedError<
 >()("AccessCommand.NoAdmissionYet", { school: Schema.String }) {
   override get [CliError.userMessage]() {
     return `${this.school} has no signed AVV on record, so only the owner's own accounts can be admitted to it, with --owner.`;
+  }
+}
+
+/** A school with an exit on record gets no codes, since none of them would admit anyone. */
+export class ExitRecorded extends Schema.TaggedError<
+  ExitRecorded,
+  { readonly brand: unique symbol }
+>()("AccessCommand.ExitRecorded", { school: Schema.String, endsOn: Schema.String }) {
+  override get [CliError.userMessage]() {
+    return `${this.school} has an exit on record, ending on ${this.endsOn} (school exit show), so it gets no access codes. Only \`school exit cancel\` takes the exit back.`;
   }
 }
 
@@ -91,11 +115,21 @@ const admit = Effect.fn("AccessCommand.admit")(
       () => "",
     );
 
-    const [found] = yield* Option.isSome(options.email)
-      ? sql<{ readonly id: string }>`select id from auth_user where lower(email) = lower(${named})`
-      : sql<{ readonly id: string }>`select id from auth_user where id = ${named}`;
+    const [found] = yield* sql<{
+      readonly id: string;
+      readonly email: string;
+      readonly confirmed: boolean;
+    }>`
+      select id, email, "emailVerified" as confirmed from auth_user
+      where ${Option.isSome(options.email) ? sql`lower(email) = lower(${named})` : sql`id = ${named}`}
+    `;
 
     if (found === undefined) return yield* UnknownAccount.make({ account: named });
+
+    // A placeholder address has nothing to confirm. A confirmed one never goes back.
+    if (!found.confirmed && !Accounts.isPlaceholder(found.email)) {
+      return yield* Unconfirmed.make({ account: named });
+    }
 
     const school = yield* Schools.idOf(options.school);
 
@@ -226,6 +260,11 @@ const createCode = Effect.fn("AccessCommand.createCode")(function* (options: {
 
   const minted = yield* sql.withTransaction(
     Effect.gen(function* () {
+      const exit = yield* SchoolExit.recordOf(school);
+
+      if (Option.isSome(exit))
+        return yield* ExitRecorded.make({ school, endsOn: exit.value.endsOn });
+
       if (!(yield* ProcessingAgreement.covers(school))) return yield* NoCodesYet.make({ school });
 
       return yield* AccessCodes.mint({
@@ -249,7 +288,16 @@ const createCode = Effect.fn("AccessCommand.createCode")(function* (options: {
 const listCodes = Effect.fn("AccessCommand.listCodes")(function* (options: {
   readonly school: string;
 }) {
-  const codes = yield* AccessCodes.list(yield* Schools.idOf(options.school));
+  const school = yield* Schools.idOf(options.school);
+  const exit = yield* SchoolExit.recordOf(school);
+
+  if (Option.isSome(exit)) {
+    yield* Console.log(
+      `${school} has an exit on record, ending on ${exit.value.endsOn}, so none of its codes admits anyone. Only \`school exit cancel\` takes it back.`,
+    );
+  }
+
+  const codes = yield* AccessCodes.list(school);
 
   for (const code of codes) {
     const uses = `${code.uses}/${code.maxUses}`;
@@ -408,7 +456,7 @@ const codes = Command.make("code").pipe(
       createCode,
     ).pipe(
       Command.withDescription(
-        "Prints a new code for --uses admissions, such as a class's size and a margin. Needs the school's AVV on record",
+        "Prints a new code for --uses admissions, such as a class's size and a margin. Needs the school's AVV on record, and no exit on record",
       ),
     ),
     Command.make("list", { school: Flag.String("school") }, listCodes).pipe(
@@ -441,7 +489,7 @@ export const command = Command.make("access").pipe(
       admit,
     ).pipe(
       Command.withDescription(
-        "Admits the account of --email or --account to the school with a notebook there, and the courses for today's term. Needs the school's AVV on record, or --owner, and no exit on record",
+        "Admits the account of --email or --account to the school with a notebook there, and the courses for today's term. Needs a confirmed address or none, the school's AVV on record, or --owner, and no exit on record",
       ),
     ),
     codes,
