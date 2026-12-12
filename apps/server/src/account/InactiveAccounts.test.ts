@@ -446,16 +446,16 @@ describe.skipIf(Postgres18.socket === null)("A locked account's warning mail", (
         expect({
           warningDay,
           locked: {
-            lock: text.locked.includes("Dein Konto ist gesperrt"),
-            school: text.locked.includes("wende dich an deine Schule"),
+            // The legal thread's wording, verbatim. A lift notes no activity, so the sign-in after it has the deletion's day too.
+            paragraph: text.locked.includes(
+              "Dein Konto ist derzeit gesperrt. Wenn du es behalten möchtest, wende dich an deine Schule. Sobald du dich wieder anmelden kannst, öffne Studienbuch vor dem 10. Juli 2026 mit Internetverbindung auf einem deiner Geräte und melde dich an. Dann bleibt alles, wie es ist.",
+            ),
             advice: text.locked.includes(advice),
-            // A lift notes no activity, so the sign-in after it has the deletion's day too.
-            signInBy: text.locked.includes("öffne Studienbuch vor dem 10. Juli 2026"),
           },
           open: { lock: text.open.includes("gesperrt"), advice: text.open.includes(advice) },
         }).toEqual({
           warningDay: { deleted: 0, warned: 2, failed: 0 },
-          locked: { lock: true, school: true, advice: false, signInBy: true },
+          locked: { paragraph: true, advice: false },
           open: { lock: false, advice: true },
         });
       }),

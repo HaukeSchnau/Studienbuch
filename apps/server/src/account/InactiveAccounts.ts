@@ -224,7 +224,7 @@ export const warningMail = (
     `seit dem ${DateText.formal(lastDay)} hat sich kein Gerät mehr mit deinem Studienbuch-Konto angemeldet oder abgeglichen. Ein Konto, mit dem sich ${Inactivity.months} Monate lang kein Gerät angemeldet oder abgeglichen hat, löschen wir mit allen Einträgen von unseren Servern. Dein Konto löschen wir deshalb am ${DateText.formal(deletion)}.`,
     "",
     locked
-      ? `Dein Konto ist gesperrt. Wenn du es behalten möchtest, wende dich an deine Schule. Sobald du dich wieder anmelden kannst, öffne Studienbuch vor dem ${DateText.formal(deletion)} mit Internetverbindung auf einem deiner Geräte und melde dich an. Dann bleibt alles, wie es ist.`
+      ? `Dein Konto ist derzeit gesperrt. Wenn du es behalten möchtest, wende dich an deine Schule. Sobald du dich wieder anmelden kannst, öffne Studienbuch vor dem ${DateText.formal(deletion)} mit Internetverbindung auf einem deiner Geräte und melde dich an. Dann bleibt alles, wie es ist.`
       : "Wenn du es behalten möchtest, öffne Studienbuch vorher mit Internetverbindung auf einem deiner Geräte und melde dich an, falls die App danach fragt. Dann bleibt alles, wie es ist.",
     "",
     "Wenn du dein Konto nicht mehr brauchst, musst du nichts tun.",
