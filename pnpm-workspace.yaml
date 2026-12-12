@@ -199,6 +199,7 @@ patchedDependencies:
   # Apps built with the iOS 27 SDK can't set the status bar app-wide, so React Native's StatusBar
   # keeps its style on the root view controller (RCTStatusBarAppearance). UIKit asks the top native
   # screen instead, which answered "auto": dark icons on the green header. The patch answers with
-  # React Native's style when no screen sets its own `statusBarStyle`. Delete it once
-  # react-native-screens does the same.
+  # React Native's style when no screen sets its own `statusBarStyle`. StatusBar's `hidden` still
+  # does nothing under a screen; no code sets it. Delete the patch once react-native-screens does
+  # the same.
   react-native-screens@4.30.0: patches/react-native-screens@4.30.0.patch
