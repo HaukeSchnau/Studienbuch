@@ -37,13 +37,17 @@ const appEnv = Object.entries(app.env)
   .map(([name, value]) => `${name}=${value}`)
   .join(" ");
 
+/** The public repository, which pull-request jobs reach through Calder's egress allowlist. */
+const gitea = "https://git.schnau.dev/schnau/Studienbuch";
+
 /**
  * The checks that take seconds each, in one task: as eight tasks, each queued for an agent's slot for
  * minutes (agent-notes bottlenecks-1210, ci.md). They are the checks of `tools/check-changed` over the
  * whole repository (format, type-aware lint, knip, the atlas's paths, a typecheck of every project
- * that has a tsconfig.json), the new migrations and the native fingerprints, so a pull request shows
- * a change to the native layer before merging. Each runs even after another failed, and the log ends
- * with the last lines of each that failed, which the run's excerpt and the pull request's comment show.
+ * that has a tsconfig.json), the new migrations and the native fingerprints, compared with the main
+ * commit the tree left from, so a pull request shows a change to the native layer before merging
+ * (`native-fingerprint`). Each runs even after another failed, and the log ends with the last lines of
+ * each that failed, which the run's excerpt and the pull request's comment show.
  *
  * A migration that doesn't follow main's newest fails, naming `vp run migrations:rebase`, and so
  * does one that drops or tightens what the release before uses (docs/internals/migrations.md). It
@@ -71,16 +75,44 @@ const quickChecks = Task.make("quick-checks", {
     '  for config in apps/*/tsconfig.json packages/*/tsconfig.json tools/*/tsconfig.json; do tsrs --noEmit -p "$config" || status=1; done',
     "  return $status",
     "}",
-    // As std's runtime-ios and runtime-android compute it for the store builds (Expo.runtimeVersion).
-    `runtime() { (cd ${app.dir} && ${appEnv} node_modules/.bin/expo-updates runtimeversion:resolve --platform "$1") | node -e 'const { runtimeVersion } = JSON.parse(require("fs").readFileSync(0, "utf8")); if (typeof runtimeVersion !== "string") { console.error("the app has no " + process.argv[1] + " runtime version: set runtimeVersion in its Expo config"); process.exit(1) } console.log(runtimeVersion)' "$1"; }`,
+    // As std's runtime-ios and runtime-android compute it for the store builds (Expo.runtimeVersion),
+    // for a platform in a tree, kept as `<name>-<platform>.json` for compare-fingerprints.
+    "fingerprints=$(mktemp -d)",
+    `runtime() { (cd "$2/${app.dir}" && ${appEnv} node_modules/.bin/expo-updates runtimeversion:resolve --platform "$1") >"$fingerprints/$3-$1.json" && node -e 'const { runtimeVersion } = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8")); if (typeof runtimeVersion !== "string") { console.error("the app has no " + process.argv[1] + " runtime version: set runtimeVersion in its Expo config"); process.exit(1) } console.log(runtimeVersion)' "$1" "$fingerprints/$3-$1.json"; }`,
+    // The fingerprints of the main commit this tree left from, in a fresh install of that commit. The
+    // checkout is shallow, so the history comes from Gitea, commits only (about 1 MB). A commit Gitea
+    // lacks compares with main's head.
+    "main_fingerprints() {",
+    "  local history main head base how tree store",
+    "  history=$(mktemp -d) head=$(git rev-parse HEAD)",
+    `  git clone -q --bare --filter=tree:0 --single-branch --branch main --no-tags ${gitea}.git "$history" || return`,
+    '  main=$(git -C "$history" rev-parse main)',
+    '  if git -C "$history" fetch -q --filter=tree:0 origin "$head" && base=$(git -C "$history" merge-base "$head" main); then how=merge-base; else base=$main how=main; fi',
+    '  echo "comparing with $base ($how)"',
+    '  if [ "$base" = "$head" ]; then',
+    '    cp "$fingerprints/head-ios.json" "$fingerprints/base-ios.json" && cp "$fingerprints/head-android.json" "$fingerprints/base-android.json" || return',
+    "  else",
+    "    store=$(pnpm store path) tree=$(mktemp -d)",
+    `    node --input-type=module -e 'import { Readable } from "node:stream"; const response = await fetch(process.argv[1]); if (!response.ok) { console.error("Gitea answered " + response.status); process.exit(1) } Readable.fromWeb(response.body).pipe(process.stdout)' "${gitea}/archive/$base.tar.gz" | tar -xz -C "$tree" --strip-components=1 || return`,
+    '    (cd "$tree" && pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --store-dir "$store") || return',
+    '    runtime ios "$tree" base && runtime android "$tree" base || return',
+    "  fi",
+    '  echo "$base $how" >"$fingerprints/base"',
+    "}",
+    "compare() {",
+    '  main_fingerprints || echo "no comparison with main"',
+    '  node tools/compare-fingerprints/compare-fingerprints.ts "$fingerprints" native-fingerprint.json',
+    "}",
+    "rm -f native-fingerprint.json",
     "check fmt vp fmt --check",
     "check lint vp lint",
     "check knip knip",
     "check atlas vp run check:atlas",
     "check typecheck typecheck",
     "check migrations vp run check:migrations",
-    "check runtime-ios runtime ios",
-    "check runtime-android runtime android",
+    "check runtime-ios runtime ios . head",
+    "check runtime-android runtime android . head",
+    "check native-fingerprint compare",
     '[ "${#failed[@]}" -eq 0 ] && exit 0',
     // The run's excerpt is the log's last 40 lines.
     "lines=$((30 / ${#failed[@]}))",
@@ -88,7 +120,28 @@ const quickChecks = Task.make("quick-checks", {
     'echo "failed: ${failed[*]}"',
     "exit 1",
   ].join("\n")}`,
-});
+  value: {
+    path: "native-fingerprint.json",
+    schema: Schema.Struct({ markdown: Schema.String }),
+  },
+}).pipe(Step.timeout("15 minutes"));
+
+/**
+ * Says on the pull request whether it changes the native fingerprint, and so whether installed apps
+ * stop getting over-the-air updates once it merges (ADR 0041). It says so on every run, so a later
+ * push that brings the fingerprints back replaces the notice. It never fails: a native change is often
+ * right, and the merger decides when the store build it needs goes out.
+ */
+const nativeFingerprint = Action.make(
+  "native-fingerprint",
+  { needs: { result: quickChecks } },
+  function* ({ result }) {
+    yield* Effect.log(result.markdown);
+    const pullRequest = yield* Effect.serviceOption(PullRequest);
+
+    if (Option.isSome(pullRequest)) yield* pullRequest.value.comment(result.markdown);
+  },
+);
 
 /**
  * The tests that need PostgreSQL start a throwaway PostgreSQL 18 of their own (`Postgres18.setup.ts`
@@ -340,7 +393,8 @@ const e2e = (
 };
 
 const checks = [
-  ...[quickChecks, ...tests, ...deployChecks].map(Step.timeout("15 minutes")),
+  quickChecks,
+  ...[...tests, ...deployChecks].map(Step.timeout("15 minutes")),
   ...flakeChecks,
 ];
 
@@ -603,7 +657,7 @@ export default Environments.project({
     On.push("main", [beta.deployed, beta.last, ...storeBuilds(beta.last)]),
     // The plan `environments` would add for beta, so a pull request whose deploy can't work fails.
     On.preview([Alchemy.plan(stack, { stage: "beta", artifacts })]),
-    On.pullRequest([pnpmDeps, importEvalSynthetic, importEvalSyntheticGate]),
+    On.pullRequest([pnpmDeps, importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
     On.schedule(nightly, { reuse: "none" }, [
       importEval,
       importEvalGate,
