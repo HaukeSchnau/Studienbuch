@@ -1,0 +1,1 @@
+ALTER TABLE "account_lockout" ADD COLUMN "only_way" text;

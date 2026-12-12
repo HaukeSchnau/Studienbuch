@@ -175,8 +175,11 @@ const teacherTokens = (corpus: Corpus.Corpus) =>
     )
     .toSorted((a, b) => a.localeCompare(b));
 
+/** The live clock from the invented school's morning, moved for each read (`ImportTesting.at`). */
+const database = Layer.merge(SchoolTesting.database, ImportTesting.clock);
+
 describe.skipIf(Postgres18.socket === null)("Export on PostgreSQL 18", () => {
-  layer(SchoolTesting.database, { excludeTestServices: true })((it) => {
+  layer(database, { excludeTestServices: true })((it) => {
     it.effect("exports the store checked, without a name, under its own key, importable", () =>
       Effect.gen(function* () {
         const school = School.Id.make("export-checked");

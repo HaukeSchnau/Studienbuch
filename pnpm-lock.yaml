@@ -405,6 +405,7 @@ overrides:
 patchedDependencies:
   '@better-auth/passkey@1.7.14': 277b126eb46bab3ddca8199605a3b0d1d3341461d937324ccd7b97ad27f82f70
   '@effect/sql-sqlite-wasm@4.0.7': 7f3045ef905c69fedb96a686619392783374d3717ce3cd6d5dfd002640e69912
+  expo-local-authentication@58.0.2: bb3f4080152b0b7941a57feb3bab8110d8ee2af610dfb524ac38babc0832b34a
   expo-router@58.0.27: 2ed1bbc6401cc3c0aae70e03e5d001ed2e0c33a32fa01b0b4045268047d49483
 
 importers:
@@ -506,7 +507,7 @@ importers:
         version: 58.0.14(expo@58.0.20)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)
       expo-local-authentication:
         specifier: 'catalog:'
-        version: 58.0.2(expo@58.0.20)
+        version: 58.0.2(patch_hash=bb3f4080152b0b7941a57feb3bab8110d8ee2af610dfb524ac38babc0832b34a)(expo@58.0.20)
       expo-network:
         specifier: 'catalog:'
         version: 58.0.4(expo@58.0.20)(react@19.3.0)
@@ -9120,7 +9121,7 @@ snapshots:
       - supports-color
       - typescript
 
-  expo-local-authentication@58.0.2(expo@58.0.20):
+  expo-local-authentication@58.0.2(patch_hash=bb3f4080152b0b7941a57feb3bab8110d8ee2af610dfb524ac38babc0832b34a)(expo@58.0.20):
     dependencies:
       expo: 58.0.20(@babel/core@7.29.7(supports-color@8.1.1))(@expo/metro-runtime@58.0.15)(expo-router@58.0.27)(react-dom@19.3.0(react@19.3.0))(react-native-web@0.21.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-native-worklets@0.13.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)
       invariant: 2.2.4

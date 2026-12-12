@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, date, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { check, date, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
 
 export * as SchoolExitTables from "./SchoolExitTables.ts";
 
@@ -37,4 +37,23 @@ export const schoolExit = pgTable(
     deletedBy: text("deleted_by"),
   },
   (table) => [check("school_exit_choice", sql`${table.choice} in ('return', 'delete')`)],
+);
+
+/**
+ * Each run of the accounts export (`SchoolExport.handOverAccounts`): the proof that a school's
+ * account data went out, and the reason the next run needs `--again`. It outlives the school and a
+ * cancelled exit, so `SchoolExit` neither deletes nor checks it, and it names no student.
+ */
+export const accountHandover = pgTable(
+  "account_handover",
+  {
+    schoolId: text("school_id").notNull(),
+    at: timestamp("at", { withTimezone: true, mode: "date" }).notNull(),
+    by: text("by").notNull(),
+    /** The archive's SHA-256. */
+    sha256: text("sha256").notNull(),
+    /** The reference of the school's written instruction naming the addresses; null without. */
+    instruction: text("instruction"),
+  },
+  (table) => [primaryKey({ columns: [table.schoolId, table.at] })],
 );

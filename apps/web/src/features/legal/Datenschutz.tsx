@@ -192,7 +192,8 @@ export function Datenschutz() {
         Ein Konto kann länger bestehen als ein einzelner Schulzugang. Die E-Mail-Adresse dient der
         Anmeldung, Bestätigung und Wiederherstellung; sie wird nicht als Nachweis einer
         Schulzugehörigkeit verwendet. Die Schule erhält von uns keine Zuordnung zwischen Zugangscode
-        und Konto oder E-Mail-Adresse.
+        und Konto oder E-Mail-Adresse, es sei denn, sie verlangt bei Vertragsende ausdrücklich auch
+        diese Daten.
       </p>
       <p>
         Zugangscodes enthalten nur die Schule, keinen Namen und keine Klasse. Ihren Namen tragen Sie
