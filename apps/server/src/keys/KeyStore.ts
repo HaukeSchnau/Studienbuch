@@ -291,7 +291,7 @@ const replaceLogin = Effect.fn("KeyStore.replaceLogin")(function* (
   login: Option.Option<string>,
 ) {
   const replaced = Option.isNone(login)
-    ? Option.none<ReadonlyArray<string>>()
+    ? Option.none<ReadonlyArray<CardLogins.Ended>>()
     : yield* CardLogins.replace(account, login.value, session);
 
   // The app one release back sends no login, and knows no newer reason than `statement`.
@@ -755,11 +755,16 @@ const store = Effect.fn("KeyStore.store")(function* (
 
   // Whoever found the old card, or held a session it ended, may hold the root key, so a renewal is
   // due, as after a removal. A first card renews nothing.
-  if ((yield* retireOtherCards(account, statement)) || ended.length > 0) yield* removed(account);
+  if ((yield* retireOtherCards(account, statement)) || ended.length > 0) {
+    yield* removed(
+      account,
+      ended.map((each) => each.hash),
+    );
+  }
 
   yield* insertWrapper(account, wrapper, session);
 
-  return ended;
+  return ended.map((each) => each.id);
 });
 
 /**
@@ -1123,11 +1128,11 @@ const resentHere = Effect.fn("KeyStore.resentHere")(function* (account: string) 
 });
 
 /**
- * Whether the server started on a restored backup in the last 35 days, and no device sent the
- * account's renewals again since. A renewal due from the backup would seal to a device the restore
- * signed in again, so it waits for a fresh sign-in, which shows the student the ways in first.
+ * Whether the server started on a restored backup in the last 35 days. A renewal due then would
+ * seal to a device the restore signed in again, so it waits for a fresh sign-in, which shows the
+ * student the ways in first. A re-send lifts nothing: the removed phone may send an older one.
  */
-export const quarantined = Effect.fn("KeyStore.quarantined")(function* (account: string) {
+export const quarantined = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const epoch = yield* SyncEpoch.current;
 
@@ -1138,29 +1143,30 @@ export const quarantined = Effect.fn("KeyStore.quarantined")(function* (account:
         select 1 from restore_start before
         where before.epoch <> now.epoch and before.started_at < now.started_at
       )
-      and not exists (
-        select 1 from key_resent where account_id = ${account} and epoch = ${epoch}
-      )
   `;
 
   return row !== undefined;
-});
+}).pipe(Effect.withSpan("KeyStore.quarantined"));
 
 /**
- * Whether each box of `rotation` has a basis, and the server lists, as it names, the account's box
- * of that space at that epoch. Otherwise its keys of those epochs aren't the device's (M5.35).
+ * Whether each of `boxes` has one basis, at its space's current epoch in `spaces`, and the server
+ * lists the account's box there that the basis names. Otherwise its keys of those epochs aren't the
+ * device's (M5.35).
  */
 const listsBasis = Effect.fn("KeyStore.listsBasis")(function* (
   account: string,
+  spaces: ReadonlyMap<string, number>,
   boxes: ReadonlyArray<SpaceKey.KeyBox>,
   basis: ReadonlyArray<Keys.Basis>,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
   for (const box of boxes) {
-    const named = basis.find((each) => each.space === box.space);
+    const [named, ...more] = basis.filter((each) => each.space === box.space);
 
-    if (named === undefined) return false;
+    if (named === undefined || more.length > 0 || spaces.get(box.space) !== named.epoch) {
+      return false;
+    }
 
     const [row] = yield* sql<{ readonly signature: string | null }>`
       select data ->> 'signature' as signature from sync_row
@@ -1204,7 +1210,7 @@ export const renew = Effect.fn("KeyStore.renew")(function* (
   const basis =
     rotation.basis === undefined
       ? !(yield* resentHere(account))
-      : yield* listsBasis(account, rotation.boxes, rotation.basis);
+      : yield* listsBasis(account, spaces, rotation.boxes, rotation.basis);
 
   if (!basis) return yield* Keys.Stale.make();
 
@@ -1351,7 +1357,7 @@ export const rotateKept = Effect.fn("KeyStore.rotateKept")(function* (
         return yield* Keys.Invalid.make({ reason: "record" });
       }
 
-      if ((yield* quarantined(account)) && !(yield* FreshSignIn.isFresh(account, session))) {
+      if ((yield* quarantined) && !(yield* FreshSignIn.isFresh(account, session))) {
         return yield* Keys.NotFresh.make();
       }
 
@@ -1524,30 +1530,36 @@ export const replay = Effect.fn("KeyStore.replay")(function* (
 
   for (const box of rotation.boxes) {
     const epoch = judged.spaces.get(box.space);
-    const named = (rotation.basis ?? []).filter((each) => each.space === box.space);
+    const basis = rotation.basis ?? [];
 
-    if (
-      epoch !== undefined &&
-      named.length === 1 &&
-      named.every((each) => each.epoch === epoch) &&
-      (yield* listsBasis(account, [box], named))
-    ) {
+    if (epoch !== undefined && (yield* listsBasis(account, judged.spaces, [box], basis))) {
       opening.set(box.space, epoch);
       boxes.push(box);
     }
   }
 
-  if (boxes.length > 0) {
-    yield* Rekey.open(account, opening, boxes, record).pipe(
+  // A space whose members changed since gets no box, as one whose basis doesn't match.
+  const opened =
+    boxes.length > 0 &&
+    (yield* Rekey.open(account, opening, boxes, record).pipe(
+      Effect.as(true),
       Effect.catchTags({
-        "Rekey.Stale": () => Effect.fail(Keys.Stale.make()),
+        "Rekey.Stale": () => Effect.succeed(false),
         "Rekey.Forged": () => Effect.fail(Keys.Invalid.make({ reason: "box" })),
       }),
-    );
-  }
+    ));
 
-  // A renewal due before stays due: it may come from a removal made in the time the restore kept.
-  if (opening.size < judged.spaces.size) yield* removed(account, kept.ended.sessions);
+  // A renewal the backup had due that this one answered is done: it ended every session the due
+  // row names. One a removal in the restored time made due stays.
+  yield* sql`
+    delete from key_renewal
+    where account_id = ${account} and cardinality(ended_sessions) > 0
+      and ended_sessions <@ ${kept.ended.sessions}::text[]
+  `;
+
+  if ((boxes.length > 0 && !opened) || opening.size < judged.spaces.size) {
+    yield* removed(account, kept.ended.sessions);
+  }
 
   const droppedCode = dropped.some((wrapper) => wrapper.kind === Wrapper.kindByte.code);
 

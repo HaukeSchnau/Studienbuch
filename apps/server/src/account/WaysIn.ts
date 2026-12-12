@@ -347,18 +347,23 @@ export const resend = Effect.fn("WaysIn.resend")(function* (
             Option.some(live.map((each) => each.id)),
           );
 
-          yield* sql`delete from auth_passkey where "userId" = ${account} and id = any(${passkeys}::text[])`;
+          // A restore may have taken back the way in the student added before this removal, and
+          // then what it removed stays: signing in, but without the notebook's key.
+          const named = card !== undefined && (yield* isCard(account, card));
+          const goes = !(yield* isLastWayIn(account, passkeys, named));
+          const cardGoes = goes && named;
 
-          const cardGoes =
-            card !== undefined &&
-            (yield* isCard(account, card)) &&
-            !(yield* isLastWayIn(account, [], true));
+          if (goes) {
+            yield* sql`
+              delete from auth_passkey where "userId" = ${account} and id = any(${passkeys}::text[])
+            `;
+          }
 
           if (cardGoes) {
             yield* sql`
-            delete from auth_account
-            where "userId" = ${account} and "providerId" = ${CardLogins.provider}
-          `;
+              delete from auth_account
+              where "userId" = ${account} and "providerId" = ${CardLogins.provider}
+            `;
           }
 
           const lost = yield* KeyStore.replay(account, kept, judged, cardGoes);
@@ -367,9 +372,8 @@ export const resend = Effect.fn("WaysIn.resend")(function* (
         }),
       )
       .pipe(
-        // A box the server can't open with, as after a member joined since: the re-send rolls back.
+        // A box that doesn't verify against its record: the re-send rolls back.
         Effect.catchTags({
-          "Keys.Stale": () => Effect.succeed({ outcome: "stale" } as const),
           "Keys.Invalid": () => Effect.succeed({ outcome: "invalid" } as const),
         }),
       );
