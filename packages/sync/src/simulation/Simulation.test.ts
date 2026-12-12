@@ -1098,6 +1098,20 @@ const cases = {
       Simulation.Sync.make({ device: "b" }),
     ],
   },
+  // Tom has left the school, so his notebook is c's only space, and it holds no rows. c's unpin finds
+  // nothing to delete and settles, and a restore of the server takes it back. The unpin waits for
+  // the notebook's snapshot, which brings no rows, and must go again once it is whole.
+  "a command a restore took back goes again when the snapshot it waited for brings no rows": {
+    seed: 7,
+    steps: [
+      Simulation.Admit.make({ account: "tom", admitted: false }),
+      Simulation.Unpin.make({ device: "c", course: "course-de" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Sync.make({ device: "c" }),
+      Simulation.ServerRestore.make({}),
+    ],
+    reaches: ['3 {"_tag":"Sync","device":"c"} idle', "settled c idle"],
+  },
   // a sends its profile while b's pin holds the id on the server. Over a slow link, a's pull brings
   // the pin on its first page and the school's change on its second, and every quarter second a
   // check reads the screens between them.
