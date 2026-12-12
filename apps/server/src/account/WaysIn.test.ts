@@ -175,7 +175,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           yield* KeyStore.fetchSeals("lena", Keys.Passkey.make({ credentialId: "cred-own" }));
           yield* KeyStore.fetchSeals("lena", Keys.RecoveryCode.make({}));
 
-          const listed = yield* WaysIn.list("lena", lena.browser);
+          const listed = yield* WaysIn.list("lena", Option.some(lena.browser));
 
           const renewed = yield* keeping(
             lena,
@@ -279,7 +279,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           yield* mia.add(phone, yield* passkey("mia-prf-planted", "cred", 23, mia.keys));
           // Its passkey went, as confirming an address deletes them.
           yield* mia.add(mia.browser, yield* passkey("mia-prf-gone", "cred-gone", 24, mia.keys));
-          const listed = yield* WaysIn.list("mia", mia.browser);
+          const listed = yield* WaysIn.list("mia", Option.some(mia.browser));
 
           const renewed = yield* keeping(mia, listed.keys.wrappers, [
             "mia-prf-replaced",
@@ -322,7 +322,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           yield* noa.add(noa.browser, card, Option.some(loginOf(31)));
           const phone = yield* signedIn("noa", 1);
           yield* passkeyRow("noa", "noa-pk", "cred");
-          const { wrappers } = yield* KeyStore.state("noa", noa.browser);
+          const { wrappers } = yield* KeyStore.state("noa", Option.some(noa.browser));
           const renewed = yield* keeping(noa, wrappers, []);
 
           const attempt = (removal: Partial<WaysIn.Removal>) =>
@@ -360,7 +360,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           const card = yield* cardFrom("ivo-card", 41, ivo.keys);
           yield* ivo.add(ivo.browser, card, Option.some(loginOf(41)));
           yield* passkeyRow("ivo", "ivo-pk", "cred");
-          const before = yield* KeyStore.state("ivo", ivo.browser);
+          const before = yield* KeyStore.state("ivo", Option.some(ivo.browser));
           const renewed = yield* keeping(ivo, before.wrappers, ["ivo-card"]);
 
           yield* removing("ivo", ivo.browser, {
@@ -368,7 +368,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
             rotation: Option.some(renewed.rotation),
           });
 
-          const after = yield* KeyStore.state("ivo", ivo.browser);
+          const after = yield* KeyStore.state("ivo", Option.some(ivo.browser));
           const next = yield* renewal(renewed.next, renewed.record, after.wrappers, []);
 
           const last = yield* outcome(
@@ -381,7 +381,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           expect({
             signsIn: Option.isSome(yield* CardLogins.owner(loginOf(41))),
             wrappers: yield* wrapperIds("ivo"),
-            card: (yield* WaysIn.list("ivo", ivo.browser)).card,
+            card: (yield* WaysIn.list("ivo", Option.some(ivo.browser))).card,
             last,
             passkeys: yield* passkeyIds("ivo"),
           }).toEqual({
@@ -405,7 +405,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           const ida = yield* keyed("ida", 50, false);
           yield* passkeyRow("ida", "pk-1", "cred-1");
           yield* passkeyRow("ida", "pk-2", "cred-2");
-          const { wrappers } = yield* KeyStore.state("ida", ida.browser);
+          const { wrappers } = yield* KeyStore.state("ida", Option.some(ida.browser));
           const renewed = yield* keeping(ida, wrappers, []);
           const holding = yield* Deferred.make<void>();
           const release = yield* Deferred.make<void>();
@@ -462,7 +462,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           yield* passkeyRow("ole", "pk-thief", "cred-thief");
           yield* ole.add(phone, yield* passkey("ole-prf-thief", "cred-thief", 62, ole.keys));
           const notebook = yield* sealedNotebook("ole", ole.keys, ole.record);
-          const { wrappers } = (yield* WaysIn.list("ole", ole.browser)).keys;
+          const { wrappers } = (yield* WaysIn.list("ole", Option.some(ole.browser))).keys;
 
           const attempt = (left: ReadonlyArray<string>) =>
             Effect.flatMap(keeping(ole, wrappers, left, [notebook]), ({ rotation }) =>
@@ -517,7 +517,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           yield* SchoolTesting.account("ben");
           const ben = yield* signedIn("ben", 0);
           yield* passkeyRow("ben", "pk-ben", "cred-ben");
-          const { wrappers } = yield* KeyStore.state("uta", uta.browser);
+          const { wrappers } = yield* KeyStore.state("uta", Option.some(uta.browser));
           const renewed = yield* keeping(uta, wrappers, []);
           const rotation = Option.some(renewed.rotation);
           yield* SchoolTesting.account("demo-uta");
@@ -571,9 +571,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
         yield* uwe.add(phone, yield* device("uwe-phone", 32, uwe.keys));
         yield* KeyStoreTesting.backup;
 
-        const first = yield* keeping(uwe, (yield* WaysIn.list("uwe", uwe.browser)).keys.wrappers, [
-          "uwe-laptop",
-        ]);
+        const first = yield* keeping(
+          uwe,
+          (yield* WaysIn.list("uwe", Option.some(uwe.browser))).keys.wrappers,
+          ["uwe-laptop"],
+        );
 
         const one = yield* removing("uwe", uwe.browser, {
           sessions: [laptop],
@@ -582,7 +584,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
 
         const second = yield* keeping(
           { keys: first.next, record: first.record },
-          (yield* WaysIn.list("uwe", uwe.browser)).keys.wrappers,
+          (yield* WaysIn.list("uwe", Option.some(uwe.browser))).keys.wrappers,
           ["uwe-phone"],
         );
 
@@ -603,7 +605,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
         const byPhone = yield* WaysIn.resend("uwe", phone, [one.kept.value]);
         const dueAfter = yield* KeyStore.renewalDue("uwe");
 
-        const listed = (yield* WaysIn.list("uwe", phone)).keys.wrappers;
+        const listed = (yield* WaysIn.list("uwe", Option.some(phone))).keys.wrappers;
         const toItself = yield* keeping({ keys: first.next, record: first.record }, listed, []);
         const renewByPhone = yield* outcome(KeyStore.rotateKept("uwe", phone, toItself.rotation));
 
@@ -640,7 +642,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
         yield* vera.add(phone, yield* device("vera-phone", 41, vera.keys));
         yield* KeyStoreTesting.backup;
 
-        const listed = (yield* WaysIn.list("vera", vera.browser)).keys.wrappers;
+        const listed = (yield* WaysIn.list("vera", Option.some(vera.browser))).keys.wrappers;
         const lost = yield* keeping(vera, listed, ["vera-phone"]);
 
         const { kept } = yield* removing("vera", vera.browser, {
@@ -718,7 +720,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
           const notebook = yield* sealedNotebook("lena", lena.keys, lena.record);
           yield* KeyStoreTesting.backup;
 
-          const listed = yield* WaysIn.list("lena", lena.browser);
+          const listed = yield* WaysIn.list("lena", Option.some(lena.browser));
           const left = ["lena-phone", "lena-prf-thief", "lena-card"];
           const renewed = yield* keeping(lena, listed.keys.wrappers, left, [notebook]);
 
@@ -764,7 +766,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
             why: yield* Deletion.endedBy(phone),
             passkeys: yield* passkeyIds("lena"),
             wrappers: yield* wrapperIds("lena"),
-            droppedCard: (yield* KeyStore.state("lena", lena.browser)).droppedCard,
+            droppedCard: (yield* KeyStore.state("lena", Option.some(lena.browser))).droppedCard,
             keyEpoch: yield* keyEpoch(notebook.space),
             due: yield* KeyStore.renewalDue("lena"),
             quarantined: yield* KeyStore.quarantined,
@@ -808,7 +810,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
           yield* KeyStoreTesting.backup;
 
           const before = yield* sealedNotebook("ina", ina.keys, ina.record);
-          const listed = yield* WaysIn.list("ina", ina.browser);
+          const listed = yield* WaysIn.list("ina", Option.some(ina.browser));
           const renewed = yield* keeping(ina, listed.keys.wrappers, ["ina-phone"], [before]);
 
           const { kept } = yield* removing("ina", ina.browser, {
@@ -829,7 +831,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
 
           const newer = yield* keeping(
             { keys: renewed.next, record: renewed.record },
-            (yield* WaysIn.list("ina", ina.browser)).keys.wrappers,
+            (yield* WaysIn.list("ina", Option.some(ina.browser))).keys.wrappers,
             [],
             [reopened],
           );

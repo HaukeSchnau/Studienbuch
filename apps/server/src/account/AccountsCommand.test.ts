@@ -1,0 +1,293 @@
+import { describe, expect, layer } from "@effect/vitest";
+import type { Keys } from "@stu/api/Keys";
+import { Notebook, School } from "@stu/core";
+import { TestCrypto } from "@stu/e2ee/testing";
+import { Postgres18 } from "@stu/sync/testing";
+import * as CliError from "effect/cli/CliError";
+import * as Command from "effect/cli/Command";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestConsole from "effect/testing/TestConsole";
+import { KeyStore } from "../keys/KeyStore.ts";
+import { KeyStoreTesting } from "../keys/KeyStoreTesting.ts";
+import { Access } from "../school/Access.ts";
+import { SchoolTesting } from "../school/SchoolTesting.ts";
+import { AccountsCommand } from "./AccountsCommand.ts";
+
+const { cardFrom, firstDevice, loginOf, passkey, signedIn, withoutAddress } = KeyStoreTesting;
+
+const cli = (args: ReadonlyArray<string>) =>
+  Command.runWith(
+    Command.make("console").pipe(Command.withSubcommands([AccountsCommand.command])),
+    {
+      version: "test",
+    },
+  )(["accounts", ...args]);
+
+/** What `args` print, or the tag they fail with. */
+const run = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const before = (yield* TestConsole.logLines).length;
+
+    const failed = yield* cli(args).pipe(
+      Effect.as(Option.none<string>()),
+      Effect.catch((error) => Effect.succeedSome(error._tag)),
+    );
+
+    const printed = (yield* TestConsole.logLines).slice(before).map(String);
+
+    return Option.match(failed, {
+      onNone: () => printed.join("\n").split("\n"),
+      onSome: (tag) => tag,
+    });
+  });
+
+/** An account's generation 0 published from `session`, as its first device does. */
+const keyed = (account: string, session: string, fill: number) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const first = yield* firstDevice(account, fill);
+    const publish = Option.some({ wrapper: first.device, session });
+    yield* sql.withTransaction(KeyStore.publishFirst(account, first.record, publish));
+
+    const add = (from: string, wrapper: Keys.Sealed, login = Option.none<string>()) =>
+      KeyStore.addWrapper(account, from, wrapper, login);
+
+    return { ...first, add };
+  });
+
+const passkeyRow = (account: string, id: string, credentialId: string, createdAt: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`
+      insert into auth_passkey (id, "publicKey", "userId", "credentialID", counter, "deviceType",
+        "backedUp", "createdAt", aaguid)
+      values (${id}, 'key', ${account}, ${credentialId}, 0, 'multiDevice', true, ${createdAt},
+        'ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4')
+    `,
+  );
+
+const address = "Lena.Beispiel@example.test";
+const displayName = "Lena Beispiel";
+
+describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", () => {
+  layer(
+    Layer.mergeAll(
+      SchoolTesting.database,
+      TestCrypto.layer("AccountsCommand.test"),
+      KeyStoreTesting.receipts,
+    ),
+  )((it) => {
+    it.effect(
+      "shows an account's lock, deletion day, schools, sessions, passkeys, card and keys, without its address",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const amSee = School.Id.make("am-see");
+          const imWald = School.Id.make("im-wald");
+
+          yield* sql`insert into space (id, kind) values (${amSee}, 'school'), (${imWald}, 'school')`;
+
+          // The server keeps no display name, but a report must not print one that got there.
+          yield* sql`
+            insert into auth_user (id, name, email, "emailVerified", "createdAt") values
+              ('lena', ${displayName}, ${address.toLowerCase()}, true, '2026-09-02T08:00:00Z')
+          `;
+
+          yield* sql`
+            insert into auth_account (id, "accountId", "providerId", "userId", password)
+            values ('lena-password', 'lena', 'credential', 'lena', 'hash')
+          `;
+
+          yield* Access.admit("lena", amSee, Option.none(), Notebook.Id.make("nb-lena-see"));
+          yield* Access.admit("lena", imWald, Option.none(), Notebook.Id.make("nb-lena-wald"));
+
+          // Her browser holds the key. Her phone linked a passkey and then signed out.
+          const browser = yield* signedIn("lena", 0);
+          const phone = yield* signedIn("lena", 1);
+          const tablet = yield* signedIn("lena", 2);
+          const lena = yield* keyed("lena", browser, 10);
+          yield* passkeyRow("lena", "pk-own", "cred-own", "2026-10-01T10:00:00Z");
+          yield* lena.add(browser, yield* passkey("lena-prf-own", "cred-own", 11, lena.keys));
+          yield* passkeyRow("lena", "pk-new", "cred-new", "2026-12-10T22:45:00Z");
+          yield* lena.add(phone, yield* passkey("lena-prf-new", "cred-new", 12, lena.keys));
+          yield* lena.add(browser, yield* cardFrom("lena-card", 13, lena.keys));
+          yield* sql`delete from auth_session where id = ${phone}`;
+          yield* sql.withTransaction(KeyStore.removed("lena"));
+
+          yield* sql`
+            update auth_session set "createdAt" = '2026-11-02T07:58:00Z', "updatedAt" = '2026-12-11T20:11:00Z'
+            where id = ${browser}
+          `;
+
+          yield* sql`
+            update auth_session set "createdAt" = '2026-12-10T22:41:00Z', "updatedAt" = '2026-12-10T22:41:00Z'
+            where id = ${tablet}
+          `;
+
+          yield* sql`
+            update school_access set admitted_at = '2026-09-02T08:05:00Z' where account_id = 'lena'
+          `;
+
+          yield* sql`
+            insert into recovery_event (account_id, kind, method, credential_id, at) values
+              ('lena', 'sealsFetched', 'prf', 'cred-own', '2026-12-01T18:00:00Z'),
+              ('lena', 'sealsFetched', 'code', null, '2026-11-20T17:30:00Z')
+          `;
+
+          yield* sql`insert into account_activity (account_id, active_on) values ('lena', '2026-12-12')`;
+
+          yield* sql`
+            insert into account_lockout (account_id, reason, locked_at)
+            values ('lena', 'inc-2026-12-12a', '2026-12-12T21:04:00Z')
+          `;
+
+          const byAddress = yield* run(["show", "--email", address]);
+
+          expect({
+            byAddress,
+            byId: yield* run(["show", "--account", "lena"]),
+          }).toEqual({
+            byAddress: [
+              "account   lena  created 2026-09-02T08:00:00.000Z  address confirmed  password yes",
+              "lock      since 2026-12-12T21:04:00.000Z, reason inc-2026-12-12a",
+              "activity  last 2026-12-12, deletion 2028-01-12, mail unsent",
+              "schools   2",
+              "  am-see  admitted 2026-09-02T08:05:00.000Z  notebook nb-lena-see",
+              "  im-wald  admitted 2026-09-02T08:05:00.000Z  notebook nb-lena-wald",
+              "sessions  2",
+              `  ${browser}  signed in 2026-11-02T07:58:00.000Z  renewed 2026-12-11T20:11:00.000Z  device key lena-device`,
+              `  ${tablet}  signed in 2026-12-10T22:41:00.000Z  renewed 2026-12-10T22:41:00.000Z  no device key`,
+              "passkeys  2",
+              `  pk-own  aaguid ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4  made 2026-10-01T10:00:00.000Z  opened the notebook 2026-12-01T18:00:00.000Z  linked by ${browser}`,
+              `  pk-new  aaguid ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4  made 2026-12-10T22:45:00.000Z  never opened the notebook  linked by ${phone} (ended)`,
+              "card      doesn't sign in  opens the notebook  last used 2026-11-20T17:30:00.000Z  staged 0",
+              "keys      generation 0  renewal due  listed: device 1, passkey links 2, card 1",
+            ],
+            byId: byAddress,
+          });
+
+          const printed = (yield* TestConsole.logLines).map(String).join("\n").toLowerCase();
+
+          expect({
+            address: printed.includes(address.toLowerCase()),
+            name: printed.includes(displayName.toLowerCase()),
+          }).toEqual({ address: false, name: false });
+        }),
+    );
+
+    it.effect(
+      "shows an account without an address by its card, an unconfirmed sign-up and a demo account",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* withoutAddress("tom");
+          yield* sql`update auth_user set "createdAt" = '2026-10-05T09:00:00Z' where id = 'tom'`;
+
+          const session = yield* signedIn("tom", 0);
+          const tom = yield* keyed("tom", session, 20);
+          yield* tom.add(
+            session,
+            yield* cardFrom("tom-card", 21, tom.keys),
+            Option.some(loginOf(21)),
+          );
+          yield* sql`delete from auth_session where id = ${session}`;
+
+          yield* sql`
+            insert into auth_user (id, name, email, "emailVerified", "createdAt") values
+              ('mia', '', 'mia.neu@example.test', false, '2026-12-12T06:00:00Z'),
+              ('demo-ben', '', 'ben@demo.example.test', true, '2026-08-01T06:00:00Z')
+          `;
+
+          yield* sql`insert into demo_account (account_id, persona) values ('demo-ben', 'ben')`;
+
+          expect({
+            tom: yield* run(["show", "--account", "tom"]),
+            mia: yield* run(["show", "--email", "MIA.NEU@example.test"]),
+            ben: (yield* run(["show", "--account", "demo-ben"])).slice(0, 3),
+          }).toEqual({
+            tom: [
+              "account   tom  created 2026-10-05T09:00:00.000Z  address none  password no",
+              "lock      none",
+              "activity  last 2026-10-05, deletion 2027-11-05, mail no address",
+              "schools   0",
+              "sessions  0",
+              "passkeys  0",
+              "card      signs in  opens the notebook  never used  staged 0",
+              // The device that published the key signed out, so a renewal leaves it out.
+              "keys      generation 0  no renewal due  listed: device 0, passkey links 0, card 1",
+            ],
+            mia: [
+              "account   mia  created 2026-12-12T06:00:00.000Z  address unconfirmed  password no",
+              "lock      none",
+              "activity  last 2026-12-12, deletion 2028-01-12, mail no address, or sooner by Expiry as an unfinished sign-up",
+              "schools   0",
+              "sessions  0",
+              "passkeys  0",
+              "card      none",
+              "keys      none",
+            ],
+            ben: [
+              "account   demo-ben  created 2026-08-01T06:00:00.000Z  address confirmed  password no",
+              "lock      none",
+              "activity  never deleted (demo account)",
+            ],
+          });
+        }),
+    );
+
+    // The console answers whoever runs it on the server, who can read the database anyway, so
+    // telling the two apart would leak nothing. It still never prints the address it was given.
+    it.effect(
+      "answers an address without an account the same whether the server knows it or not, and never repeats it",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const known = "noa.weg@example.test";
+
+          // A sign-up code for an address whose account `Expiry` deleted.
+          yield* sql`
+            insert into auth_verification (id, identifier, value, "expiresAt")
+            values ('code-noa', ${`email-verification-otp-${known}`}, '123456', now() + interval '1 hour')
+          `;
+
+          const failure = (args: ReadonlyArray<string>) =>
+            cli(args).pipe(
+              Effect.flip,
+              Effect.map((error) => ({
+                tag: error._tag,
+                message:
+                  error._tag === "AccountLookup.UnknownAccount" ? error[CliError.userMessage] : "",
+              })),
+            );
+
+          const [knownAddress, unknownAddress] = [
+            yield* failure(["show", "--email", known]),
+            yield* failure(["show", "--email", "nie.gesehen@example.test"]),
+          ];
+
+          expect({
+            same: knownAddress,
+            unknownAddress,
+            repeated: knownAddress.message.includes("noa"),
+            unknownId: (yield* failure(["show", "--account", "noa"])).tag,
+            both: yield* run(["show", "--account", "noa", "--email", known]),
+            neither: yield* run(["show"]),
+          }).toEqual({
+            same: unknownAddress,
+            unknownAddress: {
+              tag: "AccountLookup.UnknownAccount",
+              message: "No account has this address",
+            },
+            repeated: false,
+            unknownId: "AccountLookup.UnknownAccount",
+            both: "AccountLookup.AccountRequired",
+            neither: "AccountLookup.AccountRequired",
+          });
+        }),
+    );
+  });
+});

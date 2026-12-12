@@ -10,7 +10,7 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
+import { AccountLookup } from "../account/AccountLookup.ts";
 import { Schools } from "../school/Schools.ts";
 import { Sessions } from "./Sessions.ts";
 
@@ -26,16 +26,6 @@ export class ScopeRequired extends Schema.TaggedError<
   }
 }
 
-/** No account has the id, which a typo would otherwise answer with "0 sessions". */
-export class UnknownAccount extends Schema.TaggedError<
-  UnknownAccount,
-  { readonly brand: unique symbol }
->()("SessionsCommand.UnknownAccount", { account: Schema.String }) {
-  override get [CliError.userMessage]() {
-    return `No account has the id ${this.account}`;
-  }
-}
-
 /** A count without `--confirm`, which ended nothing. */
 export class NotConfirmed extends Schema.TaggedError<
   NotConfirmed,
@@ -45,14 +35,6 @@ export class NotConfirmed extends Schema.TaggedError<
     return "Nothing was ended. To end these sessions, run the command again with --confirm.";
   }
 }
-
-/** Fails with `UnknownAccount` unless an account has the id. */
-export const known = Effect.fn("SessionsCommand.known")(function* (account: string) {
-  const sql = yield* SqlClient.SqlClient;
-  const found = yield* sql`select 1 from auth_user where id = ${account}`;
-
-  if (found.length === 0) return yield* UnknownAccount.make({ account });
-});
 
 const scopeOf = Effect.fn("SessionsCommand.scopeOf")(function* (options: {
   readonly account: Option.Option<string>;
@@ -64,10 +46,9 @@ const scopeOf = Effect.fn("SessionsCommand.scopeOf")(function* (options: {
   if (named.filter(Boolean).length !== 1) return yield* ScopeRequired.make();
 
   if (Option.isSome(options.account)) {
-    const account = options.account.value;
-    yield* known(account);
+    const { id } = yield* AccountLookup.byId(options.account.value);
 
-    return Sessions.Scope.Account({ account });
+    return Sessions.Scope.Account({ account: id });
   }
 
   if (Option.isSome(options.school)) {

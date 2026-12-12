@@ -311,9 +311,9 @@ describe.skipIf(Postgres18.socket === null)("AccessCommand on PostgreSQL 18", ()
 
           expect({ unconfirmed, card, confirmed: yield* admit("mia", school) }).toEqual({
             unconfirmed: {
-              admit: "AccessCommand.Unconfirmed",
-              owner: "AccessCommand.Unconfirmed",
-              byId: "AccessCommand.Unconfirmed",
+              admit: "AccountLookup.Unconfirmed",
+              owner: "AccountLookup.Unconfirmed",
+              byId: "AccountLookup.Unconfirmed",
               mia: [],
             },
             card: "ok",

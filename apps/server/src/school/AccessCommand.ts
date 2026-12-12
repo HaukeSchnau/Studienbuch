@@ -4,7 +4,6 @@
  * finds the account by `--email` or `--account`, and chooses `--course` for today's term.
  */
 import { Access as Api } from "@stu/api/Access";
-import { Accounts } from "@stu/api/Accounts";
 import { CivilTime, Course, School, Studienbuch } from "@stu/core";
 import { SyncServer } from "@stu/sync/server";
 import * as CliError from "effect/cli/CliError";
@@ -16,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { AccountLookup } from "../account/AccountLookup.ts";
 import { Access } from "./Access.ts";
 import { AccessCodes } from "./AccessCodes.ts";
 import { ProcessingAgreement } from "./ProcessingAgreement.ts";
@@ -23,31 +23,6 @@ import { SchoolExit } from "./SchoolExit.ts";
 import { Schools } from "./Schools.ts";
 
 export * as AccessCommand from "./AccessCommand.ts";
-
-/** No account has the address or the id. */
-export class UnknownAccount extends Schema.TaggedError<
-  UnknownAccount,
-  { readonly brand: unique symbol }
->()("AccessCommand.UnknownAccount", { account: Schema.String }) {}
-
-/**
- * The account's address isn't confirmed, so it may be a stranger's, which `Expiry` deletes within
- * hours unless the account holds a school by then.
- */
-export class Unconfirmed extends Schema.TaggedError<
-  Unconfirmed,
-  { readonly brand: unique symbol }
->()("AccessCommand.Unconfirmed", { account: Schema.String }) {
-  override get [CliError.userMessage]() {
-    return `${this.account} hasn't confirmed its address, so it can't be admitted yet. The student confirms it with the code from the sign-up mail, or signs up again for a new mail, which admits it to the access code's school. For anything else, run admit again once it is confirmed.`;
-  }
-}
-
-/** `admit` names the account by `--email` or by `--account`, and not both. */
-export class AccountRequired extends Schema.TaggedError<
-  AccountRequired,
-  { readonly brand: unique symbol }
->()("AccessCommand.AccountRequired", {}) {}
 
 /** Courses need a grade level, and a term that holds today. */
 export class NoChoice extends Schema.TaggedError<NoChoice, { readonly brand: unique symbol }>()(
@@ -105,31 +80,8 @@ const admit = Effect.fn("AccessCommand.admit")(
     readonly owner: boolean;
   }) {
     const sql = yield* SqlClient.SqlClient;
-
-    if (Option.isSome(options.email) === Option.isSome(options.account)) {
-      return yield* AccountRequired.make();
-    }
-
-    const named = Option.getOrElse(
-      Option.orElse(options.email, () => options.account),
-      () => "",
-    );
-
-    const [found] = yield* sql<{
-      readonly id: string;
-      readonly email: string;
-      readonly confirmed: boolean;
-    }>`
-      select id, email, "emailVerified" as confirmed from auth_user
-      where ${Option.isSome(options.email) ? sql`lower(email) = lower(${named})` : sql`id = ${named}`}
-    `;
-
-    if (found === undefined) return yield* UnknownAccount.make({ account: named });
-
-    // A placeholder address has nothing to confirm. A confirmed one never goes back.
-    if (!found.confirmed && !Accounts.isPlaceholder(found.email)) {
-      return yield* Unconfirmed.make({ account: named });
-    }
+    const found = yield* AccountLookup.find(yield* AccountLookup.named(options));
+    yield* AccountLookup.confirmed(found);
 
     const school = yield* Schools.idOf(options.school);
 
@@ -172,8 +124,8 @@ const admit = Effect.fn("AccessCommand.admit")(
 
     yield* Console.log(
       admitted.created
-        ? `Admitted ${named} to ${school}${before}, notebook ${admitted.notebook}`
-        : `${named} already has access to ${school}, notebook ${admitted.notebook}`,
+        ? `Admitted ${found.id} to ${school}${before}, notebook ${admitted.notebook}`
+        : `${found.id} already has access to ${school}, notebook ${admitted.notebook}`,
     );
   },
   Effect.provide(SyncServer.writers(Studienbuch.schema)),

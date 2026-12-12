@@ -200,7 +200,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             { concurrency: "unbounded" },
           );
 
-          const state = yield* KeyStore.state("lena", lenaSession);
+          const state = yield* KeyStore.state("lena", Option.some(lenaSession));
 
           expect({
             records: state.records.length,
@@ -208,7 +208,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             matches: AccountKey.matches(lena.keys, state.records[0] ?? other.record),
             refused: refused._tag,
             race: race.toSorted(),
-            tom: (yield* KeyStore.state("tom", tomSession)).wrappers.length,
+            tom: (yield* KeyStore.state("tom", Option.some(tomSession))).wrappers.length,
           }).toEqual({
             records: 1,
             wrappers: ["lena-device"],
@@ -227,7 +227,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
         const sql = yield* SqlClient.SqlClient;
 
         const ids = (account: string, session: string) =>
-          Effect.map(KeyStore.state(account, session), (state) =>
+          Effect.map(KeyStore.state(account, Option.some(session)), (state) =>
             state.wrappers.map((wrapper) => wrapper.statement.id),
           );
 
@@ -257,7 +257,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             yield* KeyStore.addWrapper(account, two, yield* card("b", fill + 2), loginB);
 
             // Device 2 renews the key at once, as B's retirement of A made that due.
-            const { wrappers } = yield* KeyStore.state(account, two);
+            const { wrappers } = yield* KeyStore.state(account, Option.some(two));
             const renewed = yield* renewal(first.keys, first.record, wrappers, []);
             yield* KeyStore.rotate(account, two, renewed.rotation);
 
@@ -384,7 +384,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           expect({
             refused: refused._tag,
             due,
-            wrappers: (yield* KeyStore.state("mia", phone)).wrappers.map(
+            wrappers: (yield* KeyStore.state("mia", Option.some(phone))).wrappers.map(
               (wrapper) => wrapper.statement.id,
             ),
           }).toEqual({
@@ -505,7 +505,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           const firstCard = {
             owner: yield* owner(1),
-            wrappers: (yield* KeyStore.state("noa", session)).wrappers.length,
+            wrappers: (yield* KeyStore.state("noa", Option.some(session))).wrappers.length,
             sessions: yield* sessions,
           };
 
@@ -567,13 +567,13 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             firstCard,
             card1: yield* owner(1),
             card2: yield* owner(2),
-            wrappers: (yield* KeyStore.state("noa", session)).wrappers.map(
+            wrappers: (yield* KeyStore.state("noa", Option.some(session))).wrappers.map(
               (wrapper) => wrapper.statement.id,
             ),
             seals: (yield* sql`select 1 from key_wrapper_seal where account_id = 'noa'`).length,
             taken: taken._tag === "Keys.Invalid" ? taken.reason : taken._tag,
             email: yield* owner(3),
-            emailWrappers: (yield* KeyStore.state("max", maxSession)).wrappers.map(
+            emailWrappers: (yield* KeyStore.state("max", Option.some(maxSession))).wrappers.map(
               (wrapper) => wrapper.statement.id,
             ),
             ended,
@@ -699,7 +699,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             left: (yield* sql`select 1 from pending_card`).length,
             approvedSeal: kept?.seal,
             email,
-            emailWrappers: (yield* KeyStore.state("juno", junoSession)).wrappers.map(
+            emailWrappers: (yield* KeyStore.state("juno", Option.some(junoSession))).wrappers.map(
               (wrapper) => wrapper.statement.id,
             ),
             emailSessions: (yield* sql`select 1 from auth_session where "userId" = 'juno'`).length,
@@ -768,7 +768,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           expect({
             refused: refused._tag === "Keys.Invalid" ? refused.reason : refused._tag,
             made,
-            jan: (yield* KeyStore.state("jan", janSession)).wrappers.map(
+            jan: (yield* KeyStore.state("jan", Option.some(janSession))).wrappers.map(
               (wrapper) => wrapper.statement.id,
             ),
           }).toEqual({
@@ -844,7 +844,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           // Asked by a session without a device wrapper, which changes no record.
           const records = (account: string) =>
-            Effect.map(KeyStore.state(account, "none"), (state) => state.records.length);
+            Effect.map(KeyStore.state(account, Option.none()), (state) => state.records.length);
 
           // The server lost Lea's key records, or never had them: her notebook still has its box.
           yield* SchoolTesting.account("lea");
@@ -859,7 +859,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           const afterSecond = yield* records("lea");
           yield* sql.withTransaction(KeyStore.publishFirst("lea", lea.record, Option.none()));
-          const [back] = (yield* KeyStore.state("lea", "none")).records;
+          const [back] = (yield* KeyStore.state("lea", Option.none())).records;
 
           // A key epoch without a box to compare with, and a notebook Ole only reads, block nothing.
           yield* SchoolTesting.account("uta");
@@ -1013,10 +1013,10 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           const notebook = yield* sealedNotebook("rena", rena.keys, rena.record);
 
           yield* SignedInDevices.remove("rena", browser, phone);
-          const before = yield* KeyStore.state("rena", ipad);
+          const before = yield* KeyStore.state("rena", Option.some(ipad));
           const renewed = yield* renewal(rena.keys, rena.record, before.wrappers, [notebook]);
           yield* KeyStore.rotate("rena", browser, renewed.rotation);
-          const after = yield* KeyStore.state("rena", browser);
+          const after = yield* KeyStore.state("rena", Option.some(browser));
 
           const opens = (kind: "prf" | "code", method: Keys.Method, fill: number, length = 32) =>
             Effect.gen(function* () {
@@ -1155,7 +1155,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           const notebook = yield* sealedNotebook("eva", eva.keys, eva.record);
           yield* SignedInDevices.remove("eva", browser, phone);
-          const before = yield* KeyStore.state("eva", browser);
+          const before = yield* KeyStore.state("eva", Option.some(browser));
           const renewed = yield* renewal(eva.keys, eva.record, before.wrappers, [notebook]);
           yield* KeyStore.rotate("eva", browser, renewed.rotation);
 
@@ -1226,7 +1226,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             Option.none(),
           );
           const notebook = yield* sealedNotebook("sami", sami.keys, sami.record);
-          const withPhone = yield* KeyStore.state("sami", browser);
+          const withPhone = yield* KeyStore.state("sami", Option.some(browser));
 
           // Without a removal, nothing is due: a device can't drop a way in on its own.
           const notDue = yield* KeyStore.rotate(
@@ -1239,7 +1239,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           );
 
           yield* SignedInDevices.remove("sami", browser, phone);
-          const listed = (yield* KeyStore.state("sami", browser)).wrappers;
+          const listed = (yield* KeyStore.state("sami", Option.some(browser))).wrappers;
 
           const good = yield* renewal(sami.keys, sami.record, listed, [notebook]);
           const { rotation } = good;
@@ -1297,7 +1297,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             skipped: yield* outcome(
               variant({ record: yield* AccountKey.record(skipped, "first") }),
             ),
-            records: (yield* KeyStore.state("sami", browser)).records.length,
+            records: (yield* KeyStore.state("sami", Option.some(browser))).records.length,
           };
 
           // Two devices renew at once: the first wins, and the second hears `Stale`.
@@ -1355,7 +1355,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           yield* sql.withTransaction(KeyStore.publishFirst("ivo", ivo.record, first));
 
           const ids = (asking: string) =>
-            Effect.map(KeyStore.state("ivo", asking), (state) =>
+            Effect.map(KeyStore.state("ivo", Option.some(asking)), (state) =>
               state.wrappers.map((each) => each.statement.id),
             );
 
@@ -1377,9 +1377,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           // A public computer holds the key without a wrapper; removing it makes a renewal due too.
           const publicComputer = yield* signedIn("ivo", 2);
-          const dueBefore = (yield* KeyStore.state("ivo", session)).renewal;
+          const dueBefore = (yield* KeyStore.state("ivo", Option.some(session))).renewal;
           yield* SignedInDevices.remove("ivo", session, publicComputer);
-          const dueAfter = (yield* KeyStore.state("ivo", session)).renewal;
+          const dueAfter = (yield* KeyStore.state("ivo", Option.some(session))).renewal;
 
           // A key write from the removed session finds it gone.
           const fromRemoved = yield* Effect.flip(
@@ -1394,7 +1394,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           const renewed = yield* renewal(
             ivo.keys,
             ivo.record,
-            (yield* KeyStore.state("ivo", session)).wrappers,
+            (yield* KeyStore.state("ivo", Option.some(session))).wrappers,
             [],
           );
 
@@ -1409,7 +1409,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             noSeal,
             rebound,
             ownSeal,
-            due: [dueBefore, dueAfter, (yield* KeyStore.state("ivo", session)).renewal],
+            due: [
+              dueBefore,
+              dueAfter,
+              (yield* KeyStore.state("ivo", Option.some(session))).renewal,
+            ],
             fromRemoved: fromRemoved._tag,
             rows: rows.map((row) => row.id),
           }).toEqual({
@@ -1454,7 +1458,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
               if (restage) yield* KeyStore.newCard(account, fresh, card, loginOf(fill + 3));
               yield* SignedInDevices.remove(account, laptop, tablet);
-              const before = yield* KeyStore.state(account, laptop);
+              const before = yield* KeyStore.state(account, Option.some(laptop));
 
               const renewed = yield* renewal(
                 first.keys,
@@ -1573,7 +1577,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               unstaged: reason(unstaged),
               behind: reason(behind),
               oldSignsIn: Option.isSome(yield* CardLogins.owner(loginOf(232))),
-              waiting: (yield* KeyStore.state("lotte", lotte.laptop)).staged.length,
+              waiting: (yield* KeyStore.state("lotte", Option.some(lotte.laptop))).staged.length,
             },
             mats: {
               staged: mats.before.staged.map((statement) => statement.id),

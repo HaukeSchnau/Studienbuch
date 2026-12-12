@@ -551,9 +551,12 @@ const droppedCard = Effect.fn("KeyStore.droppedCard")(function* (account: string
 /**
  * What `Keys.state` answers `session`: the chain, the wrappers and staged cards a renewal seals to,
  * and whether one is due. A card a renewal by an older server left under an older generation
- * doesn't wait any more (`confirmCard`).
+ * doesn't wait any more (`confirmCard`). The console asks without a session, so nothing is `own`.
  */
-export const state = Effect.fn("KeyStore.state")(function* (account: string, session: string) {
+export const state = Effect.fn("KeyStore.state")(function* (
+  account: string,
+  session: Option.Option<string>,
+) {
   const chain = yield* records(account);
   const newest = chain.at(-1)?.generation;
 
@@ -563,7 +566,10 @@ export const state = Effect.fn("KeyStore.state")(function* (account: string, ses
       Keys.Listed.make({
         statement,
         createdAt,
-        own: statement.kind === Wrapper.kindByte.device && boundTo === session,
+        own:
+          statement.kind === Wrapper.kindByte.device &&
+          boundTo !== null &&
+          Option.contains(session, boundTo),
       }),
     ),
     renewal: yield* renewalDue(account),

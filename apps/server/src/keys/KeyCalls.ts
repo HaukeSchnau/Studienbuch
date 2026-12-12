@@ -42,7 +42,7 @@ export const handlers = Keys.Rpcs.toLayer(
         function* (_, { headers }) {
           const { accountId, sessionId } = yield* caller(headers);
 
-          return yield* KeyStore.state(accountId, sessionId);
+          return yield* KeyStore.state(accountId, Option.some(sessionId));
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),
