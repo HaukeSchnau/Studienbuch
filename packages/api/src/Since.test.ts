@@ -67,7 +67,7 @@ const options = (ast: SchemaAST.AST): ReadonlyArray<SchemaAST.AST> =>
 
     if (!SchemaAST.isArrays(option)) return [option];
 
-    return option.elements.length === 0 ? option.rest.flatMap(options) : [];
+    return option.rest.length === 0 ? [] : [...option.elements, ...option.rest].flatMap(options);
   });
 
 /**
