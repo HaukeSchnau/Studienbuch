@@ -316,15 +316,6 @@ const flakeChecks = [
   Nix.build(Flake.attr("checks.x86_64-linux.sqliteWasm"), { name: "sqliteWasm" }),
 ];
 
-/**
- * The bundle's pnpm store, 1.3 GB that only a build reads, so no build step's output closure holds it.
- * As a step of its own it reaches the binary cache, and a builder substitutes it after a lockfile
- * change instead of fetching every package from npm.
- */
-const pnpmDeps = Nix.build(Flake.attr("packages.x86_64-linux.deps.pnpmDeps"), {
-  name: "pnpmDeps",
-});
-
 // The Alchemy stack in deploy/, with a lockfile of its own.
 const deployInstall = Pnpm.install({ shell, dir: "deploy", name: "deploy-install" });
 const deployChecks = [
@@ -642,9 +633,6 @@ const reconcilePreviews = Task.make("reconcile-previews", {
 export default Environments.project({
   stack,
   checks,
-  // Two pull requests that each changed pnpm-lock.yaml conflict in its pinned hash even when the lock
-  // merges cleanly. The merge queue then runs the script on the merged tree instead of dropping one.
-  regenerated: [{ files: ["nix/pnpm-deps.json"], run: "nix/update-pnpm-hash.sh" }],
   artifacts: { CALDER_BUNDLE: bundle, CALDER_NODE: node },
   readiness: (outputs) => outputs.readiness,
   // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
@@ -664,7 +652,7 @@ export default Environments.project({
   // run's critical path and one of srv-2's task slots for 12 to 27 minutes (Hauke, 10.12.). Pull
   // requests measure the synthetic school, which needs no secret.
   rules: [
-    On.pullRequest([pnpmDeps, importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
+    On.pullRequest([importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
     On.schedule(nightly, { reuse: "none" }, [
       importEval,
       importEvalGate,
@@ -672,13 +660,7 @@ export default Environments.project({
       testClockAhead,
     ]),
     On.manual({ inputs: { nightly: Schema.Literal("clock-ahead") } }, [testClockAhead]),
-    On.push("main", [
-      pnpmDeps,
-      importEval,
-      importEvalGate,
-      importEvalSynthetic,
-      importEvalSyntheticGate,
-    ]),
+    On.push("main", [importEval, importEvalGate, importEvalSynthetic, importEvalSyntheticGate]),
     On.schedule(nightly, [reconcilePreviews]),
     On.manual({ inputs: { reconcile: Schema.Literal("previews") } }, [reconcilePreviews]),
   ],
