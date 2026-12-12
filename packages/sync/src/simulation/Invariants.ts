@@ -37,7 +37,11 @@ export type Name =
   | "snapshot"
   | "overwrite"
   | "id-clash"
-  | "liveness";
+  | "liveness"
+  | "content"
+  | "lineage"
+  | "opened"
+  | "padding";
 
 export interface Violation {
   readonly invariant: Name;
@@ -257,8 +261,131 @@ const decodeBaseRows = Schema.decodeUnknownEffect(Schema.Array(BaseRow));
 const rowKey = (row: BaseRow) => `${row.space} ${row.tbl} ${row.id}`;
 
 /** A row's version and data, its data in canonical JSON, as Postgres writes `jsonb` with spaces. */
-const rowValue = (row: BaseRow) =>
-  `v${row.version} ${Result.getOrElse(CanonicalJson.normalize(row.data), () => row.data)}`;
+const canonical = (json: string) => Result.getOrElse(CanonicalJson.normalize(json), () => json);
+
+const rowValue = (row: BaseRow) => `v${row.version} ${canonical(row.data)}`;
+
+/** What a sealed row holds as a device opens it: its table, and its JSON in canonical form. */
+export const content = (table: string, json: string) => `${table} ${canonical(json)}`;
+
+/** A device's opened rows: its opened sealed rows, and its base rows of the `encrypted` tables. */
+export interface Opened {
+  readonly sealed: ReadonlyArray<{
+    readonly space: string;
+    readonly id: string;
+    readonly version: number;
+    readonly tbl: string;
+  }>;
+  readonly base: ReadonlyArray<BaseRow>;
+}
+
+/** What a device opened, read in one transaction. */
+export const deviceOpened = Effect.fn("Invariants.deviceOpened")(function* (
+  encrypted: ReadonlyArray<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const read = Effect.gen(function* () {
+    const sealed = yield* sql<Opened["sealed"][number]>`
+      select space, id, version, tbl from sync_sealed_row where tbl is not null
+      order by space, id
+    `;
+
+    const base = yield* decodeBaseRows(
+      yield* sql`
+        select space, tbl, id, version, data from base_row where tbl in ${sql.in(encrypted)}
+        order by space, tbl, id
+      `,
+    );
+
+    return { sealed, base } satisfies Opened;
+  });
+
+  return yield* sql.withTransaction(read);
+}, Effect.orDie);
+
+/**
+ * A device's opened rows come from what the server sent: each base row of an encrypted table has
+ * its sealed row opened at its version, each opened sealed row has its base row, and each holds
+ * what a write the server took at that version sealed (`explains`). A row kept from before its
+ * space's snapshot, at version 0, holds what it held then. The views on top are `replay`'s.
+ */
+export const opened = (
+  place: string,
+  { sealed, base }: Opened,
+  explains: (space: string, id: string, version: number, shown: string) => boolean,
+): ReadonlyArray<Violation> => {
+  const found: Array<Violation> = [];
+
+  const violation = (row: string, detail: string) => {
+    found.push({ invariant: "opened", place, detail: `${row}: ${detail}` });
+  };
+
+  const bySealed = new Map(sealed.map((row) => [`${row.space} ${row.id}`, row]));
+  const byBase = new Set(base.map((row) => `${row.space} ${row.tbl} ${row.id}`));
+
+  for (const row of base) {
+    const at = `${row.space} ${row.tbl} ${row.id} v${row.version}`;
+    const own = bySealed.get(`${row.space} ${row.id}`);
+
+    if (own?.tbl !== row.tbl || own.version !== row.version) {
+      violation(
+        at,
+        `a base row whose sealed row is ${own === undefined ? "gone" : `${own.tbl} v${own.version}`}`,
+      );
+    } else if (row.version > 0) {
+      const shown = content(row.tbl, row.data);
+
+      if (!explains(row.space, row.id, row.version, shown)) {
+        violation(at, `shows ${shown}, which no write the server took there sealed`);
+      }
+    }
+  }
+
+  for (const row of sealed) {
+    if (!byBase.has(`${row.space} ${row.tbl} ${row.id}`)) {
+      violation(`${row.space} ${row.tbl} ${row.id} v${row.version}`, "opened, without a base row");
+    }
+  }
+
+  return found;
+};
+
+/**
+ * Each sealed row the server stores has one of the sizes `SealedRow` pads to, so its size tells
+ * no more than its bucket. A row a build one format ahead wrote may pad its own way.
+ */
+export const padded = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{
+    readonly space: string;
+    readonly id: string;
+    readonly version: number;
+    readonly length: number;
+    readonly format: number | null;
+  }>`
+    select space_id as space, id, version::float8 as version, length(ct)::float8 as length,
+      (envelope ->> 'format')::float8 as format
+    from sync_row where tbl = '' and ct is not null order by space_id, id
+  `;
+
+  return rows.flatMap((row): Array<Violation> => {
+    const padding = row.length - SealedRow.overhead;
+
+    if ((row.format ?? 0) > SealedRow.format || SealedRow.paddedLength(padding - 1) === padding) {
+      return [];
+    }
+
+    return [
+      {
+        invariant: "padding",
+        place: "postgres sync_row",
+        detail: `${row.space} ${row.id} v${row.version}: ${row.length} bytes of ciphertext, not a padded size`,
+      },
+    ];
+  });
+}).pipe(Effect.orDie);
 
 /** A device's readable base rows, as the server sent them: none of the `encrypted` tables. */
 export const deviceRows = Effect.fn("Invariants.deviceRows")(function* (
@@ -275,7 +402,7 @@ export const deviceRows = Effect.fn("Invariants.deviceRows")(function* (
   );
 }, Effect.orDie);
 
-const Sealed = Schema.Struct({
+const Stored = Schema.Struct({
   space: Schema.String,
   id: Schema.String,
   version: Schema.Finite,
@@ -284,45 +411,86 @@ const Sealed = Schema.Struct({
   ct: Schema.NullOr(Schema.Uint8Array),
 });
 
-type Sealed = typeof Sealed.Type;
+type StoredRow = typeof Stored.Type;
 
-const decodeSealed = Schema.decodeUnknownEffect(Schema.Array(Sealed));
+export interface Sealed extends StoredRow {
+  /** What it holds where it was opened, as `content` writes it. */
+  readonly opened: string | null;
+}
 
-/** A sealed row by its version, and by its ciphertext's SHA-256 where the place keeps it. */
+/** A sealed row by its version and what it holds, or its ciphertext's SHA-256 where unopened. */
 const sealedValue = (row: Sealed) =>
-  `v${row.version}${row.ct === null ? "" : ` sha256 ${bytesToHex(sha256(row.ct)).slice(0, 16)}`}`;
+  `v${row.version} ${row.opened ?? (row.ct === null ? "nothing" : `sha256 ${bytesToHex(sha256(row.ct)).slice(0, 16)}`)}`;
 
-/** The sealed rows a device holds: an opened one by its version, a parked one with its ciphertext. */
+const DeviceSealed = Schema.Struct({
+  ...Stored.fields,
+  tbl: Schema.NullOr(Schema.String),
+  data: Schema.NullOr(Schema.String),
+});
+
+const decodeDeviceSealed = Schema.decodeUnknownEffect(Schema.Array(DeviceSealed));
+
+/**
+ * The sealed rows a device holds: an opened one with what its base row holds, a parked one with its
+ * ciphertext.
+ */
 export const deviceSealed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* decodeSealed(
+  const rows = yield* decodeDeviceSealed(
     yield* sql`
-      select space, id, version, envelope ->> '$.format' as format, ct from sync_sealed_row
-      order by space, id
+      select s.space, s.id, s.version, s.envelope ->> '$.format' as format, s.ct, s.tbl, b.data
+      from sync_sealed_row s
+      left join base_row b on b.space = s.space and b.tbl = s.tbl and b.id = s.id
+      order by s.space, s.id
     `,
   );
+
+  return rows.map(({ tbl, data, ...row }): Sealed => ({
+    ...row,
+    opened: tbl === null ? null : content(tbl, data ?? "no base row"),
+  }));
 }).pipe(Effect.orDie);
 
-/** The server's live sealed rows in the spaces `account` reads, with their ciphertext. */
-export const serverSealed = Effect.fn("Invariants.serverSealed")(function* (account: string) {
+const ServerSealed = Schema.Struct({ ...Stored.fields, envelope: Schema.NullOr(Schema.String) });
+
+const decodeServerSealed = Schema.decodeUnknownEffect(Schema.Array(ServerSealed));
+
+/**
+ * The server's live sealed rows in the spaces `account` reads, with their ciphertext and what it
+ * holds, as `opens` opens it.
+ */
+export const serverSealed = Effect.fn("Invariants.serverSealed")(function* (
+  account: string,
+  opens: (row: {
+    readonly space: string;
+    readonly id: string;
+    readonly envelope: string | null;
+    readonly ct: Uint8Array;
+  }) => Option.Option<string>,
+) {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* decodeSealed(
+  const rows = yield* decodeServerSealed(
     yield* sql`
       select r.space_id as space, r.id, r.version::float8 as version,
-        (r.envelope ->> 'format')::float8 as format, r.ct
+        (r.envelope ->> 'format')::float8 as format, r.ct, r.envelope::text as envelope
       from sync_row r join space_member m on m.space_id = r.space_id
       where m.account_id = ${account} and r.tbl = '' and r.ct is not null
       order by r.space_id, r.id
     `,
   );
+
+  return rows.map(({ envelope, ...row }): Sealed => ({
+    ...row,
+    opened: row.ct === null ? null : Option.getOrNull(opens({ ...row, envelope, ct: row.ct })),
+  }));
 }, Effect.orDie);
 
 /**
- * Every device holds each sealed row of its account's spaces at the server's version, and opened
- * it, as an opened row keeps no ciphertext to compare. Only a row in a newer format than this
- * build's may stay unopened, and then its ciphertext must hash as the server's does.
+ * Every device holds each sealed row of its account's spaces at the server's version, opened to
+ * what the last write the server took there sealed. Only a row in a newer format than this build's
+ * stays unopened, its ciphertext as the server's.
  */
 export const sealedConverged = (
   place: string,
@@ -337,23 +505,18 @@ export const sealedConverged = (
     const mine = have.get(row);
     const theirs = want.get(row);
 
-    if (mine?.ct === null && mine.version === theirs?.version) return [];
-
-    const newer =
-      mine !== undefined &&
-      theirs !== undefined &&
-      mine.ct !== null &&
-      (mine.format ?? 0) > SealedRow.format &&
-      sealedValue(mine) === sealedValue(theirs);
-
-    if (newer) return [];
+    if (mine !== undefined && theirs !== undefined && sealedValue(mine) === sealedValue(theirs)) {
+      return [];
+    }
 
     const held =
-      mine === undefined ? "nothing" : `${sealedValue(mine)}${mine.ct === null ? "" : " unopened"}`;
+      mine === undefined
+        ? "nothing"
+        : `${sealedValue(mine)}${mine.opened === null ? " unopened" : ""}`;
 
     return [
       {
-        invariant: "convergence",
+        invariant: mine?.version === theirs?.version ? "content" : "convergence",
         place,
         detail: `sealed ${row}: has ${held}, server ${theirs === undefined ? "nothing" : sealedValue(theirs)}`,
       } satisfies Violation,
@@ -1112,6 +1275,76 @@ const SealBases = Schema.fromJsonString(
 
 const decodeSealBases = Schema.decodeUnknownEffect(SealBases);
 
+/** The base the logged `Seal` with `detail` named for its write of a row, if it wrote the row. */
+export const loggedBase = (detail: string, row: { readonly space: string; readonly id: string }) =>
+  Effect.map(Effect.option(decodeSealBases(detail)), (decoded) =>
+    Option.flatMap(decoded, ({ writes }) =>
+      Option.fromNullishOr(
+        writes.find((write) => write.space === row.space && write.id === row.id)?.base,
+      ),
+    ),
+  );
+
+/** One write of a sealed row as the server's history records it. */
+export interface Written {
+  readonly space: string;
+  readonly id: string;
+  readonly version: number;
+  readonly live: boolean;
+  /** The command that wrote it, `null` for the server's own write. */
+  readonly client: string | null;
+  readonly mutation: number | null;
+}
+
+const describeBase = (base: Command.Base) =>
+  base._tag === "AtVersion"
+    ? `v${base.version}`
+    : base._tag === "Absent"
+      ? "no row"
+      : `#${base.mutationId}'s write`;
+
+/**
+ * The server takes a sealed write only over the row its command's base names: that version live,
+ * no live row, or the command's own earlier write. `before` is the row just before the write, from
+ * the server's history. The rule is stated again here rather than taken from `SealCommand`, so a
+ * fault in the server's check can't hide in this one.
+ */
+export const lineage = (
+  written: Written & { readonly client: string; readonly mutation: number },
+  base: Option.Option<Command.Base>,
+  before: Written | undefined,
+): ReadonlyArray<Violation> => {
+  const place = "postgres sync_row";
+  const row = `${written.space} ${written.id} v${written.version}`;
+  const by = `#${written.mutation} of client ${written.client}`;
+
+  if (Option.isNone(base)) {
+    return [{ invariant: "lineage", place, detail: `${row}: ${by} logged no write of it` }];
+  }
+
+  const held =
+    base.value._tag === "AtVersion"
+      ? before !== undefined && before.live && before.version === base.value.version
+      : base.value._tag === "Absent"
+        ? before === undefined || !before.live
+        : before?.client === written.client && before.mutation === base.value.mutationId;
+
+  if (held) return [];
+
+  const was =
+    before === undefined
+      ? "no row"
+      : `v${before.version}${before.live ? "" : " deleted"} by ${before.mutation === null ? "the server" : `#${before.mutation} of client ${before.client ?? ""}`}`;
+
+  return [
+    {
+      invariant: "lineage",
+      place,
+      detail: `${row}: ${by} wrote it over ${describeBase(base.value)}, but the server held ${was}`,
+    },
+  ];
+};
+
 /**
  * After a restore of the server, a `Seal` the server applied names in each base a row version the
  * device pulled since. A version from before the restore may name another row there now, as the
@@ -1155,7 +1388,9 @@ export type Held = ReadonlyMap<string, string>;
 /** The live rows of the spaces `account` reads on the server, readable and sealed. */
 export const serverHeld = (account: string) =>
   Effect.map(
-    Effect.all([serverRows(account), serverSealed(account)], { concurrency: 1 }),
+    Effect.all([serverRows(account), serverSealed(account, () => Option.none())], {
+      concurrency: 1,
+    }),
     ([rows, sealed]): Held =>
       new Map([
         ...rows.map((row) => [rowKey(row), rowValue(row)] as const),

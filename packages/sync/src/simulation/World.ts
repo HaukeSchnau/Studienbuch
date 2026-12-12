@@ -4,7 +4,7 @@
  * A device's database and secrets outlive its engine, so a crash interrupts the engine and its
  * calls wherever they are, and a restart resumes on the same database.
  */
-import type { AccountKey } from "@stu/e2ee";
+import type { AccountKey, CryptoSuite } from "@stu/e2ee";
 import { NobleCrypto } from "@stu/e2ee/testing";
 import { eq } from "drizzle-orm";
 import * as Context from "effect/Context";
@@ -40,6 +40,7 @@ import { SyncServer } from "../server/SyncServer.ts";
 import { SyncWriter } from "../server/SyncWriter.ts";
 import { DeviceSqlite } from "./DeviceSqlite.ts";
 import PlannerMigrations from "./migrations/migrations.js";
+import { Model } from "./Model.ts";
 import { Network } from "./Network.ts";
 import { Planner } from "./Planner.ts";
 import { PlannerDevice } from "./PlannerDevice.ts";
@@ -174,6 +175,8 @@ const resetServer = Effect.gen(function* () {
     yield* SyncEpoch.initialize;
   }
 
+  yield* Model.install;
+
   yield* sql.unsafe(`create schema if not exists ${backupSchema}`);
   const tables = yield* serverTables;
 
@@ -254,16 +257,16 @@ const seedServer = Effect.gen(function* () {
 
 /**
  * What outlives the engine: the database and the secrets, as on a phone's disk and keychain, and a
- * crypto suite whose random bytes follow `seed`.
+ * crypto suite whose random bytes follow `seed`, which keeps the key of each row it seals in `seals`.
  */
-const devicePlatform = (before: DeviceSqlite.Before, seed: string) =>
+const devicePlatform = (before: DeviceSqlite.Before, seed: string, seals: Model.Seals) =>
   DeviceDatabase.migrate(PlannerMigrations.migrations, Planner.schema.tables).pipe(
     Effect.orDie,
     Layer.effectDiscard,
     Layer.provideMerge(Layer.effect(SqlClient.SqlClient, DeviceSqlite.make(before))),
     Layer.provideMerge(Reactivity.layer),
     Layer.provideMerge(Devices.secrets),
-    Layer.provideMerge(NobleCrypto.layer(seed)),
+    Layer.provideMerge(Model.recording(seals).pipe(Layer.provide(NobleCrypto.layer(seed)))),
     Layer.orDie,
   );
 
@@ -346,6 +349,7 @@ const makeDevice = Effect.fnUntraced(function* (
   id: DeviceId,
   network: Network.Network,
   keys: AccountKey.Keys,
+  seals: Model.Seals,
 ) {
   const account = devices[id];
   const notebook = accounts[account];
@@ -385,7 +389,7 @@ const makeDevice = Effect.fnUntraced(function* (
       return Effect.void;
     });
 
-  const platform = yield* Layer.build(devicePlatform(before, yield* uuid));
+  const platform = yield* Layer.build(devicePlatform(before, yield* uuid, seals));
   const secrets = Context.get(platform, ClientPorts.DeviceSecrets);
   yield* Effect.orDie(secrets.set("root-key", Redacted.value(keys.rootKey)));
 
@@ -615,12 +619,18 @@ export const make = Effect.gen(function* () {
       }),
   );
 
-  const all = yield* Effect.forEach(deviceIds, (id) => makeDevice(id, network, keys[devices[id]]), {
-    concurrency: 1,
-  });
+  const seals = Model.seals();
+
+  const all = yield* Effect.forEach(
+    deviceIds,
+    (id) => makeDevice(id, network, keys[devices[id]], seals),
+    { concurrency: 1 },
+  );
 
   return {
     devices: new Map(all.map((device) => [device.id, device])),
+    /** The keys of the rows every device sealed. */
+    seals,
     network,
     /** Every frame either end received so far, in order. */
     frames: (): ReadonlyArray<Network.Frame> => frames,
@@ -663,7 +673,11 @@ export const make = Effect.gen(function* () {
       effect: Effect.Effect<
         A,
         E,
-        Spaces.Service | SyncWriter.Service | SqlClient.SqlClient | Ports.Accounts
+        | Spaces.Service
+        | SyncWriter.Service
+        | SqlClient.SqlClient
+        | Ports.Accounts
+        | CryptoSuite.Service
       >,
     ) => Effect.provide(effect, server),
   };
