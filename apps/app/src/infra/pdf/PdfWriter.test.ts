@@ -52,3 +52,27 @@ it("breaks a long text at the margin and a long flow across pages, each with the
   // No line holds the whole paragraph.
   assert.isTrue(read.output.split("\n").every((line) => line.length < 120));
 });
+
+it("keeps a run of headings and kept lines on the page of the line that follows them", () => {
+  // The export chains a heading, a Halbjahr, a course and its Stand. Each filler length puts the
+  // run at another height near the foot of the first page.
+  Array.from({ length: 12 }, (_, filler) => 32 + filler).forEach((filler) => {
+    const read = PdfTesting.text(
+      flow([
+        ...Array.from({ length: filler }, (_, index) => ({
+          style: "body" as const,
+          text: `Zeile ${String(index + 1)}`,
+        })),
+        { style: "heading", text: "Kurse und Noten" },
+        { style: "subheading", text: "1. Halbjahr" },
+        { style: "body", text: "Mathematik", keep: true },
+        { style: "note", indent: 1, text: "Stand 12" },
+      ]),
+    );
+
+    const pages = read.output.split("\f").filter((page) => page.trim() !== "");
+    const page = pages.find((text) => text.includes("Kurse und Noten"));
+
+    assert.include(page, "Stand 12", `after ${String(filler)} lines`);
+  });
+});

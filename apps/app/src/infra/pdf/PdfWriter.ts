@@ -135,12 +135,24 @@ const flow = (blocks: ReadonlyArray<Pdf.Block>, footer: string) => {
     top = margin.top;
   };
 
-  laid.forEach(({ look, left, keep, lines }, index) => {
-    const next = laid[index + 1];
-    const kept = keep && next !== undefined ? next.look.before + next.look.leading : 0;
-    const before = top === margin.top ? 0 : look.before;
+  // A kept block needs its own lines, every kept block after it, and the first line of the block
+  // that ends the run on one page.
+  const needed = (index: number): number => {
+    const block = laid[index];
 
-    if (top + before + look.leading + kept > bottom) newPage();
+    if (block === undefined) return 0;
+
+    const own = block.look.before + (block.keep ? block.lines.length : 1) * block.look.leading;
+
+    return block.keep ? own + needed(index + 1) : own;
+  };
+
+  laid.forEach(({ look, left, lines }, index) => {
+    const atTop = top === margin.top;
+    const before = atTop ? 0 : look.before;
+
+    // A run taller than a page starts at the top and breaks where it must.
+    if (!atTop && top + needed(index) > bottom) newPage();
     else top += before;
 
     lines.forEach((text) => {

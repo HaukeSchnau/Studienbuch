@@ -169,17 +169,13 @@ const examSubjects = (source: Source): ReadonlyArray<Pdf.Block> => {
 
   if (marked.length === 0) return [];
 
-  const subjectName = (subjectId: string) =>
-    [...source.grades.courses.values()].find((course) => course.subjectId === subjectId)?.subject ??
-    "Ein früheres Fach";
-
   return [
     block("heading", "Prüfungsfächer"),
     ...marked.map(([subjectId, mark]) =>
       block(
         "body",
         [
-          `${GradeText.examSubject(mark)} ${subjectName(subjectId)}`,
+          `${GradeText.examSubject(mark)} ${Gradebook.subjectName(source.grades.courses, subjectId) ?? "Ein früheres Fach"}`,
           ...Option.toArray(
             Option.map(
               Option.fromNullishOr(source.grades.examResults.get(subjectId)),

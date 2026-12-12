@@ -24,13 +24,14 @@ export function EntriesRow({ accountId }: { readonly accountId: string }) {
   const writer = useAtomValue(PdfFile.writer);
   const reload = useAtomRefresh(PdfFile.writer);
   const status = useAtomValue(DeviceStatus.status(accountId));
-  const keepsNothing = AsyncResult.getOrElse(useAtomValue(AccountState.keepsNothing), () => true);
+  const keepsNothing = useAtomValue(AccountState.keepsNothing);
 
   const row = { icon: "document", tint: "rust", seed: 5, title } as const;
 
   if (Option.isNone(download)) return null;
 
-  if (keepsNothing) {
+  // Unknown while it loads; a failure to tell counts as a public computer.
+  if (AsyncResult.isFailure(keepsNothing) || AsyncResult.getOrElse(keepsNothing, () => false)) {
     return (
       <SettingsRow
         {...row}
@@ -61,12 +62,19 @@ export function EntriesRow({ accountId }: { readonly accountId: string }) {
     );
   }
 
+  // A press hands the file over at once, because a browser may refuse a download that comes later.
+  const ready =
+    status.readable &&
+    AsyncResult.isSuccess(keepsNothing) &&
+    AsyncResult.isSuccess(source) &&
+    AsyncResult.isSuccess(writer);
+
   return (
     <SettingsRow
       {...row}
       detail="Noten, Hausaufgaben und Fehlzeiten als PDF"
-      pending={!status.readable || !AsyncResult.isSuccess(source) || !AsyncResult.isSuccess(writer)}
-      onPress={() => save()}
+      pending={!ready}
+      {...(ready ? { onPress: () => save() } : { disabled: true as const })}
     />
   );
 }
