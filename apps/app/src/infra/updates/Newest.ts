@@ -10,8 +10,8 @@ export * as Newest from "./Newest.ts";
 /**
  * Restarts into the newest update the server has for this build: one downloaded already, or one
  * fetched now. False when there is none, in a build without updates, or offline. An update that
- * arrives after the app left the screen waits for `ApplyUpdates` or the next launch, which know
- * when a restart in the background is safe (ADR 0044).
+ * arrives after the app left the screen waits for `ApplyUpdates`, which knows when a restart in
+ * the background is safe, or for the next launch (ADR 0044).
  */
 export const run = Effect.gen(function* () {
   if (!Updates.isEnabled) return false;
