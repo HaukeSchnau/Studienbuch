@@ -1,5 +1,4 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import {
   HomeworkLine,
   HomeworkLocked,
@@ -46,7 +45,7 @@ function AccountList({ accountId }: { readonly accountId: string }) {
   );
 
   const lines = useHomeworkLines(
-    Option.getOrUndefined(Option.map(shown, ({ reading }) => HomeworkItem.list(reading.homework))),
+    Option.getOrUndefined(Option.map(shown, ({ reading }) => reading.homework)),
   );
 
   // One identity each, so a row renders again only when its homework changed.

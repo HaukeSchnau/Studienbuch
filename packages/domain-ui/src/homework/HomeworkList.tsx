@@ -28,9 +28,14 @@ export const Line = Data.taggedEnum<Line>();
 /**
  * Every homework of the notebook in two parts, "Offen" and "Erledigt", as white rows on the page's
  * sheet. A ticked row stays in its place for a moment, as on the panel, before it changes parts.
- * No lines while `listing` is `undefined`, as while the device still reads the homework.
+ * No lines while `homework` is `undefined`, as while the device still reads it. The sort runs again
+ * only for a new `homework` array, not when a lingering row moves on.
  */
-export function useHomeworkLines(listing: HomeworkItem.Listing | undefined): ReadonlyArray<Line> {
+export function useHomeworkLines(
+  homework: ReadonlyArray<HomeworkItem.Source> | undefined,
+): ReadonlyArray<Line> {
+  const listing = homework === undefined ? undefined : HomeworkItem.list(homework);
+
   const entries: ReadonlyArray<Entry> =
     listing === undefined ? [] : [...listing.open, split, ...listing.done];
 
