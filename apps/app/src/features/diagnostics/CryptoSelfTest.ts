@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Redacted from "effect/Redacted";
 import * as Atom from "effect/reactivity/Atom";
+import { Logging } from "../../infra/telemetry/Logging.ts";
 
 // On every start, the device computes every vector of packages/e2ee with its own crypto stack
 // (quick-crypto on iOS and Android, the browser's WebCrypto on the web), then times the operations
@@ -154,4 +155,4 @@ export const run = Effect.gen(function* () {
 });
 
 /** The outcomes of this start's run. Refresh it to check again. */
-export const outcomes = Atom.make(run).pipe(Atom.keepAlive);
+export const outcomes = Logging.runtime.atom(run).pipe(Atom.keepAlive);

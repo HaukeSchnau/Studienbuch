@@ -12,7 +12,7 @@ const everything = Object.values(SyncClient.keys);
 // oxlint-disable-next-line studienbuch/no-hand-rolled-live-query -- fixture: a stream with hand-picked keys
 export const lessons = Reactivity.stream(read, ["Lesson", ...everything]);
 
-// oxlint-disable-next-line studienbuch/no-hand-rolled-live-query -- fixture: an atom with hand-picked keys
+// oxlint-disable-next-line studienbuch/no-hand-rolled-live-query, studienbuch/effect-atoms-need-a-runtime -- fixture: an atom with hand-picked keys
 export const week = Atom.make(read).pipe(Atom.withReactivity(["Lesson"]));
 
 /** Effect's `SqlClient`, as far as these reads use it. Every import in a fixture is untyped. */
