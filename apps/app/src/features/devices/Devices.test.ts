@@ -85,3 +85,34 @@ it("writes this device's name only where the notebook lacks it", () => {
     ],
   );
 });
+
+it("says heute and gestern by Germany's calendar day, across the clock changes", () => {
+  const lastUse = (renewed: string, now: string) =>
+    Devices.shown(
+      [device("phone", false, "2026-01-05T08:00:00Z", renewed)],
+      new Map(),
+      "here",
+      at(now),
+    )[0]?.detail.replace(/^.*zuletzt aktiv /u, "");
+
+  assert.deepStrictEqual(
+    [
+      // 00:30 on the Monday after the spring switch (29.03.), used on Sunday at 12:00.
+      lastUse("2026-03-29T10:00:00Z", "2026-03-29T22:30:00Z"),
+      // Midnight exactly, starting that Monday.
+      lastUse("2026-03-29T10:00:00Z", "2026-03-29T22:00:00Z"),
+      // 00:30 on the Monday after the autumn switch (25.10.), used on Sunday at 12:00. Minus 24
+      // hours also lands on Sunday; the next row is the one the long Sunday breaks.
+      lastUse("2026-10-25T11:00:00Z", "2026-10-25T23:30:00Z"),
+      // 23:30 on that 25-hour Sunday, used on Saturday at 12:00.
+      lastUse("2026-10-24T10:00:00Z", "2026-10-25T22:30:00Z"),
+      // A normal day: today, yesterday, two days ago.
+      lastUse("2026-12-11T07:00:00Z", "2026-12-11T12:00:00Z"),
+      lastUse("2026-12-10T22:59:00Z", "2026-12-11T12:00:00Z"),
+      lastUse("2026-12-09T22:59:00Z", "2026-12-11T12:00:00Z"),
+      // Across the year.
+      lastUse("2026-12-31T12:00:00Z", "2027-01-01T08:00:00Z"),
+    ],
+    ["gestern", "gestern", "gestern", "gestern", "heute", "gestern", "am 09.12.2026", "gestern"],
+  );
+});
