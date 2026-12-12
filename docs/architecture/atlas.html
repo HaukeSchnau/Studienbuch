@@ -1351,7 +1351,7 @@ DIAGRAMS.life = {
   nodes: [
     { id: "l-code", x: 30, y: 40, w: 190, h: 90, t: "Waiting for the code", s: "address and reservation\nkept; password in\nmemory only", k: "plain" },
     { id: "l-out", x: 30, y: 216, w: 190, h: 80, t: "Signed out", s: "Willkommen, Anmelden", k: "plain" },
-    { id: "l-public", x: 30, y: 500, w: 190, h: 90, t: "Public computer", s: "web: everything in\nmemory; the notebook\nkey never starts", k: "infra" },
+    { id: "l-public", x: 30, y: 500, w: 190, h: 90, t: "Public computer", s: "web: everything in\nmemory; a key starts\nonly with a card", k: "infra" },
     { id: "l-open", x: 330, y: 200, w: 220, h: 96, t: "Signed in, unlocked", s: "the normal state: reads\nlocal SQLite, writes to\nthe outbox, syncs", k: "read" },
     { id: "l-locked", x: 330, y: 400, w: 220, h: 96, t: "Signed in, locked", s: "school data syncs;\nsealed writes wait\nNotizbuch entsperren", k: "key" },
     { id: "l-off", x: 660, y: 40, w: 210, h: 86, t: "Offline", s: "writes queue; reconnects\nwith jittered backoff", k: "wire" },
@@ -1821,7 +1821,7 @@ const INFO = {
 
   "l-revoked": { t: "Removed by another device", k: "stop", ms: "M3", d: ["The client already handles <code>Sync.DeviceRevoked</code> and close code 4403 by wiping itself after one more pull, but the server never sends either: device removal is M3."], f: ["packages/sync/src/client/SyncClient.ts", "packages/sync/src/protocol/Connection.ts"] },
 
-  "l-public": { t: "Public computer", k: "infra", d: ["A choice on the web sign-in. Session, secrets and database stay in the tab's memory, so closing it leaves nothing. A public computer never starts an account's notebook key (<code>NotHere</code>); an account that has one unlocks with a passkey or the Notfallkarte on every visit, and keeps no device seed.", "While changes wait to be sent, closing or reloading the tab asks first. Another tab's \"Hier verwenden\" doesn't take the device over from it, because that would sign out unasked; the other tab says why."], f: ["apps/app/src/infra/device/public-computer.web.ts", "apps/app/src/features/keys/PublicComputerChoice.web.tsx", "apps/app/src/features/account/PublicComputerGuard.web.tsx"] },
+  "l-public": { t: "Public computer", k: "infra", d: ["A choice on the web sign-in. Session, secrets and database stay in the tab's memory, so closing it leaves nothing. A public computer starts an account's notebook key only with a Notfallkarte in the tab, as a card sign-up's, and sends the card's wrapper with it; without one it starts none (<code>NotHere</code>) and sends the student to their own device. An account that has a key unlocks with a passkey or the Notfallkarte on every visit, and keeps no device seed.", "While changes wait to be sent, closing or reloading the tab asks first. Another tab's \"Hier verwenden\" doesn't take the device over from it, because that would sign out unasked; the other tab says why."], f: ["apps/app/src/infra/device/public-computer.web.ts", "apps/app/src/features/keys/PublicComputerChoice.web.tsx", "apps/app/src/features/account/PublicComputerGuard.web.tsx"] },
 
   /* ship */
   "c-push": { t: "Push a bookmark", d: ["Agents work in their own jj workspace, push a bookmark to Gitea and open the PR with <code>tea</code>. Before that, <code>calder check</code> runs the same plan on the working copy, and the push reuses its results."], a: [8] },

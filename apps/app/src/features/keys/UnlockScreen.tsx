@@ -74,8 +74,9 @@ function Unlock({ accountId }: { readonly accountId: string }) {
         ) : null}
         {current === "NotHere" ? (
           <Text variant="subhead" style={{ color: color.inkSoft }}>
-            Dein Notizbuch richtest du auf deinem eigenen Gerät ein, nicht auf einem öffentlichen
-            Computer. Danach kannst du es hier mit Passkey oder Notfallkarte öffnen.
+            Dein Notizbuch richtest du auf deinem eigenen Handy oder Computer ein: Melde dich dort
+            mit deiner E-Mail-Adresse und deinem Passwort an. Danach kannst du es hier mit Passkey
+            oder Notfallkarte öffnen.
           </Text>
         ) : null}
       </Card>

@@ -623,11 +623,7 @@ const keyStatus = Effect.gen(function* () {
   }
 
   // `settle` sends the waiting card's wrapper right after the key.
-  if (
-    records.length === 0 &&
-    (yield* Device.PublicComputer) &&
-    Option.isNone(yield* pendingCard)
-  ) {
+  if (records.length === 0 && (yield* Device.PublicComputer) && Option.isNone(yield* pendingCard)) {
     return Status.NotHere();
   }
 
@@ -1182,6 +1178,9 @@ export interface PendingCard {
    */
   readonly replacing: boolean;
 }
+
+/** Whether a new account's card step shows the card: the student hasn't saved it yet. */
+export const inCardStep = (card: PendingCard) => card.unsaved && !card.replacing;
 
 /** A card the device takes in; its text follows from the code. */
 export type CardIn = Omit<PendingCard, "text" | "replacing">;
