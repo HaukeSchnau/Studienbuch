@@ -14,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { Deletion } from "../account/Deletion.ts";
 import { InstructedDeletion } from "../account/InstructedDeletion.ts";
 import { Jobs } from "../infra/jobs/Jobs.ts";
 import { SchoolExit } from "../school/SchoolExit.ts";
@@ -149,8 +150,8 @@ export const sweepDue = Effect.gen(function* () {
 });
 
 /**
- * Deletes the records past their six years that no school's sweep above finds any more, by
- * `forget`. Each slot asks, so a server down on New Year's Day misses none.
+ * Deletes the records past their retention that no school's sweep above finds, by `forget`. Each
+ * slot asks, so a server that was down misses none.
  */
 const forgetting = <A, E, R>(
   records: string,
@@ -174,6 +175,7 @@ export const layer = ClusterCron.make({
   execute: sweepDue.pipe(
     Effect.andThen(forgetting("school exits", SchoolExit.forgetRecords)),
     Effect.andThen(forgetting("instructed deletions", InstructedDeletion.forget)),
+    Effect.andThen(forgetting("session hashes", Deletion.forgetSessions)),
     Effect.andThen(Jobs.recordRun("retention")),
   ),
 }).pipe(Layer.provide(SyncServer.writers(Studienbuch.schema)));

@@ -233,7 +233,7 @@ Each lever writes to production and needs the Geschäftsführer's go.
   encrypted, so the console prints the app only as "App auf iOS" or "App" where "Geräte" says
   "iPhone" or "Google Pixel 8"; match those by the time alone.
   - Each named device signs out within seconds, wipes its entries and unsent changes when it
-    connects again, and says it was removed from the account, as after a removal under "Geräte und
+    connects again within 13 months, and says it was removed from the account, as after a removal under "Geräte und
     Schlüssel". The key renewal becomes due and drops the passkey links of sessions that ended
     (ADR 0047); the first of the student's other devices with the key renews it.
   - It removes sessions only. Passkeys and the Notfallkarte stay, and the student removes them in
@@ -312,7 +312,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
     from the incident record.
   - A full lock holds the 13-month deletion of an inactive account while it stands, and an unlock
     leaves at least 30 days. It doesn't hold a school's exit, and pending device wipes still
-    happen. `accounts locked` and `accounts show` print both days.
+    happen. Devices the lock signed out wipe themselves only if the account is deleted within 90
+    days of the lock (ADR 0049). `accounts locked` and `accounts show` print both days.
 - **Delete a student's data on their school's instruction**, for a student who can't use "Konto
   löschen" because they can't sign in, as during a lock: `accounts delete --account <id> --school
   <instructing school> --instruction <reference> --by <you>`, first without `--confirm`, which
@@ -323,8 +324,9 @@ Each lever writes to production and needs the Geschäftsführer's go.
     the account is locked. It refuses a school the account isn't at, and a demo account.
   - If no other school keeps the account, it deletes the whole account as "Konto löschen" does.
     Its live sessions end within seconds, and each of those devices wipes its entries and unsent
-    changes when it connects again. Devices that a lock or `sessions end --account` signed out do
-    the same when the app next starts or comes back on screen online. Devices that a new password,
+    changes when it connects again within 13 months. Devices that a lock or `sessions end
+    --account` signed out in the last 90 days do the same when the app next starts or comes back
+    on screen online; ones signed out earlier keep their copy (ADR 0049). Devices that a new password,
     a new Notfallkarte or `sessions end --school` signed out keep their copy, as after "Konto
     löschen".
   - If another school keeps the account, the account stays with its other notebooks. Its devices

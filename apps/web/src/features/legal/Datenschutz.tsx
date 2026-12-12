@@ -319,11 +319,16 @@ export function Datenschutz() {
         haben, bis sich wieder ein Gerät mit dem Konto anmeldet oder abgleicht. Für die Frist von
         13&nbsp;Monaten speichern wir zu jedem Konto den Tag, an dem sich zuletzt eines seiner
         Geräte gemeldet hat, solange das Konto besteht. Geräte, die bei der Löschung noch angemeldet
-        sind, löschen ihre Kopie, sobald sie sich wieder verbinden. Auf anderen Geräten bleiben Ihre
-        Einträge, bis Sie dort die App oder die Websitedaten löschen. Datensicherungen bewahren wir
-        bis zu 35&nbsp;Tage auf, Server-Protokolle bis zu 10&nbsp;Tage. Mit einem Konto löschen wir
-        auch die Sicherungen seiner Schlüssel. In den Datensicherungen bleiben sie, solange wir
-        diese aufbewahren (bis zu 35&nbsp;Tage).
+        sind, löschen ihre Kopie, wenn sie sich innerhalb von 13&nbsp;Monaten wieder verbinden.
+        Beenden wir die Sitzungen eines Kontos oder löschen wir ein Konto oder ein Gerät, behalten
+        wir von den betroffenen Sitzungen einen nicht umkehrbaren Prüfwert, damit ein Gerät, das
+        sich später meldet, erfährt, warum es abgemeldet ist, und seine Kopie löscht: bei beendeten
+        Sitzungen mit Bezug zum Konto bis zu 90&nbsp;Tage, nach einer Löschung ohne Bezug zum Konto
+        bis zu 13&nbsp;Monate. Auf anderen Geräten bleiben Ihre Einträge, bis Sie dort die App oder
+        die Websitedaten löschen. Datensicherungen bewahren wir bis zu 35&nbsp;Tage auf,
+        Server-Protokolle bis zu 10&nbsp;Tage. Mit einem Konto löschen wir auch die Sicherungen
+        seiner Schlüssel. In den Datensicherungen bleiben sie, solange wir diese aufbewahren (bis zu
+        35&nbsp;Tage).
       </p>
 
       <h2>6. Ihre Rechte</h2>

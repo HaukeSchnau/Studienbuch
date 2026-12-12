@@ -33,7 +33,7 @@ export const removeDevices = Effect.fn("Containment.removeDevices")(function* (
  * Ends the account's sessions and makes its key renewal due, under the account's lock, so a push
  * or a renewal under way finishes first. That renewal drops the passkey links of sessions that
  * ended. It makes it due with no session left too; `due` says whether one is (`KeyStore.removed`).
- * Each token's hash stays with the account, so its device wipes itself if a deletion follows.
+ * Each token's hash stays with the account 90 days, so a deletion in that time wipes its device.
  */
 export const endSessions = Effect.fn("Containment.endSessions")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
