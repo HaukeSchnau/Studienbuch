@@ -104,12 +104,17 @@ describe.skipIf(Postgres18.socket === null)("LockoutsCommand on PostgreSQL 18", 
             told: [...(yield* Fiber.join(told))].toSorted(),
             bens: ben === undefined ? 0 : 1,
             wipes: yield* sql`select 1 from deleted_session`,
-            // Without the help a refused flag prints, and with each lock's time as `<time>`.
+            // Without the help a refused flag prints, with each lock's time as `<time>` and the
+            // sweep's day for it as `<day>`.
             printed: (yield* TestConsole.logLines)
-              .map((line) => String(line).replaceAll(/\d{4}-\d\d-\d\dT[\d:.]+Z/gu, "<time>"))
+              .map((line) =>
+                String(line)
+                  .replaceAll(/\d{4}-\d\d-\d\dT[\d:.]+Z/gu, "<time>")
+                  .replaceAll(/deletion \d{4}-\d\d-\d\d/gu, "deletion <day>"),
+              )
               .filter((line) => !line.startsWith("DESCRIPTION")),
           }).toEqual({
-            refused: { unknownAccount: "SessionsCommand.UnknownAccount", sentence: "ShowHelp" },
+            refused: { unknownAccount: "AccountLookup.UnknownAccount", sentence: "ShowHelp" },
             counted: "LockoutsCommand.NotConfirmed",
             afterCount: { sessions: 2, reason: null },
             locked: "ok",
@@ -137,7 +142,7 @@ describe.skipIf(Postgres18.socket === null)("LockoutsCommand on PostgreSQL 18", 
                 "Ended 0 sessions of 0 accounts (account lena).",
                 closing,
               ].join("\n"),
-              "lena  since <time>, reason incident-1",
+              "lena  since <time>, reason incident-1, deletion <day>, mail unsent",
               "Unlocking lena, locked since <time>, reason incident-1, lets every way in sign in again.",
               "Unlocked lena. Its devices sign in as before, then send what waited.",
               "lena isn't locked.",

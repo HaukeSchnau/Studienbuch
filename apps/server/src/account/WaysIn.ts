@@ -27,8 +27,14 @@ export * as WaysIn from "./WaysIn.ts";
 
 const dateTime = (date: Date | null) => (date === null ? null : DateTime.fromDateUnsafe(date));
 
-/** The account's sessions that haven't expired, the oldest sign-in first, with `current` marked. */
-export const devices = Effect.fn("WaysIn.devices")(function* (account: string, current: string) {
+/**
+ * The account's sessions that haven't expired, the oldest sign-in first, with `current` marked. The
+ * console asks without a session.
+ */
+export const devices = Effect.fn("WaysIn.devices")(function* (
+  account: string,
+  current: Option.Option<string>,
+) {
   const sql = yield* SqlClient.SqlClient;
 
   const rows = yield* sql<{
@@ -46,7 +52,7 @@ export const devices = Effect.fn("WaysIn.devices")(function* (account: string, c
       id: row.id,
       signedInAt: DateTime.fromDateUnsafe(row.createdAt),
       renewedAt: DateTime.fromDateUnsafe(row.updatedAt),
-      current: row.id === current,
+      current: Option.contains(current, row.id),
     }),
   );
 });
@@ -118,7 +124,10 @@ const cardOf = Effect.fn("WaysIn.cardOf")(function* (account: string) {
 });
 
 /** Every way in, and the key state a renewal is built from, read in one snapshot. */
-export const list = Effect.fn("WaysIn.list")(function* (account: string, current: string) {
+export const list = Effect.fn("WaysIn.list")(function* (
+  account: string,
+  current: Option.Option<string>,
+) {
   const sql = yield* SqlClient.SqlClient;
 
   return yield* sql.withTransaction(
@@ -424,7 +433,7 @@ export const handlers = Api.Rpcs.toLayer(
         function* (_, { headers }) {
           const { accountId, sessionId } = yield* caller(headers);
 
-          return yield* list(accountId, sessionId);
+          return yield* list(accountId, Option.some(sessionId));
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),

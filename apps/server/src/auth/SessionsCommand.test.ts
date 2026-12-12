@@ -114,7 +114,7 @@ describe.skipIf(Postgres18.socket === null)("SessionsCommand on PostgreSQL 18", 
             refused: {
               none: "SessionsCommand.ScopeRequired",
               two: "SessionsCommand.ScopeRequired",
-              unknownAccount: "SessionsCommand.UnknownAccount",
+              unknownAccount: "AccountLookup.UnknownAccount",
               unknownSchool: "Schools.UnknownSchool",
             },
             counted: "SessionsCommand.NotConfirmed",

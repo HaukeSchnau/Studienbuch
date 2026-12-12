@@ -131,13 +131,13 @@ export const step = (standing: Standing, today: CivilTime.PlainDate): Step => {
 };
 
 /**
- * The accounts last seen on `latest` or before: the later of their noted day and the days of the
- * sessions they still hold, so a sign-in counts before its first request notes it. An account
- * without a row is dated by its creation, as a sign-up that never confirmed its address is. Only a
- * confirmed address counts.
+ * The accounts last seen on `latest` or before, or every one without it: the later of their noted
+ * day and the days of their sessions, so a sign-in counts before its first request notes it. One
+ * without a row is dated by its creation, as an unconfirmed sign-up is. Only a confirmed address
+ * counts.
  */
 const standings = Effect.fn("InactiveAccounts.standings")(function* (
-  latest: CivilTime.PlainDate,
+  latest: Option.Option<CivilTime.PlainDate>,
   account?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -160,11 +160,21 @@ const standings = Effect.fn("InactiveAccounts.standings")(function* (
       from auth_user u left join account_activity a on a.account_id = u.id
       where ${account === undefined ? sql`true` : sql`u.id = ${account}`}
     ) s
-    where active_on <= ${CivilTime.format(latest)}::date
+    where ${Option.match(latest, {
+      onNone: () => sql`true`,
+      onSome: (day) => sql`active_on <= ${CivilTime.format(day)}::date`,
+    })}
     order by account
   `;
 
   return yield* decodeStandings(rows);
+});
+
+/** What the sweep knows of the account, however long ago it was last seen. */
+export const standingOf = Effect.fn("InactiveAccounts.standingOf")(function* (account: string) {
+  const [standing] = yield* standings(Option.none(), account);
+
+  return Option.fromNullishOr(standing);
 });
 
 /**
@@ -188,7 +198,7 @@ const stillDue = Effect.fn("InactiveAccounts.stillDue")(function* (
   account: string,
   today: CivilTime.PlainDate,
 ) {
-  const [standing] = yield* standings(today, account);
+  const [standing] = yield* standings(Option.some(today), account);
 
   if (standing === undefined || step(standing, today)._tag !== "Delete") return yield* Kept.make();
 });
@@ -281,7 +291,7 @@ const apply = Effect.fn("InactiveAccounts.apply")(function* (
 export const sweep = Effect.fn("InactiveAccounts.sweep")(function* (today: CivilTime.PlainDate) {
   const counts = { deleted: 0, warned: 0, failed: 0 };
 
-  for (const standing of yield* standings(latestLastDay(today))) {
+  for (const standing of yield* standings(Option.some(latestLastDay(today)))) {
     const outcome = yield* apply(standing, today).pipe(
       Effect.catchCause((cause) =>
         Effect.as(
@@ -380,7 +390,7 @@ export const report = Effect.fn("InactiveAccounts.report")(function* (days: numb
 
   const planned: Array<{ readonly account: string } & Plan> = [];
 
-  for (const standing of yield* standings(latestLastDay(until))) {
+  for (const standing of yield* standings(Option.some(latestLastDay(until)))) {
     const next = plan(standing, today);
 
     if (onOrAfter(until, next.deletion) && !(yield* DemoAccounts.isDemo(standing.account))) {

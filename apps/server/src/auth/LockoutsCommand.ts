@@ -12,6 +12,8 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { AccountLookup } from "../account/AccountLookup.ts";
+import { AccountReport } from "../account/AccountReport.ts";
 import { Lockouts } from "./Lockouts.ts";
 import { Sessions } from "./Sessions.ts";
 import { SessionsCommand } from "./SessionsCommand.ts";
@@ -37,7 +39,7 @@ const lock = Effect.fn("LockoutsCommand.lock")(function* (options: {
   readonly confirm: boolean;
 }) {
   const { account, reason } = options;
-  yield* SessionsCommand.known(account);
+  yield* AccountLookup.byId(account);
 
   const scope = Sessions.Scope.Account({ account });
   const earlier = yield* Lockouts.find(account);
@@ -74,7 +76,7 @@ const unlock = Effect.fn("LockoutsCommand.unlock")(function* (options: {
   readonly confirm: boolean;
 }) {
   const { account } = options;
-  yield* SessionsCommand.known(account);
+  yield* AccountLookup.byId(account);
 
   const lockout = yield* Lockouts.find(account);
 
@@ -96,11 +98,20 @@ const unlock = Effect.fn("LockoutsCommand.unlock")(function* (options: {
 const locked = Effect.fn("LockoutsCommand.locked")(function* () {
   const lockouts = yield* Lockouts.list();
 
-  yield* Console.log(
-    lockouts.length === 0
-      ? "No account is locked."
-      : lockouts.map((lockout) => `${lockout.account}  ${since(lockout)}`).join("\n"),
+  // The 13-month sweep deletes a locked account too, so a forgotten lock shows its day here.
+  const lines = yield* Effect.forEach(
+    lockouts,
+    (lockout) =>
+      Effect.map(AccountReport.deletionOf(lockout.account), (deletion) =>
+        [
+          `${lockout.account}  ${since(lockout)}`,
+          ...Option.toArray(Option.map(deletion, AccountReport.deletionText)),
+        ].join(", "),
+      ),
+    { concurrency: 1 },
   );
+
+  yield* Console.log(lines.length === 0 ? "No account is locked." : lines.join("\n"));
 });
 
 const account = Flag.String("account").pipe(Flag.withDescription("The account's id"));

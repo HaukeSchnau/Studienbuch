@@ -1,0 +1,188 @@
+/**
+ * One account's state as `console accounts show` prints it: its lock, its deletion day, its
+ * schools, and every way in with the key state `WaysIn.list` reads. It prints ids, kinds, times and
+ * counts, never an address, a name, a key or a token, since the journal keeps what the console
+ * prints.
+ */
+import type { WaysIn as Api } from "@stu/api/WaysIn";
+import { CivilTime, Inactivity } from "@stu/core";
+import { Wrapper } from "@stu/e2ee";
+import * as Data from "effect/Data";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+import { Lockouts } from "../auth/Lockouts.ts";
+import { DemoAccounts } from "../demo/DemoAccounts.ts";
+import type { AccountLookup } from "./AccountLookup.ts";
+import { InactiveAccounts } from "./InactiveAccounts.ts";
+import { WaysIn } from "./WaysIn.ts";
+
+export * as AccountReport from "./AccountReport.ts";
+
+/** When the 13-month sweep deletes an account, and from which last day. Demo accounts never go. */
+export type Deletion = Data.TaggedEnum<{
+  Never: {};
+  Planned: { readonly lastDay: CivilTime.PlainDate } & InactiveAccounts.Plan;
+}>;
+
+export const Deletion = Data.taggedEnum<Deletion>();
+
+/** The account's deletion day as the sweep plans it today, or none once the account is gone. */
+export const deletionOf = Effect.fn("AccountReport.deletionOf")(function* (account: string) {
+  if (yield* DemoAccounts.isDemo(account)) return Option.some(Deletion.Never());
+
+  const today = Inactivity.dateAt(DateTime.toEpochMillis(yield* DateTime.now));
+
+  return Option.map(yield* InactiveAccounts.standingOf(account), (standing) =>
+    Deletion.Planned({ lastDay: standing.activeOn, ...InactiveAccounts.plan(standing, today) }),
+  );
+});
+
+/** "deletion 2028-01-12, mail unsent", or that a demo account never goes. */
+export const deletionText = (deletion: Deletion) =>
+  deletion._tag === "Never"
+    ? "never deleted (demo account)"
+    : `deletion ${CivilTime.format(deletion.deletion)}, mail ${deletion.mail}`;
+
+/** Everything `accounts show` prints about an account. */
+export interface Report {
+  readonly account: AccountLookup.Account;
+  readonly password: boolean;
+  readonly lock: Option.Option<Lockouts.Lockout>;
+  readonly deletion: Option.Option<Deletion>;
+  readonly schools: ReadonlyArray<{
+    readonly school: string;
+    readonly notebook: string;
+    readonly admittedAt: DateTime.Utc;
+  }>;
+  readonly ways: Api.List;
+}
+
+/** Reads the account's report, each part from the module that owns it. */
+export const of = Effect.fn("AccountReport.of")(function* (account: AccountLookup.Account) {
+  const sql = yield* SqlClient.SqlClient;
+
+  // Better Auth keeps a password as the account's `credential` login.
+  const [password] = yield* sql`
+    select 1 from auth_account where "userId" = ${account.id} and "providerId" = 'credential'
+  `;
+
+  const schools = yield* sql<{
+    readonly school: string;
+    readonly notebook: string;
+    readonly admittedAt: Date;
+  }>`
+    select school_id as school, notebook_id as notebook, admitted_at as "admittedAt"
+    from school_access where account_id = ${account.id}
+    order by admitted_at, school_id
+  `;
+
+  return {
+    account,
+    password: password !== undefined,
+    lock: yield* Lockouts.find(account.id),
+    deletion: yield* deletionOf(account.id),
+    schools: schools.map((row) => ({
+      ...row,
+      admittedAt: DateTime.fromDateUnsafe(row.admittedAt),
+    })),
+    ways: yield* WaysIn.list(account.id, Option.none()),
+  } satisfies Report;
+});
+
+const time = (instant: DateTime.Utc | null) =>
+  instant === null ? "unknown" : DateTime.formatIso(instant);
+
+/** The lines `accounts show` prints for `report`. */
+export const lines = (report: Report): ReadonlyArray<string> => {
+  const { account, ways } = report;
+  const { keys } = ways;
+  const sessionOf = new Map(ways.added.map(({ wrapperId, session }) => [wrapperId, session]));
+  const live = new Set(ways.devices.map(({ id }) => id));
+  const listed = keys.wrappers.map(({ statement }) => statement);
+  const ofKind = (kind: number) => listed.filter((statement) => statement.kind === kind);
+  const generation = keys.records.at(-1)?.generation;
+
+  const deviceKey = (session: string) =>
+    ofKind(Wrapper.kindByte.device)
+      .filter(({ id }) => sessionOf.get(id) === session)
+      .map(({ id }) => `device key ${id}`)
+      .join("  ") || "no device key";
+
+  const linkedBy = (credentialId: string) => {
+    const links = ofKind(Wrapper.kindByte.prf)
+      .filter((statement) => statement.credentialId === credentialId)
+      .map(({ id }) => {
+        const session = sessionOf.get(id) ?? null;
+
+        if (session === null) return "linked without a session";
+
+        return live.has(session) ? `linked by ${session}` : `linked by ${session} (ended)`;
+      });
+
+    return links.length === 0 ? "not linked" : links.join(", ");
+  };
+
+  return [
+    [
+      `account   ${account.id}`,
+      `created ${DateTime.formatIso(account.createdAt)}`,
+      `address ${account.address}`,
+      `password ${report.password ? "yes" : "no"}`,
+    ].join("  "),
+    Option.match(report.lock, {
+      onNone: () => "lock      none",
+      onSome: ({ lockedAt, reason }) =>
+        `lock      since ${DateTime.formatIso(lockedAt)}, reason ${reason}`,
+    }),
+    Option.match(report.deletion, {
+      onNone: () => "activity  none",
+      onSome: (deletion) =>
+        deletion._tag === "Never"
+          ? `activity  ${deletionText(deletion)}`
+          : `activity  last ${CivilTime.format(deletion.lastDay)}, ${deletionText(deletion)}`,
+    }),
+    `schools   ${report.schools.length}`,
+    ...report.schools.map(
+      ({ school, admittedAt, notebook }) =>
+        `  ${school}  admitted ${DateTime.formatIso(admittedAt)}  notebook ${notebook}`,
+    ),
+    `sessions  ${ways.devices.length}`,
+    ...ways.devices.map(
+      ({ id, signedInAt, renewedAt }) =>
+        `  ${id}  signed in ${DateTime.formatIso(signedInAt)}  renewed ${DateTime.formatIso(renewedAt)}  ${deviceKey(id)}`,
+    ),
+    `passkeys  ${ways.passkeys.length}`,
+    ...ways.passkeys.map((passkey) =>
+      [
+        `  ${passkey.id}`,
+        `aaguid ${passkey.aaguid ?? "none"}`,
+        `made ${time(passkey.createdAt)}`,
+        passkey.lastUsed === null
+          ? "never opened the notebook"
+          : `opened the notebook ${DateTime.formatIso(passkey.lastUsed)}`,
+        linkedBy(passkey.credentialId),
+      ].join("  "),
+    ),
+    ways.card === null
+      ? "card      none"
+      : [
+          `card      ${ways.card.signsIn ? "signs in" : "doesn't sign in"}`,
+          ofKind(Wrapper.kindByte.code).length > 0
+            ? "opens the notebook"
+            : "doesn't open the notebook",
+          ways.card.lastUsed === null
+            ? "never used"
+            : `last used ${DateTime.formatIso(ways.card.lastUsed)}`,
+          `staged ${keys.staged.length}`,
+        ].join("  "),
+    generation === undefined
+      ? "keys      none"
+      : [
+          `keys      generation ${generation}`,
+          keys.renewal ? "renewal due" : "no renewal due",
+          `listed: device ${ofKind(Wrapper.kindByte.device).length}, passkey links ${ofKind(Wrapper.kindByte.prf).length}, card ${ofKind(Wrapper.kindByte.code).length}`,
+        ].join("  "),
+  ];
+};
