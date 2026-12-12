@@ -4,10 +4,12 @@
 // Usage: node tools/compare-fingerprints/compare-fingerprints.ts <dir> <out>
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 const Source = Schema.Struct({
-  type: Schema.Literals(["file", "dir", "contents", "package"]),
+  // "file", "dir", "contents" or "package" today; a newer @expo/fingerprint may add one.
+  type: Schema.String,
   filePath: Schema.optional(Schema.String),
   id: Schema.optional(Schema.String),
   name: Schema.optional(Schema.String),
@@ -20,7 +22,7 @@ const Fingerprint = Schema.Struct({
   fingerprintSources: Schema.Array(Source),
 });
 
-const decodeFingerprint = Schema.decodeUnknownSync(Schema.fromJsonString(Fingerprint));
+const decodeFingerprint = Schema.decodeUnknownOption(Schema.fromJsonString(Fingerprint));
 
 const platforms = [
   { key: "ios", label: "iOS" },
@@ -43,15 +45,18 @@ const read = (name: string) => {
   return NodeFS.existsSync(path) ? NodeFS.readFileSync(path, "utf8") : undefined;
 };
 
+/** A fingerprint runtime() kept, if it finished: a failed resolve leaves an empty or partial file. */
+const fingerprintOf = (name: string) => {
+  const text = read(name);
+
+  return text === undefined ? Option.none() : decodeFingerprint(text);
+};
+
 const short = (version: string) => `\`${version.slice(0, 8)}\``;
 
 /** A source's identity across two fingerprints, and how a reader recognizes it. */
 const keyOf = (source: typeof Source.Type) =>
-  source.type === "package"
-    ? (source.name ?? "")
-    : source.type === "contents"
-      ? (source.id ?? "")
-      : (source.filePath ?? "");
+  (source.type === "package" ? source.name : (source.filePath ?? source.id)) ?? source.type;
 
 /** What differs between two fingerprints' sources, as short labels. */
 const moved = (head: typeof Fingerprint.Type, base: typeof Fingerprint.Type) => {
@@ -77,14 +82,15 @@ const moved = (head: typeof Fingerprint.Type, base: typeof Fingerprint.Type) => 
 const markdown = (() => {
   const base = read("base")?.trim().split(" ");
 
-  const compared = platforms.flatMap(({ key, label }) => {
-    const head = read(`head-${key}.json`);
-    const before = read(`base-${key}.json`);
-
-    return head === undefined || before === undefined
-      ? []
-      : [{ label, head: decodeFingerprint(head), base: decodeFingerprint(before) }];
-  });
+  const compared = platforms.flatMap(({ key, label }) =>
+    Option.match(
+      Option.all({
+        head: fingerprintOf(`head-${key}.json`),
+        base: fingerprintOf(`base-${key}.json`),
+      }),
+      { onNone: () => [], onSome: (pair) => [{ label, ...pair }] },
+    ),
+  );
 
   if (base === undefined || compared.length < platforms.length)
     return "Couldn't compare the native fingerprint with main's; the `quick-checks` log says why.";

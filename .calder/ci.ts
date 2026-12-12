@@ -130,7 +130,8 @@ const quickChecks = Task.make("quick-checks", {
  * Says on the pull request whether it changes the native fingerprint, and so whether installed apps
  * stop getting over-the-air updates once it merges (ADR 0041). It says so on every run, so a later
  * push that brings the fingerprints back replaces the notice. It never fails: a native change is often
- * right, and the merger decides when the store build it needs goes out.
+ * right, and the merger decides when the store build it needs goes out. While quick-checks fails, it
+ * says nothing, and the last run's note stays.
  */
 const nativeFingerprint = Action.make(
   "native-fingerprint",
