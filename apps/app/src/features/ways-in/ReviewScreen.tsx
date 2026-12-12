@@ -55,8 +55,7 @@ const capitalized = (text: string) => `${text.charAt(0).toUpperCase()}${text.sli
 
 /**
  * The step's own memory: the ticked rows by key, what the last refusal said, whether a fresh
- * sign-in is asked for, the removal sent last, so a lost answer still ends on its outcome, and that
- * outcome once it went through.
+ * sign-in is asked for, and the outcome once the removal went through.
  */
 export function useReview() {
   const [ticks, setTicks] = useState<ReadonlySet<string>>(new Set());
@@ -70,7 +69,6 @@ export function useReview() {
   );
 
   const [confirming, setConfirming] = useState(false);
-  const [sent, setSent] = useState(Option.none<Done>());
   const [done, setDone] = useState(Option.none<Done>());
 
   const tick = (key: string, checked: boolean) =>
@@ -90,8 +88,6 @@ export function useReview() {
     setRefusal,
     confirming,
     setConfirming,
-    sent,
-    setSent,
     done,
     setDone,
   };
@@ -163,21 +159,19 @@ function Step({
   const { list, rows, devicesOnly, at } = shown.value;
   const lost = rows.devices.find((row) => row.session === removing && !row.current);
 
+  // A removal whose answer was lost, or one from another device. Which, and what keeps the key, the
+  // list says: the step doesn't claim an outcome it didn't see.
   if (lost === undefined) {
-    // A removal whose answer was lost went through; otherwise another device came first.
-    return Option.match(state.sent, {
-      onSome: (sent) => <DoneView accountId={accountId} done={sent} />,
-      onNone: () => (
-        <HeroScreen title="Gerät entfernen" back="/notizbuch-schluessel">
-          <Card padded>
-            <Text variant="subhead">
-              Dieses Gerät ist schon abgemeldet, vielleicht von einem anderen deiner Geräte aus.
-            </Text>
-            <Link label="Zurück" onPress={() => router.replace("/notizbuch-schluessel")} />
-          </Card>
-        </HeroScreen>
-      ),
-    });
+    return (
+      <HeroScreen title="Erledigt" subtitle="Das Gerät ist abgemeldet" back="/notizbuch-schluessel">
+        <Card padded>
+          <Text variant="subhead">
+            Was jetzt noch in dein Notizbuch kommt, zeigt dir Geräte und Schlüssel.
+          </Text>
+          <Button label="Fertig" block onPress={() => router.replace("/notizbuch-schluessel")} />
+        </Card>
+      </HeroScreen>
+    );
   }
 
   if (!list.fresh) {
@@ -238,8 +232,6 @@ function Step({
       cardRemoved: step.choice.card,
     };
 
-    state.setSent(Option.some(outcome));
-
     const exit = await remove({
       list,
       choice: step.choice,
@@ -250,9 +242,6 @@ function Step({
     if (Exit.isSuccess(exit)) return state.setDone(Option.some(outcome));
 
     const refusal = refusalOf(exit.cause);
-
-    // Only a lost answer may have gone through; any other answer says it didn't.
-    if (refusal._tag !== "Lost") state.setSent(Option.none());
 
     if (refusal._tag === "NotFresh") return state.setConfirming(true);
 
@@ -291,9 +280,9 @@ function Step({
         onSome: ({ refusal, at: shownAt }) => (
           <View style={[styles.notice, { backgroundColor: color.warningTint }]}>
             <Text variant="subhead" style={{ color: color.warning }}>
-              {/* A newer read that still lists the device says the lost removal didn't happen. */}
+              {/* A newer read that still lists the device is all the step knows of a lost answer. */}
               {refusal._tag === "Lost" && DateTime.isGreaterThan(at, shownAt)
-                ? "Das hat nicht geklappt. Versuch es noch einmal."
+                ? `${capitalized(WaysIn.theDevice(lost.title))} ist noch angemeldet. Versuch es noch einmal.`
                 : refusal.text}
             </Text>
           </View>
