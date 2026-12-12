@@ -1,0 +1,350 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "2d90bf26-82e6-4aa8-b79b-a1f40379c443",
+  "prevIds": ["7e9fd4cf-44b3-4a30-8cc7-e8379823c3a9"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "key_operation"],
+      "writes": [
+        "s|tbl|public.key_operation",
+        "n|tbl|public.key_operation",
+        "e|tbl|public.key_operation",
+        "n|rel|public.key_operation",
+        "n|type|public.key_operation",
+        "n|rel|public.key_operation_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "key_resent"],
+      "writes": [
+        "s|tbl|public.key_resent",
+        "n|tbl|public.key_resent",
+        "e|tbl|public.key_resent",
+        "n|rel|public.key_resent",
+        "n|type|public.key_resent",
+        "n|rel|public.key_resent_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "restore_start"],
+      "writes": [
+        "s|tbl|public.restore_start",
+        "n|tbl|public.restore_start",
+        "e|tbl|public.restore_start",
+        "n|rel|public.restore_start",
+        "n|type|public.restore_start",
+        "n|rel|public.restore_start_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "key_renewal", "ended_sessions"],
+      "writes": [
+        "s|col|public.key_renewal.ended_sessions",
+        "n|col|public.key_renewal.ended_sessions",
+        "e|col|public.key_renewal.ended_sessions"
+      ],
+      "reads": ["n|tbl|public.key_renewal", "n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "key_operation"],
+      "writes": [
+        "s|fk|public.key_operation.key_operation_account_id_auth_user_id_fkey",
+        "n|fk|public.key_operation.key_operation_account_id_auth_user_id_fkey",
+        "e|fk|public.key_operation.key_operation_account_id_auth_user_id_fkey",
+        "n|con|public.key_operation.key_operation_account_id_auth_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.key_operation",
+        "n|sch|public",
+        "n|tbl|public.auth_user",
+        "n|sch|public",
+        "n|col|public.key_operation.account_id",
+        "n|col|public.auth_user.id",
+        "e|uniqueness|public.auth_user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "key_resent"],
+      "writes": [
+        "s|fk|public.key_resent.key_resent_account_id_auth_user_id_fkey",
+        "n|fk|public.key_resent.key_resent_account_id_auth_user_id_fkey",
+        "e|fk|public.key_resent.key_resent_account_id_auth_user_id_fkey",
+        "n|con|public.key_resent.key_resent_account_id_auth_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.key_resent",
+        "n|sch|public",
+        "n|tbl|public.auth_user",
+        "n|sch|public",
+        "n|col|public.key_resent.account_id",
+        "n|col|public.auth_user.id",
+        "e|uniqueness|public.auth_user.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "key_operation",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "key_resent",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "restore_start",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_operation",
+        "name": "account_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_operation",
+        "name": "generation",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_operation",
+        "name": "kept",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_operation",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_renewal",
+        "name": "ended_sessions",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_resent",
+        "name": "account_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_resent",
+        "name": "epoch",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_resent",
+        "name": "dropped_card",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "restore_start",
+        "name": "epoch",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "restore_start",
+        "name": "started_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_operation",
+        "name": "key_operation_account_id_auth_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["account_id"],
+        "schemaTo": "public",
+        "tableTo": "auth_user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_resent",
+        "name": "key_resent_account_id_auth_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["account_id"],
+        "schemaTo": "public",
+        "tableTo": "auth_user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_operation",
+        "name": "key_operation_pkey",
+        "columns": ["account_id", "generation"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_resent",
+        "name": "key_resent_pkey",
+        "columns": ["account_id", "epoch"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "restore_start",
+        "name": "restore_start_pkey",
+        "columns": ["epoch"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

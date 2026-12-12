@@ -876,7 +876,14 @@ export const run = (workload: Workload) =>
         done.push(describe(yield* on.unlock, () => "unlocked"));
       }
 
-      if (world.due(on.account)) done.push(yield* renewOn(on, true));
+      // After a restore, the app asks "Kurz bestätigen" and shows the ways in first; the student
+      // confirms, and the renewal goes with a fresh sign-in.
+      if (world.due(on.account)) {
+        const automatic = yield* renewOn(on, true);
+        const confirmed = automatic.startsWith("no fresh sign-in");
+
+        done.push(confirmed ? `${automatic}, confirmed: ${yield* renewOn(on, false)}` : automatic);
+      }
 
       return done.length === 0 ? "nothing to do" : done.join(", ");
     });

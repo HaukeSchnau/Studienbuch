@@ -215,12 +215,11 @@ const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)).pipe(
 );
 
 /**
- * `AUTH_SECRET` before its last rotation, and the day it stops counting
- * (`AUTH_SECRET_PREVIOUS_UNTIL`). Only the question why a session ended reads it, so a device a
- * student removed still wipes itself when it comes back with a bearer the old secret signed. No
- * session resolves under it. One without the other stops the server from starting.
+ * `AUTH_SECRET` before its last rotation, until `AUTH_SECRET_PREVIOUS_UNTIL`: a removed device still
+ * wipes itself with a bearer it signed, and a renewal's receipt it made still counts (`Receipts`).
+ * No session resolves under it. One without the other stops the server from starting.
  */
-const previousSecret = Config.all({
+export const previousSecret = Config.all({
   secret: Config.option(Config.schema(Schema.Redacted(OldSecret), "AUTH_SECRET_PREVIOUS")),
   until: Config.option(Config.schema(Day, "AUTH_SECRET_PREVIOUS_UNTIL")),
 }).pipe(
