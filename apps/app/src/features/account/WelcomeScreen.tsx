@@ -21,9 +21,12 @@ import { useForgetAnswer } from "./CodeField.tsx";
 import { Steps } from "./Steps.ts";
 import { TypedCode } from "./TypedCode.ts";
 
-/** What the start says after another device removed this one ("Gerät entfernen"). */
+/**
+ * What the start says after this device was removed: by another device ("Gerät entfernen") or by
+ * the operator's `accounts remove`. The server records both as `deviceRemoved`, so it names neither.
+ */
 const removedSentence =
-  "Dieses Gerät wurde auf einem anderen Gerät aus deinem Konto entfernt, und was dein Konto hier gespeichert hatte, ist gelöscht. War das ein Versehen, melde dich wieder an und öffne dein Notizbuch mit deinem Passkey oder deiner Notfallkarte.";
+  "Dieses Gerät wurde aus deinem Konto entfernt, und was dein Konto hier gespeichert hatte, ist gelöscht. War das ein Versehen, melde dich wieder an und öffne dein Notizbuch mit deinem Passkey oder deiner Notfallkarte.";
 
 /**
  * "Willkommen!": the access code from the school, the old web's first step. A whole code earns a
