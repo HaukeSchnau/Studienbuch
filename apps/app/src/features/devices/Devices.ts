@@ -25,7 +25,7 @@ export interface Shown {
 /** A device that never wrote its name: one that never opened the notebook, or an older release. */
 export const unnamed = "Anderes Gerät";
 
-/** "heute", "gestern" or the date, by this device's calendar. */
+/** "heute", "gestern" or the date, in Germany's zone as `Dates` reads it. */
 const lastUse = (at: DateTime.Utc, now: DateTime.Utc) =>
   Dates.day(at) === Dates.day(now)
     ? "heute"

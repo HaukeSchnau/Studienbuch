@@ -1,5 +1,4 @@
-import { CivilTime } from "@stu/core";
-import { DateText } from "@stu/domain-ui/calendar/DateText";
+import { CivilTime, DateText } from "@stu/core";
 import type { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import * as Option from "effect/Option";
 
