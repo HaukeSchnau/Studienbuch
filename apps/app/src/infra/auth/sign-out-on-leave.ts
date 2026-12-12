@@ -12,7 +12,8 @@ import { ServerOrigin } from "../api/ServerOrigin.ts";
 
 /**
  * Ends the session of `token` on the server whenever the page goes, while it's `Some`. A page the
- * browser kept for back and forward reloads when it comes back, so Back never reopens the account.
+ * browser keeps for back and forward goes hidden and reloads when it comes back, so Back shows
+ * nothing of the account, even if the leave warning asks first and someone cancels the reload.
  */
 export function useSignOutOnLeave(token: Option.Option<Redacted.Redacted>) {
   const bearer = Option.getOrUndefined(Option.map(token, Redacted.value));
@@ -22,7 +23,9 @@ export function useSignOutOnLeave(token: Option.Option<Redacted.Redacted>) {
 
     if (bearer === undefined || origin === undefined) return;
 
-    const leave = () => {
+    const leave = (event: PageTransitionEvent) => {
+      if (event.persisted) document.documentElement.style.visibility = "hidden";
+
       fetch(new URL(`${Accounts.path}/sign-out`, origin), {
         method: "POST",
         keepalive: true,

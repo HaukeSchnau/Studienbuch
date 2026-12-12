@@ -213,9 +213,14 @@ it.effect("ends a public computer's session on the server when its tab closes", 
     leave();
     yield* Effect.promise(() => expect.poll(signOutsSent).toBe(1));
 
-    // A page the browser keeps for Back would let the next person reopen it, so it ends too.
+    // A page the browser keeps for Back would let the next person reopen it, so it ends too, and
+    // shows nothing until it reloads.
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => document.documentElement.style.removeProperty("visibility")),
+    );
     leave(true);
     yield* Effect.promise(() => expect.poll(signOutsSent).toBe(2));
+    assert.strictEqual(getComputedStyle(document.body).visibility, "hidden");
     yield* signOut(registry, "leaving-lena");
   }).pipe(Effect.scoped),
 );
