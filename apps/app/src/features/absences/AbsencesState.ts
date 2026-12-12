@@ -15,6 +15,7 @@ import type { Pickable } from "@stu/domain-ui/calendar/Pickable";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import { DeviceDatabase, DeviceSchema, type Outbox, SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -92,7 +93,11 @@ const read = Effect.gen(function* () {
 
   const waiting = new Set(pending.flatMap((row) => (row.tbl === Absence.Row.name ? [row.id] : [])));
 
-  const absences = (yield* Effect.flatMap(db.select().from(Device.Absence), decode.absence))
+  // By id, as the view lists waiting rows first, and a row the server confirmed would move.
+  const absences = (yield* Effect.flatMap(
+    db.select().from(Device.Absence).orderBy(Device.Absence.id),
+    decode.absence,
+  ))
     .filter((row) => row.space === notebook.id)
     .map((row) => ({ ...Struct.omit(row, ["space"]), waiting: waiting.has(row.id) }));
 
@@ -172,14 +177,16 @@ const shown = (
     ? {
         ...held,
         enrollments: CourseHistory.taken(held.enrollments, held.kept),
-        absences: held.absences.map((each) => ({
-          ...each,
-          waiting: each.waiting && device.disconnected,
-        })),
+        absences: held.absences.map((each) =>
+          each.waiting && !device.disconnected ? { ...each, waiting: false } : each,
+        ),
       }
     : { ...held, absences: [], refusals: [] };
 
-/** The device's status, today at the school and what the screens show of the notebook. */
+/**
+ * The device's status, today at the school and what the screens show of the notebook. Compared by
+ * value, so the server confirming a save, which only ends its wait, draws nothing again online.
+ */
 export const screen = Atom.family((accountId: string) =>
   Atom.make((get): Option.Option<Screen> => {
     const held = get(reading(accountId)).pipe(AsyncResult.value, Option.flatten);
@@ -194,7 +201,7 @@ export const screen = Atom.family((accountId: string) =>
       today: today.value,
       reading: Option.map(held, (value) => shown(value, device)),
     });
-  }),
+  }).pipe(Atom.withEquality(Equal.equals)),
 );
 
 /** "Nochmal versuchen": runs a refused change again from its stored arguments. */
