@@ -416,11 +416,7 @@ const days = Flag.Int("days").pipe(
   Flag.withDescription("How many days ahead to list the accounts the sweep deletes"),
 );
 
-export const command = Command.make("accounts").pipe(
-  Command.withDescription("Accounts and their deletion after 13 months without a sign-in or sync"),
-  Command.withSubcommands([
-    Command.make("inactive", { days }, (flags) =>
-      Effect.flatMap(report(flags.days), (lines) => Console.log(lines.join("\n"))),
-    ).pipe(Command.withDescription("The last sweeps, and the accounts it deletes within --days")),
-  ]),
-);
+/** `console accounts inactive`. */
+export const command = Command.make("inactive", { days }, (flags) =>
+  Effect.flatMap(report(flags.days), (lines) => Console.log(lines.join("\n"))),
+).pipe(Command.withDescription("The last sweeps, and the accounts it deletes within --days"));

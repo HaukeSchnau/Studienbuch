@@ -194,10 +194,21 @@ Each lever writes to production and needs the Geschäftsführer's go.
     sends what waited after the next sign-in. Taking beta offline only blocks sessions while it is
     down.
   - It ends sessions and nothing else: accounts, keys, passkeys and passwords stay, so a leaked
-    password signs in again. When credentials leaked, reset them as well.
+    password signs in again. When credentials leaked, lock the account instead.
   - A device whose session was ended drops out of "Geräte" until it signs in again. Meanwhile it
     can't be removed remotely, and a later "Konto löschen" doesn't wipe it, as after a password
     reset. Wipes that were already pending still happen.
+- **Lock an account** whose password, passkey or Notfallkarte someone else may hold:
+  `accounts lock --account <id> --reason <incident id>`, first without `--confirm`, which only
+  counts, then with it. It ends the account's sessions as `sessions end` does, and every way in
+  (password, passkey, Notfallkarte, an email code) refuses until
+  `accounts unlock --account <id> --confirm`. `accounts locked` lists the locks. The app tells
+  the student to turn to their school, so tell the school's contact in its AVV's Anlage 3 that
+  you locked the account, by the channel [Who is told](#who-is-told-by-when) names. Each device keeps
+  its entries and its outbox and says the account is locked when it signs in; after the unlock it
+  signs in and sends what waited. A reset by email code stays open, so the student can replace a
+  leaked password before the unlock. A lock doesn't stop the 13-month deletion of an inactive
+  account, and pending device wipes still happen.
 - **Rotate `AUTH_SECRET`** only when the secret itself may have leaked. It ends every session,
   because every bearer token carries its signature: each device signs in again, and codes already
   mailed stop working. The old secret keeps one job for 90 days: it still tells a device whose

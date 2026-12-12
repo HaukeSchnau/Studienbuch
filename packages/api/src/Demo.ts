@@ -71,6 +71,12 @@ export class NotSeeded extends Schema.TaggedError<NotSeeded, { readonly brand: u
   { persona: Persona },
 ) {}
 
+/** An operator locked the persona's account, so it gets no session until they unlock it. */
+export class Locked extends Schema.TaggedError<Locked, { readonly brand: unique symbol }>()(
+  "Demo.Locked",
+  {},
+) {}
+
 /** The request carries no valid session. */
 export class SignedOut extends Schema.TaggedError<SignedOut, { readonly brand: unique symbol }>()(
   "Demo.SignedOut",
@@ -87,7 +93,7 @@ export const Rpcs = RpcGroup.make(
   Rpc.make("Demo.signIn", {
     payload: { persona: Persona },
     success: Session,
-    error: Schema.Union([Unavailable, NotSeeded]),
+    error: Schema.Union([Unavailable, NotSeeded, Locked]),
   }),
   /** For the store review account on beta, which signs in with its password. */
   Rpc.make("Demo.rootKey", {
