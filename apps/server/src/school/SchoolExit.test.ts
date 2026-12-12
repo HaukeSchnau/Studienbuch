@@ -207,6 +207,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit on PostgreSQL 18", () =>
                 "  ends on: 2027-07-31",
                 "  AVV signed on: 2027-01-15",
                 "  exported: no archive yet",
+                "  account data handed over: never",
                 "  deleting since: not started",
               ].join("\n"),
               first: [`${school} ${school} 2027-07-31`],
@@ -474,7 +475,8 @@ const remove = (school: string, ...more: ReadonlyArray<string>) =>
 
 /**
  * Where rows still name the school, by table: every table with a `school_id` column but
- * `school_exit`, and spaces by id or parent. `read` names the tables it read.
+ * `school_exit` and `account_handover`, which outlive it, and spaces by id or parent. `read` names
+ * the tables it read.
  */
 const naming = (school: string) =>
   Effect.gen(function* () {
@@ -483,7 +485,7 @@ const naming = (school: string) =>
     const tables = yield* sql<{ readonly name: string }>`
       select table_name as name from information_schema.columns
       where table_schema = current_schema() and column_name = 'school_id'
-        and table_name <> 'school_exit'
+        and table_name not in ('school_exit', 'account_handover')
       order by table_name
     `;
 
@@ -637,6 +639,12 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
           const fixture = yield* leaving("day", true);
           const { school, other, tom, notebook, kept, course, session, client } = fixture;
 
+          // A hand-over of its account data, whose record outlives the school.
+          yield* sql`
+            insert into account_handover (school_id, at, by, sha256)
+            values (${school}, now(), 'hauke', 'a hash')
+          `;
+
           const heard = yield* Sessions.listen;
           const ended = yield* heard.pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
 
@@ -672,6 +680,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
             removed: pulled.removed,
             commands: yield* commandsOf(client),
             planned: Option.map(exit, (it) => Option.getOrUndefined(it.planned)),
+            handedOver: yield* sql`select by from account_handover where school_id = ${school}`,
           }).toEqual({
             dryRun: "SchoolCommand.NotConfirmed",
             notStarted: Option.some(null),
@@ -707,6 +716,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
               corpusExports: 0,
               commands: 2,
             }),
+            handedOver: [{ by: "hauke" }],
           });
 
           expect(yield* after(fixture)).toEqual(afterExpected(fixture));

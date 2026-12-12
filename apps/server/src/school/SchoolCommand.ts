@@ -1,8 +1,8 @@
 /**
  * `console school`: what happens to a school as a whole. `wipe` deletes what it published before
  * it signed its AVV (`SchoolWipe`). `exit` records, shows and cancels the end of its contract,
- * exports the data the school gets back (`SchoolExport`), and on its day deletes the school
- * (`SchoolExit`).
+ * exports the data the school gets back and, on its request, its account data (`SchoolExport`),
+ * and on its day deletes the school (`SchoolExit`).
  */
 import { CivilTime, Studienbuch } from "@stu/core";
 import { SyncServer } from "@stu/sync/server";
@@ -90,8 +90,21 @@ const recordExit = Effect.fn("SchoolCommand.recordExit")(
   Effect.provide(SyncServer.writers(Studienbuch.schema)),
 );
 
+/** Each run of the accounts export, one a line, or that none ran. */
+const runLines = (runs: ReadonlyArray<SchoolExport.AccountsRun>) =>
+  runs.length === 0
+    ? ["  account data handed over: never"]
+    : runs.map(
+        ({ at, by, sha256, instruction }) =>
+          `  account data handed over: ${at.toISOString()} by ${by}, SHA-256 ${sha256}, ${instruction === null ? "without addresses" : `with addresses, on the school's instruction ${instruction}`}`,
+      );
+
 /** The exit on record, one field a line. */
-const recorded = (school: string, on: SchoolExit.Exit) =>
+const recorded = (
+  school: string,
+  on: SchoolExit.Exit,
+  runs: ReadonlyArray<SchoolExport.AccountsRun>,
+) =>
   [
     `${school}: exit recorded by ${on.recordedBy} at ${on.recordedAt.toISOString()}`,
     `  choice: ${on.choice}`,
@@ -99,6 +112,7 @@ const recorded = (school: string, on: SchoolExit.Exit) =>
     `  ends on: ${on.endsOn}`,
     `  AVV signed on: ${on.avvSignedOn ?? "none on record"}`,
     `  exported: ${on.exportedAt === null ? "no archive yet" : `${on.exportedAt.toISOString()}, SHA-256 ${on.exportSha256 ?? "?"}`}`,
+    ...runLines(runs),
     `  deleting since: ${on.deletingSince?.toISOString() ?? "not started"}`,
     ...(on.deletedAt === null
       ? on.deletingSince === null
@@ -122,17 +136,18 @@ const showExit = Effect.fn("SchoolCommand.showExit")(function* (options: {
   if (Option.isNone(exit)) return yield* Console.log(`${school}: no exit on record`);
 
   const letter = yield* SchoolExit.letter(exit.value);
+  const record = recorded(school, exit.value, yield* SchoolExport.accountRuns(school));
 
   if (Option.isSome(letter)) {
-    yield* Console.error(recorded(school, exit.value));
+    yield* Console.error(record);
 
     return yield* Console.log(letter.value);
   }
 
   yield* Console.log(
     exit.value.deletedAt === null
-      ? recorded(school, exit.value)
-      : `${recorded(school, exit.value)}\n  Löschbestätigung: none, because the school signed no AVV, whose Ziffer 9 the letter confirms`,
+      ? record
+      : `${record}\n  Löschbestätigung: none, because the school signed no AVV, whose Ziffer 9 the letter confirms`,
   );
 });
 
@@ -167,9 +182,11 @@ const deleteExit = Effect.fn("SchoolCommand.deleteExit")(
       });
 
       yield* Console.log(
-        [`A deletion of ${name} deletes now:`, described(yield* SchoolExit.count(school))].join(
-          "\n",
-        ),
+        [
+          `A deletion of ${name} deletes now:`,
+          described(yield* SchoolExit.count(school)),
+          ...runLines(yield* SchoolExport.accountRuns(school)),
+        ].join("\n"),
       );
 
       return yield* Option.match(exit, {
@@ -236,6 +253,57 @@ const exportData = Effect.fn("SchoolCommand.exportData")(function* (options: {
   );
 });
 
+/** Addresses go out only on the school's written instruction, which `--instruction` names. */
+export class Addresses extends Schema.TaggedError<Addresses, { readonly brand: unique symbol }>()(
+  "SchoolCommand.Addresses",
+  { withEmails: Schema.Boolean },
+) {
+  override get [CliError.userMessage]() {
+    return this.withEmails
+      ? "Addresses go out only on the school's written instruction that names them: add --instruction with its reference, such as its date and file number."
+      : "--instruction names the school's instruction for --with-emails. Without --with-emails the archive holds no addresses, so leave it out.";
+  }
+}
+
+const decodeInstruction = Schema.decodeUnknownOption(Schema.Trim.check(Schema.isNonEmpty()));
+
+const exportAccounts = Effect.fn("SchoolCommand.exportAccounts")(function* (options: {
+  readonly school: string;
+  readonly by: string;
+  readonly again: boolean;
+  readonly withEmails: boolean;
+  readonly instruction: Option.Option<string>;
+}) {
+  const stdio = yield* Stdio.Stdio;
+
+  if (yield* stdio.stdoutIsTerminal) return yield* ToTerminal.make();
+
+  const by = yield* AccessCommand.operator(options.by);
+  const instruction = Option.flatMap(options.instruction, decodeInstruction);
+
+  if (options.withEmails !== Option.isSome(instruction)) {
+    return yield* Addresses.make({ withEmails: options.withEmails });
+  }
+
+  const school = yield* Schools.idOf(options.school);
+
+  const run = yield* SchoolExport.handOverAccounts(
+    school,
+    { by, again: options.again, addresses: instruction },
+    stdio.stdout(),
+  );
+
+  yield* Effect.logInfo("A school's account data was handed over", {
+    school,
+    by,
+    addresses: options.withEmails,
+  });
+
+  yield* Console.error(
+    `Exported ${school}'s account data, ${options.withEmails ? "with" : "without"} addresses: ${run.bytes} bytes, SHA-256 ${run.sha256}, now on record.`,
+  );
+});
+
 const school = Flag.String("school").pipe(
   Flag.withDescription("The school's id, such as igs-lilienthal"),
 );
@@ -293,6 +361,36 @@ const exit = Command.make("exit").pipe(
     Command.make("export", { school }, exportData).pipe(
       Command.withDescription(
         "Writes the data the school gets back to standard output as a ZIP: its School and course spaces' rows as JSON Lines, the JSON Schema and counts. Its exit keeps the archive's SHA-256; the last export counts",
+      ),
+    ),
+    Command.make(
+      "export-accounts",
+      {
+        school,
+        by,
+        again: Flag.Boolean("again").pipe(
+          Flag.withDescription(
+            "Another run after one on record, only for a lost file. It is recorded too",
+          ),
+          Flag.withDefault(false),
+        ),
+        withEmails: Flag.Boolean("with-emails").pipe(
+          Flag.withDescription(
+            "Adds each account's confirmed address, only on the school's written instruction naming them. Needs --instruction",
+          ),
+          Flag.withDefault(false),
+        ),
+        instruction: Flag.String("instruction").pipe(
+          Flag.withDescription(
+            "The reference of the school's written instruction for --with-emails, such as its date and file number, never an address. It is recorded with the run",
+          ),
+          Flag.optional,
+        ),
+      },
+      exportAccounts,
+    ).pipe(
+      Command.withDescription(
+        "Writes the school's account data to standard output as a ZIP, once and only on its request: its accounts with access, their notebooks and Kurswahlen as JSON Lines, and the sealed rows unchanged. Never keys, credentials or, without --with-emails, addresses. Each run is recorded, also past a cancelled exit",
       ),
     ),
     Command.make(
