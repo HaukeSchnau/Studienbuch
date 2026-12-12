@@ -13,13 +13,14 @@ export function useCopy() {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const mounted = useRef(true);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
       mounted.current = false;
       clearTimeout(timer.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   const show = (next: "copied" | "failed") => {
     clearTimeout(timer.current);
