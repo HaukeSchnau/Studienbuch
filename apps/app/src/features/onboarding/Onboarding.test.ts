@@ -430,7 +430,10 @@ it("keeps a Prüfungsfach's course chosen in Jahrgang 13, and shows one the choi
       ["bi-2", { name: "BI2", subjectId: biology }],
       ["ch-1", { name: "CH1", subjectId: chemistry }],
     ]),
-    subjects: new Map([["bi", { name: "Biologie", shortName: "BI" }]]),
+    subjects: new Map([
+      ["bi", { name: "Biologie", shortName: "BI", kind: "Biology" }],
+      ["bi12", { name: "Biologie", shortName: "BI1", kind: "Biology" }],
+    ]),
     enrollments: [],
   };
 
@@ -511,6 +514,15 @@ it("keeps a Prüfungsfach's course chosen in Jahrgang 13, and shows one the choi
     Onboarding.leftOut(twice, chooser, new Set([Course.Id.make("bi-2"), Course.Id.make("ch-1")])),
     [],
   );
+
+  // Marked on Jahrgang 12's Biologie, Jahrgang 13's counts as the same Fach.
+  const markedIn12 = termWith([[Subject.Id.make("bi12"), 3]]);
+  const [lockedIn13] = Onboarding.electiveGroups(markedIn12, chooser);
+
+  assert.isDefined(lockedIn13);
+  assert.deepStrictEqual(Onboarding.choose(withBio, lockedIn13, chem), withBio);
+  assert.deepStrictEqual(Onboarding.leftOut(markedIn12, chooser, withBio), []);
+  assert.deepStrictEqual(Onboarding.leftOut(markedIn12, chooser, withChem), biologyLeftOut(true));
 
   // In the Einführungsphase, Prüfungsfächer don't count yet, so the choice stays free.
   const [eleventh] = Onboarding.electiveGroups(

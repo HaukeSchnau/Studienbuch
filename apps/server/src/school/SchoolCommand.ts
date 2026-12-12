@@ -1,7 +1,7 @@
 /**
  * `console school`: what happens to a school as a whole. `wipe` deletes what it published before
  * it signed its AVV (`SchoolWipe`). `exit` records, shows and cancels the end of its contract
- * (`SchoolExit`).
+ * (`SchoolExit`), and exports the data it gets back (`SchoolExport`).
  */
 import { CivilTime, Studienbuch } from "@stu/core";
 import { SyncServer } from "@stu/sync/server";
@@ -12,8 +12,11 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stdio from "effect/Stdio";
+import * as Stream from "effect/Stream";
 import { AccessCommand } from "./AccessCommand.ts";
 import { SchoolExit } from "./SchoolExit.ts";
+import { SchoolExport } from "./SchoolExport.ts";
 import { Schools } from "./Schools.ts";
 import { SchoolWipe } from "./SchoolWipe.ts";
 
@@ -110,6 +113,34 @@ const cancelExit = Effect.fn("SchoolCommand.cancelExit")(
   Effect.provide(SyncServer.writers(Studienbuch.schema)),
 );
 
+/** Standard output is a terminal, which the archive's bytes would garble. */
+export class ToTerminal extends Schema.TaggedError<ToTerminal, { readonly brand: unique symbol }>()(
+  "SchoolCommand.ToTerminal",
+  {},
+) {
+  override get [CliError.userMessage]() {
+    return "The archive is a ZIP file: send it into a file, such as `> export.zip`.";
+  }
+}
+
+const exportData = Effect.fn("SchoolCommand.exportData")(function* (options: {
+  readonly school: string;
+}) {
+  const stdio = yield* Stdio.Stdio;
+
+  if (yield* stdio.stdoutIsTerminal) return yield* ToTerminal.make();
+
+  const school = yield* Schools.idOf(options.school);
+  const archive = yield* SchoolExport.make(school);
+
+  yield* Stream.run(Stream.succeed(archive.bytes), stdio.stdout());
+  yield* SchoolExport.recordHandedOver(school, archive);
+
+  yield* Console.error(
+    `Exported ${school}'s data: ${archive.bytes.length} bytes, SHA-256 ${archive.sha256}, which its exit now keeps.`,
+  );
+});
+
 const school = Flag.String("school").pipe(
   Flag.withDescription("The school's id, such as igs-lilienthal"),
 );
@@ -160,6 +191,11 @@ const exit = Command.make("exit").pipe(
     Command.make("cancel", { school, by }, cancelExit).pipe(
       Command.withDescription(
         "Takes the exit back until the deletion starts. The school's codes work again",
+      ),
+    ),
+    Command.make("export", { school }, exportData).pipe(
+      Command.withDescription(
+        "Writes the data the school gets back to standard output as a ZIP: its School and course spaces' rows as JSON Lines, the JSON Schema and counts. Its exit keeps the archive's SHA-256; the last export counts",
       ),
     ),
   ]),

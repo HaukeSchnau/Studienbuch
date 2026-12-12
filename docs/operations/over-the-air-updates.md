@@ -7,6 +7,10 @@ the background and runs it from its next launch, or when it leaves the Übersich
 ([ADR 0044](../adr/0044-updates-run-when-the-app-leaves-its-first-screen.md)). Previews and dev
 instances serve no updates.
 
+## When a pull request changes the native fingerprint
+
+Calder's comment on a pull request says whether it changes the native fingerprint of the main commit it left from, and what moved. If it does, phones take no update from its merge on until they install the store build that merge makes, so before a release that must reach phones, such as the new Halbjahr, merge it early enough for testers to install that build, or hold it until after.
+
 ## When an update misbehaves
 
 The usual fix is a revert on main: its release's update is newer than the bad one, so phones take it

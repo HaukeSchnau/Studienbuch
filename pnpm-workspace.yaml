@@ -130,6 +130,8 @@ catalog:
   # age encryption for the import corpus's archives (m2-import-corpus.md, section 5), so packing and
   # fetching need no age binary on the dev hosts or in CI.
   age-encryption: 0.3.1
+  # The archive a leaving school gets back (`SchoolExport`): plain ZIP, no encryption on the server.
+  fflate: 0.8.3
   "@schnau/tsconfig": ^0.1.3
   "@schnau/oxlint": ^0.1.2
 

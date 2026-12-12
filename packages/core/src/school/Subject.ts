@@ -63,3 +63,13 @@ const decodeKind = Schema.decodeUnknownOption(Kind);
 /** The subject's kind, if its school names one this app knows. */
 export const kindOf = (row: Pick<Row, "kind">): Option.Option<Kind> =>
   Option.flatMap(Option.fromUndefinedOr(row.kind), decodeKind);
+
+/** Each subject's kind, of those that have one, as `ExamSubjects.ofFach` takes them. */
+export const kinds = (
+  subjects: ReadonlyMap<string, Pick<Row, "kind">>,
+): ReadonlyMap<string, Kind> =>
+  new Map(
+    [...subjects].flatMap(([id, row]) =>
+      Option.toArray(Option.map(kindOf(row), (kind) => [id, kind] as const)),
+    ),
+  );
