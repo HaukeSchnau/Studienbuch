@@ -68,8 +68,8 @@ export interface Refused {
 }
 
 /**
- * The device before its first sync (`Waiting`), an account no school admitted yet (`NoSchool`),
- * or the notebook with its school's rows.
+ * The device before its first sync or while the notebook's profile is still sealed (`Waiting`),
+ * an account no school admitted yet (`NoSchool`), or the notebook with its school's rows.
  */
 export type Reading = Data.TaggedEnum<{
   Waiting: {};

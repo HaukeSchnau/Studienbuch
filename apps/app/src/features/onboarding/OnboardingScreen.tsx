@@ -68,7 +68,10 @@ export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) 
   );
 }
 
-/** Before the notebook's and the school's first rows arrived, or the server's word on the card. */
+/**
+ * Before the notebook's and the school's first rows arrived or its profile opened, or the server's
+ * word on the card.
+ */
 export function Waiting({ school = true }: { readonly school?: boolean }) {
   return (
     <>

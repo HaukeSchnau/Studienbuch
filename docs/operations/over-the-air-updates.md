@@ -1,9 +1,11 @@
 # Over-the-air updates
 
 Beta serves the JavaScript of its release to the native builds that point at it, signed by main's CI
-([ADR 0041](../adr/0041-over-the-air-updates-signed-by-main.md)). A phone asks at each launch, keeps
-running what it has, downloads a newer update in the background and runs it from its next launch.
-Previews and dev instances serve no updates.
+([ADR 0041](../adr/0041-over-the-air-updates-signed-by-main.md)). A phone asks at each launch and
+when it comes back on screen after 30 minutes, keeps running what it has, downloads a newer update in
+the background and runs it from its next launch, or when it leaves the Übersicht for the background
+([ADR 0044](../adr/0044-updates-run-when-the-app-leaves-its-first-screen.md)). Previews and dev
+instances serve no updates.
 
 ## When an update misbehaves
 
@@ -17,12 +19,13 @@ sync until the next release.
 ssh srv-2 sudo -n fleet console studienbuch-beta updates roll-back
 ```
 
-From then on beta answers every launch with the release's signed rollBackToEmbedded directive. A phone
-that launches drops this release's update and every older one, and from its next launch runs the
+From then on beta answers every check with the release's signed rollBackToEmbedded directive. A phone
+that launches, or comes back on screen after 30 minutes, drops this release's update and every older
+one, and from its next launch, or when it leaves the Übersicht for the background, runs the
 JavaScript its store build was installed with. Its data stays: only the code changes.
 
 - `updates status` says whether phones get the update or the rollback.
-- `updates resume` serves the update again, to phones that haven't launched since the rollback. A
+- `updates resume` serves the update again, to phones that haven't checked since the rollback. A
   phone that already rolled back takes no update older than the directive, so it waits for the next
   release.
 - The next deploy of beta ends the rollback by itself, because the row names the revision it rolled
@@ -37,7 +40,7 @@ update they run, and so is its directive. A release that changes the native fing
 old builds "no update", so a bad update stays on them until testers install the new build. In both
 cases roll the update back first.
 
-Check it worked from the server's log: each launch logs `GET /api/updates/manifest` with its status,
+Check it worked from the server's log: each check logs `GET /api/updates/manifest` with its status,
 and nothing about the phone. While every app change also makes new store builds, a TestFlight or
 Play build of the bad release embeds the same code, and the directive changes nothing on it: only a
 revert helps there.

@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Access } from "@stu/api/Access";
 import { Accounts } from "@stu/api/Accounts";
+import { Demo } from "@stu/api/Demo";
 import { RecoveryCode } from "@stu/e2ee";
 import { TestCrypto } from "@stu/e2ee/testing";
 import { Ports } from "@stu/sync/client";
@@ -1755,24 +1756,39 @@ describe("Account", () => {
     },
   );
 
-  it.effect("says the server failed rather than that the device is offline", () =>
-    Effect.gen(function* () {
-      const reasonFor = (error: AuthApi.Refused | AuthApi.Unreachable | AuthApi.ServerFailed) =>
-        Effect.flip(Account.signIn("lena@example.org", "lange-genug-123", false)).pipe(
+  it.effect(
+    "says the server failed rather than that the device is offline, or locked the account",
+    () =>
+      Effect.gen(function* () {
+        const reasonFor = (error: AuthApi.Refused | AuthApi.Unreachable | AuthApi.ServerFailed) =>
+          Effect.flip(Account.signIn("lena@example.org", "lange-genug-123", false)).pipe(
+            Effect.map((problem) => problem.reason),
+            Effect.provide(
+              Layer.merge(store, AuthApiTesting.layer({ signIn: () => Effect.fail(error) })),
+            ),
+          );
+
+        // Persona sign-in answers a lock with its own error, as an RPC does.
+        const persona = Effect.flip(Account.signInAsPersona("tom", false)).pipe(
           Effect.map((problem) => problem.reason),
           Effect.provide(
-            Layer.merge(store, AuthApiTesting.layer({ signIn: () => Effect.fail(error) })),
+            Layer.merge(
+              store,
+              AuthApiTesting.layer({ personaSignIn: () => Effect.fail(Demo.Locked.make()) }),
+            ),
           ),
         );
 
-      assert.deepStrictEqual(
-        [
-          yield* reasonFor(AuthApi.Unreachable.make({ cause: "offline" })),
-          yield* reasonFor(AuthApi.ServerFailed.make({ cause: "HTTP 502" })),
-        ],
-        ["offline", "server-error"],
-      );
-    }),
+        assert.deepStrictEqual(
+          [
+            yield* reasonFor(AuthApi.Unreachable.make({ cause: "offline" })),
+            yield* reasonFor(AuthApi.ServerFailed.make({ cause: "HTTP 502" })),
+            yield* reasonFor(AuthApi.Refused.make({ status: 403, code: Accounts.locked })),
+            yield* persona,
+          ],
+          ["offline", "server-error", "account-locked", "account-locked"],
+        );
+      }),
   );
 
   // The gates read this. An ended session keeps the tabs and the way back to "Anmelden"; a device

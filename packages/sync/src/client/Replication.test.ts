@@ -377,7 +377,10 @@ describe("SyncClient.replicate", () => {
 
         const server = Scripted.scripted({
           push: [() => Effect.fail(Protocol.ClientUnknown.make()), Scripted.applyAll],
-          pull: [Scripted.page({ lastMutationId: 1 })],
+          pull: [
+            () => Effect.fail(Protocol.ClientUnknown.make()),
+            Scripted.page({ lastMutationId: 1 }),
+          ],
         });
 
         expect(yield* sync.replicate(server.remote), driver).toBe("idle");
@@ -615,6 +618,12 @@ const courseOf = (command: Command.Any) =>
     ? command.args.course
     : undefined;
 
+/** A choice of a course the school doesn't offer, as a forged push carries it. */
+const forged = { notebook: "nb-lena", school: "igs", course: "gone" };
+
+/** The device's waiting commands as a push sends them. */
+const sent = Effect.map(Outbox.pending, (pending) => pending.map(Outbox.asMutate));
+
 /** Applies every command as a server that counts 9 commands under the client id. */
 const ahead: Scripted.PushAnswer = (request) =>
   Effect.succeed({
@@ -733,6 +742,7 @@ describe("SyncClient.replicate client ids", () => {
                 outcomes: [Protocol.Forgotten.make({ mutationId: 1 })],
               }),
             () => Effect.fail(Protocol.ClientUnknown.make()),
+            () => Effect.fail(Protocol.ClientUnknown.make()),
             Scripted.applyAll,
           ],
           pull: [
@@ -749,14 +759,18 @@ describe("SyncClient.replicate client ids", () => {
               lastMutationId: 2,
               forgotten: { through: 1, before },
             }),
+            Scripted.page({ spaces: Scripted.listed(2), lastMutationId: 2 }),
+            Scripted.page({ spaces: Scripted.listed(2), lastMutationId: 2 }),
             Scripted.page({ spaces: Scripted.listed(2), lastMutationId: 1 }),
           ],
         });
 
+        // The pull after the first `ClientUnknown` tells how far the server counts, and the next
+        // pass compares #2 again up to there.
         expect(yield* sync.replicate(server.remote), driver).toBe("idle");
-        expect(server.pushes.map(Scripted.ids), driver).toEqual([[1, 2], [2], [1]]);
-        expect(server.pushes[2]?.clientId, driver).not.toBe(clientId);
-        expect(server.pushes[2]?.commands.map(courseOf), driver).toEqual(["de"]);
+        expect(server.pushes.map(Scripted.ids), driver).toEqual([[1, 2], [2], [2], [1]]);
+        expect(server.pushes[3]?.clientId, driver).not.toBe(clientId);
+        expect(server.pushes[3]?.commands.map(courseOf), driver).toEqual(["de"]);
         expect(yield* mine.confirmed, driver).toBeUndefined();
       }),
     ),
@@ -1018,6 +1032,197 @@ describe("SyncClient.replicate client ids", () => {
           expect((yield* Outbox.meta).clientId, driver).not.toBe(clientId);
         }),
       ),
+  );
+
+  it.effect(
+    "a command the server applied after one it holds as another's settles, and only that one goes again",
+    () =>
+      onEachDevice((driver) =>
+        Effect.gen(function* () {
+          const sync = yield* SyncClient.Service;
+          yield* enrolled;
+          const handles = [yield* choose("ma"), yield* choose("de")];
+          const { clientId } = yield* Outbox.meta;
+          const [first, second] = yield* sent;
+
+          if (first === undefined || second === undefined) return yield* Effect.die("No commands");
+          const reason = yield* encodeReason(Notes.NotOffered.make({ course: "gone" }));
+
+          // A push carried a forged #1, which the server refused, and the device's #2, which it
+          // applied. Its answer never arrived, and the device's #1 is another command than the
+          // server's.
+          const server = Scripted.logged();
+
+          server.hold(clientId, {
+            command: { ...first, args: forged },
+            outcome: Protocol.Rejected.make({ mutationId: 1, reason }),
+          });
+
+          server.hold(clientId, {
+            command: second,
+            outcome: Protocol.Applied.make({ mutationId: 2 }),
+          });
+
+          expect(yield* sync.replicate(server.remote), driver).toBe("idle");
+          expect(server.applied().map(courseOf), driver).toEqual(["de", "ma"]);
+          expect(server.pushes.at(-1)?.clientId, driver).not.toBe(clientId);
+          expect(server.pushes.at(-1)?.commands.map(courseOf), driver).toEqual(["ma"]);
+
+          expect(
+            yield* Effect.forEach(handles, (each) => each.confirmed, { concurrency: 1 }),
+            driver,
+          ).toEqual([undefined, undefined]);
+
+          expect(yield* Outbox.pending, driver).toEqual([]);
+        }),
+      ),
+  );
+
+  it.effect("a command the server applied settles though one push of it arrived altered", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* enrolled;
+        const handle = yield* choose("ma");
+        const { clientId } = yield* Outbox.meta;
+        const [first] = yield* sent;
+
+        if (first === undefined) return yield* Effect.die("No command");
+
+        // The server applied #1, and the device lost the answer. The first push of it again
+        // arrives with other arguments, which the server takes for another command under #1.
+        const server = Scripted.logged();
+        server.hold(clientId, {
+          command: first,
+          outcome: Protocol.Applied.make({ mutationId: 1 }),
+        });
+
+        const remote: Replication.Remote = {
+          ...server.remote,
+          push: (request) =>
+            server.remote.push(
+              server.pushes.length > 0
+                ? request
+                : {
+                    ...request,
+                    commands: request.commands.map((command) =>
+                      command._tag === "Mutate" ? { ...command, args: forged } : command,
+                    ),
+                  },
+            ),
+        };
+
+        expect(yield* sync.replicate(remote), driver).toBe("idle");
+        expect(server.applied().map(courseOf), driver).toEqual(["ma"]);
+        expect((yield* Outbox.meta).clientId, driver).toBe(clientId);
+        expect(yield* handle.confirmed, driver).toBeUndefined();
+        expect(yield* Outbox.pending, driver).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("an altered push after a batch the server answered gets a second look too", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* enrolled;
+        const made = Replication.pushBatch + 1;
+
+        for (let index = 0; index < made; index++) yield* choose(index % 2 === 0 ? "ma" : "de");
+        const { clientId } = yield* Outbox.meta;
+        const server = Scripted.logged();
+
+        // The server applied every one, and the device lost the answers. The push of the last
+        // one alone, after a full batch the server answered, arrives altered once.
+        for (const command of yield* sent) {
+          server.hold(clientId, {
+            command,
+            outcome: Protocol.Applied.make({ mutationId: command.mutationId }),
+          });
+        }
+
+        let altered = false;
+
+        const remote: Replication.Remote = {
+          ...server.remote,
+          push: (request) => {
+            if (altered || request.commands[0]?.mutationId !== made) {
+              return server.remote.push(request);
+            }
+
+            altered = true;
+
+            return server.remote.push({
+              ...request,
+              commands: request.commands.map((command) =>
+                command._tag === "Mutate" ? { ...command, args: forged } : command,
+              ),
+            });
+          },
+        };
+
+        expect(yield* sync.replicate(remote), driver).toBe("idle");
+        expect(server.applied(), driver).toHaveLength(made);
+        expect((yield* Outbox.meta).clientId, driver).toBe(clientId);
+      }),
+    ),
+  );
+
+  it.effect(
+    "a command the server holds as another's goes again, however the rounds after its refusal end",
+    () => {
+      const disconnect: Scripted.PushAnswer = () => Effect.fail(Replication.Disconnected.make());
+
+      // Which pushes after the first two, refused with `ClientUnknown`, end their round early.
+      const cases: ReadonlyArray<ReadonlyMap<number, Scripted.PushAnswer>> = [
+        new Map([[3, Scripted.retryFirst]]),
+        new Map([
+          [3, Scripted.retryFirst],
+          [4, Scripted.retryFirst],
+        ]),
+        new Map([
+          [3, disconnect],
+          [4, Scripted.retryFirst],
+        ]),
+      ];
+
+      return Effect.forEach(
+        cases,
+        (early, index) =>
+          onEachDevice((driver) =>
+            Effect.gen(function* () {
+              const sync = yield* SyncClient.Service;
+              yield* enrolled;
+              yield* choose("ma");
+              yield* choose("de");
+              const { clientId } = yield* Outbox.meta;
+              const [first] = yield* sent;
+
+              if (first === undefined) return yield* Effect.die("No command");
+              const reason = yield* encodeReason(Notes.NotOffered.make({ course: "gone" }));
+              const server = Scripted.logged();
+
+              server.hold(clientId, {
+                command: { ...first, args: forged },
+                outcome: Protocol.Rejected.make({ mutationId: 1, reason }),
+              });
+
+              let pushes = 0;
+
+              const remote: Replication.Remote = {
+                ...server.remote,
+                push: (request) => (early.get(++pushes) ?? server.remote.push)(request),
+              };
+
+              for (let round = 0; round < 4; round++) yield* Effect.exit(sync.replicate(remote));
+
+              expect(server.applied().map(courseOf), `${driver} ${index}`).toEqual(["ma", "de"]);
+              expect(yield* SyncClient.refusals.run(), `${driver} ${index}`).toEqual([]);
+            }),
+          ),
+        { concurrency: 1, discard: true },
+      );
+    },
   );
 
   it.effect("a push that moves nothing ends the round", () =>

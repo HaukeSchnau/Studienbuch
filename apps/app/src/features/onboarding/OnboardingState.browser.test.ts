@@ -1,5 +1,6 @@
 import { assert, it, vi } from "@effect/vitest";
 import { Course, Enrollment, Notebook, NotebookProfile, SchoolClass } from "@stu/core";
+import { Sync } from "@stu/sync";
 import { SyncClient } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -8,6 +9,7 @@ import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
@@ -26,7 +28,7 @@ const lena = Schema.decodeSync(NotebookProfile.DisplayName)("Lena");
 
 const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
-/** Lena chose Kunst in the first Halbjahr. Both halves offer Mathe to grade 9, and Kunst or Musik. */
+/** The notebook and its school, pulled. Lena chose Kunst in the first Halbjahr. Both halves offer Mathe to grade 9, and Kunst or Musik. */
 const seed = Effect.gen(function* () {
   yield* Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true));
   const sql = yield* SqlClient.SqlClient;
@@ -73,11 +75,12 @@ const seed = Effect.gen(function* () {
       values (${space}, ${table}, ${id}, 1, ${json(data)})
     `;
   }
-
-  yield* Effect.flatMap(SyncClient.Service, (sync) =>
-    sync.mutate(NotebookProfile.set, { notebook, displayName: lena, adult: false }),
-  );
 });
+
+/** Lena's name, written on this device. */
+const named = Effect.flatMap(SyncClient.Service, (sync) =>
+  sync.mutate(NotebookProfile.set, { notebook, displayName: lena, adult: false }),
+);
 
 it("drops a draft given for another term, keeping name and age only for an unfinished first start", () => {
   const winter: OnboardingState.Draft = {
@@ -106,6 +109,82 @@ it("drops a draft given for another term, keeping name and age only for an unfin
   );
 });
 
+/** Lena's engine, signed in on a public computer, so it keeps its data in memory. */
+const engine = Effect.gen(function* () {
+  const registry = AtomRegistry.make();
+  yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+  yield* AtomRegistry.getResult(
+    registry,
+    Atom.runtime(AccountEngine.device).atom(
+      Effect.flatMap(SessionStore.Service, (store) =>
+        store.signedIn({ accountId, token: Redacted.make("token"), demo: false }, true),
+      ),
+    ),
+  );
+
+  const runtime = Atom.runtime(AccountEngine.app(accountId));
+  registry.mount(runtime);
+
+  const onEngine = <A, E>(effect: Effect.Effect<A, E, SyncClient.Service | SqlClient.SqlClient>) =>
+    AtomRegistry.getResult(registry, runtime.atom(effect), { suspendOnWaiting: true });
+
+  return { registry, onEngine };
+});
+
+// A card sign-in can open the notebook's key before the first pull lands, or pull the notebook
+// before its key opens it. Until the device holds its rows open, it can't tell the first start
+// whether the student has a school and a name.
+it.effect("waits until the device can tell whether the student has a school and a name", () =>
+  Effect.gen(function* () {
+    const { onEngine } = yield* engine;
+
+    // A new atom each time, as the registry keeps an atom's first result.
+    const held = () => onEngine(Effect.map(OnboardingState.query.run(), (now) => now._tag));
+
+    const sql = <A>(statement: (sql: SqlClient.SqlClient) => Effect.Effect<A, SqlError.SqlError>) =>
+      onEngine(Effect.flatMap(SqlClient.SqlClient, statement));
+
+    yield* onEngine(Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true)));
+    const beforePull = yield* held();
+
+    // A pull listed no spaces: the account has no school yet.
+    yield* sql((sql) => sql`update sync_meta set sync_epoch = 'epoch' where id = 1`);
+    const noSpaces = yield* held();
+
+    // The first page lists the notebook before it brings its rows.
+    yield* sql(
+      (sql) =>
+        sql`insert into sync_space (id, kind, role) values (${notebook}, 'notebook', 'owner')`,
+    );
+    const listed = yield* held();
+
+    yield* sql((sql) => sql`delete from sync_space`);
+    yield* onEngine(seed);
+    const pulled = yield* held();
+
+    yield* sql(
+      (sql) => sql`
+        insert into sync_sealed_row (space, id, version, tbl, envelope, ct)
+        values (${notebook}, ${Sync.idIn(NotebookProfile.Row, notebook)}, 1, null, ${"{}"},
+          ${new Uint8Array(16)})
+      `,
+    );
+    const sealed = yield* held();
+
+    assert.deepStrictEqual(
+      { beforePull, noSpaces, listed, pulled, sealed },
+      {
+        beforePull: "Waiting",
+        noSpaces: "NoSchool",
+        listed: "Waiting",
+        pulled: "Ready",
+        sealed: "Waiting",
+      },
+    );
+  }).pipe(Effect.scoped),
+);
+
 const termOf = (reading: Onboarding.Reading) =>
   reading._tag === "Ready" ? Option.getOrUndefined(reading.snapshot.term) : undefined;
 
@@ -118,27 +197,9 @@ it.effect(
       vi.setSystemTime(Date.UTC(2027, 0, 31, 22, 59, 59, 500));
       yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
 
-      const registry = AtomRegistry.make();
-      yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+      const { registry, onEngine } = yield* engine;
 
-      // Signed in on a public computer, so the engine keeps its data in memory.
-      yield* AtomRegistry.getResult(
-        registry,
-        Atom.runtime(AccountEngine.device).atom(
-          Effect.flatMap(SessionStore.Service, (store) =>
-            store.signedIn({ accountId, token: Redacted.make("token"), demo: false }, true),
-          ),
-        ),
-      );
-
-      const runtime = Atom.runtime(AccountEngine.app(accountId));
-      registry.mount(runtime);
-
-      const onEngine = <A, E>(
-        effect: Effect.Effect<A, E, SyncClient.Service | SqlClient.SqlClient>,
-      ) => AtomRegistry.getResult(registry, runtime.atom(effect), { suspendOnWaiting: true });
-
-      yield* onEngine(seed);
+      yield* onEngine(Effect.andThen(seed, named));
 
       const reading = OnboardingState.reading(accountId);
       registry.mount(reading);

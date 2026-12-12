@@ -10,10 +10,13 @@ import { Signing } from "./Signing.ts";
 
 export * as UpdatesTesting from "./UpdatesTesting.ts";
 
-/** An export as `expo export --platform ios --platform android` lays it out, with one shared asset. */
+/**
+ * An export as `expo export --platform ios --platform android` lays it out, with one shared asset.
+ * The bundles repeat themselves, as bytecode does, so Brotli shrinks them; the assets are too short.
+ */
 export const exportFiles = {
-  "_expo/static/js/ios/index-1a2b.hbc": "ios bytecode",
-  "_expo/static/js/android/index-3c4d.hbc": "android bytecode",
+  "_expo/static/js/ios/index-1a2b.hbc": "ios bytecode ".repeat(64),
+  "_expo/static/js/android/index-3c4d.hbc": "android bytecode ".repeat(64),
   "assets/0a328cd9c1afd0afe8e3b1ec5165b1b4": "a png",
   "assets/d1ea1496f9057eb392d5bbf3732a61b7": "a font",
   "metadata.json": JSON.stringify({
