@@ -581,6 +581,10 @@ export const admitKept = Effect.fn("AccessCodes.admitKept")(function* (school: S
     admitted++;
   }
 
+  // A mark left on a reservation the codes may spend again would admit its account later, through
+  // `admitPending` or another exit's cancel.
+  yield* sql`update access_reservation r set pending_account = null where ${pending}`;
+
   if (admitted > 0) {
     yield* Effect.logInfo("A cancelled exit admitted sign-ups confirmed during it").pipe(
       Effect.annotateLogs({ school, admitted }),
