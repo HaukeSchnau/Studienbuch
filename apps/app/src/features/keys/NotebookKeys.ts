@@ -138,6 +138,7 @@ export const Reason = Schema.Literals([
   "not-this-card",
   "not-stored",
   "not-staged",
+  "keys-missing",
 ]);
 
 export type Reason = typeof Reason.Type;
@@ -170,6 +171,8 @@ export const sentence: Record<Reason, string> = {
     "Dieses Gerät konnte das gerade nicht speichern oder lesen. Versuch es noch einmal.",
   "not-staged":
     "Diese Notfallkarte gilt noch nicht. Erstell sie noch einmal, deine alte gilt so lange weiter.",
+  "keys-missing":
+    "Dein Notizbuch kann hier gerade keinen neuen Schlüssel bekommen, weil ältere Schlüssel noch nicht angekommen sind. Versuch es gleich noch einmal.",
 };
 
 const problem = (reason: Reason) => Problem.make({ reason });
@@ -534,7 +537,7 @@ export const removeRenewing = <E, R>(
       if (Option.isNone(keys)) return yield* problem("stale");
       const built = yield* nextKey(keys.value, state, dropped);
 
-      if (Option.isNone(built)) return yield* problem("stale");
+      if (Option.isNone(built)) return yield* problem("keys-missing");
 
       yield* send(built.value.rotation);
       yield* install(built.value);

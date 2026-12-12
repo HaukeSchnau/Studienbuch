@@ -68,17 +68,32 @@ const stored = Atom.family((accountId: string) =>
 );
 
 /**
- * Every way in as the server lists it, and when it answered, read again when the device comes back
- * online, so a removal whose answer was lost shows what happened.
+ * Every way in as the server lists it, read after this device sent its own wrapper, so a renewal
+ * built from the list keeps it, as after "Kurz bestätigen" replaced its session (`devicesOnly`
+ * where the notebook is locked or behind here). It reads again when the device comes back online,
+ * so a removal whose answer was lost shows what happened, and when the key status changes.
  */
 export const listed = Atom.family((accountId: string) =>
   runtime(accountId).atom((get) => {
     get(KeysState.connected(accountId));
+    // Again once the notebook opens here, as after a passkey sign-in, which unlocks a moment later.
+    get(KeysState.status(accountId));
 
-    return Effect.all(
-      { list: Effect.flatMap(WaysInServer.Service, (server) => server.list), at: DateTime.now },
-      { concurrency: 1 },
-    ).pipe(Effect.provide(waysInServer));
+    return Effect.gen(function* () {
+      const devicesOnly = yield* NotebookKeys.ownWrapperNow.pipe(
+        Effect.as(false),
+        Effect.catchTags({
+          "NotebookKeys.Problem": (problem) =>
+            problem.reason === "locked" || problem.reason === "stale"
+              ? Effect.succeed(true)
+              : Effect.fail(problem),
+        }),
+      );
+
+      const list = yield* Effect.flatMap(WaysInServer.Service, (server) => server.list);
+
+      return { list, at: yield* DateTime.now, devicesOnly };
+    }).pipe(Effect.provide(waysInServer));
   }),
 );
 
@@ -86,6 +101,8 @@ export const listed = Atom.family((accountId: string) =>
 export interface Shown {
   readonly list: Api.List;
   readonly rows: WaysIn.Rows;
+  /** The notebook is locked or behind here, so this device removes devices only. */
+  readonly devicesOnly: boolean;
 }
 
 /** The ways in as rows (`WaysIn.rows`), this device first. */
@@ -101,29 +118,12 @@ export const shown = Atom.family((accountId: string) =>
       bySession: (session) => Option.fromNullishOr(names.get(DeviceName.idOf(session))),
     };
 
-    return AsyncResult.map(get(listed(accountId)), ({ list, at }): Shown => ({
+    return AsyncResult.map(get(listed(accountId)), ({ list, at, devicesOnly }): Shown => ({
       list,
       rows: WaysIn.rows(list, byName, at),
+      devicesOnly,
     }));
   }),
-);
-
-/**
- * What the review step does before it reads the list: this device sends its own wrapper, so a
- * renewal built from the list keeps it, as after "Kurz bestätigen" replaced its session. Answers
- * whether the notebook is locked here, which removes devices only. A refresh does it again.
- */
-export const prepared = Atom.family((accountId: string) =>
-  runtime(accountId).atom((get) =>
-    NotebookKeys.ownWrapperNow.pipe(
-      Effect.as(false),
-      Effect.catchTags({
-        "NotebookKeys.Problem": (problem) =>
-          problem.reason === "locked" ? Effect.succeed(true) : Effect.fail(problem),
-      }),
-      Effect.ensuring(Effect.sync(() => get.refresh(listed(accountId)))),
-    ),
-  ),
 );
 
 /** A removal as a screen asks for it: with `renew`, this device renews its key in the same call. */
@@ -163,13 +163,6 @@ export const remove = Atom.family((accountId: string) =>
       ),
     );
   }),
-);
-
-/** Whether this device's notebook is locked, so it removes devices only. */
-export const locked = Atom.family((accountId: string) =>
-  Atom.make((get) =>
-    Option.contains(NotebookKeys.unlocked(get(KeysState.status(accountId))), false),
-  ),
 );
 
 /** Whether the device holds the notebook's key, false while that loads. */
