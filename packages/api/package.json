@@ -21,5 +21,8 @@
   "dependencies": {
     "@stu/e2ee": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:"
   }
 }
