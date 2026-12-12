@@ -3,6 +3,7 @@ import { DateText } from "@stu/core";
 import { HomeworkPanel } from "@stu/domain-ui/homework/HomeworkPanel";
 import { AgendaCard } from "@stu/domain-ui/timetable/AgendaCard";
 import { Arrive } from "@stu/ui/Arrive";
+import { Link } from "@stu/ui/Link";
 import { Pill } from "@stu/ui/Pill";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -10,6 +11,7 @@ import * as Option from "effect/Option";
 import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
+import { Banner } from "../../ui/Banner.tsx";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { AbsenceOverview } from "../absences/AbsenceOverview.tsx";
 import { HomeworkRefusals } from "../homework/HomeworkRefusals.tsx";
@@ -17,6 +19,7 @@ import { HomeworkRoutes } from "../homework/HomeworkRoutes.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
+import type { NotebookSchool } from "../device-status/NotebookSchool.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { TimetableRoutes } from "../timetable/TimetableRoutes.ts";
 import { OverviewState } from "./OverviewState.ts";
@@ -34,6 +37,7 @@ export function OverviewScreen() {
   });
 }
 
+/** Once the school has given notice, a banner above names the day Studienbuch ends there. */
 function AccountOverview({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
   const refresh = DeviceStatus.useRefresh(accountId);
@@ -46,67 +50,83 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
     return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
   }
 
-  const { name, today, locked, readable, offline, reading, panel, agenda } = overview.value;
+  const { name, today, locked, readable, offline, reading, panel, agenda, ending } = overview.value;
   const card = Option.getOrUndefined(agenda)?.card;
 
   const setDone = (id: string, done: boolean) =>
     Option.map(panel, ({ notebook }) => toggle({ notebook, id, doneOn: done ? today : undefined }));
 
+  const notice = Option.map(ending, (end) => ({
+    text: endingText(end),
+    action: <Link label="Einträge sichern" onPress={() => router.navigate("/profil")} />,
+  }));
+
   return (
-    <HeroScreen
-      title={Option.match(name, { onNone: () => "Moin!", onSome: (first) => `Moin, ${first}!` })}
-      underline
-      subtitle={Option.match(agenda, {
-        onNone: () => DateText.long(today),
-        onSome: ({ heading }) => heading,
-      })}
-      status={<OfflineChip offline={offline} />}
-      refresh={refresh}
-      aside={
-        <Pill label="Profil" icon="person" iconOnly onPress={() => router.navigate("/profil")} />
-      }
-      footer={{
-        color: color.panelFold,
-        children: (
-          <Arrive delay={220} style={styles.grow}>
-            <HomeworkPanel
-              items={Option.getOrUndefined(panel)?.items}
-              locked={locked}
-              onToggle={setDone}
-              onOpen={(id) => router.push(HomeworkRoutes.detail(id))}
-              onAll={() => router.push(HomeworkRoutes.list)}
-              onAdd={readable ? () => router.push(HomeworkRoutes.add) : undefined}
-              style={styles.grow}
-            />
-          </Arrive>
-        ),
-      }}
-    >
-      <Arrive delay={110} style={styles.band}>
-        {card === undefined ? null : (
-          <AgendaCard
-            items={card.items}
-            notice={card.notice}
-            stand={Option.getOrUndefined(agenda)?.stand}
-            onOpen={(id) => router.push(TimetableRoutes.lesson(id))}
-          />
-        )}
-        {Option.match(reading, {
-          onNone: () => null,
-          onSome: (reading) => (
-            <HomeworkRefusals
-              accountId={accountId}
-              reading={reading}
-              readable={readable}
-              today={today}
-            />
-          ),
+    <Banner notice={Option.getOrUndefined(notice)}>
+      <HeroScreen
+        title={Option.match(name, { onNone: () => "Moin!", onSome: (first) => `Moin, ${first}!` })}
+        underline
+        subtitle={Option.match(agenda, {
+          onNone: () => DateText.long(today),
+          onSome: ({ heading }) => heading,
         })}
-        <AbsenceOverview accountId={accountId} />
-      </Arrive>
-    </HeroScreen>
+        status={<OfflineChip offline={offline} />}
+        refresh={refresh}
+        aside={
+          <Pill label="Profil" icon="person" iconOnly onPress={() => router.navigate("/profil")} />
+        }
+        footer={{
+          color: color.panelFold,
+          children: (
+            <Arrive delay={220} style={styles.grow}>
+              <HomeworkPanel
+                items={Option.getOrUndefined(panel)?.items}
+                locked={locked}
+                onToggle={setDone}
+                onOpen={(id) => router.push(HomeworkRoutes.detail(id))}
+                onAll={() => router.push(HomeworkRoutes.list)}
+                onAdd={readable ? () => router.push(HomeworkRoutes.add) : undefined}
+                style={styles.grow}
+              />
+            </Arrive>
+          ),
+        }}
+      >
+        <Arrive delay={110} style={styles.band}>
+          {card === undefined ? null : (
+            <AgendaCard
+              items={card.items}
+              notice={card.notice}
+              stand={Option.getOrUndefined(agenda)?.stand}
+              onOpen={(id) => router.push(TimetableRoutes.lesson(id))}
+            />
+          )}
+          {Option.match(reading, {
+            onNone: () => null,
+            onSome: (reading) => (
+              <HomeworkRefusals
+                accountId={accountId}
+                reading={reading}
+                readable={readable}
+                today={today}
+              />
+            ),
+          })}
+          <AbsenceOverview accountId={accountId} />
+        </Arrive>
+      </HeroScreen>
+    </Banner>
   );
 }
+
+/**
+ * The banner's words. Past the day the device keeps the entries until it next reaches the server,
+ * which then deletes them here.
+ */
+const endingText = ({ endsOn, passed }: NotebookSchool.Ending) =>
+  passed
+    ? "Studienbuch ist an deiner Schule beendet. Sichere deine Einträge jetzt: Beim nächsten Abgleich werden sie von diesem Gerät gelöscht."
+    : `Studienbuch endet an deiner Schule am ${DateText.formal(endsOn)}. Sichere vorher deine Einträge.`;
 
 const styles = StyleSheet.create({
   blank: { flex: 1 },

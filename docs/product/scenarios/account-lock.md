@@ -43,7 +43,7 @@ Then both devices list the homework entry written during the lock
 | An unlock for a way the account lacks fails                  | `AccountsCommand.test.ts`: "removes the device a student names …, locks, unlocks for one way in, and locks every way again"                                                                                                    |
 | No inactivity deletion while locked, 30 days after an unlock | `InactiveAccounts.test.ts`: "a lock holds the deletion, and an unlock, full or to one way, gives 30 days"                                                                                                                      |
 | A password reset stays open during the lock                  | None yet                                                                                                                                                                                                                       |
-| Entries written during the lock arrive after                 | None yet: checked by hand on a dev instance on 12.12.2026 (below)                                                                                                                                                              |
+| Entries written during the lock arrive after                 | `NotebookKeys.test.ts` (app): "a card sign-in on a device behind a renewal elsewhere opens the newest key with that card"; checked by hand on a dev instance on 12.12.2026 (below)                                             |
 
 No E2E test implements this contract. `apps/e2e` reaches the server only through the `Dev` RPCs,
 and locking and unlocking are console commands, which a preview's CI run can't call. An E2E test
@@ -52,7 +52,11 @@ needs a `Dev` RPC that locks and unlocks the caller's own run account.
 Checked by hand on a dev instance on 12.12.2026, on the web: the demo persona Lena locked, device
 A showed the expired sign-in and its entries, took a homework entry, refused the persona's sign-in
 with the locked sentence, `unlock --only password` refused because the persona has no password,
-and after `accounts unlock` devices A and B both listed the entry.
+and after `accounts unlock` devices A and B both listed the entry. A persona's key never renews,
+so the renewal the lock makes due was checked with a card-only account the same day: after the
+unlock, web device A signed in with the card and renewed, then the second device (web B, and a
+Pixel 8) signed in with the card, opened the new key without a second entry and sent the homework
+it wrote offline to A.
 
 ## State
 

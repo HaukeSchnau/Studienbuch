@@ -1075,6 +1075,65 @@ describe("NotebookKeys", () => {
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
+  // QA 12.12. (e), F1: an operator's lock ends every session. The device that signs in with the
+  // card second holds the generation the first one renewed past, and no seal of its own reaches it.
+  it.effect(
+    "a card sign-in on a device behind a renewal elsewhere opens the newest key with that card",
+    () =>
+      Effect.gen(function* () {
+        const server = yield* fakeServer;
+        const phone = yield* device(server);
+        const laptop = yield* device(server);
+
+        yield* phone.run(NotebookKeys.status);
+        const text = Redacted.value(yield* phone.run(createCard));
+        const code = yield* NotebookKeys.typedCard(text);
+        yield* laptop.run(NotebookKeys.unlockWithCode(text));
+        yield* laptop.run(NotebookKeys.reconcile);
+
+        const { wrappers } = yield* Ref.get(server.stored);
+
+        yield* Ref.set(
+          server.unbound,
+          wrappers.flatMap(({ statement }) =>
+            statement.kind === Wrapper.kindByte.device ? [statement.id] : [],
+          ),
+        );
+
+        yield* Ref.set(server.due, true);
+
+        for (const each of [laptop, phone]) {
+          yield* Ref.set(each.serverSession, yield* server.signIn);
+        }
+
+        yield* laptop.run(typed(code));
+        yield* laptop.run(NotebookKeys.reconcile);
+        const settled = yield* phone.run(typed(code));
+        const stands = yield* phone.run(NotebookKeys.reconcile);
+        const { records } = yield* Ref.get(server.stored);
+        const newest = records.at(-1);
+        const last = (yield* Ref.get(phone.unlocked)).at(-1);
+
+        assert.deepStrictEqual(
+          {
+            generations: records.map((record) => record.generation),
+            status: settled.status._tag,
+            card: settled.card,
+            holdsNewest:
+              last !== undefined && newest !== undefined && AccountKey.matches(last, newest),
+            stands,
+          },
+          {
+            generations: [0, 1],
+            status: "Unlocked",
+            card: Option.none(),
+            holdsNewest: true,
+            stands: "current",
+          },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
   // Keys review 12.12., F1: "Kurz bestätigen" whose sign-out of the replaced session failed, or an
   // AUTH_SECRET rotation, leaves the tablet's wrapper bound to a session it no longer uses.
   it.effect(
