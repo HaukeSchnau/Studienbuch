@@ -44,10 +44,10 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
   const list = useLargeText();
   // The shown week and the list's day live in the address: `?kw=2026-W48&tag=2026-11-26`.
   const { kw = "", tag } = useLocalSearchParams<{ kw?: string; tag?: string }>();
-  const screen = useAtomValue(WeekState.screen(accountId)(kw));
+  const screen = useAtomValue(WeekState.screen({ accountId, requested: kw }));
   // The week it opens on stays read while the student browses, so stepping to another week never
   // drops the hero, and the focus on its arrows, for a fresh read.
-  useAtomMount(WeekState.screen(accountId)(""));
+  useAtomMount(WeekState.screen({ accountId, requested: "" }));
 
   const show = (week: string | undefined) => router.setParams({ kw: week, tag: undefined });
   const open = (id: string) => router.push(TimetableRoutes.lesson(id));
