@@ -18,20 +18,31 @@ type Member = "audited" | { readonly pr: number; readonly oldClients: string };
 
 type Requests = RpcGroup.Rpcs<typeof Api.Rpcs>;
 
-/** Each field of an error whose type is a union of string literals, as `<tag>.<field>`. */
+type TagOf<E> = E extends { readonly _tag: infer Tag extends string } ? Tag : never;
+
+/**
+ * Each top-level field of an error whose type is a union of string literals, perhaps optional or
+ * nullable, as `<tag>.<field>`. A literal nested deeper isn't covered.
+ */
 type LiteralField<E> = E extends { readonly _tag: infer Tag extends string }
   ? {
-      [Field in Exclude<keyof E, "_tag"> & string]: E[Field] extends string
-        ? string extends E[Field]
+      [Field in Exclude<keyof E, "_tag"> & string]: Exclude<
+        E[Field],
+        null | undefined
+      > extends string
+        ? string extends Exclude<E[Field], null | undefined>
           ? never
-          : { readonly key: `${Tag}.${Field}`; readonly literals: E[Field] }
+          : {
+              readonly key: `${Tag}.${Field}`;
+              readonly literals: Exclude<E[Field], null | undefined>;
+            }
         : never;
     }[Exclude<keyof E, "_tag"> & string]
   : never;
 
 /**
- * Every error member each RPC can answer, by tag. A member an RPC didn't answer before needs an
- * entry here, or this doesn't compile.
+ * Every error member each RPC can answer, by tag, its middleware's and its stream's included. A
+ * member an RPC didn't answer before needs an entry here, or this doesn't compile.
  */
 export const errors = {
   "Mail.captured": { "Mail.NotCaptured": "audited" },
@@ -136,8 +147,8 @@ export const errors = {
     "WaysIn.LastWayIn": { pr: 327, oldClients: "Never sent: they don't call the WaysIn group." },
   },
 } as const satisfies {
-  readonly [R in Requests as [Rpc.Error<R>] extends [never] ? never : R["_tag"]]: {
-    readonly [Tag in Rpc.Error<R>["_tag"]]: Member;
+  readonly [R in Requests as [Rpc.ErrorExit<R>] extends [never] ? never : R["_tag"]]: {
+    readonly [Tag in TagOf<Rpc.ErrorExit<R>>]: Member;
   };
 };
 
@@ -158,11 +169,11 @@ export const literals = {
     box: "audited",
     removal: {
       pr: 327,
-      oldClients: "Never sent: only `WaysIn.remove` sends it, which they don't call.",
+      oldClients: "Never sent: only the WaysIn group sends it, which they don't call.",
     },
   },
 } as const satisfies {
-  readonly [Field in LiteralField<Rpc.Error<Requests>> as Field["key"]]: {
+  readonly [Field in LiteralField<Rpc.ErrorExit<Requests>> as Field["key"]]: {
     readonly [Literal in Field["literals"]]: Member;
   };
 };

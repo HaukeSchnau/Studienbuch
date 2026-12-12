@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
+import * as Rpc from "effect/rpc/Rpc";
 import * as SchemaAST from "effect/SchemaAST";
 import { Api } from "./Api.ts";
 import { Since } from "./Since.ts";
@@ -25,9 +26,18 @@ const stringLiteral = (ast: SchemaAST.AST) =>
 
 const sorted = (keys: ReadonlyArray<string>) => Arr.sort(keys, Order.String);
 
+type Request = typeof Api.Rpcs.requests extends ReadonlyMap<string, infer R> ? R : never;
+
+/** The failure side of the schema the server encodes an RPC's answer with. */
+const failures = (rpc: Request) => {
+  const exit = Rpc.exitSchema(rpc).ast;
+
+  return SchemaAST.isDeclaration(exit) ? exit.typeParameters[1] : undefined;
+};
+
 /** Each error member an RPC can send, with its string literal fields, read from the schemas. */
-const members = (rpc: { readonly errorSchema: { readonly ast: SchemaAST.AST } }) =>
-  flatten(rpc.errorSchema.ast).flatMap((error) => {
+const members = (rpc: Request) =>
+  flatten(failures(rpc) ?? SchemaAST.never).flatMap((error) => {
     const all = fields(error);
     const tagField = all.find((field) => field.name === "_tag");
     const tags = tagField === undefined ? [] : stringLiteral(tagField.type);
@@ -35,7 +45,10 @@ const members = (rpc: { readonly errorSchema: { readonly ast: SchemaAST.AST } })
     return tags.map((tag) => ({
       tag,
       literalFields: all.flatMap((field) => {
-        const options = flatten(field.type);
+        const options = flatten(field.type).filter(
+          (option) => !SchemaAST.isUndefined(option) && !SchemaAST.isNull(option),
+        );
+
         const literals = options.flatMap(stringLiteral);
 
         return field.name === "_tag" || literals.length !== options.length
