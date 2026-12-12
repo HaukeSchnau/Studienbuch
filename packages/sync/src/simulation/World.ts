@@ -123,8 +123,11 @@ export interface Device {
   readonly unlock: Effect.Effect<Exit.Exit<void, { readonly _tag: string }>>;
   /** Whether the device holds the account's root key. */
   readonly unlocked: Effect.Effect<boolean>;
-  /** The generation of the root key the device holds, `None` without one. */
-  readonly generation: Effect.Effect<Option.Option<number>>;
+  /**
+   * Whether the device holds `keys`' root key. Two renewals of one generation, one of them taken
+   * back by a restore of the server, make two keys, so the generation alone doesn't tell.
+   */
+  readonly holds: (keys: AccountKey.Keys) => Effect.Effect<boolean>;
 }
 
 /** An account's newest keys, and its key records from the first, as the server lists them. */
@@ -542,22 +545,15 @@ const makeDevice = Effect.fnUntraced(function* (
       ),
     ),
     unlocked: Effect.map(Effect.orDie(secrets.get("root-key")), Option.isSome),
-    generation: Effect.gen(function* () {
-      const root = yield* secrets.get("root-key");
+    holds: (keys) =>
+      Effect.map(Effect.orDie(secrets.get("root-key")), (held) => {
+        const want = Redacted.value(keys.rootKey);
 
-      if (Option.isNone(root)) return Option.none<number>();
-
-      const [meta] = yield* sql(
-        Effect.flatMap(
-          SqlClient.SqlClient,
-          (client) => client<{ readonly generation: number }>`
-            select key_generation as generation from sync_meta where id = 1
-          `,
-        ),
-      );
-
-      return Option.some(meta?.generation ?? 0);
-    }).pipe(Effect.orDie),
+        return Option.exists(
+          held,
+          (root) => root.length === want.length && root.every((byte, at) => byte === want[at]),
+        );
+      }),
   };
 
   return device;
@@ -740,8 +736,6 @@ export const make = Effect.gen(function* () {
     /** The server's `LISTEN` loses its connection. */
     loseListen: Effect.asVoid(PubSub.publish(losses, undefined)),
     sessions,
-    /** The generation of the account's newest root key. */
-    generation: (account: Account) => chains.get(account)?.at(-1)?.generation ?? 0,
     /** The account's newest keys and the chain of its key records, oldest first. */
     holding: (account: Account) => holding(account)(),
     /**

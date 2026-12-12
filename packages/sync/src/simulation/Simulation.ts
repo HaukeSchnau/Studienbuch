@@ -759,8 +759,7 @@ export const run = (workload: Workload) =>
     };
 
     /** Whether the device holds the account's newest root key. */
-    const holdsNewest = (on: World.Device) =>
-      Effect.map(on.generation, Option.contains(world.generation(on.account)));
+    const holdsNewest = (on: World.Device) => on.holds(world.holding(on.account).keys);
 
     /** The keys of the commands each device's `confirmed` handles counted as applied. */
     const confirmed = new Map<World.DeviceId, Array<string>>();
