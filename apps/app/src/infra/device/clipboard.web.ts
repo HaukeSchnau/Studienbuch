@@ -1,18 +1,18 @@
 import { useState } from "react";
 
-/** Copies a text to the browser's clipboard, and says whether it did on this screen since it opened. */
+/** Copies a text to the browser's clipboard, and says what the last copy on this screen did. */
 export function useCopy() {
-  const [copied, setCopied] = useState(false);
+  const [outcome, setOutcome] = useState<"copied" | "failed">();
 
   return {
-    copied,
-    // Outside a secure context `navigator.clipboard` is missing, so the copy fails and says nothing.
+    outcome,
+    // Outside a secure context `navigator.clipboard` is missing, so the copy fails.
     copy: (text: string) =>
       void Promise.resolve()
         .then(() => navigator.clipboard.writeText(text))
         .then(
-          () => setCopied(true),
-          () => setCopied(false),
+          () => setOutcome("copied"),
+          () => setOutcome("failed"),
         ),
   };
 }
