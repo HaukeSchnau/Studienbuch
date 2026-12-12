@@ -361,11 +361,14 @@ who asks, in person (Art. 12(6)), and instructs Urbs, which helps it answer with
    device can hold another student's ended session, and its Diagnose shows that account's id.
 3. Run `accounts delete --account <id> --instruction <reference> --by <you>` without `--confirm`,
    and check that the instructing school is among the account's schools. If it isn't, or the id
-   is unknown, ask the school again and delete nothing.
+   is unknown, ask the school again and delete nothing. The command deletes the notebooks at
+   every school it lists, and each school is the controller of its own, so with more than one,
+   delete only once each of them has instructed; record their references in one `--instruction`.
 4. Run it again with `--confirm`. Tell the school's contact that the account is deleted, by the
-   channel [Who is told](#who-is-told-by-when) names, and what stays: copies on devices the account
-   was signed out on, ids in logs until they rotate out after 10 days, and backups until they
-   expire after 35.
+   channel [Who is told](#who-is-told-by-when) names, and what stays: ids in logs until they rotate
+   out after 10 days, backups until they expire after 35, and the copy on each device the account
+   was signed out on, which after a lock is every device. The student removes those by deleting
+   the app, or in a browser the site's data.
 
 ## Evidence without plaintext
 

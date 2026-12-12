@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Sessions } from "../auth/Sessions.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
+import { Jobs } from "../infra/jobs/Jobs.ts";
 import { SchoolExit } from "../school/SchoolExit.ts";
 import { AccountLookup } from "./AccountLookup.ts";
 import { Deletion } from "./Deletion.ts";
@@ -71,7 +72,14 @@ export const run = Effect.fn("InstructedDeletion.run")(function* (
   yield* Deletion.run(account, record).pipe(Effect.provideService(Deletion.Ended, ended));
 
   const sessions = yield* PubSub.takeUpTo(heard, Number.POSITIVE_INFINITY);
-  yield* Sessions.notify(sessions);
+  // The deletion committed, so a failed announcement leaves the sessions to their next check.
+  yield* Sessions.notify(sessions).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("A deletion's ended sessions weren't announced").pipe(
+        Effect.annotateLogs({ sessions: sessions.length, failure: Jobs.failureTag(cause) }),
+      ),
+    ),
+  );
 
   if (!(yield* Ref.get(recorded))) {
     return yield* AccountLookup.UnknownAccount.make({ account: Option.some(account) });

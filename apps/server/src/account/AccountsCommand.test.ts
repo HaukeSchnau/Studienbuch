@@ -460,7 +460,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
           }).toEqual({
             noInstruction: "ShowHelp",
             blankInstruction: "ShowHelp",
-            nobody: "AccessCommand.NobodyNamed",
+            nobody: "ShowHelp",
             unknown: "AccountLookup.UnknownAccount",
             demo: "InstructedDeletion.DemoAccount",
             dryRun: "LockoutsCommand.NotConfirmed",

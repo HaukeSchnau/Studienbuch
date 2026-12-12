@@ -10,7 +10,6 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { LockoutsCommand } from "../auth/LockoutsCommand.ts";
-import { AccessCommand } from "../school/AccessCommand.ts";
 import { AccountLookup } from "./AccountLookup.ts";
 import { AccountReport } from "./AccountReport.ts";
 import { InactiveAccounts } from "./InactiveAccounts.ts";
@@ -39,8 +38,7 @@ const deleteAccount = Effect.fn("AccountsCommand.delete")(
     readonly by: string;
     readonly confirm: boolean;
   }) {
-    const { account, instruction } = options;
-    const by = yield* AccessCommand.operator(options.by);
+    const { account, instruction, by } = options;
     yield* InstructedDeletion.refuseDemo(account);
     const report = yield* AccountReport.of(yield* AccountLookup.byId(account));
 
@@ -69,6 +67,9 @@ const deleteAccount = Effect.fn("AccountsCommand.delete")(
   Effect.provide(CryptoSuite.layer),
 );
 
+/** A text an operator must give, such as a reference or their own name. */
+const given = Schema.Trim.check(Schema.isNonEmpty());
+
 export const command = Command.make("accounts").pipe(
   Command.withDescription(
     "Accounts: their state, their containment in an incident, and their deletion on a school's instruction or after 13 months away",
@@ -87,12 +88,15 @@ export const command = Command.make("accounts").pipe(
           Flag.withDescription("The account's id, as the student's device shows it under Diagnose"),
         ),
         instruction: Flag.String("instruction").pipe(
-          Flag.withSchema(Schema.Trim.check(Schema.isNonEmpty())),
+          Flag.withSchema(given),
           Flag.withDescription(
             "The reference of the school's instruction in Textform, such as its date and file number, never a name or an address. It is recorded",
           ),
         ),
-        by: Flag.String("by").pipe(Flag.withDescription("Who runs it, which is recorded")),
+        by: Flag.String("by").pipe(
+          Flag.withSchema(given),
+          Flag.withDescription("Who runs it, which is recorded"),
+        ),
         confirm: Flag.Boolean("confirm").pipe(
           Flag.withDescription("Goes ahead. Without it, the command only says what it would do"),
           Flag.withDefault(false),
