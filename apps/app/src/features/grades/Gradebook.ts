@@ -341,6 +341,7 @@ export const abitur = (
     : Option.some(
         Abitur.project({
           halbjahre: qualifying.map((book) => ({
+            name: book.name,
             gradeLevel: book.gradeLevel,
             chosen: book.courses.flatMap((course) =>
               course.chosen ? [course.subjectId ?? course.id] : [],
