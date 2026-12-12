@@ -507,9 +507,44 @@ describe.skipIf(Postgres18.socket === null)("A locked account's warning mail", (
   });
 });
 
+/** The line of `accounts inactive` that counts the accounts going within 30 days. */
+const goingSoon = Effect.map(InactiveAccounts.report(30), (lines) =>
+  lines.find((line) => line.startsWith("deleted by"))?.replace(/^deleted by \S+ +/u, ""),
+);
+
+const unlocks = (account: string) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    Effect.map(
+      sql`select 1 from account_unlock where account_id = ${account}`,
+      (rows) => rows.length,
+    ),
+  );
+
 describe.skipIf(Postgres18.socket === null)("An unlock", () => {
   // The live clock: an unlock notes the real day.
   layer(server, { excludeTestServices: true })((it) => {
+    it.effect("is forgotten once the account signs in or syncs on a later day", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* sql`
+          insert into account_activity (account_id, active_on) values ('demo-lena', '2025-06-10')
+          on conflict (account_id) do update set active_on = excluded.active_on
+        `;
+
+        yield* Lockouts.add("demo-lena", "incident-1");
+        yield* Lockouts.unlock("demo-lena");
+        const lifted = yield* unlocks("demo-lena");
+
+        yield* InactiveAccounts.seen("demo-lena");
+
+        expect({ lifted, afterSignIn: yield* unlocks("demo-lena") }).toEqual({
+          lifted: 1,
+          afterSignIn: 0,
+        });
+      }),
+    );
+
     it.effect("a lock holds the deletion, and an unlock, full or to one way, gives 30 days", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -534,12 +569,14 @@ describe.skipIf(Postgres18.socket === null)("An unlock", () => {
         yield* Lockouts.add("demo-tom", "incident-1");
 
         const whileLocked = yield* InactiveAccounts.sweep(today);
+        const listedWhileLocked = yield* goingSoon;
 
         // Lena is unlocked, and Tom may sign in by his password only.
         yield* Lockouts.unlock("demo-lena");
         yield* Lockouts.admitOnly("demo-tom", "password");
 
         const unlockDay = yield* InactiveAccounts.sweep(today);
+        const listedAfter = yield* goingSoon;
         const mails = [yield* Queue.take(sent), yield* Queue.take(sent)];
         const to = (address: string) => mails.find((mail) => mail.to === address);
         const newDay = DateText.formal(after(30));
@@ -549,7 +586,9 @@ describe.skipIf(Postgres18.socket === null)("An unlock", () => {
 
         expect({
           whileLocked,
+          listedWhileLocked,
           unlockDay,
+          listedAfter,
           lena: {
             day: to("lena@demo.studienbuch.app")?.subject.includes(newDay),
             locked: to("lena@demo.studienbuch.app")?.text.includes("gesperrt"),
@@ -565,7 +604,9 @@ describe.skipIf(Postgres18.socket === null)("An unlock", () => {
           gone: [!(yield* exists("demo-lena")), !(yield* exists("demo-tom"))],
         }).toEqual({
           whileLocked: { deleted: 0, warned: 0, failed: 0 },
+          listedWhileLocked: "none",
           unlockDay: { deleted: 0, warned: 2, failed: 0 },
+          listedAfter: "2",
           lena: { day: true, locked: false },
           tom: { day: true, locked: true },
           quiet: { deleted: 0, warned: 0, failed: 0, days: 29 },

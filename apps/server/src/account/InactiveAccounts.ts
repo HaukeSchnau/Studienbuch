@@ -27,17 +27,22 @@ const decodeDate = Schema.decodeUnknownOption(CivilTime.PlainDate);
 
 /**
  * Notes that the account signed in or sent a request with its session today (`Auth.resolve`, which
- * the auth route also runs for each session it hands out). A day already noted writes nothing.
+ * the auth route also runs for each session it hands out). A day already noted writes nothing. A
+ * new day moves the deletion past 30 days after any lift, so it forgets when its lock was lifted.
  */
 export const seen = Effect.fn("InactiveAccounts.seen")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
   const today = Inactivity.dateAt(DateTime.toEpochMillis(yield* DateTime.now));
 
   yield* sql`
-    insert into account_activity (account_id, active_on)
-    values (${account}, ${CivilTime.format(today)}::date)
-    on conflict (account_id) do update set active_on = excluded.active_on
-    where account_activity.active_on < excluded.active_on
+    with noted as (
+      insert into account_activity (account_id, active_on)
+      values (${account}, ${CivilTime.format(today)}::date)
+      on conflict (account_id) do update set active_on = excluded.active_on
+      where account_activity.active_on < excluded.active_on
+      returning account_id
+    )
+    delete from account_unlock where account_id in (select account_id from noted)
   `;
 });
 
@@ -178,6 +183,7 @@ const standings = Effect.fn("InactiveAccounts.standings")(function* (
         a.warned_for,
         a.refused_for,
         case when u."emailVerified" then u.email end as email,
+        -- A lock admits no way in until Lockouts.admitOnly names one.
         case when l.account_id is null then 'none' when l.only_way is null then 'full'
           else 'one way' end as lock,
         (ul.unlocked_at at time zone ${School.defaultTimeZone})::date as unlocked_on
@@ -394,7 +400,8 @@ const iso = (date: Date) => DateTime.formatIso(DateTime.fromDateUnsafe(date));
 
 /**
  * The last sweeps by their counts, and each account the sweep deletes within `days` from today, by
- * id with its day and its mail. Demo accounts never go, so none shows.
+ * id with its day and its mail. Demo accounts never go, and a lock that refuses every way in holds
+ * an account, so neither shows.
  */
 export const report = Effect.fn("InactiveAccounts.report")(function* (days: number) {
   const sql = yield* SqlClient.SqlClient;
@@ -418,7 +425,11 @@ export const report = Effect.fn("InactiveAccounts.report")(function* (days: numb
   for (const standing of yield* standings(Option.some(latestLastDay(until)))) {
     const next = plan(standing, today);
 
-    if (onOrAfter(until, next.deletion) && !(yield* DemoAccounts.isDemo(standing.account))) {
+    if (
+      !next.held &&
+      onOrAfter(until, next.deletion) &&
+      !(yield* DemoAccounts.isDemo(standing.account))
+    ) {
       planned.push({ account: standing.account, ...next });
     }
   }

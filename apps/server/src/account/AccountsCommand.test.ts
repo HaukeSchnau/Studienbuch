@@ -181,7 +181,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
             byAddress: [
               "account   lena  created 2026-09-02T08:00:00.000Z  address confirmed  password yes",
               "lock      since 2026-12-12T21:04:00.000Z, reason inc-2026-12-12a",
-              "activity  last 2026-12-12, deletion 2028-01-12, mail unsent, held by the lock",
+              "activity  last 2026-12-12, deletion 2028-01-12, mail unsent, held while locked",
               "schools   2",
               "  am-see  admitted 2026-09-02T08:05:00.000Z  notebook nb-lena-see",
               "  im-wald  admitted 2026-09-02T08:05:00.000Z  notebook nb-lena-wald",
