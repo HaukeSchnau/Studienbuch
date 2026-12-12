@@ -440,16 +440,26 @@ export const awaitingSnapshot = Effect.gen(function* () {
   return new Set(rows.map((row) => row.id));
 });
 
+const overlayKey = (row: { readonly space: string; readonly tbl: string; readonly id: string }) =>
+  JSON.stringify([row.space, row.tbl, row.id]);
+
 /**
  * Clears the overlay and runs every waiting command again, one savepoint each, so one that fails
- * loses only its own effect and stays queued. A sealed one keeps its rows as drafts for the push,
- * or its refusal, which is the verdict the server can't give, or neither when its run gave no
- * verdict (`Sync.verdict`). A `SqlError` fails the whole replay instead. Returns the tables touched.
+ * loses only its own effect and stays queued. A sealed one keeps its drafts for the push, or the
+ * verdict the server can't give (`Sync.verdict`). A `SqlError` fails the replay. Returns the tables
+ * whose overlay rows came out otherwise, so screens over the others don't read again.
  */
 export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, actor: string) {
   const sql = yield* SqlClient.SqlClient;
-  const old = yield* sql<{ readonly tbl: string }>`select distinct tbl from pending_row`;
-  const tables = new Set(old.map((row) => row.tbl));
+
+  const overlay = sql<{
+    readonly space: string;
+    readonly tbl: string;
+    readonly id: string;
+    readonly data: string | null;
+  }>`select space, tbl, id, data from pending_row`;
+
+  const before = yield* overlay;
   /** The command of this replay that last wrote each sealed row, by space and id. */
   const writers = new Map<string, number>();
   const rowKey = (space: string, id: string) => JSON.stringify([space, id]);
@@ -478,7 +488,6 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
           values (${draft.space}, ${draft.table}, ${draft.id}, ${draft.data})
           on conflict (space, tbl, id) do update set data = excluded.data
         `;
-        tables.add(draft.table);
         writers.set(rowKey(draft.space, draft.id), command.mutationId);
       }
 
@@ -529,14 +538,10 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
       : Option.none<Refusal.Reason>();
 
     if (sent) {
-      if (Exit.isSuccess(exit)) for (const row of exit.value.rows) tables.add(row.table);
-
       for (const draft of command.writes ?? []) {
         writers.set(rowKey(draft.space, draft.id), command.mutationId);
       }
     } else if (Exit.isSuccess(exit)) {
-      for (const row of exit.value.rows) tables.add(row.table);
-
       if (command.mode === "Seal") {
         const { drafts } = exit.value;
         yield* Outbox.materialize(command.mutationId, drafts, null);
@@ -561,6 +566,20 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
       if (command.mode === "Seal") yield* Outbox.materialize(command.mutationId, null, null);
     }
   }
+
+  const left = new Map(before.map((row) => [overlayKey(row), row]));
+  const tables = new Set<string>();
+
+  for (const row of yield* overlay) {
+    const key = overlayKey(row);
+
+    const was = left.get(key);
+
+    if (was === undefined || was.data !== row.data) tables.add(row.tbl);
+    left.delete(key);
+  }
+
+  for (const row of left.values()) tables.add(row.tbl);
 
   return tables;
 });

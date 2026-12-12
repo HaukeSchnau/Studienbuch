@@ -276,6 +276,41 @@ describe("Rebase.replay", () => {
   );
 });
 
+describe("Rebase.replay's tables", () => {
+  it.effect("are those whose waiting rows came out otherwise", () =>
+    Effect.forEach(
+      Devices.drivers,
+      (driver) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          const replay = Effect.map(Rebase.replay(Notes.schema, Devices.actor), (tables) =>
+            [...tables].sort(),
+          );
+
+          yield* pulled;
+          yield* Outbox.start("client-a");
+          yield* Outbox.append(rename("n2", "Physik"));
+          yield* Outbox.append(
+            forgotten(Notes.choose, { notebook: "nb-lena", school: "igs", course: "ma" }),
+          );
+          const first = yield* replay;
+          // A pull that changed nothing these commands write, so their screens needn't read again.
+          const again = yield* replay;
+          yield* sql`
+            update base_row set version = 7, data = '{"done":false,"title":"Bio"}'
+            where tbl = 'Note' and id = 'n2'
+          `;
+          // Another device opened n2 again, under the rename that waits.
+          const reopened = yield* replay;
+
+          expect([first, again, reopened], driver).toEqual([["Choice", "Note"], [], ["Note"]]);
+        }).pipe(Effect.provide(Devices.database(driver)), Effect.scoped),
+      { concurrency: 1, discard: true },
+    ),
+  );
+});
+
 describe("Rebase.applyPull", () => {
   /** Opens every row to a note titled by its id, except those of a format this build lacks. */
   const opener: Rebase.Opener = {

@@ -14,6 +14,8 @@
  * ```
  */
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Schema from "effect/Schema";
@@ -72,11 +74,24 @@ export const read = <A, E, Param = void>(options: {
 });
 
 /**
+ * Two reads hold the same when both succeeded with values equal by `Equal`. A table's key covers
+ * every row of it, and a pull invalidates the tables of each row it brought, so most runs read
+ * what the screens show already.
+ */
+const sameRead = <A, E>(self: AsyncResult.AsyncResult<A, E>, that: AsyncResult.AsyncResult<A, E>) =>
+  AsyncResult.isSuccess(self) && AsyncResult.isSuccess(that)
+    ? self.waiting === that.waiting && Equal.equals(self.value, that.value)
+    : self === that;
+
+/**
  * One atom per parameter, run on `runtime`, which provides the device's `SqlClient` and the
  * engine's `Reactivity`. The atom reruns the query on that `Reactivity`, so a device's writes
- * rerun only its own queries.
+ * rerun only its own queries, and keeps its value when a rerun reads the same.
  */
 export const family = <R, ER, Param, A, E>(
   runtime: Atom.AtomRuntime<R | SqlClient.SqlClient, ER>,
   query: SyncQuery<Param, A, E>,
-) => Atom.family((param: Param) => runtime.atom(Reactivity.stream(query.run(param), query.keys)));
+) =>
+  Atom.family((param: Param) =>
+    Atom.withEquality(runtime.atom(Reactivity.stream(query.run(param), query.keys)), sameRead),
+  );
