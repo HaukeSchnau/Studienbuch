@@ -116,6 +116,17 @@ export const sync_key_operation = sqliteTable("sync_key_operation", {
 });
 
 /**
+ * The hold after a rejoin of the server's key chain, one row while it stands (`Rejoin`): `kept` has
+ * the renewals the device kept on the chain it left, as `sync_key_operation` held them, and
+ * `renewal` the record the student's review renews to, `null` until it names one.
+ */
+export const sync_rejoin = sqliteTable("sync_rejoin", {
+  id: integer().primaryKey(),
+  kept: text().notNull(),
+  renewal: text(),
+});
+
+/**
  * Every encrypted row the device holds. An opened one names its table, so its base row can be
  * found again. A parked one keeps its envelope and ciphertext until its key arrives or an update
  * knows its format.

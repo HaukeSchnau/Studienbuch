@@ -986,9 +986,13 @@ export const sealedBy = Effect.fn("Invariants.sealedBy")(function* (clients: Rea
   return sealed;
 });
 
-/** A device that refuses the server's chain since the last check sealed nothing in between. */
-export const sealedWhileRefused = (
+/**
+ * A device that refuses the server's chain since the last check, or waits for the student's review
+ * after it rejoined that chain, sealed nothing in between.
+ */
+export const sealedWhile = (
   place: string,
+  state: "refuses the server's keys" | "waits for the review",
   before: ReadonlySet<string> | undefined,
   now: ReadonlySet<string>,
 ): ReadonlyArray<Violation> =>
@@ -999,7 +1003,7 @@ export const sealedWhileRefused = (
           {
             invariant: "refusal",
             place,
-            detail: `${entry} sealed rows while the device refuses the server's keys`,
+            detail: `${entry} sealed rows while the device ${state}`,
           } satisfies Violation,
         ],
   );

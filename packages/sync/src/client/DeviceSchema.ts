@@ -186,6 +186,7 @@ export const keys = {
   outbox: "sync_outbox",
   refusals: "sync_rejected_command",
   spaces: "sync_space",
+  rejoin: "sync_rejoin",
 } as const;
 
 const rowView = `select space, tbl, id, data from pending_row where data is not null
