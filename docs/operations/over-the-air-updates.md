@@ -11,6 +11,8 @@ instances serve no updates.
 
 Calder's comment on a pull request says whether it changes the native fingerprint of the main commit it left from, and what moved. If it does, phones take no update from its merge on until they install the store build that merge makes, so before a release that must reach phones, such as the new Halbjahr, merge it early enough for testers to install that build, or hold it until after.
 
+The fingerprint covers the native dependencies, the config plugins, the native part of `apps/app/app.config.ts`, the native code under `apps/app/modules/` and the update certificate. It leaves out the app version in `apps/app/package.json` and the build numbers, so raising the version after a store release keeps phones on updates (`apps/app/fingerprint.test.ts` checks both).
+
 ## When an update misbehaves
 
 The usual fix is a revert on main: its release's update is newer than the bad one, so phones take it
