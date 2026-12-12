@@ -52,6 +52,7 @@ export const Reason = Schema.Literals([
   "passkey-failed",
   "not-fresh",
   "unknown-card",
+  "account-locked",
   "card-not-kept",
   "busy",
   "signed-out",
@@ -104,6 +105,8 @@ export const sentence: Record<Reason, string> = {
   "not-fresh": "Melde dich kurz neu an, dann geht es weiter.",
   "unknown-card":
     "Diese Notfallkarte gehört zu keinem Konto. Vielleicht hast du sie durch eine neue ersetzt.",
+  "account-locked":
+    "Dein Konto ist gesperrt. Wende dich an deine Schule. Deine Einträge bleiben auf diesem Gerät und gleichen sich wieder ab, sobald dein Konto entsperrt ist und du dich wieder anmeldest.",
   "card-not-kept":
     "Dieses Gerät konnte deine Notfallkarte gerade nicht speichern. Ohne sie geht es nicht weiter. Versuch es noch einmal.",
   busy: "Auf diesem Gerät läuft schon eine Anmeldung. Warte, bis sie fertig ist.",
@@ -143,6 +146,7 @@ const reasons = new Map<string, Reason>(
     CHALLENGE_NOT_FOUND: "passkey-failed",
     SESSION_NOT_FRESH: "not-fresh",
     [Accounts.unknownCard]: "unknown-card",
+    [Accounts.locked]: "account-locked",
   } satisfies Record<string, Reason>),
 );
 
@@ -315,6 +319,7 @@ export const signInAsPersona = Effect.fn("Account.signInAsPersona")(function* (
       "AuthApi.Unreachable": () => Effect.fail(Problem.make({ reason: "offline" })),
       "Demo.Unavailable": noPersonas,
       "Demo.NotSeeded": noPersonas,
+      "Demo.Locked": () => Effect.fail(Problem.make({ reason: "account-locked" })),
     }),
   );
 

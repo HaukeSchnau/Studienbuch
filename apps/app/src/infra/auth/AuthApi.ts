@@ -241,7 +241,7 @@ export class Service extends Context.Service<
      */
     readonly personaSignIn: (
       persona: Demo.Persona,
-    ) => Effect.Effect<SignedIn, Unreachable | Demo.Unavailable | Demo.NotSeeded>;
+    ) => Effect.Effect<SignedIn, Unreachable | Demo.Unavailable | Demo.NotSeeded | Demo.Locked>;
   }
 >()("@stu/app/infra/auth/AuthApi/Service") {}
 
