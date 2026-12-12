@@ -53,25 +53,24 @@ catalog:
   react-native: 0.88.2
   react-native-web: 0.21.4
   # The Expo app. Expo 58.1.2 pins React Native 0.88.2 above, the first pair whose StatusBar works
-  # on iOS 27. The modules Expo depends on itself (expo-constants, expo-font, @expo/metro-config)
-  # and @expo/metro-runtime, which its router server needs, follow it; the others sit at the
-  # versions Expo 58.0.20 names in `bundledNativeModules.json`.
+  # on iOS 27. Every Expo module below sits at the version Expo 58.1.2 names in
+  # `bundledNativeModules.json`, so the native SDK moves as one.
   expo: 58.1.2
   expo-constants: 58.0.16
   expo-font: 58.0.12
-  expo-linking: 58.0.14
-  expo-local-authentication: 58.0.2
-  expo-router: 58.0.27
-  expo-secure-store: 58.0.2
-  expo-splash-screen: 58.0.11
-  expo-sqlite: 58.0.14
-  expo-status-bar: 58.0.4
-  expo-symbols: 58.0.4
-  expo-system-ui: 58.0.6
-  expo-updates: 58.0.18
+  expo-linking: 58.0.17
+  expo-local-authentication: 58.0.3
+  expo-router: 58.0.35
+  expo-secure-store: 58.0.4
+  expo-splash-screen: 58.0.15
+  expo-sqlite: 58.0.18
+  expo-status-bar: 58.0.6
+  expo-symbols: 58.0.5
+  expo-system-ui: 58.0.7
+  expo-updates: 58.0.23
   "@expo/metro-runtime": 58.0.19
-  react-native-safe-area-context: 5.10.1
-  react-native-screens: 4.30.0
+  react-native-safe-area-context: 5.11.1
+  react-native-screens: 4.31.0
   react-native-svg: 15.16.0
   # Nunito as static TTFs, which native builds embed. The web keeps the variable font from @stu/ui.
   "@expo-google-fonts/nunito": 0.4.2
@@ -97,8 +96,8 @@ catalog:
   # SMTP for `MAIL_URL`. It ships its own types.
   nodemailer: 10.2.1
   # The network state that the engine's connection supervisor follows on iOS and Android, at the
-  # version Expo 58.0.20 names in `bundledNativeModules.json`.
-  expo-network: 58.0.4
+  # version Expo 58.1.2 names in `bundledNativeModules.json`.
+  expo-network: 58.0.6
   # Browser tests (`*.browser.test.ts`): Vitest's Playwright provider at Vite+'s Vitest version, and
   # the Playwright whose browsers nixpkgs builds (`playwright-driver.browsers`).
   "@vitest/browser-playwright": 5.1.2
@@ -119,7 +118,7 @@ catalog:
   # AES-256-GCM for NobleCrypto, the synchronous suite in @stu/e2ee/testing. The version Better
   # Auth and @noble/post-quantum already install.
   "@noble/ciphers": 2.4.0
-  # Motion on iOS, Android and the web (stack.md), at the versions Expo 58.0.20 names in
+  # Motion on iOS, Android and the web (stack.md), at the versions Expo 58.1.2 names in
   # `bundledNativeModules.json`. babel-preset-expo adds the worklets plugin once it resolves.
   react-native-reanimated: 4.7.1
   react-native-worklets: 0.13.0
@@ -189,17 +188,17 @@ patchedDependencies:
   # prebuilt Android library unless `expo.autolinking.android.buildFromSource` in apps/app's
   # package.json names the package, which it does for this patch. Delete both once upstream asks
   # only in front.
-  expo-local-authentication@58.0.2: patches/expo-local-authentication@58.0.2.patch
+  expo-local-authentication@58.0.3: patches/expo-local-authentication@58.0.3.patch
   # Expo Router ignores `experiments.baseUrl` while NODE_ENV is development (expo/expo#47701), so
   # behind the dev server's front door `/app/...` matched no route and links left `/app`. The patch
   # is upstream's fix, expo/expo#49236: apply the base URL in every mode, as release builds do.
   # Bumping expo-router fails `pnpm install` on this unused key; then delete the patch if the new
   # release contains #49236, or recreate it with `pnpm patch` if not.
-  expo-router@58.0.27: patches/expo-router@58.0.27.patch
+  expo-router@58.0.35: patches/expo-router@58.0.35.patch
   # Apps built with the iOS 27 SDK can't set the status bar app-wide, so React Native's StatusBar
   # keeps its style on the root view controller (RCTStatusBarAppearance). UIKit asks the top native
   # screen instead, which answered "auto": dark icons on the green header. The patch answers with
   # React Native's style when no screen sets its own `statusBarStyle`. StatusBar's `hidden` still
   # does nothing under a screen; no code sets it. Delete the patch once react-native-screens does
   # the same.
-  react-native-screens@4.30.0: patches/react-native-screens@4.30.0.patch
+  react-native-screens@4.31.0: patches/react-native-screens@4.31.0.patch
