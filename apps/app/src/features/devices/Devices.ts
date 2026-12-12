@@ -1,6 +1,6 @@
 import type { Devices as Api } from "@stu/api/Devices";
-import { CivilTime, DeviceName, type Notebook } from "@stu/core";
-import type * as DateTime from "effect/DateTime";
+import { CivilTime, DateText, DeviceName, type Notebook } from "@stu/core";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -45,7 +45,7 @@ export const shown = (
   [...devices]
     .sort((a, b) => Number(b.current) - Number(a.current))
     .map((device) => {
-      const signedIn = `${Dates.day(device.signedInAt)} um ${Dates.time(device.signedInAt)}`;
+      const signedIn = DateText.dayAtTime(DateTime.toEpochMillis(device.signedInAt));
 
       return {
         id: device.id,

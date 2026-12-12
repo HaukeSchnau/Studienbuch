@@ -127,12 +127,14 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
           yield* sql.withTransaction(KeyStore.removed("lena"));
 
           yield* sql`
-            update auth_session set "createdAt" = '2026-11-02T07:58:00Z', "updatedAt" = '2026-12-11T20:11:00Z'
+            update auth_session set "createdAt" = '2026-11-02T07:58:00Z', "updatedAt" = '2026-12-11T20:11:00Z',
+              "userAgent" = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
             where id = ${browser}
           `;
 
           yield* sql`
-            update auth_session set "createdAt" = '2026-12-10T22:41:00Z', "updatedAt" = '2026-12-10T22:41:00Z'
+            update auth_session set "createdAt" = '2026-12-10T22:41:00Z', "updatedAt" = '2026-12-10T22:41:00Z',
+              "userAgent" = 'Studienbuch/49 CFNetwork/3826.500.131 Darwin/25.0.0'
             where id = ${tablet}
           `;
 
@@ -167,8 +169,8 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
               "  am-see  admitted 2026-09-02T08:05:00.000Z  notebook nb-lena-see",
               "  im-wald  admitted 2026-09-02T08:05:00.000Z  notebook nb-lena-wald",
               "sessions  2",
-              `  ${browser}  signed in 2026-11-02T07:58:00.000Z  renewed 2026-12-11T20:11:00.000Z  device key lena-device`,
-              `  ${tablet}  signed in 2026-12-10T22:41:00.000Z  renewed 2026-12-10T22:41:00.000Z  no device key`,
+              `  ${browser}  Chrome auf Linux  signed in 02.11.2026 um 08:58 (2026-11-02T07:58:00.000Z)  renewed 2026-12-11T20:11:00.000Z  device key lena-device`,
+              `  ${tablet}  App auf iOS  signed in 10.12.2026 um 23:41 (2026-12-10T22:41:00.000Z)  renewed 2026-12-10T22:41:00.000Z  no device key`,
               "passkeys  2",
               `  pk-own  aaguid ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4  made 2026-10-01T10:00:00.000Z  opened the notebook 2026-12-01T18:00:00.000Z  linked by ${browser}`,
               `  pk-new  aaguid ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4  made 2026-12-10T22:45:00.000Z  never opened the notebook  linked by ${phone} (ended)`,
