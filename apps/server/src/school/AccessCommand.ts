@@ -107,8 +107,8 @@ const admit = Effect.fn("AccessCommand.admit")(
 
     const [covered, admitted] = yield* sql.withTransaction(
       Effect.gen(function* () {
-        // The school before the account (docs/internals/sign-up-locks.md), so a publish keeps
-        // this admission waiting before it holds what the account's pushes wait for.
+        // Before the exit's check, as `SchoolExit.record` holds the school exclusively: an exit
+        // recorded meanwhile waits for this admission, or this admission sees it and refuses.
         yield* Schools.holdSpaces(school, "share");
         yield* SchoolExit.refuseRecorded(school);
 

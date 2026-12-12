@@ -122,5 +122,29 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
         });
       }).pipe(Effect.scoped),
     );
+
+    it.effect("a dev admission during a publish waits for it before it holds the account", () =>
+      Effect.gen(function* () {
+        yield* SchoolTesting.account("noah");
+        const dev = yield* client("development");
+        const school = yield* dev["Dev.createSchool"](undefined, signedIn("noah"));
+
+        const raced = yield* SchoolTesting.pushDuringPublish(
+          School.Id.make(school.id),
+          "noah",
+          dev["Dev.admit"]({ school: school.id }, signedIn("noah")),
+        );
+
+        expect({
+          pushed: raced.pushed,
+          memberships: (yield* SchoolTesting.memberships("noah")).filter((line) =>
+            line.startsWith("notebook"),
+          ),
+        }).toEqual({
+          pushed: "Success",
+          memberships: [`notebook ${raced.admitted.notebook} owner`],
+        });
+      }).pipe(Effect.scoped),
+    );
   });
 });
