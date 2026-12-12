@@ -267,7 +267,7 @@ export const PullResponse = Schema.Struct({
   removed: Schema.Array(Ids.Id),
   /**
    * The client's last processed command, on the last page only, so it never leads the rows. The
-   * device settles its outbox up to here.
+   * device settles its outbox up to here, but only the commands a push saw answered.
    */
   lastMutationId: Schema.NullOr(Ids.LastMutationId),
   /** Refusals between the request's `settledMutationId` and `lastMutationId`. */

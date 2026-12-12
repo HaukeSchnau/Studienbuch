@@ -1,0 +1,64 @@
+import { Text } from "@stu/ui/Text";
+import { Theme } from "@stu/ui/Theme";
+import { Tokens } from "@stu/ui/Tokens";
+import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
+import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
+
+export interface Notice {
+  readonly text: string;
+  /** The way out, such as a `Link`. */
+  readonly action?: ReactNode;
+}
+
+/**
+ * A notice above the app's screens, `children`, with its way out. It takes the top inset, so the
+ * screens start right under it, and a banner inside `children` stacks below it.
+ */
+export function Banner({
+  notice,
+  children,
+}: {
+  readonly notice: Notice | undefined;
+  readonly children: ReactNode;
+}) {
+  const insets = useSafeAreaInsets();
+  const { color } = Theme.useTheme();
+
+  // One tree either way, so the screens keep their state when the notice comes or goes.
+  return (
+    <View style={styles.screen}>
+      {notice === undefined ? null : (
+        // A banner landmark on the web, beside the tabs' nav and main, so its way out is found.
+        <View
+          role="banner"
+          accessibilityLiveRegion="polite"
+          style={[
+            styles.notice,
+            { paddingTop: insets.top + Tokens.space.md, backgroundColor: color.warningTint },
+          ]}
+        >
+          <Text variant="subhead" style={styles.grow}>
+            {notice.text}
+          </Text>
+          {notice.action}
+        </View>
+      )}
+      <SafeAreaInsetsContext.Provider value={notice === undefined ? insets : { ...insets, top: 0 }}>
+        {children}
+      </SafeAreaInsetsContext.Provider>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  notice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Tokens.space.md,
+    paddingHorizontal: Tokens.space.lg,
+    paddingBottom: Tokens.space.md,
+  },
+  grow: { flex: 1 },
+});

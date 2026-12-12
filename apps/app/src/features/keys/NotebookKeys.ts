@@ -20,6 +20,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
@@ -482,6 +483,25 @@ export const reconcile = guarded(
     return "current" satisfies Reconciled;
   }),
 );
+
+/** How often a key step goes again: while the server holds entries, or after it gave no answer. */
+export const again = Schedule.min([
+  Schedule.exponential("5 seconds"),
+  Schedule.spaced("2 minutes"),
+]);
+
+const isProblem = Schema.is(Problem);
+
+/**
+ * Runs a key step such as `reconcile` again (`again`) while the server gave it no answer: a request
+ * lost on the way, or an answer that never came. Each try takes `Guard` on its own, so other steps
+ * run in between, and `reconcile` reads the server first, so what the server took goes only once.
+ */
+export const untilAnswered = <A, E, R>(step: Effect.Effect<A, E, R>) =>
+  Effect.retry(step, {
+    schedule: again,
+    while: (error) => isProblem(error) && error.reason === "offline",
+  });
 
 /** A first device's new root key, its device seed and its wrapper's id, until the server took them. */
 interface Pending {
