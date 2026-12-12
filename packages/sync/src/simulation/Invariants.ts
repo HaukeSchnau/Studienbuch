@@ -947,7 +947,10 @@ export const nothingLost = (
   return found;
 };
 
-/** The renewals a device keeps past the server's `newest` generation, oldest first, as stored. */
+/**
+ * The renewals a device keeps past the server's `newest` generation, oldest first, as stored. It
+ * reads the table rather than `Keyring.toResend`, so a broken `toResend` can't blind the check.
+ */
 export const keptRenewals = Effect.fn("Invariants.keptRenewals")(function* (newest: number) {
   const sql = yield* SqlClient.SqlClient;
 
