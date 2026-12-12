@@ -23,17 +23,16 @@ import { TypedCode } from "./TypedCode.ts";
 
 /**
  * What the start says after this device wiped the account it held (`AccountState.Wipe`). The
- * server records a removal by another device and by the operator's `accounts remove` both as
- * `deviceRemoved`, and a deletion by the student, by the operator and at the school's end as
- * `accountDeleted`, so neither sentence names who did it.
+ * server says `accountDeleted` for every deletion, so the sentence names who deleted the account
+ * only for a removed device, and at the school's end says only that both happened.
  */
 const wipedSentence: Record<AccountState.Wipe, string> = {
   deviceRemoved:
     "Dieses Gerät wurde aus deinem Konto entfernt, und was dein Konto hier gespeichert hatte, ist gelöscht. War das ein Versehen, melde dich wieder an und öffne dein Notizbuch mit deinem Passkey oder deiner Notfallkarte.",
   accountDeleted:
-    "Dein Konto wurde gelöscht, und was es hier gespeichert hatte, ist ebenfalls gelöscht.",
+    "Dein Konto wurde gelöscht. Was es auf diesem Gerät gespeichert hatte, ist ebenfalls gelöscht.",
   schoolEnded:
-    "Studienbuch ist an deiner Schule beendet. Darum wurde dein Konto gelöscht, und was es hier gespeichert hatte, ist ebenfalls gelöscht.",
+    "Studienbuch ist an deiner Schule beendet, und dein Konto wurde gelöscht. Was es auf diesem Gerät gespeichert hatte, ist ebenfalls gelöscht.",
 };
 
 /**

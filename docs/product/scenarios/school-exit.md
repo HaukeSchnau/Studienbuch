@@ -36,7 +36,7 @@ Then the same code leads to "Konto anlegen"
 And device A's overview shows no banner
 When the operator records the exit again and deletes the school on its deletion day
 Then device A wipes the account and shows "Willkommen!" with "Studienbuch ist an deiner Schule
-beendet. Darum wurde dein Konto gelöscht"
+beendet, und dein Konto wurde gelöscht."
 
 ## Evidence contract
 
