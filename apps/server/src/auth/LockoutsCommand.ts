@@ -4,7 +4,6 @@
  * `--confirm`, remove, lock and unlock only say what they would do. They print ids, the operator's
  * tag and counts, nothing else.
  */
-import { CryptoSuite } from "@stu/e2ee";
 import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
@@ -109,21 +108,6 @@ const lock = Effect.fn("LockoutsCommand.lock")(function* (options: {
   );
 });
 
-/** Whether the account can sign in with `only`, as `accounts show` lists its ways in. */
-const canSignInWith = Effect.fn("LockoutsCommand.canSignInWith")(
-  function* (account: AccountLookup.Account, only: typeof Lockouts.Only.Type) {
-    const { password, ways } = yield* AccountReport.of(account);
-
-    if (only === "card") return ways.card?.signsIn === true;
-
-    if (only === "password") return password;
-
-    return ways.passkeys.some(({ id }) => only === `passkey:${id}`);
-  },
-  // Reading the key state tells a passkey link an empty PRF output made from the others.
-  Effect.provide(CryptoSuite.layer),
-);
-
 const unlock = Effect.fn("LockoutsCommand.unlock")(function* (options: {
   readonly account: string;
   readonly only: Option.Option<typeof Lockouts.Only.Type>;
@@ -135,7 +119,10 @@ const unlock = Effect.fn("LockoutsCommand.unlock")(function* (options: {
 
   if (Option.isNone(lockout)) return yield* Console.log(`${account} isn't locked.`);
 
-  if (Option.isSome(options.only) && !(yield* canSignInWith(found, options.only.value))) {
+  if (
+    Option.isSome(options.only) &&
+    !(yield* AccountReport.signsInWith(found, options.only.value))
+  ) {
     return yield* NotItsWay.make({ account, only: options.only.value });
   }
 
@@ -218,16 +205,21 @@ const remove = Effect.fn("LockoutsCommand.remove")(function* (options: {
 const locked = Effect.fn("LockoutsCommand.locked")(function* () {
   const lockouts = yield* Lockouts.list();
 
-  // The 13-month sweep deletes a locked account too, so a forgotten lock shows its day here.
+  // A school's exit deletes a locked account too, and a lock holds the 13-month day only while it
+  // stands, so a forgotten lock shows both days here.
   const lines = yield* Effect.forEach(
     lockouts,
     (lockout) =>
-      Effect.map(AccountReport.deletionOf(lockout.account), (deletion) =>
-        [
+      Effect.gen(function* () {
+        const deletion = yield* AccountReport.deletionOf(lockout.account);
+        const schools = yield* AccountReport.schoolsOf(lockout.account);
+
+        return [
           `${lockout.account}  ${AccountReport.lockText(lockout)}`,
           ...Option.toArray(Option.map(deletion, AccountReport.deletionText)),
-        ].join(", "),
-      ),
+          ...Option.toArray(AccountReport.exitText(deletion, schools)),
+        ].join(", ");
+      }),
     { concurrency: 1 },
   );
 

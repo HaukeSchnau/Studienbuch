@@ -3,15 +3,15 @@ import { useState } from "react";
 // native fingerprint, which holds the phones' updates for a store build.
 import { Clipboard } from "react-native";
 
-/** Copies a text to the system clipboard, and says whether it did on this screen since it opened. */
+/** Copies a text to the system clipboard, and says what the last copy on this screen did. */
 export function useCopy() {
-  const [copied, setCopied] = useState(false);
+  const [outcome, setOutcome] = useState<"copied" | "failed">();
 
   return {
-    copied,
+    outcome,
     copy: (text: string) => {
       Clipboard.setString(text);
-      setCopied(true);
+      setOutcome("copied");
     },
   };
 }

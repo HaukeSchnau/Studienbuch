@@ -42,6 +42,7 @@ const snapshot = (
     role: "owner",
     version,
     syncedAt: DateTime.makeUnsafe(0),
+    arriving: false,
   })),
   held,
   homework: [],

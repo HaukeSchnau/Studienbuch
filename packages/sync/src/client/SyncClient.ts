@@ -269,6 +269,12 @@ export const SyncedSpace = Schema.Struct({
   /** The device's cursor in the space, `null` until its first patch. */
   version: Schema.NullOr(Ids.Version),
   syncedAt: Schema.NullOr(Schema.DateTimeUtcFromMillis),
+  /**
+   * The space's first rows are still arriving: the device never held it whole, unlike during a
+   * later snapshot, as after a restore of the server. Until then it holds only the oldest rows, so
+   * a row it lacks may yet come.
+   */
+  arriving: Schema.BooleanFromBit,
 });
 
 const decodeSynced = Schema.decodeUnknownEffect(Schema.Array(SyncedSpace));
@@ -283,7 +289,11 @@ export const spaces: SyncQuery.SyncQuery<
   run: () =>
     Effect.flatMap(SqlClient.SqlClient, (sql) =>
       Effect.flatMap(
-        sql`select id, kind, role, version, synced_at as "syncedAt" from sync_space order by id`,
+        sql`
+          select id, kind, role, version, synced_at as "syncedAt",
+            (synced_at is null and first_synced_at is null) as arriving
+          from sync_space order by id
+        `,
         decodeSynced,
       ),
     ),
@@ -397,7 +407,7 @@ export const make = Effect.fnUntraced(function* (
 
   const opener: Rebase.Opener = {
     openBox: (space, data) => withSuite(keyring.openBox(space, data)),
-    openRow: (space, id, envelope, ct) => withSuite(keyring.openRow(space, id, envelope, ct)),
+    openRows: (rows) => withSuite(keyring.openRows(rows)),
   };
 
   const transport = yield* Ports.Transport;

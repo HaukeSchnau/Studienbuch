@@ -6,7 +6,6 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
 
 import { ServerOrigin } from "../../infra/api/ServerOrigin.ts";
-import { useCopy } from "../../infra/device/clipboard.ts";
 import { VirtualDevice } from "../../infra/device/VirtualDevice.ts";
 import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
 import type { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
@@ -16,6 +15,7 @@ import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { Offline } from "../device-status/Offline.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { AccountIdRow } from "./AccountIdRow.tsx";
 import { CryptoSelfTest } from "./CryptoSelfTest.ts";
 import { DeviceStorage } from "./DeviceStorage.ts";
 import { ServerInfo } from "./ServerInfo.ts";
@@ -36,7 +36,6 @@ export function DiagnosticsScreen() {
   const refreshServer = useAtomRefresh(ServerInfo.info);
   const refreshSelfTest = useAtomRefresh(CryptoSelfTest.outcomes);
   const account = KeysState.useAccountId();
-  const { copied, copy } = useCopy();
   const router = useRouter();
 
   const refresh = () => {
@@ -57,20 +56,7 @@ export function DiagnosticsScreen() {
         {/* First, so it shows without scrolling under the banner of a locked account. */}
         {Option.match(account, {
           onNone: () => null,
-          onSome: (id) => (
-            <StatusRow
-              first
-              label="Konto-ID"
-              title={id}
-              code
-              detail={copied ? "Kopiert" : undefined}
-              status="ok"
-              accent={Tokens.subject.slate.fill}
-              icon="copy"
-              hint="Kopiert die Konto-ID"
-              onPress={() => copy(id)}
-            />
-          ),
+          onSome: (id) => <AccountIdRow id={id} />,
         })}
         <StatusRow first={Option.isNone(account)} {...appRow(serverRevision, updateRequired)} />
         <StatusRow

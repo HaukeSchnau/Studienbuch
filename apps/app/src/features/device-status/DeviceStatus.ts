@@ -1,5 +1,5 @@
 import { useAtom } from "@effect/atom-react";
-import { CivilTime, School } from "@stu/core";
+import { CivilTime, Notebook, School } from "@stu/core";
 import { SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Clock from "effect/Clock";
 import * as Cron from "effect/Cron";
@@ -91,8 +91,9 @@ export interface Status extends Offline.Shown {
    */
   readonly locked: boolean;
   /**
-   * The device holds the notebook's key. Until then the notebook's rows stay sealed, and an empty
-   * list would say there is nothing, so the screens show none.
+   * The device holds the notebook's key and its first rows have all arrived. Until then the
+   * notebook's rows stay sealed or hold only its oldest, and a list would say there is no more, so
+   * the screens show none.
    */
   readonly readable: boolean;
 }
@@ -140,6 +141,20 @@ export const useRefresh = (accountId: string) => {
   return { refreshing: result.waiting, onRefresh: () => run() };
 };
 
+/** The spaces the account reads, as the device's last pull left them. */
+export const spaces = Atom.family((accountId: string) =>
+  SyncQuery.family(runtime(accountId), SyncClient.spaces)(),
+);
+
+// A boolean, so the screens that read `status` don't render again with every pull.
+const arriving = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    Option.exists(AsyncResult.value(get(spaces(accountId))), (held) =>
+      held.some((space) => space.kind === Notebook.Space.name && space.arriving),
+    ),
+  ),
+);
+
 /** The notebook's key and the connection of the account's device. */
 export const status = Atom.family((accountId: string) =>
   Atom.make((get): Status => {
@@ -147,7 +162,7 @@ export const status = Atom.family((accountId: string) =>
 
     return {
       locked: Option.contains(unlocked, false),
-      readable: Option.contains(unlocked, true),
+      readable: Option.contains(unlocked, true) && !get(arriving(accountId)),
       ...Offline.read(
         AsyncResult.value(get(connection(accountId))),
         Account.access(get(AccountState.current)) === "ended",
