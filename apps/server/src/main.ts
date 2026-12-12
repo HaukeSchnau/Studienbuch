@@ -24,7 +24,7 @@ import * as Schema from "effect/Schema";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- see above
 import * as NodeHttp from "node:http";
 import * as NodeURL from "node:url";
-import { Connection } from "@stu/sync";
+import { Connection, Textless } from "@stu/sync";
 import { SyncEpoch, SyncServer, Tables as SyncTables } from "@stu/sync/server";
 import packageJson from "../package.json" with { type: "json" };
 import { Deletion } from "./account/Deletion.ts";
@@ -266,7 +266,7 @@ const reported = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.tapCause(effect, (cause) =>
     Cause.hasInterruptsOnly(cause) || !cause.pipe(Cause.squash, Runtime.getErrorReported)
       ? Effect.void
-      : cause.pipe(Telemetry.withoutText, Effect.logError),
+      : cause.pipe(Textless.withoutText, Effect.logError),
   );
 
 Command.run(cli, { version: packageJson.version }).pipe(
