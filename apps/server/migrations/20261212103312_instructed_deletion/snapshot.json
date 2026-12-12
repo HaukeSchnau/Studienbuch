@@ -1,0 +1,92 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "b00078e8-ad89-40c3-b141-c67618bdd1bc",
+  "prevIds": ["b728c705-7c3e-44ea-87e8-286cbd39a163"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "instructed_deletion"],
+      "writes": [
+        "s|tbl|public.instructed_deletion",
+        "n|tbl|public.instructed_deletion",
+        "e|tbl|public.instructed_deletion",
+        "n|rel|public.instructed_deletion",
+        "n|type|public.instructed_deletion",
+        "n|rel|public.instructed_deletion_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "instructed_deletion",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instructed_deletion",
+        "name": "instruction",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instructed_deletion",
+        "name": "at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instructed_deletion",
+        "name": "by",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instructed_deletion",
+        "name": "instructed_deletion_pkey",
+        "columns": ["at", "instruction"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}
