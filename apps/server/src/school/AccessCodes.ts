@@ -471,15 +471,25 @@ export const admitConfirmed = Effect.fn("AccessCodes.admitConfirmed")(function* 
 
       if (signedUp.length === 0) return Option.none<Access.Admission>();
 
-      yield* sql`
-        delete from access_sign_up
-        where account_id = ${account} and reservation_id in ${sql.in(signedUp)}
-      `;
-
       const [held] =
         tokenHash === null
           ? []
           : yield* lockHeld(sql, sql`r.token_hash = ${tokenHash} and r.id in ${sql.in(signedUp)}`);
+
+      // A sign-up at a school whose exit is on record stays, without its password, as the account's
+      // tie to the school, which deletes the account if no school admitted it (`SchoolExit`).
+      yield* sql`
+        delete from access_sign_up s
+        where s.account_id = ${account} and s.reservation_id in ${sql.in(signedUp)}
+          and not exists (
+            select 1 from access_reservation r join access_code c on c.id = r.code_id
+            where r.id = s.reservation_id and ${exitRecorded(sql)}
+          )
+      `;
+      yield* sql`
+        update access_sign_up set password_hash = null
+        where account_id = ${account} and reservation_id in ${sql.in(signedUp)}
+      `;
 
       if (!available(held, now)) return Option.none<Access.Admission>();
 

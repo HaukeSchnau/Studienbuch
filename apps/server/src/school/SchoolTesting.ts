@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
+import { AccessCodes } from "./AccessCodes.ts";
 import { Schools } from "./Schools.ts";
 
 export * as SchoolTesting from "./SchoolTesting.ts";
@@ -27,6 +28,27 @@ export const account = (id: string) =>
       values (${id}, '', ${`${id}@example.test`}, true)
     `,
   );
+
+/**
+ * A sign-up with the reservation, as Better Auth's hooks record it, with its password's hash, and
+ * whether the reservation allowed it. The address stays unconfirmed until its code comes back.
+ */
+export const signUp = Effect.fn("SchoolTesting.signUp")(function* (
+  id: string,
+  token: string,
+  passwordHash = Option.none<string>(),
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const known = yield* sql`select 1 from auth_user where id = ${id}`;
+
+  if (known.length === 0) yield* account(id);
+
+  yield* sql`update auth_user set "emailVerified" = false where id = ${id}`;
+  const claimed = yield* AccessCodes.claimSignUp(token);
+  yield* AccessCodes.rememberSignUp(token, `${id}@example.test`, passwordHash);
+
+  return claimed;
+});
 
 /** The spaces the account reads, as `<kind> <id> <role>`, sorted. */
 export const memberships = (account: string) =>

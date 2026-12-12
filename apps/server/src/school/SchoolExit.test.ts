@@ -335,6 +335,43 @@ const imported = (school: School.Id) =>
       ),
   });
 
+/** The fixture's exit, as the school instructed it. */
+const recordExit = Effect.fn("SchoolExitTest.recordExit")(function* (school: School.Id) {
+  return yield* SchoolExit.record(school, {
+    choice: "delete",
+    instructedOn: yield* decodeDay(instructedOn),
+    endsOn: yield* decodeDay(endsOn),
+    earlier: false,
+    by: "hauke",
+  });
+});
+
+/**
+ * A sign-up under way at the school when its exit is recorded: the account with its address not
+ * yet confirmed, and the reservation's token. The fixture's exit is taken back and recorded again.
+ */
+const inFlight = Effect.fn("SchoolExitTest.inFlight")(function* (school: School.Id, id: string) {
+  yield* SchoolExit.cancel(school);
+  const code = yield* AccessCodes.mint({ school, kind: "student", maxUses: 30 });
+  const { token } = yield* AccessCodes.reserve(code.code);
+  yield* SchoolTesting.signUp(id, token);
+  yield* recordExit(school);
+
+  return token;
+});
+
+/**
+ * The account's address confirmed after `AccessCodes.admitConfirmed`, as `Auth`'s `prove` does, on
+ * a device that carries the reservation `token`, or none.
+ */
+const confirmed = (id: string, token: Option.Option<string>) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    Effect.tap(
+      AccessCodes.admitConfirmed(id, token),
+      () => sql`update auth_user set "emailVerified" = true where id = ${id}`,
+    ),
+  );
+
 /**
  * A school with its exit recorded, and `other`, which stays. Lena reads only the school, Tom both;
  * his phone's command log holds a Kurswahl at each, one from before the log named spaces, and a
@@ -425,13 +462,7 @@ const leaving = Effect.fn("SchoolExitTest.leaving")(function* (tag: string, with
     null,
   );
 
-  yield* SchoolExit.record(school, {
-    choice: "delete",
-    instructedOn: yield* decodeDay(instructedOn),
-    endsOn: yield* decodeDay(endsOn),
-    earlier: false,
-    by: "hauke",
-  });
+  yield* recordExit(school);
 
   return { school, other, lena, tom, notebook, kept, course: courseId, session, client };
 });
@@ -714,6 +745,87 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
     );
 
     it.effect(
+      "a sign-up under way when the exit was recorded goes with the school, confirmed after it or not, and the letter counts it",
+      () =>
+        Effect.gen(function* () {
+          const fixture = yield* leaving("in-flight", false);
+          const ida = yield* inFlight(fixture.school, "ida-in-flight");
+          yield* inFlight(fixture.school, "ben-in-flight");
+          yield* inFlight(fixture.school, "eva-in-flight");
+          yield* inFlight(fixture.school, "mia-in-flight");
+
+          // Mia signed up at the other school too, and confirms with its code.
+          const elsewhere = yield* AccessCodes.mint({
+            school: fixture.other,
+            kind: "student",
+            maxUses: 30,
+          });
+
+          const mia = (yield* AccessCodes.reserve(elsewhere.code)).token;
+          yield* SchoolTesting.signUp("mia-in-flight", mia);
+
+          // Zoe's passkey took a use before the record, and her admission never came.
+          yield* SchoolExit.cancel(fixture.school);
+
+          const passkey = yield* AccessCodes.mint({
+            school: fixture.school,
+            kind: "student",
+            maxUses: 1,
+          });
+
+          const zoe = (yield* AccessCodes.reserve(passkey.code)).token;
+          yield* AccessCodes.takeUse(zoe);
+          yield* SchoolTesting.account("zoe-in-flight");
+          yield* AccessCodes.claim(zoe, "zoe-in-flight");
+          yield* recordExit(fixture.school);
+
+          // Ida and Ben confirm their addresses after the record, so no school admits them. Ben's
+          // device lost its reservation. Eva never confirms.
+          const admitted = [
+            yield* confirmed("ida-in-flight", Option.some(ida)),
+            yield* confirmed("ben-in-flight", Option.none()),
+            Option.isSome(yield* confirmed("mia-in-flight", Option.some(mia))),
+          ];
+
+          const deleted = yield* remove(fixture.school, "--confirm").pipe(on(endsOn));
+          const letter = yield* printed("exit", "show", "--school", fixture.school);
+          const exit = yield* SchoolExit.recordOf(fixture.school);
+
+          expect({
+            admitted,
+            deleted,
+            ida: yield* accountExists("ida-in-flight"),
+            ben: yield* accountExists("ben-in-flight"),
+            eva: yield* accountExists("eva-in-flight"),
+            zoe: yield* accountExists("zoe-in-flight"),
+            mia: yield* SchoolTesting.memberships("mia-in-flight"),
+            accounts: Option.flatMap(exit, (it) =>
+              Option.map(it.planned, (counts) => counts.accounts),
+            ),
+            letter: String(letter)
+              .split("\n")
+              .filter((line) => line.includes("ohne weitere Schule")),
+            after: yield* after(fixture),
+          }).toEqual({
+            admitted: [Option.none(), Option.none(), true],
+            deleted: "ok",
+            ida: false,
+            ben: false,
+            eva: false,
+            zoe: false,
+            // The other school keeps her, and her sign-up here went with the codes.
+            mia: [expect.stringMatching(/^notebook /), `school ${fixture.other} reader`],
+            // Lena, Ida, Ben, Eva and Zoe.
+            accounts: Option.some(5),
+            letter: [
+              "- 5 Konten ohne weitere Schule, mit Anmeldedaten, Schlüsseln, Geräten und Notizbüchern",
+            ],
+            after: afterExpected(fixture),
+          });
+        }),
+    );
+
+    it.effect(
       "nothing brings an ended school's import back: its next run, a pause, an export or a sweep",
       () =>
         Effect.gen(function* () {
@@ -881,6 +993,50 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
             tom: yield* accountExists(fixture.tom),
             named: (yield* naming(fixture.school)).left,
           }).toEqual({ one: "ok", other: "ok", tom: false, named: {} });
+        }),
+    );
+
+    // `sign-up-locks.md`: a confirmation holds the school shared, then the account, then its
+    // reservations; the deletion holds the school alone in step 1 and the account in step 2. So
+    // whichever comes first finishes, and the account is gone either way.
+    it.effect.each([
+      { first: "the deletion", tag: "in-flight-locks-1" },
+      { first: "the confirmation", tag: "in-flight-locks-2" },
+    ])(
+      "the deletion and the confirmation of a sign-up under way, $first first, both finish",
+      ({ first, tag }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const fixture = yield* leaving(tag, false);
+          const ida = `ida-${tag}`;
+          const token = yield* inFlight(fixture.school, ida);
+          const deletion = remove(fixture.school, "--confirm").pipe(on(endsOn));
+
+          const confirmation = Effect.map(
+            AccessCodes.admitConfirmed(ida, Option.some(token)),
+            Option.isSome,
+          );
+
+          const reservation = sql`
+            select 1 from access_reservation
+            where id in (select reservation_id from access_sign_up where account_id = ${ida})
+            for update
+          `;
+
+          const [deleted, admitted] =
+            first === "the deletion"
+              ? yield* DatabaseTesting.behind(reservation, deletion, confirmation)
+              : yield* Effect.map(
+                  DatabaseTesting.behind(reservation, confirmation, deletion),
+                  ([confirmed, removed]) => [removed, confirmed] as const,
+                );
+
+          expect({
+            deleted: DatabaseTesting.settled(deleted),
+            admitted: DatabaseTesting.settled(admitted),
+            ida: yield* accountExists(ida),
+            named: (yield* naming(fixture.school)).left,
+          }).toEqual({ deleted: "ok", admitted: false, ida: false, named: {} });
         }),
     );
 

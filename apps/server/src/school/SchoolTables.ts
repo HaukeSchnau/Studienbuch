@@ -103,7 +103,8 @@ export const accessReservation = pgTable(
 /**
  * The reservations sign-ups for an account's address carried, until the address is confirmed.
  * Anyone may sign up any address, so the confirming device names which of them admits it, and
- * which password it must confirm with.
+ * which password it must confirm with. A confirmation keeps those at a school whose exit is on
+ * record, without their passwords, so the exit deletes the account if no school admitted it.
  */
 export const accessSignUp = pgTable(
   "access_sign_up",
