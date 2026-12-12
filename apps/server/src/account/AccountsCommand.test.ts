@@ -382,6 +382,104 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
         }),
     );
 
+    // incident-response.md's Art. 17 request through the school: Ben's account is locked, so he
+    // can't delete it himself. His school checked who asked and forwards the id under Diagnose.
+    it.effect(
+      "deletes a locked account on its school's instruction, ends its live session as a deletion and records the instruction without the account",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const benAddress = "Ben.Beispiel@example.test";
+
+          yield* sql`insert into space (id, kind) values ('am-berg', 'school')`;
+
+          yield* sql`
+            insert into auth_user (id, name, email, "emailVerified") values
+              ('ben', 'Ben Beispiel', ${benAddress.toLowerCase()}, true),
+              ('demo-ole', '', 'ole@demo.example.test', true)
+          `;
+
+          yield* sql`insert into demo_account (account_id, persona) values ('demo-ole', 'ole')`;
+
+          yield* sql`
+            insert into auth_account (id, "accountId", "providerId", "userId", password)
+            values ('ben-password', 'ben', 'credential', 'ben', 'hash')
+          `;
+
+          yield* Access.admit(
+            "ben",
+            School.Id.make("am-berg"),
+            Option.none(),
+            Notebook.Id.make("nb-ben"),
+          );
+          const phone = yield* signedIn("ben", 0);
+
+          // Locked, then let in by his password alone, with which his laptop signed in again.
+          yield* run(["lock", "--account", "ben", "--reason", "inc-4", "--confirm"]);
+          yield* run(["unlock", "--account", "ben", "--only", "password", "--confirm"]);
+          const laptop = yield* signedIn("ben", 1);
+
+          const told = yield* Effect.forkChild(
+            Stream.runCollect(Stream.take(yield* Sessions.listen, 1)),
+            { startImmediately: true },
+          );
+
+          const before = (yield* TestConsole.logLines).length;
+          const instruction = "IGS 2026-12-12 Az. 17";
+          const ben = ["delete", "--account", "ben", "--instruction", instruction, "--by", "hauke"];
+
+          const steps = {
+            noInstruction: yield* run(["delete", "--account", "ben", "--by", "hauke"]),
+            blankInstruction: yield* run([...ben.slice(0, 3), "--instruction", " ", "--by", "x"]),
+            nobody: yield* run([...ben.slice(0, 5), "--by", " ", "--confirm"]),
+            unknown: yield* run(["delete", "--account", "noa", ...ben.slice(3), "--confirm"]),
+            demo: yield* run(["delete", "--account", "demo-ole", ...ben.slice(3)]),
+            dryRun: yield* run(ben),
+            deleted: yield* run([...ben, "--confirm"]),
+            again: yield* run([...ben, "--confirm"]),
+          };
+
+          const printed = (yield* TestConsole.logLines)
+            .slice(before)
+            .flatMap((line) => String(line).split("\n"));
+
+          expect({
+            ...steps,
+            counted: printed.filter((line) => /^(?:Deleting|It records) /u.test(line)),
+            told: [...(yield* Fiber.join(told))],
+            why: { phone: yield* Deletion.endedBy(phone), laptop: yield* Deletion.endedBy(laptop) },
+            left: yield* sql`
+              select (select count(*)::int from auth_user where id = 'ben') as account,
+                (select count(*)::int from account_lockout where account_id = 'ben') as lock,
+                (select count(*)::int from school_access where account_id = 'ben') as schools
+            `,
+            recorded: yield* sql`select instruction, by from instructed_deletion`,
+            address: printed.join("\n").toLowerCase().includes(benAddress.toLowerCase()),
+          }).toEqual({
+            noInstruction: "ShowHelp",
+            blankInstruction: "ShowHelp",
+            nobody: "AccessCommand.NobodyNamed",
+            unknown: "AccountLookup.UnknownAccount",
+            demo: "InstructedDeletion.DemoAccount",
+            dryRun: "LockoutsCommand.NotConfirmed",
+            deleted: [
+              `Deleted ben on the school's instruction ${instruction}, recorded with the time and hauke.`,
+              "Ended 1 session. Their open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each of those devices wipes its entries and unsent changes when it connects again, and opens at the start. Devices signed out before, as by a lock, keep their copy.",
+            ],
+            again: "AccountLookup.UnknownAccount",
+            counted: [
+              `Deleting ben on the school's instruction ${instruction} deletes it as "Konto löschen" does: its notebooks at 1 school, its 1 session, passkeys, Notfallkarte and keys. Check that the school that instructed is among its schools.`,
+              "It records the instruction, the time and hauke, not the account.",
+            ],
+            told: [laptop],
+            why: { phone: Option.none(), laptop: Option.some("accountDeleted") },
+            left: [{ account: 0, lock: 0, schools: 0 }],
+            recorded: [{ instruction, by: "hauke" }],
+            address: false,
+          });
+        }),
+    );
+
     // The console answers whoever runs it on the server, who can read the database anyway, so
     // telling the two apart would leak nothing. It still never prints the address it was given.
     it.effect(
