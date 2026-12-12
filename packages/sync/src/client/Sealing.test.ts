@@ -2001,7 +2001,8 @@ describe("Seal", () => {
   );
 
   // Deriving the account's public keys holds up the first screen, and a start that only reads rows
-  // needs none of them. The keys a seal derives later must be the root key's all the same.
+  // needs none of them. The keys a seal derives later must be the root key's all the same, and the
+  // app takes them from the engine rather than deriving them again.
   it.effect("a start derives no key, and the first box opens with the root key's keys", () =>
     onEachDriver((driver) =>
       Effect.gen(function* () {
@@ -2035,9 +2036,22 @@ describe("Seal", () => {
           Effect.provide(
             Effect.gen(function* () {
               const started = derived;
+              const sync = yield* SyncClient.Service;
+              // The generation a device behind on its key asks for.
+              const behind = Option.isSome(yield* sync.accountKeys(1));
+              const asked = derived;
               const { seal } = yield* established;
+              const sealed = derived;
+              const held = yield* sync.accountKeys(0);
 
-              return { started, box: Option.fromNullishOr(seal.boxes[0]) };
+              return {
+                started,
+                behind,
+                asked,
+                heldAgain: derived - sealed,
+                held,
+                box: Option.fromNullishOr(seal.boxes[0]),
+              };
             }),
             start,
           ),
@@ -2054,8 +2068,23 @@ describe("Seal", () => {
         if (Option.isNone(atFirstStart.box)) return yield* Effect.die("No box was pushed");
         const opened = yield* SpaceKey.openBox(atFirstStart.box.value, "nb-lena", keys, record);
 
-        expect({ first: atFirstStart.started, again, opened: opened.length }, driver).toEqual({
+        expect(
+          {
+            first: atFirstStart.started,
+            behind: atFirstStart.behind,
+            asked: atFirstStart.asked,
+            heldAgain: atFirstStart.heldAgain,
+            held: Option.exists(atFirstStart.held, (held) => AccountKey.matches(held, record)),
+            again,
+            opened: opened.length,
+          },
+          driver,
+        ).toEqual({
           first: 0,
+          behind: false,
+          asked: 0,
+          heldAgain: 0,
+          held: true,
           again: 0,
           opened: 1,
         });

@@ -11,6 +11,7 @@ import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { Links } from "../../ui/Links.ts";
+import { useShownOnce } from "../../ui/navigation/useShownOnce.ts";
 import { SettingsGroup, SettingsRow, type SettingsRowProps } from "../../ui/SettingsRow.tsx";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
@@ -204,22 +205,45 @@ function DiagnosticsRow({ accountId }: { readonly accountId: string }) {
   );
 }
 
-/** Whether the notebook opens without this device, with the way to Notizbuch-Schlüssel. */
+/**
+ * Whether the notebook opens without this device, with the way to Notizbuch-Schlüssel. The check
+ * derives the account's keys, so it starts once Profil has been in front rather than beside the
+ * first screen, and then keeps its result as the other tabs come and go.
+ */
 function NotebookKeyRow({ accountId }: { readonly accountId: string }) {
-  const router = useRouter();
-  const summary = useAtomValue(KeysState.summary(accountId));
+  const shown = useShownOnce();
 
   // Present from the first render, so a screen reader reads the result that replaces "Wird geprüft".
   return (
     <View accessibilityLiveRegion="polite">
-      <SettingsRow
-        icon="key"
-        tint="green"
-        seed={0}
-        {...keyRow(summary)}
-        onPress={() => router.push("/notizbuch-schluessel")}
-      />
+      {shown ? (
+        <CheckedKeyRow accountId={accountId} />
+      ) : (
+        <KeyRowOf summary={AsyncResult.initial()} />
+      )}
     </View>
+  );
+}
+
+function CheckedKeyRow({ accountId }: { readonly accountId: string }) {
+  return <KeyRowOf summary={useAtomValue(KeysState.summary(accountId))} />;
+}
+
+function KeyRowOf({
+  summary,
+}: {
+  readonly summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>;
+}) {
+  const router = useRouter();
+
+  return (
+    <SettingsRow
+      icon="key"
+      tint="green"
+      seed={0}
+      {...keyRow(summary)}
+      onPress={() => router.push("/notizbuch-schluessel")}
+    />
   );
 }
 
