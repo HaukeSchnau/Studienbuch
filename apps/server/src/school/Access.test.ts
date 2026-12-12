@@ -64,6 +64,25 @@ const someoneWaits = Effect.flatMap(
 
 describe.skipIf(Postgres18.socket === null)("Access on PostgreSQL 18", () => {
   layer(SchoolTesting.database)((it) => {
+    // The demo seed and the dev shortcuts admit so, with nothing held before.
+    it.effect("an admission during a publish waits for it before it holds the account", () =>
+      Effect.gen(function* () {
+        yield* Schools.publish(data, SchoolTesting.replacing);
+        yield* SchoolTesting.account("ben");
+
+        const raced = yield* SchoolTesting.pushDuringPublish(
+          school,
+          "ben",
+          Access.admit("ben", school, choose("ma-1")),
+        );
+
+        expect({ pushed: raced.pushed, created: raced.admitted.created }).toEqual({
+          pushed: "Success",
+          created: true,
+        });
+      }),
+    );
+
     it.effect("two admissions of one account at once give it one notebook, with its courses", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
