@@ -156,6 +156,23 @@ Read freely. Anything that writes needs the Geschäftsführer's go. Each console
 | Can the server open some accounts' seals? | `keys scan-empty-prf` in the console                                                                                                                                                                            |
 | Is there a backup to restore?             | The weekly restore drill: `ssh srv-2 systemctl status studienbuch-restore-drill@fleet-studienbuch-beta`, and its journal                                                                                        |
 
+**When backups keep failing** (the legal thread's step, 12.12.2026): fleet forgets each of
+Studienbuch's snapshots 30 days after it was made, also while new backups fail, so after 30 nights
+without one no backup is left. `BackupStale` fires 36 hours after the last success. Once backups
+have failed for three weeks, make a fresh dump and back it up by hand before the last snapshot ages
+out:
+
+```sh
+ssh srv-2 sudo -n systemctl start storage-maintenance-restic-backups-studienbuch
+ssh srv-2 sudo -n restic-studienbuch --no-lock snapshots --latest 1
+```
+
+The first command starts the backup through the storage coordinator, which runs `fleet-dump` first
+and refuses a dump that run didn't write; started directly, systemd skips the backup job. The second
+must list a snapshot from today. This writes on srv-2, so it needs the Geschäftsführer's go at the
+time (AGENTS.md, "The four ways to hurt yourself", rule 4). If the backup fails again, stop and ask
+the Geschäftsführer: a dump copied anywhere else is a copy the privacy notice doesn't name.
+
 **Before reopening after a restore** (valid until roadmap item M5.35 ships): a restore takes back
 every key renewal and device removal made after the backup. A device the student removed since
 then is signed in again, and can read, add and delete entries until it is removed again. The device
