@@ -1,14 +1,18 @@
 import { describe, expect, layer } from "@effect/vitest";
+import { Devices } from "@stu/api/Devices";
 import { Keys } from "@stu/api/Keys";
+import { WaysIn as Api } from "@stu/api/WaysIn";
 import { AccountKey, Wrapper } from "@stu/e2ee";
 import { TestCrypto } from "@stu/e2ee/testing";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import type * as Exit from "effect/Exit";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Rpc from "effect/rpc/Rpc";
+import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { CardLogins } from "../auth/CardLogins.ts";
@@ -157,6 +161,54 @@ const removing = (account: string, session: string, removal: Partial<WaysIn.Remo
     passkeys: removal.passkeys ?? [],
     card: removal.card ?? false,
     rotation: removal.rotation ?? Option.none(),
+  });
+
+/**
+ * `WaysIn.remove` and `removeKept` as the app one release back knows them, copied, so a change to
+ * what they send or answer that the release before can't read fails here.
+ */
+const releasedRemoval = {
+  sessions: Schema.Array(Schema.String),
+  passkeys: Schema.Array(Schema.String),
+  card: Schema.Boolean,
+  rotation: Schema.optional(Keys.Rotation),
+};
+
+const releasedErrors = Schema.Union([
+  Keys.SignedOut,
+  Keys.NotFresh,
+  Keys.Invalid,
+  Keys.Stale,
+  Devices.DemoAccount,
+  Api.Gone,
+  Api.LastWayIn,
+]);
+
+const released = RpcGroup.make(
+  Rpc.make("WaysIn.remove", { payload: releasedRemoval, error: releasedErrors }),
+  Rpc.make("WaysIn.removeKept", {
+    payload: releasedRemoval,
+    success: Schema.NullOr(Keys.Kept),
+    error: releasedErrors,
+  }),
+);
+
+/** The server's answer to `tag` as JSON, read back as the app one release back reads it. */
+const readByReleased = (
+  tag: "WaysIn.remove" | "WaysIn.removeKept",
+  answer: Exit.Exit<unknown, unknown>,
+) =>
+  Effect.gen(function* () {
+    const sent = Api.Rpcs.requests.get(tag);
+    const read = released.requests.get(tag);
+
+    if (sent === undefined || read === undefined) return yield* Effect.die(`${tag} is missing`);
+
+    const json = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(Rpc.exitSchema(sent)))(
+      answer,
+    );
+
+    return yield* Schema.decodeEffect(Schema.toCodecJson(Rpc.exitSchema(read)))(json);
   });
 
 describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18", () => {
@@ -324,9 +376,132 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
         }),
     );
 
+    // M5.36: Eva's browser refused the server's chain and reconnected with her card. It shows her
+    // every way in, she keeps them all, and it renews without removing anything.
+    it.effect(
+      "a removal that names nothing renews with its rotation, seals to every way in the student kept and ends nothing",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const eva = yield* keyed("eva", 100);
+          const tablet = yield* signedIn("eva", 1);
+          const replaced = yield* signedIn("eva", 2);
+          yield* eva.add(tablet, yield* device("eva-tablet", 101, eva.keys));
+          yield* passkeyRow("eva", "eva-pk", "cred");
+          yield* eva.add(tablet, yield* passkey("eva-prf", "cred", 102, eva.keys));
+          // A link from a session that ended goes, as with every removal that renews (ADR 0043).
+          yield* eva.add(replaced, yield* passkey("eva-prf-replaced", "cred", 103, eva.keys));
+          yield* sql`delete from auth_session where id = ${replaced}`;
+          yield* eva.add(eva.browser, yield* cardFrom("eva-card", 104, eva.keys));
+          const notebook = yield* sealedNotebook("eva", eva.keys, eva.record);
+          const before = yield* WaysIn.list("eva", Option.some(eva.browser));
+
+          const renewed = yield* keeping(
+            eva,
+            before.keys.wrappers,
+            ["eva-prf-replaced"],
+            [notebook],
+          );
+
+          // A renewal due holds every sealed write, so a refused one must leave none behind.
+          const leftOut = yield* keeping(eva, before.keys.wrappers, [
+            "eva-prf-replaced",
+            "eva-tablet",
+          ]);
+
+          const refused = {
+            answer: yield* outcome(
+              removing("eva", eva.browser, { rotation: Option.some(leftOut.rotation) }),
+            ),
+            due: yield* KeyStore.renewalDue("eva"),
+            wrappers: yield* wrapperIds("eva"),
+          };
+
+          const { ended, kept } = yield* removing("eva", eva.browser, {
+            rotation: Option.some(renewed.rotation),
+          });
+
+          const after = yield* WaysIn.list("eva", Option.some(eva.browser));
+
+          const seals = yield* sql<{ readonly wrapper: string; readonly generation: number }>`
+            select wrapper_id as wrapper, generation from key_wrapper_seal
+            where account_id = 'eva' order by wrapper_id
+          `;
+
+          expect({
+            refused,
+            ended,
+            kept: Option.map(kept, (each) => each.ended),
+            generations: after.keys.records.map((record) => record.generation),
+            renewal: after.keys.renewal,
+            listed: after.keys.wrappers.map(({ statement }) => statement.id),
+            seals,
+            sessions: yield* sessionIds("eva"),
+            passkeys: yield* passkeyIds("eva"),
+            keyEpoch: yield* keyEpoch(notebook.space),
+            opens: yield* opens("eva", "cred", 102, renewed.record),
+          }).toEqual({
+            refused: {
+              answer: "Keys.Stale",
+              due: false,
+              wrappers: ["eva-card", "eva-device", "eva-prf", "eva-prf-replaced", "eva-tablet"],
+            },
+            ended: [],
+            kept: Option.some(Keys.Ended.make({ sessions: [], passkeys: [] })),
+            generations: [0, 1],
+            renewal: false,
+            listed: ["eva-device", "eva-tablet", "eva-prf", "eva-card"],
+            seals: [
+              { wrapper: "eva-card", generation: 1 },
+              { wrapper: "eva-device", generation: 1 },
+              { wrapper: "eva-prf", generation: 1 },
+              { wrapper: "eva-tablet", generation: 1 },
+            ],
+            sessions: [eva.browser, tablet],
+            passkeys: ["eva-pk"],
+            keyEpoch: 1,
+            opens: [true],
+          });
+        }),
+    );
+
+    // The release before never sends a removal of nothing. This guards that it reads every answer
+    // to one, should the definitions change.
+    it.effect("the app one release back reads the answers to a removal that names nothing", () =>
+      Effect.gen(function* () {
+        const tom = yield* keyed("tom", 120);
+        const { wrappers } = yield* KeyStore.state("tom", Option.some(tom.browser));
+        const renewed = yield* keeping(tom, wrappers, []);
+        const refused = yield* Effect.exit(removing("tom", tom.browser, {}));
+
+        const { kept } = yield* removing("tom", tom.browser, {
+          rotation: Option.some(renewed.rotation),
+        });
+
+        const read = {
+          refused: yield* readByReleased("WaysIn.remove", refused),
+          kept: yield* readByReleased("WaysIn.removeKept", Exit.succeed(Option.getOrNull(kept))),
+        };
+
+        const readKept = yield* read.kept;
+
+        expect({
+          refused: yield* outcome(read.refused),
+          kept: [readKept?.receipt, readKept?.rotation.record.generation, readKept?.ended],
+        }).toEqual({
+          refused: "Keys.Invalid removal",
+          kept: [
+            Option.getOrNull(kept)?.receipt,
+            1,
+            Keys.Ended.make({ sessions: [], passkeys: [] }),
+          ],
+        });
+      }),
+    );
+
     // ADR 0043: a sign-in without the key, which may be a thief's, removes devices only.
     it.effect(
-      "refuses a removal of a passkey or the card without a renewal, of the asking device or of nothing, and changes nothing",
+      "refuses a removal of a passkey or the card without a renewal, of the asking device, or of nothing without a renewal, and changes nothing",
       () =>
         Effect.gen(function* () {
           const noa = yield* keyed("noa", 30, false);
@@ -334,8 +509,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           yield* noa.add(noa.browser, card, Option.some(loginOf(31)));
           const phone = yield* signedIn("noa", 1);
           yield* passkeyRow("noa", "noa-pk", "cred");
-          const { wrappers } = yield* KeyStore.state("noa", Option.some(noa.browser));
-          const renewed = yield* keeping(noa, wrappers, []);
 
           const attempt = (removal: Partial<WaysIn.Removal>) =>
             outcome(removing("noa", noa.browser, removal));
@@ -344,7 +517,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
             passkey: yield* attempt({ sessions: [phone], passkeys: ["noa-pk"] }),
             card: yield* attempt({ card: true }),
             own: yield* attempt({ sessions: [noa.browser] }),
-            nothing: yield* attempt({ rotation: Option.some(renewed.rotation) }),
+            nothing: yield* attempt({}),
             sessions: yield* sessionIds("noa"),
             passkeys: yield* passkeyIds("noa"),
             wrappers: yield* wrapperIds("noa"),
@@ -544,7 +717,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
             ),
             card: yield* outcome(removing("uta", uta.browser, { card: true, rotation })),
             notFresh: yield* outcome(removing("uta", old, { sessions: [phone] })),
+            nothingNotFresh: yield* outcome(removing("uta", old, { rotation })),
             demo: yield* outcome(removing("demo-uta", demo, { sessions: [tester] })),
+            nothingDemo: yield* outcome(removing("demo-uta", demo, { rotation })),
           };
 
           const { ended } = yield* removing("uta", uta.browser, { sessions: [phone, old] });
@@ -561,7 +736,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
               passkey: "WaysIn.Gone",
               card: "WaysIn.Gone",
               notFresh: "Keys.NotFresh",
+              nothingNotFresh: "Keys.NotFresh",
               demo: "Devices.DemoAccount",
+              nothingDemo: "Devices.DemoAccount",
             },
             ended: [phone, old].toSorted(),
             sessions: [uta.browser],
@@ -670,6 +847,72 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
               settled: ["removed", "Keys.Stale"],
               generation: 0,
               due: true,
+              why: Option.some("deviceRemoved"),
+            },
+          });
+        }),
+    );
+
+    // A reconnected browser renews keeping every way in, while the student tells their school
+    // that the phone is lost and the console removes it (`accounts remove`). Both take the
+    // account's lock first, so whichever comes second sees the other's commit.
+    it.effect(
+      "an operator's removal and a renewal that removes nothing queue on the account's lock, and the phone ends removed with a renewal due either way",
+      () =>
+        Effect.gen(function* () {
+          const race = (account: string, fill: number, consoleFirst: boolean) =>
+            Effect.gen(function* () {
+              const keyedAccount = yield* keyed(account, fill);
+              const phone = yield* signedIn(account, 1);
+              yield* keyedAccount.add(
+                phone,
+                yield* device(`${account}-phone`, fill + 1, keyedAccount.keys),
+              );
+              const browser = Option.some(keyedAccount.browser);
+              const { wrappers } = yield* KeyStore.state(account, browser);
+              const renewed = yield* keeping(keyedAccount, wrappers, []);
+
+              const renewing = Effect.as(
+                removing(account, keyedAccount.browser, {
+                  rotation: Option.some(renewed.rotation),
+                }),
+                "renewed",
+              );
+
+              const consoleRemoves = Effect.as(WaysIn.removeDevices(account, [phone]), "removed");
+              const held = AccountLock.hold(account, "update");
+
+              const settled = consoleFirst
+                ? bothSettled(yield* DatabaseTesting.behind(held, consoleRemoves, renewing))
+                : bothSettled(yield* DatabaseTesting.behind(held, renewing, consoleRemoves));
+
+              return {
+                settled,
+                generation: (yield* KeyStore.state(account, Option.none())).records.length - 1,
+                due: yield* KeyStore.renewalDue(account),
+                drops: yield* KeyStore.dropsEndedLinks(account),
+                why: yield* Deletion.endedBy(phone),
+              };
+            });
+
+          expect({
+            renewalFirst: yield* race("lia", 110, false),
+            consoleFirst: yield* race("max", 115, true),
+          }).toEqual({
+            // The phone got the new key, and the renewal due leaves it out.
+            renewalFirst: {
+              settled: ["renewed", "removed"],
+              generation: 1,
+              due: true,
+              drops: true,
+              why: Option.some("deviceRemoved"),
+            },
+            // The renewal sealed to a device the server no longer lists, and rolled back whole.
+            consoleFirst: {
+              settled: ["removed", "Keys.Stale"],
+              generation: 0,
+              due: true,
+              drops: true,
               why: Option.some("deviceRemoved"),
             },
           });
@@ -979,6 +1222,37 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
             withIt: "removed",
             keyEpoch: 1,
             due: false,
+          });
+        }),
+      );
+
+      // In the 35 days after a restore, a renewal not sent again waits for a fresh sign-in, which
+      // shows the student the ways in first (ADR 0046). A removal always does, a restore or not.
+      it.effect("after a restore, a removal of nothing renews only for a fresh sign-in", () =>
+        Effect.gen(function* () {
+          yield* KeyStore.restoreStarted;
+          const jo = yield* keyed("jo", 50);
+          const laptop = yield* signedIn("jo", 30);
+          yield* jo.add(laptop, yield* device("jo-laptop", 51, jo.keys));
+          yield* KeyStoreTesting.backup;
+          yield* KeyStoreTesting.restore;
+
+          const listed = (yield* WaysIn.list("jo", Option.some(jo.browser))).keys.wrappers;
+          const renewed = yield* keeping(jo, listed, []);
+          const rotation = Option.some(renewed.rotation);
+
+          expect({
+            quarantined: yield* KeyStore.quarantined,
+            stale: yield* outcome(removing("jo", laptop, { rotation })),
+            fresh: yield* outcome(removing("jo", jo.browser, { rotation })),
+            generations: (yield* KeyStore.state("jo", Option.none())).records.map(
+              (record) => record.generation,
+            ),
+          }).toEqual({
+            quarantined: true,
+            stale: "Keys.NotFresh",
+            fresh: "removed",
+            generations: [0, 1],
           });
         }),
       );
