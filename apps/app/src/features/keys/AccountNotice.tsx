@@ -1,5 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { DateText } from "@stu/domain-ui/calendar/DateText";
+import { DateText } from "@stu/core";
 import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";

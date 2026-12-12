@@ -3,7 +3,7 @@
  * signed in or used its session, and a daily sweep that mails an address 30 days ahead and deletes
  * the account through `Deletion.run` on its day. Devices warn from their own last pull instead.
  */
-import { CivilTime, Inactivity, School } from "@stu/core";
+import { CivilTime, DateText, Inactivity, School } from "@stu/core";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 import * as ClusterCron from "effect/cluster/ClusterCron";
@@ -203,17 +203,6 @@ const stillDue = Effect.fn("InactiveAccounts.stillDue")(function* (
   if (standing === undefined || step(standing, today)._tag !== "Delete") return yield* Kept.make();
 });
 
-const writtenDate = new Intl.DateTimeFormat("de-DE", {
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-  timeZone: "UTC",
-});
-
-/** "3. Dezember 2025" */
-const written = (date: CivilTime.PlainDate) =>
-  writtenDate.format(Date.UTC(date.year, date.month - 1, date.day));
-
 /** The warning mail, in the words the legal thread approved on 11.12.2026. */
 export const warningMail = (
   to: string,
@@ -221,11 +210,11 @@ export const warningMail = (
   deletion: CivilTime.PlainDate,
 ): Mail.Message => ({
   to,
-  subject: `Dein Studienbuch-Konto wird am ${written(deletion)} gelöscht`,
+  subject: `Dein Studienbuch-Konto wird am ${DateText.formal(deletion)} gelöscht`,
   text: [
     "Hallo,",
     "",
-    `seit dem ${written(lastDay)} hat sich kein Gerät mehr mit deinem Studienbuch-Konto angemeldet oder abgeglichen. Ein Konto, mit dem sich ${Inactivity.months} Monate lang kein Gerät angemeldet oder abgeglichen hat, löschen wir mit allen Einträgen von unseren Servern. Dein Konto löschen wir deshalb am ${written(deletion)}.`,
+    `seit dem ${DateText.formal(lastDay)} hat sich kein Gerät mehr mit deinem Studienbuch-Konto angemeldet oder abgeglichen. Ein Konto, mit dem sich ${Inactivity.months} Monate lang kein Gerät angemeldet oder abgeglichen hat, löschen wir mit allen Einträgen von unseren Servern. Dein Konto löschen wir deshalb am ${DateText.formal(deletion)}.`,
     "",
     "Wenn du es behalten möchtest, öffne Studienbuch vorher mit Internetverbindung auf einem deiner Geräte und melde dich an, falls die App danach fragt. Dann bleibt alles, wie es ist.",
     "",

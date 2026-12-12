@@ -3,11 +3,10 @@
  * days not published yet and those the server no longer keeps, and the words around them. The app builds it from its rows through
  * `Timetable.week`, and the landing page writes one directly.
  */
-import { CivilTime, type HomeworkDates, Timetable } from "@stu/core";
+import { CivilTime, DateText, type HomeworkDates, Timetable } from "@stu/core";
 import * as Option from "effect/Option";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
-import { DateText } from "../calendar/DateText.ts";
 import { SubjectMark } from "../subject/SubjectMark.ts";
 import { AgendaItem } from "./AgendaItem.ts";
 

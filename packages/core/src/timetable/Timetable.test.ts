@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 import { CivilTime } from "../civil-time/CivilTime.ts";
+import { DateText } from "../civil-time/DateText.ts";
 import { Course } from "../school/Course.ts";
 import type { Lesson } from "../school/Lesson.ts";
 import { Room } from "../school/Room.ts";
@@ -50,12 +51,6 @@ const cancelled: Partial<Timetable.Timed> = {
   change: { kind: "Cancelled", previousTeacherIds: [], previousRoomIds: [] },
 };
 
-const clock = (time: number) => {
-  const minutes = time / 60_000;
-
-  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-};
-
 /** The rows of what the card shows, as `"Day 2026-11-18: ma 09:50, free 11:40"`. */
 const describeShown = (shown: Timetable.Shown<Listed>) => {
   switch (shown._tag) {
@@ -63,8 +58,8 @@ const describeShown = (shown: Timetable.Shown<Listed>) => {
       return `Day ${CivilTime.format(shown.date)}: ${shown.rows
         .map((row) =>
           row._tag === "Lesson"
-            ? `${row.lesson.courseId} ${clock(row.lesson.start)}-${clock(row.lesson.end)}`
-            : `free ${clock(row.start)}-${clock(row.end)}`,
+            ? `${row.lesson.courseId} ${DateText.time(row.lesson.start)}-${DateText.time(row.lesson.end)}`
+            : `free ${DateText.time(row.start)}-${DateText.time(row.end)}`,
         )
         .join(", ")}`;
     case "Unpublished":
@@ -220,7 +215,9 @@ describe("Timetable.examOf", () => {
 
 describe("Timetable.blocks", () => {
   const times = (lessons: ReadonlyArray<Listed>) =>
-    lessons.map(({ courseId, start, end }) => `${courseId} ${clock(start)}-${clock(end)}`);
+    lessons.map(
+      ({ courseId, start, end }) => `${courseId} ${DateText.time(start)}-${DateText.time(end)}`,
+    );
 
   it("joins the halves of a double period, up to 10 minutes apart", () => {
     expect(
@@ -541,7 +538,7 @@ const describeWeek = (week: Timetable.Week<Listed>) => {
         return `${name}: ${column.lessons
           .map(
             ({ lesson, lane, lanes }) =>
-              `${lesson.courseId} ${clock(lesson.start)}-${clock(lesson.end)}${
+              `${lesson.courseId} ${DateText.time(lesson.start)}-${DateText.time(lesson.end)}${
                 lanes === 1 ? "" : ` ${String(lane + 1)}/${String(lanes)}`
               }`,
           )
@@ -558,7 +555,7 @@ const describeWeek = (week: Timetable.Week<Listed>) => {
   const hours = Option.match(week.hours, {
     onNone: () => "no hours",
     onSome: ({ start, end, starts }) =>
-      `${clock(start)}-${clock(end)} at ${starts.map(clock).join(" ")}`,
+      `${DateText.time(start)}-${DateText.time(end)} at ${starts.map(DateText.time).join(" ")}`,
   });
 
   return [...columns, hours];
@@ -778,7 +775,7 @@ describe("Timetable.staleSince", () => {
     expect(
       Option.match(Timetable.staleSince(read, School.now({ timeZone: zone }, now)), {
         onNone: () => "fresh",
-        onSome: ({ date, time }) => `${CivilTime.format(date)} ${clock(time)}`,
+        onSome: ({ date, time }) => `${CivilTime.format(date)} ${DateText.time(time)}`,
       }),
     ).toBe(stale);
   });

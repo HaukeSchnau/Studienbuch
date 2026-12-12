@@ -4,7 +4,7 @@
  * its `school_exit` row, the copy of the Löschbestätigung, and the record of account hand-overs
  * (docs/operations/school-exit.md).
  */
-import { CivilTime, Course, Notebook, School, SchoolEnd } from "@stu/core";
+import { CivilTime, Course, DateText, Notebook, School, SchoolEnd } from "@stu/core";
 import { Compaction, SyncWriter } from "@stu/sync/server";
 import * as CliError from "effect/cli/CliError";
 import * as DateTime from "effect/DateTime";
@@ -755,12 +755,6 @@ const counted = (count: number, one: string, many: string) =>
 /** The form for the count, such as "das" or "die". */
 const agreeing = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
-const twoDigits = (value: number) => String(value).padStart(2, "0");
-
-/** A day as the letter writes it, such as "01.09.2026". */
-const german = (day: CivilTime.PlainDate) =>
-  `${twoDigits(day.day)}.${twoDigits(day.month)}.${day.year}`;
-
 /** How long copies outside the database last after the deletion day, in days (Anlage 1). */
 const lasting = { traces: 7, logs: 10, backups: 35 } as const;
 
@@ -781,17 +775,16 @@ export const letter = Effect.fn("SchoolExit.letter")(function* (exit: Exit, hand
 
   const planned = exit.planned.value;
   // `record` and `ProcessingAgreement` wrote the days.
-  const day = (text: string) => Effect.map(Effect.orDie(decodeDay(text)), german);
+  const day = (text: string) => Effect.map(Effect.orDie(decodeDay(text)), DateText.numeric);
   const deleted = School.now(undefined, deletedAt.getTime());
-  const after = (days: number) => german(CivilTime.addDays(deleted.date, days));
-  const minutes = Math.floor(deleted.time / 60_000);
+  const after = (days: number) => DateText.numeric(CivilTime.addDays(deleted.date, days));
 
   const archive =
     exit.exportedAt === null
       ? []
       : [
           "",
-          `Vorher herausgegeben: Archiv vom ${german(School.today(undefined, exit.exportedAt.getTime()))}, Prüfsumme (SHA-256) ${exit.exportSha256 ?? ""}`,
+          `Vorher herausgegeben: Archiv vom ${DateText.numeric(School.today(undefined, exit.exportedAt.getTime()))}, Prüfsumme (SHA-256) ${exit.exportSha256 ?? ""}`,
         ];
 
   return Option.some(
@@ -806,7 +799,7 @@ export const letter = Effect.fn("SchoolExit.letter")(function* (exit: Exit, hand
       `Vertrag zur Auftragsverarbeitung: unterzeichnet am ${yield* day(avvSignedOn)}`,
       `Weisung der Schule vom ${yield* day(exit.instructedOn)}: ${exit.choice === "return" ? "Herausgabe der Schuldaten und Löschung" : "Löschung"}`,
       `Löschtag laut Weisung: ${yield* day(exit.endsOn)}`,
-      `Gelöscht am ${german(deleted.date)} um ${twoDigits(Math.floor(minutes / 60))}:${twoDigits(minutes % 60)} Uhr`,
+      `Gelöscht am ${DateText.numeric(deleted.date)} um ${DateText.time(deleted.time)} Uhr`,
       ...archive,
       "",
       "Wir haben alle Daten gelöscht, die wir im Auftrag der Schule verarbeitet haben, mit den unten genannten Ausnahmen. Bei Beginn der Löschung waren das:",

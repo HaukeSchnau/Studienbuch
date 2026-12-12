@@ -4,6 +4,8 @@ export { Inactivity } from "./account/Inactivity.ts";
 
 export { CivilTime } from "./civil-time/CivilTime.ts";
 
+export { DateText } from "./civil-time/DateText.ts";
+
 export { Abitur } from "./grades/Abitur.ts";
 
 export { ExamSubjects } from "./grades/ExamSubjects.ts";

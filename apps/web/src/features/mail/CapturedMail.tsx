@@ -1,4 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { School } from "@stu/core";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -47,7 +48,7 @@ export function CapturedMail() {
                   <time dateTime={DateTime.formatIso(mail.sentAt)}>
                     {DateTime.format(mail.sentAt, {
                       locale: "de-DE",
-                      timeZone: "Europe/Berlin",
+                      timeZone: School.defaultTimeZone,
                       dateStyle: "short",
                       timeStyle: "medium",
                     })}

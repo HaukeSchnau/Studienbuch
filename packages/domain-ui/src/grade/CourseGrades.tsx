@@ -1,4 +1,4 @@
-import { CivilTime, type GradeRules, type Standing } from "@stu/core";
+import { CivilTime, DateText, type GradeRules, type Standing } from "@stu/core";
 import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
@@ -7,7 +7,6 @@ import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { DateText } from "../calendar/DateText.ts";
 import { ExamLine } from "../exam/ExamLine.ts";
 import { GradeMarker } from "./GradeMarker.tsx";
 import { GradeText } from "./GradeText.ts";

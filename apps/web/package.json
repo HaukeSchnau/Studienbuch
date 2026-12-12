@@ -13,6 +13,7 @@
   "dependencies": {
     "@effect/atom-react": "catalog:",
     "@stu/api": "workspace:*",
+    "@stu/core": "workspace:*",
     "@stu/domain-ui": "workspace:*",
     "@stu/ui": "workspace:*",
     "@tanstack/react-router": "catalog:",
@@ -23,7 +24,6 @@
     "react-native-web": "catalog:"
   },
   "devDependencies": {
-    "@stu/core": "workspace:*",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
