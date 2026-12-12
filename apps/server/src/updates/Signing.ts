@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 // Effect's Crypto signs nothing, and WebCrypto reads no X.509 certificate.
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- see above
 import * as NodeCrypto from "node:crypto";
+import * as NodeZlib from "node:zlib";
 import { Release } from "./Release.ts";
 
 export * as Signing from "./Signing.ts";
@@ -91,6 +92,27 @@ export const sign = Effect.fn("Signing.sign")(function* (keys: Keys, body: Uint8
   return `sig="${Base64.encode(signature)}", keyid="${Release.keyId}"`;
 });
 
+/**
+ * The densest Brotli, which Effect's response compression can't afford per request: about 20
+ * seconds per bundle, once in CI, for about 70% fewer bytes than the plain file on every download.
+ */
+const brotli = (bytes: Uint8Array) =>
+  Effect.callback<Uint8Array>((resume) => {
+    const { constants } = NodeZlib;
+
+    NodeZlib.brotliCompress(
+      bytes,
+      {
+        params: {
+          [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY,
+          [constants.BROTLI_PARAM_LGWIN]: constants.BROTLI_MAX_WINDOW_BITS,
+          [constants.BROTLI_PARAM_SIZE_HINT]: bytes.length,
+        },
+      },
+      (error, packed) => resume(error === null ? Effect.succeed(packed) : Effect.die(error)),
+    );
+  });
+
 export interface Input {
   /** The directory `expo export` wrote. */
   readonly exportDir: string;
@@ -118,7 +140,10 @@ export const write = Effect.fn("Signing.write")(function* (input: Input) {
 
   yield* fs.makeDirectory(path.join(input.out, "assets"), { recursive: true });
 
-  /** Copies a file of the export into `assets/` and describes it as the protocol does. */
+  /**
+   * Copies a file of the export into `assets/`, with a Brotli copy where that is smaller, and
+   * describes it as the protocol does.
+   */
   const asset = Effect.fnUntraced(function* (
     file: string,
     key: (sha256: Uint8Array) => string,
@@ -128,6 +153,12 @@ export const write = Effect.fn("Signing.write")(function* (input: Input) {
     const sha256 = yield* crypto.digest("SHA-256", bytes);
     const name = key(sha256);
     yield* fs.writeFile(path.join(input.out, "assets", name), bytes);
+
+    const packed = yield* brotli(bytes);
+
+    if (packed.length < bytes.length) {
+      yield* fs.writeFile(path.join(input.out, "assets", Release.compressed(name)), packed);
+    }
 
     return Release.Asset.make({
       hash: Base64Url.encode(sha256),

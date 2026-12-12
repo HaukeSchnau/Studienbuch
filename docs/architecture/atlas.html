@@ -1602,7 +1602,7 @@ const INFO = {
 
   "h-health": { t: "Health", k: "wire", d: ["<code>live</code> always answers. <code>ready</code> answers 200 only when the database responds and has every migration of this release; a database ahead of the release still counts, so a rollback keeps working. A database that hasn't answered within two seconds counts as unavailable. Deploys wait on it."], f: ["apps/server/src/routes/Health.ts"], a: [4] },
 
-  "h-updates": { t: "Over-the-air updates", k: "wire", d: ["The Expo Updates protocol: <code>manifest</code> answers a phone's launch with the release's signed manifest, its rollback directive while an operator rolled it back (<code>update_rollback</code>), or 204 for another runtime version or a server without <code>--updates</code>. <code>assets/&lt;key&gt;</code> serves only the files the manifests name. It reads <code>expo-platform</code> and <code>expo-runtime-version</code> and keeps no header."], f: ["apps/server/src/updates/Updates.ts", "apps/server/src/updates/Release.ts"], a: [41] },
+  "h-updates": { t: "Over-the-air updates", k: "wire", d: ["The Expo Updates protocol: <code>manifest</code> answers a phone's check with the release's signed manifest, its rollback directive while an operator rolled it back (<code>update_rollback</code>), or 204 for another runtime version or a server without <code>--updates</code>. <code>assets/&lt;key&gt;</code> serves only the files the manifests name, as the Brotli copy <code>sign-updates</code> made where the client accepts <code>br</code>. It reads <code>expo-platform</code>, <code>expo-runtime-version</code> and <code>accept-encoding</code> and keeps no header."], f: ["apps/server/src/updates/Updates.ts", "apps/server/src/updates/Release.ts"], a: [41] },
 
   "h-wk": { t: "/.well-known", k: "wire", d: ["apple-app-site-association and assetlinks.json, which iOS and Android fetch before they offer this environment's passkeys inside the native apps. A wrong entry fails silently.", "security.txt (RFC 9116) on every origin, with Urbs UG's contact. Its <code>Expires</code> lives in the code, and a test fails 30 days before it."], f: ["apps/server/src/routes/WellKnown.ts", "apps/server/src/auth/NativeApps.ts"] },
 
@@ -1856,7 +1856,7 @@ const INFO = {
 
   "c-stores": { i: "stores" },
 
-  "c-ota": { t: "Over-the-air updates", k: "infra", d: ["On each push to main, <code>ota-export</code> exports the native JavaScript on the tower with the store builds' env, and <code>sign-updates</code> signs a manifest and a rollBackToEmbedded directive per platform with a key only main's runs get. Only beta's deploy carries the result (<code>CALDER_UPDATES</code>, <code>serve --updates</code>); previews answer no update.", "Store builds and dev builds ask their own server at launch and never wait: a newer update downloads meanwhile and runs from the next launch. The server answers only a binary whose runtime version (the native fingerprint, which pins the certificate) matches. <code>console updates roll-back</code> sends the directive instead until the next release."], f: ["apps/server/src/updates/Updates.ts", "apps/server/src/updates/Signing.ts", "apps/server/src/updates/UpdatesCommand.ts", ".calder/ci.ts", "apps/app/app.config.ts", "apps/app/fingerprint.config.js", "docs/operations/over-the-air-updates.md"], a: [41] },
+  "c-ota": { t: "Over-the-air updates", k: "infra", d: ["On each push to main, <code>ota-export</code> exports the native JavaScript on the tower with the store builds' env, and <code>sign-updates</code> signs a manifest and a rollBackToEmbedded directive per platform with a key only main's runs get. Only beta's deploy carries the result (<code>CALDER_UPDATES</code>, <code>serve --updates</code>); previews answer no update.", "Store builds and dev builds ask their own server at launch, and again on a return after 30 minutes, and never wait: a newer update downloads meanwhile and runs from the next launch, or when the app goes to the background from the Übersicht, the screen a launch shows anyway (<code>ApplyUpdates</code>, ADR 0044). The server answers only a binary whose runtime version (the native fingerprint, which pins the certificate) matches. <code>console updates roll-back</code> sends the directive instead until the next release."], f: ["apps/server/src/updates/Updates.ts", "apps/server/src/updates/Signing.ts", "apps/server/src/updates/UpdatesCommand.ts", ".calder/ci.ts", "apps/app/app.config.ts", "apps/app/fingerprint.config.js", "apps/app/src/infra/updates/ApplyUpdates.tsx", "docs/operations/over-the-air-updates.md"], a: [41, 44] },
 
   "c-phone": { t: "Lena's phone", d: ["Talks to beta. The web app needs no store at all: beta serves it at <code>/app</code>, and every deploy reaches it on the next load."], f: ["apps/app/src/infra/updates/BuildInfo.ts"] },
 };
@@ -2028,6 +2028,7 @@ const ADR = {
   38: "0038-the-web-database-encrypted-at-rest",
   41: "0041-over-the-air-updates-signed-by-main",
   43: "0043-removing-a-way-in-renews-the-key-in-the-same-transaction",
+  44: "0044-updates-run-when-the-app-leaves-its-first-screen",
 };
 const KIND = {
   read: "Readable: plaintext the server may read",

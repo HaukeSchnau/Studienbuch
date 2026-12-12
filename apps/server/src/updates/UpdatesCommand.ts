@@ -40,7 +40,7 @@ export const command = Command.make("updates").pipe(
     ),
     Command.make("roll-back", {}, () => rollBack).pipe(
       Command.withDescription(
-        "Tells phones to drop this release's update and run their binary's bundle from their next launch. The next release ends it",
+        "Tells phones to drop this release's update at their next check and run their binary's bundle again. The next release ends it",
       ),
     ),
     Command.make("resume", {}, () => resume).pipe(
