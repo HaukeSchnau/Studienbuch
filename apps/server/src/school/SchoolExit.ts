@@ -758,8 +758,11 @@ const counted = (count: number, one: string, many: string) =>
 /** The form for the count, such as "das" or "die". */
 const agreeing = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
-/** How long copies outside the database last after the deletion day, in days (Anlage 1). */
-const lasting = { traces: 7, logs: 10, backups: 35 } as const;
+/**
+ * How long copies outside the database last after the deletion day, in days (Anlage 1). Traces
+ * say 8: ClickHouse drops a Berlin day by a four-hourly TTL merge, so day 7's spans last 4 h more.
+ */
+const lasting = { traces: 8, logs: 10, backups: 35 } as const;
 
 /** How many years after the end of its year the record stays, as the letter's copy (§ 257 HGB). */
 export const recordYears = 6;
@@ -860,7 +863,7 @@ export const letter = Effect.fn("SchoolExit.letter")(function* (exit: Exit, hand
       `- ${counted(planned.notebooks, "Notizbuch", "Notizbücher")} mit ${counted(planned.notebookRows, "Datensatz", "Datensätzen")}, darunter die Ende-zu-Ende-verschlüsselten Einträge und ihre Schlüssel`,
       `- ${counted(planned.schoolRows, "Datensatz", "Datensätze")} der Schuldaten, in ${counted(planned.courses, "Kurs", "Kursen")}`,
       `- ${counted(planned.codes, "Zugangscode", "Zugangscodes")} samt Reservierungen`,
-      `- ${counted(planned.reads, "gespeicherter Abruf", "gespeicherte Abrufe")} aus WebUntis, ${counted(planned.importRuns, "Importlauf", "Importläufe")} und ${counted(planned.corpusExports, "Export", "Exporte")} des Imports`,
+      `- ${counted(planned.reads, "gespeicherter Abruf", "gespeicherte Abrufe")} aus WebUntis, ${counted(planned.importRuns, "Importlauf", "Importläufe")} und die Aufzeichnungen über ${counted(planned.corpusExports, "Export", "Exporte")} des Imports`,
       "- der Eintrag zum Vertrag zur Auftragsverarbeitung",
       `Außerdem haben wir in mindestens ${counted(planned.commands, "Protokolleintrag", "Protokolleinträgen")} von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.`,
       "",

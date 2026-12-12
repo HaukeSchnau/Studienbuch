@@ -6,6 +6,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
 
 import { ServerOrigin } from "../../infra/api/ServerOrigin.ts";
+import { useCopy } from "../../infra/device/clipboard.ts";
 import { VirtualDevice } from "../../infra/device/VirtualDevice.ts";
 import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
 import type { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
@@ -13,6 +14,7 @@ import { BuildInfo } from "../../infra/updates/BuildInfo.ts";
 import { Card } from "@stu/ui/Card";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { Offline } from "../device-status/Offline.ts";
+import { KeysState } from "../keys/KeysState.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { CryptoSelfTest } from "./CryptoSelfTest.ts";
 import { DeviceStorage } from "./DeviceStorage.ts";
@@ -21,7 +23,8 @@ import { StatusRow, type StatusRowProps } from "./StatusRow.tsx";
 
 /**
  * "Diagnose", behind Profil: what runs on this device, and whether its server, crypto and storage
- * work.
+ * work. It names the device's account too, also once its session ended, as after a lock: a school
+ * passes the id on with a request to delete the account.
  */
 export function DiagnosticsScreen() {
   const server = useAtomValue(ServerInfo.info);
@@ -32,6 +35,8 @@ export function DiagnosticsScreen() {
   const updateRequired = useAtomValue(DeviceStatus.updateRequired);
   const refreshServer = useAtomRefresh(ServerInfo.info);
   const refreshSelfTest = useAtomRefresh(CryptoSelfTest.outcomes);
+  const account = KeysState.useAccountId();
+  const { copied, copy } = useCopy();
   const router = useRouter();
 
   const refresh = () => {
@@ -49,7 +54,25 @@ export function DiagnosticsScreen() {
       refresh={{ refreshing: server.waiting || selfTest.waiting, onRefresh: refresh }}
     >
       <Card>
-        <StatusRow first {...appRow(serverRevision, updateRequired)} />
+        {/* First, so it shows without scrolling under the banner of a locked account. */}
+        {Option.match(account, {
+          onNone: () => null,
+          onSome: (id) => (
+            <StatusRow
+              first
+              label="Konto-ID"
+              title={id}
+              code
+              detail={copied ? "Kopiert" : undefined}
+              status="ok"
+              accent={Tokens.subject.slate.fill}
+              icon="copy"
+              hint="Kopiert die Konto-ID"
+              onPress={() => copy(id)}
+            />
+          ),
+        })}
+        <StatusRow first={Option.isNone(account)} {...appRow(serverRevision, updateRequired)} />
         <StatusRow
           {...serverRow(
             server,
