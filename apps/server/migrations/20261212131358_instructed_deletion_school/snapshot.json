@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "1d48bc14-f8ca-44d2-9322-f3c54da8ac6b",
+  "prevIds": ["b00078e8-ad89-40c3-b141-c67618bdd1bc"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "instructed_deletion", "school_id"],
+      "writes": [
+        "s|col|public.instructed_deletion.school_id",
+        "n|col|public.instructed_deletion.school_id",
+        "e|col|public.instructed_deletion.school_id"
+      ],
+      "reads": ["n|tbl|public.instructed_deletion", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instructed_deletion",
+        "name": "school_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

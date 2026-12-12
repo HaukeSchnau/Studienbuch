@@ -101,6 +101,8 @@ const server = Layer.unwrap(
       Layer.provideMerge(NodeHttpServer.layerTest),
       Layer.provideMerge(Auth.layer({ password: AuthTesting.password, keys: KeyStore.authSteps })),
       Layer.provideMerge(Mail.layer),
+      // The test and the server read one clock, from the invented school's morning.
+      Layer.provideMerge(ImportTesting.clock),
       Layer.provideMerge(Database.layer),
       Layer.provideMerge(Deployment.layer),
       Layer.provideMerge(
@@ -277,7 +279,7 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           "--school",
           school,
           "--signed-on",
-          "2026-12-01",
+          "2026-10-01",
           "--by",
           operator,
         ]);

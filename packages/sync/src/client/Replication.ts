@@ -8,6 +8,7 @@ import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -21,6 +22,7 @@ import { DeviceSchema } from "./DeviceSchema.ts";
 import { Keyring } from "./Keyring.ts";
 import { Outbox } from "./Outbox.ts";
 import { Rebase } from "./Rebase.ts";
+import { Rejoin } from "./Rejoin.ts";
 import { Sealing } from "./Sealing.ts";
 
 export * as Replication from "./Replication.ts";
@@ -121,9 +123,10 @@ type Step =
 /**
  * Why `Seal`s wait: the account has no key record on the server (`no-key-record`), the server and
  * the device hold different newest generations (`keys-behind`), the server asked for them later
- * (`retry`), or it lists an older key epoch than the device holds (`old-epoch`, `Sealing.Blocked`).
+ * (`retry`), it lists an older key epoch than the device holds (`old-epoch`, `Sealing.Blocked`), or
+ * the device rejoined the server's chain and waits for the student's review (`rejoined`).
  */
-export type Held = "no-key-record" | "keys-behind" | "retry" | "old-epoch";
+export type Held = "no-key-record" | "keys-behind" | "retry" | "old-epoch" | "rejoined";
 
 /** Where a round's push stands: what the server confirmed, and the generation it asked for. */
 interface Fence {
@@ -314,6 +317,7 @@ export const make = (device: Device) => {
         const meta = yield* Outbox.meta;
         const waiting = yield* Outbox.after(pushedUpTo, limit);
         const awaiting = yield* Rebase.awaitingSnapshot;
+        const rejoined = yield* Rejoin.holds;
 
         // After a restore the server reuses versions, so a version the device saw before it may
         // name another row there now. A write based on one waits for its space's snapshot.
@@ -336,6 +340,12 @@ export const make = (device: Device) => {
             continue;
           }
 
+          // Nothing sealed leaves before the student's review renews (`Rejoin`).
+          if (rejoined) {
+            blocked = Option.some("rejoined");
+            break;
+          }
+
           if (command.sealed !== null) {
             if (early(command.sealed.writes)) {
               blocked = Option.some("held");
@@ -352,12 +362,7 @@ export const make = (device: Device) => {
               ? "held"
               : yield* Sealing.seal(command, actor, device.keyring, opening);
 
-          if (
-            sealed === "locked" ||
-            sealed === "key-missing" ||
-            sealed === "held" ||
-            sealed === "old-epoch"
-          ) {
+          if (Predicate.isString(sealed)) {
             blocked = Option.some(sealed);
             break;
           }
@@ -422,8 +427,11 @@ export const make = (device: Device) => {
       }
 
       if (commands.length === 0) {
-        // No step of the device's brings the newer epoch back, so the student learns why.
+        // No step of the device's brings the newer epoch back or ends the review, so the student
+        // learns why.
         if (Option.contains(blocked, "old-epoch")) yield* hold(Option.some("old-epoch"));
+
+        if (Option.contains(blocked, "rejoined")) yield* hold(Option.some("rejoined"));
 
         if (snapshot) return "snapshot";
 
@@ -594,8 +602,8 @@ export const make = (device: Device) => {
   /**
    * Applies one page in one transaction: the spaces and base rows, and on the last page the settled
    * commands, with `part` a new client id for the rest, and a replay when anything changed since.
-   * `replay_due` carries that across pages and across a pull that a drop or a crash cut short. The
-   * push's `fence` learns the server's count here.
+   * `replay_due` carries that across pages and across a pull that a drop or a crash cut short: a
+   * replay on every page cost 8 times as much on wasm. The push's `fence` learns the server's count.
    */
   const apply = Effect.fnUntraced(function* (
     response: Protocol.PullResponse,
@@ -613,7 +621,7 @@ export const make = (device: Device) => {
       Effect.gen(function* () {
         const meta = yield* Outbox.meta;
         yield* Outbox.setSyncEpoch(response.syncEpoch);
-        const tables = yield* Rebase.applyPull(response, now, device.opener);
+        const { tables, completed } = yield* Rebase.applyPull(response, now, device.opener);
 
         // Only the last page carries a last mutation id. The server's count may take in another
         // copy's commands under this id, so only those the push saw it answer as the device's
@@ -685,16 +693,22 @@ export const make = (device: Device) => {
 
         const refused = Option.exists(settled, (each) => each.refused.length > 0);
 
+        // A sealed command in a space whose snapshot was due ran without drafts, so it seals only
+        // after a replay on the whole space, even one that brought no rows.
         const changed =
           meta.replayDue ||
           unsent ||
           tables.size > 0 ||
+          completed.length > 0 ||
           Option.isSome(renumbered) ||
           Option.exists(settled, (each) => each.applied.length > 0) ||
           refused;
 
-        const replayed = changed && !response.more ? yield* Rebase.replay(definition, actor) : [];
-        yield* Outbox.setReplayDue(changed && response.more);
+        // A page before the last replays only where it put a row under an id the overlay holds in
+        // another encrypted table, which the screens would otherwise show twice until the end.
+        const replay = changed && (!response.more || (yield* Rebase.clashes(definition)));
+        const replayed = replay ? yield* Rebase.replay(definition, actor) : [];
+        yield* Outbox.setReplayDue(changed && !replay);
 
         return {
           settled,

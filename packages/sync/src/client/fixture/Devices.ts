@@ -66,6 +66,7 @@ export const pin = Layer.sync(Ports.KeyPin, () => {
   return {
     get: Effect.sync(() => stored),
     set: (next) => Effect.sync(() => void (stored = Option.some(next))),
+    remove: Effect.sync(() => void (stored = Option.none())),
   };
 });
 

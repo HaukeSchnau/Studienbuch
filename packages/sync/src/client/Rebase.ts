@@ -174,10 +174,10 @@ const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json)
 const unconfirmed = 0;
 
 /**
- * Writes a pull's spaces and patches into the base rows. The device keeps exactly the spaces the
- * response lists, and drops the rows of any other. A patch holds each row once. Key boxes go in
- * before sealed rows, so a row and the key it needs can arrive in one pull. A snapshot over pages
- * replaces the space's rows only with its last page.
+ * Writes a pull's spaces and patches into the base rows, keeping exactly the spaces it lists. A
+ * patch holds each row once. Key boxes go in before sealed rows, so a row and its key can arrive in
+ * one pull. A snapshot over pages replaces the space's rows only with its last page. Returns the
+ * tables it touched and the spaces whose snapshot it completed.
  */
 export const applyPull = Effect.fnUntraced(function* (
   response: Protocol.PullResponse,
@@ -340,7 +340,35 @@ export const applyPull = Effect.fnUntraced(function* (
     yield* sql`update sync_space set synced_at = ${now} where ${sql.in("id", synced)}`;
   }
 
-  return tables;
+  return { tables, completed };
+});
+
+/**
+ * Whether the overlay holds a row of an encrypted table under an id where the base rows hold
+ * another encrypted table's row. The server keeps one row per id for them, so the screens would
+ * show both until a replay takes the overlay's back.
+ */
+export const clashes = Effect.fnUntraced(function* (definition: Sync.Definition) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const encrypted = definition.tables.flatMap((table) =>
+    table.class === "encrypted" ? [table.name] : [],
+  );
+
+  // A parked row has no table and shows nowhere, so `<>` leaves it out.
+  const found = yield* sql`
+    select 1 from pending_row as pending
+    join sync_sealed_row as sealed on sealed.space = pending.space and sealed.id = pending.id
+    where pending.data is not null and pending.tbl in ${sql.in(encrypted)}
+      and sealed.tbl <> pending.tbl
+      and not exists (
+        select 1 from pending_row as shadow
+        where shadow.space = sealed.space and shadow.tbl = sealed.tbl and shadow.id = sealed.id
+      )
+    limit 1
+  `;
+
+  return found.length > 0;
 });
 
 /**
@@ -416,8 +444,9 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
       (command.sealed !== null ||
         (Exit.isSuccess(invoked) && invoked.value.spaces.some((space) => awaiting.has(space))));
 
-    // A sealed command's drafts belong to its savepoint, so a row it can't read takes back its
-    // effect like any other refusal.
+    // A sealed command's drafts belong to its savepoint, so a row it can't read, or one under an id
+    // another encrypted table holds, takes back its effect like any other refusal. A sent command's
+    // too: that row is newer than what it sent, which the server answers `Stale` or replaced.
     const exit = Exit.isFailure(invoked)
       ? Exit.failCause(invoked.cause)
       : yield* Effect.exit(
@@ -428,7 +457,7 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
               const rows = written();
 
               const drafts =
-                command.mode === "Seal" && !sent
+                command.mode === "Seal"
                   ? yield* Sealing.drafts(definition, rows, (space, id) =>
                       Effect.succeed(Option.fromNullishOr(writers.get(rowKey(space, id)))),
                     )
@@ -617,7 +646,7 @@ export const forgetCursors = Effect.gen(function* () {
   yield* sql`update sync_sealed_row set version = ${unconfirmed}`;
 });
 
-/** Drops every row, space and key, for a device another device removed. */
+/** Drops every row, space and key, and a rejoin's hold, for a device another device removed. */
 export const clear = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
@@ -627,5 +656,6 @@ export const clear = Effect.gen(function* () {
   yield* sql`delete from sync_space_key`;
   yield* sql`delete from sync_key_box`;
   yield* sql`delete from sync_key_operation`;
+  yield* sql`delete from sync_rejoin`;
   yield* sql`delete from sync_space`;
 });

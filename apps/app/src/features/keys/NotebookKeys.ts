@@ -733,6 +733,15 @@ const recoverWith = Effect.fn("NotebookKeys.recoverWith")(function* (
   return yield* problem(reasonFor(kind, worst));
 });
 
+/**
+ * Runs `recover` in place of a step that found the device's key `stale`: the account renewed its
+ * key elsewhere, and the passkey or card at hand opens the newest one.
+ */
+const orRecover =
+  <A, E, R>(recover: Effect.Effect<A, E, R>) =>
+  (refused: Problem) =>
+    refused.reason === "stale" ? recover : Effect.fail(refused);
+
 /** A card's code as typed, checked on the device, so a typo never reaches the server. */
 export const typedCard = (typed: string) =>
   Result.match(RecoveryCode.parse(typed), {
@@ -760,10 +769,7 @@ export const unlockWithCode = Effect.fn("NotebookKeys.unlockWithCode")(function*
   // An unlocked device whose key the account renewed elsewhere recovers the newest one.
   const renewedElsewhere = current.pipe(
     Effect.asVoid,
-    Effect.catchTags({
-      "NotebookKeys.Problem": (refused) =>
-        refused.reason === "stale" ? recover : Effect.fail(refused),
-    }),
+    Effect.catchTags({ "NotebookKeys.Problem": orRecover(recover) }),
   );
 
   yield* guarded(
@@ -901,10 +907,7 @@ const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (now: St
         return yield* unlock;
       case "Unlocked":
         return yield* Effect.as(passkeyWrapper(credentialId, prf), now).pipe(
-          Effect.catchTags({
-            "NotebookKeys.Problem": (refused) =>
-              refused.reason === "stale" ? unlock : Effect.fail(refused),
-          }),
+          Effect.catchTags({ "NotebookKeys.Problem": orRecover(unlock) }),
         );
       case "Offline":
         return yield* problem("offline");
@@ -1298,10 +1301,12 @@ type CardSettled = Omit<Settled, "passkey">;
 
 /**
  * Puts the pending card to work at `now`: an unlocked device sends its wrapper, a locked one opens
- * the notebook with it. The device keeps the card until that worked and the student saved it.
+ * the notebook with it, and so does one whose key the account renewed elsewhere. The device keeps
+ * the card until that worked and the student saved it.
  */
 const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, card: PendingCard) {
   const done = card.unsaved ? Effect.void : dropCard(card.code);
+  const recover = recoverWith("code", card.code, Keys.RecoveryCode.make({}));
 
   const settled = (status: Status, reason = Option.none<Reason>()): CardSettled => ({
     status,
@@ -1332,6 +1337,7 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
       const refused = yield* Effect.flatMap(current, ({ keys, state }) =>
         sendCard(card.code, keys, state),
       ).pipe(
+        Effect.catchTags({ "NotebookKeys.Problem": orRecover(recover) }),
         Effect.as(Option.none<Reason>()),
         Effect.catchTags({ "NotebookKeys.Problem": refusal }),
       );
@@ -1348,7 +1354,7 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
     }
 
     case "Locked": {
-      const refused = yield* recoverWith("code", card.code, Keys.RecoveryCode.make({})).pipe(
+      const refused = yield* recover.pipe(
         Effect.as(Option.none<Reason>()),
         Effect.catchTags({ "NotebookKeys.Problem": refusal }),
       );

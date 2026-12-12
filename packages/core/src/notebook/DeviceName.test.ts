@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 
-import { browserName } from "./this-device.web.ts";
+import { DeviceName } from "./DeviceName.ts";
 
 // Each browser names the engines it builds on in its user agent, so the order of the checks
 // decides the name.
@@ -46,7 +46,7 @@ it("names the browser and the system a user agent names", () => {
   ];
 
   assert.deepStrictEqual(
-    cases.map(([agent, touch]) => browserName(agent, touch)),
+    cases.map(([agent, touch]) => DeviceName.ofBrowser(agent, touch)),
     cases.map(([, , name]) => name),
   );
 });

@@ -148,8 +148,9 @@ export function Datenschutz() {
           IP-Adressen speichern wir dabei nicht.
         </li>
         <li>
-          zu jeder Änderung, die ein Gerät überträgt, ohne ihren Inhalt: welches Gerät welchen
-          Eintrag wann geändert hat und ob der Server die Änderung übernommen hat
+          zu jeder Änderung, die ein Gerät überträgt: welches Gerät welchen Eintrag wann geändert
+          hat und ob der Server die Änderung übernommen hat; bei verschlüsselten Einträgen ohne
+          ihren Inhalt, bei der Kurswahl mit Halbjahr, Jahrgang, Klasse und den gewählten Kursen
         </li>
         <li>
           Ruft ein Gerät die Schlüsselsicherung Ihres Kontos ab, um sie mit einem Passkey oder der
@@ -165,7 +166,10 @@ export function Datenschutz() {
           Schulzugang, Zugangsart und Status des eingelösten Zugangscodes; der Code selbst wird nur
           als kryptografischer Hash gespeichert
         </li>
-        <li>Ihre Kurswahl, also welche Kurse Sie in welchem Halbjahr belegen</li>
+        <li>
+          Ihre Kurswahl, also Ihr Jahrgang, Ihre Klasse und welche Kurse Sie in welchem Halbjahr
+          belegen
+        </li>
         <li>Stundenplan, Vertretungen und Kursinformationen Ihrer Schule</li>
         <li>
           die ungefähre Größe Ihrer verschlüsselten Einträge, die wir auf feste Stufen aufgefüllt

@@ -1,11 +1,11 @@
 /**
  * One account's state as `console accounts show` prints it: its lock, its deletion day, its
- * schools, and every way in with the key state `WaysIn.list` reads. It prints ids, kinds, times and
- * counts, never an address, a name, a key or a token, since the journal keeps what the console
- * prints.
+ * schools, and every way in with the key state `WaysIn.list` reads. It prints ids, kinds, times,
+ * counts and what each session's user agent says it runs on, never an address, a person's name, a
+ * key or a token, since the journal keeps what the console prints.
  */
 import type { WaysIn as Api } from "@stu/api/WaysIn";
-import { CivilTime, Inactivity } from "@stu/core";
+import { CivilTime, DateText, DeviceName, Inactivity } from "@stu/core";
 import { Wrapper } from "@stu/e2ee";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
@@ -65,6 +65,8 @@ export interface Report {
     readonly admittedAt: DateTime.Utc;
   }>;
   readonly ways: Api.List;
+  /** What each session's user agent says it runs on, by session id. */
+  readonly agents: ReadonlyMap<string, string | null>;
   /** Whether the renewal due drops the passkey links of sessions that ended. */
   readonly dropsEndedLinks: boolean;
 }
@@ -88,6 +90,10 @@ export const of = Effect.fn("AccountReport.of")(function* (account: AccountLooku
     order by admitted_at, school_id
   `;
 
+  const agents = yield* sql<{ readonly id: string; readonly userAgent: string | null }>`
+    select id, "userAgent" from auth_session where "userId" = ${account.id}
+  `;
+
   return {
     account,
     password: password !== undefined,
@@ -98,12 +104,29 @@ export const of = Effect.fn("AccountReport.of")(function* (account: AccountLooku
       admittedAt: DateTime.fromDateUnsafe(row.admittedAt),
     })),
     ways: yield* WaysIn.list(account.id, Option.none()),
+    agents: new Map(agents.map(({ id, userAgent }) => [id, userAgent])),
     dropsEndedLinks: yield* KeyStore.dropsEndedLinks(account.id),
   } satisfies Report;
 });
 
 const time = (instant: DateTime.Utc | null) =>
   instant === null ? "unknown" : DateTime.formatIso(instant);
+
+/**
+ * What "Geräte" shows for a session, as far as the server can tell: a browser by the name it gives
+ * itself there, the app only as the app, since a phone's name is encrypted (ADR 0039). React
+ * Native's client on iOS names Darwin; on Android it names only the app. An iPad's Safari asks for
+ * desktop pages as a Mac, which only its touch screen gives away, and the server sees none.
+ */
+// Better Auth stores "" for a session made without a request, such as a demo persona's.
+const agentText = (userAgent: string | null | undefined) =>
+  userAgent === null || userAgent === undefined || userAgent === ""
+    ? "unknown agent"
+    : userAgent.startsWith("Mozilla/")
+      ? DeviceName.ofBrowser(userAgent, false).replace(/ auf macOS$/u, " auf macOS oder iPad")
+      : / Darwin\//u.test(userAgent)
+        ? "App auf iOS"
+        : "App";
 
 /** The lines `accounts show` prints for `report`. */
 export const lines = (report: Report): ReadonlyArray<string> => {
@@ -167,7 +190,7 @@ export const lines = (report: Report): ReadonlyArray<string> => {
     `sessions  ${ways.devices.length}`,
     ...ways.devices.map(
       ({ id, signedInAt, renewedAt }) =>
-        `  ${id}  signed in ${DateTime.formatIso(signedInAt)}  renewed ${DateTime.formatIso(renewedAt)}  ${deviceKey(id)}`,
+        `  ${id}  ${agentText(report.agents.get(id))}  signed in ${DateText.dayAtTime(DateTime.toEpochMillis(signedInAt))} (${DateTime.formatIso(signedInAt)})  renewed ${DateTime.formatIso(renewedAt)}  ${deviceKey(id)}`,
     ),
     `passkeys  ${ways.passkeys.length}`,
     ...ways.passkeys.map((passkey) =>

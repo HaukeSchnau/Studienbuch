@@ -19,6 +19,7 @@ import { StyleSheet, View, type TextInput } from "react-native";
 
 import { RouteLink } from "../../ui/navigation/RouteLink.tsx";
 import { Account } from "./Account.ts";
+import { AccountState } from "./AccountState.ts";
 
 // What the account screens share inside the sign-in card, after the old web's auth-shell.tsx: the
 // sentence under a title, the one error box, the way to the other screen, the "oder" between two
@@ -114,11 +115,30 @@ function Problem({ children }: { readonly children: string }) {
   );
 }
 
-/** The error box with the sentence for an account problem, if there is one. */
+/**
+ * The error box with the sentence for an account problem, if there is one. A locked account the
+ * device holds also gets the way to its id in "Diagnose", which the school passes on with a
+ * request to delete it.
+ */
 export function ProblemText({ reason }: { readonly reason: Option.Option<Account.Reason> }) {
+  const access = AccountState.useAccess();
+
   return Option.match(reason, {
     onNone: () => null,
-    onSome: (found) => <ProblemBox>{Account.sentence[found]}</ProblemBox>,
+    onSome: (found) => {
+      const box = <ProblemBox>{Account.sentence[found]}</ProblemBox>;
+
+      return found === "account-locked" && access === "ended" ? (
+        <View style={styles.withLink}>
+          {box}
+          <View style={styles.centred}>
+            <RouteLink label="Konto-ID für deine Schule" variant="subhead" href="/diagnose" />
+          </View>
+        </View>
+      ) : (
+        box
+      );
+    },
   });
 }
 
@@ -261,6 +281,8 @@ const styles = StyleSheet.create({
     paddingVertical: Tokens.space.md,
   },
   problemText: { fontSize: 14, lineHeight: 20, fontWeight: "400" },
+  withLink: { gap: Tokens.space.sm },
+  centred: { alignItems: "center" },
   // mt-6, centred, text-sm
   otherWay: {
     marginTop: Tokens.space.xl,

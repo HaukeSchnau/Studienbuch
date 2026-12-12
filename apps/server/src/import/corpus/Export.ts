@@ -120,6 +120,15 @@ export class Ended extends Schema.TaggedError<Ended, { readonly brand: unique sy
   {},
 ) {}
 
+/**
+ * The school's AVV is on record as signed. Exports hold per-student views, so they are pre-AVV
+ * material, deleted on signing day and never made again (D112, `signing-day.md`).
+ */
+export class Signed extends Schema.TaggedError<Signed, { readonly brand: unique symbol }>()(
+  "Export.Signed",
+  {},
+) {}
+
 /** Whether the store still holds every read a window starting at `since` can need, at `now`. */
 export const holds = (timeZone: School.Row["timeZone"], since: DateTime.Utc, now: DateTime.Utc) => {
   const dateOf = (at: DateTime.Utc) => CivilTime.dateIn(DateTime.toEpochMillis(at), timeZone);
@@ -323,7 +332,8 @@ const encodeReport = Schema.encodeEffect(Schema.fromJsonString(Schema.Union([Pus
 /**
  * Exports what the store observed in the `days` before `until`, records the export for `import
  * status`, and fails with a sanitized error when it pushed nothing. It reads no WebUntis. It
- * refuses with `Ended`, and records nothing, once the school's exit started its deletion.
+ * refuses, and records nothing, with `Ended` once the school's exit started its deletion and with
+ * `Signed` once its AVV is on record as signed.
  */
 export const run = Effect.fn("Export.run")(
   function* (input: Options) {
@@ -331,16 +341,29 @@ export const run = Effect.fn("Export.run")(
     const startedAt = DateTime.toDateUtc(yield* DateTime.now);
     const school = input.profile.id;
 
-    const [row] = yield* sql<{ readonly id: string }>`
-      insert into import_export (id, school_id, started_at)
-      select gen_random_uuid(), ${school}, ${startedAt}
-      where not exists (
-        select 1 from school_exit where school_id = ${school} and deleting_since is not null
+    const [row] = yield* sql<{ readonly id: string | null; readonly ended: boolean }>`
+      with refused as (
+        select
+          exists (
+            select 1 from school_exit where school_id = ${school} and deleting_since is not null
+          ) as ended,
+          exists (
+            select 1 from processing_agreement
+            where school_id = ${school} and signed_on is not null
+          ) as signed
+      ), started as (
+        insert into import_export (id, school_id, started_at)
+        select gen_random_uuid(), ${school}, ${startedAt}
+        from refused where not ended and not signed
+        returning id
       )
-      returning id
+      select (select id from started) as id, ended from refused
     `;
 
-    if (row === undefined) return yield* Ended.make();
+    // `refused` is one row, and a refusal that isn't `ended` is `signed`.
+    if (row === undefined || row.id === null) {
+      return yield* row?.ended === false ? Signed.make() : Ended.make();
+    }
 
     const exit = yield* make(input).pipe(sanitized, Effect.exit);
     const endedAt = DateTime.toDateUtc(yield* DateTime.now);

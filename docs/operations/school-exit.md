@@ -48,7 +48,8 @@ Einträge sichern."
 
 Running `record` again before the deletion moves the day or changes the choice.
 `school exit cancel --school igs-lilienthal --by <your name>` takes the exit back: the codes work
-again, and the devices drop the day.
+again, the students who confirmed their address during the exit on the device that redeemed their
+code are admitted with a use of it, if the code still has one, and the devices drop the day.
 
 ## 2. The window
 
@@ -67,7 +68,9 @@ start the import again.
 
 1. In this repository, set beta's `webuntis` to `Option.none()` in `deploy/environments.ts`, merge
    the pull request, and wait for beta's deploy. Beta then has no `WEBUNTIS_*` variables and no
-   `CORPUS_PUSH_TOKEN`. Check that beta's newest registration line names no credentials:
+   `CORPUS_PUSH_TOKEN`. Check that beta's newest registration line says
+   `registration: 'NoCredentials'` and `weeklyExport: false`. A line that still says `Registered`
+   means beta still has the credentials:
 
    ```sh
    ssh srv-2 'sudo -n journalctl -u fleet-service@studienbuch-beta --no-pager -o cat | grep "import job.s registration" | tail -1'
@@ -133,8 +136,8 @@ ssh srv-2 sudo -n fleet console studienbuch-beta school exit export-accounts \
   and the exit records it. An account without an address gets `"address": null`.
 - **Once:** each run is recorded with its time, operator, SHA-256 and instruction, and a second
   run refuses. Only if the school lost the file, run it again with `--again`, which is recorded
-  too. The record outlives a cancelled exit and the deletion, so a school that stays and leaves
-  later still needs `--again`. `school exit show` and the deletion's dry run list every run.
+  too. The record outlives a cancelled exit and the deletion until 1 January of the seventh year
+  after its run, so a school that stays and leaves later still needs `--again` until then. `school exit show` and the deletion's dry run list every run.
 - **Tell the pupils first:** the archive's README tells the school to inform its pupils before it
   uses the data, and the legal thread's pack says the same.
 
@@ -165,11 +168,13 @@ both files deleted once the school confirms receipt.
    2. It pauses the import with `--by exit`, and waits up to five minutes for a run that still
       reads.
    3. Each account, one at a time:
-      - An account at no other school is deleted as "Konto löschen" deletes it. Its devices wipe
-        themselves the next time they connect.
+      - An account at no other school is deleted as "Konto löschen" deletes it. Its devices that
+        are still signed in at the deletion wipe themselves the next time they connect.
       - An account kept at another school loses its access, its memberships and its notebook at
-        this school. Its devices drop them at their next sync. Its command log keeps no readable
-        arguments for this school, such as a Kurswahl, only ids, sizes and hashes.
+        this school, and its uses of this school's codes no longer name it. Its devices drop them
+        at their next sync, those online at once. Its command log keeps no readable arguments for
+        this school, such as a Kurswahl, only ids, sizes and hashes. A school's instruction for one
+        account deletes the same part (`accounts delete`, incident-response.md).
       - An account at no school that one of this school's codes made or signed up is deleted as
         "Konto löschen" deletes it. That is a sign-up under way when the exit was recorded,
         whether its address was confirmed after it or not, and one whose admission failed. It was
@@ -201,8 +206,10 @@ words. Fill in what the database doesn't hold:
 - `<Anschrift der Schule>`: the school's postal address.
 - `<Ort>, den <Datum des Schreibens>`: where and when you send it, such as `Hamburg, den
   14.12.2026`.
-- `<Name der Schule>`, only if it shows: a deletion that started before this release kept no
-  name. Take it from the AVV.
+- `<Name der Schule>`, only if it shows. The letter takes the name from the school's published
+  School row when the deletion starts, so it shows for a deletion that started before this
+  release, and for a school without a School row at that moment, such as one wiped and not yet
+  published again. Take it from the AVV.
 
 Send it to the school in Textform, by mail to the contact Anlage 3 names. File a copy with the
 whole output of step 3's check, the record included, in the legal thread's records. Both stay six
@@ -213,19 +220,25 @@ deletion under the AVV's Ziffer 9. Ask the legal thread what to send it.
 
 The school's `school_exit` row stays as the record: the school's name, the dates, the choice, the
 operators, the archive's hash and the counts, and no data about any student. So do the rows of
-`account_handover` for each account-data run of step 2b.
+`account_handover` for each account-data run of step 2b, and the rows of `instructed_deletion` for
+each account whose part the school had deleted on its instruction before. The hourly `retention`
+job deletes the `school_exit` row on 1 January of the seventh year after the deletion, and each
+other row on 1 January of the seventh year after its run or deletion, by Germany's calendar. A run
+can't follow the deletion's start, so none outlives the letter's date. The letter names the
+records of deletions on instruction only when the school has any.
 
 ## After the deletion day
 
 Copies outside the database run out on fixed clocks, which the Löschbestätigung lists:
 
-- Traces within 7 days, logs within 10. Both hold ids, tags and counts.
+- Traces within 8 days (ClickHouse drops a day up to 4 hours late), logs within 10. Both hold ids,
+  tags and counts.
 - Command-log entries of accounts kept at another school, without readable arguments, 90 days
   after the server processed them.
 - Backups within 35 days.
 - The mail provider's logs of earlier account mails, on its own retention (M5.20).
-- Copies on students' devices: devices of deleted accounts remove them when they next connect,
-  and the rest are not in Urbs's possession.
+- Copies on students' devices: devices still signed in at the deletion remove them when they
+  next connect, and the rest are not in Urbs's possession.
 
 **Roll beta back no further than this release for 90 days after a deletion.** An older release
 logs a kept student's queued Kurswahl for the school, which the server refuses, with its readable

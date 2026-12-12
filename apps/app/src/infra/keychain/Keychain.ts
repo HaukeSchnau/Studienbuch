@@ -147,9 +147,10 @@ const decodePin = Schema.decodeEffect(StoredPin);
 const encodePin = Schema.encodeEffect(StoredPin);
 
 /**
- * The engine's `Ports.KeyPin` on this store, under `name`. Nothing removes it: sign-out and a
- * removal the server reports keep it, so the device never trades its key for an older generation
- * or a fork (ADR 0026). A public computer's store is memory, which closing the account forgets.
+ * The engine's `Ports.KeyPin` on this store, under `name`. Sign-out and a removal the server
+ * reports keep it, so the device never trades its key for an older generation or a fork (ADR 0026);
+ * only "Neu verbinden" removes it. A public computer's store is memory, which closing the account
+ * forgets.
  */
 export const keyPin = (name: string) =>
   Layer.effect(Ports.KeyPin)(
@@ -175,6 +176,7 @@ export const keyPin = (name: string) =>
             Effect.flatMap((text) => store.set(entry, text)),
             Effect.mapError(unavailable),
           ),
+        remove: store.remove(entry).pipe(Effect.mapError(unavailable)),
       };
     }),
   );

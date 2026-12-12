@@ -156,6 +156,23 @@ Read freely. Anything that writes needs the Geschäftsführer's go. Each console
 | Can the server open some accounts' seals? | `keys scan-empty-prf` in the console                                                                                                                                                                            |
 | Is there a backup to restore?             | The weekly restore drill: `ssh srv-2 systemctl status studienbuch-restore-drill@fleet-studienbuch-beta`, and its journal                                                                                        |
 
+**When backups keep failing** (the legal thread's step, 12.12.2026): fleet forgets each of
+Studienbuch's snapshots 30 days after it was made, also while new backups fail, so after 30 nights
+without one no backup is left. `BackupStale` fires 36 hours after the last success. Once backups
+have failed for three weeks, make a fresh dump and back it up by hand before the last snapshot ages
+out:
+
+```sh
+ssh srv-2 sudo -n systemctl start storage-maintenance-restic-backups-studienbuch
+ssh srv-2 sudo -n restic-studienbuch --no-lock snapshots --latest 1
+```
+
+The first command starts the backup through the storage coordinator, which runs `fleet-dump` first
+and refuses a dump that run didn't write; started directly, systemd skips the backup job. The second
+must list a snapshot from today. This writes on srv-2, so it needs the Geschäftsführer's go at the
+time (AGENTS.md, "The four ways to hurt yourself", rule 4). If the backup fails again, stop and ask
+the Geschäftsführer: a dump copied anywhere else is a copy the privacy notice doesn't name.
+
 **Before reopening after a restore** (valid until roadmap item M5.35 ships): a restore takes back
 every key renewal and device removal made after the backup. A device the student removed since
 then is signed in again, and can read, add and delete entries until it is removed again. The device
@@ -176,6 +193,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
 - **Take beta offline:** `ssh srv-2 sudo -n fleet stop studienbuch-beta`. It stops the server and
   removes its route. Devices keep working offline and their outboxes wait. The next stack run
   deploys it again, which every push to `main` starts, so hold merges until the Geschäftsführer says.
+- **Keep a backup through a backup outage:** fix the cause, and after three weeks without a backup
+  follow "When backups keep failing" in [What to check first](#what-to-check-first).
 - **Ship a fix or a revert:** a pull request to `main`. Beta deploys from every green push to
   `main`, server first.
 - **Stop the WebUntis import:** `import pause --by <incident id>`, then `import resume --by
@@ -205,9 +224,14 @@ Each lever writes to production and needs the Geschäftsführer's go.
   6. The student checks "Geräte und Schlüssel", removes what they don't recognise, and makes a new
      Notfallkarte if the old one may be copied. Once `accounts show` prints a higher generation
      and no renewal due, unlock fully.
-- **Remove a lost device** the student names: `accounts remove --account <id> --session <id>`,
-  with `--session` once for each device, first without `--confirm`, then with it. Match the device
-  to `accounts show`'s sessions by when it signed in and was last renewed.
+- **Remove a lost device** the student names: `accounts remove --account <id> --session <id>`, with
+  `--session` once for each device, first without `--confirm`, then with it. Match the device to
+  `accounts show`'s sessions by what the student reads under "Geräte": the sign-in to the minute in
+  German time ("angemeldet am 12.12.2026 um 10:13", the console's `signed in` before the ISO time)
+  and the name. A browser carries the same name on both sides ("Chrome auf Linux"), except that the
+  console can't tell an iPad from a Mac and prints "Safari auf macOS oder iPad". A phone's name is
+  encrypted, so the console prints the app only as "App auf iOS" or "App" where "Geräte" says
+  "iPhone" or "Google Pixel 8"; match those by the time alone.
   - Each named device signs out within seconds, wipes its entries and unsent changes when it
     connects again, and says it was removed from the account, as after a removal under "Geräte und
     Schlüssel". The key renewal becomes due and drops the passkey links of sessions that ended
@@ -288,6 +312,28 @@ Each lever writes to production and needs the Geschäftsführer's go.
   - A lock doesn't stop the 13-month deletion of an inactive account, and pending device wipes
     still happen. `accounts locked` and `accounts show` print the day, so a forgotten lock shows
     up long before it.
+- **Delete a student's data on their school's instruction**, for a student who can't use "Konto
+  löschen" because they can't sign in, as during a lock: `accounts delete --account <id> --school
+  <instructing school> --instruction <reference> --by <you>`, first without `--confirm`, which
+  prints what it would delete and what to match against the instruction, then with it. [An Art. 17
+  request through the school](#an-art-17-request-through-the-school) says what to check first.
+  - Each school is the controller of its own part only (Urbs legal thread, 12.12.2026). The command
+    deletes the account's access, memberships and notebook at the instructing school, also while
+    the account is locked. It refuses a school the account isn't at, and a demo account.
+  - If no other school keeps the account, it deletes the whole account as "Konto löschen" does.
+    Its live sessions end within seconds, and each of those devices wipes its entries and unsent
+    changes when it connects again. Devices that a lock or `sessions end` signed out keep their
+    copy, as after "Konto löschen".
+  - If another school keeps the account, the account stays with its other notebooks. Its devices
+    drop the instructing school's notebook at their next sync, those online within seconds. A
+    device that shows the deleted notebook moves to another school's. Devices signed out before
+    keep their copy until they sign in again.
+  - `instructed_deletion` keeps the reference, the school, the time and `--by`, not the account,
+    which the school's instruction names. The record outlives the school's exit, and the
+    Löschbestätigung names it. The hourly `retention` job deletes it on 1 January of the seventh
+    year after the deletion, by Germany's calendar.
+  - A restore to a backup from before the deletion brings the account back. After a restore, run
+    the deletions again from the instructions filed within the backups' 35 days.
 - **Rotate `AUTH_SECRET`** only when the secret itself may have leaked. It ends every session,
   because every bearer token carries its signature: each device signs in again, and codes already
   mailed stop working. The old secret keeps one job for 90 days: it still tells a device whose
@@ -320,6 +366,44 @@ Each lever writes to production and needs the Geschäftsführer's go.
     after another device of the account renewed the key (after a removal, a new card or a password
     change) unlocks once more with the Notfallkarte or a passkey (ADR 0036). An app without the
     update of 12.12.2026 sends nothing again and asks after every such renewal until it updates.
+
+## An Art. 17 request through the school
+
+A student who can sign in deletes their account under Profil, "Konto löschen". One who can't, for
+example because the account is locked, asks their school. The school is the controller: it checks
+who asks, in person (Art. 12(6)), and instructs Urbs, which helps it answer within a month
+(Art. 12(3), Art. 28(3)(e)). Urbs never checks identity itself and deletes only on the instruction.
+
+1. The instruction comes in Textform from the school's contact in its AVV's Anlage 3. It names the
+   account by the id that the student's device shows under Profil, Diagnose ("Konto-ID"), which
+   the locked message links to. File it; its date and file number are the reference
+   `--instruction` records. Don't ask for a name or an address, and record none.
+2. The id must come from the student's own device, where Profil shows the student's name. A shared
+   device can hold another student's ended session, and its Diagnose shows that account's id.
+3. Run `accounts delete --account <id> --school <instructing school> --instruction <reference>
+   --by <you>` without `--confirm`. It refuses a school the account isn't at. Otherwise it prints
+   each of the account's schools by id and name, its sign-up date ("Angemeldet am"), and whether it
+   has an address ("Adresse: ja" or "nein"), never the address. Where the instruction says when the
+   student signed up or whether they signed up with an address, that must fit. If anything doesn't
+   fit, or the id is unknown, ask the school again and delete nothing.
+   - The other schools it lists are for you only. The command deletes only the instructing
+     school's part, so never ask the other schools: that would tell them the student also uses
+     this one, without a basis.
+4. Run it again with `--confirm`. Tell the school's contact by the channel [Who is told](#who-is-told-by-when)
+   names that its school's data for the account is deleted, and what stays: ids in logs until they
+   rotate out after 10 days, entries of the sync log with ids, sizes and hashes but nothing
+   readable for up to 90 days, backups until they expire after 35, and the copy on each device the
+   account was signed out on, which after a lock is every device. The student removes those by
+   deleting the app, or in a browser the site's data.
+   - Say the same whether or not the account is gone, which is why the list holds for both. Never name another school, and never say
+     whether one keeps the account. Both would tell the school that the student uses another.
+   - You may add, alike in every case, that the student can delete the whole account in the app
+     under Profil, "Konto löschen", once they can sign in again, or ask any other school they use.
+5. Answer the instructing school within a month of its instruction (Art. 12(3)). If the deletion
+   of its part can't be done in that month, for any reason, ask the Geschäftsführer before the
+   month ends. The month can be extended by two further months with a notice to the school that
+   gives the reasons, within the first month. Otherwise the student can delete the whole account
+   in the app once it is unlocked. Never let the month pass silently.
 
 ## Evidence without plaintext
 

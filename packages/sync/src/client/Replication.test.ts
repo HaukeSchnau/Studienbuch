@@ -21,6 +21,7 @@ import { Notes } from "./fixture/Notes.ts";
 import { NotesDevice } from "./fixture/NotesDevice.ts";
 import { Outbox } from "./Outbox.ts";
 import { Ports } from "./Ports.ts";
+import { Rejoin } from "./Rejoin.ts";
 import { Replication } from "./Replication.ts";
 import { SyncClient } from "./SyncClient.ts";
 
@@ -428,6 +429,12 @@ describe("SyncClient.replicate", () => {
         expect(yield* sync.replicate(once.remote), driver).toBe("retry");
         expect(yield* choices, driver).toHaveLength(1);
 
+        // The device had rejoined the server's chain, and its hold goes with the rest.
+        yield* Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) => sql`insert into sync_rejoin (id, kept) values (1, '[]')`,
+        );
+
         const confirmed = Scripted.scripted({
           push: [revokedPush],
           pull: [() => Effect.fail(Protocol.DeviceRevoked.make())],
@@ -437,6 +444,7 @@ describe("SyncClient.replicate", () => {
         expect(yield* choices, driver).toEqual([]);
         expect(yield* Outbox.pending, driver).toEqual([]);
         expect(yield* secrets.get("root-key"), driver).toEqual(Option.none());
+        expect(yield* Rejoin.hold, driver).toEqual(Option.none());
         expect((yield* sync.status.get).revoked, driver).toBe(true);
       }),
     ),
@@ -1321,6 +1329,42 @@ describe("SyncClient.replicate client ids", () => {
         expect(yield* sync.replicate(remote), driver).toBe("idle");
         expect(server.applied(), driver).toHaveLength(made);
         expect((yield* Outbox.meta).clientId, driver).toBe(clientId);
+      }),
+    ),
+  );
+
+  it.effect("a copy's command just past a full batch the server answered goes again", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* enrolled;
+        const made = Replication.pushBatch + 2;
+
+        for (let index = 0; index < made; index++) yield* choose(index % 2 === 0 ? "ma" : "de");
+        const { clientId } = yield* Outbox.meta;
+        const server = Scripted.logged();
+
+        // A copy of the device sent every command but the last, and another command under its id.
+        for (const command of yield* sent) {
+          server.hold(clientId, {
+            command: command.mutationId === made ? { ...command, args: forged } : command,
+            outcome: Protocol.Applied.make({ mutationId: command.mutationId }),
+          });
+        }
+
+        // The device settled #1, so its first push is a full batch the server answers from its log.
+        yield* Effect.flatMap(SqlClient.SqlClient, (sql) =>
+          Effect.andThen(
+            sql`delete from sync_outbox where mutation_id = 1`,
+            sql`update sync_meta set settled_mutation_id = 1 where id = 1`,
+          ),
+        );
+
+        expect(yield* sync.replicate(server.remote), driver).toBe("idle");
+        expect(server.pushes[0]?.commands, driver).toHaveLength(Replication.pushBatch);
+        expect(server.pushes.at(-1)?.clientId, driver).not.toBe(clientId);
+        expect(server.pushes.at(-1)?.commands.map(courseOf), driver).toEqual(["de"]);
+        expect(yield* Outbox.pending, driver).toEqual([]);
       }),
     ),
   );

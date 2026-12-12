@@ -635,7 +635,7 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
     );
 
     it.effect(
-      "a recorded exit ends the school's codes as a revocation does, and a cancel brings them back",
+      "a recorded exit ends the school's codes as a revocation does, and a cancel brings them back and admits the confirmation it held back",
       () =>
         Effect.gen(function* () {
           const ending = School.Id.make("am-see-exit-codes");
@@ -670,6 +670,7 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
           yield* SchoolExit.cancel(ending);
 
           const cancelled = {
+            ben: (yield* SchoolTesting.memberships("ben-exit")).length > 0,
             reserve: yield* reserves,
             claim: yield* SchoolTesting.signUp("ida-exit", reserved.token),
             usable: yield* AccessCodes.usable(passkey.token),
@@ -690,6 +691,7 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
               ben: [],
             },
             cancelled: {
+              ben: true,
               reserve: true,
               claim: true,
               usable: true,
@@ -697,8 +699,8 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
               confirm: true,
               ida: true,
             },
-            // Ida's confirmation and the passkey's use, nothing while the exit stood.
-            stored: { uses: 2, reserved: 4 },
+            // Ben's at the cancel, Ida's confirmation and the passkey's, none while the exit stood.
+            stored: { uses: 3, reserved: 4 },
           });
         }),
     );

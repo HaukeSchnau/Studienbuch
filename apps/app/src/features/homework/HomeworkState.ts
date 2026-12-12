@@ -575,9 +575,9 @@ export interface Screen extends DeviceStatus.Status {
 
 /**
  * What the screens show of `held`. Without the notebook's key, none of its homework and refused
- * changes: the device may still hold them decrypted from before it locked, and they come back once
- * it holds the key again. A homework's waiting marker shows only offline: online, a change settles
- * within a second, so the marker would only flicker.
+ * changes: the device may hold them decrypted from before it locked. The waiting marker shows only
+ * offline, as an online change settles within a second; changes held back online, as behind a key
+ * renewed elsewhere, wait under the account's banner (`AccountNotice`).
  */
 export const shown = (
   held: Reading,

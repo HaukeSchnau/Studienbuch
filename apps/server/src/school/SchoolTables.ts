@@ -82,8 +82,9 @@ export const accessReservation = pgTable(
     spentAt: timestamp("spent_at", { withTimezone: true, mode: "date" }),
     spentBy: text("spent_by"),
     /**
-     * The account a passkey sign-up made with the spent use, until its admission commits. Better
-     * Auth makes that account in its own transaction, so the admission can fail after it.
+     * The account a passkey sign-up made with the spent use, until its admission commits, since
+     * Better Auth makes it in its own transaction. Unspent: the account that confirmed its address
+     * with this reservation while only its school's exit stopped the admission (`admitKept`).
      */
     pendingAccount: text("pending_account"),
   },

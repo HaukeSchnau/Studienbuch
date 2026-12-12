@@ -11,7 +11,7 @@ import {
   Task,
   cmd,
 } from "@calder-ci/core";
-import { Alchemy, Environments, Expo, Pnpm, Vitest } from "@calder-ci/std";
+import { Environments, Expo, Pnpm, Vitest } from "@calder-ci/std";
 import { Effect, Option, Schema } from "effect";
 import { flake } from "./flake.ts";
 
@@ -542,16 +542,17 @@ const storeBuilds = (ready: Step.Any) => [
     appStoreConnect,
     after: [ready],
   }).pipe(Step.timeout("90 minutes")),
-  // On the tower, whose default-branch jobs have the Android SDK, a JDK and gplay.
+  // On dev-hauke, whose agent takes it as too large for the tower's (Calder #234, fleet #331); both
+  // hosts' default-branch jobs have the Android SDK, a JDK and gplay.
   Expo.playInternal({
     ...store,
     runtime: runtimeAndroid,
     keystore: "play-upload-keystore",
     password: "play-upload-password",
     serviceAccount: "play-service-account",
-    // A Play build takes 16 to 40 minutes on the tower, longer than main stays still on a busy day, so
-    // a superseded run's build uploads and the newest waiting run builds next (11.12.: stopping them
-    // left Play without an upload from 13:21 to 16:00).
+    // A Play build takes about 18 minutes on dev-hauke (16 to 40 on the tower), longer than main stays
+    // still on a busy day, so a superseded run's build uploads and the newest waiting run builds next
+    // (11.12.: stopping them left Play without an upload from 13:21 to 16:00).
     finishesWhenSuperseded: true,
     // Play requires `changesNotSentForReview: true` while the live "IGS Lilienthal" record has a
     // rejected change, and refuses it otherwise. Before setting it again, read the record's Publishing
@@ -638,34 +639,28 @@ const reconcilePreviews = Task.make("reconcile-previews", {
   ].join("\n")}`,
 });
 
-const artifacts = { CALDER_BUNDLE: bundle, CALDER_NODE: node };
-const readiness = (outputs: Schema.Schema.Type<typeof stack.outputs.schema>) => outputs.readiness;
-
-// Beta's deploy, by hand rather than in `environments`, because only it gets the signed updates.
-const beta = Environments.deploy(
-  { stack, artifacts: { ...artifacts, CALDER_UPDATES: signUpdates.outputs.updates }, readiness },
-  "beta",
-  { after: checks },
-);
-
 export default Environments.project({
   stack,
   checks,
-  artifacts,
-  readiness,
+  artifacts: { CALDER_BUNDLE: bundle, CALDER_NODE: node },
+  readiness: (outputs) => outputs.readiness,
   // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
   // stack exits with the skip code (`noPreviewCode` in deploy/alchemy.run.ts) when six previews run
   // or the pull request changes nothing a preview deploys, and the run passes without it (ADR 0033).
   previews: { url: (_pr, outputs) => outputs.url, after: [serverSmoke], skipCode: 75, then: e2e },
-  environments: {},
+  environments: {
+    beta: {
+      on: { push: "main" },
+      after: checks,
+      artifacts: { CALDER_UPDATES: signUpdates.outputs.updates },
+      then: storeBuilds,
+    },
+  },
   nightly,
   // The corpus gate runs on pushes to main and every night, not on pull requests, where it held a
   // run's critical path and one of srv-2's task slots for 12 to 27 minutes (Hauke, 10.12.). Pull
   // requests measure the synthetic school, which needs no secret.
   rules: [
-    On.push("main", [beta.deployed, beta.last, ...storeBuilds(beta.last)]),
-    // The plan `environments` would add for beta, so a pull request whose deploy can't work fails.
-    On.preview([Alchemy.plan(stack, { stage: "beta", artifacts })]),
     On.pullRequest([pnpmDeps, importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
     On.schedule(nightly, { reuse: "none" }, [
       importEval,
