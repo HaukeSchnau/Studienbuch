@@ -50,9 +50,9 @@ const checks = Atom.make(
 );
 
 // expo-updates queues a reload behind a running check or download, which would then reload in the
-// student's hands. The app lock's cover (modules/app-cover), up as the app leaves, would outlive a
-// reload over the screen, as the new run's module never knew it. Either way the update waits for
-// the next launch.
+// student's hands. With the app lock on, Android's restart tells the locked new run it is on
+// screen while it is away, the system refuses the prompt it opens, and the lock screen would wait
+// for good. Either way the update waits for the next launch.
 const ready = () => {
   const { isUpdatePending, isChecking, isDownloading } = Updates.latestContext;
 

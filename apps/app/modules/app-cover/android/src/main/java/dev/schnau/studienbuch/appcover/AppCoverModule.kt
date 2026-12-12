@@ -23,7 +23,6 @@ class AppCoverModule : Module() {
   private var on = false
   private var away = false
   private var departures = 0
-  private var cover: View? = null
 
   override fun definition() = ModuleDefinition {
     Name("AppCover")
@@ -63,12 +62,12 @@ class AppCoverModule : Module() {
   }
 
   private fun show(activity: Activity) {
-    if (!on || cover != null) return
+    if (!on || cover(activity) != null) return
 
     val background = TypedValue()
     activity.theme.resolveAttribute(android.R.attr.windowBackground, background, true)
 
-    val view = View(activity)
+    val view = Cover(activity)
     if (background.type >= TypedValue.TYPE_FIRST_COLOR_INT && background.type <= TypedValue.TYPE_LAST_COLOR_INT) {
       view.setBackgroundColor(background.data)
     } else {
@@ -79,12 +78,11 @@ class AppCoverModule : Module() {
       view,
       ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
     )
-    cover = view
   }
 
   // Two frames later the mounted views have drawn. A departure in between keeps the cover.
   private fun mounted() {
-    if (cover == null || away) return
+    if (appContext.currentActivity?.let(::cover) == null || away) return
 
     val departure = departures
     afterFrames(2) { if (departures == departure && !away) hide() }
@@ -97,10 +95,21 @@ class AppCoverModule : Module() {
   }
 
   private fun hide() {
-    cover?.let { (it.parent as? ViewGroup)?.removeView(it) }
-    cover = null
+    val activity = appContext.currentActivity ?: return
+    cover(activity)?.let { (it.parent as? ViewGroup)?.removeView(it) }
+  }
+
+  // A JavaScript reload starts a new module while the activity and the cover in it stay, so the
+  // module looks for it there rather than keeping it: the new run's first mark lifts the cover the
+  // old run put up.
+  private fun cover(activity: Activity): Cover? {
+    val decor = activity.window.decorView as ViewGroup
+    return (0 until decor.childCount).map(decor::getChildAt).filterIsInstance<Cover>().firstOrNull()
   }
 }
+
+/** The view over the window while the app is away. */
+private class Cover(context: Context) : View(context)
 
 /** The mark JavaScript renders beside what the app shows. It draws nothing. */
 class CoverMark(context: Context, appContext: AppContext) : ExpoView(context, appContext)
