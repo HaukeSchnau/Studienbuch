@@ -20,7 +20,7 @@ export interface AuthShellProps {
 
 /**
  * The frame of every step before the app proper, ported from the old web's AuthShell: the pastel
- * backdrop, the logo, one card that grows and shrinks with its content, and the legal links below.
+ * backdrop, the logo, one card that grows and shrinks around its content, and the legal links below.
  * On iOS a round button leads back, as in the legacy app; Android has its system back and the
  * browser its history.
  */
@@ -50,13 +50,20 @@ export function AuthShell({ children }: AuthShellProps) {
         keyboardShouldPersistTaps="handled"
       >
         <View role="main" style={styles.column}>
-          <Arrive style={styles.wordmark}>
-            <Wordmark />
-          </Arrive>
-          <AuthCard>{children}</AuthCard>
-          <Arrive delay={220}>
-            <Legal />
-          </Arrive>
+          <AuthCard
+            above={
+              <Arrive style={styles.wordmark}>
+                <Wordmark />
+              </Arrive>
+            }
+            below={
+              <Arrive delay={220}>
+                <Legal />
+              </Arrive>
+            }
+          >
+            {children}
+          </AuthCard>
         </View>
       </ScrollView>
       {Platform.OS === "ios" && canGoBack ? (
