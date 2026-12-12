@@ -65,7 +65,7 @@
     },
     {
       "name": "@expo/cli",
-      "version": "58.1.16",
+      "version": "58.1.24",
       "license": "MIT",
       "author": "Expo",
       "platforms": ["ios", "android", "web"],
@@ -92,34 +92,16 @@
     },
     {
       "name": "@expo/log-box",
-      "version": "58.0.13",
+      "version": "58.0.16",
       "license": "MIT",
       "author": "Expo",
       "platforms": ["ios", "android"],
       "texts": [7],
-      "source": null
-    },
-    {
-      "name": "@expo/log-box-utils",
-      "version": "58.0.2",
-      "license": "MIT",
-      "author": "Expo",
-      "platforms": ["ios", "android"],
-      "texts": [7],
-      "source": null
-    },
-    {
-      "name": "@expo/metro",
-      "version": "58.0.0",
-      "license": "MIT",
-      "author": "Expo",
-      "platforms": ["ios", "android"],
-      "texts": [9],
       "source": null
     },
     {
       "name": "@expo/metro-runtime",
-      "version": "58.0.15",
+      "version": "58.0.19",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android", "web"],
@@ -132,7 +114,7 @@
       "license": "OFL-1.1",
       "author": "Google Inc.",
       "platforms": ["web"],
-      "texts": [10],
+      "texts": [9],
       "source": null
     },
     {
@@ -150,7 +132,7 @@
       "license": "MIT",
       "author": "Paul Miller (https://paulmillr.com)",
       "platforms": ["ios", "android", "web"],
-      "texts": [11],
+      "texts": [10],
       "source": null
     },
     {
@@ -159,7 +141,7 @@
       "license": "MIT",
       "author": "Paul Miller (https://paulmillr.com)",
       "platforms": ["ios", "android", "web"],
-      "texts": [11],
+      "texts": [10],
       "source": null
     },
     {
@@ -168,7 +150,7 @@
       "license": "MIT",
       "author": "Paul Miller (https://paulmillr.com)",
       "platforms": ["ios", "android", "web"],
-      "texts": [12],
+      "texts": [11],
       "source": null
     },
     {
@@ -177,7 +159,7 @@
       "license": "MIT",
       "author": null,
       "platforms": ["ios", "android", "web"],
-      "texts": [13],
+      "texts": [12],
       "source": null
     },
     {
@@ -186,7 +168,7 @@
       "license": "MIT",
       "author": null,
       "platforms": ["ios", "android", "web"],
-      "texts": [13],
+      "texts": [12],
       "source": null
     },
     {
@@ -195,12 +177,12 @@
       "license": "MIT",
       "author": "Mike Nedosekin <crespo8800@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [14],
+      "texts": [13],
       "source": null
     },
     {
       "name": "@react-native/asset-utils",
-      "version": "0.88.0",
+      "version": "0.88.2",
       "license": "MIT",
       "author": null,
       "platforms": ["ios", "android"],
@@ -209,7 +191,7 @@
     },
     {
       "name": "@react-native/js-polyfills",
-      "version": "0.88.0",
+      "version": "0.88.2",
       "license": "MIT",
       "author": null,
       "platforms": ["ios", "android", "web"],
@@ -227,7 +209,7 @@
     },
     {
       "name": "@react-native/normalize-colors",
-      "version": "0.88.0",
+      "version": "0.88.2",
       "license": "MIT",
       "author": null,
       "platforms": ["ios", "android", "web"],
@@ -236,7 +218,7 @@
     },
     {
       "name": "@react-native/virtualized-lists",
-      "version": "0.88.0",
+      "version": "0.88.2",
       "license": "MIT",
       "author": null,
       "platforms": ["ios", "android"],
@@ -249,7 +231,7 @@
       "license": "MIT",
       "author": "Matthew Miller <matthew@millerti.me>",
       "platforms": ["web"],
-      "texts": [15],
+      "texts": [14],
       "source": null
     },
     {
@@ -258,7 +240,7 @@
       "license": "ISC",
       "author": "Andrea Giammarchi",
       "platforms": ["ios", "android"],
-      "texts": [16],
+      "texts": [15],
       "source": null
     },
     {
@@ -267,7 +249,7 @@
       "license": "MIT",
       "author": "Toru Nagashima (https://github.com/mysticatea)",
       "platforms": ["ios", "android"],
-      "texts": [17],
+      "texts": [16],
       "source": null
     },
     {
@@ -280,21 +262,12 @@
       "source": null
     },
     {
-      "name": "ansi-styles",
-      "version": "5.2.0",
-      "license": "MIT",
-      "author": "Sindre Sorhus",
-      "platforms": ["ios", "android"],
-      "texts": [18],
-      "source": null
-    },
-    {
       "name": "Apache Commons Codec",
       "version": "1.10",
       "license": "Apache-2.0",
       "author": "The Apache Software Foundation",
       "platforms": ["android"],
-      "texts": [5, 19],
+      "texts": [5, 17],
       "source": null
     },
     {
@@ -303,7 +276,7 @@
       "license": "Apache-2.0",
       "author": "The Apache Software Foundation",
       "platforms": ["android"],
-      "texts": [5, 20],
+      "texts": [5, 18],
       "source": null
     },
     {
@@ -312,7 +285,7 @@
       "license": "CC0-1.0 OR Apache-2.0",
       "author": "Daniel Dinu, Dmitry Khovratovich, Jean-Philippe Aumasson, Samuel Neves",
       "platforms": ["web"],
-      "texts": [21],
+      "texts": [19],
       "source": null
     },
     {
@@ -321,7 +294,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [22],
+      "texts": [20],
       "source": null
     },
     {
@@ -330,7 +303,7 @@
       "license": "MIT",
       "author": "James Ide",
       "platforms": ["ios", "android"],
-      "texts": [23],
+      "texts": [21],
       "source": null
     },
     {
@@ -339,7 +312,7 @@
       "license": "MIT",
       "author": "T. Jameson Little <t.jameson.little@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [24],
+      "texts": [22],
       "source": null
     },
     {
@@ -348,7 +321,7 @@
       "license": "CC0-1.0 OR Apache-2.0",
       "author": null,
       "platforms": ["ios", "android"],
-      "texts": [25],
+      "texts": [23],
       "source": null
     },
     {
@@ -357,7 +330,7 @@
       "license": "BSD-3-Clause",
       "author": "Facebook, Inc.",
       "platforms": ["android"],
-      "texts": [26],
+      "texts": [24],
       "source": null
     },
     {
@@ -366,7 +339,7 @@
       "license": "BSL-1.0",
       "author": null,
       "platforms": ["android"],
-      "texts": [27],
+      "texts": [25],
       "source": null
     },
     {
@@ -375,16 +348,7 @@
       "license": "BSL-1.0",
       "author": null,
       "platforms": ["ios"],
-      "texts": [27],
-      "source": null
-    },
-    {
-      "name": "Bouncy Castle",
-      "version": "1.81",
-      "license": "MIT",
-      "author": "The Legion of the Bouncy Castle Inc.",
-      "platforms": ["android"],
-      "texts": [28],
+      "texts": [25],
       "source": null
     },
     {
@@ -393,7 +357,7 @@
       "license": "MIT",
       "author": "The Brotli Authors",
       "platforms": ["android"],
-      "texts": [29],
+      "texts": [26],
       "source": null
     },
     {
@@ -402,7 +366,7 @@
       "license": "BSD-2-Clause",
       "author": "Colin Percival",
       "platforms": ["ios", "android"],
-      "texts": [30],
+      "texts": [27],
       "source": null
     },
     {
@@ -411,7 +375,7 @@
       "license": "MIT",
       "author": "Feross Aboukhadijeh",
       "platforms": ["ios", "android"],
-      "texts": [31],
+      "texts": [28],
       "source": null
     },
     {
@@ -420,7 +384,7 @@
       "license": "bzip2-1.0.6",
       "author": "Julian Seward",
       "platforms": ["android"],
-      "texts": [32],
+      "texts": [29],
       "source": null
     },
     {
@@ -429,7 +393,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [33],
+      "texts": [30],
       "source": null
     },
     {
@@ -438,7 +402,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [34],
+      "texts": [31],
       "source": null
     },
     {
@@ -447,7 +411,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [34],
+      "texts": [31],
       "source": null
     },
     {
@@ -456,7 +420,7 @@
       "license": "MIT",
       "author": "robinweser <contact@weser.io>",
       "platforms": ["web"],
-      "texts": [35],
+      "texts": [32],
       "source": null
     },
     {
@@ -465,7 +429,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [36],
+      "texts": [33],
       "source": null
     },
     {
@@ -474,7 +438,7 @@
       "license": "BSD-3-Clause",
       "author": "Google Inc.",
       "platforms": ["ios", "android"],
-      "texts": [37],
+      "texts": [34],
       "source": null
     },
     {
@@ -492,7 +456,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [38],
+      "texts": [35],
       "source": null
     },
     {
@@ -501,7 +465,7 @@
       "license": "MIT",
       "author": null,
       "platforms": ["ios", "android", "web"],
-      "texts": [39],
+      "texts": [36],
       "source": null
     },
     {
@@ -510,7 +474,7 @@
       "license": "MIT OR NCSA",
       "author": "Emscripten authors",
       "platforms": ["web"],
-      "texts": [40, 41],
+      "texts": [37, 38],
       "source": null
     },
     {
@@ -528,7 +492,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [34],
+      "texts": [31],
       "source": null
     },
     {
@@ -537,7 +501,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [34],
+      "texts": [31],
       "source": null
     },
     {
@@ -546,7 +510,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [34],
+      "texts": [31],
       "source": null
     },
     {
@@ -555,12 +519,12 @@
       "license": "MIT",
       "author": "Irakli Gozalishvili <rfobic@gmail.com> (http://jeditoolkit.com)",
       "platforms": ["ios", "android"],
-      "texts": [42],
+      "texts": [39],
       "source": null
     },
     {
       "name": "expo",
-      "version": "58.0.20",
+      "version": "58.1.2",
       "license": "MIT",
       "author": "Expo",
       "platforms": ["ios", "android", "web"],
@@ -569,7 +533,7 @@
     },
     {
       "name": "expo-asset",
-      "version": "58.0.18",
+      "version": "58.0.21",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android"],
@@ -578,7 +542,7 @@
     },
     {
       "name": "expo-constants",
-      "version": "58.0.13",
+      "version": "58.0.16",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android", "web"],
@@ -596,7 +560,7 @@
     },
     {
       "name": "expo-file-system",
-      "version": "58.0.12",
+      "version": "58.0.17",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android"],
@@ -605,7 +569,7 @@
     },
     {
       "name": "expo-font",
-      "version": "58.0.10",
+      "version": "58.0.12",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android"],
@@ -614,7 +578,7 @@
     },
     {
       "name": "expo-glass-effect",
-      "version": "58.0.5",
+      "version": "58.0.6",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android", "web"],
@@ -632,7 +596,7 @@
     },
     {
       "name": "expo-keep-awake",
-      "version": "58.0.3",
+      "version": "58.0.4",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android"],
@@ -641,7 +605,7 @@
     },
     {
       "name": "expo-linking",
-      "version": "58.0.14",
+      "version": "58.0.17",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android", "web"],
@@ -650,7 +614,7 @@
     },
     {
       "name": "expo-local-authentication",
-      "version": "58.0.2",
+      "version": "58.0.3",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android"],
@@ -668,7 +632,7 @@
     },
     {
       "name": "expo-modules-core",
-      "version": "58.0.27",
+      "version": "58.2.1",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android", "web"],
@@ -677,7 +641,7 @@
     },
     {
       "name": "expo-modules-jsi",
-      "version": "58.0.20",
+      "version": "58.0.24",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios"],
@@ -690,12 +654,12 @@
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["android"],
-      "texts": [43],
+      "texts": [40],
       "source": null
     },
     {
       "name": "expo-network",
-      "version": "58.0.4",
+      "version": "58.0.6",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android"],
@@ -704,7 +668,7 @@
     },
     {
       "name": "expo-router",
-      "version": "58.0.27",
+      "version": "58.0.35",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android", "web"],
@@ -713,7 +677,7 @@
     },
     {
       "name": "expo-secure-store",
-      "version": "58.0.2",
+      "version": "58.0.4",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android"],
@@ -722,7 +686,7 @@
     },
     {
       "name": "expo-splash-screen",
-      "version": "58.0.11",
+      "version": "58.0.15",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android"],
@@ -731,7 +695,7 @@
     },
     {
       "name": "expo-sqlite",
-      "version": "58.0.14",
+      "version": "58.0.18",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android"],
@@ -740,7 +704,7 @@
     },
     {
       "name": "expo-status-bar",
-      "version": "58.0.4",
+      "version": "58.0.6",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android", "web"],
@@ -758,7 +722,7 @@
     },
     {
       "name": "expo-symbols",
-      "version": "58.0.4",
+      "version": "58.0.5",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android"],
@@ -767,7 +731,7 @@
     },
     {
       "name": "expo-system-ui",
-      "version": "58.0.6",
+      "version": "58.0.7",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android"],
@@ -776,7 +740,7 @@
     },
     {
       "name": "expo-updates",
-      "version": "58.0.18",
+      "version": "58.0.23",
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["ios", "android", "web"],
@@ -798,7 +762,7 @@
       "license": "MIT OR Apache-2.0 OR BSL-1.0",
       "author": null,
       "platforms": ["ios", "android"],
-      "texts": [44],
+      "texts": [41],
       "source": null
     },
     {
@@ -807,7 +771,7 @@
       "license": "CC0-1.0",
       "author": "Joseph Birr-Pixton",
       "platforms": ["ios", "android"],
-      "texts": [45],
+      "texts": [42],
       "source": null
     },
     {
@@ -816,7 +780,7 @@
       "license": "Apache-2.0",
       "author": "Meta Platforms, Inc.",
       "platforms": ["android"],
-      "texts": [46],
+      "texts": [43],
       "source": null
     },
     {
@@ -825,7 +789,7 @@
       "license": "MIT",
       "author": null,
       "platforms": ["web"],
-      "texts": [47],
+      "texts": [44],
       "source": null
     },
     {
@@ -834,7 +798,7 @@
       "license": "MIT",
       "author": null,
       "platforms": ["ios", "android"],
-      "texts": [48],
+      "texts": [45],
       "source": null
     },
     {
@@ -843,7 +807,7 @@
       "license": "MIT",
       "author": "Victor Zverovich",
       "platforms": ["ios", "android"],
-      "texts": [49],
+      "texts": [46],
       "source": null
     },
     {
@@ -852,7 +816,7 @@
       "license": "Apache-2.0",
       "author": "Meta Platforms, Inc.",
       "platforms": ["ios", "android"],
-      "texts": [50],
+      "texts": [47],
       "source": null
     },
     {
@@ -861,7 +825,7 @@
       "license": "MIT",
       "author": "Raynos <raynos2@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [51],
+      "texts": [48],
       "source": null
     },
     {
@@ -870,7 +834,7 @@
       "license": "MIT",
       "author": "Meta Platforms, Inc.",
       "platforms": ["android"],
-      "texts": [52],
+      "texts": [49],
       "source": null
     },
     {
@@ -879,7 +843,7 @@
       "license": "MIT",
       "author": "Raynos <raynos2@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [53],
+      "texts": [50],
       "source": null
     },
     {
@@ -888,7 +852,7 @@
       "license": "MIT",
       "author": "Jordan Harbamd <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [54],
+      "texts": [51],
       "source": null
     },
     {
@@ -897,7 +861,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [33],
+      "texts": [30],
       "source": null
     },
     {
@@ -906,7 +870,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [55],
+      "texts": [52],
       "source": null
     },
     {
@@ -915,7 +879,7 @@
       "license": "MIT",
       "author": "Eric S. Raymond",
       "platforms": ["android"],
-      "texts": [56],
+      "texts": [53],
       "source": null
     },
     {
@@ -924,7 +888,7 @@
       "license": "BSD-3-Clause",
       "author": "Google Inc.",
       "platforms": ["ios", "android"],
-      "texts": [57],
+      "texts": [54],
       "source": null
     },
     {
@@ -933,7 +897,7 @@
       "license": "Android Software Development Kit License",
       "author": "Google LLC",
       "platforms": ["android"],
-      "texts": [58],
+      "texts": [55],
       "source": null
     },
     {
@@ -942,7 +906,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [59],
+      "texts": [56],
       "source": null
     },
     {
@@ -969,7 +933,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [60],
+      "texts": [57],
       "source": null
     },
     {
@@ -978,7 +942,7 @@
       "license": "MIT",
       "author": "Jordan Harband",
       "platforms": ["ios", "android"],
-      "texts": [61],
+      "texts": [58],
       "source": null
     },
     {
@@ -987,7 +951,7 @@
       "license": "MIT",
       "author": "Jordan Harband",
       "platforms": ["ios", "android"],
-      "texts": [62],
+      "texts": [59],
       "source": null
     },
     {
@@ -996,7 +960,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [63],
+      "texts": [60],
       "source": null
     },
     {
@@ -1005,7 +969,7 @@
       "license": "MIT",
       "author": "Meta Platforms, Inc.",
       "platforms": ["ios", "android"],
-      "texts": [52],
+      "texts": [49],
       "source": null
     },
     {
@@ -1014,7 +978,7 @@
       "license": "BSD-3-Clause",
       "author": "Espen Hovlandsdal <espen@hovlandsdal.com>",
       "platforms": ["web"],
-      "texts": [64],
+      "texts": [61],
       "source": null
     },
     {
@@ -1023,7 +987,7 @@
       "license": "BSD-3-Clause",
       "author": "Feross Aboukhadijeh",
       "platforms": ["ios", "android"],
-      "texts": [65],
+      "texts": [62],
       "source": null
     },
     {
@@ -1032,7 +996,7 @@
       "license": "MIT",
       "author": "Meta Platforms, Inc.",
       "platforms": ["android"],
-      "texts": [48],
+      "texts": [45],
       "source": null
     },
     {
@@ -1041,7 +1005,7 @@
       "license": "ISC",
       "author": null,
       "platforms": ["ios", "android"],
-      "texts": [66],
+      "texts": [63],
       "source": null
     },
     {
@@ -1050,7 +1014,7 @@
       "license": "MIT",
       "author": "Robin Weser",
       "platforms": ["web"],
-      "texts": [67],
+      "texts": [64],
       "source": null
     },
     {
@@ -1059,7 +1023,7 @@
       "license": "MIT",
       "author": "Andres Suarez <zertosh@gmail.com>",
       "platforms": ["ios", "android", "web"],
-      "texts": [47],
+      "texts": [44],
       "source": null
     },
     {
@@ -1068,7 +1032,7 @@
       "license": "MIT",
       "author": "Jordan Harband",
       "platforms": ["ios", "android"],
-      "texts": [68],
+      "texts": [65],
       "source": null
     },
     {
@@ -1077,7 +1041,7 @@
       "license": "MIT",
       "author": "Jordan Harband",
       "platforms": ["ios", "android"],
-      "texts": [69],
+      "texts": [66],
       "source": null
     },
     {
@@ -1086,7 +1050,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [68],
+      "texts": [65],
       "source": null
     },
     {
@@ -1095,7 +1059,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [68],
+      "texts": [65],
       "source": null
     },
     {
@@ -1104,7 +1068,7 @@
       "license": "MIT",
       "author": "Jordan Harband",
       "platforms": ["ios", "android"],
-      "texts": [69],
+      "texts": [66],
       "source": null
     },
     {
@@ -1122,7 +1086,7 @@
       "license": "Apache-2.0",
       "author": "JetBrains s.r.o.",
       "platforms": ["android"],
-      "texts": [70],
+      "texts": [67],
       "source": null
     },
     {
@@ -1158,7 +1122,7 @@
       "license": "Apache-2.0",
       "author": "JetBrains s.r.o.",
       "platforms": ["android"],
-      "texts": [5, 71],
+      "texts": [5, 68],
       "source": null
     },
     {
@@ -1167,7 +1131,7 @@
       "license": "Apache-2.0",
       "author": "JetBrains s.r.o.",
       "platforms": ["android"],
-      "texts": [72],
+      "texts": [69],
       "source": null
     },
     {
@@ -1176,7 +1140,7 @@
       "license": "MIT",
       "author": "Frank Denis",
       "platforms": ["web"],
-      "texts": [73],
+      "texts": [70],
       "source": null
     },
     {
@@ -1185,7 +1149,7 @@
       "license": "IJG AND BSD-3-Clause AND Zlib",
       "author": "The libjpeg-turbo Project",
       "platforms": ["android"],
-      "texts": [74, 75],
+      "texts": [71, 72],
       "source": null
     },
     {
@@ -1194,7 +1158,7 @@
       "license": "BSD-3-Clause",
       "author": "Google Inc.",
       "platforms": ["android"],
-      "texts": [76, 77],
+      "texts": [73, 74],
       "source": null
     },
     {
@@ -1203,7 +1167,7 @@
       "license": "Apache-2.0 WITH LLVM-exception",
       "author": "LLVM Project",
       "platforms": ["android"],
-      "texts": [78],
+      "texts": [75],
       "source": null
     },
     {
@@ -1221,7 +1185,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [38],
+      "texts": [35],
       "source": null
     },
     {
@@ -1230,7 +1194,7 @@
       "license": "MIT",
       "author": "Alex Reardon <alexreardon@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [79],
+      "texts": [76],
       "source": null
     },
     {
@@ -1239,17 +1203,8 @@
       "license": "MIT",
       "author": "Alex Reardon <alexreardon@gmail.com>",
       "platforms": ["web"],
-      "texts": [79],
+      "texts": [76],
       "source": null
-    },
-    {
-      "name": "metro-runtime",
-      "version": "0.87.1",
-      "license": "MIT",
-      "author": null,
-      "platforms": ["ios", "android"],
-      "texts": [],
-      "source": "https://github.com/react/metro"
     },
     {
       "name": "nanoid",
@@ -1257,7 +1212,7 @@
       "license": "MIT",
       "author": "Andrey Sitnik <andrey@sitnik.ru>",
       "platforms": ["ios", "android", "web"],
-      "texts": [80],
+      "texts": [77],
       "source": null
     },
     {
@@ -1266,7 +1221,7 @@
       "license": "MIT",
       "author": "Node.js",
       "platforms": ["ios", "android"],
-      "texts": [81],
+      "texts": [78],
       "source": null
     },
     {
@@ -1275,7 +1230,7 @@
       "license": "MIT",
       "author": "Andres Suarez <zertosh@gmail.com>",
       "platforms": ["ios", "android", "web"],
-      "texts": [82],
+      "texts": [79],
       "source": null
     },
     {
@@ -1284,7 +1239,7 @@
       "license": "Apache-2.0 AND MPL-2.0",
       "author": "Square, Inc.",
       "platforms": ["android"],
-      "texts": [5, 83, 84, 85],
+      "texts": [5, 80, 81, 82],
       "source": null
     },
     {
@@ -1302,7 +1257,7 @@
       "license": "Apache-2.0",
       "author": "The OpenSSL Project Authors",
       "platforms": ["android"],
-      "texts": [86],
+      "texts": [83],
       "source": null
     },
     {
@@ -1311,7 +1266,7 @@
       "license": "Apache-2.0",
       "author": "The OpenSSL Project Authors",
       "platforms": ["ios", "android"],
-      "texts": [86],
+      "texts": [83],
       "source": null
     },
     {
@@ -1320,7 +1275,7 @@
       "license": "MIT",
       "author": "650 Industries, Inc.",
       "platforms": ["android"],
-      "texts": [87],
+      "texts": [84],
       "source": null
     },
     {
@@ -1329,7 +1284,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [34],
+      "texts": [31],
       "source": null
     },
     {
@@ -1338,16 +1293,7 @@
       "license": "MIT",
       "author": "Bogdan Chadkin <trysound@yandex.ru>",
       "platforms": ["web"],
-      "texts": [88],
-      "source": null
-    },
-    {
-      "name": "pretty-format",
-      "version": "29.7.0",
-      "license": "MIT",
-      "author": "James Kyle <me@thejameskyle.com>",
-      "platforms": ["ios", "android"],
-      "texts": [52],
+      "texts": [85],
       "source": null
     },
     {
@@ -1356,7 +1302,7 @@
       "license": "MIT",
       "author": "Roman Shtylman <shtylman@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [89],
+      "texts": [86],
       "source": null
     },
     {
@@ -1365,7 +1311,7 @@
       "license": "MIT",
       "author": "ForbesLindesay",
       "platforms": ["ios", "android"],
-      "texts": [90],
+      "texts": [87],
       "source": null
     },
     {
@@ -1374,7 +1320,7 @@
       "license": "MIT",
       "author": "Ashley Mills",
       "platforms": ["ios"],
-      "texts": [91],
+      "texts": [88],
       "source": null
     },
     {
@@ -1383,7 +1329,7 @@
       "license": "MIT",
       "author": null,
       "platforms": ["ios", "android", "web"],
-      "texts": [52],
+      "texts": [49],
       "source": null
     },
     {
@@ -1392,7 +1338,7 @@
       "license": "MIT",
       "author": null,
       "platforms": ["web"],
-      "texts": [52],
+      "texts": [49],
       "source": null
     },
     {
@@ -1401,7 +1347,7 @@
       "license": "MIT",
       "author": "Chris Bolin",
       "platforms": ["ios", "android", "web"],
-      "texts": [92],
+      "texts": [89],
       "source": null
     },
     {
@@ -1410,7 +1356,7 @@
       "license": "MIT",
       "author": null,
       "platforms": ["ios", "android"],
-      "texts": [93],
+      "texts": [90],
       "source": null
     },
     {
@@ -1419,25 +1365,16 @@
       "license": "Apache-2.0",
       "author": null,
       "platforms": ["web"],
-      "texts": [94],
-      "source": null
-    },
-    {
-      "name": "react-is",
-      "version": "18.3.1",
-      "license": "MIT",
-      "author": null,
-      "platforms": ["ios", "android"],
-      "texts": [48],
+      "texts": [91],
       "source": null
     },
     {
       "name": "react-native",
-      "version": "0.88.0",
+      "version": "0.88.2",
       "license": "MIT",
       "author": null,
       "platforms": ["ios", "android"],
-      "texts": [52],
+      "texts": [49],
       "source": null
     },
     {
@@ -1446,7 +1383,7 @@
       "license": "MIT",
       "author": "Krzysztof Magiera",
       "platforms": ["ios", "android"],
-      "texts": [95],
+      "texts": [92],
       "source": null
     },
     {
@@ -1455,7 +1392,7 @@
       "license": "MIT",
       "author": "Mathieu Acthernoene <zoontek@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [96],
+      "texts": [93],
       "source": null
     },
     {
@@ -1473,7 +1410,7 @@
       "license": "MIT",
       "author": "Peter Ferguson <peterferguson95@gmail.com> (https://github.com/peterferguson)",
       "platforms": ["ios", "android"],
-      "texts": [97],
+      "texts": [94],
       "source": null
     },
     {
@@ -1482,7 +1419,7 @@
       "license": "MIT",
       "author": "Takuya Matsuyama <hi@craftz.dog> (https://github.com/craftzdog)",
       "platforms": ["ios", "android"],
-      "texts": [98],
+      "texts": [95],
       "source": null
     },
     {
@@ -1500,25 +1437,25 @@
       "license": "MIT",
       "author": "Krzysztof Magiera",
       "platforms": ["ios", "android"],
-      "texts": [95],
+      "texts": [92],
       "source": null
     },
     {
       "name": "react-native-safe-area-context",
-      "version": "5.10.1",
+      "version": "5.11.1",
       "license": "MIT",
       "author": "Janic Duplessis <janicduplessis@gmail.com>",
       "platforms": ["ios", "android", "web"],
-      "texts": [99],
+      "texts": [96],
       "source": null
     },
     {
       "name": "react-native-screens",
-      "version": "4.30.0",
+      "version": "4.31.0",
       "license": "MIT",
       "author": "Krzysztof Magiera",
       "platforms": ["ios", "android", "web"],
-      "texts": [100],
+      "texts": [97],
       "source": null
     },
     {
@@ -1527,7 +1464,7 @@
       "license": "MIT",
       "author": null,
       "platforms": ["ios", "android", "web"],
-      "texts": [101],
+      "texts": [98],
       "source": null
     },
     {
@@ -1536,7 +1473,7 @@
       "license": "MIT",
       "author": "Nicolas Gallagher",
       "platforms": ["web"],
-      "texts": [102],
+      "texts": [99],
       "source": null
     },
     {
@@ -1545,7 +1482,7 @@
       "license": "MIT",
       "author": null,
       "platforms": ["ios", "android"],
-      "texts": [103],
+      "texts": [100],
       "source": null
     },
     {
@@ -1554,7 +1491,7 @@
       "license": "MIT",
       "author": null,
       "platforms": ["ios", "android"],
-      "texts": [104],
+      "texts": [101],
       "source": null
     },
     {
@@ -1563,7 +1500,7 @@
       "license": "MIT",
       "author": "Ben Newman <bn@cs.stanford.edu>",
       "platforms": ["ios", "android"],
-      "texts": [105],
+      "texts": [102],
       "source": null
     },
     {
@@ -1572,7 +1509,7 @@
       "license": "MIT",
       "author": "Feross Aboukhadijeh",
       "platforms": ["ios", "android"],
-      "texts": [106],
+      "texts": [103],
       "source": null
     },
     {
@@ -1581,7 +1518,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [59],
+      "texts": [56],
       "source": null
     },
     {
@@ -1590,7 +1527,7 @@
       "license": "MIT",
       "author": null,
       "platforms": ["ios", "android", "web"],
-      "texts": [52],
+      "texts": [49],
       "source": null
     },
     {
@@ -1599,7 +1536,7 @@
       "license": "ISC",
       "author": "GitHub Inc.",
       "platforms": ["ios", "android"],
-      "texts": [107],
+      "texts": [104],
       "source": null
     },
     {
@@ -1608,7 +1545,7 @@
       "license": "MIT",
       "author": "Jordan Harband <ljharb@gmail.com>",
       "platforms": ["ios", "android"],
-      "texts": [63],
+      "texts": [60],
       "source": null
     },
     {
@@ -1617,7 +1554,7 @@
       "license": "Apache-2.0 OR MIT",
       "author": null,
       "platforms": ["ios", "android"],
-      "texts": [108],
+      "texts": [105],
       "source": null
     },
     {
@@ -1626,7 +1563,7 @@
       "license": "BSD-3-Clause",
       "author": "Meta Platforms, Inc.",
       "platforms": ["ios"],
-      "texts": [109, 110],
+      "texts": [106, 107],
       "source": null
     },
     {
@@ -1644,7 +1581,7 @@
       "license": "BSD-3-Clause",
       "author": "Zetetic LLC",
       "platforms": ["ios", "android"],
-      "texts": [111],
+      "texts": [108],
       "source": null
     },
     {
@@ -1653,7 +1590,7 @@
       "license": "blessing",
       "author": "D. Richard Hipp",
       "platforms": ["web"],
-      "texts": [112],
+      "texts": [109],
       "source": null
     },
     {
@@ -1662,7 +1599,7 @@
       "license": "blessing",
       "author": "D. Richard Hipp",
       "platforms": ["ios", "android"],
-      "texts": [112],
+      "texts": [109],
       "source": null
     },
     {
@@ -1671,7 +1608,7 @@
       "license": "MIT",
       "author": "Ulrich Telle",
       "platforms": ["web"],
-      "texts": [113, 114],
+      "texts": [110, 111],
       "source": null
     },
     {
@@ -1680,7 +1617,7 @@
       "license": "MIT",
       "author": "Georg Tavonius <g.tavonius@gmail.com> (http://jaz-lounge.com)",
       "platforms": ["ios", "android"],
-      "texts": [115],
+      "texts": [112],
       "source": null
     },
     {
@@ -1698,7 +1635,7 @@
       "license": "MIT",
       "author": null,
       "platforms": ["ios", "android"],
-      "texts": [104],
+      "texts": [101],
       "source": null
     },
     {
@@ -1707,7 +1644,7 @@
       "license": "MIT",
       "author": "Nicolas Gallagher",
       "platforms": ["web"],
-      "texts": [116],
+      "texts": [113],
       "source": null
     },
     {
@@ -1716,7 +1653,7 @@
       "license": "MIT",
       "author": "Adam Shaw",
       "platforms": ["ios", "android", "web"],
-      "texts": [117],
+      "texts": [114],
       "source": null
     },
     {
@@ -1725,7 +1662,7 @@
       "license": "MIT",
       "author": "Adam Shaw",
       "platforms": ["ios", "android", "web"],
-      "texts": [117],
+      "texts": [114],
       "source": null
     },
     {
@@ -1734,7 +1671,7 @@
       "license": "MIT",
       "author": "Joyent",
       "platforms": ["ios", "android"],
-      "texts": [118],
+      "texts": [115],
       "source": null
     },
     {
@@ -1743,7 +1680,7 @@
       "license": "MIT",
       "author": "Satyajit Sahoo <satyajit.happy@gmail.com>",
       "platforms": ["ios", "android", "web"],
-      "texts": [119],
+      "texts": [116],
       "source": null
     },
     {
@@ -1752,7 +1689,7 @@
       "license": "MIT",
       "author": null,
       "platforms": ["ios", "android"],
-      "texts": [120],
+      "texts": [117],
       "source": null
     },
     {
@@ -1761,7 +1698,7 @@
       "license": "MIT",
       "author": "Phil Pluckthun <phil@kitten.sh>",
       "platforms": ["ios", "android"],
-      "texts": [121],
+      "texts": [118],
       "source": null
     },
     {
@@ -1770,7 +1707,7 @@
       "license": "MIT",
       "author": "Jordan Harband",
       "platforms": ["ios", "android"],
-      "texts": [69],
+      "texts": [66],
       "source": null
     },
     {
@@ -1779,7 +1716,7 @@
       "license": "MIT",
       "author": "Meta Platforms, Inc.",
       "platforms": ["android"],
-      "texts": [48],
+      "texts": [45],
       "source": null
     },
     {
@@ -1788,7 +1725,7 @@
       "license": "BSD-3-Clause",
       "author": "Meta Platforms, Inc.",
       "platforms": ["android"],
-      "texts": [122],
+      "texts": [119],
       "source": null
     },
     {
