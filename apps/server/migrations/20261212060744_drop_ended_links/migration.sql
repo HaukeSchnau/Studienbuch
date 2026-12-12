@@ -1,0 +1,1 @@
+ALTER TABLE "key_renewal" ADD COLUMN "drop_ended_links" boolean DEFAULT false NOT NULL;

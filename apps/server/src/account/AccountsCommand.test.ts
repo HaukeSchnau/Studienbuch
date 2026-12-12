@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestConsole from "effect/testing/TestConsole";
 import { KeyStore } from "../keys/KeyStore.ts";
+import { Containment } from "./Containment.ts";
 import { KeyStoreTesting } from "../keys/KeyStoreTesting.ts";
 import { Access } from "../school/Access.ts";
 import { SchoolTesting } from "../school/SchoolTesting.ts";
@@ -194,7 +195,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
             yield* cardFrom("tom-card", 21, tom.keys),
             Option.some(loginOf(21)),
           );
-          yield* sql`delete from auth_session where id = ${session}`;
+          yield* Containment.endSessions("tom");
 
           yield* sql`
             insert into auth_user (id, name, email, "emailVerified", "createdAt") values
@@ -217,8 +218,9 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
               "sessions  0",
               "passkeys  0",
               "card      signs in  opens the notebook  never used  staged 0",
-              // The device that published the key signed out, so a renewal leaves it out.
-              "keys      generation 0  no renewal due  listed: device 0, passkey links 0, card 1",
+              // The console ended the session of the device that published the key, so the
+              // renewal leaves it out.
+              "keys      generation 0  renewal due (drops ended links)  listed: device 0, passkey links 0, card 1",
             ],
             mia: [
               "account   mia  created 2026-12-12T06:00:00.000Z  address unconfirmed  password no",
