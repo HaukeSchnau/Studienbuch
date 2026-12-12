@@ -69,7 +69,7 @@ RunSchool.test(
 
     await expect(b.getByRole("heading", { name: "Moin, Mira!" })).toBeVisible();
     await other.setOffline(false);
-    await expect(b.getByText(/^Dieses Gerät wurde auf einem anderen Gerät/)).toBeVisible();
+    await expect(b.getByText(/^Dieses Gerät wurde aus deinem Konto entfernt/)).toBeVisible();
 
     await Student.signInWithCard(b, card, "Mira");
 

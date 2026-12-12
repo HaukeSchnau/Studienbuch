@@ -56,9 +56,9 @@ const sentences = {
   // The device decides this itself for an old change whose record the server deleted after 90 days.
   "SyncClient.OutcomeUnknown":
     "Diese Änderung ist schon älter, und der Server weiß nicht mehr, ob er sie übernommen hat. Prüf den Eintrag und mach die Änderung noch einmal, wenn sie fehlt.",
-  // On the sign-in screen, after the device wiped itself.
+  // After the device wiped itself; the server never sends it yet.
   "Sync.DeviceRevoked":
-    "Dieses Gerät wurde auf einem anderen Gerät entfernt. Seine Daten wurden gelöscht.",
+    "Dieses Gerät wurde aus deinem Konto entfernt. Seine Daten wurden gelöscht.",
   "Tx.RowExists": "Diesen Eintrag gibt es schon.",
   "Tx.RowMissing": "Diesen Eintrag gibt es nicht mehr.",
   "Tx.InvalidRow": "Der Eintrag ist ungültig.",
