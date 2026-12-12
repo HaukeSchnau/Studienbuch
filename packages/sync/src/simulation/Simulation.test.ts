@@ -848,6 +848,26 @@ const cases = {
     ],
     reaches: ['9 {"_tag":"Choose","device":"a","courses":["course-bio"]} queued #2'],
   },
+  // The restored phone writes the notebook's first note locked, under the id of the old copy's
+  // second choice. Its push sends nothing, so its pull must not settle the note by the server's
+  // count: the note waits for the unlock, and then moves to a new client id.
+  "a locked restored phone's note under an id of the old copy waits for a push to compare it": {
+    seed: 40,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Lock.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Unlock.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: ['7 {"_tag":"Add","device":"a","course":"course-de"} queued #2', "settled a idle"],
+  },
   // The restored phone unpins a course it never pinned, which writes nothing, under the id of the
   // old copy's pin, after the log forgot it. Made after every forgotten answer, it can't be the pin,
   // so it goes again under a new client id rather than counting as what the server ran.
@@ -1097,6 +1117,20 @@ const cases = {
       Simulation.Sync.make({ device: "a" }),
       Simulation.Sync.make({ device: "b" }),
     ],
+  },
+  // Tom has left the school, so his notebook is c's only space, and it holds no rows. c's unpin finds
+  // nothing to delete and settles, and a restore of the server takes it back. The unpin waits for
+  // the notebook's snapshot, which brings no rows, and must go again once it is whole.
+  "a command a restore took back goes again when the snapshot it waited for brings no rows": {
+    seed: 7,
+    steps: [
+      Simulation.Admit.make({ account: "tom", admitted: false }),
+      Simulation.Unpin.make({ device: "c", course: "course-de" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Sync.make({ device: "c" }),
+      Simulation.ServerRestore.make({}),
+    ],
+    reaches: ['3 {"_tag":"Sync","device":"c"} idle', "settled c idle"],
   },
   // a sends its profile while b's pin holds the id on the server. Over a slow link, a's pull brings
   // the pin on its first page and the school's change on its second, and every quarter second a
