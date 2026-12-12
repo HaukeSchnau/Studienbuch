@@ -6,7 +6,8 @@ export * as SchoolExitTables from "./SchoolExitTables.ts";
 /**
  * A school's exit (`SchoolExit`): its instruction, the deletion day and, once it ran, the proof.
  * It names the school and operators, nothing else, and has no foreign key, because it outlives
- * the school's rows as the copy of the Löschbestätigung, for six years after `deleted_at`.
+ * the school's rows as the copy of the Löschbestätigung, until the end of the sixth year after
+ * `deleted_at`'s, when the hourly `retention` job deletes it (`SchoolExit.forgetRecords`).
  */
 export const schoolExit = pgTable(
   "school_exit",
@@ -41,8 +42,9 @@ export const schoolExit = pgTable(
 
 /**
  * Each run of the accounts export (`SchoolExport.handOverAccounts`): the proof that a school's
- * account data went out, and the reason the next run needs `--again`. It outlives the school and a
- * cancelled exit, so `SchoolExit` neither deletes nor checks it, and it names no student.
+ * account data went out, and the reason the next run needs `--again`. It outlives a cancelled exit
+ * and the school, so the deletion leaves it, and goes with the school's `school_exit` row once that
+ * row's six years are over (`SchoolExit.forgetRecords`). It names no student.
  */
 export const accountHandover = pgTable(
   "account_handover",
