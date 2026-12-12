@@ -4,7 +4,6 @@ import { Pill } from "@stu/ui/Pill";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { type Href, Stack, useNavigation, useRoute, useRouter } from "expo-router";
-import { StatusBar } from "expo-status-bar";
 import { useState, type ReactNode } from "react";
 import {
   Platform,
@@ -20,6 +19,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Navigate } from "./navigation/Navigate.ts";
+import { TopStatusBar } from "./TopStatusBar.tsx";
 
 export interface HeroScreenProps {
   readonly title: string;
@@ -113,7 +113,7 @@ export function HeroScreen({
           }}
         />
       ) : null}
-      <StatusBar style={overCanvas ? "auto" : "light"} />
+      <TopStatusBar style={overCanvas ? "auto" : "light"} />
       {/* Overscroll above the hero shows the hero's green, as it did in the legacy app. */}
       <View style={[styles.overscroll, { backgroundColor: color.hero }]} />
       {footer === undefined ? null : (

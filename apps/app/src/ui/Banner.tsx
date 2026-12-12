@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { TopStatusBar } from "./TopStatusBar.tsx";
+
 export interface Notice {
   readonly text: string;
   /** The way out, such as a `Link`. */
@@ -38,6 +40,7 @@ export function Banner({
             { paddingTop: insets.top + Tokens.space.md, backgroundColor: color.warningTint },
           ]}
         >
+          <TopStatusBar style="auto" />
           <Text variant="subhead" style={styles.grow}>
             {notice.text}
           </Text>
