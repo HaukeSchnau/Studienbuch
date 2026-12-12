@@ -606,6 +606,8 @@ describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () 
             // Each live sealed row of the school's notebooks once; `ct` decodes to the stored bytes.
             sealed: sealed.map(({ ct, ...line }) => ({ ...line, ct: Buffer.from(ct, "base64") })),
             schema: text(files["schema.json"]),
+            // The Urbs legal thread's words of 12.12., after the archive's opening paragraph.
+            readme: text(files["README.txt"]).split("\n").slice(4, 7),
             runs: (yield* SchoolExport.accountRuns(school)).map(({ at, ...run }) => ({
               ...run,
               at: at.toISOString(),
@@ -643,6 +645,11 @@ describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () 
             enrollments: yield* notebookRows(school, "Enrollment"),
             sealed: stored.map(({ ct, ...row }) => ({ ...row, ct: Buffer.from(ct) })),
             schema: ExportFormat.schemaJson(),
+            readme: [
+              "Diese Daten zeigen je Konto die Kurswahl und können so auf einzelne Schülerinnen und Schüler hindeuten. Studienbuch hat ihnen zugesagt, dass die Schule nicht erfährt, welches Konto wem gehört. Hat die Schule sie nicht schon vor ihrer Weisung informiert, holt sie das nach, bevor sie die Daten verwendet.",
+              "",
+              "E-Mail-Adressen: nicht enthalten. Die Konten stehen nur mit ihrer Kennung darin, ohne Namen und ohne E-Mail-Adresse.",
+            ],
             runs: [
               {
                 at: manifest.exportedAt,

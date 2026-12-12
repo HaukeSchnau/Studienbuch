@@ -768,11 +768,11 @@ const lasting = { traces: 7, logs: 10, backups: 35 } as const;
 export const recordYears = 6;
 
 /**
- * The Löschbestätigung in the Urbs legal thread's words of 12.12., with the name, dates and counts
- * filled in and the address, place and date left for the sender. Times are in Germany's zone. None
- * before the deletion has finished, or without an AVV, whose Ziffer 9 the letter confirms.
+ * The Löschbestätigung in the Urbs legal thread's words of 12.12., filled in, with the address,
+ * place and date left for the sender and times in Germany's zone. It names the accounts export's
+ * records only when `handedOver`. None before the deletion has finished, or without an AVV.
  */
-export const letter = Effect.fn("SchoolExit.letter")(function* (exit: Exit) {
+export const letter = Effect.fn("SchoolExit.letter")(function* (exit: Exit, handedOver: boolean) {
   const { avvSignedOn, deletedAt } = exit;
 
   if (deletedAt === null || avvSignedOn === null || Option.isNone(exit.planned)) {
@@ -819,7 +819,7 @@ export const letter = Effect.fn("SchoolExit.letter")(function* (exit: Exit) {
       "- der Eintrag zum Vertrag zur Auftragsverarbeitung",
       `Außerdem haben wir in mindestens ${counted(planned.commands, "Protokolleintrag", "Protokolleinträgen")} von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.`,
       "",
-      "Danach haben wir geprüft, dass keine Tabelle und kein Datenbereich die Schule noch nennt, außer diesem Nachweis, und dass kein Protokolleintrag noch lesbare Angaben zu ihren Bereichen enthält.",
+      `Danach haben wir geprüft, dass keine Tabelle und kein Datenbereich die Schule noch nennt, außer diesem Nachweis${handedOver ? " und den Aufzeichnungen über die Herausgabe" : ""}, und dass kein Protokolleintrag noch lesbare Angaben zu ihren Bereichen enthält.`,
       "",
       "Was danach noch besteht, und bis wann:",
       `- technische Abläufe (Traces), bis ${after(lasting.traces)}`,
@@ -828,7 +828,7 @@ export const letter = Effect.fn("SchoolExit.letter")(function* (exit: Exit) {
       `- Datensicherungen, bis ${after(lasting.backups)}. Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut.`,
       "- Protokolle unseres E-Mail-Dienstleisters über frühere E-Mails an Konten, nach dessen Aufbewahrungsfrist",
       "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte gelöschter Konten entfernen sie, sobald sie sich wieder verbinden. Die übrigen Kopien sind nicht in unserem Besitz.",
-      `- dieser Nachweis, mit Daten und Zahlen, ohne Daten über Schülerinnen und Schüler, bis 31.12.${deleted.date.year + recordYears}`,
+      `- ${handedOver ? "dieser Nachweis und die Aufzeichnungen über die Herausgabe (Zeitpunkt, Prüfsumme, Weisung)" : "dieser Nachweis, mit Daten und Zahlen"}, ohne Daten über Schülerinnen und Schüler, bis 31.12.${deleted.date.year + recordYears}`,
       "",
       "Hauke Schnau, Geschäftsführer",
     ].join("\n"),

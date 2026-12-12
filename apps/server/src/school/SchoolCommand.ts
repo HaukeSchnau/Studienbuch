@@ -135,8 +135,9 @@ const showExit = Effect.fn("SchoolCommand.showExit")(function* (options: {
 
   if (Option.isNone(exit)) return yield* Console.log(`${school}: no exit on record`);
 
-  const letter = yield* SchoolExit.letter(exit.value);
-  const record = recorded(school, exit.value, yield* SchoolExport.accountRuns(school));
+  const runs = yield* SchoolExport.accountRuns(school);
+  const letter = yield* SchoolExit.letter(exit.value, runs.length > 0);
+  const record = recorded(school, exit.value, runs);
 
   if (Option.isSome(letter)) {
     yield* Console.error(record);
