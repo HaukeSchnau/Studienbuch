@@ -13,7 +13,10 @@ import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import { Deployment } from "../infra/config/Deployment.ts";
+import { Lockouts } from "../auth/Lockouts.ts";
+import { DemoSchool } from "../demo/DemoSchool.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
+import { SchoolExit } from "../school/SchoolExit.ts";
 import { SchoolTesting } from "../school/SchoolTesting.ts";
 import { Schools } from "../school/Schools.ts";
 import { Shortcuts } from "./Shortcuts.ts";
@@ -73,10 +76,22 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
         Effect.gen(function* () {
           const dev = yield* client(environment);
           const options = account === undefined ? {} : signedIn(account);
-          const created = yield* Effect.flip(dev["Dev.createSchool"](undefined, options));
-          const admitted = yield* Effect.flip(dev["Dev.admit"]({ school: "dev-any" }, options));
+          const school = { school: "dev-any" };
 
-          expect([created._tag, admitted._tag]).toEqual([refusal, refusal]);
+          const refusals = yield* Effect.all(
+            [
+              Effect.flip(dev["Dev.createSchool"](undefined, options)),
+              Effect.flip(dev["Dev.admit"](school, options)),
+              Effect.flip(dev["Dev.lock"](undefined, options)),
+              Effect.flip(dev["Dev.unlock"]({ account: "lena" }, options)),
+              Effect.flip(dev["Dev.recordExit"](school, options)),
+              Effect.flip(dev["Dev.cancelExit"](school, options)),
+              Effect.flip(dev["Dev.deleteSchool"](school, options)),
+            ],
+            { concurrency: 1 },
+          );
+
+          expect(refusals.map((error) => error._tag)).toEqual(Array(7).fill(refusal));
         }).pipe(Effect.scoped),
     );
 
@@ -145,6 +160,96 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
           memberships: [`notebook ${raced.admitted.notebook} owner`],
         });
       }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "a dev lock locks the caller, and a dev unlock ends only a dev lock, for one way only if the account has it",
+      () =>
+        Effect.gen(function* () {
+          yield* SchoolTesting.account("ida");
+          yield* SchoolTesting.account("ole");
+          const dev = yield* client("development");
+
+          const unlock = (only?: "card" | "password") =>
+            dev["Dev.unlock"]({ account: "ida", only }, signedIn("ole")).pipe(
+              Effect.as("unlocked"),
+              Effect.catch((error) => Effect.succeed(error._tag)),
+            );
+
+          const reason = Effect.map(
+            Lockouts.find("ida"),
+            Option.map((lock) => lock.reason),
+          );
+
+          const unlocked = yield* unlock();
+          const locked = yield* dev["Dev.lock"](undefined, signedIn("ida"));
+          const byWay = [yield* unlock("password"), yield* unlock("card")];
+          const kept = yield* reason;
+          const plain = yield* unlock();
+          const after = yield* reason;
+          yield* Lockouts.add("ida", "inc-1");
+          const operators = yield* unlock();
+
+          expect({ unlocked, locked, byWay, kept, plain, after, operators }).toEqual({
+            unlocked: "Dev.NotLocked",
+            locked: Dev.Locked.make({ account: "ida" }),
+            // A bare account has neither a password nor a Notfallkarte.
+            byWay: ["Dev.NotItsWay", "Dev.NotItsWay"],
+            kept: Option.some("dev"),
+            plain: "unlocked",
+            after: Option.none(),
+            operators: "Dev.NotLocked",
+          });
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "a dev school's exit is recorded due today, cancelled and deleted, and no other school's",
+      () =>
+        Effect.gen(function* () {
+          yield* SchoolTesting.account("pia");
+          const dev = yield* client("preview");
+          const school = yield* dev["Dev.createSchool"](undefined, signedIn("pia"));
+          const id = School.Id.make(school.id);
+
+          const call = (
+            rpc: "Dev.recordExit" | "Dev.cancelExit" | "Dev.deleteSchool",
+            on: string,
+          ) =>
+            dev[rpc]({ school: on }, signedIn("pia")).pipe(
+              Effect.as("ok"),
+              Effect.catch((error) => Effect.succeed(error._tag)),
+            );
+
+          const exit = Effect.map(
+            SchoolExit.recordOf(id),
+            Option.map((it) => ({ endsOn: it.endsOn, deletedAt: it.deletedAt !== null })),
+          );
+
+          const others = [
+            yield* call("Dev.recordExit", DemoSchool.id),
+            yield* call("Dev.deleteSchool", "dev-unknown"),
+          ];
+
+          yield* call("Dev.recordExit", school.id);
+          const recorded = yield* exit;
+          yield* call("Dev.cancelExit", school.id);
+          const cancelled = yield* exit;
+          yield* call("Dev.recordExit", school.id);
+          const deleted = yield* call("Dev.deleteSchool", school.id);
+          const gone = yield* exit;
+          const again = yield* call("Dev.deleteSchool", school.id);
+
+          expect({ others, recorded, cancelled, deleted, gone, again }).toEqual({
+            others: ["Dev.UnknownSchool", "Dev.UnknownSchool"],
+            // The TestClock's day.
+            recorded: Option.some({ endsOn: "1970-01-01", deletedAt: false }),
+            cancelled: Option.none(),
+            deleted: "ok",
+            gone: Option.some({ endsOn: "1970-01-01", deletedAt: true }),
+            again: "Dev.UnknownSchool",
+          });
+        }).pipe(Effect.scoped),
     );
   });
 });

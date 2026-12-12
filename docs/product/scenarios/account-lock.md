@@ -10,7 +10,8 @@ An operator locks an account whose password, passkey or Notfallkarte someone els
 signs out every device at once. Each device keeps its entries, says its sign-in has expired, and
 still takes new entries, which wait on the device. Every way in (password, passkey, Notfallkarte, a
 code mailed to sign in) is refused with one sentence that sends the student to their school, until
-the operator unlocks. "Passwort vergessen?" still works during the lock: the student sets a new
+the operator unlocks. Next to that sentence, a device that holds the account links to its id under
+Profil → Diagnose, "Konto-ID", which the student passes on to the school. "Passwort vergessen?" still works during the lock: the student sets a new
 password by mailed code, but it signs nobody in until an unlock admits the password. An unlock for
 one way in admits only that way, and every other way is still refused. A command for a way the
 account doesn't have changes nothing. After a full unlock, the student signs in as before, and what
@@ -31,25 +32,31 @@ Then both devices list the homework entry written during the lock
 
 ## Evidence contract
 
-| Outcome                                      | Executable evidence                                                                                                                                                                                                            |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| The lock signs every device out              | `LockoutsCommand.test.ts`: "locks an account after a dry run, ends its sessions, …"                                                                                                                                            |
-| A signed-out device keeps its entries        | `LockoutsCommand.test.ts`: the lock tells no device to wipe itself (`wipes: []`); `Deletion.test.ts` (app): "a device whose session ends because its account was deleted or it was removed forgets it; any other end keeps it" |
-| Every way in is refused while locked         | `Auth.test.ts`: "refuses every way into a locked account with its reason, and none after unlock"                                                                                                                               |
-| The refusal sends the student to the school  | `Account.test.ts` (app): "says the server failed rather than that the device is offline, or locked the account"; the sentence is `Account.sentence["account-locked"]`                                                          |
-| An unlock for one way admits only that way   | `Auth.test.ts`: "admits only the way an unlock names, and a new password from its session, until a plain unlock"                                                                                                               |
-| An unlock for a way the account lacks fails  | `AccountsCommand.test.ts`: "removes the device a student names …, locks, unlocks for one way in, and locks every way again"                                                                                                    |
-| A password reset stays open during the lock  | None yet                                                                                                                                                                                                                       |
-| Entries written during the lock arrive after | None yet: checked by hand on a dev instance on 12.12.2026 (below)                                                                                                                                                              |
+| Outcome                                      | Executable evidence                                                                                                                                                                                                                                   |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The lock signs every device out              | `LockoutsCommand.test.ts`: "locks an account after a dry run, ends its sessions, …"; `account-lock.e2e.ts`                                                                                                                                            |
+| A signed-out device keeps its entries        | `LockoutsCommand.test.ts`: the lock tells no device to wipe itself (`wipes: []`); `Deletion.test.ts` (app): "a device whose session ends because its account was deleted or it was removed forgets it; any other end keeps it"; `account-lock.e2e.ts` |
+| Every way in is refused while locked         | `Auth.test.ts`: "refuses every way into a locked account with its reason, and none after unlock"                                                                                                                                                      |
+| The refusal sends the student to the school  | `Account.test.ts` (app): "says the server failed rather than that the device is offline, or locked the account"; the sentence is `Account.sentence["account-locked"]`; `account-lock.e2e.ts`                                                          |
+| The locked device shows its account id       | `account-lock.e2e.ts`                                                                                                                                                                                                                                 |
+| An unlock for one way admits only that way   | `Auth.test.ts`: "admits only the way an unlock names, and a new password from its session, until a plain unlock"; `account-lock.e2e.ts` (the way it names)                                                                                            |
+| An unlock for a way the account lacks fails  | `AccountsCommand.test.ts`: "removes the device a student names …, locks, unlocks for one way in, and locks every way again"; `account-lock.e2e.ts`                                                                                                    |
+| A password reset stays open during the lock  | None yet                                                                                                                                                                                                                                              |
+| Entries written during the lock arrive after | `account-lock.e2e.ts`                                                                                                                                                                                                                                 |
 
-No E2E test implements this contract. `apps/e2e` reaches the server only through the `Dev` RPCs,
-and locking and unlocking are console commands, which a preview's CI run can't call. An E2E test
-needs a `Dev` RPC that locks and unlocks the caller's own run account.
+`account-lock.e2e.ts` locks and unlocks through the `Dev` RPCs, which call the console's code. Its
+student signs in with a Notfallkarte only, so it shows the way an unlock names admitted, not the
+other ways still refused, and it has no password to reset.
 
-Checked by hand on a dev instance on 12.12.2026, on the web: the demo persona Lena locked, device
-A showed the expired sign-in and its entries, took a homework entry, refused the persona's sign-in
-with the locked sentence, `unlock --only password` refused because the persona has no password,
-and after `accounts unlock` devices A and B both listed the entry.
+## Open
+
+- A device that held the key before the lock doesn't get the renewed key from its card sign-in
+  after the unlock. The first device to sign in renews the key, the lock left the other devices'
+  own seals out, and the card sign-in on a device that still holds the older key doesn't open the
+  newer one. So that device says "Dein Notizbuch hat auf einem anderen Gerät einen neuen Schlüssel
+  bekommen …", and its entries from the lock arrive only after the student types the card once more
+  under "Entsperren". `account-lock.e2e.ts` takes that step and checks the notice, so a fix fails it
+  until the step goes.
 
 ## State
 

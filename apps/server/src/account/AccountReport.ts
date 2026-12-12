@@ -6,7 +6,7 @@
  */
 import type { WaysIn as Api } from "@stu/api/WaysIn";
 import { CivilTime, DateText, DeviceName, Inactivity } from "@stu/core";
-import { Wrapper } from "@stu/e2ee";
+import { CryptoSuite, Wrapper } from "@stu/e2ee";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -108,6 +108,21 @@ export const of = Effect.fn("AccountReport.of")(function* (account: AccountLooku
     dropsEndedLinks: yield* KeyStore.dropsEndedLinks(account.id),
   } satisfies Report;
 });
+
+/** Whether the account can sign in with `only`, as `accounts show` lists its ways in. */
+export const signsInWith = Effect.fn("AccountReport.signsInWith")(
+  function* (account: AccountLookup.Account, only: typeof Lockouts.Only.Type) {
+    const { password, ways } = yield* of(account);
+
+    if (only === "card") return ways.card?.signsIn === true;
+
+    if (only === "password") return password;
+
+    return ways.passkeys.some(({ id }) => only === `passkey:${id}`);
+  },
+  // Reading the key state tells a passkey link an empty PRF output made from the others.
+  Effect.provide(CryptoSuite.layer),
+);
 
 const time = (instant: DateTime.Utc | null) =>
   instant === null ? "unknown" : DateTime.formatIso(instant);

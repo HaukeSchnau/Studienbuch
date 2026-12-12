@@ -1,22 +1,29 @@
 /**
  * The `Dev` RPC group: a fresh school per call and the caller's admission to it, for the Sync Lab
- * and E2E runs. Every server has the handlers, because one build serves every environment, and
- * only development and preview servers answer, to a signed-in account.
+ * and E2E runs, and the console's lock and school exit for the accounts and schools those runs
+ * make. Every server has the handlers, because one build serves every environment, and only
+ * development and preview servers answer, to a signed-in account.
  */
 import { Dev } from "@stu/api/Dev";
 import { School, Studienbuch } from "@stu/core";
 import { Ports, SyncServer } from "@stu/sync/server";
 import { System } from "@stu/api/System";
+import * as Clock from "effect/Clock";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import type * as Headers from "effect/http/Headers";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import { AccountLookup } from "../account/AccountLookup.ts";
+import { AccountReport } from "../account/AccountReport.ts";
+import { Containment } from "../account/Containment.ts";
+import { Lockouts } from "../auth/Lockouts.ts";
 import { DemoSchool } from "../demo/DemoSchool.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { Access } from "../school/Access.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
+import { SchoolExit } from "../school/SchoolExit.ts";
 import { Schools } from "../school/Schools.ts";
 
 export * as Shortcuts from "./Shortcuts.ts";
@@ -87,6 +94,99 @@ export const admit = Effect.fn("Shortcuts.admit")(function* (
   return yield* Effect.die(refusal);
 });
 
+/**
+ * The operator's tag the group writes: the reason a `Dev.lock` keeps, by which `Dev.unlock` tells
+ * its own locks from an operator's, and who recorded and deleted a dev school's exit.
+ */
+const devTag = "dev";
+
+/** Locks the account as `accounts lock --confirm` does. */
+const lock = Effect.fn("Shortcuts.lock")(
+  function* (account: string) {
+    yield* Containment.lock(account, devTag);
+
+    return Dev.Locked.make({ account });
+  },
+  Effect.catchTags({ SqlError: Effect.die }),
+);
+
+/**
+ * Ends the account's lock as `accounts unlock --confirm` does, or with `only` admits that way
+ * alone, if `lock` made it.
+ */
+const unlock = Effect.fn("Shortcuts.unlock")(
+  function* (account: string, only: typeof Dev.Way.Type | undefined) {
+    const lockout = yield* Lockouts.find(account);
+
+    if (Option.isNone(lockout) || lockout.value.reason !== devTag) {
+      return yield* Dev.NotLocked.make();
+    }
+
+    if (only === undefined) return yield* Effect.asVoid(Lockouts.unlock(account));
+
+    // The lock's row names the account, and an account goes only with its lock.
+    const found = yield* Effect.orDie(AccountLookup.byId(account));
+
+    if (!(yield* AccountReport.signsInWith(found, only))) return yield* Dev.NotItsWay.make();
+
+    yield* Lockouts.admitOnly(account, only);
+  },
+  Effect.catchTags({ SqlError: Effect.die, SchemaError: Effect.die }),
+);
+
+/** A school that `createSchool` made and that the deletion hasn't taken yet. */
+const devSchool = Effect.fn("Shortcuts.devSchool")(function* (school: string) {
+  if (!school.startsWith("dev-")) return yield* Dev.UnknownSchool.make({ school });
+
+  return yield* Schools.idOf(school).pipe(
+    Effect.catchTags({ "Schools.UnknownSchool": () => Dev.UnknownSchool.make({ school }) }),
+  );
+});
+
+/**
+ * Records the school's exit as `school exit record` does, with the deletion due today, which the
+ * school asked for (`--earlier`), so that `deleteSchool` may follow at once.
+ */
+const recordExit = Effect.fn("Shortcuts.recordExit")(
+  function* (school: string) {
+    const id = yield* devSchool(school);
+    const row = yield* Schools.row(id);
+    const today = School.today(Option.getOrUndefined(row), yield* Clock.currentTimeMillis);
+
+    yield* SchoolExit.record(id, {
+      choice: "delete",
+      instructedOn: today,
+      endsOn: today,
+      earlier: true,
+      by: devTag,
+    }).pipe(
+      // A dev school is never the demo school, an exit due on its instruction's day is never too
+      // soon, and a deletion that started has taken the school away from `devSchool` unless it
+      // crashed, which is a defect here.
+      Effect.orDie,
+    );
+  },
+  Effect.catchTags({ SqlError: Effect.die }),
+);
+
+/** Takes the school's exit back as `school exit cancel` does. */
+const cancelExit = Effect.fn("Shortcuts.cancelExit")(
+  function* (school: string) {
+    // Only a deletion under way refuses, as in `recordExit`.
+    yield* Effect.orDie(SchoolExit.cancel(yield* devSchool(school)));
+  },
+  Effect.catchTags({ SqlError: Effect.die }),
+);
+
+/** Deletes the school as `school exit delete --confirm` does. */
+const deleteSchool = Effect.fn("Shortcuts.deleteSchool")(
+  function* (school: string) {
+    // A step that deletes a school records its exit first, so a refusal is a defect of the step.
+    yield* Effect.orDie(SchoolExit.erase(yield* devSchool(school), devTag));
+  },
+  Effect.catchTags({ SqlError: Effect.die }),
+);
+
 export const handlers = Dev.Rpcs.toLayer(
   Effect.gen(function* () {
     const { environment } = yield* Deployment.Current;
@@ -111,6 +211,15 @@ export const handlers = Dev.Rpcs.toLayer(
         Effect.flatMap(caller(headers), (account) =>
           admit(account, DemoSchool.id, DemoSchool.gradeLevel),
         ),
+      "Dev.lock": (_, { headers }) => Effect.flatMap(caller(headers), lock),
+      "Dev.unlock": ({ account, only }, { headers }) =>
+        Effect.andThen(caller(headers), unlock(account, only)),
+      "Dev.recordExit": ({ school }, { headers }) =>
+        Effect.andThen(caller(headers), recordExit(school)),
+      "Dev.cancelExit": ({ school }, { headers }) =>
+        Effect.andThen(caller(headers), cancelExit(school)),
+      "Dev.deleteSchool": ({ school }, { headers }) =>
+        Effect.andThen(caller(headers), deleteSchool(school)),
     });
   }),
 ).pipe(Layer.provide(SyncServer.writers(Studienbuch.schema)));

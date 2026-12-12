@@ -32,27 +32,19 @@ Then device A wipes the account and shows "Willkommen!"
 
 ## Evidence contract
 
-| Outcome                                          | Executable evidence                                                                                                                                                            |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A recorded exit ends the school's codes          | `AccessCodes.test.ts`: "a recorded exit ends the school's codes as a revocation does, and a cancel brings them back and admits the confirmation it held back"                  |
-| The refusal names no exit                        | None yet: `AccessCodes.reserve` answers `CodeUnavailable` for an exit through the revoked code's branch, but the test above checks only that it fails; checked by hand (below) |
-| Devices receive the deletion day until a cancel  | `SchoolExit.test.ts`: "records an exit, moves it, and cancels it, and a member's phone holds the day until the cancel"                                                         |
-| A cancel admits confirmations the exit held back | `SchoolExit.test.ts`: "a cancel admits a sign-up confirmed after the record with its reservation and a use of its code, and leaves one confirmed without it, …"                |
-| The deletion deletes one-school accounts         | `SchoolExit.test.ts`: "deletes the school on its day: a one-school account goes, a kept one leaves it, and nothing names it but its record"                                    |
-| A sign-up under way goes with the school         | `SchoolExit.test.ts`: "a sign-up under way when the exit was recorded goes with the school, confirmed after it or not, and the letter counts it"                               |
-| A device of a deleted account wipes its copy     | `Deletion.test.ts` (app): "a device whose session ends because its account was deleted or it was removed forgets it; any other end keeps it"                                   |
-| The window keeps the app working, with the PDF   | None yet: checked by hand on a dev instance on 12.12.2026 (below)                                                                                                              |
+| Outcome                                          | Executable evidence                                                                                                                                                                 |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A recorded exit ends the school's codes          | `AccessCodes.test.ts`: "a recorded exit ends the school's codes as a revocation does, and a cancel brings them back and admits the confirmation it held back"; `school-exit.e2e.ts` |
+| The refusal names no exit                        | `school-exit.e2e.ts`: the code shows the sentence of any unusable code                                                                                                              |
+| Devices receive the deletion day until a cancel  | `SchoolExit.test.ts`: "records an exit, moves it, and cancels it, and a member's phone holds the day until the cancel"                                                              |
+| A cancel admits confirmations the exit held back | `SchoolExit.test.ts`: "a cancel admits a sign-up confirmed after the record with its reservation and a use of its code, and leaves one confirmed without it, …"                     |
+| The deletion deletes one-school accounts         | `SchoolExit.test.ts`: "deletes the school on its day: a one-school account goes, a kept one leaves it, and nothing names it but its record"                                         |
+| A sign-up under way goes with the school         | `SchoolExit.test.ts`: "a sign-up under way when the exit was recorded goes with the school, confirmed after it or not, and the letter counts it"                                    |
+| A device of a deleted account wipes its copy     | `Deletion.test.ts` (app): "a device whose session ends because its account was deleted or it was removed forgets it; any other end keeps it"; `school-exit.e2e.ts`                  |
+| The window keeps the app working, with the PDF   | `school-exit.e2e.ts`: the overview and "Einträge sichern" in Profil, not the PDF itself                                                                                             |
 
-No E2E test implements this contract. `apps/e2e` reaches the server only through the `Dev` RPCs,
-and recording, cancelling and deleting an exit are console commands, which a preview's CI run
-can't call. An E2E test needs `Dev` RPCs that record, cancel and delete the exit of a school that
-`Dev.createSchool` made.
-
-Checked by hand on a dev instance on 12.12.2026, on the web, with a school from
-`Dev.createSchool` and a student signed up with a Notfallkarte: after `school exit record` the
-student's overview and Profil stayed as before, a new device's "Willkommen!" refused the code with
-the sentence above, after `school exit cancel` the code led to "Konto anlegen", and after a
-recorded exit and `school exit delete --confirm` the student's open device went to "Willkommen!".
+`school-exit.e2e.ts` records, cancels and deletes through the `Dev` RPCs, which call the console's
+code, on a school of its own that `Dev.createSchool` made.
 
 ## Open
 

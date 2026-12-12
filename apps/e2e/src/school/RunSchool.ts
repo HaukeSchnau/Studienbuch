@@ -48,24 +48,35 @@ const api = (token?: string) =>
     ),
   );
 
+type Client = Effect.Success<ReturnType<typeof api>>;
+
+/** Runs `use` with the server's RPC group as `token`'s account. */
+export const call = <A, E>(token: string, use: (client: Client) => Effect.Effect<A, E>) =>
+  Effect.runPromise(api(token).pipe(Effect.flatMap(use), Effect.scoped));
+
 /**
- * A new school with an access code for any number of students. `Dev.createSchool` answers only a
- * signed-in account, and a demo persona's session is the one a test can get without a sign-up.
- * The persona only asks; nothing of the demo school changes.
+ * Runs `use` as a demo persona, whose session a test can get without a sign-up. The `Dev` RPCs
+ * answer only a signed-in account; the persona only asks, and nothing of the demo school changes.
  */
-const create = Effect.fn("RunSchool.create")(function* () {
-  const { token } = yield* Effect.scoped(
-    Effect.flatMap(api(), (client) => client["Demo.signIn"]({ persona: "tom" })),
+export const asPersona = async <A, E>(use: (client: Client) => Effect.Effect<A, E>) => {
+  const { token } = await Effect.runPromise(
+    api().pipe(
+      Effect.flatMap((client) => client["Demo.signIn"]({ persona: "tom" })),
+      Effect.scoped,
+    ),
   );
 
-  return yield* Effect.scoped(Effect.flatMap(api(token), (client) => client["Dev.createSchool"]()));
-});
+  return call(token, use);
+};
+
+/** A new school with an access code for any number of students. */
+export const create = () => asPersona((client) => client["Dev.createSchool"]());
 
 /** Playwright's `test` with the run's school, made once per worker. */
 export const test = base.extend<object, { readonly school: Dev.School }>({
   school: [
     // oxlint-disable-next-line eslint/no-empty-pattern -- Playwright reads a fixture's dependencies from this pattern, and it must be one.
-    async ({}, use) => use(await Effect.runPromise(create())),
+    async ({}, use) => use(await create()),
     { scope: "worker" },
   ],
 });

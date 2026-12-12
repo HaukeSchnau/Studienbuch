@@ -76,10 +76,17 @@ export const signUp = async (page: Page, code: string, name: string): Promise<Ca
   return card;
 };
 
-/** Types `card` under "Mit Notfallkarte anmelden" on a signed-out device. */
-const typeCard = async (page: Page, card: Card) => {
+/**
+ * Types `card` under "Mit Notfallkarte anmelden" on a signed-out device, from "Willkommen!" or from
+ * the notice of a device whose session ended, which offers "Anmelden" as a button.
+ */
+export const typeCard = async (page: Page, card: Card) => {
   await page.goto("/app/");
-  await page.getByRole("link", { name: "Anmelden" }).first().click();
+  const signIn = page.getByRole("link", { name: "Anmelden" });
+  await signIn
+    .or(page.getByRole("button", { name: "Anmelden" }))
+    .first()
+    .click();
   await page.getByRole("button", { name: "Mit Notfallkarte anmelden" }).click();
   await page.getByRole("textbox", { name: "Code von deiner Notfallkarte" }).fill(card);
   await page.getByRole("button", { name: "Anmelden" }).click();
@@ -103,4 +110,12 @@ export const newCard = async (page: Page): Promise<Card> => {
   await page.getByRole("button", { name: "Notfallkarte erstellen" }).click();
 
   return shownCard(page);
+};
+
+/** "Entsperren" in the notice of a device whose notebook is shut or behind, with `card`. */
+export const unlockWithCard = async (page: Page, card: Card) => {
+  await page.getByRole("button", { name: "Entsperren" }).click();
+  await page.getByText("Mit der Notfallkarte").click();
+  await page.getByRole("textbox", { name: "Code von deiner Notfallkarte" }).fill(card);
+  await page.getByRole("button", { name: "Öffnen" }).click();
 };
