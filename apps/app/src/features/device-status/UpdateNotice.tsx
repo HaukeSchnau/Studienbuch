@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Link } from "@stu/ui/Link";
 import * as Option from "effect/Option";
 import type { ReactNode } from "react";
@@ -14,10 +14,11 @@ import { UpdateAction } from "./UpdateAction.ts";
  */
 export function UpdateNotice({ children }: { readonly children: ReactNode }) {
   const required = useAtomValue(DeviceStatus.updateRequired);
+  const [pressed, press] = useAtom(UpdateAction.press);
 
   const notice = Option.map(required, ({ waiting }) => ({
     text: `Diese Version kann nicht mehr abgleichen. ${waits(waiting)} auf diesem Gerät und ${waiting === 1 ? "kommt" : "kommen"} an, sobald du die App aktualisierst.`,
-    action: <Link label={UpdateAction.label} onPress={UpdateAction.press} />,
+    action: <Link label={UpdateAction.label} busy={pressed.waiting} onPress={() => press()} />,
   }));
 
   return <Banner notice={Option.getOrUndefined(notice)}>{children}</Banner>;
