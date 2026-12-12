@@ -120,12 +120,14 @@ const markdown = (() => {
   const sources = [...new Set(changed.flatMap((pair) => moved(pair.head, pair.base)))];
 
   const listed =
-    sources.slice(0, 8).join(", ") + (sources.length > 8 ? `, and ${sources.length - 8} more` : "");
+    sources.length === 0
+      ? `Expo's fingerprint sources don't say what moved since ${from}.`
+      : `What moved since ${from}: ${sources.slice(0, 8).join(", ")}${sources.length > 8 ? `, and ${sources.length - 8} more` : ""}.`;
 
   return [
     `**This pull request changes the native fingerprint** (${versions}). After it merges, installed apps get no over-the-air update until a new store build is installed.`,
     "",
-    `What moved since ${from}: ${listed}. [What to do before a release that must reach phones](${doc}).`,
+    `${listed} [What to do before a release that must reach phones](${doc}).`,
   ].join("\n");
 })();
 
