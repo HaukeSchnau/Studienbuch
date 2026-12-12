@@ -35,7 +35,7 @@ const decode = {
   lesson: DeviceSchema.decodeView(Lesson.Row),
 };
 
-/** The school's courses as the PDF names them, with who teaches them (`Entries.teachers`). */
+/** The school's courses as the PDF names them, with who taught them when (`Entries.taught`). */
 const read = Effect.gen(function* () {
   const db = yield* DeviceDatabase.make;
   const [notebook] = yield* Effect.flatMap(db.select().from(Device.Notebook), decode.notebook);
@@ -60,7 +60,7 @@ const read = Effect.gen(function* () {
   );
 
   const lessons = yield* Effect.flatMap(db.select().from(Device.Lesson), decode.lesson);
-  const taught = Entries.teachers(lessons, teachers);
+  const taught = Entries.taught(lessons, teachers);
 
   const courses = inSchool(yield* Effect.flatMap(db.select().from(Device.Course), decode.course));
 
@@ -73,7 +73,7 @@ const read = Effect.gen(function* () {
           Option.fromNullishOr(subjects.get(course.subjectId ?? "")),
         ).subject,
         code: course.name,
-        teachers: taught.get(course.id) ?? [],
+        taught: taught.get(course.id) ?? [],
       },
     ]),
   );

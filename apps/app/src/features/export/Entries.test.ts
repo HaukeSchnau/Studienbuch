@@ -42,6 +42,8 @@ const grade = (id: string, courseId: string, termId: string, value: number, on: 
   waiting: false,
 });
 
+const taught = (on: string, name: string) => ({ on: date(on), name });
+
 const typed = "Lies „Kapitel 3“ – Lena’s Notizen, 5 €, ğ ş ł 😀";
 
 /** Lena in Jahrgang 12: this Halbjahr's Kurswahl, and the one before entered afterwards. */
@@ -124,9 +126,16 @@ const source: Entries.Source = {
     ],
   },
   courses: new Map([
-    ["ma-1", { subject: "Mathematik", code: "MA-E1", teachers: ["Müller"] }],
-    ["de-1", { subject: "Deutsch", code: "DE-G1", teachers: [] }],
-    ["ma-0", { subject: "Mathematik", code: "MA-E0", teachers: ["Kowalski", "Şahin"] }],
+    ["ma-1", { subject: "Mathematik", code: "MA-E1", taught: [taught("2026-12-07", "Müller")] }],
+    ["de-1", { subject: "Deutsch", code: "DE-G1", taught: [] }],
+    [
+      "ma-0",
+      {
+        subject: "Mathematik",
+        code: "MA-E0",
+        taught: [taught("2026-03-02", "Şahin"), taught("2026-03-09", "Kowalski")],
+      },
+    ],
   ]),
   now: School.now({ timeZone: School.defaultTimeZone }, Date.UTC(2026, 11, 12, 13, 5)),
   synced: Option.some(Date.UTC(2026, 11, 12, 12, 58)),
@@ -162,6 +171,31 @@ it("holds the profile, each Halbjahr's courses with their grades, the Prüfungsf
   assert.strictEqual(lines.filter((line) => line.startsWith("2. Halbjahr 2025/26")).length, 1);
 });
 
+it("names a course's teachers under a Halbjahr only from lessons inside it", () => {
+  // MA-E1 lasts across both Halbjahre, and the device holds only this Halbjahr's lessons.
+  const { lines } = texts(
+    Entries.document({
+      ...source,
+      grades: {
+        ...source.grades,
+        kept: [{ termId: earlier.id, gradeLevel: 11, courseIds: ["ma-1"] }],
+        grades: [grade("c", "ma-1", earlier.id, 10, "2026-03-12")],
+      },
+    }),
+  );
+
+  const at = (text: string) => lines.findIndex((line) => line === text);
+  const current = at("1. Halbjahr 2026/27 · Jahrgang 12");
+
+  assert.deepStrictEqual(
+    lines
+      .slice(at("2. Halbjahr 2025/26 · Jahrgang 11 · nachgetragen") + 1, current)
+      .filter((line) => line.startsWith("Mathematik")),
+    ["Mathematik (MA-E1)"],
+  );
+  assert.include(lines.slice(current), "Mathematik (MA-E1) · Lehrkraft: Müller");
+});
+
 it("says in the footer when the device last synced at the school's time, and that it was still pulling", () => {
   assert.strictEqual(
     texts(Entries.document(source)).footer,
@@ -174,17 +208,19 @@ it("says in the footer when the device last synced at the school's time, and tha
   assert.include(footer, "Das Gerät holte gerade noch Einträge, es fehlt also vielleicht etwas.");
 });
 
-it("names a course's teachers from its lessons, a substitution by whom it replaced", () => {
+it("names who taught a course on which day, a substitution by whom it replaced", () => {
   const names = new Map([
     ["t-mue", "Müller"],
     ["t-sch", "Schmidt"],
   ]);
 
   const lesson = (
+    on: string,
     teacherIds: ReadonlyArray<string>,
     previousTeacherIds?: ReadonlyArray<string>,
   ) => ({
     courseId: Course.Id.make("ma-1"),
+    date: date(on),
     teacherIds: teacherIds.map((id) => Teacher.Id.make(id)),
     change:
       previousTeacherIds === undefined
@@ -197,7 +233,14 @@ it("names a course's teachers from its lessons, a substitution by whom it replac
   });
 
   assert.deepStrictEqual(
-    Entries.teachers([lesson(["t-mue"]), lesson(["t-sch"], ["t-mue"]), lesson(["t-gone"])], names),
-    new Map([["ma-1", ["Müller"]]]),
+    Entries.taught(
+      [
+        lesson("2026-12-07", ["t-mue"]),
+        lesson("2026-12-08", ["t-sch"], ["t-mue"]),
+        lesson("2026-12-09", ["t-gone"]),
+      ],
+      names,
+    ),
+    new Map([["ma-1", [taught("2026-12-07", "Müller"), taught("2026-12-08", "Müller")]]]),
   );
 });
