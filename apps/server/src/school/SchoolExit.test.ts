@@ -748,7 +748,8 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
               "- 1 Zugangscode samt Reservierungen",
               "Außerdem haben wir in mindestens 2 Protokolleinträgen von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.",
               "- technische Abläufe (Traces), bis 09.12.2026",
-              "- dieser Nachweis, mit Daten und Zahlen, ohne Daten über Schülerinnen und Schüler, bis 31.12.2032",
+              "Danach haben wir geprüft, dass keine Tabelle und kein Datenbereich die Schule noch nennt, außer diesem Nachweis und den Aufzeichnungen über die Herausgabe, und dass kein Protokolleintrag noch lesbare Angaben zu ihren Bereichen enthält.",
+              "- dieser Nachweis und die Aufzeichnungen über die Herausgabe (Zeitpunkt, Prüfsumme, Weisung), ohne Daten über Schülerinnen und Schüler, bis 31.12.2032",
             ]),
           );
         }).pipe(Effect.scoped),
@@ -814,7 +815,9 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
             ),
             letter: String(letter)
               .split("\n")
-              .filter((line) => line.includes("ohne weitere Schule")),
+              .filter((line) =>
+                ["ohne weitere Schule", "Nachweis"].some((it) => line.includes(it)),
+              ),
             after: yield* after(fixture),
           }).toEqual({
             admitted: [Option.none(), Option.none(), true],
@@ -827,8 +830,11 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
             mia: [expect.stringMatching(/^notebook /), `school ${fixture.other} reader`],
             // Lena, Ida, Ben, Eva and Zoe.
             accounts: Option.some(5),
+            // No run of the accounts export, so the letter names no record of one.
             letter: [
               "- 5 Konten ohne weitere Schule, mit Anmeldedaten, Schlüsseln, Geräten und Notizbüchern",
+              "Danach haben wir geprüft, dass keine Tabelle und kein Datenbereich die Schule noch nennt, außer diesem Nachweis, und dass kein Protokolleintrag noch lesbare Angaben zu ihren Bereichen enthält.",
+              "- dieser Nachweis, mit Daten und Zahlen, ohne Daten über Schülerinnen und Schüler, bis 31.12.2032",
             ],
             after: afterExpected(fixture),
           });
@@ -1140,7 +1146,7 @@ const finished = (each: number, more: Partial<SchoolExit.Exit>): SchoolExit.Exit
 describe("SchoolExit.letter", () => {
   it.effect("is legal's letter, for a deletion only and every count's form for more than one", () =>
     Effect.gen(function* () {
-      expect(yield* SchoolExit.letter(finished(2, {}))).toEqual(
+      expect(yield* SchoolExit.letter(finished(2, {}), false)).toEqual(
         Option.some(
           [
             "Urbs UG (haftungsbeschränkt), Stellinger Chaussee 19, 22529 Hamburg",
@@ -1184,7 +1190,7 @@ describe("SchoolExit.letter", () => {
   );
 
   it.effect(
-    "takes each count's form for one, names the return and its archive, and dates in German summer time",
+    "takes each count's form for one, names the return, its archive and the accounts hand-over's records, and dates in German summer time",
     () =>
       Effect.gen(function* () {
         const exit = finished(1, {
@@ -1196,7 +1202,7 @@ describe("SchoolExit.letter", () => {
           deletedAt: instant("2027-07-31T22:30:00Z"),
         });
 
-        expect(yield* SchoolExit.letter(exit)).toEqual(
+        expect(yield* SchoolExit.letter(exit, true)).toEqual(
           Option.some(
             [
               "Urbs UG (haftungsbeschränkt), Stellinger Chaussee 19, 22529 Hamburg",
@@ -1223,7 +1229,7 @@ describe("SchoolExit.letter", () => {
               "- der Eintrag zum Vertrag zur Auftragsverarbeitung",
               "Außerdem haben wir in mindestens 1 Protokolleintrag von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.",
               "",
-              "Danach haben wir geprüft, dass keine Tabelle und kein Datenbereich die Schule noch nennt, außer diesem Nachweis, und dass kein Protokolleintrag noch lesbare Angaben zu ihren Bereichen enthält.",
+              "Danach haben wir geprüft, dass keine Tabelle und kein Datenbereich die Schule noch nennt, außer diesem Nachweis und den Aufzeichnungen über die Herausgabe, und dass kein Protokolleintrag noch lesbare Angaben zu ihren Bereichen enthält.",
               "",
               "Was danach noch besteht, und bis wann:",
               "- technische Abläufe (Traces), bis 08.08.2027",
@@ -1232,7 +1238,7 @@ describe("SchoolExit.letter", () => {
               "- Datensicherungen, bis 05.09.2027. Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut.",
               "- Protokolle unseres E-Mail-Dienstleisters über frühere E-Mails an Konten, nach dessen Aufbewahrungsfrist",
               "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte gelöschter Konten entfernen sie, sobald sie sich wieder verbinden. Die übrigen Kopien sind nicht in unserem Besitz.",
-              "- dieser Nachweis, mit Daten und Zahlen, ohne Daten über Schülerinnen und Schüler, bis 31.12.2033",
+              "- dieser Nachweis und die Aufzeichnungen über die Herausgabe (Zeitpunkt, Prüfsumme, Weisung), ohne Daten über Schülerinnen und Schüler, bis 31.12.2033",
               "",
               "Hauke Schnau, Geschäftsführer",
             ].join("\n"),
@@ -1246,14 +1252,14 @@ describe("SchoolExit.letter", () => {
     () =>
       Effect.gen(function* () {
         const addressee = Option.map(
-          yield* SchoolExit.letter(finished(0, { schoolName: null })),
+          yield* SchoolExit.letter(finished(0, { schoolName: null }), false),
           (text) => text.split("\n")[2],
         );
 
         expect({
           addressee,
-          underWay: yield* SchoolExit.letter(finished(1, { deletedAt: null })),
-          withoutAvv: yield* SchoolExit.letter(finished(1, { avvSignedOn: null })),
+          underWay: yield* SchoolExit.letter(finished(1, { deletedAt: null }), true),
+          withoutAvv: yield* SchoolExit.letter(finished(1, { avvSignedOn: null }), true),
         }).toEqual({
           addressee: Option.some("An: <Name der Schule>, <Anschrift der Schule>"),
           underWay: Option.none(),

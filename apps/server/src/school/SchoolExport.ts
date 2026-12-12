@@ -565,7 +565,7 @@ const accountsReadme = (options: {
     "",
     `Dieses Archiv enthält die Konten mit Zugang zur Schule, ihre Notizbücher, Kurswahlen und verschlüsselten Einträge, so wie sie am ${options.exportedAt} (UTC) gespeichert waren. Urbs gibt sie einmalig gesondert heraus, weil die Schule auch diese Daten verlangt hat. Am ${options.endsOn} löscht Studienbuch sie.`,
     "",
-    "Bevor die Schule diese Daten verwendet, informiert sie ihre Schülerinnen und Schüler darüber.",
+    "Diese Daten zeigen je Konto die Kurswahl und können so auf einzelne Schülerinnen und Schüler hindeuten. Studienbuch hat ihnen zugesagt, dass die Schule nicht erfährt, welches Konto wem gehört. Hat die Schule sie nicht schon vor ihrer Weisung informiert, holt sie das nach, bevor sie die Daten verwendet.",
     "",
     options.addresses
       ? 'E-Mail-Adressen: enthalten, auf die schriftliche Weisung der Schule. Ein Konto ohne E-Mail-Adresse hat "address": null.'
