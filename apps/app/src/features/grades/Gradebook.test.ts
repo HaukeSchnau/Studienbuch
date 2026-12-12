@@ -192,10 +192,11 @@ describe("Gradebook.terms", () => {
       examSubjects: new Map([["ma1", 1]]),
     });
 
-    expect(book?.courses.map((each) => [each.id, each.examSubject])).toEqual([
-      ["de-1", undefined],
-      ["ku-1", undefined],
-      ["ma-1", 1],
+    // A change of the mark on MA23's page writes to MA1, which holds it.
+    expect(book?.courses.map((each) => [each.id, each.examSubject, each.markedSubject])).toEqual([
+      ["de-1", undefined, undefined],
+      ["ku-1", undefined, undefined],
+      ["ma-1", 1, "ma1"],
     ]);
     expect(
       Option.map(book?.average ?? Option.none(), (each) => BigDecimal.toNumberUnsafe(each.value)),

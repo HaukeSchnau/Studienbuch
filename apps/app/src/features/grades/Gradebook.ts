@@ -96,6 +96,11 @@ export interface CourseBook extends CourseLine {
   /** In the term's course choice, so a new grade may be entered. A dropped course keeps its grades. */
   readonly chosen: boolean;
   readonly subjectId: string | undefined;
+  /**
+   * The subject that holds `examSubject`: the course's own, or another of its Fach
+   * (`ExamSubjects.ofFach`). A change of the mark writes to it.
+   */
+  readonly markedSubject: string | undefined;
 }
 
 /** One term the student chose courses for. */
@@ -259,6 +264,14 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
 
       const chosen = enrollment.courseIds.includes(course.id);
 
+      // A course dropped mid-term may share the chosen one's Fach, and keeps its weight.
+      const marked =
+        blockI && chosen
+          ? Option.getOrUndefined(
+              ExamSubjects.ofFach(source.examSubjects, kinds, course.subjectId ?? course.id),
+            )
+          : undefined;
+
       const exams = chosen
         ? Arr.sort(
             source.exams.filter(
@@ -278,13 +291,8 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
         chosen,
         exams,
         subjectId: course.subjectId,
-        // A course dropped mid-term may share the chosen one's Fach, and keeps its weight.
-        examSubject:
-          blockI && chosen
-            ? Option.getOrUndefined(
-                ExamSubjects.ofFach(source.examSubjects, kinds, course.subjectId ?? course.id),
-              )
-            : undefined,
+        examSubject: marked?.examSubject,
+        markedSubject: marked?.subject,
         parts: Standing.parts(counted),
         standing: Option.match(rules, {
           onNone: () => Standing.Result.None(),

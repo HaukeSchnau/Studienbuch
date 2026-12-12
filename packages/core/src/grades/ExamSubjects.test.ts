@@ -152,6 +152,28 @@ describe("ExamSubjects.bySubject", () => {
   });
 });
 
+describe("ExamSubjects.ofFach", () => {
+  const marks = new Map([["ma1", 1 as const]]);
+
+  const kinds = new Map<string, Subject.Kind>([
+    ["ma1", "Mathematics"],
+    ["ma23", "Mathematics"],
+    ["de", "German"],
+  ]);
+
+  it("finds the mark of a subject's Fach, and the subject that holds it", () => {
+    expect(ExamSubjects.ofFach(marks, kinds, "ma1")).toEqual(
+      Option.some({ subject: "ma1", examSubject: 1 }),
+    );
+    expect(ExamSubjects.ofFach(marks, kinds, "ma23")).toEqual(
+      Option.some({ subject: "ma1", examSubject: 1 }),
+    );
+    expect(ExamSubjects.ofFach(marks, kinds, "de")).toEqual(Option.none());
+    // A subject without a kind is a Fach of its own.
+    expect(ExamSubjects.ofFach(marks, new Map(), "ma23")).toEqual(Option.none());
+  });
+});
+
 describe("ExamSubjects.fixed", () => {
   const biology = Subject.Id.make("demo-bi");
   const marks = ExamSubjects.bySubject({ p1: math, p3: biology });
