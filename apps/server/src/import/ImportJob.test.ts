@@ -163,9 +163,11 @@ const earlierCurrent = NamedSchoolTesting.planted(
   },
 );
 
+/** The live clock from the invented school's morning, moved for each run (`ImportTesting.at`). */
+const database = Layer.merge(SchoolTesting.database, ImportTesting.clock);
+
 describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => {
-  // The live clock, moved to the invented school's dates for each run (`ImportTesting.at`).
-  layer(SchoolTesting.database, { excludeTestServices: true })((it) => {
+  layer(database, { excludeTestServices: true })((it) => {
     it.effect("a run logs in once and reads its plan: fifteen requests, then a publish", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
