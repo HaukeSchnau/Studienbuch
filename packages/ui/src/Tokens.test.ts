@@ -67,6 +67,8 @@ const pairs = (palette: Tokens.Palette, scheme: Tokens.Scheme) =>
     ["panelSoft on panelCard", palette.panelSoft, palette.panelCard, body],
     ["danger on dangerTint", palette.danger, palette.dangerTint, body],
     ["warning on warningTint", palette.warning, palette.warningTint, body],
+    // A banner's way out, such as "Anmelden".
+    ["action on warningTint", palette.action, palette.warningTint, body],
     ["noteInk on note", palette.noteInk, palette.note, body],
     ["onHomework on homework", palette.onHomework, palette.homework, body],
     // A field fills with the canvas and sits on a card.
