@@ -23,8 +23,10 @@ couldn't keep it with the account, it keeps no session, and the card it set asid
 retry, which signs in to the account the server may have made already. While the sign-up runs, the
 device starts no other sign-in, and "Öffentlicher Computer" can't change. Without a passkey the step offers one, and if the student says "Später", it ends with
 typing the code back once, which also signs in with it. A public computer offers no passkey and goes
-straight to the typing: the card then gives the notebook's key its way back on the student's own
-device. "Lieber mit E-Mail-Adresse" keeps the email sign-up.
+straight to the typing, then to the first start: the tab keeps the notebook's key in memory, and the
+card is its way back on every other device. An email sign-up on a public computer starts no
+notebook there and says to set it up on the student's own device. "Lieber mit E-Mail-Adresse" keeps
+the email sign-up.
 
 ## Example
 
@@ -44,6 +46,7 @@ And the first start asks "Wie soll die App dich nennen?"
 | The card survives a restart      | After a reload, "Deine Notfallkarte" shows the same 28 characters, except on a public computer   |
 | A typo or another card is caught | The read-back answers "Da stimmt ein Zeichen nicht" or "Das ist nicht der Code von dieser Karte" |
 | The read-back signs in           | The right code leads to the first start, and the server knows the card's login                   |
+| A public computer starts         | With "Öffentlicher Computer", the read-back leads to the first start without a second card entry |
 | Email stays a choice             | "Lieber mit E-Mail-Adresse" opens "Konto erstellen" with "Freiwillig."                           |
 
 ## State

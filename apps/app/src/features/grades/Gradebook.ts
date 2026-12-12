@@ -341,6 +341,7 @@ export const abitur = (
     : Option.some(
         Abitur.project({
           halbjahre: qualifying.map((book) => ({
+            name: book.name,
             gradeLevel: book.gradeLevel,
             chosen: book.courses.flatMap((course) =>
               course.chosen ? [course.subjectId ?? course.id] : [],
@@ -407,3 +408,10 @@ export const firstDay = (term: Pick<TermBook, "dates">, today: CivilTime.PlainDa
       ? range.end
       : today;
 };
+
+/** The name of a subject the student has a course in, for a Prüfungsfach. */
+export const subjectName = (
+  courses: Source["courses"],
+  subjectId: string | undefined,
+): string | undefined =>
+  [...courses.values()].find((each) => each.subjectId === subjectId)?.subject;

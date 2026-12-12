@@ -7,8 +7,12 @@
   "ignoreBinaries": ["pg_ctl", "postgres"],
   "workspaces": {
     ".": {
-      // The lint plugin loads every file in its rules/ directory by name.
-      "entry": ["tools/oxlint/studienbuch/rules/*.ts"],
+      // The lint plugin loads every file in its rules/ directory by name, and CI's quick-checks
+      // (.calder/ci.ts, ignored below) runs compare-fingerprints.
+      "entry": [
+        "tools/oxlint/studienbuch/rules/*.ts",
+        "tools/compare-fingerprints/compare-fingerprints.ts",
+      ],
       // Only CI's typecheck task (.calder/ci.ts, ignored below) and check:changed's spawn run it.
       // tsconfig.base.json names the Effect plugin, which @effect/tsgo provides; its standalone
       // package isn't installed.

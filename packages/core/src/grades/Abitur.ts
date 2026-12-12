@@ -30,6 +30,8 @@ export type Halbjahr = ReadonlyMap<string, Result>;
 export interface Input {
   /** The Halbjahre of the Qualifikationsphase the student chose courses for, oldest first. */
   readonly halbjahre: ReadonlyArray<{
+    /** As the student knows it: "1. Halbjahr 2025/26". */
+    readonly name: string;
     readonly gradeLevel: number;
     readonly results: Halbjahr;
     /** Every subject chosen, with a Stand or still without one. */
@@ -139,6 +141,15 @@ export type Projection = Data.TaggedEnum<{
      * Empty while `unchecked` isn't.
      */
     readonly unmet: ReadonlyArray<{ readonly requirement: Requirement; readonly missing: number }>;
+    /**
+     * Prüfungsfächer whose four results can't all exist, by the names of the Halbjahre whose
+     * courses leave them out, so the Abitur would fail.
+     */
+    readonly gaps: ReadonlyArray<{
+      readonly examSubject: GradeRules.ExamSubject;
+      readonly subject: string;
+      readonly halbjahre: ReadonlyArray<string>;
+    }>;
     /** The results Block I counts: 32, or up to 36 where more raise it (§ 15 Abs. 3 Satz 3). */
     readonly counted: number;
     /** The Halbjahre with a result, of the four that count. */
@@ -416,7 +427,8 @@ export const project = (input: Input): Projection => {
   // Two Stände of one Fach in a Halbjahr, such as Sport's practice and theory, count 1:1, and
   // the Halbjahr's result is their mean, rounded (EB-VO-GO Nr. 7.7) once both are final. One
   // chosen without a Stand yet leaves the result an estimate.
-  const halbjahre = kept.map(({ results, chosen }) => ({
+  const halbjahre = kept.map(({ name, results, chosen }) => ({
+    name,
     results: new Map(
       Object.entries(Arr.groupBy([...results], ([subject]) => keyOf(subject))).map(
         ([key, [[, first], ...rest]]): readonly [string, Result] => {
@@ -470,7 +482,17 @@ export const project = (input: Input): Projection => {
           }
         : { examSubject, subject, points: Option.some(decimal(entered)), estimated: false };
 
-    return [{ examSubject, subject, key, results, entered, exam }];
+    // A Prüfungsfach runs through all four Halbjahre, so one without it gets no result there.
+    // One without a kind may be another course without one under a second code.
+    const gap = halbjahre.flatMap(({ name, results: halbjahr, chosen }) =>
+      halbjahr.has(key) ||
+      chosen.has(key) ||
+      (!kindOfKey.has(key) && [...chosen].some((each) => !kindOfKey.has(each)))
+        ? []
+        : [name],
+    );
+
+    return [{ examSubject, subject, key, results, entered, exam, gap }];
   });
 
   const exams = marked.map(({ exam }) => exam);
@@ -770,15 +792,22 @@ export const project = (input: Input): Projection => {
 
   const unmet = unchecked.length === 0 ? best.unmet : [];
 
+  const gaps = marked.flatMap(({ examSubject, subject, gap }) =>
+    gap.length > 0 ? [{ examSubject, subject, halbjahre: gap }] : [],
+  );
+
   return Projection.Projected({
     blockI: { points: best.blockI, estimated: best.estimated },
     blockII: { points: blockII, estimated: exams.some((each) => each.estimated) },
     exams,
     total: best.blockI + blockII,
     grade:
-      shortfalls.length === 0 && unmet.length === 0 ? grade(best.blockI + blockII) : Option.none(),
+      shortfalls.length === 0 && unmet.length === 0 && gaps.length === 0
+        ? grade(best.blockI + blockII)
+        : Option.none(),
     shortfalls,
     unmet,
+    gaps,
     counted: best.results,
     halbjahre: halbjahre.filter(({ results }) => results.size > 0).length,
     schwerpunkt,

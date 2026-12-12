@@ -8,12 +8,15 @@ import { Postgres18 } from "@stu/sync/testing";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import { Sessions } from "../auth/Sessions.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { Access } from "../school/Access.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
@@ -520,8 +523,14 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
   });
 
   layer(seeding)((it) => {
+    // The seed runs in `prepare`, whose process tells the serving one through Postgres.
     it.effect("a changed or removed DEMO_PASSWORD ends the personas' sessions and passkeys", () =>
       Effect.gen(function* () {
+        const told = yield* Effect.forkChild(
+          Stream.runCollect(Stream.take(yield* Sessions.listen, 2)),
+          { startImmediately: true },
+        );
+
         yield* seedWith(reviewPassword);
         yield* signInLena;
         yield* seedWith(reviewPassword);
@@ -531,10 +540,16 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
         yield* signInLena;
         yield* seedWith({});
 
-        expect({ unchanged, changed, removed: yield* lenasWaysIn }).toEqual({
+        expect({
+          unchanged,
+          changed,
+          removed: yield* lenasWaysIn,
+          told: (yield* Fiber.join(told)).length,
+        }).toEqual({
           unchanged: { sessions: 1, passkeys: 1, password: true },
           changed: { sessions: 0, passkeys: 0, password: true },
           removed: { sessions: 0, passkeys: 0, password: false },
+          told: 2,
         });
       }),
     );

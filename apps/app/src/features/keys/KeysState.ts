@@ -15,8 +15,8 @@ import { ApiProtocol } from "../../infra/api/ApiProtocol.ts";
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
-import { download } from "../../infra/device/download.ts";
 import { PasswordManager } from "../../infra/password-manager/PasswordManager.ts";
+import { PdfFile } from "../../infra/pdf/PdfFile.ts";
 import { passwordManager } from "../../infra/password-manager/platform.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
 import { layer as authenticator } from "../../infra/passkeys/platform.ts";
@@ -559,22 +559,11 @@ export const addPasskey = Atom.family((accountId: string) =>
   ),
 );
 
-/**
- * "Als PDF sichern", where the platform can hand over a file (`download`): the card's text as a PDF
- * made on the device, dated today.
- */
-export const cardPdf = Atom.fn((text: Redacted.Redacted) =>
-  Option.match(download, {
-    onNone: () => Effect.void,
-    onSome: (save) =>
-      Effect.flatMap(DateTime.now, (now) =>
-        save({
-          name: CardPdf.fileName,
-          type: "application/pdf",
-          bytes: CardPdf.make(text, Dates.day(now)),
-        }),
-      ),
-  }),
+/** "Als PDF sichern": the card's text as a PDF made on the device, dated today (`PdfFile.save`). */
+export const cardPdf = Atom.fn((text: Redacted.Redacted, get) =>
+  Effect.flatMap(DateTime.now, (now) =>
+    PdfFile.save(get, CardPdf.fileName, CardPdf.document(text, Dates.day(now))),
+  ),
 );
 
 const store = Effect.fromOption(passwordManager, () => PasswordManager.Unavailable.make());

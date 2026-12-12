@@ -35,7 +35,13 @@ export const handlers = Demo.Rpcs.toLayer(
         // Both checks above hold, so `rootKey` and `signInDemo` agree. The key comes first, so a
         // server without its seed fails before it creates a session.
         const rootKey = yield* Effect.orDie(DemoKeys.rootKey(account.value));
-        const token = yield* Effect.orDie(auth.signInDemo(account.value));
+
+        const token = yield* auth.signInDemo(account.value).pipe(
+          Effect.catchTags({
+            "Auth.Locked": () => Demo.Locked.make(),
+            "Auth.NotDemo": Effect.die,
+          }),
+        );
 
         return Demo.Session.make({
           account: account.value,

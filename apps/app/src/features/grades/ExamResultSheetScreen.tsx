@@ -94,7 +94,7 @@ function AccountSheet({
   }
 
   const { notebook, courses } = reading.value;
-  const name = [...courses.values()].find((each) => each.subjectId === subjectId)?.subject;
+  const name = Gradebook.subjectName(courses, subjectId);
 
   const problem = AsyncResult.error(entered).pipe(
     Option.filter(Schema.is(GradesState.Unsaved)),

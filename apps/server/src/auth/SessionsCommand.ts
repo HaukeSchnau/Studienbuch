@@ -46,6 +46,14 @@ export class NotConfirmed extends Schema.TaggedError<
   }
 }
 
+/** Fails with `UnknownAccount` unless an account has the id. */
+export const known = Effect.fn("SessionsCommand.known")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const found = yield* sql`select 1 from auth_user where id = ${account}`;
+
+  if (found.length === 0) return yield* UnknownAccount.make({ account });
+});
+
 const scopeOf = Effect.fn("SessionsCommand.scopeOf")(function* (options: {
   readonly account: Option.Option<string>;
   readonly school: Option.Option<string>;
@@ -56,11 +64,8 @@ const scopeOf = Effect.fn("SessionsCommand.scopeOf")(function* (options: {
   if (named.filter(Boolean).length !== 1) return yield* ScopeRequired.make();
 
   if (Option.isSome(options.account)) {
-    const sql = yield* SqlClient.SqlClient;
     const account = options.account.value;
-    const found = yield* sql`select 1 from auth_user where id = ${account}`;
-
-    if (found.length === 0) return yield* UnknownAccount.make({ account });
+    yield* known(account);
 
     return Sessions.Scope.Account({ account });
   }
@@ -75,7 +80,11 @@ const scopeOf = Effect.fn("SessionsCommand.scopeOf")(function* (options: {
 const counting = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
 
-const described = (scope: Sessions.Scope, { sessions, accounts, cardOnly }: Sessions.Counted) =>
+/** What `Sessions.count` or `Sessions.end` counted in `scope`, in ids and counts only. */
+export const described = (
+  scope: Sessions.Scope,
+  { sessions, accounts, cardOnly }: Sessions.Counted,
+) =>
   [
     `${counting(sessions, "session", "sessions")} of ${counting(accounts, "account", "accounts")}`,
     Sessions.Scope.$match(scope, {
