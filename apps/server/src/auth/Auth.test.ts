@@ -108,6 +108,33 @@ const admissionsFail = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     ),
   );
 
+/** The address whose new account `slowAccounts` makes slowly. */
+const slowAddress = "lena.langsam@example.org";
+
+/** Runs `effect` while Better Auth takes a second to insert an account for `slowAddress`. */
+const slowAccounts = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    Effect.acquireUseRelease(
+      Effect.orDie(
+        Effect.andThen(
+          sql.unsafe(`
+            create function account_slow() returns trigger language plpgsql
+            as $$ begin
+              if new.email = '${slowAddress}' then perform pg_sleep(1); end if;
+              return new;
+            end $$
+          `),
+          sql`
+            create trigger account_slow before insert on auth_user
+            for each row execute function account_slow()
+          `,
+        ),
+      ),
+      () => effect,
+      () => Effect.orDie(sql`drop function account_slow() cascade`),
+    ),
+  );
+
 const school = School.Id.make("auth-school");
 
 const schoolCode = "A7H5-0000-0000-0001";
@@ -334,6 +361,15 @@ const decodeSignedUp = Schema.decodeUnknownOption(
 const sameForEveryAddress = (answer: { readonly status: number; readonly json: unknown }) => ({
   status: answer.status,
   body: decodeSignedUp(answer.json),
+});
+
+/** What `sameForEveryAddress` keeps of the answer to a sign-up of `email`. */
+const signedUp = (email: string) => ({
+  status: 200,
+  body: Option.some({
+    token: null,
+    user: { email, name: "", image: null, emailVerified: false },
+  }),
 });
 
 /** Registers a passkey for the account of a fresh session, as "Passkey anlegen" does. */
@@ -2547,14 +2583,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             select count(*)::int as count from auth_user where email = ${email}
           `;
 
-          const signedUp = {
-            status: 200,
-            body: Option.some({
-              token: null,
-              user: { email, name: "", image: null, emailVerified: false },
-            }),
-          };
-
           assert.deepStrictEqual(
             {
               answers: answers.map(sameForEveryAddress),
@@ -2562,7 +2590,46 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               mails: yield* mailCount(email),
               confirmed: confirmed.status,
             },
-            { answers: tabs.map(() => signedUp), accounts: 1, mails: 1, confirmed: 200 },
+            { answers: tabs.map(() => signedUp(email)), accounts: 1, mails: 1, confirmed: 200 },
+          );
+        }),
+      );
+      it.effect("answers a retry alike while the sign-up its client gave up on goes on", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const email = slowAddress;
+          const gaveUp = yield* reservation;
+          const retried = yield* reservation;
+
+          const answer = yield* slowAccounts(
+            Effect.gen(function* () {
+              const first = yield* Effect.forkChild(
+                call("POST", "/sign-up/email", {
+                  body: { email, password, name: "" },
+                  reservation: gaveUp,
+                }),
+              );
+
+              // The app gives up while Better Auth makes the account, and the student taps again.
+              yield* sql<{ readonly sleeping: number }>`
+                select count(*)::int as sleeping from pg_stat_activity where wait_event = 'PgSleep'
+              `.pipe(Effect.repeat({ until: ([row]) => row !== undefined && row.sleeping > 0 }));
+              yield* Fiber.interrupt(first);
+
+              return yield* call("POST", "/sign-up/email", {
+                body: { email, password, name: "" },
+                reservation: retried,
+              });
+            }),
+          );
+
+          const [users] = yield* sql<{ readonly count: number }>`
+            select count(*)::int as count from auth_user where email = ${email}
+          `;
+
+          assert.deepStrictEqual(
+            { answer: sameForEveryAddress(answer), accounts: users?.count },
+            { answer: signedUp(email), accounts: 1 },
           );
         }),
       );

@@ -909,7 +909,9 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
 
     const turn = yield* RcMap.get(signUpTurns, email.value.email.toLowerCase());
 
-    return yield* turn.withPermits(1)(answer(request));
+    // A client that hangs up interrupts its request, but Better Auth's work goes on, so the turn
+    // lasts until Better Auth answered.
+    return yield* turn.withPermits(1)(Effect.uninterruptible(answer(request)));
   }, Effect.scoped);
 
   // A school's network shares one client address, so a client gets a ceiling per route, and an
