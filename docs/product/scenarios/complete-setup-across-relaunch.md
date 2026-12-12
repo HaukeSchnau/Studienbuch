@@ -14,19 +14,19 @@ or when a new term with courses or classes begins without one.
 
 ## Example
 
-Given a new account on the demo school's course step, with a name, Biologie, Geschichte and Kunst chosen
+Given a new account on the demo school's course step, with a name, Biologie and Kunst chosen
 When the student presses "Fertig" and starts the app again
 Then the Übersicht greets the student by that name
-And Noten lists Mathematik, which needs no choice, with Biologie, Geschichte and Kunst
+And Noten lists Mathematik and Geschichte, which need no choice, with Biologie and Kunst
 
 ## Evidence contract
 
-| Outcome                     | Executable evidence                                                   |
-| --------------------------- | --------------------------------------------------------------------- |
-| The first start ends        | The tabs show, and "Wie soll die App dich nennen?" doesn't            |
-| The name survives a restart | After a restart, the Übersicht's heading reads "Moin, <name>!"        |
-| Required courses survive    | Noten's "Kurse" lists Mathematik, which the course step never offered |
-| The chosen courses survive  | Noten's "Kurse" lists Biologie, Geschichte and Kunst, not Chemie      |
+| Outcome                     | Executable evidence                                                                  |
+| --------------------------- | ------------------------------------------------------------------------------------ |
+| The first start ends        | The tabs show, and "Wie soll die App dich nennen?" doesn't                           |
+| The name survives a restart | After a restart, the Übersicht's heading reads "Moin, <name>!"                       |
+| Required courses survive    | Noten's "Kurse" lists Mathematik and Geschichte, which the course step never offered |
+| The chosen courses survive  | Noten's "Kurse" lists Biologie and Kunst, not Chemie                                 |
 
 ## State
 

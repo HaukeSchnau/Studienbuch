@@ -5,6 +5,7 @@
  * subjects, not courses, so one mark holds for every Halbjahr.
  */
 import { Sync, Tx } from "@stu/sync";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -174,14 +175,34 @@ export const bySubject = (
   return marks;
 };
 
+/**
+ * The Prüfungsfach of a subject's Fach, and the subject that holds it, which a change of the mark
+ * writes to: the subject itself, else one of its kind. A school may teach one Fach as another
+ * subject in each Jahrgang, as IGS Lilienthal has MA1 and MA23.
+ */
+export const ofFach = (
+  marks: ReadonlyMap<string, GradeRules.ExamSubject>,
+  kinds: ReadonlyMap<string, Subject.Kind>,
+  subject: string,
+): Option.Option<{ readonly subject: string; readonly examSubject: GradeRules.ExamSubject }> =>
+  Option.fromUndefinedOr(marks.get(subject)).pipe(
+    Option.map((mark) => [subject, mark] as const),
+    Option.orElse(() =>
+      Option.fromUndefinedOr(kinds.get(subject)).pipe(
+        Option.flatMap((kind) => Arr.findFirst(marks, ([other]) => kinds.get(other) === kind)),
+      ),
+    ),
+    Option.map(([holder, examSubject]) => ({ subject: holder, examSubject })),
+  );
+
 /** The exam results a row holds, by subject. */
 export const results = (row: Partial<Row> | undefined): ReadonlyMap<string, number> =>
   new Map(Object.entries(row?.results ?? {}));
 
 /**
  * The courses among `courses` that a term's Kurswahl keeps, each with its Prüfungsfach: those of a
- * marked subject, in a term whose Prüfungsfächer count, as the Abitur card matches them. A student
- * changes a Prüfungsfach on Noten, where it is marked, so the Kurswahl can't drop one unseen.
+ * marked subject, in a term whose Prüfungsfächer count. A student changes a Prüfungsfach on Noten,
+ * where it is marked, so the Kurswahl can't drop one unseen.
  */
 export const fixed = (
   marks: ReadonlyMap<string, GradeRules.ExamSubject>,

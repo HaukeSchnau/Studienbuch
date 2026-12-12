@@ -73,7 +73,7 @@ function AccountCourse({
       book.examSubjects && chosen.chosen && chosen.subjectId !== undefined
         ? Option.some({
             notebook: held.notebook,
-            subjectId: chosen.subjectId,
+            subjectId: chosen.markedSubject ?? chosen.subjectId,
             current: markOf(chosen.examSubject),
           })
         : Option.none(),

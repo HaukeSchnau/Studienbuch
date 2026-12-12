@@ -511,6 +511,9 @@ describe("Abitur.project under Anlage 3", () => {
 
     expect(sport(four(10), four(10))).toMatchObject({ blockI: { estimated: false } });
 
+    // Sporttheorie chosen without a Stand yet leaves the Halbjahr's result to come.
+    expect(sport(four(10), [10, 10, 10, null])).toMatchObject({ blockI: { estimated: true } });
+
     // While one of them is an estimate, the mean stays unrounded.
     expect(exams(sport(four(7), four(8), new Set(["st@3"])))).toContain("sp ≈ 7.9");
   });
