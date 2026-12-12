@@ -22,7 +22,7 @@ import { SessionsCommand } from "./SessionsCommand.ts";
 
 export * as LockoutsCommand from "./LockoutsCommand.ts";
 
-/** A removal, lock or unlock without `--confirm`, which changed nothing. */
+/** A removal, lock, unlock or deletion without `--confirm`, which changed nothing. */
 export class NotConfirmed extends Schema.TaggedError<
   NotConfirmed,
   { readonly brand: unique symbol }
