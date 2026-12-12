@@ -17,14 +17,14 @@ import { AccountState } from "../account/AccountState.ts";
 import { InactivityNotice } from "../device-status/InactivityNotice.ts";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
+import { OwnDeviceScreen } from "./OwnDeviceScreen.tsx";
 
 const support = Links.mail("Mein Notizbuch passt nicht zu meinem Konto");
 
 /**
- * Wraps the signed-in tabs, starts the account's engine and notebook key, and above the tabs says
- * what threatens or blocks the account, with the way out: a deletion for inactivity or an ended
- * session to "Anmelden", a notebook without its key here to "Notizbuch entsperren", a key the
- * account doesn't know, or an older notebook key the server lists, to support.
+ * Wraps the signed-in tabs, starts the account's engine and notebook key, and says above them what
+ * threatens or blocks the account, with the way out (`Notice`). A notebook that can't start here
+ * shows `OwnDeviceScreen` instead of the tabs.
  */
 export function AccountNotice({ children }: { readonly children: ReactNode }) {
   const signed = useAtomValue(AccountState.current).pipe(AsyncResult.value, Option.flatten);
@@ -39,6 +39,10 @@ export function AccountNotice({ children }: { readonly children: ReactNode }) {
   });
 }
 
+/**
+ * A deletion for inactivity or an ended session leads to "Anmelden", a notebook without its key
+ * here to "Notizbuch entsperren", a key the account doesn't know or an older one to support.
+ */
 function Notice({
   accountId,
   publicComputer,
@@ -56,7 +60,15 @@ function Notice({
   // "Anmelden" opens only for a session that ended; online, a live one pulls and ends the notice.
   const signIn = access === "ended" ? () => router.push("/anmelden") : undefined;
 
-  const unlocked = NotebookKeys.unlocked(useAtomValue(KeysState.status(accountId)));
+  const status = useAtomValue(KeysState.status(accountId));
+  const unlocked = NotebookKeys.unlocked(status);
+  const notHere = Option.exists(AsyncResult.value(status), (now) => now._tag === "NotHere");
+
+  // The card step says itself what keeps it waiting.
+  const cardStep = AsyncResult.value(useAtomValue(KeysState.pendingCard(accountId))).pipe(
+    Option.flatten,
+    Option.exists(NotebookKeys.inCardStep),
+  );
 
   const held = Option.getOrUndefined(KeysState.useHeld(accountId));
   const mismatch = useAtomValue(KeysState.mismatch);
@@ -68,6 +80,8 @@ function Notice({
   // A public computer chose memory. A private window had no choice: it offers no OPFS.
   const storage = AsyncResult.value(useAtomValue(StoragePersistence.state(publicComputer)));
   const privateWindow = !publicComputer && Option.contains(storage, "memory only");
+
+  if (notHere) return <OwnDeviceScreen />;
 
   const notice =
     inactive !== undefined
@@ -85,7 +99,7 @@ function Notice({
             action: "Anmelden",
             press: { onPress: () => router.push("/anmelden") },
           }
-        : Option.contains(unlocked, false)
+        : Option.contains(unlocked, false) && !cardStep
           ? {
               text: "Dein Notizbuch ist gesperrt. Du entsperrst es mit deinem Passkey oder deiner Notfallkarte.",
               action: "Entsperren",

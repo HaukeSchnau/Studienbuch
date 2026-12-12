@@ -725,6 +725,50 @@ const cases = {
     ],
     reaches: ['3 {"_tag":"Forget"} forgot 1 commands', "settled a idle"],
   },
+  // A forged #1 goes out with b's #2, which the server applies, and the answer is lost. The honest
+  // #1 sent again meets the forged one (`ClientUnknown`). #2 settles as applied, and only #1 moves
+  // to a new client id, so #2 runs once.
+  "a forged command and a lost answer run the next command once": {
+    seed: 18,
+    steps: [
+      Simulation.CrashDuringChoose.make({ device: "b", courses: [], statement: 19 }),
+      Simulation.Fault.make({ device: "b", fault: "dropNextResponse" }),
+      Simulation.ForgeChoice.make({ device: "b" }),
+      Simulation.Choose.make({ device: "b", courses: ["course-ma"] }),
+    ],
+    reaches: [
+      '  b fired forge: RewriteArgs choice.set {"notebook":"notebook-lena","school":"school-1","courses":["course-gone"]} on mutation 1',
+      "  b fired dropNextResponse: Sync.push",
+    ],
+  },
+  // As above with a Seal as #2: a's unpin, which the server applies under the old client id.
+  "a forged command and a lost answer run a sealed command once": {
+    seed: 4,
+    steps: [
+      Simulation.Fault.make({ device: "a", fault: "dropNextResponse" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-bio", "course-de", "course-bio"] }),
+      Simulation.ForgeChoice.make({ device: "a" }),
+      Simulation.Unpin.make({ device: "a", course: "course-de" }),
+    ],
+    reaches: [
+      '  a fired forge: RewriteArgs choice.set {"notebook":"notebook-lena","school":"school-1","courses":["course-gone"]} on mutation 1',
+      "  a fired dropNextResponse: Sync.push",
+    ],
+  },
+  // c's #1 reached the server before the crash. Sent again, the push arrives forged
+  // (`ClientUnknown`), and c sends #1 again rather than moving it to a new client id, where it
+  // would run a second time.
+  "a command whose resend arrives forged runs once": {
+    seed: 17,
+    steps: [
+      Simulation.Choose.make({ device: "c", courses: [] }),
+      Simulation.CrashDuringSync.make({ device: "c", statement: 20 }),
+      Simulation.ForgeChoice.make({ device: "c" }),
+    ],
+    reaches: [
+      '  c fired forge: RewriteArgs choice.set {"notebook":"notebook-tom","school":"school-1","courses":["course-gone"]} on mutation 1',
+    ],
+  },
   // A restore of the server sends a its notebook again over several pages, which the latency spreads
   // over seconds. Cut off after the first, a still shows every note until the last page lands, and
   // an edit made meanwhile waits for it.
@@ -757,18 +801,18 @@ const cases = {
   },
 } satisfies Record<string, Case>;
 
-const runCases = (database: "pglite" | "postgres") =>
+/** One small case, a test of its own, so a slow machine times out no other and a failure hides none. */
+const runCase = (
+  database: "pglite" | "postgres",
+  { reaches = [], timed = false, ...workload }: Case,
+) =>
   Effect.gen(function* () {
-    for (const [name, { reaches = [], timed = false, ...workload }] of Object.entries<Case>(
-      cases,
-    )) {
-      const { trace, violations } = yield* Simulation.run(workload);
+    const { trace, violations } = yield* Simulation.run(workload);
 
-      expect(violations, name).toStrictEqual([]);
+    expect(violations).toStrictEqual([]);
 
-      if (!timed || database === "pglite") {
-        expect(trace, name).toEqual(expect.arrayContaining([...reaches]));
-      }
+    if (!timed || database === "pglite") {
+      expect(trace).toEqual(expect.arrayContaining([...reaches]));
     }
   });
 
@@ -883,7 +927,10 @@ describe("Simulation", () => {
       }),
     );
 
-    it.effect("each small case keeps every invariant", () => runCases("pglite"));
+    it.effect.each(Object.entries<Case>(cases))(
+      "the small case %s keeps every invariant",
+      ([, each]) => runCase("pglite", each),
+    );
 
     it.effect("random workloads keep every invariant", () => random, randomTimeout);
 
@@ -909,7 +956,10 @@ describe("Simulation", () => {
         }),
       );
 
-      it.effect("each small case keeps every invariant", () => runCases("postgres"));
+      it.effect.each(Object.entries<Case>(cases))(
+        "the small case %s keeps every invariant",
+        ([, each]) => runCase("postgres", each),
+      );
 
       it.effect("random workloads keep every invariant", () => random, randomTimeout);
 
