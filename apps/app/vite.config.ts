@@ -64,6 +64,7 @@ export default defineConfig({
             "modules/**/*.test.ts",
             "licenses/**/*.test.ts",
             "app.config.test.ts",
+            "fingerprint.test.ts",
             "sw.test.ts",
           ],
           exclude: ["src/**/*.browser.test.ts"],
