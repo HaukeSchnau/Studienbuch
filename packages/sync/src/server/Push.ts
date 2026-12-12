@@ -217,7 +217,7 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
    * bound only its kind, size and hash, because its name or version may not fit the columns.
    */
   const loggedOf = Effect.fnUntraced(function* (command: Command.Any, print: Fingerprint) {
-    const unnamed = { name: null, version: null };
+    const unnamed = { name: null, version: null, spaces: null };
     const opaque = encodeOpaqueDetail(print);
 
     if (Option.isSome(Bounds.refusalOf(command))) return { ...unnamed, detail: yield* opaque };
@@ -225,20 +225,27 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
     if (command._tag === "Seal") return { ...unnamed, detail: yield* sealDetail(command) };
     const mutator = definition.byName.mutators.Mutate.get(command.name);
 
-    const decodes =
-      mutator !== undefined &&
-      Result.isSuccess(yield* Effect.result(Sync.invoke(mutator, command.version, command.args)));
+    const invoked =
+      mutator === undefined
+        ? Option.none()
+        : Result.getSuccess(
+            yield* Effect.result(Sync.invoke(mutator, command.version, command.args)),
+          );
 
     const args =
-      mutator !== undefined && decodes
+      mutator !== undefined && Option.isSome(invoked)
         ? yield* Effect.option(argsAsRead(mutator, command.args))
         : Option.none();
 
-    return {
-      name: command.name,
-      version: command.version,
-      detail: Option.isSome(args) ? yield* encodeMutateDetail({ args: args.value }) : yield* opaque,
-    };
+    const named = { name: command.name, version: command.version };
+
+    return Option.isSome(args) && Option.isSome(invoked)
+      ? {
+          ...named,
+          detail: yield* encodeMutateDetail({ args: args.value }),
+          spaces: invoked.value.spaces,
+        }
+      : { ...named, detail: yield* opaque, spaces: null };
   });
 
   const clientRow = Effect.fn("Push.clientRow")(function* (client: string) {
@@ -300,18 +307,18 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
     reason: Refusal.Reason | null,
   ) {
     const print = yield* Effect.orDie(fingerprint(command));
-    const { name, version, detail } = yield* Effect.orDie(loggedOf(command, print));
+    const { name, version, detail, spaces } = yield* Effect.orDie(loggedOf(command, print));
     const encodedReason = reason === null ? null : yield* Effect.orDie(encodeReason(reason));
     const processedAt = DateTime.toDateUtc(yield* DateTime.now);
 
     yield* sql`
         insert into command_log
-          (client_id, mutation_id, account_id, kind, name, version, detail, sha256, applied,
-            reason, at, processed_at)
+          (client_id, mutation_id, account_id, kind, name, version, detail, space_ids, sha256,
+            applied, reason, at, processed_at)
         values (
           ${client}, ${command.mutationId}, ${account}, ${command._tag}, ${name},
-          ${version}::int, ${detail}::jsonb, ${print.sha256}, ${reason === null},
-          ${encodedReason}::jsonb, ${loggedAt(command.at)}, ${processedAt}
+          ${version}::int, ${detail}::jsonb, ${spaces}::text[], ${print.sha256},
+          ${reason === null}, ${encodedReason}::jsonb, ${loggedAt(command.at)}, ${processedAt}
         )
       `;
   });

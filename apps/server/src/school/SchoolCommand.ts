@@ -1,7 +1,7 @@
 /**
  * `console school`: what happens to a school as a whole. `wipe` deletes what it published before
- * it signed its AVV (`SchoolWipe`). `exit` records, shows and cancels the end of its contract
- * (`SchoolExit`).
+ * it signed its AVV (`SchoolWipe`). `exit` records, shows and cancels the end of its contract, and
+ * on its day deletes the school (`SchoolExit`).
  */
 import { CivilTime, Studienbuch } from "@stu/core";
 import { SyncServer } from "@stu/sync/server";
@@ -26,6 +26,16 @@ export class BadDay extends Schema.TaggedError<BadDay, { readonly brand: unique 
 ) {
   override get [CliError.userMessage]() {
     return `--${this.flag} takes a day such as 2027-07-31, not ${this.text}`;
+  }
+}
+
+/** Without `--confirm`, the deletion only counts. */
+export class NotConfirmed extends Schema.TaggedError<
+  NotConfirmed,
+  { readonly brand: unique symbol }
+>()("SchoolCommand.NotConfirmed", { school: Schema.String, endsOn: Schema.String }) {
+  override get [CliError.userMessage]() {
+    return `Nothing was deleted. To delete all of this from ${this.endsOn} on, run it again with --confirm.`;
   }
 }
 
@@ -58,6 +68,11 @@ const recordExit = Effect.fn("SchoolCommand.recordExit")(
 
     const moved = yield* SchoolExit.record(school, instruction);
 
+    yield* Effect.logInfo(moved ? "A school's exit was changed" : "A school's exit was recorded", {
+      school,
+      by: instruction.by,
+    });
+
     const data =
       instruction.choice === "return" ? "hands its data back, then deletes it" : "deletes its data";
 
@@ -74,7 +89,7 @@ const recordExit = Effect.fn("SchoolCommand.recordExit")(
 const showExit = Effect.fn("SchoolCommand.showExit")(function* (options: {
   readonly school: string;
 }) {
-  const school = yield* Schools.idOf(options.school);
+  const school = yield* SchoolExit.schoolOf(options.school);
   const exit = yield* SchoolExit.recordOf(school);
 
   yield* Console.log(
@@ -87,11 +102,78 @@ const showExit = Effect.fn("SchoolCommand.showExit")(function* (options: {
           `  instructed on: ${on.instructedOn}`,
           `  ends on: ${on.endsOn}`,
           `  AVV signed on: ${on.avvSignedOn ?? "none on record"}`,
+          `  exported: ${on.exportedAt === null ? "no archive yet" : `${on.exportedAt.toISOString()}, SHA-256 ${on.exportSha256 ?? "?"}`}`,
           `  deleting since: ${on.deletingSince?.toISOString() ?? "not started"}`,
+          ...(on.deletedAt === null
+            ? on.deletingSince === null
+              ? []
+              : [
+                  "  deleted: not yet. The deletion is under way; school exit delete --confirm finishes it",
+                ]
+            : [
+                `  deleted: ${on.deletedAt.toISOString()} by ${on.deletedBy ?? "?"}`,
+                "",
+                SchoolExit.confirmation(school, on, on.deletedAt),
+              ]),
         ].join("\n"),
     }),
   );
 });
+
+/** The counts, one category a line. */
+const described = (counts: SchoolExit.Counts) =>
+  [
+    `  accounts at no other school, deleted as "Konto löschen" deletes them: ${counts.accounts}`,
+    `  accounts kept at another school, which lose this school's notebook, access and memberships: ${counts.keptAccounts}`,
+    `  notebooks: ${counts.notebooks}, with ${counts.notebookRows} rows`,
+    `  course spaces: ${counts.courses}, and the School space; rows of school data: ${counts.schoolRows}`,
+    `  codes, with their reservations: ${counts.codes}; and the AVV record`,
+    `  versions of WebUntis reads: ${counts.reads}; import runs: ${counts.importRuns}; corpus exports: ${counts.corpusExports}`,
+    `  command-log entries of kept accounts whose readable arguments go: ${counts.commands}`,
+  ].join("\n");
+
+const deleteExit = Effect.fn("SchoolCommand.deleteExit")(
+  function* (options: { readonly school: string; readonly by: string; readonly confirm: boolean }) {
+    const school = yield* SchoolExit.schoolOf(options.school);
+    const by = yield* AccessCommand.operator(options.by);
+    const exit = yield* SchoolExit.recordOf(school);
+
+    if (Option.isSome(exit) && exit.value.deletedAt !== null) {
+      return yield* Console.log(
+        `${school} was deleted at ${exit.value.deletedAt.toISOString()}. school exit show prints the Löschbestätigung.`,
+      );
+    }
+
+    if (!options.confirm) {
+      const name = Option.match(yield* Schools.row(school), {
+        onNone: () => school,
+        onSome: (row) => `${row.name} (${school})`,
+      });
+
+      yield* Console.log(
+        [`A deletion of ${name} deletes now:`, described(yield* SchoolExit.count(school))].join(
+          "\n",
+        ),
+      );
+
+      return yield* Option.match(exit, {
+        onNone: () => SchoolExit.NotRecorded.make({ school }),
+        onSome: ({ endsOn }) => NotConfirmed.make({ school, endsOn }),
+      });
+    }
+
+    const deleted = yield* SchoolExit.erase(school, by);
+
+    yield* Console.log(
+      [
+        `Deleted ${school}. Nothing names it any more except its exit record. When it started, that was:`,
+        ...Option.match(deleted.planned, { onNone: () => [], onSome: (it) => [described(it)] }),
+        `school exit show --school ${school} prints the Löschbestätigung.`,
+      ].join("\n"),
+    );
+  },
+  Effect.provide(SyncServer.writers(Studienbuch.schema)),
+);
 
 const cancelExit = Effect.fn("SchoolCommand.cancelExit")(
   function* (options: { readonly school: string; readonly by: string }) {
@@ -160,6 +242,22 @@ const exit = Command.make("exit").pipe(
     Command.make("cancel", { school, by }, cancelExit).pipe(
       Command.withDescription(
         "Takes the exit back until the deletion starts. The school's codes work again",
+      ),
+    ),
+    Command.make(
+      "delete",
+      {
+        school,
+        by: Flag.String("by").pipe(Flag.withDescription("Who runs the deletion")),
+        confirm: Flag.Boolean("confirm").pipe(
+          Flag.withDescription("Deletes. Without it, the command only counts"),
+          Flag.withDefault(false),
+        ),
+      },
+      deleteExit,
+    ).pipe(
+      Command.withDescription(
+        "On the exit's day, deletes every account at no other school, the rest's place at it, and everything else that names the school. Run it again after a failure to finish it (docs/operations/school-exit.md)",
       ),
     ),
   ]),

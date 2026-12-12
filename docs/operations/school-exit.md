@@ -1,0 +1,178 @@
+# A school's exit
+
+When a school's contract ends, Urbs hands back what is the school's, deletes everything it holds
+for the school, and confirms the deletion in Textform (the AVV's Ziffer 5 and 9). An exit has
+three days: the instruction day, the window, and the deletion day. The design is
+[school-exit.html](https://files.schnau.dev/html/studienbuch-roadmap/design/school-exit.html)
+(Tailnet).
+
+Every step needs Hauke's go at the time, as every write on beta does. Agents prepare the pull
+requests ahead and run a step once he says go for it.
+
+The examples name IGS on beta. Each console command goes after
+`ssh srv-2 sudo -n fleet console studienbuch-beta`.
+
+## 1. The instruction day
+
+The school ends its contract and confirms its choice in Textform. It chooses per category, as
+Ziffer 9 lists them: its school data handed back or not, and accounts and encrypted entries
+deleted. Note the day of its Textform.
+
+1. Record the exit:
+
+   ```sh
+   school exit record --school igs-lilienthal --choice return --instructed-on 2027-06-15 \
+     --ends-on 2027-07-31 --by <your name>
+   ```
+
+   - `--choice return` hands the school data back before the deletion; `--choice delete` only
+     deletes. A school that never signed an AVV has nothing to get back: use `delete`.
+   - `--ends-on` is the deletion day: the contract's end, at least 30 days after the instruction.
+     Only the school can ask for an earlier day, in Textform. Then add `--earlier`.
+   - It refuses the demo school, and an exit whose deletion has started.
+
+2. Check: `school exit show --school igs-lilienthal` prints the record.
+
+From the commit on:
+
+- The school's codes answer "nicht verfügbar", as a revoked code does, also in a sign-up under
+  way. `access admit` refuses the school.
+- Every device of its students learns the day at its next sync.
+- Everything else keeps working, the import included.
+
+Ask the school to tell its students, since that is its channel. It can forward this text: "Am
+<Tag> endet Studienbuch an unserer Schule. Sichert eure Einträge vorher in der App: Profil,
+Einträge sichern."
+
+Running `record` again before the deletion moves the day or changes the choice.
+`school exit cancel --school igs-lilienthal --by <your name>` takes the exit back: the codes work
+again, and the devices drop the day.
+
+## 2. The window
+
+At least 30 days. Each student can save their entries as a PDF on their own device. Nothing runs
+on the server.
+
+Before the deletion day, prepare the two pull requests of section 3, step 1.
+
+## 3. The deletion day
+
+### Step 1: stop the import
+
+The delete command pauses the import itself, and the import refuses a school whose deletion has
+started. Removing the credentials makes the stop independent of the database, so a restore can't
+start the import again.
+
+1. In this repository, set beta's `webuntis` to `Option.none()` in `deploy/environments.ts`, merge
+   the pull request, and wait for beta's deploy. Beta then has no `WEBUNTIS_*` variables and no
+   `CORPUS_PUSH_TOKEN`. Check that beta's newest registration line names no credentials:
+
+   ```sh
+   ssh srv-2 'sudo -n journalctl -u fleet-service@studienbuch-beta --no-pager -o cat | grep "import job.s registration" | tail -1'
+   ```
+
+2. In fleet, delete `projects/studienbuch/beta/webuntis-username` and `webuntis-password` from
+   SOPS, and `corpus-push-token` if it is still there. Run `just sync-secrets` and merge the fleet
+   pull request.
+3. Ask the school to change the password of its WebUntis account, or to close it.
+
+### Step 2: the export, if the school chose return
+
+Only Hauke runs it, on his own machine, because the archive holds teacher names. It never lands
+on a host:
+
+```sh
+ssh srv-2 sudo -n fleet console studienbuch-beta school exit export --school igs-lilienthal > export.zip
+```
+
+Keep `export.zip` in a folder that no backup takes. `school exit show` names the archive's
+SHA-256; check it with `sha256sum export.zip`.
+
+1. Re-pack it as an AES-256 ZIP with 7-Zip. `-p` without a value asks for the password:
+
+   ```sh
+   nix run nixpkgs#p7zip -- a -tzip -mem=AES256 -p igs-lilienthal-studienbuch.zip export.zip
+   ```
+
+   Make a new password of at least 20 random characters for it.
+
+2. Send the ZIP the way the school asks: by mail, or to an upload link it gives.
+3. Give the password by phone to a person the AVV names as entitled to instruct (Ziffer 4), never
+   in the same channel as the ZIP.
+4. Delete both files once the school confirms receipt.
+
+The deletion refuses a school that chose return until an export exists.
+
+### Step 3: delete
+
+1. See what goes. Without `--confirm` the command deletes nothing, prints the school's name and
+   the counts, and exits with an error:
+
+   ```sh
+   school exit delete --school igs-lilienthal --by <your name>
+   ```
+
+2. Delete:
+
+   ```sh
+   school exit delete --school igs-lilienthal --by <your name> --confirm
+   ```
+
+   It refuses before the deletion day, and when the school chose return and no export exists.
+   Then it runs these steps, each of which a second run finishes:
+
+   1. It records that the deletion started, with the counts. From then on the exit can't change
+      or be cancelled, and the import's lease and export refuse the school.
+   2. It pauses the import with `--by exit`, and waits up to five minutes for a run that still
+      reads.
+   3. Each account, one at a time:
+      - An account at no other school is deleted as "Konto löschen" deletes it. Its devices wipe
+        themselves the next time they connect.
+      - An account kept at another school loses its access, its memberships and its notebook at
+        this school. Its devices drop them at their next sync. Its command log keeps no readable
+        arguments for this school, such as a Kurswahl, only ids, sizes and hashes.
+   4. In one transaction, everything else that names the school: the codes with their
+      reservations, the AVV record, the import's tables and raw reads, the course spaces, the
+      notebooks and the School space. Then it checks that no table and no space names the school
+      any more, and records the deletion.
+
+   If it stops partway, from a crash, a lost connection or an error, run it again. If it fails
+   with "rows still named" the school, a table the deletion doesn't know holds them. Stop and ask
+   Hauke: the deletion needs a code change for that table.
+
+3. Check: `school exit show --school igs-lilienthal` prints `deleted:` and, below it, the
+   Löschbestätigung. `school exit delete` without `--confirm` now says when the school was
+   deleted.
+
+### Step 4: the Löschbestätigung
+
+Send the Löschbestätigung from `school exit show` to the school in Textform, by mail to the
+contact Anlage 3 names. File a copy with the output of step 3's check in the legal thread's
+records. Both stay six years from the end of the year of the deletion.
+
+The school's `school_exit` row stays as the record: the dates, the choice, the operators, the
+archive's hash and the counts, and no data about any student.
+
+## After the deletion day
+
+Copies outside the database run out on fixed clocks, which the Löschbestätigung lists:
+
+- Traces within 7 days, logs within 10. Both hold ids, tags and counts.
+- Command-log entries of accounts kept at another school, without readable arguments, 90 days
+  after the server processed them.
+- Backups within 35 days.
+- The mail provider's logs of earlier account mails, on its own retention (M5.20).
+- Copies on students' devices are not in Urbs's possession.
+
+**A restore within 35 days brings the school back.** Until the list of ended schools exists (M5.17
+PR 4), record the exit again after a restore and run the deletion again:
+
+```sh
+school exit record --school igs-lilienthal --choice delete --instructed-on <the day> \
+  --ends-on <the day> --by <your name>
+school exit delete --school igs-lilienthal --by <your name> --confirm
+```
+
+Use the original days. A dump from before the instruction day holds no exit at all, and a dump
+from the window holds the old one, which `record` replaces. `--choice delete` stands for an
+export the school already has.

@@ -1,0 +1,63 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "7e9fd4cf-44b3-4a30-8cc7-e8379823c3a9",
+  "prevIds": ["4f84da28-6c08-4da7-8685-e88d7f0455d8"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "school_exit", "deleted_by"],
+      "writes": [
+        "s|col|public.school_exit.deleted_by",
+        "n|col|public.school_exit.deleted_by",
+        "e|col|public.school_exit.deleted_by"
+      ],
+      "reads": ["n|tbl|public.school_exit", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "command_log", "space_ids"],
+      "writes": [
+        "s|col|public.command_log.space_ids",
+        "n|col|public.command_log.space_ids",
+        "e|col|public.command_log.space_ids"
+      ],
+      "reads": ["n|tbl|public.command_log", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "school_exit",
+        "name": "deleted_by",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "command_log",
+        "name": "space_ids",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 1,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

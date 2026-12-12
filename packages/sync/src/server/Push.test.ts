@@ -490,9 +490,10 @@ describe.skipIf(Postgres18.socket === null)("Push on PostgreSQL 18", () => {
           ]),
         );
 
-        const logged = yield* sql<{ readonly row: string }>`
-          select concat_ws(' ', name, version, detail::text) as row from command_log
-          where client_id = 'bounds-c1'
+        const logged = yield* sql<{ readonly row: string; readonly spaces: string | null }>`
+          select concat_ws(' ', name, version, detail::text) as row, space_ids::text as spaces
+          from command_log where client_id = 'bounds-c1'
+          order by mutation_id
         `;
 
         expect(outcomes).toEqual({
@@ -511,6 +512,11 @@ describe.skipIf(Postgres18.socket === null)("Push on PostgreSQL 18", () => {
 
         expect(logged).toHaveLength(8);
         expect(logged.filter(({ row }) => row.includes("MARKER"))).toEqual([]);
+        // Only the arguments it keeps name their spaces, so they can go when the school leaves.
+        expect(logged.map(({ spaces }) => spaces)).toEqual([
+          ...Array.from({ length: 7 }, () => null),
+          `{${lena.notebook}}`,
+        ]);
       }),
     );
 

@@ -1,17 +1,23 @@
 /**
- * A school's exit: the school ended its contract and instructed in Textform whether its data goes
- * back to it before everything is deleted, and when. From `record` on, its codes admit nobody and
- * its members' devices hold the day (`SchoolEnd`), until `cancel` or the deletion starts.
+ * A school's exit: from `record` on, its codes admit nobody and its members' devices hold the day
+ * (`SchoolEnd`), until `cancel`. On the day, `erase` deletes everything that names the school but
+ * its `school_exit` row, the copy of the Löschbestätigung (docs/operations/school-exit.md).
  */
-import { CivilTime, type School, SchoolEnd } from "@stu/core";
-import { SyncWriter } from "@stu/sync/server";
+import { CivilTime, Course, Notebook, School, SchoolEnd } from "@stu/core";
+import { Compaction, SyncWriter } from "@stu/sync/server";
 import * as CliError from "effect/cli/CliError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { AccountLock } from "../account/AccountLock.ts";
+import { Deletion } from "../account/Deletion.ts";
+import { Sessions } from "../auth/Sessions.ts";
 import { DemoSchool } from "../demo/DemoSchool.ts";
+import { Lease } from "../import/Lease.ts";
+import { Database } from "../infra/database/Database.ts";
 import { ProcessingAgreement } from "./ProcessingAgreement.ts";
 import { Schools } from "./Schools.ts";
 
@@ -38,6 +44,38 @@ export interface Instruction {
   readonly by: string;
 }
 
+/**
+ * What the deletion found to delete when it started, as counts only (`school_exit.planned`). A
+ * device may still write to its notebook until its account's turn, so these are the start's.
+ */
+export const Counts = Schema.Struct({
+  /** Accounts at no other school, which go as "Konto löschen" deletes them. */
+  accounts: Schema.Int,
+  /** Accounts kept at another school, which lose this school's notebook, access and memberships. */
+  keptAccounts: Schema.Int,
+  notebooks: Schema.Int,
+  /** Live rows of the notebooks, readable and sealed. */
+  notebookRows: Schema.Int,
+  courses: Schema.Int,
+  /** Live rows of the School and course spaces: the published school data. */
+  schoolRows: Schema.Int,
+  codes: Schema.Int,
+  /** Versions of WebUntis reads in the import's store. */
+  reads: Schema.Int,
+  importRuns: Schema.Int,
+  corpusExports: Schema.Int,
+  /** Kept accounts' command-log entries whose readable arguments go (the legal thread's Q7). */
+  commands: Schema.Int,
+});
+
+export type Counts = typeof Counts.Type;
+
+const decodeCounts = Schema.decodeUnknownEffect(Counts);
+
+const decodeDay = Schema.decodeUnknownEffect(CivilTime.PlainDate);
+
+const encodeCounts = Schema.encodeEffect(Schema.fromJsonString(Counts));
+
 /** An exit on record. */
 export interface Exit {
   readonly choice: Choice;
@@ -47,7 +85,13 @@ export interface Exit {
   readonly endsOn: string;
   readonly recordedBy: string;
   readonly recordedAt: Date;
+  /** The last archive handed back, and its SHA-256. */
+  readonly exportedAt: Date | null;
+  readonly exportSha256: string | null;
   readonly deletingSince: Date | null;
+  readonly planned: Option.Option<Counts>;
+  readonly deletedAt: Date | null;
+  readonly deletedBy: string | null;
 }
 
 /** The demo school's data is invented, and nobody's to hand back or delete. */
@@ -96,14 +140,41 @@ export class Recorded extends Schema.TaggedError<Recorded, { readonly brand: uni
 export const recordOf = Effect.fn("SchoolExit.recordOf")(function* (school: School.Id) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [record] = yield* sql<Exit>`
+  const [record] = yield* sql<Omit<Exit, "planned"> & { readonly planned: unknown }>`
     select choice, avv_signed_on::text as "avvSignedOn", instructed_on::text as "instructedOn",
       ends_on::text as "endsOn", recorded_by as "recordedBy", recorded_at as "recordedAt",
-      deleting_since as "deletingSince"
+      exported_at as "exportedAt", export_sha256 as "exportSha256",
+      deleting_since as "deletingSince", planned, deleted_at as "deletedAt",
+      deleted_by as "deletedBy"
     from school_exit where school_id = ${school}
   `;
 
-  return Option.fromUndefinedOr(record);
+  if (record === undefined) return Option.none<Exit>();
+
+  // Only `erase` writes the counts, so a row whose counts don't decode is a defect.
+  const planned =
+    record.planned === null
+      ? Option.none<Counts>()
+      : Option.some(yield* Effect.orDie(decodeCounts(record.planned)));
+
+  return Option.some<Exit>({ ...record, planned });
+});
+
+/**
+ * The school `text` names for its exit: one with an exit on record, also after the deletion took
+ * its space, or else one with a School space.
+ */
+export const schoolOf = Effect.fn("SchoolExit.schoolOf")(function* (text: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const id = School.Id.makeOption(text);
+
+  if (Option.isSome(id)) {
+    const [recorded] = yield* sql`select 1 from school_exit where school_id = ${id.value}`;
+
+    if (recorded !== undefined) return id.value;
+  }
+
+  return yield* Schools.idOf(text);
 });
 
 /**
@@ -221,3 +292,448 @@ export const cancel = Effect.fn("SchoolExit.cancel")(function* (school: School.I
     }),
   );
 });
+
+/** No exit is on record, so nothing allows the school's deletion. */
+export class NotRecorded extends Schema.TaggedError<
+  NotRecorded,
+  { readonly brand: unique symbol }
+>()("SchoolExit.NotRecorded", { school: Schema.String }) {
+  override get [CliError.userMessage]() {
+    return `${this.school} has no exit on record. Only a recorded exit whose day has come allows the deletion (school exit record).`;
+  }
+}
+
+/** The deletion day hasn't come yet. */
+export class BeforeTheDay extends Schema.TaggedError<
+  BeforeTheDay,
+  { readonly brand: unique symbol }
+>()("SchoolExit.BeforeTheDay", { school: Schema.String, endsOn: Schema.String }) {
+  override get [CliError.userMessage]() {
+    return `${this.school} is deleted on ${this.endsOn}, not before. If the school asks in Textform for an earlier day, record the exit again with that day and --earlier.`;
+  }
+}
+
+/** The school chose to get its data back, and no archive was made yet. */
+export class NotExported extends Schema.TaggedError<
+  NotExported,
+  { readonly brand: unique symbol }
+>()("SchoolExit.NotExported", { school: Schema.String }) {
+  override get [CliError.userMessage]() {
+    return `${this.school} chose to get its data back before the deletion, and no archive was made yet. Make it with school exit export first.`;
+  }
+}
+
+/** Rows still name the school once everything was deleted, so the last step rolled back. */
+export class NotGone extends Schema.TaggedError<NotGone, { readonly brand: unique symbol }>()(
+  "SchoolExit.NotGone",
+  { school: Schema.String, left: Schema.Record(Schema.String, Schema.Int) },
+) {
+  override get [CliError.userMessage]() {
+    const left = Object.entries(this.left)
+      .map(([where, count]) => `${where} ${count}`)
+      .join(", ");
+
+    return `The last step rolled back, because rows still named ${this.school} after it: ${left}. The deletion doesn't know where they live yet. Teach SchoolExit.erase to delete them, then run it again.`;
+  }
+}
+
+/** Under the account's lock, another school keeps the account. */
+class OtherSchool extends Schema.TaggedError<OtherSchool, { readonly brand: unique symbol }>()(
+  "SchoolExit.OtherSchool",
+  {},
+) {}
+
+/** The ids of the school's space and the spaces it parents: courses and notebooks. */
+const spacesOf = (sql: SqlClient.SqlClient, school: School.Id) =>
+  sql`array(select id from space where id = ${school} or parent_id = ${school})`;
+
+/**
+ * Command-log entries `l` that keep a `Mutate`'s readable arguments for one of the school's spaces,
+ * or that may, because they were logged before the log named spaces or by a release before that.
+ */
+const keepsArguments = (sql: SqlClient.SqlClient, school: School.Id) => sql`
+  l.kind = 'Mutate' and l.detail -> 'args' is not null
+  and (l.space_ids is null or l.space_ids && ${spacesOf(sql, school)})
+`;
+
+/** What a deletion of the school finds now. */
+export const count = Effect.fn("SchoolExit.count")(function* (school: School.Id) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [counts] = yield* sql<Counts>`
+    with spaces as (
+      select id, kind from space where id = ${school} or parent_id = ${school}
+    ), admitted as (
+      select a.account_id as account, exists (
+        select 1 from school_access o where o.account_id = a.account_id and o.school_id <> ${school}
+      ) as kept
+      from school_access a where a.school_id = ${school}
+    ), rows as (
+      select s.kind, r.data is not null as readable from sync_row r join spaces s on s.id = r.space_id
+      where r.data is not null or r.ct is not null
+    )
+    select
+      (select count(*) from admitted where not kept)::int as accounts,
+      (select count(*) from admitted where kept)::int as "keptAccounts",
+      (select count(*) from spaces where kind = ${Notebook.Space.name})::int as notebooks,
+      (select count(*) from rows where kind = ${Notebook.Space.name})::int as "notebookRows",
+      (select count(*) from spaces where kind = ${Course.Space.name})::int as courses,
+      (select count(*) from rows where kind <> ${Notebook.Space.name} and readable)::int
+        as "schoolRows",
+      (select count(*) from access_code where school_id = ${school})::int as codes,
+      (select count(*) from source_version where school_id = ${school})::int as reads,
+      (select count(*) from import_run where school_id = ${school})::int as "importRuns",
+      (select count(*) from import_export where school_id = ${school})::int as "corpusExports",
+      (select count(*) from command_log l join sync_client c on c.id = l.client_id
+        where c.account_id in (select account from admitted where kept)
+          and ${keepsArguments(sql, school)})::int as commands
+  `;
+
+  // One aggregate row always comes back.
+  return yield* Effect.orDie(decodeCounts(counts));
+});
+
+/**
+ * Step 1: checks the day and the export, and sets `deleting_since` and the counts once, under the
+ * school's lock, as `record` and `cancel` take it. From the commit on, the exit can't change, and
+ * the import's lease and export refuse the school. Answers the exit as it stands.
+ */
+const begin = Effect.fn("SchoolExit.begin")(function* (school: School.Id) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* DateTime.now;
+
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* Schools.holdSpaces(school, "update");
+
+      const exit = yield* recordOf(school);
+
+      if (Option.isNone(exit)) return yield* NotRecorded.make({ school });
+
+      if (exit.value.deletingSince !== null) return exit.value;
+      const { endsOn, choice, exportedAt } = exit.value;
+      const row = yield* Schools.row(school);
+      const today = School.today(Option.getOrUndefined(row), DateTime.toEpochMillis(now));
+
+      // `record` wrote the day.
+      if (CivilTime.order(today, yield* Effect.orDie(decodeDay(endsOn))) < 0) {
+        return yield* BeforeTheDay.make({ school, endsOn });
+      }
+
+      if (choice === "return" && exportedAt === null) return yield* NotExported.make({ school });
+
+      const planned = yield* count(school);
+      const since = DateTime.toDateUtc(now);
+
+      yield* sql`
+        update school_exit set deleting_since = ${since},
+          planned = ${yield* Effect.orDie(encodeCounts(planned))}::jsonb
+        where school_id = ${school}
+      `;
+
+      yield* Effect.logInfo("A school's deletion started").pipe(
+        Effect.annotateLogs({ school, ...planned }),
+      );
+
+      return { ...exit.value, deletingSince: since, planned: Option.some(planned) };
+    }),
+  );
+});
+
+/**
+ * Step 1's other half, on its own because it waits up to five minutes: pauses the import for good
+ * and waits out a run that still reads. Another owner's pause stops it just as well.
+ */
+const stopImport = (school: School.Id) =>
+  Lease.pause(school, Lease.exitPause).pipe(
+    Effect.catchTags({ "Lease.PausedByOther": () => Effect.void }),
+  );
+
+/** Under the account's lock, fails with `OtherSchool` unless this school is its only one. */
+const onlyAt = (account: string, school: School.Id) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    Effect.flatMap(
+      sql`select 1 from school_access where account_id = ${account} and school_id <> ${school}`,
+      (others) => (others.length === 0 ? Effect.void : OtherSchool.make()),
+    ),
+  );
+
+/**
+ * Step 2 for an account another school keeps, under its lock: it loses its memberships in the
+ * school's spaces and its access, so its devices list them in a pull's `removed`, and its command
+ * log keeps no arguments for them. Its notebook goes with the school's other spaces in step 3.
+ */
+const leave = Effect.fn("SchoolExit.leave")(function* (account: string, school: School.Id) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      // It locks the school's spaces, which a sweep's write holds.
+      yield* Database.waitLonger;
+
+      if (!(yield* AccountLock.hold(account, "update"))) return;
+
+      // Its spaces at the school in id order, as `Deletion` locks them, before its memberships go.
+      yield* sql`
+        select 1 from space
+        where id = any(${spacesOf(sql, school)})
+          and (id in (select space_id from space_member where account_id = ${account})
+            or id in (select notebook_id from school_access where account_id = ${account}))
+        order by id
+        for no key update
+      `;
+
+      // The legal thread's Q7: ids, sizes and hashes may age out, the arguments may not. Deleting
+      // the entries would break the gapless prefix a device's refusals and `Forgotten` rely on.
+      yield* sql`
+        update command_log l
+        set detail = jsonb_build_object('argsBytes', octet_length((l.detail -> 'args')::text))
+        where l.client_id in (select id from sync_client where account_id = ${account})
+          and ${keepsArguments(sql, school)}
+      `;
+
+      yield* sql`
+        delete from space_member
+        where account_id = ${account} and space_id = any(${spacesOf(sql, school)})
+      `;
+
+      yield* sql`delete from school_access where account_id = ${account} and school_id = ${school}`;
+    }),
+  );
+});
+
+/**
+ * Step 2 for one account: deleted as "Konto löschen" deletes it when this school is its only one,
+ * which `Deletion.run` checks again under its lock, or else it leaves the school. A deletion's
+ * ended sessions reach every serving process after the commit, so open connections close at once.
+ */
+const eraseAccount = Effect.fn("SchoolExit.eraseAccount")(function* (
+  account: string,
+  school: School.Id,
+) {
+  const ended = yield* PubSub.unbounded<string>();
+  const heard = yield* PubSub.subscribe(ended);
+
+  const kept = yield* Deletion.run(account, onlyAt(account, school)).pipe(
+    Effect.provideService(Deletion.Ended, ended),
+    Effect.as(false),
+    Effect.catchTags({ "SchoolExit.OtherSchool": () => Effect.as(leave(account, school), true) }),
+  );
+
+  yield* Sessions.notify(yield* PubSub.takeUpTo(heard, Number.POSITIVE_INFINITY));
+
+  return kept;
+}, Effect.scoped);
+
+/** Step 2: every account admitted to the school, one transaction each, in id order. */
+const eraseAccounts = Effect.fn("SchoolExit.eraseAccounts")(function* (school: School.Id) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const next = Effect.map(
+    sql<{ readonly account: string }>`
+      select account_id as account from school_access where school_id = ${school}
+      order by account_id limit 1
+    `,
+    ([row]) => row?.account,
+  );
+
+  const done = { deleted: 0, kept: 0 };
+
+  for (let account = yield* next; account !== undefined; account = yield* next) {
+    done[(yield* eraseAccount(account, school)) ? "kept" : "deleted"]++;
+  }
+
+  yield* Effect.logInfo("A school's accounts were deleted or left it").pipe(
+    Effect.annotateLogs({ school, ...done }),
+  );
+});
+
+/** How many rows still name the school, by where, leaving out its `school_exit` row. */
+const leftOver = Effect.fn("SchoolExit.leftOver")(function* (
+  school: School.Id,
+  spaces: ReadonlyArray<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const tables = yield* sql<{ readonly name: string }>`
+    select table_name as name from information_schema.columns
+    where table_schema = current_schema() and column_name = 'school_id'
+      and table_name <> 'school_exit'
+    order by table_name
+  `;
+
+  const counted = yield* Effect.forEach(
+    tables,
+    ({ name }) =>
+      Effect.map(
+        sql<{ readonly count: number }>`
+          select count(*)::int as count from ${sql(name)} where school_id = ${school}
+        `,
+        ([row]) => [name, row?.count ?? 0] as const,
+      ),
+    { concurrency: 1 },
+  );
+
+  const [named] = yield* sql<{ readonly spaces: number; readonly commands: number }>`
+    select
+      (select count(*) from space where id = ${school} or parent_id = ${school})::int as spaces,
+      (select count(*) from command_log l
+        where l.kind = 'Mutate' and l.detail -> 'args' is not null
+          and l.space_ids && ${spaces}::text[])::int as commands
+  `;
+
+  const all: ReadonlyArray<readonly [string, number]> = [
+    ...counted,
+    ["space", named?.spaces ?? 0],
+    ["command_log", named?.commands ?? 0],
+  ];
+
+  return Object.fromEntries(all.filter(([, each]) => each !== 0));
+});
+
+/**
+ * Step 3, in one transaction, in the lock order of `docs/internals/sign-up-locks.md` and a publish:
+ * the import's row, the school, reservations, codes, then the spaces. The keys from `school_access`,
+ * `access_code`, `processing_agreement` and `space.parent_id` don't cascade, so a row step 2 left
+ * fails a delete, and the check fails on anything else that still names the school.
+ */
+const eraseSchool = Effect.fn("SchoolExit.eraseSchool")(function* (school: School.Id, by: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = DateTime.toDateUtc(yield* DateTime.now);
+
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      // It waits for a sweep that holds the school, as a publish does.
+      yield* Database.waitLonger;
+
+      yield* sql`select 1 from import_school where school_id = ${school} for update`;
+      yield* Schools.holdSpaces(school, "update");
+
+      yield* sql`
+        select 1 from access_reservation
+        where code_id in (select id from access_code where school_id = ${school})
+        order by id
+        for update
+      `;
+
+      yield* sql`select 1 from access_code where school_id = ${school} order by id for update`;
+      // Reservations and sign-ups cascade.
+      yield* sql`delete from access_code where school_id = ${school}`;
+      yield* sql`delete from processing_agreement where school_id = ${school}`;
+      yield* sql`delete from source_version where school_id = ${school}`;
+      yield* sql`delete from import_run where school_id = ${school}`;
+      yield* sql`delete from import_export where school_id = ${school}`;
+      yield* sql`delete from retention_sweep where school_id = ${school}`;
+      yield* sql`delete from import_school where school_id = ${school}`;
+
+      const spaces = (yield* sql<{ readonly id: string }>`
+        select id from space where id = ${school} or parent_id = ${school}
+        order by id
+        for update
+      `).map(({ id }) => id);
+
+      // Rows, memberships and resets cascade, the notebooks' sealed rows and key boxes among them.
+      yield* sql`delete from space where parent_id = ${school}`;
+      yield* sql`delete from space where id = ${school}`;
+
+      const left = yield* leftOver(school, spaces);
+
+      if (Object.keys(left).length > 0) return yield* NotGone.make({ school, left });
+
+      yield* sql`
+        update school_exit set deleted_at = ${now}, deleted_by = ${by} where school_id = ${school}
+      `;
+
+      yield* Effect.logInfo("A school was deleted at its exit, and nothing names it any more").pipe(
+        Effect.annotateLogs({ school, by }),
+      );
+
+      return now;
+    }),
+  );
+});
+
+/**
+ * Deletes everything that names the school once its exit's day has come, as `--confirm` runs it,
+ * and keeps its `school_exit` row with the counts and `deleted_at`. Every step converges, so after
+ * a crash anywhere a second run finishes the job. Answers the exit as it stands afterwards.
+ */
+export const erase = Effect.fn("SchoolExit.erase")(function* (school: School.Id, by: string) {
+  const started = yield* begin(school);
+
+  if (started.deletedAt !== null) return started;
+
+  yield* stopImport(school);
+  yield* eraseAccounts(school);
+  const deletedAt = yield* eraseSchool(school, by);
+
+  return { ...started, deletedAt, deletedBy: by } satisfies Exit;
+});
+
+/** "1 Konto", "2 Konten". */
+const counted = (count: number, one: string, many: string) =>
+  `${count} ${count === 1 ? one : many}`;
+
+/** How long copies outside the database last after the deletion day, in days (Anlage 1). */
+const lasting = { traces: 7, logs: 10, backups: 35 } as const;
+
+/** How many years after the end of its year the record stays, as the letter's copy (§ 257 HGB). */
+export const recordYears = 6;
+
+/**
+ * The Löschbestätigung for the school, in German, once `deleted_at` is set: the dates, the choice,
+ * the counts, the archive's hash and what remains on which clock. Days are `YYYY-MM-DD` in the
+ * zone of Germany, where every school so far is.
+ */
+export const confirmation = (school: School.Id, exit: Exit, deletedAt: Date): string => {
+  const day = School.today(undefined, deletedAt.getTime());
+  const after = (days: number) => CivilTime.format(CivilTime.addDays(day, days));
+  const on = (at: Date) => CivilTime.format(School.today(undefined, at.getTime()));
+
+  const counts = Option.match(exit.planned, {
+    onNone: () => [],
+    onSome: (planned) => [
+      `Bei Beginn der Löschung${exit.deletingSince === null ? "" : ` am ${on(exit.deletingSince)}`} waren das:`,
+      `- ${counted(planned.accounts, "Konto", "Konten")} ohne weitere Schule, mit Anmeldedaten, Schlüsseln, Geräten und Notizbüchern`,
+      `- Zugang, Mitgliedschaften und Notizbuch an dieser Schule bei ${counted(planned.keptAccounts, "Konto, das an einer anderen Schule bleibt", "Konten, die an einer anderen Schule bleiben")}`,
+      `- ${counted(planned.notebooks, "Notizbuch", "Notizbücher")} mit ${counted(planned.notebookRows, "Datensatz", "Datensätzen")}, darunter die Ende-zu-Ende-verschlüsselten Einträge und ihre Schlüssel`,
+      `- ${counted(planned.schoolRows, "Datensatz", "Datensätze")} der Schuldaten, in ${counted(planned.courses, "Kurs", "Kursen")}`,
+      `- ${counted(planned.codes, "Zugangscode", "Zugangscodes")} samt Reservierungen`,
+      `- ${counted(planned.reads, "gespeicherter Abruf", "gespeicherte Abrufe")} aus WebUntis, ${counted(planned.importRuns, "Importlauf", "Importläufe")} und ${counted(planned.corpusExports, "Export", "Exporte")} des Imports`,
+      "- der Eintrag zum Auftragsverarbeitungsvertrag",
+      `- bei ${counted(planned.commands, "Protokolleintrag", "Protokolleinträgen")} bleibender Konten die lesbaren Argumente, etwa die Kurswahl`,
+    ],
+  });
+
+  const archive =
+    exit.exportedAt === null
+      ? []
+      : [
+          "",
+          `Herausgegeben: das Archiv der Schuldaten vom ${on(exit.exportedAt)}, SHA-256 ${exit.exportSha256 ?? "?"}.`,
+        ];
+
+  return [
+    `Löschbestätigung für ${school}`,
+    "",
+    `Auftragsverarbeitungsvertrag: ${exit.avvSignedOn === null ? "keiner" : `unterzeichnet am ${exit.avvSignedOn}`}`,
+    `Weisung der Schule vom ${exit.instructedOn}: ${exit.choice === "return" ? "Herausgabe der Schuldaten, dann Löschung" : "Löschung"}`,
+    `Löschtag laut Weisung: ${exit.endsOn}`,
+    `Gelöscht am ${CivilTime.format(day)} (${deletedAt.toISOString()}), durch ${exit.deletedBy ?? "?"}`,
+    ...archive,
+    "",
+    "Gelöscht wurden alle Daten, die wir im Auftrag der Schule verarbeitet haben.",
+    ...counts,
+    "",
+    "Danach geprüft: Keine Tabelle und kein Datenbereich nennt die Schule noch, außer diesem Nachweis, und kein Protokolleintrag hält noch lesbare Argumente für ihre Bereiche.",
+    "",
+    "Was danach bleibt, und bis wann:",
+    `- Traces bis ${after(lasting.traces)}`,
+    `- Logs bis ${after(lasting.logs)}, mit Kennungen und Zahlen, ohne Inhalte`,
+    `- Protokolleinträge bleibender Konten mit Kennungen, Größen und Prüfsummen, ohne Argumente: ${Compaction.commandDays} Tage nach ihrer Verarbeitung, also bis spätestens ${after(Compaction.commandDays)}`,
+    `- Sicherungen bis ${after(lasting.backups)}`,
+    "- die Protokolle des Mail-Anbieters über frühere Mails an Konten, nach dessen Aufbewahrungsfrist",
+    "- Kopien auf den Geräten der Schülerinnen und Schüler, die nicht in unserem Besitz sind",
+    `- dieser Nachweis, mit Daten und Zahlen und ohne Daten über Schülerinnen und Schüler, bis ${day.year + recordYears}-12-31`,
+  ].join("\n");
+};

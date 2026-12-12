@@ -2,7 +2,6 @@ import { describe, expect, layer } from "@effect/vitest";
 import { School, Studienbuch } from "@stu/core";
 import { SyncServer } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
-import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -11,7 +10,6 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlError from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 import { Database } from "../infra/database/Database.ts";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
@@ -68,36 +66,6 @@ const atOnce = <A, E, R, B, E2, R2>(
 
     return [yield* Fiber.join(one), yield* Fiber.join(other)] as const;
   });
-
-/**
- * Holds `held` in a transaction of its own, starts `first`, which waits for it, then `second`,
- * which waits for it or for `first`, then lets both go, so each has taken its first locks before
- * either takes the rest.
- */
-const behind = <A, E, R, B, E2, R2>(
-  held: Effect.Effect<unknown, SqlError.SqlError, SqlClient.SqlClient>,
-  first: Effect.Effect<A, E, R>,
-  second: Effect.Effect<B, E2, R2>,
-) =>
-  Effect.gen(function* () {
-    const { release } = yield* DatabaseTesting.holding(held);
-    const one = yield* Effect.forkChild(Effect.exit(first));
-    yield* DatabaseTesting.waiting(1);
-    const other = yield* Effect.forkChild(Effect.exit(second));
-    yield* DatabaseTesting.waiting(2);
-    yield* release;
-
-    return [yield* Fiber.join(one), yield* Fiber.join(other)] as const;
-  });
-
-/** What an attempt answered, or why it failed, such as the database's `DeadlockError`. */
-const settled = <A, E extends { readonly _tag: string }>(exit: Exit.Exit<A, E>) =>
-  Exit.isSuccess(exit)
-    ? exit.value
-    : Option.match(Exit.findErrorOption(exit), {
-        onNone: () => Cause.pretty(exit.cause),
-        onSome: (error) => (SqlError.isSqlError(error) ? error.reason._tag : error._tag),
-      });
 
 /** The code's row, as `lockHeld` takes it after the reservation's. */
 const codeRow = (code: string) =>
@@ -373,15 +341,15 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
 
         // Each has taken its account before the first spends the use, which clears the
         // passwords of every sign-up with the reservation, the second's among them.
-        const [one, other] = yield* behind(
+        const [one, other] = yield* DatabaseTesting.behind(
           codeRow(minted.id),
           AccessCodes.admitConfirmed("lena", Option.some(token)),
           AccessCodes.admitConfirmed("lena-2", Option.some(token)),
         );
 
         expect({
-          one: settled(Exit.map(one, Option.isSome)),
-          other: settled(other),
+          one: DatabaseTesting.settled(Exit.map(one, Option.isSome)),
+          other: DatabaseTesting.settled(other),
           lena: (yield* SchoolTesting.memberships("lena")).filter((line) =>
             line.startsWith("school"),
           ),
@@ -419,14 +387,17 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
 
         // Both have taken their sign-ups and codes when their admissions wait. Each then spends
         // its use, which clears the password of the other's sign-up with that reservation.
-        const [kai, pia] = yield* behind(
+        const [kai, pia] = yield* DatabaseTesting.behind(
           Effect.flatMap(SqlClient.SqlClient, (sql) => sql`lock table school_access in share mode`),
           AccessCodes.admitConfirmed("kai", Option.some(phone.token)),
           AccessCodes.admitConfirmed("pia", Option.some(tablet.token)),
         );
 
         expect({
-          admitted: [settled(Exit.map(kai, Option.isSome)), settled(Exit.map(pia, Option.isSome))],
+          admitted: [
+            DatabaseTesting.settled(Exit.map(kai, Option.isSome)),
+            DatabaseTesting.settled(Exit.map(pia, Option.isSome)),
+          ],
           stored: [yield* uses(once.id), yield* uses(twice.id)],
         }).toEqual({
           admitted: [true, true],
@@ -450,15 +421,15 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
 
           // The card's sign-up holds the reservation by the time the confirmation has taken the
           // address's sign-up, whose password spending the use clears.
-          const [card, confirmed] = yield* behind(
+          const [card, confirmed] = yield* DatabaseTesting.behind(
             codeRow(minted.id),
             AccessCodes.takeUse(token),
             AccessCodes.admitConfirmed("jan", Option.some(token)),
           );
 
           expect({
-            card: settled(card),
-            confirmed: settled(confirmed),
+            card: DatabaseTesting.settled(card),
+            confirmed: DatabaseTesting.settled(confirmed),
             jan: yield* SchoolTesting.memberships("jan"),
             stored: yield* uses(minted.id),
           }).toEqual({
@@ -484,7 +455,7 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
         yield* signUp("ivo", token);
 
         // The second starts while the first holds what it took.
-        const [first, second] = yield* behind(
+        const [first, second] = yield* DatabaseTesting.behind(
           codeRow(minted.id),
           AccessCodes.admitConfirmed("ivo", Option.some(token)),
           AccessCodes.admitConfirmed("ivo", Option.some(token)),
@@ -492,8 +463,8 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
 
         expect({
           admitted: [
-            settled(Exit.map(first, Option.isSome)),
-            settled(Exit.map(second, Option.isSome)),
+            DatabaseTesting.settled(Exit.map(first, Option.isSome)),
+            DatabaseTesting.settled(Exit.map(second, Option.isSome)),
           ],
           ivo: yield* SchoolTesting.memberships("ivo"),
           stored: yield* uses(minted.id),
