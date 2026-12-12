@@ -142,6 +142,8 @@ interface Fence {
    * command up to it.
    */
   counted: number | null;
+  /** The pass follows the pull a `ClientUnknown` asked for: a command refused alone is another's. */
+  confirms: boolean;
   /**
    * Commands per push. Halved after `ClientUnknown`, to find the first another copy's id holds, and
    * doubled after each answer, as the device's own commands follow.
@@ -338,7 +340,8 @@ export const make = (device: Device) => {
 
         // A server that counts no more commands than the device made shows no copy after all.
         return fence.copied === null ||
-          (fence.counted !== null && fence.counted <= meta.lastMutationId)
+          fence.counted === null ||
+          fence.counted <= meta.lastMutationId
           ? "done"
           : "renumber-after-pull";
       }
@@ -392,10 +395,11 @@ export const make = (device: Device) => {
             }
 
             // So may those after it, and this one, if a push of it arrived altered. The pull
-            // tells how far the server counts, and the next pass compares every one up to there.
+            // tells how far the server counts, and the next pass compares this one and every
+            // one after it up to there.
             doubt = meta.clientId;
 
-            if (fence.counted === null) {
+            if (!fence.confirms) {
               fence.copied = fence.pushedUpTo;
 
               return "compare-after-pull";
@@ -722,6 +726,7 @@ export const make = (device: Device) => {
         copied: doubt === clientId ? settledMutationId : null,
         others: [],
         counted,
+        confirms: counted !== null,
         limit: pushBatch,
       };
 

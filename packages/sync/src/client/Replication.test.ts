@@ -1121,6 +1121,53 @@ describe("SyncClient.replicate client ids", () => {
     ),
   );
 
+  it.effect("an altered push after a batch the server answered gets a second look too", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* enrolled;
+        const made = Replication.pushBatch + 1;
+
+        for (let index = 0; index < made; index++) yield* choose(index % 2 === 0 ? "ma" : "de");
+        const { clientId } = yield* Outbox.meta;
+        const server = Scripted.logged();
+
+        // The server applied every one, and the device lost the answers. The push of the last
+        // one alone, after a full batch the server answered, arrives altered once.
+        for (const command of yield* sent) {
+          server.hold(clientId, {
+            command,
+            outcome: Protocol.Applied.make({ mutationId: command.mutationId }),
+          });
+        }
+
+        let altered = false;
+
+        const remote: Replication.Remote = {
+          ...server.remote,
+          push: (request) => {
+            if (altered || request.commands[0]?.mutationId !== made) {
+              return server.remote.push(request);
+            }
+
+            altered = true;
+
+            return server.remote.push({
+              ...request,
+              commands: request.commands.map((command) =>
+                command._tag === "Mutate" ? { ...command, args: forged } : command,
+              ),
+            });
+          },
+        };
+
+        expect(yield* sync.replicate(remote), driver).toBe("idle");
+        expect(server.applied(), driver).toHaveLength(made);
+        expect((yield* Outbox.meta).clientId, driver).toBe(clientId);
+      }),
+    ),
+  );
+
   it.effect(
     "a command the server holds as another's goes again, however the rounds after its refusal end",
     () => {
