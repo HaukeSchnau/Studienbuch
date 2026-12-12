@@ -122,6 +122,9 @@ catalog:
   # `bundledNativeModules.json`. babel-preset-expo adds the worklets plugin once it resolves.
   react-native-reanimated: 4.7.1
   react-native-worklets: 0.13.0
+  # Gestures, which links natively through expo-router's drawer (react-native-drawer-layout's peer),
+  # at the version Expo 58.1.2 names in `bundledNativeModules.json`. No app code imports it.
+  react-native-gesture-handler: 3.3.0
   # Better Auth's placeholder address and its transactions for our own sign-in routes, at the
   # version Better Auth itself depends on, so both share one instance.
   "@better-auth/core": 1.7.14
@@ -143,6 +146,7 @@ overrides:
   "@electric-sql/pglite@*": "catalog:"
   # A native module links once, so Expo's own optional peer gets the app's version too.
   react-native-worklets@*: "catalog:"
+  react-native-gesture-handler@*: "catalog:"
 
 peerDependencyRules:
   allowedVersions:
