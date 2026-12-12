@@ -4,7 +4,6 @@
  * `--confirm`, remove, lock and unlock only say what they would do. They print ids, the operator's
  * tag and counts, nothing else.
  */
-import { CryptoSuite } from "@stu/e2ee";
 import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
@@ -109,21 +108,6 @@ const lock = Effect.fn("LockoutsCommand.lock")(function* (options: {
   );
 });
 
-/** Whether the account can sign in with `only`, as `accounts show` lists its ways in. */
-const canSignInWith = Effect.fn("LockoutsCommand.canSignInWith")(
-  function* (account: AccountLookup.Account, only: typeof Lockouts.Only.Type) {
-    const { password, ways } = yield* AccountReport.of(account);
-
-    if (only === "card") return ways.card?.signsIn === true;
-
-    if (only === "password") return password;
-
-    return ways.passkeys.some(({ id }) => only === `passkey:${id}`);
-  },
-  // Reading the key state tells a passkey link an empty PRF output made from the others.
-  Effect.provide(CryptoSuite.layer),
-);
-
 const unlock = Effect.fn("LockoutsCommand.unlock")(function* (options: {
   readonly account: string;
   readonly only: Option.Option<typeof Lockouts.Only.Type>;
@@ -135,7 +119,10 @@ const unlock = Effect.fn("LockoutsCommand.unlock")(function* (options: {
 
   if (Option.isNone(lockout)) return yield* Console.log(`${account} isn't locked.`);
 
-  if (Option.isSome(options.only) && !(yield* canSignInWith(found, options.only.value))) {
+  if (
+    Option.isSome(options.only) &&
+    !(yield* AccountReport.signsInWith(found, options.only.value))
+  ) {
     return yield* NotItsWay.make({ account, only: options.only.value });
   }
 

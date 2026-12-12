@@ -60,6 +60,32 @@ export const errors = {
     "Dev.UnknownSchool": "audited",
     "Dev.DemoAccount": "audited",
   },
+  "Dev.lock": {
+    "Dev.Unavailable": { pr: 420, oldClients: "Never sent: they don't call `Dev.lock`." },
+    "Dev.SignedOut": { pr: 420, oldClients: "Never sent: they don't call `Dev.lock`." },
+    "Dev.Persona": { pr: 420, oldClients: "Never sent: they don't call `Dev.lock`." },
+  },
+  "Dev.unlock": {
+    "Dev.Unavailable": { pr: 420, oldClients: "Never sent: they don't call `Dev.unlock`." },
+    "Dev.SignedOut": { pr: 420, oldClients: "Never sent: they don't call `Dev.unlock`." },
+    "Dev.NotLocked": { pr: 420, oldClients: "Never sent: they don't call `Dev.unlock`." },
+    "Dev.NotItsWay": { pr: 420, oldClients: "Never sent: they don't call `Dev.unlock`." },
+  },
+  "Dev.recordExit": {
+    "Dev.Unavailable": { pr: 420, oldClients: "Never sent: they don't call `Dev.recordExit`." },
+    "Dev.SignedOut": { pr: 420, oldClients: "Never sent: they don't call `Dev.recordExit`." },
+    "Dev.UnknownSchool": { pr: 420, oldClients: "Never sent: they don't call `Dev.recordExit`." },
+  },
+  "Dev.cancelExit": {
+    "Dev.Unavailable": { pr: 420, oldClients: "Never sent: they don't call `Dev.cancelExit`." },
+    "Dev.SignedOut": { pr: 420, oldClients: "Never sent: they don't call `Dev.cancelExit`." },
+    "Dev.UnknownSchool": { pr: 420, oldClients: "Never sent: they don't call `Dev.cancelExit`." },
+  },
+  "Dev.deleteSchool": {
+    "Dev.Unavailable": { pr: 420, oldClients: "Never sent: they don't call `Dev.deleteSchool`." },
+    "Dev.SignedOut": { pr: 420, oldClients: "Never sent: they don't call `Dev.deleteSchool`." },
+    "Dev.UnknownSchool": { pr: 420, oldClients: "Never sent: they don't call `Dev.deleteSchool`." },
+  },
   "Demo.signIn": {
     "Demo.Unavailable": "audited",
     "Demo.NotSeeded": "audited",

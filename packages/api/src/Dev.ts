@@ -2,9 +2,10 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
 
-// Shortcuts for the Sync Lab and E2E runs: a fresh school, and the caller's admission to it or to the
-// demo school. Every server has them, and only development and preview servers answer, to a
-// signed-in account. Ids are plain strings, so the console's bundle stays free of the domain.
+// Shortcuts for the Sync Lab and E2E runs: a fresh school, the caller's admission to it or to the
+// demo school, and the console's lock and school exit for the accounts and schools the runs make.
+// Every server has them, and only development and preview servers answer, to a signed-in account.
+// Ids are plain strings, so the console's bundle stays free of the domain.
 
 export * as Dev from "./Dev.ts";
 
@@ -30,6 +31,14 @@ export class Admission extends Schema.Class<Admission, { readonly brand: unique 
   notebook: Schema.String,
 }) {}
 
+/** The caller's account, which `Dev.lock` locked. */
+export class Locked extends Schema.Class<Locked, { readonly brand: unique symbol }>("Dev.Locked")({
+  account: Schema.String,
+}) {}
+
+/** A way in `Dev.unlock` may admit alone, as `accounts unlock --only` does. */
+export const Way = Schema.Literals(["card", "password"]);
+
 /** The server is no development or preview server. */
 export class Unavailable extends Schema.TaggedError<
   Unavailable,
@@ -46,6 +55,24 @@ export class UnknownSchool extends Schema.TaggedError<
   UnknownSchool,
   { readonly brand: unique symbol }
 >()("Dev.UnknownSchool", { school: Schema.String }) {}
+
+/** The account has no lock that `Dev.lock` made. An operator's lock stays the operator's. */
+export class NotLocked extends Schema.TaggedError<NotLocked, { readonly brand: unique symbol }>()(
+  "Dev.NotLocked",
+  {},
+) {}
+
+/** The account can't sign in the way `Dev.unlock` names, so nothing changed. */
+export class NotItsWay extends Schema.TaggedError<NotItsWay, { readonly brand: unique symbol }>()(
+  "Dev.NotItsWay",
+  {},
+) {}
+
+/** The caller signed in as a demo persona, whose lock would stop every other run. */
+export class Persona extends Schema.TaggedError<Persona, { readonly brand: unique symbol }>()(
+  "Dev.Persona",
+  {},
+) {}
 
 /** The caller signed in as a demo persona, which gets into the demo school only. */
 export class DemoAccount extends Schema.TaggedError<
@@ -76,5 +103,42 @@ export const Rpcs = RpcGroup.make(
   Rpc.make("Dev.admitToDemoSchool", {
     success: Admission,
     error: Schema.Union([Unavailable, SignedOut, UnknownSchool, DemoAccount]),
+  }),
+  /**
+   * Locks the caller's account as `accounts lock` does, which ends the session this call came in
+   * with. Answers the account, which `Dev.unlock` then takes from another session.
+   */
+  Rpc.make("Dev.lock", {
+    success: Locked,
+    error: Schema.Union([Unavailable, SignedOut, Persona]),
+  }),
+  /**
+   * Ends a lock `Dev.lock` made, as `accounts unlock` does, or with `only` admits that way in
+   * alone. Any signed-in caller may ask, since the locked account has no session left.
+   */
+  Rpc.make("Dev.unlock", {
+    payload: { account: Schema.String, only: Schema.optional(Way) },
+    error: Schema.Union([Unavailable, SignedOut, NotLocked, NotItsWay]),
+  }),
+  /**
+   * Records the exit of a school `Dev.createSchool` made, as `school exit record` does, with the
+   * deletion due today at the school. `UnknownSchool` for every other school.
+   */
+  Rpc.make("Dev.recordExit", {
+    payload: { school: Schema.String },
+    error: Schema.Union([Unavailable, SignedOut, UnknownSchool]),
+  }),
+  /** Takes back the exit of a school `Dev.createSchool` made, as `school exit cancel` does. */
+  Rpc.make("Dev.cancelExit", {
+    payload: { school: Schema.String },
+    error: Schema.Union([Unavailable, SignedOut, UnknownSchool]),
+  }),
+  /**
+   * Deletes a school `Dev.createSchool` made as `school exit delete --confirm` does, after
+   * recording its exit due today as `Dev.recordExit` does, replacing any on record.
+   */
+  Rpc.make("Dev.deleteSchool", {
+    payload: { school: Schema.String },
+    error: Schema.Union([Unavailable, SignedOut, UnknownSchool]),
   }),
 );
