@@ -96,7 +96,7 @@ const runLines = (runs: ReadonlyArray<SchoolExport.AccountsRun>) =>
     ? ["  account data handed over: never"]
     : runs.map(
         ({ at, by, sha256, instruction }) =>
-          `  account data handed over: ${at} by ${by}, SHA-256 ${sha256}, ${instruction === null ? "without addresses" : `with addresses, on the school's instruction ${instruction}`}`,
+          `  account data handed over: ${at.toISOString()} by ${by}, SHA-256 ${sha256}, ${instruction === null ? "without addresses" : `with addresses, on the school's instruction ${instruction}`}`,
       );
 
 /** The exit on record, one field a line. */

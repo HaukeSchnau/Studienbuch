@@ -1,7 +1,8 @@
 /**
  * A school's exit: from `record` on, its codes admit nobody and its members' devices hold the day
  * (`SchoolEnd`), until `cancel`. On the day, `erase` deletes everything that names the school but
- * its `school_exit` row, the copy of the Löschbestätigung (docs/operations/school-exit.md).
+ * its `school_exit` row, the copy of the Löschbestätigung, and the record of account hand-overs
+ * (docs/operations/school-exit.md).
  */
 import { CivilTime, Course, Notebook, School, SchoolEnd } from "@stu/core";
 import { Compaction, SyncWriter } from "@stu/sync/server";
@@ -613,8 +614,9 @@ const eraseAccounts = Effect.fn("SchoolExit.eraseAccounts")(function* (school: S
 });
 
 /**
- * How many rows still name the school, by where, leaving out its `school_exit` row, with the
- * accounts its codes made that step 2 left, as counted before the codes went.
+ * How many rows still name the school, by where, leaving out its `school_exit` row and the
+ * account hand-overs (`account_handover`), which outlive it, with the accounts its codes made that
+ * step 2 left, as counted before the codes went.
  */
 const leftOver = Effect.fn("SchoolExit.leftOver")(function* (
   school: School.Id,
@@ -626,7 +628,7 @@ const leftOver = Effect.fn("SchoolExit.leftOver")(function* (
   const tables = yield* sql<{ readonly name: string }>`
     select table_name as name from information_schema.columns
     where table_schema = current_schema() and column_name = 'school_id'
-      and table_name <> 'school_exit'
+      and table_name not in ('school_exit', 'account_handover')
     order by table_name
   `;
 

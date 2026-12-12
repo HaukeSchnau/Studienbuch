@@ -303,17 +303,14 @@ export const AccountsManifest = Schema.Struct({
   addresses: Schema.Boolean,
 });
 
-/** A run of the accounts export, as the school's exit keeps every one. */
-export const AccountsRun = Schema.Struct({
-  /** ISO 8601 in UTC. */
-  at: Schema.String,
-  by: Schema.String,
-  sha256: Schema.String,
+/** A run of the accounts export, as `account_handover` keeps every one. */
+export interface AccountsRun {
+  readonly at: Date;
+  readonly by: string;
+  readonly sha256: string;
   /** The reference of the school's written instruction naming the addresses; null without them. */
-  instruction: Schema.NullOr(Schema.String),
-});
-
-export type AccountsRun = typeof AccountsRun.Type;
+  readonly instruction: string | null;
+}
 
 /** The school's account data went out before, and only a lost file makes another run. */
 export class HandedOver extends Schema.TaggedError<HandedOver, { readonly brand: unique symbol }>()(
@@ -325,10 +322,24 @@ export class HandedOver extends Schema.TaggedError<HandedOver, { readonly brand:
   }
 }
 
+/**
+ * A file or archive past ZIP's 32-bit sizes and offsets, which only ZIP64 holds and fflate doesn't
+ * write. Failing keeps a corrupt archive from counting as the one run.
+ */
+export class TooLarge extends Schema.TaggedError<TooLarge, { readonly brand: unique symbol }>()(
+  "SchoolExport.TooLarge",
+  { what: Schema.String },
+) {
+  override get [CliError.userMessage]() {
+    return `${this.what} passed the 4 GiB a ZIP without ZIP64 holds, so the archive would be corrupt. Nothing was recorded; the export needs ZIP64 first.`;
+  }
+}
+
+/** The largest size or offset a ZIP without ZIP64 holds. */
+const zipLimit = 2 ** 32 - 1;
+
 const encodeAccount = Schema.encodeEffect(Schema.fromJsonString(AccountLine));
 const encodeSealed = Schema.encodeEffect(Schema.fromJsonString(SealedLine));
-const encodeRun = Schema.encodeEffect(Schema.fromJsonString(AccountsRun));
-const decodeRuns = Schema.decodeUnknownEffect(Schema.Array(AccountsRun));
 
 /** `lines.schema.json`: the JSON Schema of the two files whose lines are no table's rows. */
 const linesSchemaJson = `${JSON.stringify(
@@ -340,16 +351,14 @@ const linesSchemaJson = `${JSON.stringify(
   2,
 )}\n`;
 
-/** Every run of the school's accounts export, oldest first; none without an exit on record. */
+/** Every run of the school's accounts export, oldest first, also after a cancelled exit. */
 export const accountRuns = Effect.fn("SchoolExport.accountRuns")(function* (school: School.Id) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [row] = yield* sql<{ readonly runs: unknown }>`
-    select accounts_exports as runs from school_exit where school_id = ${school}
+  return yield* sql<AccountsRun>`
+    select at, by, sha256, instruction from account_handover where school_id = ${school}
+    order by at
   `;
-
-  // Only `handOverAccounts` writes the runs, so a list that doesn't decode is a defect.
-  return row === undefined ? [] : yield* Effect.orDie(decodeRuns(row.runs));
 });
 
 /**
@@ -445,11 +454,12 @@ const streamedZip = <E, R, RC>(
   closing: (
     written: ReadonlyArray<typeof Entry.Type>,
   ) => Effect.Effect<ReadonlyArray<File>, never, RC>,
-): Stream.Stream<Uint8Array, E, R | RC> =>
+): Stream.Stream<Uint8Array, E | TooLarge, R | RC> =>
   Stream.suspend(() => {
     const out: Array<Uint8Array> = [];
     const failures: Array<Error> = [];
     const written: Array<typeof Entry.Type> = [];
+    const archive = { bytes: 0 };
 
     const zip = new Zip((error, chunk) => {
       if (error === null) out.push(chunk);
@@ -460,7 +470,14 @@ const streamedZip = <E, R, RC>(
     const taken = Effect.suspend(() => {
       const [failure] = failures;
 
-      return failure === undefined ? Effect.succeed(out.splice(0)) : Effect.die(failure);
+      if (failure !== undefined) return Effect.die(failure);
+
+      const chunks = out.splice(0);
+      archive.bytes += chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+
+      return archive.bytes > zipLimit
+        ? TooLarge.make({ what: "The archive" })
+        : Effect.succeed(chunks);
     });
 
     const pushed = (file: ZipDeflate, bytes: Uint8Array, final: boolean) =>
@@ -481,7 +498,7 @@ const streamedZip = <E, R, RC>(
       Stream.suspend(() => {
         const file = open(path);
         const hash = NodeCrypto.createHash("sha256");
-        const count = { rows: 0 };
+        const count = { rows: 0, bytes: 0 };
 
         return lines.pipe(
           Stream.chunks,
@@ -489,8 +506,11 @@ const streamedZip = <E, R, RC>(
             const bytes = utf8(chunk.map((line) => `${line}\n`).join(""));
             hash.update(bytes);
             count.rows += chunk.length;
+            count.bytes += bytes.length;
 
-            return pushed(file, bytes, false);
+            return count.bytes > zipLimit
+              ? TooLarge.make({ what: path })
+              : pushed(file, bytes, false);
           }),
           Stream.concat(
             Stream.fromEffect(
@@ -668,7 +688,7 @@ export const handOverAccounts = Effect.fn("SchoolExport.handOverAccounts")(funct
       const last = Arr.last(yield* accountRuns(school));
 
       if (Option.isSome(last) && !options.again) {
-        return yield* HandedOver.make({ school, at: last.value.at });
+        return yield* HandedOver.make({ school, at: last.value.at.toISOString() });
       }
 
       const archive = NodeCrypto.createHash("sha256");
@@ -685,16 +705,15 @@ export const handOverAccounts = Effect.fn("SchoolExport.handOverAccounts")(funct
       );
 
       const run = {
-        at: exportedAt.toISOString(),
+        at: exportedAt,
         by: options.by,
         sha256: archive.digest("hex"),
         instruction: Option.getOrNull(options.addresses),
       } satisfies AccountsRun;
 
       yield* sql`
-        update school_exit
-        set accounts_exports = accounts_exports || jsonb_build_array(${yield* Effect.orDie(encodeRun(run))}::jsonb)
-        where school_id = ${school}
+        insert into account_handover (school_id, at, by, sha256, instruction)
+        values (${school}, ${run.at}, ${run.by}, ${run.sha256}, ${run.instruction})
       `;
 
       return { ...run, bytes: size.bytes };

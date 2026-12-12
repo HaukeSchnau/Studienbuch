@@ -23,6 +23,7 @@ import { Access } from "./Access.ts";
 import { AccessCodes } from "./AccessCodes.ts";
 import { ProcessingAgreement } from "./ProcessingAgreement.ts";
 import { SchoolCommand } from "./SchoolCommand.ts";
+import { SchoolExit } from "./SchoolExit.ts";
 import { SchoolExitTesting } from "./SchoolExitTesting.ts";
 import { SchoolExport } from "./SchoolExport.ts";
 import { SchoolTesting } from "./SchoolTesting.ts";
@@ -602,7 +603,10 @@ describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () 
             // Each live sealed row of the school's notebooks once; `ct` decodes to the stored bytes.
             sealed: sealed.map(({ ct, ...line }) => ({ ...line, ct: Buffer.from(ct, "base64") })),
             schema: text(files["schema.json"]),
-            runs: yield* SchoolExport.accountRuns(school),
+            runs: (yield* SchoolExport.accountRuns(school)).map(({ at, ...run }) => ({
+              ...run,
+              at: at.toISOString(),
+            })),
           }).toEqual({
             failed: undefined,
             paths: [
@@ -708,6 +712,11 @@ describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () 
             instruction,
           ]);
 
+          // A cancelled exit keeps the hand-overs, so a school that leaves later needs --again.
+          yield* SchoolExit.cancel(school);
+          yield* SchoolExitTesting.record(school);
+          const afterCancel = yield* exportedAccounts(school);
+
           const contents = (bytes: Uint8Array) =>
             Effect.gen(function* () {
               const files = unzipSync(bytes);
@@ -723,7 +732,9 @@ describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () 
 
           expect({
             broken: broken._tag,
-            failed: [first, twice, unnamed, blank, alone, again].map(({ failed }) => failed),
+            failed: [first, twice, unnamed, blank, alone, again, afterCancel].map(
+              ({ failed }) => failed,
+            ),
             // A refused run writes nothing.
             written: [twice, unnamed, blank, alone].map(({ bytes }) => bytes.length),
             first: yield* contents(first.bytes),
@@ -742,6 +753,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () 
               "SchoolCommand.Addresses",
               "SchoolCommand.Addresses",
               undefined,
+              "SchoolExport.HandedOver",
             ],
             written: [0, 0, 0, 0],
             first: {

@@ -131,9 +131,10 @@ ssh srv-2 sudo -n fleet console studienbuch-beta school exit export-accounts \
   records, then add `--with-emails --instruction <reference>`. The reference names the letter,
   such as its date and file number, never an address: it lands in srv-2's journal through sudo,
   and the exit records it. An account without an address gets `"address": null`.
-- **Once:** the exit records each run with its time, operator, SHA-256 and instruction, and a
-  second run refuses. Only if the school lost the file, run it again with `--again`, which the
-  exit records too. `school exit show` and the deletion's dry run list every run.
+- **Once:** each run is recorded with its time, operator, SHA-256 and instruction, and a second
+  run refuses. Only if the school lost the file, run it again with `--again`, which is recorded
+  too. The record outlives a cancelled exit and the deletion, so a school that stays and leaves
+  later still needs `--again`. `school exit show` and the deletion's dry run list every run.
 - **Tell the pupils first:** the archive's README tells the school to inform its pupils before it
   uses the data, and the legal thread's pack says the same.
 
@@ -211,7 +212,8 @@ A school that never signed an AVV gets no letter: `show` says so, because the le
 deletion under the AVV's Ziffer 9. Ask the legal thread what to send it.
 
 The school's `school_exit` row stays as the record: the school's name, the dates, the choice, the
-operators, the archive's hash and the counts, and no data about any student.
+operators, the archive's hash and the counts, and no data about any student. So do the rows of
+`account_handover` for each account-data run of step 2b.
 
 ## After the deletion day
 
