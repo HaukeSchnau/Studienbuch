@@ -1,6 +1,10 @@
-/** Dates in German words, as the screens write them: "Mittwoch", "Mi", "Mittwoch, 11. November". */
-import type { CivilTime } from "@stu/core";
+/**
+ * Dates and times as German text, the one place the app, the landing page and the server's letters
+ * and mails write them: "Mittwoch", "01.09.2026", "3. Dezember 2025", "08:00". An instant becomes
+ * a date and a time of day in a zone through `School.now` first.
+ */
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
+import type { CivilTime } from "./CivilTime.ts";
 
 export * as DateText from "./DateText.ts";
 
@@ -34,19 +38,29 @@ export const shortWeekday = (date: CivilTime.PlainDate) =>
 /** "November" */
 export const month = (date: CivilTime.PlainDate) => months[date.month - 1] ?? "";
 
+/** "9.11.2027" */
+export const dayMonthYear = (date: CivilTime.PlainDate) =>
+  `${String(date.day)}.${String(date.month)}.${String(date.year)}`;
+
 /** "9.11.", or "9.11.2027" in another year than `today`'s. */
 export const dayMonth = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
-  `${String(date.day)}.${String(date.month)}.${date.year === today.year ? "" : String(date.year)}`;
+  date.year === today.year ? `${String(date.day)}.${String(date.month)}.` : dayMonthYear(date);
+
+const twoDigits = (value: number) => String(value).padStart(2, "0");
+
+/** "01.09.2026", as a letter or a form dates a day. */
+export const numeric = (date: CivilTime.PlainDate) =>
+  `${twoDigits(date.day)}.${twoDigits(date.month)}.${String(date.year)}`;
 
 /** "Mo, 9.11." */
 export const short = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
   `${shortWeekday(date)}, ${dayMonth(date, today)}`;
 
-/** A time of day as a lesson's `start` counts it, such as "08:00". */
+/** A time of day as {@link CivilTime.TimeOfDay} counts it, such as "08:00". Seconds drop. */
 export const time = (millis: number) => {
   const minutes = Math.floor(millis / 60_000);
 
-  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  return `${twoDigits(Math.floor(minutes / 60))}:${twoDigits(minutes % 60)}`;
 };
 
 /** "08:00–09:30" */

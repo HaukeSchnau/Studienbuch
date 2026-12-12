@@ -1,6 +1,12 @@
-import { CivilTime, CourseHistory, type GradeRules, type Lesson, type School } from "@stu/core";
+import {
+  CivilTime,
+  CourseHistory,
+  DateText,
+  type GradeRules,
+  type Lesson,
+  type School,
+} from "@stu/core";
 import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
-import { DateText } from "@stu/domain-ui/calendar/DateText";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";

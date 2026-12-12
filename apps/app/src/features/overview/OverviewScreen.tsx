@@ -1,5 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { DateText } from "@stu/domain-ui/calendar/DateText";
+import { DateText } from "@stu/core";
 import { HomeworkPanel } from "@stu/domain-ui/homework/HomeworkPanel";
 import { AgendaCard } from "@stu/domain-ui/timetable/AgendaCard";
 import { Arrive } from "@stu/ui/Arrive";

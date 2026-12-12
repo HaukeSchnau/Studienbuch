@@ -2,7 +2,7 @@ import { passkey } from "@better-auth/passkey";
 import { Accounts } from "@stu/api/Accounts";
 import { Keys } from "@stu/api/Keys";
 import { Access } from "@stu/api/Access";
-import { Studienbuch } from "@stu/core";
+import { DateText, School, Studienbuch } from "@stu/core";
 import { Ports, type Spaces, SyncServer, type SyncWriter } from "@stu/sync/server";
 import { System } from "@stu/api/System";
 import { type AuthContext, type BetterAuthOptions, betterAuth } from "better-auth";
@@ -654,13 +654,7 @@ const notJson = () =>
   );
 
 const dateOf = (date: DateTime.Utc) =>
-  DateTime.format(date, {
-    locale: "de-DE",
-    timeZone: "Europe/Berlin",
-    day: "numeric",
-    month: "numeric",
-    year: "numeric",
-  });
+  DateText.dayMonthYear(School.today(undefined, DateTime.toEpochMillis(date)));
 
 /** "am 3.11.2026, am 5.11.2026 und am 7.11.2026" */
 const days = (dates: ReadonlyArray<DateTime.Utc>) => {

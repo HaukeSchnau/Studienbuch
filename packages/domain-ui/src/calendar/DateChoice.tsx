@@ -1,4 +1,4 @@
-import type { CivilTime } from "@stu/core";
+import { type CivilTime, DateText } from "@stu/core";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -7,7 +7,6 @@ import { useRefocus } from "@stu/ui/useRefocus";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { DateText } from "./DateText.ts";
 import { MonthPicker } from "./MonthPicker.tsx";
 import type { Pickable } from "./Pickable.ts";
 
@@ -79,7 +78,7 @@ export function useCalendarOpen() {
 
 /** "Fr, 20.11.2026", as legacy's button showed the date. */
 const short = (date: CivilTime.PlainDate) =>
-  `${DateText.shortWeekday(date)}, ${String(date.day).padStart(2, "0")}.${String(date.month).padStart(2, "0")}.${String(date.year)}`;
+  `${DateText.shortWeekday(date)}, ${DateText.numeric(date)}`;
 
 const styles = StyleSheet.create({
   part: { gap: Tokens.space.sm, borderTopWidth: 1, paddingTop: Tokens.space.md },

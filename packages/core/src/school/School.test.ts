@@ -1,16 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
 import { CivilTime } from "../civil-time/CivilTime.ts";
+import { DateText } from "../civil-time/DateText.ts";
 import { School } from "./School.ts";
 
 describe("School.now", () => {
   const berlin = { timeZone: School.defaultTimeZone };
   const newYork = { timeZone: CivilTime.TimeZone.make("America/New_York") };
-
-  const clock = (time: number) => {
-    const minutes = time / 60_000;
-
-    return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-  };
 
   it.each([
     {
@@ -84,7 +79,7 @@ describe("School.now", () => {
     const instant = Date.parse(at);
     const shown = School.now(school, instant);
 
-    expect([`${CivilTime.format(shown.date)} ${clock(shown.time)}`, shown.at]).toEqual([
+    expect([`${CivilTime.format(shown.date)} ${DateText.time(shown.time)}`, shown.at]).toEqual([
       now,
       instant,
     ]);

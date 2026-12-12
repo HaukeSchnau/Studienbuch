@@ -4,11 +4,17 @@
  * shows it. The app builds them from its rows through `Timetable`, and a page with demo data builds
  * the items directly.
  */
-import { CivilTime, HomeworkDates, type School, type Subject, Timetable } from "@stu/core";
+import {
+  CivilTime,
+  DateText,
+  HomeworkDates,
+  type School,
+  type Subject,
+  Timetable,
+} from "@stu/core";
 import * as Option from "effect/Option";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
-import { DateText } from "../calendar/DateText.ts";
 import { ExamLine } from "../exam/ExamLine.ts";
 import { SubjectMark } from "../subject/SubjectMark.ts";
 

@@ -39,10 +39,15 @@ it("lists this device first under its own name, the others by what they wrote", 
     ],
   );
 
-  // The times read by this device's calendar, which the test can't fix, so only the words.
-  assert.match(shown[0]?.detail ?? "", /^Dieses Gerät, angemeldet am /u);
-  assert.match(shown[1]?.detail ?? "", /, zuletzt aktiv gestern$/u);
-  assert.match(shown[2]?.detail ?? "", /, zuletzt aktiv am /u);
+  // In Germany's zone: 08:00 UTC is 10:00 in summer time and 09:00 after it.
+  assert.deepStrictEqual(
+    shown.map(({ detail }) => detail),
+    [
+      "Dieses Gerät, angemeldet am 01.12.2026 um 09:00",
+      "Angemeldet am 03.11.2026 um 09:00, zuletzt aktiv gestern",
+      "Angemeldet am 20.10.2026 um 10:00, zuletzt aktiv am 28.11.2026",
+    ],
+  );
 });
 
 it("writes this device's name only where the notebook lacks it", () => {

@@ -3,12 +3,11 @@
  * in words and the state. The app builds items from its rows, and a page with demo rows can build
  * the same.
  */
-import { CivilTime, HomeworkDates, type Subject } from "@stu/core";
+import { CivilTime, DateText, HomeworkDates, type Subject } from "@stu/core";
 import * as Arr from "effect/Array";
 import type * as Option from "effect/Option";
 import * as Order from "effect/Order";
 
-import { DateText } from "../calendar/DateText.ts";
 import { SubjectMark } from "../subject/SubjectMark.ts";
 import { Due } from "./Due.ts";
 
