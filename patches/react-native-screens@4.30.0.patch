@@ -1,0 +1,24 @@
+diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
+index 049fd22427b2bde17fd7ca59b8de65d0ee07b4b5..1ee5706e74ef2dc68daeaacde77222df70da0ebe 100644
+--- a/ios/RNSScreen.mm
++++ b/ios/RNSScreen.mm
+@@ -10,6 +10,7 @@
+ #import <React/RCTFabricComponentsPlugins.h>
+ #import <React/RCTRootComponentView.h>
+ #import <React/RCTScrollViewComponentView.h>
++#import <React/RCTStatusBarAppearance.h>
+ #import <React/RCTSurfaceTouchHandler.h>
+ #import <react/renderer/components/rnscreens/EventEmitters.h>
+ #import <react/renderer/components/rnscreens/Props.h>
+@@ -1966,6 +1967,11 @@ Class<RCTComponentViewProtocol> RNSScreenCls(void)
+ 
+ - (UIStatusBarStyle)preferredStatusBarStyle
+ {
++  // UIKit asks the top screen, never the root view controller that holds the style React Native's
++  // StatusBar sets. With no statusBarStyle option, answer with that style instead of "auto".
++  if (!self.screenView.hasStatusBarStyleSet) {
++    return RCTStatusBarAppearance.style;
++  }
+   return [RNSScreenWindowTraits statusBarStyleForRNSStatusBarStyle:self.screenView.statusBarStyle];
+ }
+ 
