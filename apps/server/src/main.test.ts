@@ -12,6 +12,7 @@ import { Command } from "@stu/sync";
 import { Listener, Push, SyncServer } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
 import { desc, eq } from "drizzle-orm";
+import * as Cause from "effect/Cause";
 import * as CliCommand from "effect/cli/Command";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Cron from "effect/Cron";
@@ -358,6 +359,22 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           }),
         );
 
+        // Failures logged inside values, as a caller can log them: in a failure's cause, an
+        // object, an `Option`, an array and an annotation, inside a span.
+        yield* Effect.logError("A nested failure", {
+          failure: Option.some(new Error(displayName)),
+          failures: [Cause.fail(new Error(operator))],
+        }).pipe(
+          Effect.andThen(
+            Effect.logError(
+              "A failure with a cause",
+              Cause.fail(new Error("outer", { cause: { reason: new Error(username) } })),
+            ),
+          ),
+          Effect.annotateLogs({ failure: new Error(email), reasons: [new Error(code)] }),
+          Effect.withSpan("Telemetry.nested"),
+        );
+
         const commandLog = yield* sql<{ readonly line: string }>`
           select row_to_json(c)::text as line from command_log c
         `;
@@ -439,6 +456,7 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
             "span AccessCommand.admit",
             "span AccessCommand.recordAgreement",
             "span Push.process",
+            "span Telemetry.nested",
           ].filter((part) => !lines.some((line) => line.includes(part))),
         ).toEqual([]);
 

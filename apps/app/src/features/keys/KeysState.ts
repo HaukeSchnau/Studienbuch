@@ -15,6 +15,7 @@ import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
 import { PasswordManager } from "../../infra/password-manager/PasswordManager.ts";
+import { Logging } from "../../infra/telemetry/Logging.ts";
 import { PdfFile } from "../../infra/pdf/PdfFile.ts";
 import { passwordManager } from "../../infra/password-manager/platform.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
@@ -562,7 +563,7 @@ export const addPasskey = Atom.family((accountId: string) =>
 );
 
 /** "Als PDF sichern": the card's text as a PDF made on the device, dated today (`PdfFile.save`). */
-export const cardPdf = Atom.fn((text: Redacted.Redacted, get) =>
+export const cardPdf = Logging.runtime.fn((text: Redacted.Redacted, get) =>
   Effect.flatMap(DateTime.now, (now) =>
     PdfFile.save(get, CardPdf.fileName, CardPdf.document(text, Dates.day(now))),
   ),
@@ -575,7 +576,7 @@ const store = Effect.fromOption(passwordManager, () => PasswordManager.Unavailab
  * name, and whether it landed. Where the platform doesn't say, the student fetches it once
  * (`checkSaved`).
  */
-export const savePassword = Atom.fn((text: Redacted.Redacted) =>
+export const savePassword = Logging.runtime.fn((text: Redacted.Redacted) =>
   Effect.gen(function* () {
     const manager = yield* store;
     const user = SavedCard.user(text, Dates.day(yield* DateTime.now));
@@ -590,7 +591,7 @@ export const savePassword = Atom.fn((text: Redacted.Redacted) =>
  * "Notfallkarte holen" after a save: the entry the student chooses must hold this card. Answers
  * that entry's name, which an earlier save may have given it.
  */
-export const checkSaved = Atom.fn((text: Redacted.Redacted) =>
+export const checkSaved = Logging.runtime.fn((text: Redacted.Redacted) =>
   Effect.gen(function* () {
     const entry = yield* (yield* store).pick;
 
@@ -601,7 +602,7 @@ export const checkSaved = Atom.fn((text: Redacted.Redacted) =>
 );
 
 /** "Aus dem Passwortmanager holen": the card in the entry the student chooses, for a code field. */
-export const fetchCard = Atom.fn<void>()(() =>
+export const fetchCard = Logging.runtime.fn<void>()(() =>
   Effect.gen(function* () {
     const entry = yield* (yield* store).pick;
 
