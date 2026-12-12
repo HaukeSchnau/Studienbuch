@@ -523,26 +523,50 @@ const unlocks = (account: string) =>
 describe.skipIf(Postgres18.socket === null)("An unlock", () => {
   // The live clock: an unlock notes the real day.
   layer(server, { excludeTestServices: true })((it) => {
-    it.effect("is forgotten once the account signs in or syncs on a later day", () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
+    it.effect(
+      "is forgotten once the account signs in or syncs after it, even on the same day",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
 
-        yield* sql`
+          yield* sql`
           insert into account_activity (account_id, active_on) values ('demo-lena', '2025-06-10')
           on conflict (account_id) do update set active_on = excluded.active_on
         `;
 
-        yield* Lockouts.add("demo-lena", "incident-1");
-        yield* Lockouts.unlock("demo-lena");
-        const lifted = yield* unlocks("demo-lena");
+          yield* Lockouts.add("demo-lena", "incident-1");
+          yield* Lockouts.unlock("demo-lena");
+          const lifted = yield* unlocks("demo-lena");
 
-        yield* InactiveAccounts.seen("demo-lena");
+          yield* InactiveAccounts.seen("demo-lena");
 
-        expect({ lifted, afterSignIn: yield* unlocks("demo-lena") }).toEqual({
-          lifted: 1,
-          afterSignIn: 0,
-        });
-      }),
+          // Tom was active today before his lock, so his sign-in after the unlock notes no new day.
+          yield* InactiveAccounts.seen("demo-tom");
+          yield* Lockouts.add("demo-tom", "incident-1");
+          yield* Lockouts.unlock("demo-tom");
+          const liftedToday = yield* unlocks("demo-tom");
+
+          yield* InactiveAccounts.seen("demo-tom");
+          const today = Inactivity.dateAt(DateTime.toEpochMillis(yield* DateTime.now));
+          const tom = yield* InactiveAccounts.standingOf("demo-tom");
+
+          expect({
+            lifted,
+            afterSignIn: yield* unlocks("demo-lena"),
+            liftedToday,
+            afterSignInToday: yield* unlocks("demo-tom"),
+            // Without the unlock, a sign-in today keeps the 13-month day, which is past the 30 days.
+            tomGoes: Option.map(tom, (standing) =>
+              CivilTime.format(InactiveAccounts.plan(standing, today).deletion),
+            ),
+          }).toEqual({
+            lifted: 1,
+            afterSignIn: 0,
+            liftedToday: 1,
+            afterSignInToday: 0,
+            tomGoes: Option.some(CivilTime.format(Inactivity.deletionDay(today))),
+          });
+        }),
     );
 
     it.effect("a lock holds the deletion, and an unlock, full or to one way, gives 30 days", () =>
