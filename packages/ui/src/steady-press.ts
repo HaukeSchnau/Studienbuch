@@ -7,4 +7,4 @@ import type { PressableProps } from "react-native";
 export const steadyPress = (
   onPress: () => void,
   _disabled: boolean,
-): Pick<PressableProps, "onPress" | "onPressIn" | "onPressOut"> => ({ onPress });
+): Pick<PressableProps, "onPress" | "onPressOut"> => ({ onPress });

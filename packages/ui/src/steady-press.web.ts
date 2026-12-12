@@ -9,7 +9,8 @@ import type { GestureResponderEvent, PressableProps } from "react-native";
 /** How far a mouse may move during a press and still press, as far as a long press may move. */
 const slop = 10;
 
-const starts = new WeakMap<Element, { readonly x: number; readonly y: number }>();
+/** Buttons whose mouse let go in place and whose `click` hasn't come yet. */
+const waiting = new WeakSet<Element>();
 
 const buttonOf = (event: GestureResponderEvent) => {
   const target: unknown = event.currentTarget;
@@ -17,34 +18,42 @@ const buttonOf = (event: GestureResponderEvent) => {
   return target instanceof Element ? target : undefined;
 };
 
+/** Whether the mouse let go where it went down, by the press's own record of where it started. */
+const inPlace = (event: GestureResponderEvent) => {
+  const { identifier, pageX, pageY } = event.nativeEvent;
+  const record = event.touchHistory.touchBank[identifier];
+  const released = "type" in event.nativeEvent && event.nativeEvent.type === "mouseup";
+
+  return (
+    released &&
+    record !== undefined &&
+    Math.hypot(pageX - record.startPageX, pageY - record.startPageY) <= slop
+  );
+};
+
 /**
  * steady-press.ts on the web: a mouse that lets go where it went down presses the button it went
- * down on, even when the button has moved away by then. Over the button, the click presses it.
+ * down on, even when the button has moved away by then. The browser sends `click` in the same task
+ * as the release, so a click that came presses once and the fallback after it does nothing.
  */
 export const steadyPress = (
   onPress: () => void,
   disabled: boolean,
-): Pick<PressableProps, "onPress" | "onPressIn" | "onPressOut"> => ({
-  onPress,
-  onPressIn: (event) => {
+): Pick<PressableProps, "onPress" | "onPressOut"> => ({
+  onPress: (event) => {
     const button = buttonOf(event);
 
-    if (button !== undefined) {
-      starts.set(button, { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY });
-    }
+    if (button !== undefined) waiting.delete(button);
+    onPress();
   },
   onPressOut: (event) => {
     const button = buttonOf(event);
-    const start = button === undefined ? undefined : starts.get(button);
 
-    if (button === undefined || start === undefined) return;
-    starts.delete(button);
+    if (button === undefined || disabled || !inPlace(event)) return;
 
-    const { pageX, pageY } = event.nativeEvent;
-    const released = "type" in event.nativeEvent && event.nativeEvent.type === "mouseup";
-    const still = Math.hypot(pageX - start.x, pageY - start.y) <= slop;
-    const under = document.elementFromPoint(pageX - window.scrollX, pageY - window.scrollY);
-
-    if (released && still && !disabled && (under === null || !button.contains(under))) onPress();
+    waiting.add(button);
+    setTimeout(() => {
+      if (waiting.delete(button)) onPress();
+    }, 0);
   },
 });

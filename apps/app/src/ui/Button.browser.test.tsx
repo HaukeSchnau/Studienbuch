@@ -23,17 +23,33 @@ function Step({ presses }: { readonly presses: Array<string> }) {
       <Button label="Notfallkarte erstellen" block onPress={() => presses.push("pressed")} />
       <View style={{ height: 160 }} />
       <Text>Darunter</Text>
+      <Button label="Fertig" onPress={() => presses.push("done")} />
     </View>
   );
 }
 
-// Both ends of a press at one spot of the element named, measured from its top left corner.
+// Where a press goes down on an element, measured from its top left corner.
 const spot = { x: 20, y: 20 };
 
+/**
+ * `spot` of `element` in the test's frame. A release there skips the wait for an element, so it lets
+ * go before react-native-web's 50 ms press delay.
+ */
+const inFrame = (element: Element) => {
+  const box = element.getBoundingClientRect();
+
+  return { x: box.left + spot.x, y: box.top + spot.y };
+};
+
 it.each([
-  { case: "a still press", grows: false, release: "Notfallkarte erstellen", presses: 1 },
-  { case: "a press whose button moved away", grows: true, release: "Darüber", presses: 1 },
-  { case: "a pointer dragged off the button", grows: false, release: "Darunter", presses: 0 },
+  { case: "a still press", grows: false, release: "button", presses: 1 },
+  {
+    case: "a press whose button moved away",
+    grows: true,
+    release: "button",
+    presses: 1,
+  },
+  { case: "a quick drag off the button", grows: false, release: "Darunter", presses: 0 },
 ])("$case presses $presses times", async ({ grows, release, presses }) => {
   const registry = AtomRegistry.make();
   const pressed: Array<string> = [];
@@ -44,15 +60,28 @@ it.each([
     </RegistryContext.Provider>,
   );
 
-  await userEvent.pointer({
-    keys: "[MouseLeft>]",
-    target: view.getByRole("button", { name: "Notfallkarte erstellen" }),
-    coords: spot,
-  });
+  const button = view.getByRole("button", { name: "Notfallkarte erstellen" });
+  const target = release === "button" ? button : view.getByText(release);
 
-  if (grows) registry.set(grown, true);
+  await expect.element(target).toBeVisible();
 
-  await userEvent.pointer({ keys: "[/MouseLeft]", target: view.getByText(release), coords: spot });
+  const down = { keys: "[MouseLeft>]", target: button, coords: spot };
+  // Measured before anything moves, so a release at the press's spot stays there.
+  const up = { keys: "[/MouseLeft]", coords: inFrame(target.element()) };
 
-  expect(pressed.length).toBe(presses);
+  if (grows) {
+    await userEvent.pointer(down);
+    registry.set(grown, true);
+    await expect.element(view.getByText("Darüber")).toBeVisible();
+    await userEvent.pointer(up);
+  } else {
+    await userEvent.pointer([down, up]);
+  }
+
+  // A press that lost its click comes a task after the release, so before the next press.
+  await userEvent.click(view.getByRole("button", { name: "Fertig" }));
+
+  await expect
+    .poll(() => pressed)
+    .toEqual([...Array.from({ length: presses }, () => "pressed"), "done"]);
 });
