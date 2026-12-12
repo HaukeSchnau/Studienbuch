@@ -4,13 +4,17 @@
  * boxes live in `sync_space_key`. The engine opens and seals rows and boxes through it.
  */
 import { AccountKey, CryptoSuite, E2ee, SealedRow, SpaceKey, Wrapper } from "@stu/e2ee";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SynchronizedRef from "effect/SynchronizedRef";
+import { Protocol } from "../protocol/Protocol.ts";
+import { CanonicalJson } from "../transaction/CanonicalJson.ts";
 import { Ports } from "./Ports.ts";
 
 export * as Keyring from "./Keyring.ts";
@@ -33,12 +37,35 @@ export interface Opened {
 }
 
 const decodeBox = Schema.decodeUnknownEffect(Schema.toCodecJson(SpaceKey.KeyBox));
+const encodeBytes = Schema.encodeEffect(Schema.toCodecJson(Schema.Uint8Array));
 const decodeEnvelope = Schema.decodeUnknownEffect(Schema.toCodecJson(SealedRow.Envelope));
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
 
 const rootKeyLength = 32;
 
-/** The formats this build opens rows and boxes in. A start under other ones opens what waited. */
-export const opens = `row ${SealedRow.format}, box ${SpaceKey.format}, suite ${CryptoSuite.id}`;
+/**
+ * The formats this build opens rows and boxes in, and keeps the boxes that delivered each key by.
+ * A start under other ones opens what waited, and every box once.
+ */
+export const opens = `row ${SealedRow.format}, box ${SpaceKey.format}, suite ${CryptoSuite.id}, boxes kept`;
+
+/** A box's signature as its row's JSON holds it, naming it among the boxes the server lists. */
+export const signatureOf = (box: SpaceKey.KeyBox) =>
+  Effect.orDie(encodeBytes(box.signature)).pipe(
+    Effect.filterOrElse(Predicate.isString, () => Effect.die("Bytes encode as a string")),
+  );
+
+/**
+ * The boxes the server lists that delivered the key of `sync_space_key as k`, for a query over it.
+ * After a restore of the server, a box from before sits at version 0 from the moment the device
+ * learns of it (`Rebase.forgetCursors`), and counts again only once the snapshot sends it.
+ */
+const listedBoxes = (sql: SqlClient.SqlClient) => sql`
+  select delivered.signature from sync_key_box as delivered
+  join base_row as box on box.space = delivered.space and box.tbl = ${Protocol.keyBoxTable}
+    and box.data ->> '$.signature' = delivered.signature and box.version > 0
+  where delivered.space = k.space and delivered.key_epoch = k.key_epoch and delivered.key = k.key
+`;
 
 /** The key of `space` at `epoch`, if the device opened it. */
 export const spaceKey = Effect.fnUntraced(function* (space: string, epoch: number) {
@@ -51,32 +78,66 @@ export const spaceKey = Effect.fnUntraced(function* (space: string, epoch: numbe
   return Option.map(Option.fromNullishOr(row), (each) => Redacted.make(new Uint8Array(each.key)));
 });
 
-/** Keeps epoch keys a box delivered. They replace a key the device made itself. */
+/**
+ * Keeps the epoch keys the box with `signature` delivered, and that it delivered them. They replace
+ * a key the device made itself, or another key an earlier box delivered for the same epoch, whose
+ * boxes then say nothing about it.
+ */
 export const storeKeys = Effect.fnUntraced(function* (
   space: string,
   keys: ReadonlyArray<SpaceKey.EpochKey>,
+  signature: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
   for (const { epoch, key } of keys) {
+    const bytes = Redacted.value(key);
+
     yield* sql`
       insert into sync_space_key (space, key_epoch, key, made_here)
-      values (${space}, ${epoch}, ${Redacted.value(key)}, 0)
+      values (${space}, ${epoch}, ${bytes}, 0)
       on conflict (space, key_epoch) do update set key = excluded.key, made_here = 0
+    `;
+    yield* sql`
+      delete from sync_key_box where space = ${space} and key_epoch = ${epoch} and key <> ${bytes}
+    `;
+    yield* sql`
+      insert into sync_key_box (space, key_epoch, signature, key)
+      values (${space}, ${epoch}, ${signature}, ${bytes})
+      on conflict (space, key_epoch, signature) do update set key = excluded.key
     `;
   }
 });
 
-/** The key of `space` at `epoch` that a box delivered, as a space with a listed epoch needs. */
-export const confirmedKey = Effect.fnUntraced(function* (space: string, epoch: number) {
+/**
+ * The key of `space` at `epoch` while the server lists a box that delivered it, as a space with a
+ * listed epoch needs to seal. After a restore of the server, a key whose box it took back may share
+ * its epoch with another key the server lists now, and a row sealed under it would open nowhere.
+ */
+export const currentKey = Effect.fnUntraced(function* (space: string, epoch: number) {
   const sql = yield* SqlClient.SqlClient;
 
   const [row] = yield* sql<{ readonly key: Uint8Array }>`
-    select key from sync_space_key
-    where space = ${space} and key_epoch = ${epoch} and made_here = 0
+    select k.key from sync_space_key as k
+    where k.space = ${space} and k.key_epoch = ${epoch} and exists (${listedBoxes(sql)})
   `;
 
   return Option.map(Option.fromNullishOr(row), (each) => Redacted.make(new Uint8Array(each.key)));
+});
+
+/** Whether a space the server lists with a key epoch lacks a current key for it (`currentKey`). */
+export const keyMissing = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql`
+    select 1 from sync_space as space where space.key_epoch is not null and not exists (
+      select 1 from sync_space_key as k
+      where k.space = space.id and k.key_epoch = space.key_epoch and exists (${listedBoxes(sql)})
+    )
+    limit 1
+  `;
+
+  return rows.length > 0;
 });
 
 /**
@@ -98,10 +159,27 @@ export const keepOwn = Effect.fnUntraced(function* (
 });
 
 /**
+ * Where a renewal's history in one space came from: the epoch the server listed and the signature
+ * of the account's box at that epoch, which delivered the device's keys. A server that lists
+ * another box there now holds other keys under those epochs, and the renewal's box would replace
+ * them (M5.35).
+ */
+export interface Basis {
+  readonly space: string;
+  readonly epoch: number;
+  readonly signature: string;
+}
+
+/** A renewal's boxes, one per sealed space, and each space's basis. */
+export interface Renewal {
+  readonly boxes: ReadonlyArray<SpaceKey.KeyBox>;
+  readonly basis: ReadonlyArray<Basis>;
+}
+
+/**
  * Key boxes that open the next key epoch of every sealed space the device knows, for a renewal of
- * the account's root key to `next`: each holds a new key and every older one, newest first, so a
- * device that recovers only the new root key reads the whole history. `None` while a space's keys
- * from epoch 0 up to its current one aren't all here, as before its boxes arrived.
+ * the account's root key to `next`: each holds a new key and every older current one, newest first,
+ * so the new root key alone reads the whole history. `None` while a space lacks a current key.
  */
 export const rekey = Effect.fnUntraced(function* (next: Account) {
   const sql = yield* SqlClient.SqlClient;
@@ -111,36 +189,49 @@ export const rekey = Effect.fnUntraced(function* (next: Account) {
   `;
 
   const boxes: Array<SpaceKey.KeyBox> = [];
+  const basis: Array<Basis> = [];
 
   for (const space of spaces) {
-    const held = yield* sql<{ readonly key_epoch: number; readonly key: Uint8Array }>`
-      select key_epoch, key from sync_space_key
-      where space = ${space.id} and made_here = 0 and key_epoch <= ${space.key_epoch}
-      order by key_epoch desc
+    const held = yield* sql<{
+      readonly key_epoch: number;
+      readonly key: Uint8Array;
+      readonly signature: string | null;
+    }>`
+      select k.key_epoch, k.key, (${listedBoxes(sql)} limit 1) as signature
+      from sync_space_key as k
+      where k.space = ${space.id} and k.key_epoch <= ${space.key_epoch}
+      order by k.key_epoch desc
     `;
 
-    if (held.length !== space.key_epoch + 1) return Option.none<ReadonlyArray<SpaceKey.KeyBox>>();
+    const current = held.flatMap(({ key_epoch, key, signature }) =>
+      signature === null
+        ? []
+        : [{ epoch: key_epoch, key: Redacted.make(new Uint8Array(key)), signature }],
+    );
 
-    const older = held.map(({ key_epoch, key }) => ({
-      epoch: key_epoch,
-      key: Redacted.make(new Uint8Array(key)),
-    }));
+    const [newest] = current;
+
+    if (current.length !== space.key_epoch + 1 || newest === undefined) {
+      return Option.none<Renewal>();
+    }
 
     const fresh = { epoch: space.key_epoch + 1, key: yield* SpaceKey.generate };
+    const older = current.map(({ epoch, key }) => ({ epoch, key }));
 
     // Our own keys, newest first, and a record the device just signed can't fail the box.
     boxes.push(
       yield* SpaceKey.box(space.id, [fresh, ...older], next.record, next.keys).pipe(Effect.orDie),
     );
+    basis.push({ space: space.id, epoch: newest.epoch, signature: newest.signature });
   }
 
-  return Option.some<ReadonlyArray<SpaceKey.KeyBox>>(boxes);
+  return Option.some<Renewal>({ boxes, basis });
 });
 
 /**
  * Keeps the epoch keys of the boxes a renewal sealed, once the server took it, and lists the epochs
- * they opened, which the server lists now. No new row seals under an older key from then on, even
- * while the server keeps the boxes back.
+ * they opened, which the server lists now. No new row seals under an older key from then on, and
+ * none under the new ones before a pull brings their boxes back.
  */
 export const opened = Effect.fnUntraced(function* (
   boxes: ReadonlyArray<SpaceKey.KeyBox>,
@@ -151,13 +242,69 @@ export const opened = Effect.fnUntraced(function* (
   for (const box of boxes) {
     // A box the device just sealed with `next` opens with it.
     const keys = yield* SpaceKey.openBox(box, box.space, next.keys, next.record).pipe(Effect.orDie);
-    yield* storeKeys(box.space, keys);
+    yield* storeKeys(box.space, keys, yield* signatureOf(box));
 
     yield* sql`
       update sync_space set key_epoch = ${box.keyEpoch}
       where id = ${box.space} and key_epoch < ${box.keyEpoch}
     `;
   }
+});
+
+/** A renewal of the account's root key the server took, as the account's devices keep it. */
+export interface KeptOperation {
+  /** The generation of the root key it made. */
+  readonly generation: number;
+  /** What the server answered: the renewal as it took it, with its receipt. */
+  readonly operation: Schema.Json;
+}
+
+/** How long a device keeps a renewal to send again: as long as the server keeps it. */
+export const keepFor = Duration.days(35);
+
+/**
+ * Keeps renewals the server took, and forgets those kept longer than `keepFor`. One kept already
+ * keeps its date. Another one for a generation replaces it: the device follows one chain.
+ */
+export const keep = Effect.fnUntraced(function* (
+  operations: ReadonlyArray<KeptOperation>,
+  now: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  for (const { generation, operation } of operations) {
+    const json = yield* CanonicalJson.encode(operation).pipe(Effect.fromResult, Effect.orDie);
+
+    yield* sql`
+      insert into sync_key_operation (generation, operation, kept_at)
+      values (${generation}, ${json}, ${now})
+      on conflict (generation) do update
+        set operation = excluded.operation, kept_at = excluded.kept_at
+        where sync_key_operation.operation <> excluded.operation
+    `;
+  }
+
+  yield* sql`delete from sync_key_operation where kept_at < ${now - Duration.toMillis(keepFor)}`;
+});
+
+/** The kept renewals that made generations above `newest`, the server's newest, oldest first. */
+export const toResend = Effect.fnUntraced(function* (newest: number) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{ readonly generation: number; readonly operation: string }>`
+    select generation, operation from sync_key_operation where generation > ${newest}
+    order by generation
+  `;
+
+  return yield* Effect.forEach(
+    rows,
+    ({ generation, operation }) =>
+      Effect.map(Effect.orDie(decodeJson(operation)), (json): KeptOperation => ({
+        generation,
+        operation: json,
+      })),
+    { concurrency: 1 },
+  );
 });
 
 export const make = Effect.fnUntraced(function* (actor: string) {

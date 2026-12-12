@@ -96,7 +96,7 @@ export function AbiturCard({ projection, subject, onExam, missing: lacking }: Ab
             <Exams exams={exams} subject={subject} onExam={onExam} />
           </>
         ),
-        Waiting: ({ subjects, required, others, exams }) => {
+        Waiting: ({ subjects, required, others, exams, gaps }) => {
           const items = [
             ...subjects.map(
               (each) => `${subject(each.subject)} (${GradeText.examSubject(each.examSubject)})`,
@@ -115,6 +115,7 @@ export function AbiturCard({ projection, subject, onExam, missing: lacking }: Ab
               </Text>
               <Missing missing={lacking} />
               <Exams exams={exams} subject={subject} onExam={onExam} />
+              <Failing failing={gaps.map((each) => gapLine(each, subject))} />
             </>
           );
         },
@@ -203,10 +204,7 @@ function Projected({
   const shown = Option.map(tenths, grade);
 
   const failing = [
-    ...gaps.map(
-      (each) =>
-        `${subject(each.subject)} (${GradeText.examSubject(each.examSubject)}) fehlt ${listed(each.halbjahre.map((name) => `im ${name}`))}.`,
-    ),
+    ...gaps.map((each) => gapLine(each, subject)),
     ...unmet.map(({ requirement, missing }) =>
       [
         missing === 1
@@ -265,22 +263,33 @@ function Projected({
       </View>
       <Missing missing={lacking} />
       <Exams exams={exams} subject={subject} onExam={onExam} />
-      {failing.length > 0 ? (
-        <View style={styles.broken}>
-          <Text variant="callout" weight="semibold" style={{ color: color.warning }}>
-            So wäre das Abitur nicht bestanden:
-          </Text>
-          {failing.map((each) => (
-            <Text key={each} variant="callout" style={{ color: color.warning }}>
-              {each}
-            </Text>
-          ))}
-        </View>
-      ) : null}
+      <Failing failing={failing} />
       <Text variant="footnote" style={{ color: color.inkSoft }}>
         {counting({ schwerpunkt, assumptions: taken, unchecked, subject })}
       </Text>
     </>
+  );
+}
+
+/** "Chemie (P2) fehlt im 1. Halbjahr 2025/26." */
+const gapLine = (gap: Abitur.Gap, subject: AbiturCardProps["subject"]) =>
+  `${subject(gap.subject)} (${GradeText.examSubject(gap.examSubject)}) fehlt ${listed(gap.halbjahre.map((name) => `im ${name}`))}.`;
+
+/** Why the Abitur would fail, one line each, or nothing. */
+function Failing({ failing }: { readonly failing: ReadonlyArray<string> }) {
+  const { color } = Theme.useTheme();
+
+  return failing.length === 0 ? null : (
+    <View style={styles.broken}>
+      <Text variant="callout" weight="semibold" style={{ color: color.warning }}>
+        So wäre das Abitur nicht bestanden:
+      </Text>
+      {failing.map((each) => (
+        <Text key={each} variant="callout" style={{ color: color.warning }}>
+          {each}
+        </Text>
+      ))}
+    </View>
   );
 }
 

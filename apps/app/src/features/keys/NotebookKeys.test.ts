@@ -68,6 +68,8 @@ const device = (
 ) =>
   Effect.gen(function* () {
     const unlocked = yield* Ref.make<ReadonlyArray<AccountKey.Keys>>([]);
+    // The session the device's calls come from, which a sign-in replaces.
+    const serverSession = yield* Ref.make(yield* server.signIn);
 
     const keyring = Layer.effect(NotebookKeys.Keyring)(
       Effect.gen(function* () {
@@ -106,27 +108,21 @@ const device = (
             Effect.catchTags({ "E2ee.Malformed": Effect.die }),
           );
 
-        // As the engine does: the device's own seal of the newest key, opened with its seed.
+        // As the engine does: the device's own seal of the newest key (`Keys.ownSeal`), opened
+        // with its seed.
         const renewTo = Effect.fn("TestDevice.renewTo")(function* (generation: number) {
           const last = (yield* Ref.get(unlocked)).at(-1);
           const seed = yield* secrets.get("device-seed");
 
           if (last === undefined || Option.isNone(seed)) return false;
-          const secret = Redacted.make(seed.value);
-          const own = yield* Wrapper.derive("device", secret, account);
-          const { records, wrappers } = yield* Ref.get(server.stored);
+          const own = yield* server.ownSeal(yield* Ref.get(serverSession));
 
-          const mine = wrappers.find(
-            ({ statement }) =>
-              statement.kind === Wrapper.kindByte.device &&
-              [...statement.publicKey].join() === [...own.publicKey].join(),
-          );
-
-          if (mine === undefined) return false;
+          if (Option.isNone(own)) return false;
+          const { seal, records } = own.value;
           const trusted = yield* AccountKey.record(last, "first");
 
           const keys = yield* Effect.result(
-            Wrapper.renewed(secret, mine.statement.id, trusted, mine.seal, records),
+            Wrapper.renewed(Redacted.make(seed.value), seal.wrapperId, trusted, seal, records),
           );
 
           if (Result.isFailure(keys) || keys.success.generation < generation) return false;
@@ -194,7 +190,10 @@ const device = (
         | KeyServer.Service
         | CryptoSuite.Service
       >,
-    ) => Effect.provide(effect, context);
+    ) =>
+      Effect.flatMap(Ref.get(serverSession), (current) =>
+        Effect.provide(Effect.provideService(effect, KeyServerTesting.Caller, current), context),
+      );
 
     yield* run(
       Effect.flatMap(SessionStore.Service, (store) =>
@@ -208,7 +207,7 @@ const device = (
 
     const seed = run(Effect.flatMap(Ports.DeviceSecrets, (secrets) => secrets.get("device-seed")));
 
-    return { run, unlocked, rootKey, seed };
+    return { run, unlocked, rootKey, seed, serverSession };
   });
 
 /** The reason a key operation was refused, or the tag of any other failure. */
@@ -1068,6 +1067,74 @@ describe("NotebookKeys", () => {
             tabletStands: "behind",
             newPhone: true,
             tablet: true,
+          },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  // Keys review 12.12., F1: "Kurz bestätigen" whose sign-out of the replaced session failed, or an
+  // AUTH_SECRET rotation, leaves the tablet's wrapper bound to a session it no longer uses.
+  it.effect(
+    "a device on a new session while its old one lives sends its key again, and follows renewals elsewhere",
+    () =>
+      Effect.gen(function* () {
+        const server = yield* fakeServer;
+        const phone = yield* device(server);
+        const tablet = yield* device(server);
+        const laptop = yield* device(server);
+
+        yield* phone.run(NotebookKeys.status);
+        const code = Redacted.value(yield* phone.run(createCard));
+
+        for (const other of [tablet, laptop]) {
+          yield* other.run(NotebookKeys.unlockWithCode(code));
+          yield* other.run(NotebookKeys.reconcile);
+        }
+
+        const wrapperOf = (session: string) =>
+          Effect.map(Ref.get(server.bound), (bound) =>
+            [...bound].flatMap(([id, by]) => (by === session ? [id] : [])),
+          );
+
+        const oldWrapper = yield* wrapperOf(yield* Ref.get(tablet.serverSession));
+        yield* Ref.set(tablet.serverSession, yield* server.signIn);
+        yield* tablet.run(NotebookKeys.reconcile);
+
+        // The phone removes a device, whose wrapper's session ended with it, and renews.
+        const renewedWithout = Effect.fn("NotebookKeysTest.renewedWithout")(function* (
+          removed: ReadonlyArray<string>,
+        ) {
+          yield* Ref.set(server.unbound, removed);
+          yield* Ref.set(server.due, true);
+          yield* phone.run(NotebookKeys.reconcile);
+          const stands = yield* tablet.run(NotebookKeys.reconcile);
+          const newest = (yield* Ref.get(server.stored)).records.at(-1);
+          const last = (yield* Ref.get(tablet.unlocked)).at(-1);
+
+          return {
+            stands,
+            holdsNewest:
+              last !== undefined && newest !== undefined && AccountKey.matches(last, newest),
+          };
+        });
+
+        const afterRemoval = yield* renewedWithout(
+          yield* wrapperOf(yield* Ref.get(laptop.serverSession)),
+        );
+
+        // "Geräte" lists the tablet twice, and the student removes the session it left.
+        const afterOldEntry = yield* renewedWithout(oldWrapper);
+
+        assert.deepStrictEqual(
+          {
+            afterRemoval,
+            afterOldEntry,
+            generations: (yield* Ref.get(server.stored)).records.map((each) => each.generation),
+          },
+          {
+            afterRemoval: { stands: "current", holdsNewest: true },
+            afterOldEntry: { stands: "current", holdsNewest: true },
+            generations: [0, 1, 2],
           },
         );
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),

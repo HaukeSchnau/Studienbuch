@@ -212,8 +212,8 @@ export const dismiss = Atom.family((accountId: string) =>
 );
 
 /** What the student touched in a term's sheet, kept across a restart. */
-export const draft = Atom.family((accountId: string) =>
-  Atom.family((termId: string) =>
+export const draft = Atom.family(
+  ({ accountId, termId }: { readonly accountId: string; readonly termId: string }) =>
     Atom.kvs({
       runtime: runtime(accountId),
       key: AbsenceInput.draftKey(termId),
@@ -221,7 +221,6 @@ export const draft = Atom.family((accountId: string) =>
       defaultValue: () => ({}),
       mode: "async",
     }),
-  ),
 );
 
 /** The device's lessons of the terms with a course choice. */
@@ -240,7 +239,7 @@ export const useLessons = (
   terms: ReadonlyArray<AbsenceBook.TermAbsences>,
 ): Option.Option<Lessons> => {
   const from = terms[0] === undefined ? "" : CivilTime.format(terms[0].dates.start);
-  const timetable = useAtomValue(TimetableState.reading(accountId)(from));
+  const timetable = useAtomValue(TimetableState.reading({ accountId, from }));
 
   if (!AsyncResult.isSuccess(timetable)) return Option.none();
 
@@ -271,7 +270,10 @@ const unsaved = (refused: { readonly _tag: string }) => Unsaved.make({ reason: r
 const dropDraft = (accountId: string, termId: string, get: Atom.FnContext) =>
   Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
     store.remove(AbsenceInput.draftKey(termId)),
-  ).pipe(Effect.ignore, Effect.andThen(Effect.sync(() => get.set(draft(accountId)(termId), {}))));
+  ).pipe(
+    Effect.ignore,
+    Effect.andThen(Effect.sync(() => get.set(draft({ accountId, termId }), {}))),
+  );
 
 /**
  * Notes the absence on this device at once; the engine sends it later. The draft goes only if
@@ -294,7 +296,7 @@ export const save = Atom.family((accountId: string) =>
         .pipe(Effect.mapError(unsaved));
 
       const registry = yield* AtomRegistry.AtomRegistry;
-      const now = AsyncResult.value(registry.get(draft(accountId)(valid.termId)));
+      const now = AsyncResult.value(registry.get(draft({ accountId, termId: valid.termId })));
 
       if (!Option.exists(now, (each) => !AbsenceInput.unchangedSince(touched, each))) {
         yield* dropDraft(accountId, valid.termId, get);

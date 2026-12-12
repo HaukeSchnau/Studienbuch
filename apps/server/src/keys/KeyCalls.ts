@@ -38,7 +38,9 @@ export const handlers = Keys.Rpcs.toLayer(
     return Keys.Rpcs.of({
       "Keys.state": Effect.fn("KeyCalls.state")(
         function* (_, { headers }) {
-          return yield* KeyStore.state((yield* caller(headers)).accountId);
+          const { accountId, sessionId } = yield* caller(headers);
+
+          return yield* KeyStore.state(accountId, sessionId);
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),

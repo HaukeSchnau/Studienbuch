@@ -266,12 +266,11 @@ export const draftOf = (flow: Flow) =>
   flow === "start" ? draft : flow === "edit" ? editDraft : pastDraft;
 
 /** The steps for the ended term `termId` (`Onboarding.past`), again whenever a table they read changes. */
-export const past = Atom.family((accountId: string) =>
-  Atom.family((termId: string) =>
+export const past = Atom.family(
+  ({ accountId, termId }: { readonly accountId: string; readonly termId: string }) =>
     Atom.make((get) =>
       AsyncResult.map(get(held(accountId)), (value) => Onboarding.past(value, termId)),
     ),
-  ),
 );
 
 /**

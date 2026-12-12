@@ -30,6 +30,11 @@ export class Sealed extends Schema.Class<Sealed, { readonly brand: unique symbol
 export class Listed extends Schema.Class<Listed, { readonly brand: unique symbol }>("Keys.Listed")({
   statement: Wrapper.Statement,
   createdAt: Schema.DateTimeUtc,
+  /**
+   * The device wrapper bound to the asking session, whose seal `Keys.ownSeal` answers it. A device
+   * whose key is listed only under another session sends it again from this one.
+   */
+  own: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 }) {}
 
 /**

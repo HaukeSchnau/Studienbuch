@@ -343,8 +343,8 @@ it.effect("a save keeps only what was typed after its press, in the add sheet an
     const accountId = "save-typed-after";
     const { registry, result } = yield* notebookAccount(accountId);
     const save = HomeworkState.save(accountId);
-    const adding = HomeworkState.draft(accountId)("new");
-    const editing = HomeworkState.draft(accountId)(homeworkA);
+    const adding = HomeworkState.draft({ accountId, key: "new" });
+    const editing = HomeworkState.draft({ accountId, key: homeworkA });
     const leave = [registry.mount(save), registry.mount(adding)];
 
     yield* result(adding);
@@ -419,7 +419,7 @@ it.effect("a retry refused again fails with the new reason, and its card stays",
       ),
     );
 
-    const retry = HomeworkState.retry(accountId)("card");
+    const retry = HomeworkState.retry({ accountId, card: "card" });
     const leave = registry.mount(retry);
 
     registry.set(retry, HomeworkState.Retry.Rejected({ rejected }));

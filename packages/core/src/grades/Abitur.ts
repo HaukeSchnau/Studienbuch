@@ -104,6 +104,13 @@ export type Assumption =
   /** No foreign language of which fewer than two count had to be begun in Jahrgang 11 (footnote 2). */
   | "NewLanguage";
 
+/** A Prüfungsfach, by the names of the Halbjahre whose courses leave it out. */
+export interface Gap {
+  readonly examSubject: GradeRules.ExamSubject;
+  readonly subject: string;
+  readonly halbjahre: ReadonlyArray<string>;
+}
+
 export type Projection = Data.TaggedEnum<{
   /** P1 to P5 aren't all marked, so nothing can be counted yet. */
   Unmarked: {
@@ -124,6 +131,8 @@ export type Projection = Data.TaggedEnum<{
     readonly others: boolean;
     /** P1 to P5's exams, in that order, whose results can be entered already. */
     readonly exams: ReadonlyArray<Exam>;
+    /** As `Projected`'s: these fail the Abitur whatever Stand comes. */
+    readonly gaps: ReadonlyArray<Gap>;
   };
   Projected: {
     /** 40 × P ÷ S over the counted results, rounded; estimated while one is an ≈ Stand or to come. */
@@ -145,11 +154,7 @@ export type Projection = Data.TaggedEnum<{
      * Prüfungsfächer whose four results can't all exist, by the names of the Halbjahre whose
      * courses leave them out, so the Abitur would fail.
      */
-    readonly gaps: ReadonlyArray<{
-      readonly examSubject: GradeRules.ExamSubject;
-      readonly subject: string;
-      readonly halbjahre: ReadonlyArray<string>;
-    }>;
+    readonly gaps: ReadonlyArray<Gap>;
     /** The results Block I counts: 32, or up to 36 where more raise it (§ 15 Abs. 3 Satz 3). */
     readonly counted: number;
     /** The Halbjahre with a result, of the four that count. */
@@ -497,6 +502,10 @@ export const project = (input: Input): Projection => {
 
   const exams = marked.map(({ exam }) => exam);
 
+  const gaps = marked.flatMap(({ examSubject, subject, gap }) =>
+    gap.length > 0 ? [{ examSubject, subject, halbjahre: gap }] : [],
+  );
+
   if (missing.length > 0) return Projection.Unmarked({ missing, exams });
 
   const examKeys = new Set(marked.map(({ key }) => key));
@@ -544,6 +553,7 @@ export const project = (input: Input): Projection => {
       required: [],
       others: countable.length === 0,
       exams,
+      gaps,
     });
   }
 
@@ -765,6 +775,7 @@ export const project = (input: Input): Projection => {
       ),
       others: false,
       exams,
+      gaps,
     });
   }
 
@@ -791,10 +802,6 @@ export const project = (input: Input): Projection => {
   ];
 
   const unmet = unchecked.length === 0 ? best.unmet : [];
-
-  const gaps = marked.flatMap(({ examSubject, subject, gap }) =>
-    gap.length > 0 ? [{ examSubject, subject, halbjahre: gap }] : [],
-  );
 
   return Projection.Projected({
     blockI: { points: best.blockI, estimated: best.estimated },

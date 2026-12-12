@@ -234,8 +234,8 @@ export class RetryFailed extends Schema.TaggedError<
 >()("HomeworkState.RetryFailed", { reason: Schema.String }) {}
 
 /** "Nochmal versuchen" on the refusal card `card`, which shows its own retry's failure. */
-export const retry = Atom.family((accountId: string) =>
-  Atom.family((_card: string) =>
+export const retry = Atom.family(
+  ({ accountId }: { readonly accountId: string; readonly card: string }) =>
     runtime(accountId).fn<Retry>()(
       Retry.$match({
         Rejected: ({ rejected }) =>
@@ -246,7 +246,6 @@ export const retry = Atom.family((accountId: string) =>
         Local: retryLocal,
       }),
     ),
-  ),
 );
 
 const retryLocal = Effect.fn("HomeworkState.retryLocal")(
@@ -295,8 +294,8 @@ const draftKey = (key: string) => `homework-touched-${key}`;
  * What the student touched in the sheet under its `HomeworkInput.draftKey`, kept across a restart
  * until it is saved or dropped (`HomeworkInput.Draft`).
  */
-export const draft = Atom.family((accountId: string) =>
-  Atom.family((key: string) =>
+export const draft = Atom.family(
+  ({ accountId, key }: { readonly accountId: string; readonly key: string }) =>
     Atom.kvs({
       runtime: runtime(accountId),
       key: draftKey(key),
@@ -304,7 +303,6 @@ export const draft = Atom.family((accountId: string) =>
       defaultValue: () => ({}),
       mode: "async",
     }),
-  ),
 );
 
 /** A save from the sheet: a new homework, or the fields an edit changed. */
@@ -373,7 +371,7 @@ export const save = Atom.family((accountId: string) =>
 
         const registry = yield* AtomRegistry.AtomRegistry;
 
-        const typed = AsyncResult.value(registry.get(draft(accountId)(key))).pipe(
+        const typed = AsyncResult.value(registry.get(draft({ accountId, key }))).pipe(
           Option.map((now) => HomeworkInput.typedSince(save.touched, now)),
           Option.filter((fields) => Object.keys(fields).length > 0),
         );
@@ -382,7 +380,7 @@ export const save = Atom.family((accountId: string) =>
           if (save._tag === "Update") {
             // Through the atom, as the sheet stays open: a store write would land after keys typed
             // meanwhile.
-            get.set(draft(accountId)(key), typed.value);
+            get.set(draft({ accountId, key }), typed.value);
 
             return Saved.Kept();
           }
@@ -410,7 +408,7 @@ export const discard = Atom.family((accountId: string) =>
 const dropDraft = (accountId: string, key: string, get: Atom.FnContext) =>
   Effect.flatMap(KeyValueStore.KeyValueStore, (store) => store.remove(draftKey(key))).pipe(
     Effect.ignore,
-    Effect.andThen(Effect.sync(() => get.set(draft(accountId)(key), {}))),
+    Effect.andThen(Effect.sync(() => get.set(draft({ accountId, key }), {}))),
   );
 
 // Through the store as well, for the same reason.
@@ -422,7 +420,7 @@ const moveDraft = (
   get: Atom.FnContext,
 ) =>
   moveStored(from, to, value).pipe(
-    Effect.andThen(Effect.sync(() => get.set(draft(accountId)(from), {}))),
+    Effect.andThen(Effect.sync(() => get.set(draft({ accountId, key: from }), {}))),
     Effect.ignore,
   );
 
