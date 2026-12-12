@@ -1,8 +1,8 @@
 /**
  * Accounts an operator locked in an incident, such as a stolen password or a copied Notfallkarte
- * (AVV § 7(2), GDPR Art. 32). A lock ends the account's sessions, and until the operator unlocks
- * it, every way in refuses: Better Auth makes every session through one path, whose hook asks
- * `isLockedOn`. The devices keep their entries and outboxes, as after `Sessions.end`.
+ * (AVV § 7(2), GDPR Art. 32). Until the operator unlocks it, every way in refuses: Better Auth
+ * makes every session through one path, whose hook asks `isLockedOn`. The console locks through
+ * `Containment.lock`, which then ends the account's sessions; devices keep their entries.
  */
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -10,7 +10,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { Pool } from "pg";
-import { Sessions } from "./Sessions.ts";
 
 export * as Lockouts from "./Lockouts.ts";
 
@@ -38,12 +37,8 @@ const lockoutOf = ({ account, reason, lockedAt }: Row): Lockout => ({
   lockedAt: DateTime.fromDateUnsafe(lockedAt),
 });
 
-/**
- * Locks the account, or keeps its earlier lock, and ends its sessions. The lock commits before the
- * sessions end, so a session that a sign-in makes meanwhile either finds the lock in `isLockedOn` or
- * ends here: never call it inside a transaction. Running it again ends what an interrupted run left.
- */
-export const lock = Effect.fn("Lockouts.lock")(function* (
+/** Records the account's lock, or keeps its earlier one. `Containment.lock` ends its sessions after. */
+export const add = Effect.fn("Lockouts.add")(function* (
   account: string,
   reason: typeof Reason.Type,
 ) {
@@ -53,8 +48,6 @@ export const lock = Effect.fn("Lockouts.lock")(function* (
     insert into account_lockout (account_id, reason) values (${account}, ${reason})
     on conflict (account_id) do nothing
   `;
-
-  return yield* Sessions.end(Sessions.Scope.Account({ account }));
 });
 
 /** Unlocks the account, and answers whether it was locked. */

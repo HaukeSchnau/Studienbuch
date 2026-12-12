@@ -30,6 +30,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeURL from "node:url";
 import { AccountLock } from "../account/AccountLock.ts";
+import { Containment } from "../account/Containment.ts";
 import { Deletion } from "../account/Deletion.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { Database } from "../infra/database/Database.ts";
@@ -1137,8 +1138,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               reservation: held,
             });
 
-            const ended = yield* Lockouts.lock(account, "incident-1");
-            yield* Lockouts.lock((yield* userOf(waiting))?.id ?? "", "incident-1");
+            const ended = yield* Containment.lock(account, "incident-1");
+            yield* Containment.lock((yield* userOf(waiting))?.id ?? "", "incident-1");
 
             const passkey = Effect.gen(function* () {
               const asked = yield* call("GET", "/passkey/generate-authenticate-options");

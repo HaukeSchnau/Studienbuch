@@ -33,7 +33,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import { Pool } from "pg";
 import { Auth } from "../auth/Auth.ts";
-import { Lockouts } from "../auth/Lockouts.ts";
+import { Containment } from "./Containment.ts";
 import { AuthTesting } from "../auth/AuthTesting.ts";
 import { CardLogins } from "../auth/CardLogins.ts";
 import { Deletion } from "./Deletion.ts";
@@ -504,7 +504,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
 
         // An operator then locks Tom's account from the console, which ends its sessions. The lost
         // phone still wipes itself when it comes back, and the laptop keeps its data.
-        yield* Lockouts.lock("demo-tom", "incident-1");
+        yield* Containment.lock("demo-tom", "incident-1");
 
         expect({
           resolved: yield* sessionOf(laptop),
