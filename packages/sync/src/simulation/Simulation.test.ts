@@ -256,6 +256,23 @@ const cases = {
     ],
     reaches: ["settled b idle, refused #1 Tx.RowExists"],
   },
+  // b toggles the note offline on the version a renamed since. Its Seal names that version, so the
+  // server answers `Stale`, and the toggle goes out again on a's rename rather than over it.
+  "an edit on a version another device replaced goes out again on the newer one": {
+    seed: 29,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.Rename.make({ device: "a", pick: 0 }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Toggle.make({ device: "b", pick: 0, done: true }),
+      Simulation.Offline.make({ device: "b", offline: false }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+  },
   // b unpins what a pinned, while a unpins it offline too and pins it again. a's unpin finds nothing
   // left to delete and goes out empty, and its pin brings the deleted id back.
   "a pin deleted on two devices comes back from one": {

@@ -102,6 +102,9 @@ export interface Opened {
 const nonceLength = 12;
 const tagLength = 16;
 
+/** What `ct` adds to the padded plaintext: the nonce before it and the tag after it. */
+export const overhead = nonceLength + tagLength;
+
 const decoder = new TextDecoder();
 
 const malformed = (reason: string) => Effect.fail(E2ee.Malformed.make({ format: "row", reason }));

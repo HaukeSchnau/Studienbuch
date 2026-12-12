@@ -195,8 +195,8 @@ const insertWrapper = Effect.fn("KeyStore.insertWrapper")(function* (
 
 /**
  * Deletes the account's code wrappers of any other card than the statement's, with their seals,
- * and remembers their public keys as retired. The same card saved twice derives the same public
- * key, so its other wrappers stay.
+ * remembers their public keys as retired, and answers whether there were any. The same card saved
+ * twice derives the same public key, so its other wrappers stay.
  */
 const retireOtherCards = Effect.fn("KeyStore.retireOtherCards")(function* (
   account: string,
@@ -221,6 +221,8 @@ const retireOtherCards = Effect.fn("KeyStore.retireOtherCards")(function* (
   }
 
   yield* retire(account, retired);
+
+  return retired.length > 0;
 });
 
 /** Deletes the account's code wrappers `ids` with their seals, and remembers them as retired. */
@@ -270,13 +272,12 @@ const isRetired = Effect.fn("KeyStore.isRetired")(function* (
 });
 
 /**
- * Makes the card of an account without an address its only card: its login signs in, and the old
- * card's login and wrappers go. Answers the sessions that ended with the old card.
+ * Makes the card's login the only one of an account without an address, so the old card's login
+ * goes. Answers the sessions that ended with the old card.
  */
-const replaceCard = Effect.fn("KeyStore.replaceCard")(function* (
+const replaceLogin = Effect.fn("KeyStore.replaceLogin")(function* (
   account: string,
   session: string,
-  statement: Wrapper.Statement,
   login: Option.Option<string>,
 ) {
   const replaced = Option.isNone(login)
@@ -285,8 +286,6 @@ const replaceCard = Effect.fn("KeyStore.replaceCard")(function* (
 
   // The app one release back sends no login, and knows no newer reason than `statement`.
   if (Option.isNone(replaced)) return yield* Keys.Invalid.make({ reason: "statement" });
-
-  yield* retireOtherCards(account, statement);
 
   return replaced.value;
 });
@@ -480,8 +479,9 @@ const listed = Effect.fn("KeyStore.listed")(function* (account: string) {
 });
 
 /**
- * Whether a removal made the account's root key due for renewal. Until a device renews it, the
- * account's sealed writes wait (`Ports.AccountKeys.renewing`).
+ * Whether a removal, or another change that ended sessions or retired a card, made the account's
+ * root key due for renewal. Until a device renews it, the account's sealed writes wait
+ * (`Ports.AccountKeys.renewing`).
  */
 export const renewalDue = Effect.fn("KeyStore.renewalDue")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -537,9 +537,9 @@ export const state = Effect.fn("KeyStore.state")(function* (account: string) {
 });
 
 /**
- * Makes the account's root key due for renewal after a removal, in the caller's transaction, once
- * the account has one: the removed device may hold it, wrapper or not, as a public computer does.
- * A demo account's key never changes (ADR 0027).
+ * Makes the account's root key due for renewal after a removal, or a change that ended sessions or
+ * retired a card, in the caller's transaction, once the account has one: a device that ended may
+ * hold it, wrapper or not, as a public computer does. A demo account's key never changes (ADR 0027).
  */
 export const removed = Effect.fn("KeyStore.removed")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -590,6 +590,19 @@ export const dropRemoved = Effect.fn("KeyStore.dropRemoved")(function* (
     codes.map(({ id }) => id),
   );
 });
+
+/**
+ * Deletes every passkey link (`prf` wrapper) of the account with its seals, in the caller's
+ * transaction once its passkeys went, as confirming an address deletes them (`Auth`).
+ */
+const passkeysDeleted = Effect.fn("KeyStore.passkeysDeleted")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`delete from key_wrapper where account_id = ${account} and kind = ${Wrapper.kindByte.prf}`;
+});
+
+/** What `Auth`'s changes to ways in do to the keys, handed to it by `main.ts` (`Auth.KeySteps`). */
+export const authSteps = { removed, passkeysDeleted };
 
 /**
  * Takes the account (`AccountLock.hold`) and the caller's session (`holdSession`) in the caller's
@@ -688,12 +701,17 @@ const store = Effect.fn("KeyStore.store")(function* (
 ) {
   const { statement } = wrapper;
 
-  const ended: ReadonlyArray<string> =
-    statement.kind !== Wrapper.kindByte.code
-      ? []
-      : replacing
-        ? yield* replaceCard(account, session, statement, login)
-        : yield* Effect.as(retireOtherCards(account, statement), []);
+  if (statement.kind !== Wrapper.kindByte.code) {
+    yield* insertWrapper(account, wrapper, session);
+
+    return [];
+  }
+
+  const ended = replacing ? yield* replaceLogin(account, session, login) : [];
+
+  // Whoever found the old card, or held a session it ended, may hold the root key, so a renewal is
+  // due, as after a removal. A first card renews nothing.
+  if ((yield* retireOtherCards(account, statement)) || ended.length > 0) yield* removed(account);
 
   yield* insertWrapper(account, wrapper, session);
 

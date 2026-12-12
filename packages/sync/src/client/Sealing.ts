@@ -19,13 +19,10 @@ export * as Sealing from "./Sealing.ts";
 
 const encoder = new TextEncoder();
 
-/** AES-GCM's nonce before the ciphertext and its tag after. */
-const overhead = 12 + 16;
-
 /** Whether the draft's ciphertext would exceed what the server stores (`Sync.TooLarge`). */
 export const tooLarge = (draft: Outbox.Draft) =>
   draft.data !== null &&
-  overhead +
+  SealedRow.overhead +
     SealedRow.paddedLength(
       4 + encoder.encode(draft.table).length + encoder.encode(draft.data).length,
     ) >
