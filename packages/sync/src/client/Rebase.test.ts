@@ -1,4 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
+import { SealedRow } from "@stu/e2ee";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -206,6 +208,66 @@ describe("Rebase.replay", () => {
               yield* sql`select data from sync_row_view where space = 'nb-lena' and id = 'n1'`,
               at,
             ).toEqual([{ data: `{"done":true,"title":"Physik"}` }]);
+          }).pipe(Effect.provide(Devices.database(driver)), Effect.scoped),
+        { concurrency: 1, discard: true },
+      ),
+  );
+
+  it.effect(
+    "shows no row of a sent command under an id another encrypted table holds, and keeps what it sent",
+    () =>
+      Effect.forEach(
+        Devices.drivers,
+        (driver) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* pulled;
+
+            // The push sent a pin under n2's id before the pull brought another device's note n2.
+            const draft: Outbox.Draft = {
+              space: "nb-lena",
+              table: "Pin",
+              id: "n2",
+              data: `{"title":"Oben"}`,
+              base: Command.Absent.make({}),
+            };
+
+            const sealed = Command.Seal.make({
+              mutationId: 1,
+              at: DateTime.makeUnsafe(0),
+              writes: [
+                {
+                  space: "nb-lena",
+                  id: "n2",
+                  base: Command.Absent.make({}),
+                  envelope: SealedRow.Envelope.make({
+                    format: 1,
+                    suite: 1,
+                    keyEpoch: 0,
+                    author: Devices.actor,
+                  }),
+                  ct: new Uint8Array(4),
+                },
+              ],
+              boxes: [],
+              links: [],
+            });
+
+            yield* Outbox.start("client-a");
+            yield* Outbox.append({
+              ...forgotten(Notes.pin, { ...note("n2"), title: "Oben" }, [draft]),
+              sealed,
+            });
+            yield* Rebase.replay(Notes.schema, Devices.actor);
+
+            expect(
+              yield* sql`select tbl from sync_row_view where space = 'nb-lena' and id = 'n2'`,
+              driver,
+            ).toEqual([{ tbl: "Note" }]);
+            expect(
+              (yield* Outbox.pending).map((each) => [each.writes, each.failure, each.sealed]),
+              driver,
+            ).toEqual([[[draft], null, sealed]]);
           }).pipe(Effect.provide(Devices.database(driver)), Effect.scoped),
         { concurrency: 1, discard: true },
       ),
