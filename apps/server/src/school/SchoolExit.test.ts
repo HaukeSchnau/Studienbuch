@@ -310,6 +310,91 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit on PostgreSQL 18", () =>
           });
         }),
       );
+
+      it.effect(
+        "a deletion's record and its hand-overs stay through the sixth year after it by Germany's calendar, and an exit not yet deleted always stays",
+        () =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+
+            const exit = (school: string, deletedAt: string | null) =>
+              Effect.andThen(
+                sql`
+                  insert into school_exit (school_id, choice, instructed_on, ends_on, recorded_by,
+                    recorded_at, deleting_since, deleted_at, deleted_by)
+                  values (${school}, 'delete', '2026-05-01', '2026-06-01', 'hauke',
+                    '2026-05-01T10:00:00Z', '2026-06-01T09:00:00Z', ${deletedAt},
+                    ${deletedAt === null ? null : "hauke"})
+                `,
+                sql`
+                  insert into account_handover (school_id, at, by, sha256)
+                  values (${school}, '2026-05-15T10:00:00Z', 'hauke', 'a hash')
+                `,
+              );
+
+            // Deleted in 2026; on 1 January 2027 in Germany, still 2026 in UTC; and still deleting.
+            yield* exit("records-2026", "2026-06-01T10:00:00Z");
+            yield* exit("records-2027", "2026-12-31T23:30:00Z");
+            yield* exit("records-deleting", null);
+
+            const left = Effect.map(
+              sql<{ readonly line: string }>`
+                select 'exit ' || school_id as line from school_exit
+                where school_id like 'records-%'
+                union all
+                select 'handover ' || school_id from account_handover
+                where school_id like 'records-%'
+                order by line
+              `,
+              (rows) => rows.map(({ line }) => line),
+            );
+
+            // 23:59:59 on 31 December 2032 in Germany, then midnight.
+            const lastDay = yield* SchoolExit.forgetRecords(
+              DateTime.makeUnsafe("2032-12-31T22:59:59Z"),
+            );
+
+            const onLastDay = yield* left;
+
+            const nextDay = yield* SchoolExit.forgetRecords(
+              DateTime.makeUnsafe("2032-12-31T23:00:00Z"),
+            );
+
+            const onNextDay = yield* left;
+
+            const later = yield* SchoolExit.forgetRecords(
+              DateTime.makeUnsafe("2040-01-01T12:00:00Z"),
+            );
+
+            expect({
+              lastDay,
+              onLastDay,
+              nextDay,
+              onNextDay,
+              later,
+              atLast: yield* left,
+            }).toEqual({
+              lastDay: { exits: 0, handovers: 0 },
+              onLastDay: [
+                "exit records-2026",
+                "exit records-2027",
+                "exit records-deleting",
+                "handover records-2026",
+                "handover records-2027",
+                "handover records-deleting",
+              ],
+              nextDay: { exits: 1, handovers: 1 },
+              onNextDay: [
+                "exit records-2027",
+                "exit records-deleting",
+                "handover records-2027",
+                "handover records-deleting",
+              ],
+              later: { exits: 1, handovers: 1 },
+              atLast: ["exit records-deleting", "handover records-deleting"],
+            });
+          }),
+      );
     },
   );
 });
@@ -840,6 +925,70 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
               "- dieser Nachweis, mit Daten und Zahlen, ohne Daten über Schülerinnen und Schüler, bis 31.12.2032",
             ],
             after: afterExpected(fixture),
+          });
+        }),
+    );
+
+    it.effect(
+      "a cancel admits a sign-up confirmed after the record with its reservation and a use of its code, and leaves one confirmed without it, unconfirmed or admitted elsewhere as it was",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const fixture = yield* leaving("cancel-admits", false);
+          const ida = yield* inFlight(fixture.school, "ida-cancel-admits");
+          yield* inFlight(fixture.school, "ben-cancel-admits");
+          yield* inFlight(fixture.school, "eva-cancel-admits");
+          const mia = yield* inFlight(fixture.school, "mia-cancel-admits");
+
+          // Ida's device carries her reservation. Ben confirms on a device without it, so even with
+          // no exit he would get no school. Eva never confirms. Mia confirms with hers, then the
+          // other school admits her.
+          const refused = [
+            yield* confirmed("ida-cancel-admits", Option.some(ida)),
+            yield* confirmed("ben-cancel-admits", Option.none()),
+            yield* confirmed("mia-cancel-admits", Option.some(mia)),
+          ];
+
+          yield* Access.admit("mia-cancel-admits", fixture.other, Option.none());
+
+          const signUps = (account: string) =>
+            Effect.map(
+              sql<{ readonly count: number }>`
+                select count(*)::int as count from access_sign_up where account_id = ${account}
+              `,
+              ([row]) => row?.count,
+            );
+
+          const cancelled = yield* SchoolExit.cancel(fixture.school);
+
+          expect({
+            refused,
+            cancelled,
+            ida: yield* SchoolTesting.memberships("ida-cancel-admits"),
+            idaSignUps: yield* signUps("ida-cancel-admits"),
+            ben: yield* SchoolTesting.memberships("ben-cancel-admits"),
+            benSignUps: yield* signUps("ben-cancel-admits"),
+            eva: yield* SchoolTesting.memberships("eva-cancel-admits"),
+            evaSignUps: yield* signUps("eva-cancel-admits"),
+            mia: yield* SchoolTesting.memberships("mia-cancel-admits"),
+            // Nothing left that could admit her here later.
+            marked: yield* sql`select id from access_reservation where pending_account is not null`,
+            // The fixture's code, Ida's, Ben's, Eva's and Mia's.
+            uses: yield* sql`
+              select uses from access_code where school_id = ${fixture.school} order by uses
+            `,
+          }).toEqual({
+            refused: [Option.none(), Option.none(), Option.none()],
+            cancelled: true,
+            ida: [expect.stringMatching(/^notebook /), `school ${fixture.school} reader`],
+            idaSignUps: 0,
+            ben: [],
+            benSignUps: 1,
+            eva: [],
+            evaSignUps: 1,
+            mia: [expect.stringMatching(/^notebook /), `school ${fixture.other} reader`],
+            marked: [],
+            uses: [{ uses: 0 }, { uses: 0 }, { uses: 0 }, { uses: 0 }, { uses: 1 }],
           });
         }),
     );

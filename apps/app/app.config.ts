@@ -72,6 +72,10 @@ const app = ({ config }: ConfigContext): ExpoConfig =>
         // holds only while the app isn't on the App Store in France, where ANSSI wants a declaration:
         // https://files.schnau.dev/html/studienbuch-roadmap/doc.html?f=design/export-compliance.md
         config: { usesNonExemptEncryption: false },
+        // Apps built with the iOS 27 SDK can't set the status bar app-wide, so StatusBar's style
+        // reaches iOS only through the view controllers. Expo's template sets this too, but a
+        // prebuild into an existing `ios/` keeps the plist it finds.
+        infoPlist: { UIViewControllerBasedStatusBarAppearance: true },
       },
       android: {
         package: identity,

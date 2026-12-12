@@ -33,7 +33,7 @@ Then device B shows all three homework entries
 | ------------------------------------- | ---------------------------------------------------------------------------- |
 | Removal signs the other device out    | Device A's Geräte lists no other device after "Entfernen"                    |
 | An offline device keeps working       | Device B still shows the overview while offline                              |
-| The removed device wipes and says why | Device B shows "Dieses Gerät wurde auf einem anderen Gerät … entfernt"       |
+| The removed device wipes and says why | Device B shows "Dieses Gerät wurde aus deinem Konto entfernt"                |
 | A removal by mistake has a way back   | Device B signs in with the Notfallkarte and greets the student by name again |
 | A device offline meanwhile catches up | Device C shows A's new entry, and A shows what C wrote offline               |
 | The card opens the renewed notebook   | Device B lists the entries from before and after the removal                 |

@@ -21,6 +21,7 @@ import { Notes } from "./fixture/Notes.ts";
 import { NotesDevice } from "./fixture/NotesDevice.ts";
 import { Outbox } from "./Outbox.ts";
 import { Ports } from "./Ports.ts";
+import { Rejoin } from "./Rejoin.ts";
 import { Replication } from "./Replication.ts";
 import { SyncClient } from "./SyncClient.ts";
 
@@ -428,6 +429,12 @@ describe("SyncClient.replicate", () => {
         expect(yield* sync.replicate(once.remote), driver).toBe("retry");
         expect(yield* choices, driver).toHaveLength(1);
 
+        // The device had rejoined the server's chain, and its hold goes with the rest.
+        yield* Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) => sql`insert into sync_rejoin (id, kept) values (1, '[]')`,
+        );
+
         const confirmed = Scripted.scripted({
           push: [revokedPush],
           pull: [() => Effect.fail(Protocol.DeviceRevoked.make())],
@@ -437,6 +444,7 @@ describe("SyncClient.replicate", () => {
         expect(yield* choices, driver).toEqual([]);
         expect(yield* Outbox.pending, driver).toEqual([]);
         expect(yield* secrets.get("root-key"), driver).toEqual(Option.none());
+        expect(yield* Rejoin.hold, driver).toEqual(Option.none());
         expect((yield* sync.status.get).revoked, driver).toBe(true);
       }),
     ),

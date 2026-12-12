@@ -35,6 +35,7 @@ import { DeviceDatabase } from "../client/DeviceDatabase.ts";
 import { Devices } from "../client/fixture/Devices.ts";
 import { Keyring } from "../client/Keyring.ts";
 import { Ports as ClientPorts } from "../client/Ports.ts";
+import { Rejoin } from "../client/Rejoin.ts";
 import { SyncClient } from "../client/SyncClient.ts";
 import { Faults } from "../lab/Faults.ts";
 import { Protocol } from "../protocol/Protocol.ts";
@@ -137,6 +138,14 @@ export interface Device {
    * installed them, the renewals the server kept, which come with the device's own seal.
    */
   readonly unlock: Effect.Effect<Exit.Exit<void, { readonly _tag: string }>>;
+  /**
+   * "Neu verbinden": stops the engine, takes the account's chain at its newest keys as the
+   * Notfallkarte or a passkey brings them (`Rejoin.swap`), keeps their root key and forgets the
+   * pin, as the app does, then starts again and unlocks, which pins the server's chain.
+   */
+  readonly rejoin: Effect.Effect<Exit.Exit<void, { readonly _tag: string }>>;
+  /** Whether the device rejoined the server's chain and waits for the student's review. */
+  readonly rejoined: Effect.Effect<boolean>;
   /** The record the device's keychain pins, which a wipe and a restored backup keep. */
   readonly pin: Effect.Effect<Option.Option<AccountKey.Pin>>;
   /** Whether the device holds the account's root key. */
@@ -543,6 +552,16 @@ const makeDevice = Effect.fnUntraced(function* (
 
   const backups: Array<Backup> = [];
 
+  const unlock = engine(
+    Effect.flatMap(SyncClient.Service, (sync) =>
+      Effect.suspend(() => {
+        const { keys, chain } = held();
+
+        return Effect.andThen(sync.unlock(keys, chain), Effect.flatMap(kept, sync.keep));
+      }),
+    ),
+  );
+
   const device: Device = {
     id,
     account,
@@ -601,15 +620,19 @@ const makeDevice = Effect.fnUntraced(function* (
       Effect.andThen(restart),
       Effect.asVoid,
     ),
-    unlock: engine(
-      Effect.flatMap(SyncClient.Service, (sync) =>
-        Effect.suspend(() => {
-          const { keys, chain } = held();
+    unlock,
+    rejoin: Effect.suspend(() => {
+      const { keys } = held();
 
-          return Effect.andThen(sync.unlock(keys, chain), Effect.flatMap(kept, sync.keep));
-        }),
-      ),
-    ),
+      return kill.pipe(
+        Effect.andThen(Effect.orDie(sql(Rejoin.swap(keys.generation)))),
+        Effect.andThen(Effect.orDie(secrets.set("root-key", Redacted.value(keys.rootKey)))),
+        Effect.andThen(Effect.orDie(pins.remove)),
+        Effect.andThen(restart),
+        Effect.andThen(unlock),
+      );
+    }),
+    rejoined: Effect.orDie(sql(Rejoin.holds)),
     pin: Effect.orDie(pins.get),
     unlocked: Effect.map(Effect.orDie(secrets.get("root-key")), Option.isSome),
     holds: Effect.fnUntraced(function* (keys: AccountKey.Keys) {

@@ -48,7 +48,8 @@ Einträge sichern."
 
 Running `record` again before the deletion moves the day or changes the choice.
 `school exit cancel --school igs-lilienthal --by <your name>` takes the exit back: the codes work
-again, and the devices drop the day.
+again, the students who confirmed their address during the exit on the device that redeemed their
+code are admitted with a use of it, if the code still has one, and the devices drop the day.
 
 ## 2. The window
 
@@ -67,7 +68,9 @@ start the import again.
 
 1. In this repository, set beta's `webuntis` to `Option.none()` in `deploy/environments.ts`, merge
    the pull request, and wait for beta's deploy. Beta then has no `WEBUNTIS_*` variables and no
-   `CORPUS_PUSH_TOKEN`. Check that beta's newest registration line names no credentials:
+   `CORPUS_PUSH_TOKEN`. Check that beta's newest registration line says
+   `registration: 'NoCredentials'` and `weeklyExport: false`. A line that still says `Registered`
+   means beta still has the credentials:
 
    ```sh
    ssh srv-2 'sudo -n journalctl -u fleet-service@studienbuch-beta --no-pager -o cat | grep "import job.s registration" | tail -1'
@@ -201,8 +204,10 @@ words. Fill in what the database doesn't hold:
 - `<Anschrift der Schule>`: the school's postal address.
 - `<Ort>, den <Datum des Schreibens>`: where and when you send it, such as `Hamburg, den
   14.12.2026`.
-- `<Name der Schule>`, only if it shows: a deletion that started before this release kept no
-  name. Take it from the AVV.
+- `<Name der Schule>`, only if it shows. The letter takes the name from the school's published
+  School row when the deletion starts, so it shows for a deletion that started before this
+  release, and for a school without a School row at that moment, such as one wiped and not yet
+  published again. Take it from the AVV.
 
 Send it to the school in Textform, by mail to the contact Anlage 3 names. File a copy with the
 whole output of step 3's check, the record included, in the legal thread's records. Both stay six
@@ -213,7 +218,8 @@ deletion under the AVV's Ziffer 9. Ask the legal thread what to send it.
 
 The school's `school_exit` row stays as the record: the school's name, the dates, the choice, the
 operators, the archive's hash and the counts, and no data about any student. So do the rows of
-`account_handover` for each account-data run of step 2b.
+`account_handover` for each account-data run of step 2b. The hourly `retention` job deletes both
+on 1 January of the seventh year after the deletion, by Germany's calendar, as the letter says.
 
 ## After the deletion day
 

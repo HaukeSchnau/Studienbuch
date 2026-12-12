@@ -50,13 +50,15 @@ catalog:
   # with the versions the app runs.
   react: 19.3.0
   react-dom: 19.3.0
-  react-native: 0.88.0
+  react-native: 0.88.2
   react-native-web: 0.21.4
-  # The Expo app. Expo 58.0.20 is the release that pins React Native 0.88.0 above; its modules sit at
-  # the versions that release names in `bundledNativeModules.json`.
-  expo: 58.0.20
-  expo-constants: 58.0.13
-  expo-font: 58.0.10
+  # The Expo app. Expo 58.1.2 pins React Native 0.88.2 above, the first pair whose StatusBar works
+  # on iOS 27. The modules Expo depends on itself (expo-constants, expo-font, @expo/metro-config)
+  # and @expo/metro-runtime, which its router server needs, follow it; the others sit at the
+  # versions Expo 58.0.20 names in `bundledNativeModules.json`.
+  expo: 58.1.2
+  expo-constants: 58.0.16
+  expo-font: 58.0.12
   expo-linking: 58.0.14
   expo-local-authentication: 58.0.2
   expo-router: 58.0.27
@@ -67,7 +69,7 @@ catalog:
   expo-symbols: 58.0.4
   expo-system-ui: 58.0.6
   expo-updates: 58.0.18
-  "@expo/metro-runtime": 58.0.15
+  "@expo/metro-runtime": 58.0.19
   react-native-safe-area-context: 5.10.1
   react-native-screens: 4.30.0
   react-native-svg: 15.16.0
@@ -101,9 +103,9 @@ catalog:
   # the Playwright whose browsers nixpkgs builds (`playwright-driver.browsers`).
   "@vitest/browser-playwright": 5.1.2
   playwright: 1.64.1
-  # Metro's Babel transformer, which apps/app/metro.transformer.js wraps, at the version Expo 58.0.20
+  # Metro's Babel transformer, which apps/app/metro.transformer.js wraps, at the version Expo 58.1.2
   # depends on.
-  "@expo/metro-config": 58.0.18
+  "@expo/metro-config": 58.0.26
   # Signs a demo session's token the way Better Auth's bearer plugin does, at Better Auth's own
   # version of it.
   better-call: 1.4.4
@@ -194,3 +196,10 @@ patchedDependencies:
   # Bumping expo-router fails `pnpm install` on this unused key; then delete the patch if the new
   # release contains #49236, or recreate it with `pnpm patch` if not.
   expo-router@58.0.27: patches/expo-router@58.0.27.patch
+  # Apps built with the iOS 27 SDK can't set the status bar app-wide, so React Native's StatusBar
+  # keeps its style on the root view controller (RCTStatusBarAppearance). UIKit asks the top native
+  # screen instead, which answered "auto": dark icons on the green header. The patch answers with
+  # React Native's style when no screen sets its own `statusBarStyle`. StatusBar's `hidden` still
+  # does nothing under a screen; no code sets it. Delete the patch once react-native-screens does
+  # the same.
+  react-native-screens@4.30.0: patches/react-native-screens@4.30.0.patch
