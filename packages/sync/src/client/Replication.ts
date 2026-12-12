@@ -137,8 +137,9 @@ interface Fence {
   /** Ids under which the server holds another command than the device's. */
   others: Array<number>;
   /**
-   * How many commands the server counts under this client id, as the pull said. A pass after a
-   * `ClientUnknown` starts with the count of the pull before, and compares every command up to it.
+   * How many commands the server counts under this client id, as a push's answer or the pull said.
+   * A pass after a `ClientUnknown` starts with the count of the pull before, and compares every
+   * command up to it.
    */
   counted: number | null;
   /**
@@ -151,6 +152,13 @@ interface Fence {
 export const make = (device: Device) => {
   const { definition, actor } = device;
   let held = Option.none<Held>();
+
+  /**
+   * The client id under which the server answered `ClientUnknown`, until a pass sees every waiting
+   * command answered or the outbox moves to a new id. Meanwhile a pull settles only what a push saw
+   * answered, never by the server's count. A restart forgets it.
+   */
+  let doubt: string | null = null;
 
   /** Reports why `Seal` commands don't go out, when that changed. */
   const hold = (reason: Option.Option<Held>) => {
@@ -385,6 +393,8 @@ export const make = (device: Device) => {
 
             // So may those after it, and this one, if a push of it arrived altered. The pull
             // tells how far the server counts, and the next pass compares every one up to there.
+            doubt = meta.clientId;
+
             if (fence.counted === null) {
               fence.copied = fence.pushedUpTo;
 
@@ -439,6 +449,7 @@ export const make = (device: Device) => {
 
       if (answered <= fence.pushedUpTo) return "retry";
       fence.pushedUpTo = answered;
+      fence.counted = response.lastMutationId;
       fence.limit = Math.min(pushBatch, fence.limit * 2);
 
       // The server counts more commands for this client id than the device ever made, as when a
@@ -703,13 +714,12 @@ export const make = (device: Device) => {
     let counted: number | null = null;
 
     for (let pass = 0; pass < maxPasses; pass++) {
-      const { settledMutationId } = yield* Outbox.meta;
+      const { clientId, settledMutationId } = yield* Outbox.meta;
 
-      // A pass that compares after a `ClientUnknown` settles only what it sees the server answer.
       const fence: Fence = {
         pushedUpTo: settledMutationId,
         keysBehind: null,
-        copied: counted === null ? null : settledMutationId,
+        copied: doubt === clientId ? settledMutationId : null,
         others: [],
         counted,
         limit: pushBatch,
@@ -741,6 +751,8 @@ export const make = (device: Device) => {
         counted = fence.counted;
         continue;
       }
+
+      if (pushed === "done" && pulled === "done") doubt = null;
 
       if (pushed === "stale" || pushed === "forgotten") continue;
 
