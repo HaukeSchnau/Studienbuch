@@ -11,6 +11,8 @@ import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
 import type { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { BuildInfo } from "../../infra/updates/BuildInfo.ts";
 import { Card } from "@stu/ui/Card";
+import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { Offline } from "../device-status/Offline.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { CryptoSelfTest } from "./CryptoSelfTest.ts";
 import { DeviceStorage } from "./DeviceStorage.ts";
@@ -27,6 +29,7 @@ export function DiagnosticsScreen() {
   const storage = useAtomValue(DeviceStorage.thisStart);
   const persistence = AsyncResult.value(useAtomValue(DeviceStorage.persistence));
   const lifecycle = AsyncResult.value(useAtomValue(AppLifecycle.state));
+  const updateRequired = useAtomValue(DeviceStatus.updateRequired);
   const refreshServer = useAtomRefresh(ServerInfo.info);
   const refreshSelfTest = useAtomRefresh(CryptoSelfTest.outcomes);
   const router = useRouter();
@@ -46,7 +49,7 @@ export function DiagnosticsScreen() {
       refresh={{ refreshing: server.waiting || selfTest.waiting, onRefresh: refresh }}
     >
       <Card>
-        <StatusRow first {...appRow(serverRevision)} />
+        <StatusRow first {...appRow(serverRevision, updateRequired)} />
         <StatusRow
           {...serverRow(
             server,
@@ -79,8 +82,21 @@ const environmentName: Record<System.Environment, string> = {
 const joined = (...parts: ReadonlyArray<string | undefined>) =>
   parts.filter((part) => part !== undefined).join(" · ");
 
-function appRow(serverRevision: Option.Option<string>): Row {
+function appRow(
+  serverRevision: Option.Option<string>,
+  updateRequired: Option.Option<{ readonly waiting: number }>,
+): Row {
   const accent = Tokens.subject.blue.fill;
+
+  // The update banner says what to do. This row says it of the app that runs.
+  const outdated = Option.map(updateRequired, ({ waiting }) =>
+    joined(
+      "Server verlangt eine neuere Version",
+      waiting === 0 ? undefined : Offline.waitingText(waiting),
+    ),
+  );
+
+  const status: Row["status"] = Option.isSome(outdated) ? "failed" : "ok";
 
   if (BuildInfo.servedByServer) {
     return {
@@ -88,9 +104,9 @@ function appRow(serverRevision: Option.Option<string>): Row {
       title: "Im Browser",
       detail: joined(
         Option.getOrUndefined(Option.map(VirtualDevice.name, (name) => `Gerät ${name}`)),
-        "vom Server ausgeliefert",
+        Option.getOrElse(outdated, () => "vom Server ausgeliefert"),
       ),
-      status: "ok",
+      status,
       accent,
     };
   }
@@ -106,16 +122,17 @@ function appRow(serverRevision: Option.Option<string>): Row {
     label: "App",
     title: Option.match(BuildInfo.revision, { onNone: () => "Arbeitskopie", onSome: short }),
     detail: Option.match(BuildInfo.update, {
-      onNone: () => joined("ohne Updates", versusServer),
+      onNone: () => joined("ohne Updates", versusServer, Option.getOrUndefined(outdated)),
       onSome: (update) =>
         joined(
           `Update ${short(update.id)}${update.embedded ? " (eingebaut)" : ""}`,
           Option.getOrUndefined(Option.map(update.runtimeVersion, (v) => `Laufzeit ${short(v)}`)),
           Option.getOrUndefined(update.channel),
           versusServer,
+          Option.getOrUndefined(outdated),
         ),
     }),
-    status: "ok",
+    status,
     accent,
   };
 }

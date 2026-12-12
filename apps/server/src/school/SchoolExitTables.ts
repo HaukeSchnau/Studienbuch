@@ -31,6 +31,8 @@ export const schoolExit = pgTable(
     planned: jsonb("planned"),
     /** Null until nothing names the school any more. */
     deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "date" }),
+    /** The operator who ran the deletion to its end. */
+    deletedBy: text("deleted_by"),
   },
   (table) => [check("school_exit_choice", sql`${table.choice} in ('return', 'delete')`)],
 );

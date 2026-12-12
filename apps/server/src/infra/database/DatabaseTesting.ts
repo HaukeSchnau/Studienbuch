@@ -1,12 +1,16 @@
 import { SyncEpoch } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
+import * as Cause from "effect/Cause";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlError from "effect/sql/SqlError";
 import { Database } from "./Database.ts";
 import { Migrations } from "./Migrations.ts";
 
@@ -63,6 +67,35 @@ export const holding = Effect.fnUntraced(function* <E, R>(held: Effect.Effect<un
 
   return { release: Effect.andThen(Deferred.succeed(done, undefined), Fiber.join(holder)) };
 });
+
+/**
+ * Holds `held` in a transaction of its own, starts `first`, which waits for it, then `second`,
+ * which waits for it or for `first`, then lets both go, so each has taken its first locks before
+ * either takes the rest (`docs/internals/sign-up-locks.md`).
+ */
+export const behind = Effect.fn("DatabaseTesting.behind")(function* <A, E, R, B, E2, R2>(
+  held: Effect.Effect<unknown, SqlError.SqlError, SqlClient.SqlClient>,
+  first: Effect.Effect<A, E, R>,
+  second: Effect.Effect<B, E2, R2>,
+) {
+  const { release } = yield* holding(held);
+  const one = yield* Effect.forkChild(Effect.exit(first));
+  yield* waiting(1);
+  const other = yield* Effect.forkChild(Effect.exit(second));
+  yield* waiting(2);
+  yield* release;
+
+  return [yield* Fiber.join(one), yield* Fiber.join(other)] as const;
+});
+
+/** What an attempt answered, or why it failed, such as the database's `DeadlockError`. */
+export const settled = <A, E extends { readonly _tag: string }>(exit: Exit.Exit<A, E>) =>
+  Exit.isSuccess(exit)
+    ? exit.value
+    : Option.match(Exit.findErrorOption(exit), {
+        onNone: () => Cause.pretty(exit.cause),
+        onSome: (error) => (SqlError.isSqlError(error) ? error.reason._tag : error._tag),
+      });
 
 /** `serve`'s pool with its limits (`Database.layer`), on this test's database. */
 export const serving = Layer.unwrap(

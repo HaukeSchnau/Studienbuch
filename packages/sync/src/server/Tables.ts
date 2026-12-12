@@ -15,6 +15,7 @@ import {
   jsonb,
   pgTable,
   primaryKey,
+  text,
   timestamp,
   uniqueIndex,
   uuid,
@@ -208,11 +209,16 @@ export const commandLog = pgTable(
     name: id("name"),
     version: integer("version"),
     /**
-     * `Mutate`: the arguments as sent, which only readable tables' mutators take. `Seal`: per write
-     * its space, id, base, envelope, ciphertext size and SHA-256, and the boxes' and links' ids.
-     * Never content.
+     * `Mutate`: the arguments as sent, which only readable tables' mutators take, or once the
+     * school of their spaces left, only their size (`argsBytes`). `Seal`: per write its space, id,
+     * base, envelope, ciphertext size and SHA-256, and the boxes' and links' ids. Never content.
      */
     detail: jsonb("detail").notNull(),
+    /**
+     * The spaces a `Mutate` whose arguments `detail` keeps writes, so they can go when those
+     * spaces' school leaves. `null` for other entries, and for those logged before the column.
+     */
+    spaceIds: text("space_ids").array(),
     /**
      * The SHA-256 of the command's JSON with sorted keys, which tells a command sent again from a
      * different one under the same id. `null` for commands logged before the column existed.
