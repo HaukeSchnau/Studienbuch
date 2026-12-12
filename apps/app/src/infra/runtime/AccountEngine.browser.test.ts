@@ -610,3 +610,46 @@ it.live("keeps a new session only after a sign-out that retries has ended", () =
     );
   }).pipe(Effect.provide(engines("engines-again"))),
 );
+
+/** `engines`, on a keychain that tells `opening` when a database first asks for its key. */
+const watchedEngines = (device: string, opening: Deferred.Deferred<void>) =>
+  AccountEngine.engines.pipe(
+    Layer.provideMerge(SessionStore.layer),
+    Layer.provideMerge(
+      Layer.effect(Keychain.Store)(
+        Effect.map(Keychain.Store, (store) =>
+          Keychain.Store.of({
+            ...store,
+            get: (name) =>
+              name.startsWith("database.")
+                ? Effect.andThen(Deferred.succeed(opening, undefined), store.get(name))
+                : store.get(name),
+          }),
+        ),
+      ),
+    ),
+    Layer.provideMerge(Layers.device({ name: device })),
+  );
+
+// The first screen after a sign-in asks for the account's engine, which is under way by then. No
+// screen asks here, so only the kept session can start it. Live: an engine that never starts would
+// leave the wait to its timeout.
+it.live("starts the account's engine once a new session is kept", () =>
+  Effect.gen(function* () {
+    const opening = yield* Deferred.make<void>();
+
+    const started = yield* Effect.gen(function* () {
+      const sessions = yield* SessionStore.Service;
+      const engines = yield* AccountEngine.Engines;
+
+      yield* engines.keep(sessions.signedIn(signedIn("lena"), false));
+      const opened = yield* Effect.timeoutOption(Deferred.await(opening), "10 seconds");
+
+      yield* engines.forget("lena", Option.none(), erase("lena"));
+
+      return Option.isSome(opened);
+    }).pipe(Effect.provide(watchedEngines("engines-kept", opening)));
+
+    assert.isTrue(started);
+  }),
+);
