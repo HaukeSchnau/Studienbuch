@@ -136,8 +136,8 @@ ssh srv-2 sudo -n fleet console studienbuch-beta school exit export-accounts \
   and the exit records it. An account without an address gets `"address": null`.
 - **Once:** each run is recorded with its time, operator, SHA-256 and instruction, and a second
   run refuses. Only if the school lost the file, run it again with `--again`, which is recorded
-  too. The record outlives a cancelled exit and the deletion, so a school that stays and leaves
-  later still needs `--again`. `school exit show` and the deletion's dry run list every run.
+  too. The record outlives a cancelled exit and the deletion until 1 January of the seventh year
+  after its run, so a school that stays and leaves later still needs `--again` until then. `school exit show` and the deletion's dry run list every run.
 - **Tell the pupils first:** the archive's README tells the school to inform its pupils before it
   uses the data, and the legal thread's pack says the same.
 
@@ -218,8 +218,10 @@ deletion under the AVV's Ziffer 9. Ask the legal thread what to send it.
 
 The school's `school_exit` row stays as the record: the school's name, the dates, the choice, the
 operators, the archive's hash and the counts, and no data about any student. So do the rows of
-`account_handover` for each account-data run of step 2b. The hourly `retention` job deletes both
-on 1 January of the seventh year after the deletion, by Germany's calendar, as the letter says.
+`account_handover` for each account-data run of step 2b. The hourly `retention` job deletes the
+`school_exit` row on 1 January of the seventh year after the deletion, and each `account_handover`
+row on 1 January of the seventh year after its run, by Germany's calendar. A run can't follow the
+deletion's start, so none outlives the letter's date.
 
 ## After the deletion day
 

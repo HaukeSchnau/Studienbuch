@@ -43,8 +43,8 @@ export const schoolExit = pgTable(
 /**
  * Each run of the accounts export (`SchoolExport.handOverAccounts`): the proof that a school's
  * account data went out, and the reason the next run needs `--again`. It outlives a cancelled exit
- * and the school, so the deletion leaves it, and goes with the school's `school_exit` row once that
- * row's six years are over (`SchoolExit.forgetRecords`). It names no student.
+ * and the school, so the deletion leaves it, until the end of the sixth year after `at`'s, when the
+ * hourly `retention` job deletes it (`SchoolExit.forgetRecords`). It names no student.
  */
 export const accountHandover = pgTable(
   "account_handover",
