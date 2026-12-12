@@ -2,7 +2,7 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
-import { Icon } from "@stu/ui/Icon";
+import { Icon, type IconName } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 
 export type Status = "ok" | "pending" | "failed" | "missing";
@@ -17,6 +17,10 @@ export interface StatusRowProps {
   readonly accent: string;
   /** Rows with more to show open it. */
   readonly onPress?: (() => void) | undefined;
+  /** The mark at the end of a row whose press does something else than open a screen. */
+  readonly icon?: IconName | undefined;
+  /** The title is a code someone may type off the screen, so it takes the monospaced face. */
+  readonly code?: boolean;
   /** The first row of a card has no line above it. */
   readonly first?: boolean;
 }
@@ -29,6 +33,8 @@ export function StatusRow({
   status,
   accent,
   onPress,
+  icon,
+  code = false,
   first = false,
 }: StatusRowProps) {
   const { color } = Theme.useTheme();
@@ -57,7 +63,10 @@ export function StatusRow({
         <Text variant="footnote" style={{ color: color.inkSoft }}>
           {label}
         </Text>
-        <Text variant="title3" style={{ color: titleColor }}>
+        <Text
+          variant={code ? "headline" : "title3"}
+          style={[{ color: titleColor }, code ? styles.code : null]}
+        >
           {title}
         </Text>
         {detail === undefined ? null : (
@@ -66,7 +75,11 @@ export function StatusRow({
           </Text>
         )}
       </View>
-      <Trail status={status} navigates={onPress !== undefined} />
+      {icon === undefined ? (
+        <Trail status={status} navigates={onPress !== undefined} />
+      ) : (
+        <Icon name={icon} color={color.accent} size={24} />
+      )}
     </Pressable>
   );
 }
@@ -113,6 +126,7 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   text: { flex: 1, gap: Tokens.space.xxs },
+  code: { fontFamily: Theme.codeFontFamily },
   badge: {
     width: 30,
     height: 30,
