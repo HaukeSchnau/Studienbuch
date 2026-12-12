@@ -28,8 +28,8 @@ export const goOffline = async (page: Page) => {
 
 /**
  * Waits until "Notizbuch-Schlüssel", opened from Profil, lists "Dieses Gerät": a renewal elsewhere
- * seals only to the devices the server lists. A page load would end the tabs, which send this
- * device's key again after a lost try. Leaves the device on that screen.
+ * seals only to the devices the server lists. Leaves the device on that screen, with the app still
+ * loaded.
  */
 export const keyHeld = async (page: Page) => {
   await page.getByRole("link", { name: "Profil", exact: true }).click();
@@ -37,13 +37,39 @@ export const keyHeld = async (page: Page) => {
   await expect(page.getByText("Dieses Gerät", { exact: true })).toBeVisible();
 };
 
-/** Ends the app and starts it again without network. Answers the new start. */
-export const restartOffline = async (page: Page): Promise<Page> => {
-  await goOffline(page);
+/**
+ * Loses every key this app start sends (`Keys.addWrapper`) on the way, as a dropped connection
+ * would, while the rest of its network works. A restart ends it. Answers how many it lost so far.
+ */
+export const loseKeySends = async (page: Page) => {
+  let lost = 0;
+
+  await page.route("**/api/rpc**", (route) => {
+    if (!(route.request().postData() ?? "").includes('"tag":"Keys.addWrapper"')) {
+      return route.fallback();
+    }
+
+    lost += 1;
+
+    return route.abort("internetdisconnected");
+  });
+
+  return () => lost;
+};
+
+/** Ends the app and starts it again at `path`, as a reload or a link would. Answers the new start. */
+export const restart = async (page: Page, path: string): Promise<Page> => {
   const context = page.context();
   await page.close();
   const started = await context.newPage();
-  await started.goto("/app/");
+  await started.goto(path);
 
   return started;
+};
+
+/** Ends the app and starts it again without network. Answers the new start. */
+export const restartOffline = async (page: Page): Promise<Page> => {
+  await goOffline(page);
+
+  return restart(page, "/app/");
 };
