@@ -76,8 +76,10 @@ const stored = Atom.family((accountId: string) =>
 export const listed = Atom.family((accountId: string) =>
   runtime(accountId).atom((get) => {
     get(KeysState.connected(accountId));
-    // Again once the notebook opens here, as after a passkey sign-in, which unlocks a moment later.
+    // Again once the notebook opens here, as after a passkey sign-in, which unlocks a moment later,
+    // and once a device that was behind caught up.
     get(KeysState.status(accountId));
+    get(KeysState.reconciled(accountId));
 
     return Effect.gen(function* () {
       const devicesOnly = yield* NotebookKeys.ownWrapperNow.pipe(
@@ -103,6 +105,8 @@ export interface Shown {
   readonly rows: WaysIn.Rows;
   /** The notebook is locked or behind here, so this device removes devices only. */
   readonly devicesOnly: boolean;
+  /** When the server answered. */
+  readonly at: DateTime.Utc;
 }
 
 /** The ways in as rows (`WaysIn.rows`), this device first. */
@@ -122,6 +126,7 @@ export const shown = Atom.family((accountId: string) =>
       list,
       rows: WaysIn.rows(list, byName, at),
       devicesOnly,
+      at,
     }));
   }),
 );

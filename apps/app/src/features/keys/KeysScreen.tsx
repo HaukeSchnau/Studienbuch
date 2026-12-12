@@ -1,4 +1,4 @@
-import { useAtom, useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import { StatusSticker } from "@stu/domain-ui/status/StatusSticker";
 import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
@@ -24,7 +24,6 @@ import { NotebookKeys } from "./NotebookKeys.ts";
 import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
 import { ReadBackForm } from "./SaveCardScreen.tsx";
 import { WaysInSections } from "../ways-in/WaysInSections.tsx";
-import { WaysInState } from "../ways-in/WaysInState.ts";
 
 /**
  * "Geräte und Schlüssel": what happens if this device is gone, every way into the notebook by
@@ -92,7 +91,6 @@ function Overview({
   });
 
   const [added, addPasskey] = useAtom(KeysState.addPasskey(accountId), { mode: "promiseExit" });
-  const readWaysAgain = useAtomRefresh(WaysInState.listed(accountId));
 
   const second = AsyncResult.isSuccess(summary) && NotebookKeys.opensWithPasskey(summary.value);
 
@@ -107,12 +105,7 @@ function Overview({
   const newPasskey = async () => {
     const exit = await addPasskey();
 
-    if (Exit.isSuccess(exit)) {
-      // The new passkey shows under Passkeys.
-      readWaysAgain();
-
-      return screen.setPasskeyResult(Option.some(exit.value));
-    }
+    if (Exit.isSuccess(exit)) return screen.setPasskeyResult(Option.some(exit.value));
 
     const stale =
       Option.contains(reasonOfExit(exit), "not-fresh") ||
