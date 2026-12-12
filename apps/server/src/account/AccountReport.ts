@@ -40,11 +40,14 @@ export const deletionOf = Effect.fn("AccountReport.deletionOf")(function* (accou
   );
 });
 
-/** "deletion 2028-01-12, mail unsent", or that a demo account never goes. */
+/**
+ * "deletion 2028-01-12, mail unsent", and ", held while locked" while a lock holds it, or that a
+ * demo account never goes.
+ */
 export const deletionText = (deletion: Deletion) =>
   deletion._tag === "Never"
     ? "never deleted (demo account)"
-    : `deletion ${CivilTime.format(deletion.deletion)}, mail ${deletion.mail}`;
+    : `deletion ${CivilTime.format(deletion.deletion)}, mail ${deletion.mail}${deletion.held ? ", held while locked" : ""}`;
 
 /** "since 2026-12-12T21:04:00.000Z, reason inc-1", with ", only card" while it admits one way. */
 export const lockText = ({ lockedAt, reason, only }: Lockouts.Lockout) =>

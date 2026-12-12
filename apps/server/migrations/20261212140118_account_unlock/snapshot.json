@@ -1,0 +1,111 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "2995007b-4ffb-4674-8a5a-c460ea478e21",
+  "prevIds": ["1d48bc14-f8ca-44d2-9322-f3c54da8ac6b"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "account_unlock"],
+      "writes": [
+        "s|tbl|public.account_unlock",
+        "n|tbl|public.account_unlock",
+        "e|tbl|public.account_unlock",
+        "n|rel|public.account_unlock",
+        "n|type|public.account_unlock",
+        "n|rel|public.account_unlock_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "account_unlock"],
+      "writes": [
+        "s|fk|public.account_unlock.account_unlock_account_id_auth_user_id_fkey",
+        "n|fk|public.account_unlock.account_unlock_account_id_auth_user_id_fkey",
+        "e|fk|public.account_unlock.account_unlock_account_id_auth_user_id_fkey",
+        "n|con|public.account_unlock.account_unlock_account_id_auth_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.account_unlock",
+        "n|sch|public",
+        "n|tbl|public.auth_user",
+        "n|sch|public",
+        "n|col|public.account_unlock.account_id",
+        "n|col|public.auth_user.id",
+        "e|uniqueness|public.auth_user.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "account_unlock",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account_unlock",
+        "name": "account_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account_unlock",
+        "name": "unlocked_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account_unlock",
+        "name": "account_unlock_account_id_auth_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["account_id"],
+        "schemaTo": "public",
+        "tableTo": "auth_user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account_unlock",
+        "name": "account_unlock_pkey",
+        "columns": ["account_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}
