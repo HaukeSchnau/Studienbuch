@@ -930,6 +930,70 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
     );
 
     it.effect(
+      "a cancel admits a sign-up confirmed after the record with its reservation and a use of its code, and leaves one confirmed without it, unconfirmed or admitted elsewhere as it was",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const fixture = yield* leaving("cancel-admits", false);
+          const ida = yield* inFlight(fixture.school, "ida-cancel-admits");
+          yield* inFlight(fixture.school, "ben-cancel-admits");
+          yield* inFlight(fixture.school, "eva-cancel-admits");
+          const mia = yield* inFlight(fixture.school, "mia-cancel-admits");
+
+          // Ida's device carries her reservation. Ben confirms on a device without it, so even with
+          // no exit he would get no school. Eva never confirms. Mia confirms with hers, then the
+          // other school admits her.
+          const refused = [
+            yield* confirmed("ida-cancel-admits", Option.some(ida)),
+            yield* confirmed("ben-cancel-admits", Option.none()),
+            yield* confirmed("mia-cancel-admits", Option.some(mia)),
+          ];
+
+          yield* Access.admit("mia-cancel-admits", fixture.other, Option.none());
+
+          const signUps = (account: string) =>
+            Effect.map(
+              sql<{ readonly count: number }>`
+                select count(*)::int as count from access_sign_up where account_id = ${account}
+              `,
+              ([row]) => row?.count,
+            );
+
+          const cancelled = yield* SchoolExit.cancel(fixture.school);
+
+          expect({
+            refused,
+            cancelled,
+            ida: yield* SchoolTesting.memberships("ida-cancel-admits"),
+            idaSignUps: yield* signUps("ida-cancel-admits"),
+            ben: yield* SchoolTesting.memberships("ben-cancel-admits"),
+            benSignUps: yield* signUps("ben-cancel-admits"),
+            eva: yield* SchoolTesting.memberships("eva-cancel-admits"),
+            evaSignUps: yield* signUps("eva-cancel-admits"),
+            mia: yield* SchoolTesting.memberships("mia-cancel-admits"),
+            // Nothing left that could admit her here later.
+            marked: yield* sql`select id from access_reservation where pending_account is not null`,
+            // The fixture's code, Ida's, Ben's, Eva's and Mia's.
+            uses: yield* sql`
+              select uses from access_code where school_id = ${fixture.school} order by uses
+            `,
+          }).toEqual({
+            refused: [Option.none(), Option.none(), Option.none()],
+            cancelled: true,
+            ida: [expect.stringMatching(/^notebook /), `school ${fixture.school} reader`],
+            idaSignUps: 0,
+            ben: [],
+            benSignUps: 1,
+            eva: [],
+            evaSignUps: 1,
+            mia: [expect.stringMatching(/^notebook /), `school ${fixture.other} reader`],
+            marked: [],
+            uses: [{ uses: 0 }, { uses: 0 }, { uses: 0 }, { uses: 0 }, { uses: 1 }],
+          });
+        }),
+    );
+
+    it.effect(
       "nothing brings an ended school's import back: its next run, a pause, an export or a sweep",
       () =>
         Effect.gen(function* () {
