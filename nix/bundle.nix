@@ -117,58 +117,42 @@ let
         '') ([ "." ] ++ packageDirs)}
       '';
 
-  fetcherVersion = 5;
-  # The pnpm store is a fixed-output fetch, so its hash has to be written down. pnpm-deps.json pins
-  # it for one lockfile, pnpm and fetcher, and `vp run nix:update-hash` refreshes it. Nix would
-  # otherwise reuse the old store for a new lockfile, or fail with a bare hash mismatch.
-  pinned = lib.importJSON ./pnpm-deps.json;
-  pnpmDepsKey = builtins.hashString "sha256" (
-    lib.concatStringsSep "\n" [
-      (builtins.hashFile "sha256" (root + "/pnpm-lock.yaml"))
-      pnpm.version
-      (toString fetcherVersion)
-    ]
-  );
+  # The packages pnpm installs on x86_64-linux, the only system the release builds on (flake.nix).
+  registry = pkgs.callPackage ./npm-registry.nix { } {
+    lockfile = root + "/pnpm-lock.yaml";
+    os = "linux";
+    cpu = "x64";
+    libc = "glibc";
+  };
 
-  pnpmDeps =
-    if pinned.key != pnpmDepsKey then
-      pkgs.runCommand "studienbuch-pnpm-deps-stale" { } ''
-        echo "nix/pnpm-deps.json pins the pnpm store of another pnpm-lock.yaml or pnpm." >&2
-        echo "Run \`vp run nix:update-hash\` and commit nix/pnpm-deps.json." >&2
-        exit 1
-      ''
-    else
-      pkgs.fetchPnpmDeps {
-        pname = "studienbuch";
-        version = "0";
-        src = depsSource;
-        inherit pnpm fetcherVersion;
-        inherit (pinned) hash;
-        # The fetcher downloads every platform's native packages, but the release is only built on
-        # x86_64-linux (flake.nix). Developers' installs never read this copy of the settings.
-        prePnpmInstall = ''
-          export pnpm_config_force_ignores_platform=false
-          cat >> pnpm-workspace.yaml <<'YAML'
-          supportedArchitectures:
-            os: [linux]
-            cpu: [x64]
-            libc: [glibc]
-          YAML
-        '';
-      };
-
-  # Every workspace package's node_modules, installed offline from `pnpmDeps`.
+  # Every workspace package's node_modules, installed by pnpm from `registry`.
   deps = stdenvNoCC.mkDerivation {
     name = "studienbuch-deps";
     src = depsSource;
-    inherit pnpmDeps;
     nativeBuildInputs = [
       nodejs
       pnpm
-      pkgs.pnpmConfigHook
     ];
     dontBuild = true;
     dontFixup = true;
+    configurePhase = ''
+      runHook preConfigure
+      node ${./npm-registry.mjs} ${registry} >"$TMPDIR/port" &
+      server=$!
+      until [ -s "$TMPDIR/port" ]; do
+        kill -0 $server
+        sleep 0.1
+      done
+      # Checking the lockfile against the release-age policy reads package metadata this registry
+      # doesn't serve. The fetches already checked every tarball against the lockfile's integrity.
+      export pnpm_config_trust_lockfile=true
+      pnpm install --frozen-lockfile --ignore-scripts --reporter=append-only \
+        --registry="http://127.0.0.1:$(cat "$TMPDIR/port")/" \
+        --store-dir="$TMPDIR/store"
+      kill $server
+      patchShebangs node_modules/{*,.*}
+      runHook postConfigure
+    '';
     installPhase = ''
       # pnpm's own bookkeeping holds the install time and a temporary store path, and only a later
       # pnpm install reads it.
@@ -180,7 +164,6 @@ let
         fi
       done
     '';
-    passthru = { inherit pnpmDeps pnpmDepsKey; };
   };
 
   # Runs a package's own build script with the installed workspace beside its sources.
