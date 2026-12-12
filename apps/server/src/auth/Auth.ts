@@ -78,13 +78,19 @@ export type Hasher = Pick<AuthContext["password"], "hash" | "verify">;
 
 type KeyStep = (account: string) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
 
+/** A key step that also hears the SHA-256 of each ended session's token. */
+type EndedStep = (
+  account: string,
+  ended?: ReadonlyArray<string>,
+) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
+
 /**
  * What a change to the account's ways in does to its keys, as `KeyStore` names it. Keys may import
  * auth but not the reverse, so `main.ts` hands them in.
  */
 export interface KeySteps {
-  /** Devices that ended may hold the root key, so a renewal is due. */
-  readonly removed: KeyStep;
+  /** Devices that ended may hold the root key, so a renewal is due, which keeps their token hashes. */
+  readonly removed: EndedStep;
   /** Every passkey of the account went, so its passkey links go too, in the caller's transaction. */
   readonly passkeysDeleted: KeyStep;
 }
@@ -1116,13 +1122,17 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
           yield* sql`delete from auth_passkey where "userId" = ${account}`;
           yield* keys.passkeysDeleted(account);
 
-          const ended = yield* sql<{ readonly id: string }>`
-            delete from auth_session where "userId" = ${account} returning id
+          const ended = yield* sql<{ readonly id: string; readonly hash: string }>`
+            delete from auth_session where "userId" = ${account}
+            returning id, encode(sha256(convert_to(token, 'UTF8')), 'hex') as hash
           `;
 
-          yield* keys.removed(account);
+          yield* keys.removed(
+            account,
+            ended.map((each) => each.hash),
+          );
 
-          return Option.some(ended);
+          return Option.some(ended.map(({ id }) => ({ id })));
         }),
       )
       .pipe(Effect.orDie);

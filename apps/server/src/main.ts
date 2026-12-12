@@ -173,6 +173,7 @@ const serve = Effect.fn("Server.serve")(
 const prepare = Effect.gen(function* () {
   const applied = yield* Migrations.prepare(yield* Migrations.Release);
   yield* SyncEpoch.initialize;
+  yield* KeyStore.restoreStarted;
   yield* Effect.logInfo(applied.length === 0 ? "The schema is at head" : "Applied migrations").pipe(
     Effect.annotateLogs({ applied }),
   );

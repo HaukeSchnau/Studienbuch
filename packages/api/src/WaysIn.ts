@@ -72,6 +72,25 @@ export class LastWayIn extends Schema.TaggedError<LastWayIn, { readonly brand: u
   {},
 ) {}
 
+/** What a removal names, and the renewal it makes. */
+const removal = {
+  sessions: Schema.Array(Schema.String),
+  /** By `Passkey.id`. */
+  passkeys: Schema.Array(Schema.String),
+  card: Schema.Boolean,
+  rotation: Schema.optional(Keys.Rotation),
+};
+
+const removalErrors = Schema.Union([
+  Keys.SignedOut,
+  Keys.NotFresh,
+  Keys.Invalid,
+  Keys.Stale,
+  Devices.DemoAccount,
+  Gone,
+  LastWayIn,
+]);
+
 export const Rpcs = RpcGroup.make(
   Rpc.make("WaysIn.list", { success: List, error: Keys.SignedOut }),
   /**
@@ -80,22 +99,14 @@ export const Rpcs = RpcGroup.make(
    * rotation: what `keys` listed minus the removed ways in and every passkey link no kept device
    * made. Without one, the renewal stays due for the next device that holds the key.
    */
-  Rpc.make("WaysIn.remove", {
-    payload: {
-      sessions: Schema.Array(Schema.String),
-      /** By `Passkey.id`. */
-      passkeys: Schema.Array(Schema.String),
-      card: Schema.Boolean,
-      rotation: Schema.optional(Keys.Rotation),
-    },
-    error: Schema.Union([
-      Keys.SignedOut,
-      Keys.NotFresh,
-      Keys.Invalid,
-      Keys.Stale,
-      Devices.DemoAccount,
-      Gone,
-      LastWayIn,
-    ]),
+  Rpc.make("WaysIn.remove", { payload: removal, error: removalErrors }),
+  /**
+   * `remove`, answering its renewal as the server keeps it (`Keys.Kept`), or `null` without one.
+   * The device keeps it to send again after a restore of the server took it back.
+   */
+  Rpc.make("WaysIn.removeKept", {
+    payload: removal,
+    success: Schema.NullOr(Keys.Kept),
+    error: removalErrors,
   }),
 );
