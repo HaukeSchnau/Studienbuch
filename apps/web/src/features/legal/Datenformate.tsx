@@ -52,6 +52,11 @@ export function Datenformate() {
         kann es nicht lesen. Das Archiv nennt davon nur Zahlen: Konten, Notizbücher, verschlüsselte
         Einträge, Zugangscodes und die Zulassungen über diese Codes.
       </p>
+      <p>
+        Verlangt die Schule auch diese Daten, gibt Urbs sie einmalig gesondert heraus: Konten,
+        Zugangsstatus und Kurswahlen als JSON nach demselben Muster, verschlüsselte Einträge
+        unverändert. Lesen kann diese niemand, auch die Schule nicht.
+      </p>
     </LegalPage>
   );
 }
