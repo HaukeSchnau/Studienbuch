@@ -1,7 +1,8 @@
 /**
  * A school's exit: from `record` on, its codes admit nobody and its members' devices hold the day
  * (`SchoolEnd`), until `cancel`. On the day, `erase` deletes everything that names the school but
- * its `school_exit` row, the copy of the Löschbestätigung (docs/operations/school-exit.md).
+ * its `school_exit` row, the copy of the Löschbestätigung, and the record of account hand-overs
+ * (docs/operations/school-exit.md).
  */
 import { CivilTime, Course, Notebook, School, SchoolEnd } from "@stu/core";
 import { Compaction, SyncWriter } from "@stu/sync/server";
@@ -613,8 +614,9 @@ const eraseAccounts = Effect.fn("SchoolExit.eraseAccounts")(function* (school: S
 });
 
 /**
- * How many rows still name the school, by where, leaving out its `school_exit` row, with the
- * accounts its codes made that step 2 left, as counted before the codes went.
+ * How many rows still name the school, by where, leaving out its `school_exit` row and the
+ * account hand-overs (`account_handover`), which outlive it, with the accounts its codes made that
+ * step 2 left, as counted before the codes went.
  */
 const leftOver = Effect.fn("SchoolExit.leftOver")(function* (
   school: School.Id,
@@ -626,7 +628,7 @@ const leftOver = Effect.fn("SchoolExit.leftOver")(function* (
   const tables = yield* sql<{ readonly name: string }>`
     select table_name as name from information_schema.columns
     where table_schema = current_schema() and column_name = 'school_id'
-      and table_name <> 'school_exit'
+      and table_name not in ('school_exit', 'account_handover')
     order by table_name
   `;
 
@@ -802,7 +804,7 @@ export const letter = Effect.fn("SchoolExit.letter")(function* (exit: Exit) {
       "Löschbestätigung nach Ziffer 9 des Vertrags zur Auftragsverarbeitung",
       "",
       `Vertrag zur Auftragsverarbeitung: unterzeichnet am ${yield* day(avvSignedOn)}`,
-      `Weisung der Schule vom ${yield* day(exit.instructedOn)}: Löschung`,
+      `Weisung der Schule vom ${yield* day(exit.instructedOn)}: ${exit.choice === "return" ? "Herausgabe der Schuldaten und Löschung" : "Löschung"}`,
       `Löschtag laut Weisung: ${yield* day(exit.endsOn)}`,
       `Gelöscht am ${german(deleted.date)} um ${twoDigits(Math.floor(minutes / 60))}:${twoDigits(minutes % 60)} Uhr`,
       ...archive,
@@ -815,7 +817,7 @@ export const letter = Effect.fn("SchoolExit.letter")(function* (exit: Exit) {
       `- ${counted(planned.codes, "Zugangscode", "Zugangscodes")} samt Reservierungen`,
       `- ${counted(planned.reads, "gespeicherter Abruf", "gespeicherte Abrufe")} aus WebUntis, ${counted(planned.importRuns, "Importlauf", "Importläufe")} und ${counted(planned.corpusExports, "Export", "Exporte")} des Imports`,
       "- der Eintrag zum Vertrag zur Auftragsverarbeitung",
-      `Außerdem haben wir in ${counted(planned.commands, "Protokolleintrag", "Protokolleinträgen")} von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.`,
+      `Außerdem haben wir in mindestens ${counted(planned.commands, "Protokolleintrag", "Protokolleinträgen")} von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.`,
       "",
       "Danach haben wir geprüft, dass keine Tabelle und kein Datenbereich die Schule noch nennt, außer diesem Nachweis, und dass kein Protokolleintrag noch lesbare Angaben zu ihren Bereichen enthält.",
       "",

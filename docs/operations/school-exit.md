@@ -105,6 +105,43 @@ SHA-256; check it with `sha256sum export.zip`.
 
 The deletion refuses a school that chose return until an export exists.
 
+### Step 2b: the account data, only if the school asks for it
+
+`/datenformate` promises it: if the school asks for its account data too, Urbs hands it over once,
+separately. Run this only on the school's request in Textform, and only before step 3, since the
+export refuses a school whose deletion has started. Only Hauke runs it, on his own machine, as in
+step 2:
+
+```sh
+ssh srv-2 sudo -n fleet console studienbuch-beta school exit export-accounts \
+  --school igs-lilienthal --by <your name> > accounts.zip
+```
+
+- **What it holds:**
+  - every account with access to the school, with its id, its creation time, its admission time
+    and its notebook;
+  - the notebooks and their Kurswahlen as JSON Lines;
+  - every encrypted entry of those notebooks unchanged, which nobody can read, the school
+    included.
+- **What it never holds:** keys, key wrappers and seals, key boxes, passwords, passkeys, cards,
+  sessions, the lock state, or anything of the accounts' other schools.
+- **Addresses** go in only on the school's written instruction that names them, because the
+  privacy notice says the school learns no mapping between code and account or address unless it
+  asks for this data at the end of the contract. File the instruction with the legal thread's
+  records, then add `--with-emails --instruction <reference>`. The reference names the letter,
+  such as its date and file number, never an address: it lands in srv-2's journal through sudo,
+  and the exit records it. An account without an address gets `"address": null`.
+- **Once:** each run is recorded with its time, operator, SHA-256 and instruction, and a second
+  run refuses. Only if the school lost the file, run it again with `--again`, which is recorded
+  too. The record outlives a cancelled exit and the deletion, so a school that stays and leaves
+  later still needs `--again`. `school exit show` and the deletion's dry run list every run.
+- **Tell the pupils first:** the archive's README tells the school to inform its pupils before it
+  uses the data, and the legal thread's pack says the same.
+
+Check `sha256sum accounts.zip` against the run in `school exit show`. Then encrypt and hand it over
+as in step 2: its own 7-Zip password, the ZIP the way the school asks, the password by phone, and
+both files deleted once the school confirms receipt.
+
 ### Step 3: delete
 
 1. See what goes. Without `--confirm` the command deletes nothing, prints the school's name and
@@ -175,7 +212,8 @@ A school that never signed an AVV gets no letter: `show` says so, because the le
 deletion under the AVV's Ziffer 9. Ask the legal thread what to send it.
 
 The school's `school_exit` row stays as the record: the school's name, the dates, the choice, the
-operators, the archive's hash and the counts, and no data about any student.
+operators, the archive's hash and the counts, and no data about any student. So do the rows of
+`account_handover` for each account-data run of step 2b.
 
 ## After the deletion day
 

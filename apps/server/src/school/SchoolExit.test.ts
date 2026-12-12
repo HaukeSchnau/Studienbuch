@@ -207,6 +207,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit on PostgreSQL 18", () =>
                 "  ends on: 2027-07-31",
                 "  AVV signed on: 2027-01-15",
                 "  exported: no archive yet",
+                "  account data handed over: never",
                 "  deleting since: not started",
               ].join("\n"),
               first: [`${school} ${school} 2027-07-31`],
@@ -474,7 +475,8 @@ const remove = (school: string, ...more: ReadonlyArray<string>) =>
 
 /**
  * Where rows still name the school, by table: every table with a `school_id` column but
- * `school_exit`, and spaces by id or parent. `read` names the tables it read.
+ * `school_exit` and `account_handover`, which outlive it, and spaces by id or parent. `read` names
+ * the tables it read.
  */
 const naming = (school: string) =>
   Effect.gen(function* () {
@@ -483,7 +485,7 @@ const naming = (school: string) =>
     const tables = yield* sql<{ readonly name: string }>`
       select table_name as name from information_schema.columns
       where table_schema = current_schema() and column_name = 'school_id'
-        and table_name <> 'school_exit'
+        and table_name not in ('school_exit', 'account_handover')
       order by table_name
     `;
 
@@ -637,6 +639,12 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
           const fixture = yield* leaving("day", true);
           const { school, other, tom, notebook, kept, course, session, client } = fixture;
 
+          // A hand-over of its account data, whose record outlives the school.
+          yield* sql`
+            insert into account_handover (school_id, at, by, sha256)
+            values (${school}, now(), 'hauke', 'a hash')
+          `;
+
           const heard = yield* Sessions.listen;
           const ended = yield* heard.pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
 
@@ -672,6 +680,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
             removed: pulled.removed,
             commands: yield* commandsOf(client),
             planned: Option.map(exit, (it) => Option.getOrUndefined(it.planned)),
+            handedOver: yield* sql`select by from account_handover where school_id = ${school}`,
           }).toEqual({
             dryRun: "SchoolCommand.NotConfirmed",
             notStarted: Option.some(null),
@@ -707,6 +716,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
               corpusExports: 0,
               commands: 2,
             }),
+            handedOver: [{ by: "hauke" }],
           });
 
           expect(yield* after(fixture)).toEqual(afterExpected(fixture));
@@ -736,7 +746,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
               "- bei 1 Konto, das an einer anderen Schule bleibt: Zugang, Mitgliedschaften und Notizbuch an dieser Schule",
               "- 2 Notizbücher mit 2 Datensätzen, darunter die Ende-zu-Ende-verschlüsselten Einträge und ihre Schlüssel",
               "- 1 Zugangscode samt Reservierungen",
-              "Außerdem haben wir in 2 Protokolleinträgen von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.",
+              "Außerdem haben wir in mindestens 2 Protokolleinträgen von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.",
               "- technische Abläufe (Traces), bis 09.12.2026",
               "- dieser Nachweis, mit Daten und Zahlen, ohne Daten über Schülerinnen und Schüler, bis 31.12.2032",
             ]),
@@ -1128,7 +1138,7 @@ const finished = (each: number, more: Partial<SchoolExit.Exit>): SchoolExit.Exit
 
 // The Urbs legal thread's text of 12.12., filled in; only the counts' forms differ between them.
 describe("SchoolExit.letter", () => {
-  it.effect("is legal's letter, with every count's form for more than one", () =>
+  it.effect("is legal's letter, for a deletion only and every count's form for more than one", () =>
     Effect.gen(function* () {
       expect(yield* SchoolExit.letter(finished(2, {}))).toEqual(
         Option.some(
@@ -1153,7 +1163,7 @@ describe("SchoolExit.letter", () => {
             "- 2 Zugangscodes samt Reservierungen",
             "- 2 gespeicherte Abrufe aus WebUntis, 2 Importläufe und 2 Exporte des Imports",
             "- der Eintrag zum Vertrag zur Auftragsverarbeitung",
-            "Außerdem haben wir in 2 Protokolleinträgen von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.",
+            "Außerdem haben wir in mindestens 2 Protokolleinträgen von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.",
             "",
             "Danach haben wir geprüft, dass keine Tabelle und kein Datenbereich die Schule noch nennt, außer diesem Nachweis, und dass kein Protokolleintrag noch lesbare Angaben zu ihren Bereichen enthält.",
             "",
@@ -1174,7 +1184,7 @@ describe("SchoolExit.letter", () => {
   );
 
   it.effect(
-    "takes each count's form for one, names the archive, and dates in German summer time",
+    "takes each count's form for one, names the return and its archive, and dates in German summer time",
     () =>
       Effect.gen(function* () {
         const exit = finished(1, {
@@ -1197,7 +1207,7 @@ describe("SchoolExit.letter", () => {
               "Löschbestätigung nach Ziffer 9 des Vertrags zur Auftragsverarbeitung",
               "",
               "Vertrag zur Auftragsverarbeitung: unterzeichnet am 01.09.2026",
-              "Weisung der Schule vom 15.06.2027: Löschung",
+              "Weisung der Schule vom 15.06.2027: Herausgabe der Schuldaten und Löschung",
               "Löschtag laut Weisung: 31.07.2027",
               "Gelöscht am 01.08.2027 um 00:30 Uhr",
               "",
@@ -1211,7 +1221,7 @@ describe("SchoolExit.letter", () => {
               "- 1 Zugangscode samt Reservierungen",
               "- 1 gespeicherter Abruf aus WebUntis, 1 Importlauf und 1 Export des Imports",
               "- der Eintrag zum Vertrag zur Auftragsverarbeitung",
-              "Außerdem haben wir in 1 Protokolleintrag von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.",
+              "Außerdem haben wir in mindestens 1 Protokolleintrag von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.",
               "",
               "Danach haben wir geprüft, dass keine Tabelle und kein Datenbereich die Schule noch nennt, außer diesem Nachweis, und dass kein Protokolleintrag noch lesbare Angaben zu ihren Bereichen enthält.",
               "",

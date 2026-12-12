@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Lockouts } from "../auth/Lockouts.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
+import { KeyStore } from "../keys/KeyStore.ts";
 import type { AccountLookup } from "./AccountLookup.ts";
 import { InactiveAccounts } from "./InactiveAccounts.ts";
 import { WaysIn } from "./WaysIn.ts";
@@ -57,6 +58,8 @@ export interface Report {
     readonly admittedAt: DateTime.Utc;
   }>;
   readonly ways: Api.List;
+  /** Whether the renewal due drops the passkey links of sessions that ended. */
+  readonly dropsEndedLinks: boolean;
 }
 
 /** Reads the account's report, each part from the module that owns it. */
@@ -88,6 +91,7 @@ export const of = Effect.fn("AccountReport.of")(function* (account: AccountLooku
       admittedAt: DateTime.fromDateUnsafe(row.admittedAt),
     })),
     ways: yield* WaysIn.list(account.id, Option.none()),
+    dropsEndedLinks: yield* KeyStore.dropsEndedLinks(account.id),
   } satisfies Report;
 });
 
@@ -187,7 +191,11 @@ export const lines = (report: Report): ReadonlyArray<string> => {
       ? "keys      none"
       : [
           `keys      generation ${generation}`,
-          keys.renewal ? "renewal due" : "no renewal due",
+          keys.renewal
+            ? report.dropsEndedLinks
+              ? "renewal due (drops ended links)"
+              : "renewal due"
+            : "no renewal due",
           `listed: device ${ofKind(Wrapper.kindByte.device).length}, passkey links ${ofKind(Wrapper.kindByte.prf).length}, card ${ofKind(Wrapper.kindByte.code).length}`,
         ].join("  "),
   ];

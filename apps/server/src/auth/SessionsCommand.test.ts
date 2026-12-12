@@ -3,6 +3,7 @@ import { School } from "@stu/core";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Command from "effect/cli/Command";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -29,6 +30,33 @@ const outcome = (args: ReadonlyArray<string>) =>
 const tomsCard =
   "1 account signs in again only with its Notfallkarte, having no address and no passkey";
 
+const closing =
+  "Their open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each device keeps its entries and unsent changes, stops syncing and asks to sign in again, then sends what waited.";
+
+const keysStay = "Keys stay; to renew an account's key, end its sessions with --account.";
+
+const renewal =
+  "Its key renewal is due. The first of its devices that signs in again and holds the key renews it, leaving out the ended devices and every passkey link; each passkey links itself again at its next use on a device with the key. Until then its encrypted changes wait.";
+
+/** Each account whose key renewal is due, with the hashes of the tokens whose end made it due. */
+const due = Effect.flatMap(
+  SqlClient.SqlClient,
+  (sql) => sql<{
+    readonly account: string;
+    readonly ended: ReadonlyArray<string>;
+    readonly drop: boolean;
+  }>`
+    select account_id as account, ended_sessions as ended, drop_ended_links as drop
+    from key_renewal order by account_id
+  `,
+).pipe(Effect.map((rows) => rows.map((row) => ({ ...row, ended: row.ended.toSorted() }))));
+
+/** The SHA-256 of a session's token, as a renewal due keeps it. */
+const tokenHash = (token: string) =>
+  Effect.promise(() => crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))).pipe(
+    Effect.map((bytes) => Hex.encode(new Uint8Array(bytes))),
+  );
+
 /** The ids of the sessions left, sorted. */
 const left = Effect.flatMap(
   SqlClient.SqlClient,
@@ -38,7 +66,7 @@ const left = Effect.flatMap(
 describe.skipIf(Postgres18.socket === null)("SessionsCommand on PostgreSQL 18", () => {
   layer(SchoolTesting.database)((it) => {
     it.effect(
-      "ends one account's, one school's or every session, counting first, and lets devices keep their data",
+      "ends one account's, one school's or every session, counting first, lets devices keep their data, and makes a key renewal due only for one account's",
       () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -62,6 +90,13 @@ describe.skipIf(Postgres18.socket === null)("SessionsCommand on PostgreSQL 18", 
             values ('mia-passkey', 'key', 'mia', 'mia-credential', 0, 'multiDevice', true)
           `;
 
+          // Each has a key, so a renewal can be due. A leaked token carries no key, so only an
+          // account's end makes one due (ADR 0047).
+          yield* sql`
+            insert into account_key (account_id, generation, record)
+            select id, 0, '{}'::jsonb from auth_user
+          `;
+
           yield* Access.admit("lena", amSee, Option.none());
           yield* Access.admit("tom", amSee, Option.none());
           yield* Access.admit("mia", imWald, Option.none());
@@ -78,7 +113,7 @@ describe.skipIf(Postgres18.socket === null)("SessionsCommand on PostgreSQL 18", 
           `;
 
           const told = yield* Effect.forkChild(
-            Stream.runCollect(Stream.take(yield* Sessions.listen, 5)),
+            Stream.runCollect(Stream.take(yield* Sessions.listen, 6)),
             { startImmediately: true },
           );
 
@@ -93,8 +128,24 @@ describe.skipIf(Postgres18.socket === null)("SessionsCommand on PostgreSQL 18", 
           const afterCount = yield* left;
           const school = yield* outcome(["--school", amSee, "--confirm"]);
           const afterSchool = yield* left;
+          const dueAfterSchool = yield* due;
+          const accountCounted = yield* outcome(["--account", "mia"]);
           const account = yield* outcome(["--account", "mia", "--confirm"]);
           const afterAccount = yield* left;
+          const dueAfterAccount = yield* due;
+
+          // Kai signed up but never made a key, so ending his sessions makes nothing due.
+          yield* sql`
+            insert into auth_user (id, name, email, "emailVerified")
+            values ('kai', '', 'kai@example.org', true)
+          `;
+
+          yield* sql`
+            insert into auth_session (id, "expiresAt", token, "userId")
+            values ('kai-phone', now() + interval '1 day', 'token-kai-phone', 'kai')
+          `;
+
+          const keyless = yield* outcome(["--account", "kai", "--confirm"]);
           const all = yield* outcome(["--all", "--confirm"]);
 
           expect({
@@ -103,10 +154,15 @@ describe.skipIf(Postgres18.socket === null)("SessionsCommand on PostgreSQL 18", 
             afterCount,
             school,
             afterSchool,
+            dueAfterSchool,
+            accountCounted,
             account,
             afterAccount,
+            dueAfterAccount,
+            keyless,
             all,
             afterAll: yield* left,
+            dueAfterAll: yield* due,
             told: [...(yield* Fiber.join(told))].toSorted(),
             wipes: yield* sql`select 1 from deleted_session`,
             printed: yield* TestConsole.logLines,
@@ -128,25 +184,29 @@ describe.skipIf(Postgres18.socket === null)("SessionsCommand on PostgreSQL 18", 
             ],
             school: "ok",
             afterSchool: ["ben-phone", "lena-tablet", "mia-phone"],
+            dueAfterSchool: [],
+            accountCounted: "SessionsCommand.NotConfirmed",
             account: "ok",
             afterAccount: ["ben-phone", "lena-tablet"],
+            dueAfterAccount: [
+              { account: "mia", ended: [yield* tokenHash("token-mia-phone")], drop: true },
+            ],
+            keyless: "ok",
             all: "ok",
             afterAll: ["lena-tablet"],
-            told: ["ben-phone", "lena-laptop", "lena-phone", "mia-phone", "tom-phone"],
+            dueAfterAll: [
+              { account: "mia", ended: [yield* tokenHash("token-mia-phone")], drop: true },
+            ],
+            told: ["ben-phone", "kai-phone", "lena-laptop", "lena-phone", "mia-phone", "tom-phone"],
             // No session ended this way tells its device to wipe itself.
             wipes: [],
             printed: [
-              `Ending them ends 3 sessions of 2 accounts at am-see. ${tomsCard}.`,
-              ...[
-                `3 sessions of 2 accounts at am-see. ${tomsCard}`,
-                "1 session of 1 account (account mia)",
-                "1 session of 1 account, every account's",
-              ].map((ended) =>
-                [
-                  `Ended ${ended}.`,
-                  "Their open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each device keeps its entries and unsent changes, stops syncing and asks to sign in again, then sends what waited.",
-                ].join("\n"),
-              ),
+              `Ending them ends 3 sessions of 2 accounts at am-see. ${tomsCard}. ${keysStay}`,
+              [`Ended 3 sessions of 2 accounts at am-see. ${tomsCard}.`, closing].join("\n"),
+              `Ending them ends 1 session of 1 account (account mia), and makes its key renewal due.`,
+              ["Ended 1 session of 1 account (account mia).", closing, renewal].join("\n"),
+              ["Ended 1 session of 1 account (account kai).", closing].join("\n"),
+              ["Ended 1 session of 1 account, every account's.", closing].join("\n"),
             ],
           });
         }),

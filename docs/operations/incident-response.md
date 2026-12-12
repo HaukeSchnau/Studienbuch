@@ -198,25 +198,47 @@ Each lever writes to production and needs the Geschäftsführer's go.
     to the database. Each device keeps its entries and its outbox, says its sign-in expired, and
     sends what waited after the next sign-in. Taking beta offline only blocks sessions while it is
     down.
-  - It ends sessions and nothing else: accounts, keys, passkeys and passwords stay, so a leaked
-    password signs in again. When credentials leaked, lock the account instead.
+  - `--account` also makes the account's key renewal due, since an ended device may hold the key
+    (ADR 0047). The first of its devices that signs in again and holds the key renews it. That
+    renewal leaves out the ended devices and every passkey link made by a session that has ended,
+    the student's own included: each passkey links itself again at its next use on a device with
+    the key. Until the renewal the account's encrypted changes wait. Afterwards each other device
+    unlocks once with the Notfallkarte, or with a passkey once it linked again. `accounts show`
+    prints "renewal due (drops ended links)" until it ran.
+  - An account without a Notfallkarte (`accounts show`: "card none") then has only the renewing
+    device as its way back. Ask the student, via the school, to make a Notfallkarte on that device.
+    If the app asks "Kurz bestätigen" first, confirming with a passkey links that passkey again.
+    Until then they must not sign out there.
+  - `--school` and `--all` leave keys alone: a leaked token carries no key.
+  - It ends nothing else: accounts, passkeys and passwords stay, so a leaked password signs in
+    again, and whoever signs in first with the key renews it. When credentials leaked, lock the
+    account instead.
   - A device whose session was ended drops out of "Geräte" until it signs in again. Meanwhile it
     can't be removed remotely, and a later "Konto löschen" doesn't wipe it, as after a password
     reset. Wipes that were already pending still happen.
 - **Lock an account** whose password, passkey or Notfallkarte someone else may hold:
   `accounts lock --account <id> --reason <incident id>`, first without `--confirm`, which only
-  counts, then with it. It ends the account's sessions as `sessions end` does, and every way in
-  (password, passkey, Notfallkarte, an email code) refuses until
-  `accounts unlock --account <id> --confirm`. `accounts locked` lists the locks, each with the day
-  the 13-month sweep deletes its account.
+  counts, then with it. It ends the account's sessions and makes its key renewal due as
+  `sessions end --account` does, and every way in (password, passkey, Notfallkarte, an email code)
+  refuses until `accounts unlock --account <id> --confirm`. `accounts locked` lists the locks, each
+  with the day the 13-month sweep deletes its account.
+  - A lock made before ADR 0047 made no renewal due. If `accounts show` prints "no renewal due"
+    for a locked account, run `accounts lock` again: it makes the renewal due.
   - The app tells the student to turn to their school, so tell the school's contact in its AVV's
     Anlage 3 that you locked the account, by the channel [Who is told](#who-is-told-by-when) names.
   - Each device keeps its entries and its outbox and says the account is locked when it signs in.
     After the unlock it signs in and sends what waited.
   - A reset by email code stays open, so the student can replace a leaked password before the
-    unlock. It closes only a leaked password: the unlock lets every way in back, a copied passkey
-    or Notfallkarte too, until the student removes it under "Geräte und Schlüssel" or replaces the
-    card. Weigh that with the Geschäftsführer before unlocking.
+    unlock. The unlock lets every way in back, a copied passkey or Notfallkarte too, and the first
+    device that signs in with the key renews it. When that is the student's, the stolen phone and
+    every planted passkey link get no new key, but a copied Notfallkarte still opens the notebook
+    and a passkey on the stolen phone still signs in, until the student replaces the card or
+    removes the passkey under "Geräte und Schlüssel". When it is the thief's, the thief holds the
+    new key. Weigh that with the Geschäftsführer before unlocking, and check with `accounts show`
+    afterwards that the generation went up and no renewal is due.
+  - A restore to a backup from before the lock takes back the lock and the renewal due, and brings
+    back the sessions it ended. After a restore, run the incident's `accounts lock` and
+    `sessions end` commands again from the incident record.
   - A lock doesn't stop the 13-month deletion of an inactive account, and pending device wipes
     still happen. `accounts locked` and `accounts show` print the day, so a forgotten lock shows
     up long before it.

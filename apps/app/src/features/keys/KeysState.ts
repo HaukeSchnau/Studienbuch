@@ -163,8 +163,8 @@ const holdsKey = Atom.family((accountId: string) =>
 /**
  * `NotebookKeys.reconcile` while the device holds the key, again whenever the engine reaches the
  * server or the server holds its entries for later, as while a removal's renewal is due, and after
- * a try the server didn't answer. It runs in the engine's scope, so sign-out stops it. The tabs
- * mount it.
+ * a try the server didn't answer. It runs in the engine's scope, so sign-out stops it. `KeyUpkeep`
+ * mounts it on every screen.
  */
 export const reconciled = Atom.family((accountId: string) =>
   runtime(accountId).atom((get) =>
