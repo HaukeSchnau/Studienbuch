@@ -271,7 +271,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
   counts, then with it. It ends the account's sessions and makes its key renewal due as
   `sessions end --account` does, and every way in (password, passkey, Notfallkarte, an email code)
   refuses until `accounts unlock --account <id> --confirm`. `accounts locked` lists the locks, each
-  with the day the 13-month sweep deletes its account.
+  with the day the 13-month sweep deletes its account and the day a leaving school's exit takes it
+  or its part there.
   - A lock made before ADR 0047 made no renewal due. If `accounts show` prints "no renewal due"
     for a locked account, run `accounts lock` again: it makes the renewal due.
   - The app tells the student to turn to their school, so tell the school's contact in its AVV's
@@ -309,9 +310,9 @@ Each lever writes to production and needs the Geschäftsführer's go.
     due, and brings back the sessions they ended. After a restore, run the incident's
     `accounts remove`, `accounts lock`, `accounts unlock --only` and `sessions end` commands again
     from the incident record.
-  - A lock doesn't stop the 13-month deletion of an inactive account, and pending device wipes
-    still happen. `accounts locked` and `accounts show` print the day, so a forgotten lock shows
-    up long before it.
+  - A full lock holds the 13-month deletion of an inactive account while it stands, and an unlock
+    leaves at least 30 days. It doesn't hold a school's exit, and pending device wipes still
+    happen. `accounts locked` and `accounts show` print both days.
 - **Delete a student's data on their school's instruction**, for a student who can't use "Konto
   löschen" because they can't sign in, as during a lock: `accounts delete --account <id> --school
   <instructing school> --instruction <reference> --by <you>`, first without `--confirm`, which
