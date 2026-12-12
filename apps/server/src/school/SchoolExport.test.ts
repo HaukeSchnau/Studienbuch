@@ -4,7 +4,9 @@ import { CivilTime, Course, ExportFormat, Notebook, School } from "@stu/core";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Command from "effect/cli/Command";
 import * as Crypto from "effect/Crypto";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -18,6 +20,7 @@ import { DemoSchool } from "../demo/DemoSchool.ts";
 import { TinySchool } from "../import/evaluation/TinySchool.ts";
 import { ImportRun } from "../import/ImportRun.ts";
 import { ImportTesting } from "../import/ImportTesting.ts";
+import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { RecordedWebUntis } from "../infra/webuntis/RecordedWebUntis.ts";
 import { Access } from "./Access.ts";
 import { AccessCodes } from "./AccessCodes.ts";
@@ -779,6 +782,47 @@ describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () 
             ],
           });
         }),
+    );
+
+    it.effect("a run that starts while another streams waits for it, then is refused", () =>
+      Effect.gen(function* () {
+        const school = School.Id.make("accounts-twice");
+        const options = { by: "hauke", again: false, addresses: Option.none() };
+
+        yield* emptySchool(school);
+        yield* SchoolTesting.account("ben-twice");
+        yield* Access.admit("ben-twice", school, Option.none());
+        yield* SchoolExitTesting.record(school);
+
+        const streaming = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+
+        // The first run holds its transaction open at its first bytes until the second waits.
+        const first = yield* SchoolExport.handOverAccounts(
+          school,
+          options,
+          Sink.forEach(() =>
+            Effect.andThen(Deferred.succeed(streaming, undefined), Deferred.await(release)),
+          ),
+        ).pipe(Effect.forkChild);
+
+        yield* Deferred.await(streaming);
+
+        const second = yield* SchoolExport.handOverAccounts(school, options, Sink.drain).pipe(
+          Effect.as("ok"),
+          Effect.catch((error) => Effect.succeed(error._tag)),
+          Effect.forkChild,
+        );
+
+        yield* DatabaseTesting.someoneWaits;
+        yield* Deferred.succeed(release, undefined);
+
+        expect({
+          first: (yield* Fiber.join(first)).by,
+          second: yield* Fiber.join(second),
+          runs: (yield* SchoolExport.accountRuns(school)).length,
+        }).toEqual({ first: "hauke", second: "SchoolExport.HandedOver", runs: 1 });
+      }),
     );
 
     it.effect(

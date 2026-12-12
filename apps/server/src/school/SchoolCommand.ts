@@ -300,7 +300,7 @@ const exportAccounts = Effect.fn("SchoolCommand.exportAccounts")(function* (opti
   });
 
   yield* Console.error(
-    `Exported ${school}'s account data, ${options.withEmails ? "with" : "without"} addresses: ${run.bytes} bytes, SHA-256 ${run.sha256}, which its exit now records.`,
+    `Exported ${school}'s account data, ${options.withEmails ? "with" : "without"} addresses: ${run.bytes} bytes, SHA-256 ${run.sha256}, now on record.`,
   );
 });
 
@@ -382,7 +382,7 @@ const exit = Command.make("exit").pipe(
         ),
         instruction: Flag.String("instruction").pipe(
           Flag.withDescription(
-            "The reference of the school's written instruction for --with-emails, such as its date and file number, never an address. The exit records it",
+            "The reference of the school's written instruction for --with-emails, such as its date and file number, never an address. It is recorded with the run",
           ),
           Flag.optional,
         ),
@@ -390,7 +390,7 @@ const exit = Command.make("exit").pipe(
       exportAccounts,
     ).pipe(
       Command.withDescription(
-        "Writes the school's account data to standard output as a ZIP, once and only on its request: its accounts with access, their notebooks and Kurswahlen as JSON Lines, and the sealed rows unchanged. Never keys, credentials or, without --with-emails, addresses. Its exit records each run",
+        "Writes the school's account data to standard output as a ZIP, once and only on its request: its accounts with access, their notebooks and Kurswahlen as JSON Lines, and the sealed rows unchanged. Never keys, credentials or, without --with-emails, addresses. Each run is recorded, also past a cancelled exit",
       ),
     ),
     Command.make(

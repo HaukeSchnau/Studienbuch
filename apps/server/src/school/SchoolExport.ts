@@ -656,7 +656,7 @@ export interface AccountsOptions {
 }
 
 /**
- * Streams the school's accounts archive into `into` and records the run in the school's exit, in
+ * Streams the school's accounts archive into `into` and records the run in `account_handover`, in
  * one repeatable-read transaction: a run that fails partway records nothing. Refuses as `make`
  * does, and a school whose account data went out before unless `again`.
  */
@@ -674,8 +674,10 @@ export const handOverAccounts = Effect.fn("SchoolExport.handOverAccounts")(funct
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       yield* sql`set transaction isolation level repeatable read`;
-      // Holds the exit until the run is recorded: a change, a cancel or the deletion's start waits,
-      // and so does a concurrent run, which then fails rather than miss this one.
+      // Runs take turns. `lock table` takes no snapshot, so this one's starts after the run before
+      // it committed, and sees that run.
+      yield* sql`lock table account_handover in share row exclusive mode`;
+      // Until the run is recorded, a change, a cancel or the deletion's start of the exit waits.
       yield* sql`select 1 from school_exit where school_id = ${school} for no key update`;
 
       const exit = yield* SchoolExit.recordOf(school);
