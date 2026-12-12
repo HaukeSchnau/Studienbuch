@@ -37,7 +37,8 @@ From the commit on:
 
 - The school's codes are refused as a revoked code is, also in a sign-up under way. A student sees
   the sentence for a refused code, on the welcome screen or in the sign-up, and neither names the
-  school exit. `access admit` refuses the school.
+  school exit. One that confirms its address afterwards gets an account at no school, which the
+  deletion removes. `access admit` refuses the school.
 - Every device of its students learns the day at its next sync.
 - Everything else keeps working, the import included.
 
@@ -132,10 +133,15 @@ The deletion refuses a school that chose return until an export exists.
       - An account kept at another school loses its access, its memberships and its notebook at
         this school. Its devices drop them at their next sync. Its command log keeps no readable
         arguments for this school, such as a Kurswahl, only ids, sizes and hashes.
+      - An account at no school that one of this school's codes made or signed up is deleted as
+        "Konto löschen" deletes it. That is a sign-up under way when the exit was recorded,
+        whether its address was confirmed after it or not, and one whose admission failed. It was
+        made for this school only, and the Löschbestätigung counts it among the accounts without
+        another school.
    4. In one transaction, everything else that names the school: the codes with their
       reservations, the AVV record, the import's tables and raw reads, the course spaces, the
       notebooks and the School space. Then it checks that no table and no space names the school
-      any more, and records the deletion.
+      any more and that no account its codes made is left at no school, and records the deletion.
 
    If it stops partway, from a crash, a lost connection or an error, run it again. If it fails
    twice in a row with "rows still named" the school, the deletion misses those rows. Stop and ask

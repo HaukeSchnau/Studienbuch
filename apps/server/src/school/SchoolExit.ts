@@ -13,6 +13,8 @@ import * as PubSub from "effect/PubSub";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
+import type * as Statement from "effect/sql/Statement";
 import { AccountLock } from "../account/AccountLock.ts";
 import { Deletion } from "../account/Deletion.ts";
 import { Sessions } from "../auth/Sessions.ts";
@@ -50,7 +52,10 @@ export interface Instruction {
  * device may still write to its notebook until its account's turn, so these are the start's.
  */
 export const Counts = Schema.Struct({
-  /** Accounts at no other school, which go as "Konto löschen" deletes them. */
+  /**
+   * Accounts at no other school, which go as "Konto löschen" deletes them: those it admitted, and
+   * those its codes made or signed up that no school admitted.
+   */
   accounts: Schema.Int,
   /** Accounts kept at another school, which lose this school's notebook, access and memberships. */
   keptAccounts: Schema.Int,
@@ -360,6 +365,25 @@ const keepsArguments = (sql: SqlClient.SqlClient, school: School.Id) => sql`
   and (l.space_ids is null or l.space_ids && ${spacesOf(sql, school)})
 `;
 
+/**
+ * Accounts `u` at no school that one of the school's reservations made or carries a sign-up of,
+ * such as a sign-up under way when the exit was recorded. Made for this school, they have no use
+ * once it has left (Art. 5(1)(b), (e) DSGVO).
+ */
+const signedUpOnly = (sql: SqlClient.SqlClient, school: School.Id) => sql`
+  not exists (select 1 from school_access a where a.account_id = u.id)
+  and exists (
+    select 1 from access_reservation r join access_code c on c.id = r.code_id
+    where c.school_id = ${school}
+      and (r.spent_by = u.id or r.pending_account = u.id
+        or exists (select 1 from access_sign_up s where s.reservation_id = r.id and s.account_id = u.id))
+  )
+`;
+
+/** How many accounts {@link signedUpOnly} finds. */
+const signedUpCount = (sql: SqlClient.SqlClient, school: School.Id) =>
+  sql`(select count(*) from auth_user u where ${signedUpOnly(sql, school)})::int`;
+
 /** What a deletion of the school finds now. */
 export const count = Effect.fn("SchoolExit.count")(function* (school: School.Id) {
   const sql = yield* SqlClient.SqlClient;
@@ -377,7 +401,8 @@ export const count = Effect.fn("SchoolExit.count")(function* (school: School.Id)
       where r.data is not null or r.ct is not null
     )
     select
-      (select count(*) from admitted where not kept)::int as accounts,
+      (select count(*) from admitted where not kept)::int + ${signedUpCount(sql, school)}
+        as accounts,
       (select count(*) from admitted where kept)::int as "keptAccounts",
       (select count(*) from spaces where kind = ${Notebook.Space.name})::int as notebooks,
       (select count(*) from rows where kind = ${Notebook.Space.name})::int as "notebookRows",
@@ -472,6 +497,15 @@ const onlyAt = (account: string, school: School.Id) =>
     ),
   );
 
+/** Under the account's lock, fails with `OtherSchool` unless {@link signedUpOnly} holds for it. */
+const onlySignedUp = (account: string, school: School.Id) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    Effect.flatMap(
+      sql`select 1 from auth_user u where u.id = ${account} and ${signedUpOnly(sql, school)}`,
+      (still) => (still.length > 0 ? Effect.void : OtherSchool.make()),
+    ),
+  );
+
 /**
  * Step 2 for an account another school keeps, under its lock: it loses its memberships in the
  * school's spaces and its access, so its devices list them in a pull's `removed`, and its command
@@ -517,44 +551,60 @@ const leave = Effect.fn("SchoolExit.leave")(function* (account: string, school: 
 });
 
 /**
- * Step 2 for one account: deleted as "Konto löschen" deletes it when this school is its only one,
- * which `Deletion.run` checks again under its lock, or else it leaves the school. A deletion's
- * ended sessions reach every serving process after the commit, so open connections close at once.
+ * Step 2 for one account: deleted as "Konto löschen" deletes it once `guard` passed under its lock,
+ * or else `otherwise` runs. A deletion's ended sessions reach every serving process after the
+ * commit, so open connections close at once. Answers whether it was deleted.
  */
-const eraseAccount = Effect.fn("SchoolExit.eraseAccount")(function* (
+const eraseAccount = Effect.fn("SchoolExit.eraseAccount")(function* <E, R>(
   account: string,
-  school: School.Id,
+  guard: Effect.Effect<void, OtherSchool | SqlError.SqlError, SqlClient.SqlClient>,
+  otherwise: Effect.Effect<void, E, R>,
 ) {
   const ended = yield* PubSub.unbounded<string>();
   const heard = yield* PubSub.subscribe(ended);
 
-  const kept = yield* Deletion.run(account, onlyAt(account, school)).pipe(
+  const deleted = yield* Deletion.run(account, guard).pipe(
     Effect.provideService(Deletion.Ended, ended),
-    Effect.as(false),
-    Effect.catchTags({ "SchoolExit.OtherSchool": () => Effect.as(leave(account, school), true) }),
+    Effect.as(true),
+    Effect.catchTags({ "SchoolExit.OtherSchool": () => Effect.as(otherwise, false) }),
   );
 
   yield* Sessions.notify(yield* PubSub.takeUpTo(heard, Number.POSITIVE_INFINITY));
 
-  return kept;
+  return deleted;
 }, Effect.scoped);
 
-/** Step 2: every account admitted to the school, one transaction each, in id order. */
+/**
+ * Step 2, one transaction per account, in id order: every account admitted to the school, which is
+ * deleted when the school is its only one and else leaves it, then every account at no school that
+ * the school's codes made or signed up ({@link signedUpOnly}).
+ */
 const eraseAccounts = Effect.fn("SchoolExit.eraseAccounts")(function* (school: School.Id) {
   const sql = yield* SqlClient.SqlClient;
 
-  const next = Effect.map(
-    sql<{ readonly account: string }>`
-      select account_id as account from school_access where school_id = ${school}
-      order by account_id limit 1
-    `,
-    ([row]) => row?.account,
-  );
+  const first = (accounts: Statement.Statement<{ readonly account: string }>) =>
+    Effect.map(accounts, ([row]) => row?.account);
 
-  const done = { deleted: 0, kept: 0 };
+  const admitted = first(sql`
+    select account_id as account from school_access where school_id = ${school}
+    order by account_id limit 1
+  `);
 
-  for (let account = yield* next; account !== undefined; account = yield* next) {
-    done[(yield* eraseAccount(account, school)) ? "kept" : "deleted"]++;
+  const signedUp = first(sql`
+    select u.id as account from auth_user u where ${signedUpOnly(sql, school)}
+    order by u.id limit 1
+  `);
+
+  const done = { deleted: 0, kept: 0, signedUp: 0 };
+
+  for (let account = yield* admitted; account !== undefined; account = yield* admitted) {
+    const deleted = yield* eraseAccount(account, onlyAt(account, school), leave(account, school));
+    done[deleted ? "deleted" : "kept"]++;
+  }
+
+  // One that another school admitted since stays, and its tie here goes with the codes in step 3.
+  for (let account = yield* signedUp; account !== undefined; account = yield* signedUp) {
+    if (yield* eraseAccount(account, onlySignedUp(account, school), Effect.void)) done.signedUp++;
   }
 
   yield* Effect.logInfo("A school's accounts were deleted or left it").pipe(
@@ -562,10 +612,14 @@ const eraseAccounts = Effect.fn("SchoolExit.eraseAccounts")(function* (school: S
   );
 });
 
-/** How many rows still name the school, by where, leaving out its `school_exit` row. */
+/**
+ * How many rows still name the school, by where, leaving out its `school_exit` row, with the
+ * accounts its codes made that step 2 left, as counted before the codes went.
+ */
 const leftOver = Effect.fn("SchoolExit.leftOver")(function* (
   school: School.Id,
   spaces: ReadonlyArray<string>,
+  signedUp: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -600,6 +654,7 @@ const leftOver = Effect.fn("SchoolExit.leftOver")(function* (
     ...counted,
     ["space", named?.spaces ?? 0],
     ["command_log", named?.commands ?? 0],
+    ["auth_user", signedUp],
   ];
 
   return Object.fromEntries(all.filter(([, each]) => each !== 0));
@@ -631,6 +686,13 @@ const eraseSchool = Effect.fn("SchoolExit.eraseSchool")(function* (school: Schoo
       `;
 
       yield* sql`select 1 from access_code where school_id = ${school} order by id for update`;
+
+      // Before the codes go, which are these accounts' only tie to the school. With the reservations
+      // held, no sign-up, confirmation or admission changes a tie meanwhile.
+      const [stranded] = yield* sql<{ readonly accounts: number }>`
+        select ${signedUpCount(sql, school)} as accounts
+      `;
+
       // Reservations and sign-ups cascade.
       yield* sql`delete from access_code where school_id = ${school}`;
       yield* sql`delete from processing_agreement where school_id = ${school}`;
@@ -650,7 +712,7 @@ const eraseSchool = Effect.fn("SchoolExit.eraseSchool")(function* (school: Schoo
       yield* sql`delete from space where parent_id = ${school}`;
       yield* sql`delete from space where id = ${school}`;
 
-      const left = yield* leftOver(school, spaces);
+      const left = yield* leftOver(school, spaces, stranded?.accounts ?? 0);
 
       if (Object.keys(left).length > 0) return yield* NotGone.make({ school, left });
 
