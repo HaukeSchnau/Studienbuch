@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@effect/vitest";
-import { School } from "../school/School.ts";
 import { Fixture } from "../testing/Fixture.ts";
 import { DateText } from "./DateText.ts";
 
@@ -44,39 +43,37 @@ describe("DateText", () => {
     expect(DateText.time(millis)).toBe(time);
   });
 
-  // How every caller writes an instant: `School.now` first, in Germany's zone without a school row.
+  // An account instant reads in Germany's zone, across midnight, the new year and clock changes.
   it.each([
     {
       name: "the last minute before midnight",
       at: "2026-11-18T22:59:59.999Z",
-      shown: "18.11.2026 23:59",
+      shown: "18.11.2026 um 23:59",
     },
-    { name: "midnight", at: "2026-11-18T23:00:00Z", shown: "19.11.2026 00:00" },
-    { name: "1 January from midnight", at: "2026-12-31T23:00:00Z", shown: "01.01.2027 00:00" },
-    { name: "29 February", at: "2028-02-29T11:00:00Z", shown: "29.02.2028 12:00" },
+    { name: "midnight", at: "2026-11-18T23:00:00Z", shown: "19.11.2026 um 00:00" },
+    { name: "1 January from midnight", at: "2026-12-31T23:00:00Z", shown: "01.01.2027 um 00:00" },
+    { name: "29 February", at: "2028-02-29T11:00:00Z", shown: "29.02.2028 um 12:00" },
     {
       name: "the last minute before the clocks go forward",
       at: "2026-03-29T00:59:00Z",
-      shown: "29.03.2026 01:59",
+      shown: "29.03.2026 um 01:59",
     },
     {
       name: "the first minute after the clocks go forward",
       at: "2026-03-29T01:00:00Z",
-      shown: "29.03.2026 03:00",
+      shown: "29.03.2026 um 03:00",
     },
     {
       name: "the first 02:30 when the clocks go back",
       at: "2026-10-25T00:30:00Z",
-      shown: "25.10.2026 02:30",
+      shown: "25.10.2026 um 02:30",
     },
     {
       name: "the second 02:30 when the clocks go back",
       at: "2026-10-25T01:30:00Z",
-      shown: "25.10.2026 02:30",
+      shown: "25.10.2026 um 02:30",
     },
   ])("writes $name as $shown", ({ at, shown }) => {
-    const now = School.now(undefined, Date.parse(at));
-
-    expect(`${DateText.numeric(now.date)} ${DateText.time(now.time)}`).toBe(shown);
+    expect(DateText.dayAtTime(Date.parse(at))).toBe(shown);
   });
 });

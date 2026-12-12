@@ -4,6 +4,7 @@
  * a date and a time of day in a zone through `School.now` first.
  */
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
+import { School } from "../school/School.ts";
 import type { CivilTime } from "./CivilTime.ts";
 
 export * as DateText from "./DateText.ts";
@@ -61,6 +62,17 @@ export const time = (millis: number) => {
   const minutes = Math.floor(millis / 60_000);
 
   return `${twoDigits(Math.floor(minutes / 60))}:${twoDigits(minutes % 60)}`;
+};
+
+/**
+ * An instant of the account, which belongs to no school, to the minute in Germany's zone:
+ * "12.12.2026 um 10:13". "Geräte" and the operator console date a sign-in with it, so the
+ * operator can match what the student reads.
+ */
+export const dayAtTime = (at: number) => {
+  const moment = School.now(undefined, at);
+
+  return `${numeric(moment.date)} um ${time(moment.time)}`;
 };
 
 /** "08:00–09:30" */
