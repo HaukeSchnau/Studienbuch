@@ -148,7 +148,13 @@ const removing = (account: string, session: string, removal: Partial<WaysIn.Remo
   });
 
 describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18", () => {
-  layer(Layer.merge(SchoolTesting.database, TestCrypto.layer("WaysIn.test")))((it) => {
+  layer(
+    Layer.mergeAll(
+      SchoolTesting.database,
+      TestCrypto.layer("WaysIn.test"),
+      KeyStoreTesting.receipts,
+    ),
+  )((it) => {
     // Path A0 (recovery-freshness.md): Lena's phone is lost, and whoever has it added a passkey and
     // a Notfallkarte from it. Her browser removes the phone with both and renews in one call.
     it.effect(
@@ -178,7 +184,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
             [notebook],
           );
 
-          const ended = yield* removing("lena", lena.browser, {
+          const { ended } = yield* removing("lena", lena.browser, {
             sessions: [phone],
             passkeys: ["pk-thief"],
             card: true,
@@ -529,7 +535,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
             demo: yield* outcome(removing("demo-uta", demo, { sessions: [tester] })),
           };
 
-          const ended = yield* removing("uta", uta.browser, { sessions: [phone, old] });
+          const { ended } = yield* removing("uta", uta.browser, { sessions: [phone, old] });
 
           expect({
             refused,
@@ -554,3 +560,203 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
     );
   });
 });
+
+/** The basis a device reads for `space`: the epoch and signature of the account's newest box. */
+const basisOf = (space: string, account: string) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    Effect.flatMap(
+      sql<{ readonly epoch: number; readonly signature: string }>`
+        select (data ->> 'keyEpoch')::int as epoch, data ->> 'signature' as signature
+        from sync_row where space_id = ${space} and tbl = '_key' and data ->> 'recipient' = ${account}
+        order by (data ->> 'keyEpoch')::int desc
+        limit 1
+      `,
+      ([row]) =>
+        row === undefined
+          ? Effect.die(`${space} lists no box of ${account}`)
+          : Effect.succeed(Keys.Basis.make({ space, ...row })),
+    ),
+  );
+
+/** `rotation` with the basis of `space`. */
+const withBasis = (rotation: Keys.Rotation, space: string, account: string) =>
+  Effect.map(basisOf(space, account), (basis) =>
+    Keys.Rotation.make({
+      record: rotation.record,
+      wrappers: rotation.wrappers,
+      boxes: rotation.boxes,
+      basis: [basis],
+    }),
+  );
+
+describe.skipIf((Postgres18.socket ?? null) === null)(
+  "A renewal sent again after a restore",
+  () => {
+    layer(
+      Layer.mergeAll(
+        SchoolTesting.database,
+        TestCrypto.layer("WaysIn.resend"),
+        KeyStoreTesting.receipts,
+      ),
+    )((it) => {
+      // Path A0 again, and the server comes back from a backup taken before the removal (M5.35). The
+      // phone is signed in again with its passkey and card, until Lena's browser sends it again.
+      it.effect("a removal a restore took back goes again, once, and only with its receipt", () =>
+        Effect.gen(function* () {
+          yield* KeyStore.restoreStarted;
+          const lena = yield* keyed("lena", 10);
+          const phone = yield* signedIn("lena", 1);
+          yield* passkeyRow("lena", "pk-thief", "cred-thief");
+          yield* lena.add(phone, yield* device("lena-phone", 12, lena.keys));
+          yield* lena.add(phone, yield* passkey("lena-prf-thief", "cred-thief", 13, lena.keys));
+          yield* lena.add(phone, yield* cardFrom("lena-card", 14, lena.keys));
+          const notebook = yield* sealedNotebook("lena", lena.keys, lena.record);
+          yield* KeyStoreTesting.backup;
+
+          const listed = yield* WaysIn.list("lena", lena.browser);
+          const left = ["lena-phone", "lena-prf-thief", "lena-card"];
+          const renewed = yield* keeping(lena, listed.keys.wrappers, left, [notebook]);
+
+          const { kept } = yield* removing("lena", lena.browser, {
+            sessions: [phone],
+            passkeys: ["pk-thief"],
+            card: true,
+            rotation: Option.some(yield* withBasis(renewed.rotation, notebook.space, "lena")),
+          });
+
+          if (Option.isNone(kept)) return yield* Effect.die("The removal kept no renewal");
+          yield* KeyStoreTesting.restore;
+
+          const restored = {
+            sessions: yield* sessionIds("lena"),
+            passkeys: yield* passkeyIds("lena"),
+            quarantined: yield* KeyStore.quarantined("lena"),
+          };
+
+          // Lena makes a new card in the time the restore took back, which the renewal never saw.
+          yield* lena.add(lena.browser, yield* cardFrom("lena-card-new", 15, lena.keys));
+          const first = yield* WaysIn.resend("lena", lena.browser, [kept.value]);
+          const again = yield* WaysIn.resend("lena", lena.browser, [kept.value]);
+
+          const forged = yield* WaysIn.resend("lena", lena.browser, [
+            Keys.Kept.make({
+              rotation: kept.value.rotation,
+              ended: kept.value.ended,
+              receipt: "not the server's",
+            }),
+          ]);
+
+          expect({
+            restored,
+            first: {
+              outcomes: first.resent.outcomes,
+              dropped: first.resent.dropped.toSorted(),
+              ended: first.ended,
+            },
+            again: { outcomes: again.resent.outcomes, ended: again.ended },
+            forged: forged.resent.outcomes,
+            sessions: yield* sessionIds("lena"),
+            why: yield* Deletion.endedBy(phone),
+            passkeys: yield* passkeyIds("lena"),
+            wrappers: yield* wrapperIds("lena"),
+            droppedCard: (yield* KeyStore.state("lena", lena.browser)).droppedCard,
+            keyEpoch: yield* keyEpoch(notebook.space),
+            due: yield* KeyStore.renewalDue("lena"),
+            quarantined: yield* KeyStore.quarantined("lena"),
+          }).toEqual({
+            restored: {
+              sessions: [lena.browser, phone],
+              passkeys: ["pk-thief"],
+              quarantined: true,
+            },
+            first: {
+              outcomes: ["applied"],
+              dropped: ["lena-card-new", "lena-phone"],
+              ended: [phone],
+            },
+            again: { outcomes: ["applied"], ended: [] },
+            forged: ["invalid"],
+            sessions: [lena.browser],
+            why: Option.some("deviceRemoved"),
+            passkeys: [],
+            wrappers: ["lena-device"],
+            droppedCard: true,
+            keyEpoch: 1,
+            // The new card retired the old one, which makes a renewal due, as in the restored time.
+            due: true,
+            quarantined: false,
+          });
+        }),
+      );
+
+      // The notebook had no key at the backup, and a device opened it again in the time the restore
+      // took back. The renewal sent again can't open its next epoch, so one is due, which an old
+      // client without a basis can't make. Before that, a renewal due waits for a fresh sign-in.
+      it.effect("a re-send whose box the restored server doesn't list leaves a renewal due", () =>
+        Effect.gen(function* () {
+          yield* KeyStore.restoreStarted;
+          const ina = yield* keyed("ina", 20);
+          const phone = yield* signedIn("ina", 1);
+          const laptop = yield* signedIn("ina", 30);
+          yield* ina.add(phone, yield* device("ina-phone", 21, ina.keys));
+          yield* KeyStoreTesting.backup;
+
+          const before = yield* sealedNotebook("ina", ina.keys, ina.record);
+          const listed = yield* WaysIn.list("ina", ina.browser);
+          const renewed = yield* keeping(ina, listed.keys.wrappers, ["ina-phone"], [before]);
+
+          const { kept } = yield* removing("ina", ina.browser, {
+            sessions: [phone],
+            rotation: Option.some(yield* withBasis(renewed.rotation, before.space, "ina")),
+          });
+
+          if (Option.isNone(kept)) return yield* Effect.die("The removal kept no renewal");
+          yield* KeyStoreTesting.restore;
+          const reopened = yield* sealedNotebook("ina", ina.keys, ina.record);
+
+          // A renewal the backup had due, as from another removal, which a stale laptop would make.
+          yield* KeyStore.removed("ina");
+          const automatic = yield* outcome(KeyStore.rotateKept("ina", laptop, renewed.rotation));
+          const old = yield* outcome(KeyStore.rotate("ina", laptop, renewed.rotation));
+
+          const resent = yield* WaysIn.resend("ina", ina.browser, [kept.value]);
+
+          const newer = yield* keeping(
+            { keys: renewed.next, record: renewed.record },
+            (yield* WaysIn.list("ina", ina.browser)).keys.wrappers,
+            [],
+            [reopened],
+          );
+
+          const withoutBasis = yield* outcome(KeyStore.rotate("ina", ina.browser, newer.rotation));
+
+          const withIt = yield* outcome(
+            KeyStore.rotateKept(
+              "ina",
+              ina.browser,
+              yield* withBasis(newer.rotation, reopened.space, "ina"),
+            ),
+          );
+
+          expect({
+            automatic,
+            old,
+            resent: resent.resent.outcomes,
+            withoutBasis,
+            withIt,
+            keyEpoch: yield* keyEpoch(reopened.space),
+            due: yield* KeyStore.renewalDue("ina"),
+          }).toEqual({
+            automatic: "Keys.NotFresh",
+            old: "Keys.Stale",
+            resent: ["applied"],
+            withoutBasis: "Keys.Stale",
+            withIt: "removed",
+            keyEpoch: 1,
+            due: false,
+          });
+        }),
+      );
+    });
+  },
+);

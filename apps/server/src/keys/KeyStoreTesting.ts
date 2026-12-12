@@ -5,13 +5,77 @@
  */
 import { Keys } from "@stu/api/Keys";
 import { AccountKey, SpaceKey, Wrapper } from "@stu/e2ee";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
+import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { KeyStore } from "./KeyStore.ts";
+import { Receipts } from "./Receipts.ts";
+
 export * as KeyStoreTesting from "./KeyStoreTesting.ts";
+
+/** Where `backup` keeps its copy, beside the tables in the test's database. */
+const backupSchema = "key_test_backup";
+
+const publicTables = Effect.flatMap(SqlClient.SqlClient, (sql) =>
+  Effect.map(
+    sql<{ readonly name: string }>`
+      select tablename as name from pg_tables where schemaname = 'public' order by tablename
+    `,
+    (rows) => rows.map(({ name }) => `"${name}"`),
+  ),
+);
+
+/** Copies every table of the server, as its nightly backup does. */
+export const backup = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const tables = yield* publicTables;
+
+  yield* sql.unsafe(`drop schema if exists ${backupSchema} cascade`);
+  yield* sql.unsafe(`create schema ${backupSchema}`);
+
+  for (const table of tables) {
+    yield* sql.unsafe(`create table ${backupSchema}.${table} as select * from public.${table}`);
+  }
+});
+
+/**
+ * Puts the last `backup` back in place of every table under a new restore epoch, and starts the
+ * server on it, as the restore procedure and `prepare` do (ADR 0021).
+ */
+export const restore = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const tables = yield* publicTables;
+
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`set local session_replication_role = replica`;
+      yield* sql.unsafe(`truncate ${tables.join(", ")}`);
+
+      for (const table of tables) {
+        yield* sql.unsafe(
+          `insert into public.${table} overriding system value select * from ${backupSchema}.${table}`,
+        );
+      }
+
+      yield* sql`update sync_epoch set id = gen_random_uuid()`;
+    }),
+  );
+  yield* KeyStore.restoreStarted;
+});
+
+/** The server's receipts under a fixed `AUTH_SECRET`, as every test of the key store needs. */
+export const receipts = Receipts.layer.pipe(
+  Layer.provide(
+    ConfigProvider.layer(
+      ConfigProvider.fromEnv({ env: { AUTH_SECRET: "a test secret of at least 32 characters" } }),
+    ),
+  ),
+);
 
 export const secret = (fill: number, length = 32) =>
   Redacted.make(new Uint8Array(length).fill(fill));

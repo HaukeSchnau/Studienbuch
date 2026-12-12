@@ -5,6 +5,7 @@
  * only. Deleting an account deletes all of it.
  */
 import {
+  boolean,
   bytea,
   foreignKey,
   index,
@@ -17,6 +18,7 @@ import {
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { AuthTables } from "../auth/AuthTables.ts";
 
 export * as KeyTables from "./KeyTables.ts";
@@ -81,8 +83,65 @@ export const keyRenewal = pgTable(
   "key_renewal",
   {
     accountId: text("account_id").primaryKey(),
+    /**
+     * The SHA-256 of each ended session's token whose end made the renewal due, which the renewal
+     * keeps, so that sending it again after a restore ends them again (`KeyStore.resend`).
+     */
+    endedSessions: text("ended_sessions")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
   },
   (table) => [
+    foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
+/**
+ * Each renewal of an account's root key the server took, as its devices keep it (`Keys.Kept`): the
+ * rotation as sent and what it ended, with the server's receipt. Served with the own seal for 35
+ * days, so a device can send it again after a restore took it back (`KeyStore.resend`).
+ */
+export const keyOperation = pgTable(
+  "key_operation",
+  {
+    accountId: text("account_id").notNull(),
+    generation: integer("generation").notNull(),
+    /** `Keys.Kept`. */
+    kept: jsonb("kept").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.generation] }),
+    foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
+/**
+ * Each restore epoch the server started on, and when it first did (`prepare`). For 35 days after a
+ * start on a restored backup, automatic renewals wait for a fresh sign-in (`KeyStore.renew`).
+ */
+export const restoreStart = pgTable("restore_start", {
+  /** `SyncEpoch.current`. */
+  epoch: text("epoch").primaryKey(),
+  startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
+
+/** The accounts a device sent renewals again for since the server started on a restore epoch. */
+export const keyResent = pgTable(
+  "key_resent",
+  {
+    accountId: text("account_id").notNull(),
+    epoch: text("epoch").notNull(),
+    /** The re-send dropped a Notfallkarte made in the time the restore took back (`Keys.State`). */
+    droppedCard: boolean("dropped_card").notNull().default(false),
+  },
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.epoch] }),
     foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(
       "cascade",
     ),

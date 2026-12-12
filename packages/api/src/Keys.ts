@@ -52,6 +52,21 @@ export class State extends Schema.Class<State, { readonly brand: unique symbol }
    * renewal seals to as well.
    */
   staged: Schema.Array(Wrapper.Statement).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  /**
+   * A renewal sent again after a restore of the server dropped the account's Notfallkarte, made in
+   * the time the restore took back, which the device asks the student to make anew.
+   */
+  droppedCard: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+}) {}
+
+/**
+ * Where a renewal's history in one space came from: the key epoch the device read, and the
+ * signature of the account's key box at that epoch as the box's row holds it (`Keyring.Basis`).
+ */
+export class Basis extends Schema.Class<Basis, { readonly brand: unique symbol }>("Keys.Basis")({
+  space: Schema.String,
+  epoch: Schema.Int,
+  signature: Schema.String,
 }) {}
 
 /**
@@ -71,6 +86,43 @@ export class Rotation extends Schema.Class<Rotation, { readonly brand: unique sy
    * field, and its renewal ends every staging.
    */
   staged: Schema.optionalKey(Schema.Array(Sealed)),
+  /** Each sealed space's basis, which the server checks. The release before sends none. */
+  basis: Schema.optionalKey(Schema.Array(Basis)),
+}) {}
+
+/** What a renewal ended, by id, so that sending it again after a restore ends it again. */
+export class Ended extends Schema.Class<Ended, { readonly brand: unique symbol }>("Keys.Ended")({
+  /** The SHA-256 of each ended session's token, as `deleted_session` keeps it. */
+  sessions: Schema.Array(Schema.String),
+  /** By Better Auth's passkey id. */
+  passkeys: Schema.Array(Schema.String),
+  /** The statement id of the Notfallkarte it removed. */
+  card: Schema.optionalKey(Schema.String),
+}) {}
+
+/**
+ * A renewal the server took, as the account's devices keep it for 35 days: the rotation as sent,
+ * what it ended, and the server's receipt over both. After a restore took it back, a device sends
+ * it again (`Keys.resend`), and only the receipt lets it through.
+ */
+export class Kept extends Schema.Class<Kept, { readonly brand: unique symbol }>("Keys.Kept")({
+  rotation: Rotation,
+  ended: Ended,
+  receipt: Schema.String,
+}) {}
+
+/** How the server took each renewal sent again, oldest first, up to the first it didn't take. */
+export const Outcome = Schema.Literals(["applied", "stale", "fork", "invalid"]);
+
+export type Outcome = typeof Outcome.Type;
+
+/**
+ * What a re-send came to, and the wrappers it deleted that the renewal didn't keep, beyond the
+ * ways in it removed itself: such as one added in the time the restore took back.
+ */
+export class Resent extends Schema.Class<Resent, { readonly brand: unique symbol }>("Keys.Resent")({
+  outcomes: Schema.Array(Outcome),
+  dropped: Schema.Array(Schema.String),
 }) {}
 
 /** The newest seal of the asking device's own wrapper, with the chain to check it against. */
@@ -79,6 +131,8 @@ export class OwnSeal extends Schema.Class<OwnSeal, { readonly brand: unique symb
 )({
   seal: Wrapper.Seal,
   records: Schema.Array(AccountKey.Record),
+  /** The renewals the server took in the last 35 days, which the device keeps to send again. */
+  kept: Schema.Array(Kept).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 }) {}
 
 /** What a recovering device checks and opens: the whole chain and the method's sealed wrappers. */
@@ -225,6 +279,25 @@ export const Rpcs = RpcGroup.make(
   Rpc.make("Keys.rotate", {
     payload: { rotation: Rotation },
     error: Schema.Union([SignedOut, Invalid, Stale]),
+  }),
+  /**
+   * `rotate`, answering the renewal as the server keeps it, which the device keeps to send again
+   * after a restore. For 35 days after a restore of the server, it needs a fresh sign-in until a
+   * device sent the account's renewals again (`NotFresh`); `rotate` answers `Stale` there.
+   */
+  Rpc.make("Keys.rotateKept", {
+    payload: { rotation: Rotation },
+    success: Kept,
+    error: Schema.Union([SignedOut, Invalid, Stale, NotFresh]),
+  }),
+  /**
+   * Renewals a restore of the server took back, oldest first, as the server answered them before.
+   * Each needs its receipt, and must follow the newest generation (`Resent`).
+   */
+  Rpc.make("Keys.resend", {
+    payload: { operations: Schema.Array(Kept) },
+    success: Resent,
+    error: SignedOut,
   }),
   /**
    * The asking device's own seal of the newest generation, which brings it the renewed root key;
