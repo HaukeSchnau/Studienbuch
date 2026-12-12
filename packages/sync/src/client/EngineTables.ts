@@ -137,6 +137,27 @@ export const sync_settled_command = sqliteTable("sync_settled_command", {
 });
 
 /**
+ * The same, for the client ids the device used before its current one, which a new client id
+ * numbers again from 1. `retired` counts the moves to a new client id, so the oldest id's commands
+ * go first.
+ */
+export const sync_earlier_command = sqliteTable(
+  "sync_earlier_command",
+  {
+    client_id: text().notNull(),
+    mutation_id: integer().notNull(),
+    name: text().notNull(),
+    version: integer().notNull(),
+    args: text().notNull(),
+    at: integer().notNull(),
+    mode: text({ enum: ["Mutate", "Seal"] }).notNull(),
+    settled_at: integer().notNull(),
+    retired: integer().notNull(),
+  },
+  (row) => [primaryKey({ columns: [row.client_id, row.mutation_id] })],
+);
+
+/**
  * Commands the server refused, with its reason as JSON, until the user dismisses or redoes them.
  * Keyed by the client id they were sent under, because a new client id numbers again from 1.
  */

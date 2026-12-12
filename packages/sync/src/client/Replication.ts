@@ -178,11 +178,17 @@ export const make = (device: Device) => {
       "update-required" as const,
     );
 
-  /** Gives the outbox a new client id, numbered again from 1, inside the caller's transaction. */
-  const renumberTo = Effect.fnUntraced(function* (to: string) {
+  /**
+   * Gives the outbox a new client id, numbered again from 1 after `first`, inside the caller's
+   * transaction.
+   */
+  const renumberTo = Effect.fnUntraced(function* (
+    to: string,
+    first: ReadonlyArray<Outbox.Command> = [],
+  ) {
     const { clientId: from } = yield* Outbox.meta;
 
-    return { from, to, ids: yield* Outbox.renumber(to) } satisfies Renumbered;
+    return { from, to, ids: yield* Outbox.renumber(to, first) } satisfies Renumbered;
   });
 
   /** A new client id for an outbox the server can't place under the old one. */
@@ -203,22 +209,65 @@ export const make = (device: Device) => {
   });
 
   /**
-   * The server's database came back from a backup (`sync.md` section 1). Every space comes back
-   * whole with the next pull, and the screens keep their rows until then. When the device's
-   * commands after the server's `lastMutationId` have a hole, as a refused command leaves, they
-   * move to a new client id before anything is pushed.
+   * How many commands the server counts under one of the device's earlier client ids: it answers a
+   * push of none with its count, or names it in `EpochChanged`. An id bound to another account
+   * holds none of the device's. The server answers `UpdateRequired` here only after a deploy since
+   * the request before, so the round ends as on a dropped connection, and the next request says it.
    */
-  const recover = Effect.fnUntraced(function* (changed: Protocol.EpochChanged) {
+  const countOf = Effect.fnUntraced(function* (
+    remote: Remote,
+    clientId: string,
+    syncEpoch: string,
+  ) {
+    const result = yield* Effect.result(
+      remote.push({ clientId, syncEpoch, contract: definition.contract, commands: [] }),
+    );
+
+    if (Result.isSuccess(result)) return result.success.lastMutationId;
+    const error = result.failure;
+
+    switch (error._tag) {
+      case "Sync.EpochChanged":
+        return error.lastMutationId;
+      case "Sync.ClientUnknown":
+        return 0;
+      case "SyncClient.Disconnected":
+        return yield* error;
+      case "Sync.OutOfOrder":
+      case "Sync.UpdateRequired":
+      case "Sync.DeviceRevoked":
+        return yield* Disconnected.make();
+    }
+  });
+
+  /**
+   * The server's database came back from a backup (`sync.md` section 1, ADR 0021). Every space
+   * comes back whole with the next pull. What settled under earlier client ids past the server's
+   * count of each goes first, and with it, or with a hole in the commands past `lastMutationId`,
+   * the outbox takes a new client id before anything is pushed.
+   */
+  const recover = Effect.fnUntraced(function* (remote: Remote, changed: Protocol.EpochChanged) {
     const to = yield* Ids.random;
+    const counts = new Map<string, number>();
+
+    for (const clientId of yield* Outbox.earlier) {
+      counts.set(clientId, yield* countOf(remote, clientId, changed.syncEpoch));
+    }
 
     const { renumbered } = yield* device.commit(
       Effect.gen(function* () {
         yield* Rebase.forgetCursors;
+        const earlier = yield* Outbox.takeEarlier(counts);
         const gapless = yield* Outbox.restore(changed.lastMutationId, changed.syncEpoch);
         // The restored server holds nothing past its count, so what the push sealed of those seals
         // again: the key it took may be one whose box the restore took back (`Keyring.currentKey`).
         yield* Outbox.forgetSealedAfter(changed.lastMutationId);
-        const renumbered = gapless ? Option.none() : Option.some(yield* renumberTo(to));
+
+        const renumbered =
+          gapless && earlier.length === 0
+            ? Option.none()
+            : Option.some(yield* renumberTo(to, earlier));
+
         const replayed = yield* Rebase.replay(definition, actor);
         yield* Outbox.setReplayDue(false);
 
@@ -383,7 +432,7 @@ export const make = (device: Device) => {
           }
 
           case "Sync.EpochChanged":
-            yield* recover(error);
+            yield* recover(remote, error);
 
             return "again";
           case "Sync.ClientUnknown":
@@ -667,7 +716,7 @@ export const make = (device: Device) => {
           case "SyncClient.Disconnected":
             return yield* error;
           case "Sync.EpochChanged":
-            yield* recover(error);
+            yield* recover(remote, error);
 
             return "again";
           case "Sync.ClientUnknown":

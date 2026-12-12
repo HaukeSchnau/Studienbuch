@@ -259,3 +259,60 @@ it.effect("a database the migrations built before views left them rebuilds nothi
     { concurrency: 1, discard: true },
   ),
 );
+
+it.effect(
+  "a database from before earlier client ids' history keeps what settled for a restore and a renumber",
+  () =>
+    Effect.forEach(
+      Devices.drivers,
+      (driver) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          const before = Object.fromEntries(
+            Object.entries(NotesMigrations.migrations).filter(
+              ([name]) => !name.endsWith("_earlier_commands"),
+            ),
+          );
+
+          // The build before settled two choices under its client id.
+          yield* DeviceDatabase.migrate(before, Notes.schema.tables);
+          yield* Outbox.start("client-1");
+
+          for (const [mutationId, course] of [
+            [1, "ma"],
+            [2, "de"],
+          ] as const) {
+            yield* sql`
+              insert into sync_settled_command (mutation_id, name, version, args, at, mode, settled_at)
+              values (${mutationId}, ${Notes.choose.name}, 1,
+                ${`{"course":"${course}","notebook":"nb-lena","school":"igs"}`}, 0, 'Mutate', 0)
+            `;
+          }
+
+          yield* sql`update sync_meta set last_mutation_id = 2, settled_mutation_id = 2`;
+          yield* DeviceDatabase.migrate(NotesMigrations.migrations, Notes.schema.tables);
+
+          // The server comes back counting one of them, and the outbox takes a new client id.
+          expect(yield* Outbox.restore(1, "epoch-2"), driver).toBe(true);
+          yield* Outbox.renumber("client-2");
+
+          expect(
+            (yield* Outbox.pending).map((command) => command.mutationId),
+            driver,
+          ).toEqual([1]);
+          expect(yield* Outbox.earlier, driver).toEqual(["client-1"]);
+
+          // A later restore of a server that counts none of the old id's commands takes the first.
+          expect(
+            (yield* Outbox.takeEarlier(new Map([["client-1", 0]]))).map((command) => [
+              command.mutationId,
+              command.args,
+            ]),
+            driver,
+          ).toEqual([[1, { course: "ma", notebook: "nb-lena", school: "igs" }]]);
+          expect(yield* Outbox.earlier, driver).toEqual([]);
+        }).pipe(Effect.provide(Devices.client(driver))),
+      { concurrency: 1, discard: true },
+    ),
+);
