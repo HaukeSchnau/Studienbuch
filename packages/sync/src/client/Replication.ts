@@ -594,8 +594,8 @@ export const make = (device: Device) => {
   /**
    * Applies one page in one transaction: the spaces and base rows, and on the last page the settled
    * commands, with `part` a new client id for the rest, and a replay when anything changed since.
-   * `replay_due` carries that across pages and across a pull that a drop or a crash cut short. The
-   * push's `fence` learns the server's count here.
+   * `replay_due` carries that across pages and across a pull that a drop or a crash cut short: a
+   * replay on every page cost 8 times as much on wasm. The push's `fence` learns the server's count.
    */
   const apply = Effect.fnUntraced(function* (
     response: Protocol.PullResponse,
@@ -693,8 +693,11 @@ export const make = (device: Device) => {
           Option.exists(settled, (each) => each.applied.length > 0) ||
           refused;
 
-        const replayed = changed && !response.more ? yield* Rebase.replay(definition, actor) : [];
-        yield* Outbox.setReplayDue(changed && response.more);
+        // A page before the last replays only where it put a row under an id the overlay holds in
+        // another encrypted table, which the screens would otherwise show twice until the end.
+        const replay = changed && (!response.more || (yield* Rebase.clashes(definition)));
+        const replayed = replay ? yield* Rebase.replay(definition, actor) : [];
+        yield* Outbox.setReplayDue(changed && !replay);
 
         return {
           settled,

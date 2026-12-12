@@ -628,9 +628,12 @@ const nowhere = Layer.succeed(Gitea.Service)(
   Gitea.Service.of({ commit: () => Effect.die("An ended school's export committed") }),
 );
 
-// On the live clock, which `on` moves to the day: a `TestClock` that far ahead hangs the database.
+// On the live clock from the invented school's morning, which `on` moves to the day: a `TestClock`
+// that far ahead hangs the database.
 describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL 18", () => {
-  layer(engine.pipe(Layer.provideMerge(TestConsole.layer)), { excludeTestServices: true })((it) => {
+  layer(engine.pipe(Layer.provideMerge(TestConsole.layer), Layer.merge(ImportTesting.clock)), {
+    excludeTestServices: true,
+  })((it) => {
     it.effect(
       "deletes the school on its day: a one-school account goes, a kept one leaves it, and nothing names it but its record",
       () =>
@@ -1243,7 +1246,7 @@ describe("SchoolExit.letter", () => {
             "- Protokolleinträge von Konten, die an einer anderen Schule bleiben, mit Kennungen, Größen und Prüfsummen, ohne lesbare Angaben, bis spätestens 12.03.2027",
             "- Datensicherungen, bis 16.01.2027. Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut.",
             "- Protokolle unseres E-Mail-Dienstleisters über frühere E-Mails an Konten, nach dessen Aufbewahrungsfrist",
-            "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte gelöschter Konten entfernen sie, sobald sie sich wieder verbinden. Die übrigen Kopien sind nicht in unserem Besitz.",
+            "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte, die bei der Löschung noch angemeldet sind, entfernen sie, sobald sie sich wieder verbinden. Die übrigen Kopien sind nicht in unserem Besitz.",
             "- dieser Nachweis, mit Daten und Zahlen, ohne Daten über Schülerinnen und Schüler, bis 31.12.2032",
             "",
             "Hauke Schnau, Geschäftsführer",
@@ -1301,7 +1304,7 @@ describe("SchoolExit.letter", () => {
               "- Protokolleinträge von Konten, die an einer anderen Schule bleiben, mit Kennungen, Größen und Prüfsummen, ohne lesbare Angaben, bis spätestens 30.10.2027",
               "- Datensicherungen, bis 05.09.2027. Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut.",
               "- Protokolle unseres E-Mail-Dienstleisters über frühere E-Mails an Konten, nach dessen Aufbewahrungsfrist",
-              "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte gelöschter Konten entfernen sie, sobald sie sich wieder verbinden. Die übrigen Kopien sind nicht in unserem Besitz.",
+              "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte, die bei der Löschung noch angemeldet sind, entfernen sie, sobald sie sich wieder verbinden. Die übrigen Kopien sind nicht in unserem Besitz.",
               "- dieser Nachweis und die Aufzeichnungen über die Herausgabe (Zeitpunkt, Prüfsumme, Weisung), ohne Daten über Schülerinnen und Schüler, bis 31.12.2033",
               "",
               "Hauke Schnau, Geschäftsführer",

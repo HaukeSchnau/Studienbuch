@@ -813,6 +813,73 @@ describe("Seal", () => {
     ),
   );
 
+  it.effect(
+    "a page that brings a note under a sent pin's id shows only the note from then on",
+    () =>
+      onEachDriver((driver) =>
+        Effect.gen(function* () {
+          const a = yield* Layer.build(device(driver, "a"));
+
+          yield* Effect.provide(
+            Effect.gen(function* () {
+              const sql = yield* SqlClient.SqlClient;
+              yield* established;
+              yield* pin("n2", "Oben");
+              const key = yield* Keyring.spaceKey("nb-lena", 0);
+
+              if (Option.isNone(key)) return yield* Effect.die("No space key");
+
+              // Lena's other device made a note n2 first, which the pull's first page brings. The
+              // pin went out with the push, which the server answered `Stale`.
+              const other = yield* SealedRow.seal(
+                { space: "nb-lena", id: "n2", table: "Note", json: '{"title":"Andere"}' },
+                Devices.actor,
+                0,
+                key.value,
+              );
+
+              const shown = sql<{ readonly tbl: string }>`
+              select tbl from sync_row_view where space = 'nb-lena' and id = 'n2' order by tbl
+            `;
+
+              const between: Array<ReadonlyArray<{ readonly tbl: string }>> = [];
+              const last = Scripted.page({ spaces: notebook(2, 0), lastMutationId: 1 });
+
+              const server = Scripted.scripted({
+                push: [staleFirst, Scripted.applyAll],
+                pull: [
+                  Scripted.page({
+                    spaces: notebook(2, 0),
+                    patches: [
+                      {
+                        space: "nb-lena",
+                        reset: false,
+                        to: 2,
+                        ops: [yield* rowOp("n2", other, 2)],
+                      },
+                    ],
+                    more: true,
+                  }),
+                  (request) =>
+                    Effect.flatMap(Effect.orDie(shown), (rows) => {
+                      between.push(rows);
+
+                      return last(request);
+                    }),
+                  Scripted.page({ spaces: notebook(2, 0), lastMutationId: 2 }),
+                ],
+              });
+
+              yield* replicate(server.remote);
+
+              expect(between, driver).toEqual([[{ tbl: "Note" }]]);
+            }),
+            a,
+          );
+        }).pipe(Effect.scoped),
+      ),
+  );
+
   it.effect("a database error in a replay rolls the page back instead of refusing the entry", () =>
     Effect.forEach(
       databases,

@@ -345,9 +345,11 @@ const notebookRows = (school: string, table: string) =>
     ),
   );
 
+/** The live clock from the invented school's morning, moved for the import (`ImportTesting.at`). */
+const database = Layer.merge(SchoolTesting.database, ImportTesting.clock);
+
 describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () => {
-  // The live clock, moved to the invented school's dates for the import (`ImportTesting.at`).
-  layer(SchoolTesting.database, { excludeTestServices: true })((it) => {
+  layer(database, { excludeTestServices: true })((it) => {
     it.effect(
       "hands back every row of the School and course spaces, counts the rest, and keeps the last archive's hash",
       () =>

@@ -8,8 +8,11 @@ export * as Dates from "./Dates.ts";
 
 const inGermany = (at: DateTime.Utc) => School.now(undefined, DateTime.toEpochMillis(at));
 
+/** The calendar day of an instant. */
+export const date = (at: DateTime.Utc) => inGermany(at).date;
+
 /** A day as "28.10.2026". */
-export const day = (at: DateTime.Utc) => DateText.numeric(inGermany(at).date);
+export const day = (at: DateTime.Utc) => DateText.numeric(date(at));
 
 /** A time of day as "14:02". */
 export const time = (at: DateTime.Utc) => DateText.time(inGermany(at).time);
