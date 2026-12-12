@@ -314,8 +314,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
     up long before it.
 - **Delete an account on its school's instruction**, for a student who can't use "Konto löschen"
   because they can't sign in, as during a lock: `accounts delete --account <id> --instruction
-  <reference> --by <you>`, first without `--confirm`, which prints the account's schools and
-  counts, then with it. [An Art. 17 request through the school](#an-art-17-request-through-the-school)
+  <reference> --by <you>`, first without `--confirm`, which prints what it would delete and what to
+  match against the instruction, then with it. [An Art. 17 request through the school](#an-art-17-request-through-the-school)
   says what to check first.
   - It deletes the account as "Konto löschen" does, also while it is locked, and refuses a demo
     account. Its live sessions end within seconds, and each of those devices wipes its entries and
@@ -372,11 +372,15 @@ who asks, in person (Art. 12(6)), and instructs Urbs, which helps it answer with
    `--instruction` records. Don't ask for a name or an address, and record none.
 2. The id must come from the student's own device, where Profil shows the student's name. A shared
    device can hold another student's ended session, and its Diagnose shows that account's id.
-3. Run `accounts delete --account <id> --instruction <reference> --by <you>` without `--confirm`,
-   and check that the instructing school is among the account's schools. If it isn't, or the id
-   is unknown, ask the school again and delete nothing. The command deletes the notebooks at
-   every school it lists, and each school is the controller of its own, so with more than one,
-   delete only once each of them has instructed; record their references in one `--instruction`.
+3. Run `accounts delete --account <id> --instruction <reference> --by <you>` without `--confirm`.
+   It prints each of the account's schools by id and name, its sign-up date ("Angemeldet am"),
+   and whether it has an address ("Adresse: ja" or "nein"), never the address. Compare them with
+   the instruction: the instructing school must be among the schools, and where the instruction
+   says when the student signed up or whether they signed up with an address, that must fit. If
+   anything doesn't fit, or the account is at no school, or the id is unknown, ask the school
+   again and delete nothing. The command deletes the notebooks at every school it lists, and each
+   school is the controller of its own, so with more than one, delete only once each of them has
+   instructed; record their references in one `--instruction`.
 4. Run it again with `--confirm`. Tell the school's contact that the account is deleted, by the
    channel [Who is told](#who-is-told-by-when) names, and what stays: ids in logs until they rotate
    out after 10 days, backups until they expire after 35, and the copy on each device the account

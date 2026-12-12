@@ -3,13 +3,17 @@
  * `locked`), its deletion on the school's instruction (`delete`) and the 13-month sweep
  * (`inactive`). Everything here prints ids, kinds, times and counts.
  */
+import { DateText, School } from "@stu/core";
 import { CryptoSuite } from "@stu/e2ee";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 import * as Console from "effect/Console";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { LockoutsCommand } from "../auth/LockoutsCommand.ts";
+import { Schools } from "../school/Schools.ts";
 import { AccountLookup } from "./AccountLookup.ts";
 import { AccountReport } from "./AccountReport.ts";
 import { InactiveAccounts } from "./InactiveAccounts.ts";
@@ -31,6 +35,36 @@ const show = Effect.fn("AccountsCommand.show")(
 const counted = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
 
+/**
+ * What the operator matches against the school's instruction before `--confirm`, as legal asked
+ * (12.12.): each school by id and published name, the sign-up date, and whether an address exists.
+ */
+const toMatch = Effect.fn("AccountsCommand.toMatch")(function* (report: AccountReport.Report) {
+  const schools = yield* Effect.forEach(
+    report.schools,
+    ({ school }) =>
+      Effect.map(Schools.row(School.Id.make(school)), (row) =>
+        Option.match(row, {
+          onNone: () => `  Schule: ${school} (no published name)`,
+          onSome: ({ name }) => `  Schule: ${school} (${name})`,
+        }),
+      ),
+    { concurrency: 1 },
+  );
+
+  const signedUp = School.today(undefined, DateTime.toEpochMillis(report.account.createdAt));
+
+  return [
+    "Match it against the instruction before --confirm:",
+    ...(schools.length === 0 ? ["  Schule: keine"] : schools),
+    `  Angemeldet am ${DateText.numeric(signedUp)}`,
+    `  Adresse: ${report.account.address === "none" ? "nein" : "ja"}`,
+    schools.length === 0
+      ? "The account is at no school, so no instruction can name it. Ask the school again and delete nothing."
+      : "The school that instructed must be among these. If it isn't, ask it again and delete nothing.",
+  ];
+});
+
 const deleteAccount = Effect.fn("AccountsCommand.delete")(
   function* (options: {
     readonly account: string;
@@ -46,7 +80,8 @@ const deleteAccount = Effect.fn("AccountsCommand.delete")(
       yield* Console.log(
         [
           ...AccountReport.lines(report),
-          `Deleting ${account} on the school's instruction ${instruction} deletes it as "Konto löschen" does: its notebooks at ${counted(report.schools.length, "school", "schools")}, its ${counted(report.ways.devices.length, "session", "sessions")}, passkeys, Notfallkarte and keys. Check that the school that instructed is among its schools.`,
+          `Deleting ${account} on the school's instruction ${instruction} deletes it as "Konto löschen" does: its notebooks at ${counted(report.schools.length, "school", "schools")}, its ${counted(report.ways.devices.length, "session", "sessions")}, passkeys, Notfallkarte and keys.`,
+          ...(yield* toMatch(report)),
           `It records the instruction, the time and ${by}, not the account.`,
         ].join("\n"),
       );
