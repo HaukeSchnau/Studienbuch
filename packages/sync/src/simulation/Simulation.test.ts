@@ -910,6 +910,28 @@ const cases = {
     ],
     timed: true,
   },
+  // a comes back from its own backup and takes a new client id once the server holds the old
+  // copy's note under the id of its next one. Then the server comes back from a backup taken before
+  // the note a added under the old client id, which a must send again.
+  "a server restore after a new client id brings back what settled under the old one": {
+    seed: 301,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-ma" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+  },
 } satisfies Record<string, Case>;
 
 /** One small case, a test of its own, so a slow machine times out no other and a failure hides none. */

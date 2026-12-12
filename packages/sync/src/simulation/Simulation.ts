@@ -884,6 +884,15 @@ export const run = (workload: Workload) =>
     /** The keys of the commands each device's `confirmed` handles counted as applied. */
     const confirmed = new Map<World.DeviceId, Array<string>>();
 
+    /** When each device's handle counted each key as applied, by `"<device> <key>"`. */
+    const confirmedAt = new Map<string, number>();
+
+    /**
+     * The confirmed keys each device no longer held when its database came back from a backup. A
+     * restore of the server may lose them, since nothing holds them to send again (ADR 0021).
+     */
+    const letGo = new Map<World.DeviceId, Set<string>>();
+
     /** How many commands each device made under each key, which the server may apply once each. */
     const made = new Map<World.DeviceId, Map<string, number>>(
       World.deviceIds.map((id) => [id, new Map<string, number>()]),
@@ -934,7 +943,10 @@ export const run = (workload: Workload) =>
 
         yield* Effect.forkScoped(
           Effect.andThen(handle, () =>
-            Effect.sync(() => confirmed.set(on.id, [...(confirmed.get(on.id) ?? []), key])),
+            Effect.map(Clock.currentTimeMillis, (now) => {
+              confirmed.set(on.id, [...(confirmed.get(on.id) ?? []), key]);
+              confirmedAt.set(`${on.id} ${key}`, now);
+            }),
           ).pipe(Effect.ignore),
         );
       }
@@ -943,10 +955,11 @@ export const run = (workload: Workload) =>
     });
 
     /**
-     * Forgets the confirmations of `on` that neither the server's log nor the device holds any more,
-     * after a restore of either: what the device still holds goes again (ADR 0021), the rest is lost.
+     * Forgets the confirmations of `on` that a restore lost as ADR 0021 accepts: of the device's,
+     * those neither the server's log nor the device holds; of the server's, those the device let go
+     * or confirmed over 7 days before. Its history isn't asked, so a history the engine lost shows.
      */
-    const dropLost = Effect.fnUntraced(function* (on: World.Device) {
+    const dropLost = Effect.fnUntraced(function* (on: World.Device, restored: "device" | "server") {
       const mine = clientIds.get(on.id) ?? new Set<string>();
 
       const logged = yield* Effect.forEach(
@@ -963,10 +976,32 @@ export const run = (workload: Workload) =>
         { concurrency: 1 },
       );
 
-      const survives = new Set([...logged, ...waiting, ...(yield* on.sql(Invariants.settledKeys))]);
+      const keys = confirmed.get(on.id) ?? [];
+      const kept = new Set([...logged, ...waiting]);
+
+      if (restored === "device") {
+        const holds = new Set([...waiting, ...(yield* on.sql(Invariants.settledKeys))]);
+        const gone = letGo.get(on.id) ?? new Set<string>();
+
+        for (const key of keys) if (!holds.has(key)) gone.add(key);
+        letGo.set(on.id, gone);
+        confirmed.set(
+          on.id,
+          keys.filter((key) => kept.has(key) || holds.has(key)),
+        );
+
+        return;
+      }
+
+      const now = yield* Clock.currentTimeMillis;
+      const gone = letGo.get(on.id) ?? new Set<string>();
+
+      const recent = (key: string) =>
+        now - (confirmedAt.get(`${on.id} ${key}`) ?? now) <= Outbox.keepSettledFor;
+
       confirmed.set(
         on.id,
-        (confirmed.get(on.id) ?? []).filter((key) => survives.has(key)),
+        keys.filter((key) => kept.has(key) || (!gone.has(key) && recent(key))),
       );
     });
 
@@ -1382,7 +1417,7 @@ export const run = (workload: Workload) =>
           if (held > restored.settled) restoredBehind.set(restored.id, held);
           noteClient(on.id, restored);
           forgedIds.delete(on.id);
-          yield* dropLost(on);
+          yield* dropLost(on, "device");
 
           // A Seal the backup holds unsealed under an id the server used may be what the old copy
           // sealed and sent. Sealed again it has other bytes, so it may run once more (ADR 0042).
@@ -1475,7 +1510,7 @@ export const run = (workload: Workload) =>
           pulled.clear();
 
           for (const each of devices) {
-            yield* dropLost(each);
+            yield* dropLost(each, "server");
             underRestore.add(each.id);
           }
 

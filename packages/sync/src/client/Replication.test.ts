@@ -986,6 +986,80 @@ describe("SyncClient.replicate client ids", () => {
     ),
   );
 
+  it.effect("a restore after a new client id brings back what settled under the old one", () => {
+    // How many of the old client id's two commands the restored backup holds, and what the
+    // device then sends again, once each.
+    const cases = [
+      { held: 0, resent: ["ma", "de", "en"] },
+      { held: 1, resent: ["de", "en"] },
+      { held: 2, resent: ["en"] },
+    ];
+
+    return Effect.forEach(
+      cases,
+      ({ held, resent }) =>
+        onEachDevice((driver) =>
+          Effect.gen(function* () {
+            const sync = yield* SyncClient.Service;
+            yield* enrolled;
+            yield* choose("ma");
+            yield* choose("de");
+            const old = (yield* Outbox.meta).clientId;
+            const server = Scripted.logged();
+            expect(yield* sync.replicate(server.remote), driver).toBe("idle");
+
+            // A copy of the device's database sent another #3, so the choice of en moves to a new
+            // client id and applies there.
+            yield* choose("en");
+            const [third] = yield* sent;
+
+            if (third === undefined) return yield* Effect.die("No command");
+
+            server.hold(old, {
+              command: { ...third, args: forged },
+              outcome: Protocol.Applied.make({ mutationId: 3 }),
+            });
+
+            expect(yield* sync.replicate(server.remote), driver).toBe("idle");
+            expect((yield* Outbox.meta).clientId, driver).not.toBe(old);
+
+            // The server comes back from a backup that holds the first `held` commands of the old
+            // client id and nothing of the new one. It counts a client's commands for a push with
+            // none.
+            const answer: Scripted.PushAnswer = (request) =>
+              request.commands.length === 0 && request.clientId === old
+                ? Effect.succeed({ lastMutationId: held, outcomes: [] })
+                : Scripted.applyAll(request);
+
+            const restored = Scripted.scripted({
+              push: [answer, answer, answer],
+              pull: [
+                () =>
+                  Effect.fail(
+                    Protocol.EpochChanged.make({ syncEpoch: "epoch-2", lastMutationId: 0 }),
+                  ),
+                Scripted.page({
+                  syncEpoch: "epoch-2",
+                  patches: [Scripted.schoolPatch],
+                  lastMutationId: resent.length,
+                }),
+              ],
+            });
+
+            expect(yield* sync.replicate(restored.remote), driver).toBe("idle");
+
+            expect(
+              restored.pushes.flatMap((push) => push.commands.map(courseOf)),
+              `${driver} ${held}`,
+            ).toEqual(resent);
+
+            expect(yield* Outbox.pending, driver).toEqual([]);
+          }),
+        ),
+      { concurrency: 1, discard: true },
+    );
+  });
+
   it.effect("a server waiting for a command the device settled moves the rest to a new id", () =>
     onEachDevice((driver) =>
       Effect.gen(function* () {
