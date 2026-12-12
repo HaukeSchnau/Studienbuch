@@ -782,9 +782,11 @@ export const make = Effect.fnUntraced(function* (
    * sealed to them that delivered no key yet, as after a start with the keychain locked.
    */
   const retryBoxes = Effect.gen(function* () {
+    if (boxesRetried) return;
+
     const own = yield* keyring.generation;
 
-    if (boxesRetried || Option.isNone(own)) return;
+    if (Option.isNone(own)) return;
     boxesRetried = true;
 
     const waiting = yield* sql`
