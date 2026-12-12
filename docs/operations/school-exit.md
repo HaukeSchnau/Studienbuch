@@ -225,7 +225,8 @@ on 1 January of the seventh year after the deletion, by Germany's calendar, as t
 
 Copies outside the database run out on fixed clocks, which the Löschbestätigung lists:
 
-- Traces within 7 days, logs within 10. Both hold ids, tags and counts.
+- Traces within 8 days (ClickHouse drops a day up to 4 hours late), logs within 10. Both hold ids,
+  tags and counts.
 - Command-log entries of accounts kept at another school, without readable arguments, 90 days
   after the server processed them.
 - Backups within 35 days.
