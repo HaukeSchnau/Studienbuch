@@ -79,6 +79,8 @@ const encodeCounts = Schema.encodeEffect(Schema.fromJsonString(Counts));
 
 /** An exit on record. */
 export interface Exit {
+  /** The school's name when its deletion started, since its School row goes with it. */
+  readonly schoolName: string | null;
   readonly choice: Choice;
   /** Days as `YYYY-MM-DD`. */
   readonly avvSignedOn: string | null;
@@ -142,7 +144,8 @@ export const recordOf = Effect.fn("SchoolExit.recordOf")(function* (school: Scho
   const sql = yield* SqlClient.SqlClient;
 
   const [record] = yield* sql<Omit<Exit, "planned"> & { readonly planned: unknown }>`
-    select choice, avv_signed_on::text as "avvSignedOn", instructed_on::text as "instructedOn",
+    select school_name as "schoolName", choice, avv_signed_on::text as "avvSignedOn",
+      instructed_on::text as "instructedOn",
       ends_on::text as "endsOn", recorded_by as "recordedBy", recorded_at as "recordedAt",
       exported_at as "exportedAt", export_sha256 as "exportSha256",
       deleting_since as "deletingSince", planned, deleted_at as "deletedAt",
@@ -425,9 +428,10 @@ const begin = Effect.fn("SchoolExit.begin")(function* (school: School.Id) {
 
       const planned = yield* count(school);
       const since = DateTime.toDateUtc(now);
+      const schoolName = Option.getOrNull(Option.map(row, ({ name }) => name));
 
       yield* sql`
-        update school_exit set deleting_since = ${since},
+        update school_exit set deleting_since = ${since}, school_name = ${schoolName},
           planned = ${yield* Effect.orDie(encodeCounts(planned))}::jsonb
         where school_id = ${school}
       `;
@@ -436,7 +440,7 @@ const begin = Effect.fn("SchoolExit.begin")(function* (school: School.Id) {
         Effect.annotateLogs({ school, ...planned }),
       );
 
-      return { ...exit.value, deletingSince: since, planned: Option.some(planned) };
+      return { ...exit.value, schoolName, deletingSince: since, planned: Option.some(planned) };
     }),
   );
 });
@@ -680,9 +684,18 @@ export const erase = Effect.fn("SchoolExit.erase")(function* (school: School.Id,
   return { ...started, deletedAt, deletedBy: by } satisfies Exit;
 });
 
-/** "1 Konto", "2 Konten". */
+/** "1 Konto", "2 Konten": the count and the form for it. */
 const counted = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
+
+/** The form for the count, such as "das" or "die". */
+const agreeing = (count: number, one: string, many: string) => (count === 1 ? one : many);
+
+const twoDigits = (value: number) => String(value).padStart(2, "0");
+
+/** A day as the letter writes it, such as "01.09.2026". */
+const german = (day: CivilTime.PlainDate) =>
+  `${twoDigits(day.day)}.${twoDigits(day.month)}.${day.year}`;
 
 /** How long copies outside the database last after the deletion day, in days (Anlage 1). */
 const lasting = { traces: 7, logs: 10, backups: 35 } as const;
@@ -691,59 +704,69 @@ const lasting = { traces: 7, logs: 10, backups: 35 } as const;
 export const recordYears = 6;
 
 /**
- * The Löschbestätigung for the school, in German, once `deleted_at` is set: the dates, the choice,
- * the counts, the archive's hash and what remains on which clock. Days are `YYYY-MM-DD` in the
- * zone of Germany, where every school so far is.
+ * The Löschbestätigung in the Urbs legal thread's words of 12.12., with the name, dates and counts
+ * filled in and the address, place and date left for the sender. Times are in Germany's zone. None
+ * before the deletion has finished, or without an AVV, whose Ziffer 9 the letter confirms.
  */
-export const confirmation = (school: School.Id, exit: Exit, deletedAt: Date): string => {
-  const day = School.today(undefined, deletedAt.getTime());
-  const after = (days: number) => CivilTime.format(CivilTime.addDays(day, days));
-  const on = (at: Date) => CivilTime.format(School.today(undefined, at.getTime()));
+export const letter = Effect.fn("SchoolExit.letter")(function* (exit: Exit) {
+  const { avvSignedOn, deletedAt } = exit;
 
-  const counts = Option.match(exit.planned, {
-    onNone: () => [],
-    onSome: (planned) => [
-      `Bei Beginn der Löschung${exit.deletingSince === null ? "" : ` am ${on(exit.deletingSince)}`} waren das:`,
-      `- ${counted(planned.accounts, "Konto", "Konten")} ohne weitere Schule, mit Anmeldedaten, Schlüsseln, Geräten und Notizbüchern`,
-      `- Zugang, Mitgliedschaften und Notizbuch an dieser Schule bei ${counted(planned.keptAccounts, "Konto, das an einer anderen Schule bleibt", "Konten, die an einer anderen Schule bleiben")}`,
-      `- ${counted(planned.notebooks, "Notizbuch", "Notizbücher")} mit ${counted(planned.notebookRows, "Datensatz", "Datensätzen")}, darunter die Ende-zu-Ende-verschlüsselten Einträge und ihre Schlüssel`,
-      `- ${counted(planned.schoolRows, "Datensatz", "Datensätze")} der Schuldaten, in ${counted(planned.courses, "Kurs", "Kursen")}`,
-      `- ${counted(planned.codes, "Zugangscode", "Zugangscodes")} samt Reservierungen`,
-      `- ${counted(planned.reads, "gespeicherter Abruf", "gespeicherte Abrufe")} aus WebUntis, ${counted(planned.importRuns, "Importlauf", "Importläufe")} und ${counted(planned.corpusExports, "Export", "Exporte")} des Imports`,
-      "- der Eintrag zum Auftragsverarbeitungsvertrag",
-      `- bei bis zu ${counted(planned.commands, "Protokolleintrag", "Protokolleinträgen")} bleibender Konten die lesbaren Argumente, etwa die Kurswahl`,
-    ],
-  });
+  if (deletedAt === null || avvSignedOn === null || Option.isNone(exit.planned)) {
+    return Option.none<string>();
+  }
+
+  const planned = exit.planned.value;
+  // `record` and `ProcessingAgreement` wrote the days.
+  const day = (text: string) => Effect.map(Effect.orDie(decodeDay(text)), german);
+  const deleted = School.now(undefined, deletedAt.getTime());
+  const after = (days: number) => german(CivilTime.addDays(deleted.date, days));
+  const minutes = Math.floor(deleted.time / 60_000);
 
   const archive =
     exit.exportedAt === null
       ? []
       : [
           "",
-          `Herausgegeben: das Archiv der Schuldaten vom ${on(exit.exportedAt)}, SHA-256 ${exit.exportSha256 ?? "?"}.`,
+          `Vorher herausgegeben: Archiv vom ${german(School.today(undefined, exit.exportedAt.getTime()))}, Prüfsumme (SHA-256) ${exit.exportSha256 ?? ""}`,
         ];
 
-  return [
-    `Löschbestätigung für ${school}`,
-    "",
-    `Auftragsverarbeitungsvertrag: ${exit.avvSignedOn === null ? "keiner" : `unterzeichnet am ${exit.avvSignedOn}`}`,
-    `Weisung der Schule vom ${exit.instructedOn}: ${exit.choice === "return" ? "Herausgabe der Schuldaten, dann Löschung" : "Löschung"}`,
-    `Löschtag laut Weisung: ${exit.endsOn}`,
-    `Gelöscht am ${CivilTime.format(day)} (${deletedAt.toISOString()}), durch ${exit.deletedBy ?? "?"}`,
-    ...archive,
-    "",
-    "Gelöscht wurden alle Daten, die wir im Auftrag der Schule verarbeitet haben.",
-    ...counts,
-    "",
-    "Danach geprüft: Keine Tabelle und kein Datenbereich nennt die Schule noch, außer diesem Nachweis, und kein Protokolleintrag hält noch lesbare Argumente für ihre Bereiche.",
-    "",
-    "Was danach bleibt, und bis wann:",
-    `- Traces bis ${after(lasting.traces)}`,
-    `- Logs bis ${after(lasting.logs)}, mit Kennungen und Zahlen, ohne Inhalte`,
-    `- Protokolleinträge bleibender Konten mit Kennungen, Größen und Prüfsummen, ohne Argumente: ${Compaction.commandDays} Tage nach ihrer Verarbeitung, also bis spätestens ${after(Compaction.commandDays)}`,
-    `- Sicherungen bis ${after(lasting.backups)}`,
-    "- die Protokolle des Mail-Anbieters über frühere Mails an Konten, nach dessen Aufbewahrungsfrist",
-    "- Kopien auf den Geräten der Schülerinnen und Schüler, die nicht in unserem Besitz sind",
-    `- dieser Nachweis, mit Daten und Zahlen und ohne Daten über Schülerinnen und Schüler, bis ${day.year + recordYears}-12-31`,
-  ].join("\n");
-};
+  return Option.some(
+    [
+      "Urbs UG (haftungsbeschränkt), Stellinger Chaussee 19, 22529 Hamburg",
+      "",
+      `An: ${exit.schoolName ?? "<Name der Schule>"}, <Anschrift der Schule>`,
+      "<Ort>, den <Datum des Schreibens>",
+      "",
+      "Löschbestätigung nach Ziffer 9 des Vertrags zur Auftragsverarbeitung",
+      "",
+      `Vertrag zur Auftragsverarbeitung: unterzeichnet am ${yield* day(avvSignedOn)}`,
+      `Weisung der Schule vom ${yield* day(exit.instructedOn)}: Löschung`,
+      `Löschtag laut Weisung: ${yield* day(exit.endsOn)}`,
+      `Gelöscht am ${german(deleted.date)} um ${twoDigits(Math.floor(minutes / 60))}:${twoDigits(minutes % 60)} Uhr`,
+      ...archive,
+      "",
+      "Wir haben alle Daten gelöscht, die wir im Auftrag der Schule verarbeitet haben, mit den unten genannten Ausnahmen. Bei Beginn der Löschung waren das:",
+      `- ${counted(planned.accounts, "Konto", "Konten")} ohne weitere Schule, mit Anmeldedaten, Schlüsseln, Geräten und Notizbüchern`,
+      `- bei ${counted(planned.keptAccounts, "Konto", "Konten")}, ${agreeing(planned.keptAccounts, "das", "die")} an einer anderen Schule ${agreeing(planned.keptAccounts, "bleibt", "bleiben")}: Zugang, Mitgliedschaften und Notizbuch an dieser Schule`,
+      `- ${counted(planned.notebooks, "Notizbuch", "Notizbücher")} mit ${counted(planned.notebookRows, "Datensatz", "Datensätzen")}, darunter die Ende-zu-Ende-verschlüsselten Einträge und ihre Schlüssel`,
+      `- ${counted(planned.schoolRows, "Datensatz", "Datensätze")} der Schuldaten, in ${counted(planned.courses, "Kurs", "Kursen")}`,
+      `- ${counted(planned.codes, "Zugangscode", "Zugangscodes")} samt Reservierungen`,
+      `- ${counted(planned.reads, "gespeicherter Abruf", "gespeicherte Abrufe")} aus WebUntis, ${counted(planned.importRuns, "Importlauf", "Importläufe")} und ${counted(planned.corpusExports, "Export", "Exporte")} des Imports`,
+      "- der Eintrag zum Vertrag zur Auftragsverarbeitung",
+      `Außerdem haben wir in ${counted(planned.commands, "Protokolleintrag", "Protokolleinträgen")} von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.`,
+      "",
+      "Danach haben wir geprüft, dass keine Tabelle und kein Datenbereich die Schule noch nennt, außer diesem Nachweis, und dass kein Protokolleintrag noch lesbare Angaben zu ihren Bereichen enthält.",
+      "",
+      "Was danach noch besteht, und bis wann:",
+      `- technische Abläufe (Traces), bis ${after(lasting.traces)}`,
+      `- Protokolle mit Kennungen und Zahlen, ohne Inhalte, bis ${after(lasting.logs)}`,
+      `- Protokolleinträge von Konten, die an einer anderen Schule bleiben, mit Kennungen, Größen und Prüfsummen, ohne lesbare Angaben, bis spätestens ${after(Compaction.commandDays)}`,
+      `- Datensicherungen, bis ${after(lasting.backups)}. Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut.`,
+      "- Protokolle unseres E-Mail-Dienstleisters über frühere E-Mails an Konten, nach dessen Aufbewahrungsfrist",
+      "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte gelöschter Konten entfernen sie, sobald sie sich wieder verbinden. Die übrigen Kopien sind nicht in unserem Besitz.",
+      `- dieser Nachweis, mit Daten und Zahlen, ohne Daten über Schülerinnen und Schüler, bis 31.12.${deleted.date.year + recordYears}`,
+      "",
+      "Hauke Schnau, Geschäftsführer",
+    ].join("\n"),
+  );
+});

@@ -90,37 +90,39 @@ const recordExit = Effect.fn("SchoolCommand.recordExit")(
   Effect.provide(SyncServer.writers(Studienbuch.schema)),
 );
 
+/** The exit on record, one field a line. */
+const recorded = (school: string, on: SchoolExit.Exit) =>
+  [
+    `${school}: exit recorded by ${on.recordedBy} at ${on.recordedAt.toISOString()}`,
+    `  choice: ${on.choice}`,
+    `  instructed on: ${on.instructedOn}`,
+    `  ends on: ${on.endsOn}`,
+    `  AVV signed on: ${on.avvSignedOn ?? "none on record"}`,
+    `  exported: ${on.exportedAt === null ? "no archive yet" : `${on.exportedAt.toISOString()}, SHA-256 ${on.exportSha256 ?? "?"}`}`,
+    `  deleting since: ${on.deletingSince?.toISOString() ?? "not started"}`,
+    ...(on.deletedAt === null
+      ? on.deletingSince === null
+        ? []
+        : [
+            "  deleted: not yet. The deletion is under way; school exit delete --confirm finishes it",
+          ]
+      : [
+          `  deleted: ${on.deletedAt.toISOString()} by ${on.deletedBy ?? "?"}`,
+          "  Löschbestätigung: none, because the school signed no AVV, whose Ziffer 9 the letter confirms",
+        ]),
+  ].join("\n");
+
+/** Once the deletion has finished, only the Löschbestätigung, so it can go to a file as it is. */
 const showExit = Effect.fn("SchoolCommand.showExit")(function* (options: {
   readonly school: string;
 }) {
   const school = yield* SchoolExit.schoolOf(options.school);
   const exit = yield* SchoolExit.recordOf(school);
 
+  if (Option.isNone(exit)) return yield* Console.log(`${school}: no exit on record`);
+
   yield* Console.log(
-    Option.match(exit, {
-      onNone: () => `${school}: no exit on record`,
-      onSome: (on) =>
-        [
-          `${school}: exit recorded by ${on.recordedBy} at ${on.recordedAt.toISOString()}`,
-          `  choice: ${on.choice}`,
-          `  instructed on: ${on.instructedOn}`,
-          `  ends on: ${on.endsOn}`,
-          `  AVV signed on: ${on.avvSignedOn ?? "none on record"}`,
-          `  exported: ${on.exportedAt === null ? "no archive yet" : `${on.exportedAt.toISOString()}, SHA-256 ${on.exportSha256 ?? "?"}`}`,
-          `  deleting since: ${on.deletingSince?.toISOString() ?? "not started"}`,
-          ...(on.deletedAt === null
-            ? on.deletingSince === null
-              ? []
-              : [
-                  "  deleted: not yet. The deletion is under way; school exit delete --confirm finishes it",
-                ]
-            : [
-                `  deleted: ${on.deletedAt.toISOString()} by ${on.deletedBy ?? "?"}`,
-                "",
-                SchoolExit.confirmation(school, on, on.deletedAt),
-              ]),
-        ].join("\n"),
-    }),
+    Option.getOrElse(yield* SchoolExit.letter(exit.value), () => recorded(school, exit.value)),
   );
 });
 
@@ -269,7 +271,9 @@ const exit = Command.make("exit").pipe(
       ),
     ),
     Command.make("show", { school }, showExit).pipe(
-      Command.withDescription("The school's exit on record"),
+      Command.withDescription(
+        "The school's exit on record, and once the deletion has finished, the Löschbestätigung to send",
+      ),
     ),
     Command.make("cancel", { school, by }, cancelExit).pipe(
       Command.withDescription(

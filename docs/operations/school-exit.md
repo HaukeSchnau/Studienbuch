@@ -140,18 +140,30 @@ The deletion refuses a school that chose return until an export exists.
    twice in a row with "rows still named" the school, the deletion misses those rows. Stop and ask
    Hauke: it needs a code change.
 
-3. Check: `school exit show --school igs-lilienthal` prints `deleted:` and, below it, the
-   Löschbestätigung. `school exit delete` without `--confirm` now says when the school was
-   deleted.
+3. Check: `school exit show --school igs-lilienthal` now prints the Löschbestätigung and nothing
+   else. `school exit delete` without `--confirm` now says when the school was deleted.
 
 ### Step 4: the Löschbestätigung
 
-Send the Löschbestätigung from `school exit show` to the school in Textform, by mail to the
-contact Anlage 3 names. File a copy with the output of step 3's check in the legal thread's
-records. Both stay six years from the end of the year of the deletion.
+`school exit show` prints the Urbs legal thread's letter of 12.12.2026, with the school's name,
+every date, every count and, after an export, the archive's line filled in. Change none of its
+words. Fill in what the database doesn't hold:
 
-The school's `school_exit` row stays as the record: the dates, the choice, the operators, the
-archive's hash and the counts, and no data about any student.
+- `<Anschrift der Schule>`: the school's postal address.
+- `<Ort>, den <Datum des Schreibens>`: where and when you send it, such as `Hamburg, den
+  14.12.2026`.
+- `<Name der Schule>`, only if it shows: a deletion that started before this release kept no
+  name. Take it from the AVV.
+
+Send it to the school in Textform, by mail to the contact Anlage 3 names. File a copy with the
+output of step 3's check in the legal thread's records. Both stay six years from the end of the
+year of the deletion.
+
+A school that never signed an AVV gets no letter: `show` says so, because the letter confirms a
+deletion under the AVV's Ziffer 9. Ask the legal thread what to send it.
+
+The school's `school_exit` row stays as the record: the school's name, the dates, the choice, the
+operators, the archive's hash and the counts, and no data about any student.
 
 ## After the deletion day
 
@@ -168,8 +180,11 @@ Copies outside the database run out on fixed clocks, which the Löschbestätigun
 logs a kept student's queued Kurswahl for the school, which the server refuses, with its readable
 arguments, and the Löschbestätigung says no entry keeps them.
 
-**A restore within 35 days brings the school back.** Until the list of ended schools exists (M5.17
-PR 4), record the exit again after a restore and run the deletion again:
+**A restore within 35 days brings the school back, and the letter promises to delete it again**
+("Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut."). Until the list of
+ended schools exists (M5.17 PR 4, which waits on Hauke's decision D122), nothing does that by
+itself. So after every restore, for each school deleted in the 35 days before the restore, record
+the exit again and run the deletion again:
 
 ```sh
 school exit record --school igs-lilienthal --choice delete --instructed-on <the day> \
@@ -177,6 +192,8 @@ school exit record --school igs-lilienthal --choice delete --instructed-on <the 
 school exit delete --school igs-lilienthal --by <your name> --confirm
 ```
 
-Use the original days. A dump from before the instruction day holds no exit at all, and a dump
-from the window holds the old one, which `record` replaces. `--choice delete` stands for an
-export the school already has.
+Use the original days, with `--earlier` if the original record had it. A dump from before the
+instruction day holds no exit at all, and a dump from the window holds the old one, which
+`record` replaces. `--choice delete` stands for an export the school already has. If Hauke says
+yes to D122, PR 4 makes `prepare` do this at every start for 35 days after a deletion, and this
+step goes.
