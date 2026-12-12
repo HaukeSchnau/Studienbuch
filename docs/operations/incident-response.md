@@ -165,7 +165,8 @@ on another key chain says so; it needs a reinstall and an unlock. A restore to a
 restore still exists (accounts whose newest `account_key.generation` is higher there), and tell
 those students to remove the device again from another device, then reinstall the app on the
 device that removed it the first time (web: clear the site's data) and unlock with the Notfallkarte
-or a passkey. Entries that device hadn't sent are lost.
+or a passkey. Entries that device hadn't sent are lost. A failover or a move to another PostgreSQL
+cluster changes the restore epoch too, and starts the same 35 days of confirmations.
 
 Studienbuch's logs carry ids, tags and counts, never content (AGENTS.md, "Leaking plaintext").
 A log line with a name, an address or a row's content in it is itself a breach: record it.
