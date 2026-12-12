@@ -43,21 +43,22 @@ export const ended = Layer.effect(Ended)(PubSub.unbounded<string>());
 const codeTypes = ["email-verification", "sign-in", "forget-password", "change-email"];
 
 /**
- * Deletes the account's sessions, or only the one `only` names, in the caller's transaction, and
+ * Deletes the account's sessions, or only those `only` names, in the caller's transaction, and
  * leaves each token's hash with `ending`, so its device wipes itself when it comes back. Answers
  * the ids of the sessions that ended, which the caller tells the resolver after the commit.
  */
 export const endSessions = Effect.fn("Deletion.endSessions")(function* (
   account: string,
   ending: AccountDeletion.Ending,
-  only: Option.Option<string>,
+  only: Option.Option<ReadonlyArray<string>>,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const ids = Option.getOrNull(only);
 
   const ended = yield* sql<{ readonly id: string }>`
     with ended as (
       delete from auth_session
-      where "userId" = ${account} and (${Option.getOrNull(only)}::text is null or id = ${Option.getOrNull(only)})
+      where "userId" = ${account} and (${ids}::text[] is null or id = any(${ids}::text[]))
       returning id, token
     ), kept as (
       insert into deleted_session (token_hash, reason)

@@ -31,6 +31,7 @@ import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 import { AccountLock } from "../account/AccountLock.ts";
 import { Deletion } from "../account/Deletion.ts";
@@ -72,6 +73,19 @@ export type Proven = "proven" | "other password" | "gone";
 /** How Better Auth hashes a password and checks one against a stored hash. */
 export type Hasher = Pick<AuthContext["password"], "hash" | "verify">;
 
+type KeyStep = (account: string) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
+
+/**
+ * What a change to the account's ways in does to its keys, as `KeyStore` names it. Keys may import
+ * auth but not the reverse, so `main.ts` hands them in.
+ */
+export interface KeySteps {
+  /** Devices that ended may hold the root key, so a renewal is due. */
+  readonly removed: KeyStep;
+  /** Every passkey of the account went, so its passkey links go too, in the caller's transaction. */
+  readonly passkeysDeleted: KeyStep;
+}
+
 export interface Callbacks {
   readonly sendCode: (email: string, code: string) => Promise<void>;
   /** Starts a reset for `email` after the answer. */
@@ -111,6 +125,8 @@ export interface Callbacks {
    */
   readonly proven: (account: string, request: Request | undefined) => Promise<Proven>;
   readonly sessionDeleted: (sessionId: string) => void;
+  /** A new password ended the account's other sessions (`KeySteps.removed`). */
+  readonly passwordChanged: (account: string) => Promise<void>;
   /** Whether the request's session belongs to a demo account. */
   readonly isDemo: (headers: Headers | undefined) => Promise<boolean>;
   readonly isDemoAddress: (email: string) => Promise<boolean>;
@@ -141,18 +157,18 @@ const reservedRoutes = new Set([
 
 const passwordRoutes = new Set(["/sign-in/email", "/change-password"]);
 
-// Every tester and App Review share a demo account, so none of them may change its password or end
-// another device's session (D98). Signing out ends only the caller's own.
-const sharedRoutes = new Set([
-  "/change-password",
+// Routes the `before` hook refuses by the declared route, which `disabledPaths` can't name: it
+// compares the request's path, which may be spelled another way. The first two only ever end on
+// Better Auth's `/error` page. Passkeys and other devices' sessions go only through `WaysIn.remove`,
+// which counts the last way in under the account's lock and renews the root key (ADR 0043).
+const closedRoutes = new Set([
+  "/callback/:id",
+  "/reset-password/:token",
+  "/passkey/delete-passkey",
   "/revoke-session",
   "/revoke-sessions",
   "/revoke-other-sessions",
 ]);
-
-// Routes with a parameter, which `disabledPaths` can't name because it compares the request's path.
-// The `before` hook sees the declared route. Both only ever end on Better Auth's `/error` page.
-const closedRoutes = new Set(["/callback/:id", "/reset-password/:token"]);
 
 /** Better Auth's configuration without its database. `AuthTables.test.ts` reads its tables. */
 export const options = (settings: Settings, callbacks: Callbacks) =>
@@ -200,6 +216,7 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       // A forgotten password may be a stolen one, so the reset ends every session of the account.
       // A thief's passkey stays; the reset mail lists the account's passkeys instead.
       revokeSessionsOnPasswordReset: true,
+      onPasswordReset: ({ user }) => callbacks.passwordChanged(user.id),
       password: settings.password,
       onExistingUserSignUp: ({ user }) => callbacks.signedUpAgain(user.email, user.emailVerified),
     },
@@ -237,14 +254,14 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
           return Promise.reject(new APIError("NOT_FOUND"));
         }
 
-        if (sharedRoutes.has(context.path)) {
+        // Every tester and App Review share a demo account, so none of them may change its
+        // password (D98).
+        if (context.path === "/change-password") {
           return callbacks.isDemo(context.headers).then((demo) =>
             demo
               ? // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
                 Promise.reject(APIError.from("FORBIDDEN", demoRefused))
-              : context.path === "/change-password"
-                ? { context: { body: { ...context.body, revokeOtherSessions: true } } }
-                : undefined,
+              : { context: { body: { ...context.body, revokeOtherSessions: true } } },
           );
         }
 
@@ -320,6 +337,15 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       // After-hooks run for refused calls too, with the error as `returned`. Better Auth answers a
       // known address with an account that doesn't exist, which counts like a real one.
       after: createAuthMiddleware((context) => {
+        // Better Auth changes the password and ends the sessions in a transaction on its own pool,
+        // which no Effect joins, so the renewal is due right after its commit. A reset's comes from
+        // `onPasswordReset`. The new session is there only when the change went through.
+        if (context.path === "/change-password") {
+          const changed = context.context.newSession;
+
+          return changed === null ? Promise.resolve() : callbacks.passwordChanged(changed.user.id);
+        }
+
         const reservation = context.headers?.get(Access.reservationHeader) ?? null;
 
         if (context.path !== "/sign-up/email" || reservation === null) return Promise.resolve();
@@ -698,7 +724,7 @@ export class Service extends Context.Service<
   }
 >()("@stu/server/auth/Auth/Service") {}
 
-const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
+const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: KeySteps) {
   const { environment } = yield* Deployment.Current;
   const mail = yield* Mail.Service;
   const sql = yield* SqlClient.SqlClient;
@@ -1027,12 +1053,15 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
             update auth_user set "emailVerified" = true, "updatedAt" = now() where id = ${account}
           `;
           yield* sql`delete from auth_passkey where "userId" = ${account}`;
+          yield* keys.passkeysDeleted(account);
 
-          return Option.some(
-            yield* sql<{ readonly id: string }>`
-              delete from auth_session where "userId" = ${account} returning id
-            `,
-          );
+          const ended = yield* sql<{ readonly id: string }>`
+            delete from auth_session where "userId" = ${account} returning id
+          `;
+
+          yield* keys.removed(account);
+
+          return Option.some(ended);
         }),
       )
       .pipe(Effect.orDie);
@@ -1123,6 +1152,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
       sessionDeleted: (sessionId) => {
         PubSub.publishUnsafe(deleted, sessionId);
       },
+      passwordChanged: (account) => run(keys.removed(account)),
       isDemo: demoSession,
       isDemoAddress: (email) => run(DemoAccounts.isDemoAddress(email).pipe(Effect.orDie)),
       withoutAddress: { run, session: sessionOf },
@@ -1218,7 +1248,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined) {
  * account is deleted (`Deletion.Ended`), or an operator ends it from the console, whose process
  * tells this one through Postgres (`Sessions.listen`). The other revocations stay in this process.
  */
-export const layer = (options: { readonly password?: Hasher } = {}) =>
+export const layer = (options: { readonly password?: Hasher; readonly keys: KeySteps }) =>
   Layer.effect(Ports.SessionResolver)(
     Effect.gen(function* () {
       const auth = yield* Service;
@@ -1233,7 +1263,7 @@ export const layer = (options: { readonly password?: Hasher } = {}) =>
       };
     }),
   ).pipe(
-    Layer.provideMerge(Layer.effect(Service)(make(options.password))),
+    Layer.provideMerge(Layer.effect(Service)(make(options.password, options.keys))),
     Layer.provideMerge(Deletion.ended),
   );
 

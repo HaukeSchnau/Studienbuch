@@ -35,6 +35,7 @@ const options = Auth.options(
     proving: () => Promise.resolve(),
     proven: () => Promise.resolve("proven"),
     sessionDeleted: () => {},
+    passwordChanged: () => Promise.resolve(),
     isDemo: () => Promise.resolve(false),
     isDemoAddress: () => Promise.resolve(false),
     log: () => {},

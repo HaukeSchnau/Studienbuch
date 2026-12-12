@@ -34,6 +34,7 @@ import { Mail } from "../infra/mail/Mail.ts";
 import { Rpc } from "../routes/Rpc.ts";
 import { DemoAccounts } from "./DemoAccounts.ts";
 import { Seed } from "./Seed.ts";
+import { KeyStore } from "../keys/KeyStore.ts";
 
 const publicUrl = "http://localhost:3000";
 
@@ -92,7 +93,7 @@ const server = (environment: string, options: { readonly keySeed?: boolean } = {
       }).pipe(
         Layer.provideMerge(NodeHttpServer.layerTest),
         Layer.provide(counted),
-        Layer.provideMerge(Auth.layer()),
+        Layer.provideMerge(Auth.layer({ keys: KeyStore.authSteps })),
         Layer.provideMerge(Mail.layer),
         Layer.provideMerge(Database.layer),
         Layer.provideMerge(Deployment.layer),
@@ -358,6 +359,13 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "Devices.remove": Effect.exit(
                 client["Devices.remove"]({ id: "no-such-session" }, bearer(mia)),
               ),
+              "WaysIn.list": Effect.exit(client["WaysIn.list"](undefined, bearer(mia))),
+              "WaysIn.remove": Effect.exit(
+                client["WaysIn.remove"](
+                  { sessions: ["no-such-session"], passkeys: [], card: false },
+                  bearer(mia),
+                ),
+              ),
               // Without a session, so Mia stays for the calls below.
               "AccountDeletion.delete": Effect.exit(client["AccountDeletion.delete"](undefined)),
             },
@@ -429,6 +437,8 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "Devices.list": "Success",
               // No session of Mia's has this id.
               "Devices.remove": "Failure",
+              "WaysIn.list": "Success",
+              "WaysIn.remove": "Failure",
               "AccountDeletion.delete": "Failure",
             },
             unstaged: "unstaged",

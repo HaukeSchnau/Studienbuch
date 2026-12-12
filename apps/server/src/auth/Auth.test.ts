@@ -4,6 +4,7 @@ import { assert, describe, layer } from "@effect/vitest";
 import { Access } from "@stu/api/Access";
 import { Accounts } from "@stu/api/Accounts";
 import { School, Studienbuch } from "@stu/core";
+import { Wrapper } from "@stu/e2ee";
 import { Ports, SyncServer } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
 import { desc, eq } from "drizzle-orm";
@@ -44,6 +45,7 @@ import { CardLogins } from "./CardLogins.ts";
 import { Sessions } from "./Sessions.ts";
 import { AuthTables } from "./AuthTables.ts";
 import { Expiry } from "./Expiry.ts";
+import { KeyStore } from "../keys/KeyStore.ts";
 
 const publicUrl = "http://localhost:3000";
 
@@ -154,7 +156,7 @@ const server = (
 
       return HttpRouter.serve(Auth.route, { disableLogger: true, disableListenLog: true }).pipe(
         Layer.provideMerge(NodeHttpServer.layerTest),
-        Layer.provideMerge(Auth.layer(hashing)),
+        Layer.provideMerge(Auth.layer({ ...hashing, keys: KeyStore.authSteps })),
         Layer.provideMerge(watchedMail(afterSend)),
         Layer.provideMerge(Database.layer),
         Layer.provideMerge(Deployment.layer),
@@ -470,6 +472,16 @@ const decodeUserName = Schema.decodeUnknownEffect(
   Schema.Struct({ user: Schema.Struct({ name: Schema.String, displayName: Schema.String }) }),
 );
 
+/** Gives the account of `email` a key record, as its first device publishes one, and its id. */
+const holdsKey = Effect.fnUntraced(function* (email: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const account = (yield* userOf(email))?.id ?? "";
+
+  yield* sql`insert into account_key (account_id, generation, record) values (${account}, 0, '{}')`;
+
+  return account;
+});
+
 /** Revocations from now on, `count` of them. */
 const revocations = (count: number) =>
   Effect.flatMap(Ports.SessionResolver, (resolver) =>
@@ -522,50 +534,74 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           }),
       );
 
-      it.effect("a password from before the address was confirmed never signs anyone in", () =>
-        Effect.gen(function* () {
-          const email = "opfer@example.org";
-          const theirs = "vom-mitschueler-gewaehlt";
-          const mine = "mein-eigenes-passwort";
+      it.effect(
+        "a password or passkey link from before the address was confirmed never signs anyone in",
+        () =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const email = "opfer@example.org";
+            const theirs = "vom-mitschueler-gewaehlt";
+            const mine = "mein-eigenes-passwort";
 
-          // A classmate with the class code signs up the victim's address first.
-          yield* call("POST", "/sign-up/email", {
-            body: { email, password: theirs, name: "" },
-            reservation: yield* reservation,
-          });
+            // A classmate with the class code signs up the victim's address first.
+            yield* call("POST", "/sign-up/email", {
+              body: { email, password: theirs, name: "" },
+              reservation: yield* reservation,
+            });
 
-          // Later the victim signs up, asks for the code again and enters it.
-          const signedUp = yield* call("POST", "/sign-up/email", {
-            body: { email, password: mine, name: "" },
-            reservation: yield* reservation,
-          });
+            // Whatever the account held keeps no passkey link once its passkeys go.
+            const account = yield* holdsKey(email);
+            yield* sql`
+            insert into key_wrapper (account_id, id, kind, credential_id, statement)
+            values (${account}, 'link', ${Wrapper.kindByte.prf}, 'cred', '{}'),
+              (${account}, 'device', ${Wrapper.kindByte.device}, '', '{}')
+          `;
 
-          // A later mail, so `codeFor` reads its code.
-          yield* TestClock.adjust("1 minute");
-          yield* call("POST", "/send-verification-email", { body: { email } });
+            // Later the victim signs up, asks for the code again and enters it.
+            const signedUp = yield* call("POST", "/sign-up/email", {
+              body: { email, password: mine, name: "" },
+              reservation: yield* reservation,
+            });
 
-          const confirmed = yield* call("POST", "/email-otp/verify-email", {
-            body: { email, otp: yield* codeFor(email), password: mine },
-          });
+            // A later mail, so `codeFor` reads its code.
+            yield* TestClock.adjust("1 minute");
+            yield* call("POST", "/send-verification-email", { body: { email } });
 
-          const asClassmate = yield* call("POST", "/sign-in/email", {
-            body: { email, password: theirs },
-          });
+            const confirmed = yield* call("POST", "/email-otp/verify-email", {
+              body: { email, otp: yield* codeFor(email), password: mine },
+            });
 
-          const asVictim = yield* call("POST", "/sign-in/email", {
-            body: { email, password: mine },
-          });
+            const asClassmate = yield* call("POST", "/sign-in/email", {
+              body: { email, password: theirs },
+            });
 
-          assert.deepStrictEqual(
-            {
-              signedUp: signedUp.status,
-              confirmed: confirmed.status,
-              asClassmate: asClassmate.status,
-              asVictim: asVictim.status,
-            },
-            { signedUp: 200, confirmed: 200, asClassmate: 401, asVictim: 200 },
-          );
-        }),
+            const asVictim = yield* call("POST", "/sign-in/email", {
+              body: { email, password: mine },
+            });
+
+            const wrappers = yield* sql<{ readonly id: string }>`
+            select id from key_wrapper where account_id = ${account}
+          `;
+
+            assert.deepStrictEqual(
+              {
+                signedUp: signedUp.status,
+                confirmed: confirmed.status,
+                asClassmate: asClassmate.status,
+                asVictim: asVictim.status,
+                wrappers: wrappers.map(({ id }) => id),
+                due: yield* KeyStore.renewalDue(account),
+              },
+              {
+                signedUp: 200,
+                confirmed: 200,
+                asClassmate: 401,
+                asVictim: 200,
+                wrappers: ["device"],
+                due: true,
+              },
+            );
+          }),
       );
 
       it.effect("the device that confirms decides the school, not whoever signed up last", () =>
@@ -999,7 +1035,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
         }),
       );
 
-      it.effect("reports every session that signing out everywhere ends, past a hundred", () =>
+      it.effect("reports every session a new password ends, past a hundred", () =>
         Effect.gen(function* () {
           const db = yield* Database.Drizzle;
           const resolver = yield* Ports.SessionResolver;
@@ -1019,7 +1055,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           );
 
           const revoked = yield* revocations(101);
-          const answer = yield* call("POST", "/revoke-sessions", { body: {}, token });
+
+          const answer = yield* call("POST", "/change-password", {
+            token,
+            body: { currentPassword: password, newPassword: "noch-laenger-456" },
+          });
 
           assert.strictEqual(answer.status, 200);
           assert.strictEqual(new Set(yield* Fiber.join(revoked)).size, 101);
@@ -1037,6 +1077,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           });
 
           const other = yield* resolver.resolve(bearer(second.token ?? ""));
+          const account = yield* holdsKey("lena.password@example.org");
           const revoked = yield* revocations(2);
 
           const changed = yield* call("POST", "/change-password", {
@@ -1045,6 +1086,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           });
 
           assert.strictEqual(changed.status, 200);
+          // Whoever held the old password may hold the notebook's key on a device it ended.
+          assert.isTrue(yield* KeyStore.renewalDue(account));
           assert.includeMembers(
             [...(yield* Fiber.join(revoked))],
             Option.toArray(Option.map(other, (found) => found.sessionId)),
@@ -1069,6 +1112,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               yield* resolver.resolve(bearer(second.token ?? "")),
             ];
 
+            const account = yield* holdsKey(email);
             const revoked = yield* revocations(2);
 
             const requested = yield* call("POST", "/email-otp/request-password-reset", {
@@ -1090,6 +1134,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 .toSorted(),
             );
             assert.isTrue(Option.isNone(yield* resolver.resolve(bearer(first))));
+            assert.isTrue(yield* KeyStore.renewalDue(account));
 
             const [old, renewed] = [
               yield* call("POST", "/sign-in/email", { body: { email, password } }),
@@ -1101,7 +1146,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
       );
 
       // Every tester and App Review share a persona, so none of them may lock out the others (D98).
-      it.effect("keeps a demo account's password and every other device's session", () =>
+      it.effect("keeps a demo account's password", () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const resolver = yield* Ports.SessionResolver;
@@ -1109,16 +1154,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           const first = yield* signUp(email);
           const second = yield* call("POST", "/sign-in/email", { body: { email, password } });
           const user = yield* userOf(email);
-          const other = yield* resolver.resolve(bearer(second.token ?? ""));
-
-          const [raw] = yield* sql<{ readonly token: string }>`
-            select token from auth_session
-            where id = ${Option.getOrElse(
-              Option.map(other, (found) => found.sessionId),
-              () => "",
-            )}
-          `;
-
           // A code mailed before the account became one counts as little as any other.
           yield* call("POST", "/email-otp/request-password-reset", { body: { email } });
           const code = yield* resetCodeFor(email);
@@ -1131,9 +1166,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 token: first,
                 body: { currentPassword: password, newPassword: "noch-laenger-456" },
               }),
-              call("POST", "/revoke-session", { token: first, body: { token: raw?.token ?? "" } }),
-              call("POST", "/revoke-sessions", { token: first, body: {} }),
-              call("POST", "/revoke-other-sessions", { token: first, body: {} }),
             ],
             (answer) => Effect.map(answer, ({ status, json }) => ({ status, json })),
             { concurrency: 1 },
@@ -2700,31 +2732,45 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             );
           }),
       );
-      it.effect("keeps an account without an address from deleting its last way in", () =>
+      // Passkeys and other devices' sessions go only through `WaysIn.remove`, which counts the last
+      // way in under the account's lock and renews the root key (ADR 0043).
+      it.effect("deletes no passkey and ends no other device's session through Better Auth", () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
+          const resolver = yield* Ports.SessionResolver;
           const code = yield* freshCode;
           const { registered } = yield* passkeySignUp(yield* code.reserve);
-          const token = registered.token;
+          const token = registered.token ?? "";
           const account = Option.getOrElse(yield* accountOf(token), () => "");
+          // A card that signs in, so deleting the passkey wouldn't leave the account without one.
+          yield* sql.withTransaction(CardLogins.replace(account, loginOf(9), ""));
 
           const [passkey] = yield* sql<{ readonly id: string }>`
             select id from auth_passkey where "userId" = ${account}
           `;
 
-          const remove = call("POST", "/passkey/delete-passkey", {
-            token,
-            body: { id: passkey?.id },
-          });
+          const answers = yield* Effect.forEach(
+            [
+              call("POST", "/passkey/delete-passkey", { token, body: { id: passkey?.id } }),
+              call("POST", "/revoke-session", { token, body: { token: "other" } }),
+              call("POST", "/revoke-sessions", { token, body: {} }),
+              call("POST", "/revoke-other-sessions", { token, body: {} }),
+            ],
+            (answer) => Effect.map(answer, ({ status }) => status),
+            { concurrency: 1 },
+          );
 
-          const last = yield* remove;
-
-          yield* sql.withTransaction(CardLogins.replace(account, loginOf(9), ""));
-          const withCard = yield* remove;
+          const [left] = yield* sql<{ readonly count: number }>`
+            select count(*)::int as count from auth_passkey where "userId" = ${account}
+          `;
 
           assert.deepStrictEqual(
-            [last.status, yield* decodeCode(last.json), withCard.status],
-            [400, { code: Accounts.lastWayIn }, 200],
+            {
+              answers,
+              passkeys: left?.count,
+              signedIn: Option.isSome(yield* resolver.resolve(bearer(token))),
+            },
+            { answers: [404, 404, 404, 404], passkeys: 1, signedIn: true },
           );
         }),
       );
