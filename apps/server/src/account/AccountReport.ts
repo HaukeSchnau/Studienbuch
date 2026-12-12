@@ -137,11 +137,17 @@ export const lines = (report: Report): ReadonlyArray<string> => {
         `lock      since ${DateTime.formatIso(lockedAt)}, reason ${reason}`,
     }),
     Option.match(report.deletion, {
-      onNone: () => "activity  none",
+      // The lookup found the account, so only a deletion since then leaves no standing.
+      onNone: () => "activity  unknown (account gone)",
       onSome: (deletion) =>
         deletion._tag === "Never"
           ? `activity  ${deletionText(deletion)}`
-          : `activity  last ${CivilTime.format(deletion.lastDay)}, ${deletionText(deletion)}`,
+          : [
+              `activity  last ${CivilTime.format(deletion.lastDay)}, ${deletionText(deletion)}`,
+              account.address === "unconfirmed" && report.schools.length === 0
+                ? ", or sooner by Expiry as an unfinished sign-up"
+                : "",
+            ].join(""),
     }),
     `schools   ${report.schools.length}`,
     ...report.schools.map(

@@ -1,7 +1,7 @@
 /**
  * How a console command finds the account it names: by `--account <id>`, or by `--email <address>`
- * for `access admit` and `accounts show`. The address is input only. Nothing here prints, logs or
- * fails with it, since the journal keeps what the console prints.
+ * for `access admit` and `accounts show`. Nothing here prints, logs or fails with the address, since
+ * the journal keeps what the console prints. sudo still logs the command line with it.
  */
 import { Accounts } from "@stu/api/Accounts";
 import * as CliError from "effect/cli/CliError";

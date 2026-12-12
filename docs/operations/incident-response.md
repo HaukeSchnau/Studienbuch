@@ -152,7 +152,7 @@ Read freely. Anything that writes needs the Geschäftsführer's go. Each console
 | Which alerts fired?                       | Alertmanager on srv-1, which posts to the fleet's Telegram chat: `StudienbuchSyntheticJourneyFailing`, `EndpointProbeFailed`, `FailedSystemdUnits`, `BackupStale`, `RestoreDrillFailed` |
 | Is the import healthy, or paused?         | `import status` in the console. It pauses itself after a refused password or two lost sessions in a row                                                                                 |
 | Who can sign up at a school?              | `access avv show --school <id>`, `access code list --school <id>`                                                                                                                       |
-| What state is one account in?             | `accounts show --account <id>` or `--email <address>`: lock, deletion day, schools, sessions, passkeys, card, keys                                                                      |
+| What state is one account in?             | `accounts show --account <id>`. `--email <address>` works too, but sudo logs it to srv-2's journal                                                                                      |
 | Can the server open some accounts' seals? | `keys scan-empty-prf` in the console                                                                                                                                                    |
 | Is there a backup to restore?             | The weekly restore drill: `ssh srv-2 systemctl status studienbuch-restore-drill@fleet-studienbuch-beta`, and its journal                                                                |
 

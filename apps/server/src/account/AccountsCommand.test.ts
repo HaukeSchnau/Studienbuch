@@ -223,7 +223,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
             mia: [
               "account   mia  created 2026-12-12T06:00:00.000Z  address unconfirmed  password no",
               "lock      none",
-              "activity  last 2026-12-12, deletion 2028-01-12, mail no address",
+              "activity  last 2026-12-12, deletion 2028-01-12, mail no address, or sooner by Expiry as an unfinished sign-up",
               "schools   0",
               "sessions  0",
               "passkeys  0",
