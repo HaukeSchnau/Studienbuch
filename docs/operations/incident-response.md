@@ -323,8 +323,9 @@ Each lever writes to production and needs the Geschäftsführer's go.
     the account is locked. It refuses a school the account isn't at, and a demo account.
   - If no other school keeps the account, it deletes the whole account as "Konto löschen" does.
     Its live sessions end within seconds, and each of those devices wipes its entries and unsent
-    changes when it connects again. Devices that a lock or `sessions end` signed out keep their
-    copy, as after "Konto löschen".
+    changes when it connects again. Devices that a lock or `sessions end` signed out do the same
+    when the app next starts or comes back on screen online. Devices that a new password or
+    Notfallkarte signed out keep their copy, as after "Konto löschen".
   - If another school keeps the account, the account stays with its other notebooks. Its devices
     drop the instructing school's notebook at their next sync, those online within seconds. A
     device that shows the deleted notebook moves to another school's. Devices signed out before

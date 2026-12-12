@@ -122,6 +122,15 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
 
   const sessions = yield* endSessions(account, "accountDeleted", Option.none());
 
+  // The sessions the console ended before, as a lock does (`Sessions.end`), whose devices kept
+  // their copy while the account stood. Now they wipe themselves too.
+  yield* sql`
+    with ended as (delete from ended_session where account_id = ${account} returning token_hash)
+    insert into deleted_session (token_hash, reason)
+    select token_hash, ${"accountDeleted" satisfies AccountDeletion.Ending} from ended
+    on conflict do nothing
+  `;
+
   // A device's sync identity, which no foreign key ties to the account. The commands it sent go
   // with it by `command_log`'s cascade: a push logs a command only for its client's own account.
   yield* sql`delete from sync_client where account_id = ${account}`;

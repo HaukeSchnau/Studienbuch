@@ -1,7 +1,8 @@
 /**
- * Sessions an operator ends from the console in an incident (AVV § 7(2)). No `deleted_session` row
- * is left, so a device keeps its entries and outbox and asks to sign in again, as after an expiry.
- * The console runs in a process of its own, so the ids reach the serving one by `NOTIFY`.
+ * Sessions an operator ends from the console in an incident (AVV § 7(2)). A device keeps its
+ * entries and outbox and asks to sign in again, as after an expiry. Each token's hash stays with
+ * its account (`ended_session`), so the device wipes itself if the account is deleted later. The
+ * console runs in a process of its own, so the ids reach the serving one by `NOTIFY`.
  */
 import * as PgClient from "@effect/sql-pg/PgClient";
 import { Accounts } from "@stu/api/Accounts";
@@ -94,8 +95,9 @@ export interface Ended extends Counted {
 }
 
 /**
- * Deletes the sessions of `scope` and notifies each id on `channel` in one statement, whose
- * notifications Postgres delivers to every listening process once it commits.
+ * Deletes the sessions of `scope`, keeps each token's hash with its account, and notifies each id
+ * on `channel` in one statement, whose notifications Postgres delivers to every listening process
+ * once it commits.
  */
 export const end = Effect.fn("Sessions.end")(function* (scope: Scope) {
   const sql = yield* SqlClient.SqlClient;
@@ -104,6 +106,10 @@ export const end = Effect.fn("Sessions.end")(function* (scope: Scope) {
     with ended as (
       delete from auth_session where ${inScope(sql, scope)}
       returning id, "userId", encode(sha256(convert_to(token, 'UTF8')), 'hex') as hash
+    ), kept as (
+      insert into ended_session (token_hash, account_id)
+      select hash, "userId" from ended
+      on conflict do nothing
     )
     select u.id as account, ${signIn(sql)}, ended.hash, pg_notify(${channel}, ended.id)
     from ended join auth_user u on u.id = ended."userId"
