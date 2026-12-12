@@ -19,6 +19,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Auth } from "../auth/Auth.ts";
+import { Lockouts } from "../auth/Lockouts.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { Seed } from "../demo/Seed.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
@@ -411,6 +412,53 @@ describe.skipIf(Postgres18.socket === null)("A warning mail that fails every day
             lenaGone: true,
           });
         }),
+    );
+  });
+});
+
+describe.skipIf(Postgres18.socket === null)("A locked account's warning mail", () => {
+  layer(server, { excludeTestServices: true })((it) => {
+    it.effect("tells a locked student to ask their school, since a sign-in is refused", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const { sent } = yield* Outbox;
+        const advice = "öffne Studienbuch vorher mit Internetverbindung";
+
+        // Lena and Tom as students with addresses, last seen on 10 June 2025; only Tom is locked.
+        yield* sql`delete from demo_account where account_id in ('demo-lena', 'demo-tom')`;
+        yield* sql`
+          insert into account_activity (account_id, active_on)
+          values ('demo-lena', '2025-06-10'), ('demo-tom', '2025-06-10')
+          on conflict (account_id) do update set active_on = excluded.active_on
+        `;
+
+        yield* Lockouts.add("demo-tom", "incident-1");
+
+        const warningDay = yield* InactiveAccounts.sweep(day("2026-06-10"));
+        const mails = [yield* Queue.take(sent), yield* Queue.take(sent)];
+        const to = (address: string) => mails.find((mail) => mail.to === address)?.text ?? "";
+
+        const text = {
+          locked: to("tom@demo.studienbuch.app"),
+          open: to("lena@demo.studienbuch.app"),
+        };
+
+        expect({
+          warningDay,
+          locked: {
+            lock: text.locked.includes("Dein Konto ist gesperrt"),
+            school: text.locked.includes("wende dich an deine Schule"),
+            advice: text.locked.includes(advice),
+            // A lift notes no activity, so the sign-in after it has the deletion's day too.
+            signInBy: text.locked.includes("öffne Studienbuch vor dem 10. Juli 2026"),
+          },
+          open: { lock: text.open.includes("gesperrt"), advice: text.open.includes(advice) },
+        }).toEqual({
+          warningDay: { deleted: 0, warned: 2, failed: 0 },
+          locked: { lock: true, school: true, advice: false, signInBy: true },
+          open: { lock: false, advice: true },
+        });
+      }),
     );
   });
 });
