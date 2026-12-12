@@ -129,15 +129,28 @@ describe.skipIf(Postgres18.socket === null)("Push on PostgreSQL 18", () => {
             enroll(2, world, { courseIds: ["no-such-course"] }),
           ];
 
-          const first = yield* answer(push(lena.account, "resend-c1", commands));
-          const again = yield* answer(push(lena.account, "resend-c1", commands));
+          const reasons = (response: Protocol.PushResponse) =>
+            response.outcomes.flatMap((outcome) =>
+              outcome._tag === "Rejected" ? [outcome.reason] : [],
+            );
+
+          const sent = yield* push(lena.account, "resend-c1", commands);
+          const resent = yield* push(lena.account, "resend-c1", commands);
+          const first = yield* answer(Effect.succeed(sent));
 
           expect(first).toEqual({
             lastMutationId: 2,
             outcomes: ["1 Applied", "2 Enrollment.UnknownCourse"],
           });
 
-          expect(again).toEqual(first);
+          expect(yield* answer(Effect.succeed(resent))).toEqual(first);
+
+          // The command log keeps a refusal's tag only, since its fields repeat what was sent.
+          expect(
+            [sent, resent].map((response) =>
+              reasons(response).map((reason) => Object.keys(reason)),
+            ),
+          ).toEqual([[["_tag", "courseId"]], [["_tag"]]]);
 
           // The same command with its keys in another order, then a different command under its
           // id, as from a device whose database went back to before it sent the first.
@@ -489,17 +502,20 @@ describe.skipIf(Postgres18.socket === null)("Push on PostgreSQL 18", () => {
             }),
             // A Kurswahl for a notebook Lena doesn't read, such as hers at a school that left.
             enroll(9, world, { notebook: world.tom.notebook, courseIds: ["MARKER-not-hers"] }),
+            // A mutator's name the server doesn't know, which the refusal repeats to the device.
+            Command.Mutate.make({ mutationId: 10, name: "MARKER-name", version: 1, args: {}, at }),
           ]),
         );
 
         const logged = yield* sql<{ readonly row: string; readonly spaces: string | null }>`
-          select concat_ws(' ', name, version, detail::text) as row, space_ids::text as spaces
+          select concat_ws(' ', name, version, detail::text, reason::text) as row,
+            space_ids::text as spaces
           from command_log where client_id = 'bounds-c1'
           order by mutation_id
         `;
 
         expect(outcomes).toEqual({
-          lastMutationId: 9,
+          lastMutationId: 10,
           outcomes: [
             "1 Sync.UnknownMutator",
             "2 Sync.InvalidArgs",
@@ -510,15 +526,17 @@ describe.skipIf(Postgres18.socket === null)("Push on PostgreSQL 18", () => {
             "7 Sync.InvalidArgs",
             "8 Applied",
             "9 Sync.NotMember",
+            "10 Sync.UnknownMutator",
           ],
         });
 
-        expect(logged).toHaveLength(9);
+        expect(logged).toHaveLength(10);
         expect(logged.filter(({ row }) => row.includes("MARKER"))).toEqual([]);
         // Only the arguments it keeps name their spaces, so they can go when the school leaves.
         expect(logged.map(({ spaces }) => spaces)).toEqual([
           ...Array.from({ length: 7 }, () => null),
           `{${lena.notebook}}`,
+          null,
           null,
         ]);
       }),
