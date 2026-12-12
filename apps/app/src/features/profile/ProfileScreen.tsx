@@ -6,11 +6,12 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useIsFocused, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { Links } from "../../ui/Links.ts";
+import { useShownOnce } from "../../ui/navigation/useShownOnce.ts";
 import { SettingsGroup, SettingsRow, type SettingsRowProps } from "../../ui/SettingsRow.tsx";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
@@ -205,12 +206,12 @@ function DiagnosticsRow({ accountId }: { readonly accountId: string }) {
 }
 
 /**
- * Whether the notebook opens without this device, with the way to Notizbuch-Schlüssel. The phones'
- * tab bar builds every tab at start, and the check derives the account's keys, so it starts only
- * once Profil is in front rather than beside the first screen.
+ * Whether the notebook opens without this device, with the way to Notizbuch-Schlüssel. The check
+ * derives the account's keys, so it starts once Profil has been in front rather than beside the
+ * first screen, and then keeps its result as the other tabs come and go.
  */
 function NotebookKeyRow({ accountId }: { readonly accountId: string }) {
-  const shown = useIsFocused();
+  const shown = useShownOnce();
 
   // Present from the first render, so a screen reader reads the result that replaces "Wird geprüft".
   return (

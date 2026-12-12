@@ -716,7 +716,11 @@ export const make = Effect.fnUntraced(function* (
       return Option.none<AccountKey.Keys>();
     }
 
-    return Option.map(yield* withSuite(keyring.account), (own) => own.keys);
+    // A renewal can land between the two reads, so the keys' own generation decides.
+    return Option.filter(
+      Option.map(yield* withSuite(keyring.account), (own) => own.keys),
+      (keys) => keys.generation === generation,
+    );
   });
 
   /**
