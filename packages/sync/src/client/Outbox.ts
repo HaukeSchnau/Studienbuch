@@ -71,6 +71,11 @@ export interface Meta {
   readonly settledMutationId: number;
   /** A page changed base rows since the overlay was last replayed. */
   readonly replayDue: boolean;
+  /**
+   * The last command that goes out under this client id, which the device took back after a
+   * restore of the server to send its own commands again; `null` when every command does.
+   */
+  readonly resumeThrough: number | null;
 }
 
 /** A command the server refused, kept until the user dismisses or redoes it. */
@@ -85,6 +90,7 @@ const MetaRow = Schema.Struct({
   last_mutation_id: Schema.Int,
   settled_mutation_id: Schema.Int,
   replay_due: Schema.Int,
+  resume_through: Schema.NullOr(Schema.Int),
 });
 
 const commandFields = {
@@ -160,7 +166,8 @@ export const meta = Effect.gen(function* () {
 
   const rows = yield* decodeMeta(
     yield* sql`
-      select client_id, sync_epoch, last_mutation_id, settled_mutation_id, replay_due
+      select client_id, sync_epoch, last_mutation_id, settled_mutation_id, replay_due,
+        resume_through
       from sync_meta where id = 1
     `,
   );
@@ -175,6 +182,7 @@ export const meta = Effect.gen(function* () {
     lastMutationId: row.last_mutation_id,
     settledMutationId: row.settled_mutation_id,
     replayDue: row.replay_due === 1,
+    resumeThrough: row.resume_through,
   } satisfies Meta;
 });
 
@@ -536,7 +544,8 @@ export const renumber = Effect.fnUntraced(function* (
 
   yield* sql`
     update sync_meta set client_id = ${clientId},
-      last_mutation_id = ${after + first.length + commands.length}, settled_mutation_id = ${after}
+      last_mutation_id = ${after + first.length + commands.length}, settled_mutation_id = ${after},
+      resume_through = null
     where id = 1
   `;
 
@@ -628,6 +637,13 @@ export const takeEarlier = Effect.fnUntraced(function* (counts: ReadonlyMap<stri
   return taken;
 });
 
+/** Lets nothing after `mutationId` go out under the current client id (`Meta.resumeThrough`). */
+export const resumeThrough = Effect.fnUntraced(function* (mutationId: number) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`update sync_meta set resume_through = ${mutationId} where id = 1`;
+});
+
 export const setReplayDue = Effect.fnUntraced(function* (due: boolean) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -656,7 +672,7 @@ export const reset = Effect.fnUntraced(function* (clientId: string) {
 
   yield* sql`
     update sync_meta set client_id = ${clientId}, sync_epoch = null, last_mutation_id = 0,
-      settled_mutation_id = 0
+      settled_mutation_id = 0, resume_through = null
     where id = 1
   `;
 });

@@ -977,6 +977,31 @@ const cases = {
       Simulation.Sync.make({ device: "b" }),
     ],
   },
+  // a's backup before the last one comes back, so a takes a new client id, while the last backup
+  // is a newer copy that settled its own note under the old id. a takes the old id back after the
+  // server's restore for its own note only, and the copy's note goes again when that copy returns.
+  "a device that takes its old client id back leaves the ids after its own to a newer copy": {
+    seed: 301,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-ma" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.RestoreEarlier.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+  },
 } satisfies Record<string, Case>;
 
 /** One small case, a test of its own, so a slow machine times out no other and a failure hides none. */

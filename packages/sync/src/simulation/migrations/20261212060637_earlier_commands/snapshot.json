@@ -1,8 +1,8 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "62170f89-d550-4420-b333-59feec8f4b8b",
-  "prevIds": ["708e38ec-8346-46ba-a432-bf87e5c34150"],
+  "id": "cad69e39-6271-4cff-9ccc-0399ec82ee5d",
+  "prevIds": ["8c5a88b2-688f-4597-bd8f-e7b439300ffb"],
   "ddl": [
     {
       "name": "sync_earlier_command",
@@ -286,6 +286,16 @@
       "table": "sync_meta",
       "name": "opened_with",
       "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sync_meta",
+      "name": "resume_through",
+      "type": "integer",
       "notNull": false,
       "autoincrement": false,
       "default": null,
@@ -864,13 +874,6 @@
       "entityType": "views"
     },
     {
-      "name": "Course",
-      "definition": null,
-      "isExisting": true,
-      "error": null,
-      "entityType": "views"
-    },
-    {
       "name": "Note",
       "definition": null,
       "isExisting": true,
@@ -878,7 +881,28 @@
       "entityType": "views"
     },
     {
+      "name": "Offer",
+      "definition": null,
+      "isExisting": true,
+      "error": null,
+      "entityType": "views"
+    },
+    {
       "name": "Pin",
+      "definition": null,
+      "isExisting": true,
+      "error": null,
+      "entityType": "views"
+    },
+    {
+      "name": "Profile",
+      "definition": null,
+      "isExisting": true,
+      "error": null,
+      "entityType": "views"
+    },
+    {
+      "name": "Topic",
       "definition": null,
       "isExisting": true,
       "error": null,

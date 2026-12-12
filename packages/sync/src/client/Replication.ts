@@ -151,6 +151,8 @@ interface Fence {
    * doubled after each answer, as the device's own commands follow.
    */
   limit: number;
+  /** `Outbox.Meta.resumeThrough` when the pass began. */
+  resumeThrough: number | null;
 }
 
 export const make = (device: Device) => {
@@ -242,10 +244,9 @@ export const make = (device: Device) => {
   });
 
   /**
-   * The server's database came back from a backup (`sync.md` section 1, ADR 0021). Every space
-   * comes back whole with the next pull. What settled under earlier client ids past the server's
-   * count of each goes first. The oldest of those ids comes back with its commands under their own
-   * ids, so a copy that sends them later meets duplicates, unless a hole stops that; then a new id.
+   * The server's database came back from a backup (ADR 0021). Every space comes back whole with the
+   * next pull. What settled under earlier ids past the server's count goes first: under the oldest
+   * id, taken back for its own commands only, then the rest under a new id; a hole, a new id at once.
    */
   const recover = Effect.fnUntraced(function* (remote: Remote, changed: Protocol.EpochChanged) {
     const to = yield* Ids.random;
@@ -271,11 +272,13 @@ export const make = (device: Device) => {
             ? gapless
               ? Option.none()
               : Option.some(yield* renumberTo(to))
-            : Option.some(
-                yield* oldest.resumable
-                  ? renumberTo(oldest.clientId, first, oldest.count)
-                  : renumberTo(to, first),
-              );
+            : oldest.resumable
+              ? Option.some(yield* renumberTo(oldest.clientId, first, oldest.count))
+              : Option.some(yield* renumberTo(to, first));
+
+        if (oldest?.resumable === true) {
+          yield* Outbox.resumeThrough(oldest.count + oldest.commands.length);
+        }
 
         const replayed = yield* Rebase.replay(definition, actor);
         yield* Outbox.setReplayDue(false);
@@ -377,9 +380,14 @@ export const make = (device: Device) => {
           ? fence.counted - fence.pushedUpTo
           : fence.limit;
 
+      // Under a client id taken back after a restore only its own commands go out, so a copy that
+      // settled others under the ids after them meets no count that covers those.
+      const resumed =
+        fence.resumeThrough === null ? fence.limit : fence.resumeThrough - fence.pushedUpTo;
+
       const { meta, waiting, commands, blocked, snapshot } = yield* batch(
         fence.pushedUpTo,
-        Math.max(0, Math.min(fence.limit, room)),
+        Math.max(0, Math.min(fence.limit, room, resumed)),
       );
 
       // Every waiting command up to the server's count is compared: the pull settles them and
@@ -387,6 +395,11 @@ export const make = (device: Device) => {
       if (fence.others.length > 0 && (room <= 0 || waiting === 0)) {
         fence.answered = fence.pushedUpTo;
 
+        return "renumber-after-pull";
+      }
+
+      // The taken-back id's own commands are through: the pull settles them and moves the rest.
+      if (fence.resumeThrough !== null && (resumed <= 0 || waiting === 0)) {
         return "renumber-after-pull";
       }
 
@@ -767,7 +780,7 @@ export const make = (device: Device) => {
     let counted: number | null = null;
 
     for (let pass = 0; pass < maxPasses; pass++) {
-      const { settledMutationId } = yield* Outbox.meta;
+      const { settledMutationId, resumeThrough } = yield* Outbox.meta;
 
       const fence: Fence = {
         pushedUpTo: settledMutationId,
@@ -777,6 +790,7 @@ export const make = (device: Device) => {
         counted,
         confirms: counted !== null,
         limit: pushBatch,
+        resumeThrough,
       };
 
       counted = null;

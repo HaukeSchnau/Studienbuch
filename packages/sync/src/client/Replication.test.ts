@@ -987,17 +987,29 @@ describe("SyncClient.replicate client ids", () => {
   );
 
   it.effect("a restore after a new client id brings back what settled under the old one", () => {
-    // How many of the old client id's two commands the restored backup holds, what the device
-    // then sends again, once each, and under which client id.
+    // How many of the old client id's two commands the restored backup holds, and what the device
+    // then sends again, once each, under which client id: the old one for its own commands only.
     const cases = [
-      { held: 0, resent: ["ma", "de", "en"], under: "old" },
-      { held: 1, resent: ["de", "en"], under: "old" },
-      { held: 2, resent: ["en"], under: "new" },
-    ] as const;
+      {
+        held: 0,
+        resent: [
+          ["old", ["ma", "de"]],
+          ["new", ["en"]],
+        ],
+      },
+      {
+        held: 1,
+        resent: [
+          ["old", ["de"]],
+          ["new", ["en"]],
+        ],
+      },
+      { held: 2, resent: [["renamed", ["en"]]] },
+    ];
 
     return Effect.forEach(
       cases,
-      ({ held, resent, under }) =>
+      ({ held, resent }) =>
         onEachDevice((driver) =>
           Effect.gen(function* () {
             const sync = yield* SyncClient.Service;
@@ -1045,6 +1057,13 @@ describe("SyncClient.replicate client ids", () => {
               });
             };
 
+            const page: Scripted.PullAnswer = (request) =>
+              Scripted.page({
+                syncEpoch: "epoch-2",
+                patches: [Scripted.schoolPatch],
+                lastMutationId: counts.get(request.clientId) ?? 0,
+              })(request);
+
             const restored = Scripted.scripted({
               push: [answer, answer, answer],
               pull: [
@@ -1052,27 +1071,24 @@ describe("SyncClient.replicate client ids", () => {
                   Effect.fail(
                     Protocol.EpochChanged.make({ syncEpoch: "epoch-2", lastMutationId: 0 }),
                   ),
-                (request) =>
-                  Scripted.page({
-                    syncEpoch: "epoch-2",
-                    patches: [Scripted.schoolPatch],
-                    lastMutationId: counts.get(request.clientId) ?? 0,
-                  })(request),
+                page,
+                page,
               ],
             });
 
             expect(yield* sync.replicate(restored.remote), driver).toBe("idle");
-            const sending = restored.pushes.filter((push) => push.commands.length > 0);
+
+            const label = (clientId: string) =>
+              clientId === old ? "old" : clientId === renamed ? "renamed" : "new";
 
             expect(
-              sending.flatMap((push) => push.commands.map(courseOf)),
+              restored.pushes.flatMap((push) =>
+                push.commands.length === 0
+                  ? []
+                  : [[label(push.clientId), push.commands.map(courseOf)]],
+              ),
               `${driver} ${held}`,
             ).toEqual(resent);
-
-            expect(
-              sending.map((push) => push.clientId),
-              `${driver} ${held}`,
-            ).toEqual(sending.map(() => (under === "old" ? old : renamed)));
 
             expect(yield* Outbox.pending, driver).toEqual([]);
           }),

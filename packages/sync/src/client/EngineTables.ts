@@ -23,6 +23,11 @@ export const sync_meta = sqliteTable("sync_meta", {
   key_generation: integer().notNull().default(0),
   /** The formats the build that started last opened sealed rows and boxes with (`Keyring.opens`). */
   opened_with: text(),
+  /**
+   * Set while the device sends again, under a client id it took back after a restore, the
+   * commands that settled under it: the last of them. Nothing after it goes out under that id.
+   */
+  resume_through: integer(),
 });
 
 /**

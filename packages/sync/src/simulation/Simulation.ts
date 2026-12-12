@@ -166,6 +166,12 @@ export const Backup = Schema.TaggedStruct("Backup", { device: Device });
 export const Restore = Schema.TaggedStruct("Restore", { device: Device });
 
 /**
+ * The backup before the device's last one comes back in place of its database, as an older copy of
+ * it does while a newer one lives on. Random workloads leave it out; fixed cases use it.
+ */
+export const RestoreEarlier = Schema.TaggedStruct("RestoreEarlier", { device: Device });
+
+/**
  * 91 days pass without a timer firing, and the server's daily compaction runs: the command log
  * forgets every entry answered 90 days before or earlier.
  */
@@ -317,7 +323,7 @@ const readableSteps = [
 const serverSteps = [Forget, ServerBackup, ServerRestore, LoseListen] as const;
 
 /** One thing that happens. */
-export const Step = Schema.Union([...noteSteps, ...readableSteps, ...serverSteps]);
+export const Step = Schema.Union([...noteSteps, ...readableSteps, ...serverSteps, RestoreEarlier]);
 
 export type Step = typeof Step.Type;
 
@@ -622,7 +628,7 @@ export const run = (workload: Workload) =>
     const forgotten: Array<Invariants.Forgotten> = [];
 
     /** What each device's user had dismissed when its last backup was made. */
-    const dismissedAtBackup = new Map<World.DeviceId, ReadonlySet<string>>();
+    const dismissedAtBackup = new Map<World.DeviceId, Array<ReadonlySet<string>>>();
 
     // What the run knew of the server when its last backup was made, which a restore brings back.
     let forgottenAtBackup: ReadonlyArray<Invariants.Forgotten> = [];
@@ -893,6 +899,9 @@ export const run = (workload: Workload) =>
      */
     const letGo = new Map<World.DeviceId, Set<string>>();
 
+    /** The confirmed keys `dropLost` stopped expecting, which a later restore may hold again. */
+    const aside = new Map<World.DeviceId, Set<string>>();
+
     /** How many commands each device made under each key, which the server may apply once each. */
     const made = new Map<World.DeviceId, Map<string, number>>(
       World.deviceIds.map((id) => [id, new Map<string, number>()]),
@@ -976,33 +985,39 @@ export const run = (workload: Workload) =>
         { concurrency: 1 },
       );
 
-      const keys = confirmed.get(on.id) ?? [];
       const kept = new Set([...logged, ...waiting]);
+      const gone = letGo.get(on.id) ?? new Set<string>();
+      const dropped = aside.get(on.id) ?? new Set<string>();
+      letGo.set(on.id, gone);
+      aside.set(on.id, dropped);
+
+      const keep = (keys: ReadonlyArray<string>, expected: (key: string) => boolean) => {
+        confirmed.set(on.id, keys.filter(expected));
+
+        for (const key of keys) if (!expected(key)) dropped.add(key);
+      };
 
       if (restored === "device") {
         const holds = new Set([...waiting, ...(yield* on.sql(Invariants.settledKeys))]);
-        const gone = letGo.get(on.id) ?? new Set<string>();
+        const back = [...dropped].filter((key) => holds.has(key));
+
+        for (const key of back) dropped.delete(key);
+
+        for (const key of gone) if (holds.has(key)) gone.delete(key);
+        const keys = [...(confirmed.get(on.id) ?? []), ...back];
 
         for (const key of keys) if (!holds.has(key)) gone.add(key);
-        letGo.set(on.id, gone);
-        confirmed.set(
-          on.id,
-          keys.filter((key) => kept.has(key) || holds.has(key)),
-        );
+        keep(keys, (key) => kept.has(key) || holds.has(key));
 
         return;
       }
 
       const now = yield* Clock.currentTimeMillis;
-      const gone = letGo.get(on.id) ?? new Set<string>();
 
       const recent = (key: string) =>
         now - (confirmedAt.get(`${on.id} ${key}`) ?? now) <= Outbox.keepSettledFor;
 
-      confirmed.set(
-        on.id,
-        keys.filter((key) => kept.has(key) || (!gone.has(key) && recent(key))),
-      );
+      keep(confirmed.get(on.id) ?? [], (key) => kept.has(key) || (!gone.has(key) && recent(key)));
     });
 
     /** The commands `on` shows as refused, under any of its client ids. */
@@ -1400,16 +1415,21 @@ export const run = (workload: Workload) =>
           const on = yield* device(step.device);
 
           yield* on.backup;
-          dismissedAtBackup.set(on.id, dismissed.get(on.id) ?? new Set());
+          dismissedAtBackup.set(on.id, [
+            ...(dismissedAtBackup.get(on.id) ?? []),
+            dismissed.get(on.id) ?? new Set(),
+          ]);
 
           return "backed up";
         }
 
-        case "Restore": {
+        case "Restore":
+        case "RestoreEarlier": {
           const on = yield* device(step.device);
+          const earlier = step._tag === "Restore" ? 0 : 1;
 
-          if (!(yield* on.restore)) return "no backup";
-          dismissed.set(on.id, dismissedAtBackup.get(on.id) ?? new Set());
+          if (!(yield* on.restore(earlier))) return "no backup";
+          dismissed.set(on.id, dismissedAtBackup.get(on.id)?.at(-1 - earlier) ?? new Set());
           yield* world.quiet;
           const restored = yield* clientOf(on);
           const held = yield* world.server(Invariants.lastMutationId(restored.id));

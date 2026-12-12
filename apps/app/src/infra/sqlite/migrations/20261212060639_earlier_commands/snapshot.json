@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "32b54ce5-fea7-464b-b6f9-0dc8fb94676b",
+  "id": "65d5af24-fb62-4e29-9638-344d9b8c9163",
   "prevIds": ["9a01607e-176e-4683-9b42-8b3c8cffeb90"],
   "ddl": [
     {
@@ -410,6 +410,16 @@
       "table": "sync_meta",
       "name": "opened_with",
       "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sync_meta",
+      "name": "resume_through",
+      "type": "integer",
       "notNull": false,
       "autoincrement": false,
       "default": null,

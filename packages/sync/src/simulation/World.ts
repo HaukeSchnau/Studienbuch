@@ -122,8 +122,11 @@ export interface Device {
   readonly crash: Effect.Effect<void>;
   /** Copies the device's database, as a phone's backup does. */
   readonly backup: Effect.Effect<void>;
-  /** Crashes, puts the last backup's database back and starts again. `false` without a backup. */
-  readonly restore: Effect.Effect<boolean>;
+  /**
+   * Crashes, puts a backup's database back and starts again: the last one, or `earlier` ones
+   * before it. `false` without such a backup.
+   */
+  readonly restore: (earlier: number) => Effect.Effect<boolean>;
   /**
    * Crashes and starts again without the account's root key, as after a start with the keychain
    * locked. The space keys it opened stay in its database.
@@ -538,7 +541,7 @@ const makeDevice = Effect.fnUntraced(function* (
       .pipe(Effect.andThen(Scope.close(running.scope, Exit.interrupt())), Effect.andThen(rollBack));
   });
 
-  let backup: Backup | undefined;
+  const backups: Array<Backup> = [];
 
   const device: Device = {
     id,
@@ -582,16 +585,17 @@ const makeDevice = Effect.fnUntraced(function* (
     crash: Effect.asVoid(Effect.andThen(kill, restart)),
     backup: Effect.flatMap(sql(dump), (copy) =>
       Effect.sync(() => {
-        backup = copy;
+        backups.push(copy);
       }),
     ),
-    restore: Effect.suspend(() => {
-      const copy = backup;
+    restore: (earlier) =>
+      Effect.suspend(() => {
+        const copy = backups.at(-1 - earlier);
 
-      if (copy === undefined) return Effect.succeed(false);
+        if (copy === undefined) return Effect.succeed(false);
 
-      return kill.pipe(Effect.andThen(sql(load(copy))), Effect.andThen(restart), Effect.as(true));
-    }),
+        return kill.pipe(Effect.andThen(sql(load(copy))), Effect.andThen(restart), Effect.as(true));
+      }),
     lock: kill.pipe(
       Effect.andThen(Effect.orDie(secrets.remove("root-key"))),
       Effect.andThen(restart),

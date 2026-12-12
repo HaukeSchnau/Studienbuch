@@ -10,3 +10,5 @@ CREATE TABLE `sync_earlier_command` (
 	`retired` integer NOT NULL,
 	CONSTRAINT `sync_earlier_command_pk` PRIMARY KEY(`client_id`, `mutation_id`)
 );
+--> statement-breakpoint
+ALTER TABLE `sync_meta` ADD `resume_through` integer;
