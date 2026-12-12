@@ -122,7 +122,7 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
 
   const sessions = yield* endSessions(account, "accountDeleted", Option.none());
 
-  // The sessions the console ended before, as a lock does (`Sessions.end`), whose devices kept
+  // The sessions the console ended before, as a lock does (`Containment`), whose devices kept
   // their copy while the account stood. Now they wipe themselves too.
   yield* sql`
     with ended as (delete from ended_session where account_id = ${account} returning token_hash)

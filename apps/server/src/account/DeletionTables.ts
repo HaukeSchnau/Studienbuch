@@ -16,7 +16,7 @@ export const deletedSession = pgTable("deleted_session", {
 });
 
 /**
- * One session the console ended while its account stays, as a lock does (`Sessions.end`). Its
+ * One session the console ended while its account stays, as a lock does (`Containment`). Its
  * device keeps its copy, and if the account is deleted later, the deletion turns the row into a
  * `deletedSession`, so the device wipes itself after all. The row goes with the account.
  */
