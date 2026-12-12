@@ -19,6 +19,8 @@ const shell = flake.devShells.ci;
 /** Every check on main, and the reconcile of previews, run nightly. */
 const nightly = "0 3 * * *";
 const install = Pnpm.install({ shell });
+/** The dependencies for tasks on an x86_64 Linux agent, such as the tower or dev-hauke. */
+const x86Install = Pnpm.install({ shell, platform: "x86_64-linux", name: "install-x86_64" });
 
 /**
  * What every step of the native app evaluates its config with, the same for each (std's Expo). Store
@@ -371,9 +373,15 @@ const e2e = (
     // so a slow run ends with Playwright's report rather than being stopped mid-scenario.
     Task.make("e2e", {
       shell,
-      setup: install,
+      // A task with outputs runs only on agents of its own platform (Calder's `portable`), so it
+      // names x86_64 to stay off srv-2.
+      platform: "x86_64-linux",
+      setup: x86Install,
       reuse: "never",
       reach: ["*.studienbuch.schnau.dev"],
+      // Each failed scenario's trace, error context and screenshots, at the step's `traces` link.
+      // Passing scenarios leave nothing in it.
+      outputs: { traces: "apps/e2e/test-results" },
       run: cmd`bash -c ${[
         "set -uo pipefail",
         'readiness="$2"',
@@ -559,8 +567,7 @@ const storeBuilds = (ready: Step.Any) => [
  * sign and no preview serves an update. Each run signs anew, so its update is newer than every
  * earlier one, a revert included.
  */
-const towerInstall = Pnpm.install({ shell, platform: "x86_64-linux", name: "install-x86_64" });
-const otaExport = Expo.exportUpdate({ ...app, shell, setup: towerInstall });
+const otaExport = Expo.exportUpdate({ ...app, shell, setup: x86Install });
 
 const signUpdates = Task.make("sign-updates", {
   shell,
