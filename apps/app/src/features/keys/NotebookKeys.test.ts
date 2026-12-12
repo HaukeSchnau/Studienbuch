@@ -862,32 +862,56 @@ describe("NotebookKeys", () => {
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
-  it.effect("a public computer starts no notebook key and keeps no device seed", () =>
-    Effect.gen(function* () {
-      const server = yield* fakeServer;
-      const kiosk = yield* device(server, { publicComputer: true });
-      const first = yield* kiosk.run(NotebookKeys.status);
-      const phone = yield* device(server);
-      yield* phone.run(NotebookKeys.status);
-      const code = Redacted.value(yield* phone.run(createCard));
-      yield* kiosk.run(NotebookKeys.unlockWithCode(code));
+  it.effect(
+    "a card typed on a public computer starts a keyless account's key and sends its wrapper",
+    () =>
+      Effect.gen(function* () {
+        const server = yield* fakeServer;
+        const kiosk = yield* device(server, { publicComputer: true });
+        const { bytes: code } = yield* RecoveryCode.generate;
+        const started = (yield* kiosk.run(typed(code))).status;
+        const { wrappers } = yield* Ref.get(server.stored);
 
-      const seed = yield* kiosk.run(
-        Effect.flatMap(Ports.DeviceSecrets, (secrets) => secrets.get("device-seed")),
-      );
+        assert.deepStrictEqual(
+          {
+            started: started._tag,
+            cards: wrappers.filter(({ statement }) => statement.kind === Wrapper.kindByte.code)
+              .length,
+            waits: Option.isSome(yield* kiosk.run(NotebookKeys.pendingCard)),
+          },
+          { started: "Unlocked", cards: 1, waits: false },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
 
-      assert.deepStrictEqual(
-        {
-          first: first._tag,
-          unlocked: (yield* kiosk.run(NotebookKeys.status))._tag,
-          seed: Option.isNone(seed),
-          devices: (yield* Ref.get(server.stored)).wrappers.filter(
-            ({ statement }) => statement.kind === Wrapper.kindByte.device,
-          ).length,
-        },
-        { first: "NotHere", unlocked: "Unlocked", seed: true, devices: 1 },
-      );
-    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  it.effect(
+    "a public computer without a card starts no notebook key and keeps no device seed",
+    () =>
+      Effect.gen(function* () {
+        const server = yield* fakeServer;
+        const kiosk = yield* device(server, { publicComputer: true });
+        const first = yield* kiosk.run(NotebookKeys.status);
+        const phone = yield* device(server);
+        yield* phone.run(NotebookKeys.status);
+        const code = Redacted.value(yield* phone.run(createCard));
+        yield* kiosk.run(NotebookKeys.unlockWithCode(code));
+
+        const seed = yield* kiosk.run(
+          Effect.flatMap(Ports.DeviceSecrets, (secrets) => secrets.get("device-seed")),
+        );
+
+        assert.deepStrictEqual(
+          {
+            first: first._tag,
+            unlocked: (yield* kiosk.run(NotebookKeys.status))._tag,
+            seed: Option.isNone(seed),
+            devices: (yield* Ref.get(server.stored)).wrappers.filter(
+              ({ statement }) => statement.kind === Wrapper.kindByte.device,
+            ).length,
+          },
+          { first: "NotHere", unlocked: "Unlocked", seed: true, devices: 1 },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
   // recovery.md section 4: a synced passkey may give another output on another device.

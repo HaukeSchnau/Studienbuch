@@ -14,6 +14,7 @@ import { ProblemText, reasonOf } from "../account/AccountForm.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { KeyProblem, keyReasonOf, MethodRow } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
+import { ownDevice } from "./OwnDeviceScreen.tsx";
 
 /** "Notizbuch entsperren": the ways a signed-in device without the notebook's key gets it. */
 export function UnlockScreen() {
@@ -74,9 +75,7 @@ function Unlock({ accountId }: { readonly accountId: string }) {
         ) : null}
         {current === "NotHere" ? (
           <Text variant="subhead" style={{ color: color.inkSoft }}>
-            Dein Notizbuch richtest du auf deinem eigenen Handy oder Computer ein: Melde dich dort
-            mit deiner E-Mail-Adresse und deinem Passwort an. Danach kannst du es hier mit Passkey
-            oder Notfallkarte öffnen.
+            {ownDevice}
           </Text>
         ) : null}
       </Card>
