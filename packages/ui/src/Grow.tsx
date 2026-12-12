@@ -1,29 +1,25 @@
 import type { ReactNode } from "react";
-import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import Animated from "react-native-reanimated";
 
-import { useLayout } from "./useLayout.ts";
 import { useReducedMotion } from "./useReducedMotion.ts";
 
 export interface GrowProps {
-  readonly style?: StyleProp<ViewStyle>;
+  /** The height it eases to; its content's own height while `undefined`. */
+  readonly height: number | undefined;
   readonly children: ReactNode;
 }
 
 /**
- * A box that follows its content's height in 300 ms, as the Flutter app's AnimatedSize did, and
- * clips the content while it catches up. Grow.web.tsx is the same as a CSS transition.
+ * A box that eases to the height it is given in 300 ms, as the Flutter app's AnimatedSize did, and
+ * takes it at once with reduced motion. Grow.web.tsx is the same as a CSS transition.
  */
-export function Grow({ style, children }: GrowProps) {
+export function Grow({ height, children }: GrowProps) {
   const still = useReducedMotion();
-  const content = useLayout();
 
   return (
     <Animated.View
       style={[
-        style,
-        styles.clip,
-        content.layout === undefined ? null : { height: Math.ceil(content.layout.height) },
+        height === undefined ? null : { height },
         still
           ? null
           : {
@@ -33,9 +29,7 @@ export function Grow({ style, children }: GrowProps) {
             },
       ]}
     >
-      <View onLayout={content.onLayout}>{children}</View>
+      {children}
     </Animated.View>
   );
 }
-
-const styles = StyleSheet.create({ clip: { overflow: "hidden" } });

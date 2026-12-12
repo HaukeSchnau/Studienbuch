@@ -11,6 +11,7 @@ import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Lockouts } from "../auth/Lockouts.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
@@ -40,11 +41,99 @@ export const deletionOf = Effect.fn("AccountReport.deletionOf")(function* (accou
   );
 });
 
-/** "deletion 2028-01-12, mail unsent", or that a demo account never goes. */
+/**
+ * "deletion 2028-01-12, mail unsent", and ", held while locked" while a lock holds it, or that a
+ * demo account never goes.
+ */
 export const deletionText = (deletion: Deletion) =>
   deletion._tag === "Never"
     ? "never deleted (demo account)"
-    : `deletion ${CivilTime.format(deletion.deletion)}, mail ${deletion.mail}`;
+    : `deletion ${CivilTime.format(deletion.deletion)}, mail ${deletion.mail}${deletion.held ? ", held while locked" : ""}`;
+
+/** An account's schools, each with the deletion day of its exit while one is on record. */
+export type Schools = ReadonlyArray<{
+  readonly school: string;
+  readonly notebook: string;
+  readonly admittedAt: DateTime.Utc;
+  readonly exitOn: Option.Option<CivilTime.PlainDate>;
+}>;
+
+const decodeDay = Schema.decodeUnknownEffect(CivilTime.PlainDate);
+
+/** The schools that admitted the account, earliest first, with their exits' deletion days. */
+export const schoolsOf = Effect.fn("AccountReport.schoolsOf")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  // An exit whose deletion ran took the school's access rows with it, so only open ones join.
+  const rows = yield* sql<{
+    readonly school: string;
+    readonly notebook: string;
+    readonly admittedAt: Date;
+    readonly exitOn: string | null;
+  }>`
+    select access.school_id as school, access.notebook_id as notebook,
+      access.admitted_at as "admittedAt", exit.ends_on::text as "exitOn"
+    from school_access access
+    left join school_exit exit on exit.school_id = access.school_id and exit.deleted_at is null
+    where access.account_id = ${account}
+    order by access.admitted_at, access.school_id
+  `;
+
+  return yield* Effect.forEach(
+    rows,
+    ({ exitOn, admittedAt, ...row }) =>
+      Effect.map(
+        exitOn === null ? Effect.succeedNone : Effect.asSome(Effect.orDie(decodeDay(exitOn))),
+        (day): Schools[number] => ({
+          ...row,
+          admittedAt: DateTime.fromDateUnsafe(admittedAt),
+          exitOn: day,
+        }),
+      ),
+    { concurrency: 1 },
+  );
+});
+
+/**
+ * When a school with an exit on record takes the account or its part there. The account goes on
+ * its last school's exit day, as the school's deletion takes accounts at no other school, unless
+ * the 13-month day comes first and no lock holds it; an exit doesn't wait for a lock.
+ */
+export const exitText = (deletion: Option.Option<Deletion>, schools: Schools) => {
+  const leaving = schools.flatMap(({ school, exitOn }) =>
+    Option.toArray(Option.map(exitOn, (day) => ({ school, day }))),
+  );
+
+  if (leaving.length === 0) return Option.none<string>();
+
+  const kept = schools.length - leaving.length;
+
+  if (kept > 0) {
+    const parts = leaving.map(
+      ({ school, day }) => `${school}'s part goes ${DateText.numeric(day)} with its exit`,
+    );
+
+    return Option.some(
+      `${parts.join(", ")}; the account stays at ${kept === 1 ? "1 school" : `${kept} schools`} without an exit`,
+    );
+  }
+
+  const last = leaving.reduce((a, b) => (CivilTime.order(a.day, b.day) < 0 ? b : a));
+
+  const inactive = Option.flatMap(deletion, (plan) =>
+    plan._tag === "Planned" && !plan.held ? Option.some(plan.deletion) : Option.none(),
+  );
+
+  if (Option.isSome(inactive) && CivilTime.order(inactive.value, last.day) < 0) {
+    return Option.some(
+      `account goes ${DateText.numeric(inactive.value)} after 13 months away, before ${last.school}'s exit on ${DateText.numeric(last.day)}`,
+    );
+  }
+
+  return Option.some(
+    `account goes ${DateText.numeric(last.day)} with ${last.school}'s exit, its ${leaving.length === 1 ? "only" : "last"} school`,
+  );
+};
 
 /** "since 2026-12-12T21:04:00.000Z, reason inc-1", with ", only card" while it admits one way. */
 export const lockText = ({ lockedAt, reason, only }: Lockouts.Lockout) =>
@@ -59,11 +148,7 @@ export interface Report {
   readonly password: boolean;
   readonly lock: Option.Option<Lockouts.Lockout>;
   readonly deletion: Option.Option<Deletion>;
-  readonly schools: ReadonlyArray<{
-    readonly school: string;
-    readonly notebook: string;
-    readonly admittedAt: DateTime.Utc;
-  }>;
+  readonly schools: Schools;
   readonly ways: Api.List;
   /** What each session's user agent says it runs on, by session id. */
   readonly agents: ReadonlyMap<string, string | null>;
@@ -80,16 +165,6 @@ export const of = Effect.fn("AccountReport.of")(function* (account: AccountLooku
     select 1 from auth_account where "userId" = ${account.id} and "providerId" = 'credential'
   `;
 
-  const schools = yield* sql<{
-    readonly school: string;
-    readonly notebook: string;
-    readonly admittedAt: Date;
-  }>`
-    select school_id as school, notebook_id as notebook, admitted_at as "admittedAt"
-    from school_access where account_id = ${account.id}
-    order by admitted_at, school_id
-  `;
-
   const agents = yield* sql<{ readonly id: string; readonly userAgent: string | null }>`
     select id, "userAgent" from auth_session where "userId" = ${account.id}
   `;
@@ -99,10 +174,7 @@ export const of = Effect.fn("AccountReport.of")(function* (account: AccountLooku
     password: password !== undefined,
     lock: yield* Lockouts.find(account.id),
     deletion: yield* deletionOf(account.id),
-    schools: schools.map((row) => ({
-      ...row,
-      admittedAt: DateTime.fromDateUnsafe(row.admittedAt),
-    })),
+    schools: yield* schoolsOf(account.id),
     ways: yield* WaysIn.list(account.id, Option.none()),
     agents: new Map(agents.map(({ id, userAgent }) => [id, userAgent])),
     dropsEndedLinks: yield* KeyStore.dropsEndedLinks(account.id),
@@ -199,8 +271,14 @@ export const lines = (report: Report): ReadonlyArray<string> => {
     }),
     `schools   ${report.schools.length}`,
     ...report.schools.map(
-      ({ school, admittedAt, notebook }) =>
-        `  ${school}  admitted ${DateTime.formatIso(admittedAt)}  notebook ${notebook}`,
+      ({ school, admittedAt, notebook, exitOn }) =>
+        `  ${school}  admitted ${DateTime.formatIso(admittedAt)}  notebook ${notebook}${Option.match(
+          exitOn,
+          { onNone: () => "", onSome: (day) => `  exit, deletion ${DateText.numeric(day)}` },
+        )}`,
+    ),
+    ...Option.toArray(
+      Option.map(exitText(report.deletion, report.schools), (text) => `exit      ${text}`),
     ),
     `sessions  ${ways.devices.length}`,
     ...ways.devices.map(

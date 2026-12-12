@@ -35,6 +35,8 @@ const sentences = {
   "Enrollment.ClassRequired": "Wähl zuerst deine Klasse, dann deine Kurse.",
   "Enrollment.CourseNotOffered": "Dieser Kurs wird in diesem Halbjahr nicht angeboten.",
   "Enrollment.TwoInOneGroup": "Von diesen Kursen kannst du nur einen wählen.",
+  "Enrollment.InvalidId":
+    "Diese Kurswahl nennt etwas, das es an deiner Schule nicht gibt. Aktualisiere die App.",
   "CourseHistory.TermOpen":
     "Dieses Halbjahr läuft noch. Seine Kurse änderst du im Profil unter „Profil & Kurse bearbeiten“.",
   "CourseHistory.KurswahlHeld":

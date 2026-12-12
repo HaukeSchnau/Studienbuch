@@ -18,8 +18,9 @@ const light = {
   accent: "#097D00",
   onAccent: "#FFFFFF",
   accentTint: "#EEF5ED",
-  // Button blue for links and secondary buttons (D50).
-  action: "#2A6FC7",
+  // Button blue for links and secondary buttons (D50), a shade under legacy's #2A6FC7 so a link
+  // reads 4.5:1 on the warning tint of a banner too.
+  action: "#2869C0",
   onAction: "#FFFFFF",
   // Legacy accentDesaturated: pale blue panels behind ink.
   actionTint: "#EBF1F9",

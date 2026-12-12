@@ -205,16 +205,21 @@ const remove = Effect.fn("LockoutsCommand.remove")(function* (options: {
 const locked = Effect.fn("LockoutsCommand.locked")(function* () {
   const lockouts = yield* Lockouts.list();
 
-  // The 13-month sweep deletes a locked account too, so a forgotten lock shows its day here.
+  // A school's exit deletes a locked account too, and a lock holds the 13-month day only while it
+  // stands, so a forgotten lock shows both days here.
   const lines = yield* Effect.forEach(
     lockouts,
     (lockout) =>
-      Effect.map(AccountReport.deletionOf(lockout.account), (deletion) =>
-        [
+      Effect.gen(function* () {
+        const deletion = yield* AccountReport.deletionOf(lockout.account);
+        const schools = yield* AccountReport.schoolsOf(lockout.account);
+
+        return [
           `${lockout.account}  ${AccountReport.lockText(lockout)}`,
           ...Option.toArray(Option.map(deletion, AccountReport.deletionText)),
-        ].join(", "),
-      ),
+          ...Option.toArray(AccountReport.exitText(deletion, schools)),
+        ].join(", ");
+      }),
     { concurrency: 1 },
   );
 

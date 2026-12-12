@@ -110,9 +110,10 @@ export class MoreUnsent extends Schema.TaggedError<MoreUnsent, { readonly brand:
 ) {}
 
 /**
- * The device's running engines. An account's engine starts at its first use and runs until
- * sign-out stops it, because its database may be open only once, and only a closed one can be
- * deleted. It keeps its data where the account's session chose at sign-in.
+ * The device's running engines. An account's engine starts with the device when it holds the
+ * account's session, or else at its first use, and runs until sign-out stops it, because its
+ * database may be open only once, and only a closed one can be deleted. It keeps its data where
+ * the account's session chose at sign-in.
  */
 export class Engines extends Context.Service<
   Engines,
@@ -206,7 +207,7 @@ export const engines = Layer.effect(Engines)(
       ),
     );
 
-    return Engines.of({
+    const engines = Engines.of({
       context: (accountId) =>
         turns.withPermit(
           Effect.gen(function* () {
@@ -320,6 +321,20 @@ export const engines = Layer.effect(Engines)(
       keep: (session) =>
         turns.withPermit(Effect.andThen(Effect.provide(Layers.finishSignOuts, leftovers), session)),
     });
+
+    // Every first screen of a signed-in start asks for the engine, so it starts with the device
+    // instead of once they render. A failure is theirs to show: they ask again.
+    yield* sessions.current.pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.void,
+          onSome: ({ accountId }) => Effect.ignore(engines.context(accountId)),
+        }),
+      ),
+      Effect.forkScoped,
+    );
+
+    return engines;
   }),
 ).pipe(Layer.provide(AuthApi.layer));
 

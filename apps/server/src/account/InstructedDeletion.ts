@@ -1,20 +1,17 @@
 /**
- * "Konto löschen" from the console on the school's instruction (`accounts delete`), for a student
- * who can't sign in, as during a lock. The school checks the student's identity (Art. 12(6)). The
- * record keeps the instruction's reference, the time and the operator, never the account.
+ * A school's instruction to delete a student's data (`accounts delete`), for one who can't sign in,
+ * as during a lock. The school checks identity (Art. 12(6)), and covers its own part only (legal,
+ * 12.12.). The record keeps the instruction's reference, the school, the time and the operator,
+ * never the account.
  */
 import { School } from "@stu/core";
 import * as CliError from "effect/cli/CliError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as PubSub from "effect/PubSub";
-import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { Sessions } from "../auth/Sessions.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
-import { Jobs } from "../infra/jobs/Jobs.ts";
 import { SchoolExit } from "../school/SchoolExit.ts";
 import { AccountLookup } from "./AccountLookup.ts";
 import { Deletion } from "./Deletion.ts";
@@ -44,70 +41,72 @@ export interface Instruction {
 }
 
 /**
- * Deletes the account as "Konto löschen" does and records `instruction` in its transaction, under
- * the account's lock, so a record exists exactly when the deletion committed. The console serves
- * no device, so ended sessions reach the serving processes by `NOTIFY`. A gone account is unknown.
+ * Deletes the account's part at the school, and the whole account when it was its last school
+ * (`Deletion.atSchool`), and records `instruction` in that transaction, so a record exists exactly
+ * when the deletion committed. Answers whether the account went, and how many sessions that ended.
+ * A gone account is unknown, and a school it isn't at refused.
  */
 export const run = Effect.fn("InstructedDeletion.run")(function* (
   account: string,
+  school: School.Id,
   instruction: Instruction,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
   yield* refuseDemo(account);
 
-  const ended = yield* PubSub.unbounded<string>();
-  const heard = yield* PubSub.subscribe(ended);
-  const recorded = yield* Ref.make(false);
+  const record = sql`
+    insert into instructed_deletion (instruction, school_id, by)
+    values (${instruction.reference}, ${school}, ${instruction.by})
+  `;
 
-  // `Deletion.run` runs it under the account's lock, and only while the account is still there.
-  const record = Effect.andThen(
-    sql`
-      insert into instructed_deletion (instruction, by)
-      values (${instruction.reference}, ${instruction.by})
-    `,
-    Ref.set(recorded, true),
-  );
+  const deleted = yield* Deletion.atSchool(account, school, record);
 
-  yield* Deletion.run(account, record).pipe(Effect.provideService(Deletion.Ended, ended));
-
-  const sessions = yield* PubSub.takeUpTo(heard, Number.POSITIVE_INFINITY);
-  // The deletion committed, so a failed announcement leaves the sessions to their next check.
-  yield* Sessions.notify(sessions).pipe(
-    Effect.catchCause((cause) =>
-      Effect.logWarning("A deletion's ended sessions weren't announced").pipe(
-        Effect.annotateLogs({ sessions: sessions.length, failure: Jobs.failureTag(cause) }),
-      ),
-    ),
-  );
-
-  if (!(yield* Ref.get(recorded))) {
+  if (Option.isNone(deleted)) {
     return yield* AccountLookup.UnknownAccount.make({ account: Option.some(account) });
   }
 
-  return { sessions: sessions.length };
-}, Effect.scoped);
+  return deleted.value;
+});
+
+/** Whether a deletion on the school's instruction is on record, which the letter names. */
+export const recordedFor = Effect.fn("InstructedDeletion.recordedFor")(function* (
+  school: School.Id,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [found] = yield* sql`select 1 from instructed_deletion where school_id = ${school} limit 1`;
+
+  return found !== undefined;
+});
 
 /**
- * Deletes the records whose six years are over at `now`: kept through the end of the sixth year
- * after the deletion's, by Germany's calendar, as the Löschbestätigung keeps its own. Answers how
- * many went.
+ * Deletes the records whose six years are over at `now`, as the Löschbestätigung keeps its own
+ * (`SchoolExit.keptThrough`). Answers how many went.
  */
 export const forget = Effect.fn("InstructedDeletion.forget")(function* (now: DateTime.Utc) {
   const sql = yield* SqlClient.SqlClient;
   const year = School.today(undefined, DateTime.toEpochMillis(now)).year;
 
+  // `exact` is the key's instant to the microsecond, which a `Date` cuts to the millisecond.
+  const past = (yield* sql<{
+    readonly instruction: string;
+    readonly at: Date;
+    readonly exact: string;
+  }>`
+    select instruction, at, at::text as exact from instructed_deletion
+  `).filter(({ at }) => SchoolExit.keptThrough(at) < year);
+
+  if (past.length === 0) return 0;
+
   const gone = yield* sql`
     delete from instructed_deletion
-    where extract(year from at at time zone ${School.defaultTimeZone}) + ${SchoolExit.recordYears} < ${year}
+    where ${sql.or(past.map(({ instruction, exact }) => sql`(instruction = ${instruction} and at = ${exact}::timestamptz)`))}
     returning 1
   `;
 
-  if (gone.length > 0) {
-    yield* Effect.logInfo("Deleted the records of instructed deletions past their retention").pipe(
-      Effect.annotateLogs({ records: gone.length }),
-    );
-  }
+  yield* Effect.logInfo("Deleted the records of instructed deletions past their retention").pipe(
+    Effect.annotateLogs({ records: gone.length }),
+  );
 
   return gone.length;
 });
