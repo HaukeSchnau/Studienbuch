@@ -58,27 +58,36 @@ export const naive = Effect.fn("ImportTesting.naive")(function* (
   return { result, log: yield* log };
 });
 
+/** The live clock moved to `instant`: it reads the invented school's dates and sleeps in real time. */
+const moved = (live: Clock.Clock, instant: DateTime.Utc): Clock.Clock => {
+  const offset = DateTime.toEpochMillis(instant) - live.currentTimeMillisUnsafe();
+  const millis = () => live.currentTimeMillisUnsafe() + offset;
+  const nanos = () => live.currentTimeNanosUnsafe() + BigInt(offset) * 1_000_000n;
+
+  return {
+    currentTimeMillisUnsafe: millis,
+    currentTimeMillis: Effect.sync(millis),
+    currentTimeNanosUnsafe: nanos,
+    currentTimeNanos: Effect.sync(nanos),
+    monotonicTimeNanosUnsafe: () => live.monotonicTimeNanosUnsafe(),
+    monotonicTimeNanos: live.monotonicTimeNanos,
+    sleep: (duration) => live.sleep(duration),
+  };
+};
+
 /**
- * Runs `effect` on the live clock moved to `at`, so it sees the invented school's dates and still
- * sleeps in real time. A `TestClock` set that far ahead hangs the Postgres test layer.
+ * Runs `effect` on the live clock moved to `instant`. A `TestClock` set that far ahead hangs the
+ * Postgres test layer.
  */
 export const at =
   (instant: DateTime.Utc) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Clock.clockWith((live) => {
-      const offset = DateTime.toEpochMillis(instant) - live.currentTimeMillisUnsafe();
-      const millis = () => live.currentTimeMillisUnsafe() + offset;
-      const nanos = () => live.currentTimeNanosUnsafe() + BigInt(offset) * 1_000_000n;
+    Clock.clockWith((live) => Effect.provideService(effect, Clock.Clock, moved(live, instant)));
 
-      const moved: Clock.Clock = {
-        currentTimeMillisUnsafe: millis,
-        currentTimeMillis: Effect.sync(millis),
-        currentTimeNanosUnsafe: nanos,
-        currentTimeNanos: Effect.sync(nanos),
-        monotonicTimeNanosUnsafe: () => live.monotonicTimeNanosUnsafe(),
-        monotonicTimeNanos: live.monotonicTimeNanos,
-        sleep: (duration) => live.sleep(duration),
-      };
-
-      return Effect.provideService(effect, Clock.Clock, moved);
-    });
+/**
+ * The live clock from `morning` on, for a test layer that runs without test services. A read
+ * outside `at` then still answers as of the invented school's day, never the real one.
+ */
+export const clock = Layer.effect(Clock.Clock)(
+  Clock.clockWith((live) => Effect.succeed(moved(live, morning))),
+);

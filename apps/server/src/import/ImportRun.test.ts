@@ -406,11 +406,14 @@ const yearsAndTerms = (school: string) =>
     `,
   ).pipe(Effect.map((rows) => rows.map(({ line }) => line)));
 
+/** The live clock from the invented school's morning, moved for each run (`ImportTesting.at`). */
+const database = Pull.layer(Studienbuch.schema.contract).pipe(
+  Layer.provideMerge(SchoolTesting.database),
+  Layer.merge(ImportTesting.clock),
+);
+
 describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => {
-  // The live clock, moved to the invented school's dates for each run (`ImportTesting.at`).
-  layer(Pull.layer(Studienbuch.schema.contract).pipe(Layer.provideMerge(SchoolTesting.database)), {
-    excludeTestServices: true,
-  })((it) => {
+  layer(database, { excludeTestServices: true })((it) => {
     it.effect(
       "publishes a snapshot, and the same snapshot again writes only the Stand's step",
       () =>
@@ -870,7 +873,7 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         yield* runAt(morning, options(school));
         yield* SchoolTesting.account("lena-replanned");
         const { notebook } = yield* Access.admit("lena-replanned", school, Option.none());
-        const offered = yield* ImportTesting.at(morning)(Schools.offered(school, 11));
+        const offered = yield* Schools.offered(school, 11);
         const choice = Option.getOrThrow(offered);
         yield* Access.enroll(notebook, choice);
 
@@ -895,13 +898,14 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
             daytime.report.rows.Course?.written,
             daytime.report.rows.CourseOffering?.written,
           ],
-          choice: choice.courseIds.length,
+          // Asked on the layer's clock, the choice is the invented school's term, whatever the day.
+          choice: [choice.termId, choice.courseIds.length],
           kept: Exit.isSuccess(kept),
           coveredUntil: Option.map(status, ({ coveredUntil }) => CivilTime.format(coveredUntil)),
         }).toEqual({
           daytime: ["Published", 1],
           courses: [0, 0],
-          choice: 6,
+          choice: ["2026-1", 6],
           kept: true,
           // The daytime run covers nothing past the day it couldn't attribute an entry of, and
           // the days the nightly run covered still stand.
@@ -1391,7 +1395,7 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         yield* runAt(morning, options(school, { source }));
         yield* SchoolTesting.account("lena-offline");
         const { notebook } = yield* Access.admit("lena-offline", school, Option.none());
-        const offered = yield* ImportTesting.at(morning)(Schools.offered(school, 11));
+        const offered = yield* Schools.offered(school, 11);
         yield* Access.enroll(notebook, Option.getOrThrow(offered));
 
         const first = yield* pullOnce("lena-offline", []);
