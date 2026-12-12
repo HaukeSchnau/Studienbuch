@@ -86,7 +86,7 @@ export const today = Atom.family((accountId: string) =>
   ),
 );
 
-export interface Status {
+export interface Status extends Offline.Shown {
   /**
    * The device doesn't hold the notebook's key: it is `Locked`, `Offline` or `NotHere`, or its status
    * failed (`NotebookKeys.unlocked`).
@@ -97,21 +97,14 @@ export interface Status {
    * list would say there is nothing, so the screens show none.
    */
   readonly readable: boolean;
-  /** The engine has no connection (`Offline.shown`), whether or not the session has ended. */
-  readonly disconnected: boolean;
-  /**
-   * `Some` with the changes that wait for the server while the device has no connection. Not while
-   * the session has ended, which the account's notice says instead.
-   */
-  readonly offline: Option.Option<{ readonly waiting: number }>;
 }
 
-/** Whether the engine is offline (`Offline.shown`), and how many changes wait for the server. */
+/** The engine's connection (`Offline.Engine`). */
 const connection = Atom.family((accountId: string) =>
   runtime(accountId).atom(
     Stream.unwrap(
       Effect.map(SyncClient.Service, (sync) =>
-        Stream.zipLatest(
+        Stream.zipLatestAll(
           Offline.shown(
             sync.status.changes.pipe(Stream.map((status) => status.connection !== "online")),
           ),
@@ -119,6 +112,16 @@ const connection = Atom.family((accountId: string) =>
             Stream.map((status) => status.waiting),
             Stream.changes,
           ),
+          sync.status.changes.pipe(
+            Stream.map((status) => Option.isSome(status.updateRequired)),
+            Stream.changes,
+          ),
+        ).pipe(
+          Stream.map(([offline, waiting, updateRequired]): Offline.Engine => ({
+            offline,
+            waiting,
+            updateRequired,
+          })),
         ),
       ),
     ),
@@ -142,20 +145,27 @@ export const useRefresh = (accountId: string) => {
 /** The notebook's key and the connection of the account's device. */
 export const status = Atom.family((accountId: string) =>
   Atom.make((get): Status => {
-    const disconnected = Option.filter(
-      AsyncResult.value(get(connection(accountId))),
-      ([offline]) => offline,
-    );
-
-    const ended = Account.access(get(AccountState.current)) === "ended";
-
     const unlocked = NotebookKeys.unlocked(get(KeysState.status(accountId)));
 
     return {
       locked: Option.contains(unlocked, false),
       readable: Option.contains(unlocked, true),
-      disconnected: Option.isSome(disconnected),
-      offline: ended ? Option.none() : Option.map(disconnected, ([, waiting]) => ({ waiting })),
+      ...Offline.read(
+        AsyncResult.value(get(connection(accountId))),
+        Account.access(get(AccountState.current)) === "ended",
+      ),
     };
   }),
+);
+
+/**
+ * `Some` with the changes that wait while the server needs a newer app, for the signed-in account.
+ * The engine keeps this until the app starts again, so a newer build or update clears it then.
+ */
+export const updateRequired = Atom.make((get) =>
+  get(AccountState.current).pipe(
+    AsyncResult.value,
+    Option.flatten,
+    Option.flatMap(({ accountId }) => get(status(accountId)).updateRequired),
+  ),
 );
