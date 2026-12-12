@@ -312,87 +312,147 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit on PostgreSQL 18", () =>
       );
 
       it.effect(
-        "a deletion's record and its hand-overs stay through the sixth year after it by Germany's calendar, and an exit not yet deleted always stays",
+        "an export's record stays through the sixth year after its run and a deletion's through the sixth after the deletion, by Germany's calendar, and nothing of an exit still deleting goes",
         () =>
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
 
-            const exit = (school: string, deletedAt: string | null) =>
-              Effect.andThen(
-                sql`
-                  insert into school_exit (school_id, choice, instructed_on, ends_on, recorded_by,
-                    recorded_at, deleting_since, deleted_at, deleted_by)
-                  values (${school}, 'delete', '2026-05-01', '2026-06-01', 'hauke',
-                    '2026-05-01T10:00:00Z', '2026-06-01T09:00:00Z', ${deletedAt},
-                    ${deletedAt === null ? null : "hauke"})
-                `,
-                sql`
-                  insert into account_handover (school_id, at, by, sha256)
-                  values (${school}, '2026-05-15T10:00:00Z', 'hauke', 'a hash')
-                `,
-              );
+            // An exit row; deletingSince and deletedAt null for a running exit.
+            const exit = (school: string, deletingSince: string | null, deletedAt: string | null) =>
+              sql`
+                insert into school_exit (school_id, choice, instructed_on, ends_on, recorded_by,
+                  recorded_at, deleting_since, deleted_at, deleted_by)
+                values (${school}, 'delete', '2025-05-01', '2025-06-01', 'hauke',
+                  '2025-05-01T10:00:00Z', ${deletingSince}, ${deletedAt},
+                  ${deletedAt === null ? null : "hauke"})
+              `;
 
-            // Deleted in 2026; on 1 January 2027 in Germany, still 2026 in UTC; and still deleting.
-            yield* exit("records-2026", "2026-06-01T10:00:00Z");
-            yield* exit("records-2027", "2026-12-31T23:30:00Z");
-            yield* exit("records-deleting", null);
+            const handover = (school: string, at: string) =>
+              sql`
+                insert into account_handover (school_id, at, by, sha256)
+                values (${school}, ${at}, 'hauke', 'a hash')
+              `;
+
+            // Deleted in 2026, with exports from 2025 and 2026.
+            yield* exit("records-deleted", "2026-06-01T09:00:00Z", "2026-06-01T10:00:00Z");
+            yield* handover("records-deleted", "2025-05-15T10:00:00Z");
+            yield* handover("records-deleted", "2026-05-15T10:00:00Z");
+            // Exported and deleted at 00:30 and 00:45 on 1 January 2027 in Germany, still 2026 in UTC.
+            yield* exit("records-new-year", "2026-12-31T23:40:00Z", "2026-12-31T23:45:00Z");
+            yield* handover("records-new-year", "2026-12-31T23:30:00Z");
+            // Cancelled, so no exit row is left.
+            yield* handover("records-cancelled", "2026-05-15T10:00:00Z");
+            yield* exit("records-running", null, null);
+            yield* handover("records-running", "2026-05-15T10:00:00Z");
+            yield* exit("records-deleting", "2026-06-01T09:00:00Z", null);
+            yield* handover("records-deleting", "2025-05-15T10:00:00Z");
 
             const left = Effect.map(
               sql<{ readonly line: string }>`
                 select 'exit ' || school_id as line from school_exit
                 where school_id like 'records-%'
                 union all
-                select 'handover ' || school_id from account_handover
+                select 'handover ' || school_id || ' ' || extract(year from at at time zone 'UTC')
+                from account_handover
                 where school_id like 'records-%'
                 order by line
               `,
               (rows) => rows.map(({ line }) => line),
             );
 
-            // 23:59:59 on 31 December 2032 in Germany, then midnight.
-            const lastDay = yield* SchoolExit.forgetRecords(
-              DateTime.makeUnsafe("2032-12-31T22:59:59Z"),
-            );
+            // 23:59:59 on 31 December in Germany, then midnight.
+            const sweep = (year: number) =>
+              Effect.gen(function* () {
+                const lastDay = yield* SchoolExit.forgetRecords(
+                  DateTime.makeUnsafe(`${year}-12-31T22:59:59Z`),
+                );
 
-            const onLastDay = yield* left;
+                const onLastDay = yield* left;
 
-            const nextDay = yield* SchoolExit.forgetRecords(
-              DateTime.makeUnsafe("2032-12-31T23:00:00Z"),
-            );
+                const nextDay = yield* SchoolExit.forgetRecords(
+                  DateTime.makeUnsafe(`${year}-12-31T23:00:00Z`),
+                );
 
-            const onNextDay = yield* left;
+                return { lastDay, onLastDay, nextDay, onNextDay: yield* left };
+              });
 
-            const later = yield* SchoolExit.forgetRecords(
-              DateTime.makeUnsafe("2040-01-01T12:00:00Z"),
-            );
+            const kept = [
+              "exit records-deleting",
+              "exit records-running",
+              "handover records-deleting 2025",
+            ];
 
             expect({
-              lastDay,
-              onLastDay,
-              nextDay,
-              onNextDay,
-              later,
-              atLast: yield* left,
+              in2031: yield* sweep(2031),
+              in2032: yield* sweep(2032),
+              in2033: yield* sweep(2033),
+              later: yield* SchoolExit.forgetRecords(DateTime.makeUnsafe("2040-01-01T12:00:00Z")),
             }).toEqual({
-              lastDay: { exits: 0, handovers: 0 },
-              onLastDay: [
-                "exit records-2026",
-                "exit records-2027",
-                "exit records-deleting",
-                "handover records-2026",
-                "handover records-2027",
-                "handover records-deleting",
-              ],
-              nextDay: { exits: 1, handovers: 1 },
-              onNextDay: [
-                "exit records-2027",
-                "exit records-deleting",
-                "handover records-2027",
-                "handover records-deleting",
-              ],
-              later: { exits: 1, handovers: 1 },
-              atLast: ["exit records-deleting", "handover records-deleting"],
+              in2031: {
+                lastDay: { exits: 0, handovers: 0 },
+                onLastDay: [
+                  "exit records-deleted",
+                  "exit records-deleting",
+                  "exit records-new-year",
+                  "exit records-running",
+                  "handover records-cancelled 2026",
+                  "handover records-deleted 2025",
+                  "handover records-deleted 2026",
+                  "handover records-deleting 2025",
+                  "handover records-new-year 2026",
+                  "handover records-running 2026",
+                ],
+                nextDay: { exits: 0, handovers: 1 },
+                onNextDay: [
+                  "exit records-deleted",
+                  "exit records-deleting",
+                  "exit records-new-year",
+                  "exit records-running",
+                  "handover records-cancelled 2026",
+                  "handover records-deleted 2026",
+                  "handover records-deleting 2025",
+                  "handover records-new-year 2026",
+                  "handover records-running 2026",
+                ],
+              },
+              in2032: {
+                lastDay: { exits: 0, handovers: 0 },
+                onLastDay: [
+                  "exit records-deleted",
+                  "exit records-deleting",
+                  "exit records-new-year",
+                  "exit records-running",
+                  "handover records-cancelled 2026",
+                  "handover records-deleted 2026",
+                  "handover records-deleting 2025",
+                  "handover records-new-year 2026",
+                  "handover records-running 2026",
+                ],
+                nextDay: { exits: 1, handovers: 3 },
+                onNextDay: [
+                  "exit records-deleting",
+                  "exit records-new-year",
+                  "exit records-running",
+                  "handover records-deleting 2025",
+                  "handover records-new-year 2026",
+                ],
+              },
+              in2033: {
+                lastDay: { exits: 0, handovers: 0 },
+                onLastDay: [
+                  "exit records-deleting",
+                  "exit records-new-year",
+                  "exit records-running",
+                  "handover records-deleting 2025",
+                  "handover records-new-year 2026",
+                ],
+                nextDay: { exits: 1, handovers: 1 },
+                onNextDay: kept,
+              },
+              later: { exits: 0, handovers: 0 },
             });
+
+            expect(yield* left).toEqual(kept);
           }),
       );
     },

@@ -768,49 +768,62 @@ const lasting = { traces: 8, logs: 10, backups: 35 } as const;
 export const recordYears = 6;
 
 /**
- * The year through whose end the records of a deletion at `deletedAt` stay, by Germany's calendar,
- * as the letter promises them.
+ * The year through whose end a record made at `at` stays, by Germany's calendar: the copy of the
+ * Löschbestätigung from its deletion on, a run of the accounts export from that run on.
  */
-const keptThrough = (deletedAt: Date) =>
-  School.today(undefined, deletedAt.getTime()).year + recordYears;
+const keptThrough = (at: Date) => School.today(undefined, at.getTime()).year + recordYears;
 
 /**
- * Deletes the records of each deletion past the year {@link keptThrough} names at `now`: its
- * `school_exit` row and the accounts export's runs, which stop once the deletion starts. An exit
- * not yet deleted keeps its records. Answers how many rows went.
+ * Deletes each record past the year {@link keptThrough} names at `now`: a deleted school's
+ * `school_exit` row by its deletion, and each run of the accounts export by its own day, whether
+ * its exit was cancelled, still runs or ended in the deletion. Nothing of an exit still being
+ * deleted goes. Answers how many rows went.
  */
 export const forgetRecords = Effect.fn("SchoolExit.forgetRecords")(function* (now: DateTime.Utc) {
   const sql = yield* SqlClient.SqlClient;
   const year = School.today(undefined, DateTime.toEpochMillis(now)).year;
+  const past = ({ at }: { readonly at: Date }) => keptThrough(at) < year;
 
-  const deleted = yield* sql<{ readonly school: string; readonly deletedAt: Date }>`
-    select school_id as school, deleted_at as "deletedAt" from school_exit
-    where deleted_at is not null
+  const deleting = sql`
+    exists (
+      select 1 from school_exit e
+      where e.school_id = h.school_id and e.deleting_since is not null and e.deleted_at is null
+    )
   `;
 
-  const past = deleted
-    .filter(({ deletedAt }) => keptThrough(deletedAt) < year)
-    .map(({ school }) => school);
+  const exits = yield* sql<{ readonly school: string; readonly at: Date }>`
+    select school_id as school, deleted_at as at from school_exit where deleted_at is not null
+  `.pipe(Effect.map((rows) => rows.filter(past).map(({ school }) => school)));
 
-  if (past.length === 0) return { exits: 0, handovers: 0 };
+  // `at` is the key's millisecond instant, as `SchoolExport.handOverAccounts` writes it.
+  const handovers = yield* sql<{ readonly school: string; readonly at: Date }>`
+    select school_id as school, at from account_handover h where not ${deleting}
+  `.pipe(Effect.map((rows) => rows.filter(past)));
 
-  const counts = yield* sql.withTransaction(
-    Effect.gen(function* () {
-      const handovers = yield* sql`
-        delete from account_handover where school_id in ${sql.in(past)} returning 1
-      `;
+  if (exits.length === 0 && handovers.length === 0) return { exits: 0, handovers: 0 };
 
-      const exits = yield* sql`
-        delete from school_exit where school_id in ${sql.in(past)} and deleted_at is not null
-        returning 1
-      `;
+  const handed =
+    handovers.length === 0
+      ? []
+      : yield* sql`
+          delete from account_handover h
+          where ${sql.or(handovers.map(({ school, at }) => sql`(h.school_id = ${school} and h.at = ${at})`))}
+            and not ${deleting}
+          returning 1
+        `;
 
-      return { exits: exits.length, handovers: handovers.length };
-    }),
-  );
+  const exited =
+    exits.length === 0
+      ? []
+      : yield* sql`
+          delete from school_exit where school_id in ${sql.in(exits)} and deleted_at is not null
+          returning 1
+        `;
 
-  yield* Effect.logInfo("Deleted the records of school deletions past their retention").pipe(
-    Effect.annotateLogs({ schools: past, ...counts }),
+  const counts = { exits: exited.length, handovers: handed.length };
+
+  yield* Effect.logInfo("Deleted the exit and export records past their retention").pipe(
+    Effect.annotateLogs(counts),
   );
 
   return counts;

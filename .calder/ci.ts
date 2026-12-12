@@ -11,7 +11,7 @@ import {
   Task,
   cmd,
 } from "@calder-ci/core";
-import { Alchemy, Environments, Expo, Pnpm, Vitest } from "@calder-ci/std";
+import { Environments, Expo, Pnpm, Vitest } from "@calder-ci/std";
 import { Effect, Option, Schema } from "effect";
 import { flake } from "./flake.ts";
 
@@ -639,34 +639,28 @@ const reconcilePreviews = Task.make("reconcile-previews", {
   ].join("\n")}`,
 });
 
-const artifacts = { CALDER_BUNDLE: bundle, CALDER_NODE: node };
-const readiness = (outputs: Schema.Schema.Type<typeof stack.outputs.schema>) => outputs.readiness;
-
-// Beta's deploy, by hand rather than in `environments`, because only it gets the signed updates.
-const beta = Environments.deploy(
-  { stack, artifacts: { ...artifacts, CALDER_UPDATES: signUpdates.outputs.updates }, readiness },
-  "beta",
-  { after: checks },
-);
-
 export default Environments.project({
   stack,
   checks,
-  artifacts,
-  readiness,
+  artifacts: { CALDER_BUNDLE: bundle, CALDER_NODE: node },
+  readiness: (outputs) => outputs.readiness,
   // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
   // stack exits with the skip code (`noPreviewCode` in deploy/alchemy.run.ts) when six previews run
   // or the pull request changes nothing a preview deploys, and the run passes without it (ADR 0033).
   previews: { url: (_pr, outputs) => outputs.url, after: [serverSmoke], skipCode: 75, then: e2e },
-  environments: {},
+  environments: {
+    beta: {
+      on: { push: "main" },
+      after: checks,
+      artifacts: { CALDER_UPDATES: signUpdates.outputs.updates },
+      then: storeBuilds,
+    },
+  },
   nightly,
   // The corpus gate runs on pushes to main and every night, not on pull requests, where it held a
   // run's critical path and one of srv-2's task slots for 12 to 27 minutes (Hauke, 10.12.). Pull
   // requests measure the synthetic school, which needs no secret.
   rules: [
-    On.push("main", [beta.deployed, beta.last, ...storeBuilds(beta.last)]),
-    // The plan `environments` would add for beta, so a pull request whose deploy can't work fails.
-    On.preview([Alchemy.plan(stack, { stage: "beta", artifacts })]),
     On.pullRequest([pnpmDeps, importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
     On.schedule(nightly, { reuse: "none" }, [
       importEval,

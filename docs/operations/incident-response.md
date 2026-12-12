@@ -312,6 +312,20 @@ Each lever writes to production and needs the Geschäftsführer's go.
   - A lock doesn't stop the 13-month deletion of an inactive account, and pending device wipes
     still happen. `accounts locked` and `accounts show` print the day, so a forgotten lock shows
     up long before it.
+- **Delete an account on its school's instruction**, for a student who can't use "Konto löschen"
+  because they can't sign in, as during a lock: `accounts delete --account <id> --instruction
+  <reference> --by <you>`, first without `--confirm`, which prints the account's schools and
+  counts, then with it. [An Art. 17 request through the school](#an-art-17-request-through-the-school)
+  says what to check first.
+  - It deletes the account as "Konto löschen" does, also while it is locked, and refuses a demo
+    account. Its live sessions end within seconds, and each of those devices wipes its entries and
+    unsent changes when it connects again. Devices that a lock or `sessions end` signed out keep
+    their copy, as after "Konto löschen".
+  - `instructed_deletion` keeps the reference, the time and `--by`, not the account, which the
+    school's instruction names. The hourly `retention` job deletes the record on 1 January of the
+    seventh year after the deletion, by Germany's calendar.
+  - A restore to a backup from before the deletion brings the account back. After a restore, run
+    the deletions again from the instructions filed within the backups' 35 days.
 - **Rotate `AUTH_SECRET`** only when the secret itself may have leaked. It ends every session,
   because every bearer token carries its signature: each device signs in again, and codes already
   mailed stop working. The old secret keeps one job for 90 days: it still tells a device whose
@@ -344,6 +358,30 @@ Each lever writes to production and needs the Geschäftsführer's go.
     after another device of the account renewed the key (after a removal, a new card or a password
     change) unlocks once more with the Notfallkarte or a passkey (ADR 0036). An app without the
     update of 12.12.2026 sends nothing again and asks after every such renewal until it updates.
+
+## An Art. 17 request through the school
+
+A student who can sign in deletes their account under Profil, "Konto löschen". One who can't, for
+example because the account is locked, asks their school. The school is the controller: it checks
+who asks, in person (Art. 12(6)), and instructs Urbs, which helps it answer within a month
+(Art. 12(3), Art. 28(3)(e)). Urbs never checks identity itself and deletes only on the instruction.
+
+1. The instruction comes in Textform from the school's contact in its AVV's Anlage 3. It names the
+   account by the id that the student's device shows under Profil, Diagnose ("Konto-ID"), which
+   the locked message links to. File it; its date and file number are the reference
+   `--instruction` records. Don't ask for a name or an address, and record none.
+2. The id must come from the student's own device, where Profil shows the student's name. A shared
+   device can hold another student's ended session, and its Diagnose shows that account's id.
+3. Run `accounts delete --account <id> --instruction <reference> --by <you>` without `--confirm`,
+   and check that the instructing school is among the account's schools. If it isn't, or the id
+   is unknown, ask the school again and delete nothing. The command deletes the notebooks at
+   every school it lists, and each school is the controller of its own, so with more than one,
+   delete only once each of them has instructed; record their references in one `--instruction`.
+4. Run it again with `--confirm`. Tell the school's contact that the account is deleted, by the
+   channel [Who is told](#who-is-told-by-when) names, and what stays: ids in logs until they rotate
+   out after 10 days, backups until they expire after 35, and the copy on each device the account
+   was signed out on, which after a lock is every device. The student removes those by deleting
+   the app, or in a browser the site's data.
 
 ## Evidence without plaintext
 
