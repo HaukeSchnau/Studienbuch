@@ -32,7 +32,7 @@ export function LessonSheetScreen() {
 
 function AccountLesson({ accountId, id }: { readonly accountId: string; readonly id: string }) {
   const router = useRouter();
-  const sheet = useAtomValue(LessonState.sheet(accountId)(id));
+  const sheet = useAtomValue(LessonState.sheet({ accountId, id }));
   const toggle = useAtomSet(HomeworkState.setDone(accountId));
   const close = () => Navigate.back(router, "/");
 

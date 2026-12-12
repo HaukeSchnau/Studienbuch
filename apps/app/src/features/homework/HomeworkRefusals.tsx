@@ -105,7 +105,7 @@ function Card({
   readonly onDismiss: () => void;
   readonly announce: boolean;
 }) {
-  const [tried, run] = useAtom(HomeworkState.retry(accountId)(card));
+  const [tried, run] = useAtom(HomeworkState.retry({ accountId, card: card }));
 
   // Gone while a retry runs, so one refused again shows and reads anew.
   const failed = AsyncResult.error(tried).pipe(
