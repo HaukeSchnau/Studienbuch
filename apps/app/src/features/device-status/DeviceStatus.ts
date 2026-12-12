@@ -1,6 +1,6 @@
 import { useAtom } from "@effect/atom-react";
-import { CivilTime, Notebook, School } from "@stu/core";
-import { DeviceDatabase, DeviceSchema, SyncClient, SyncQuery } from "@stu/sync/client";
+import { CivilTime, School } from "@stu/core";
+import { SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Clock from "effect/Clock";
 import * as Cron from "effect/Cron";
 import * as Effect from "effect/Effect";
@@ -11,11 +11,11 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
-import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
+import { NotebookSchool } from "./NotebookSchool.ts";
 import { Offline } from "./Offline.ts";
 
 // What every screen of the account shows around its content: today at the school, whether the
@@ -34,27 +34,8 @@ const clock = Atom.make(
   ),
 );
 
-const decode = {
-  notebook: DeviceSchema.decodeView(Notebook.Row),
-  school: DeviceSchema.decodeView(School.Row),
-};
-
-/** The row of the notebook's school, which holds its time zone. */
-const readSchool = Effect.fn("DeviceStatus.readSchool")(function* () {
-  const db = yield* DeviceDatabase.make;
-  const [notebook] = yield* Effect.flatMap(db.select().from(Device.Notebook), decode.notebook);
-  const schools = yield* Effect.flatMap(db.select().from(Device.School), decode.school);
-
-  return Option.fromNullishOr(schools.find((row) => row.space === notebook?.schoolId));
-});
-
-const schoolQuery = SyncQuery.read({
-  tables: [Notebook.Row, School.Row],
-  run: () => readSchool().pipe(Effect.catchTags({ SchemaError: Effect.die })),
-});
-
 const school = Atom.family((accountId: string) =>
-  SyncQuery.family(runtime(accountId), schoolQuery)(),
+  SyncQuery.family(runtime(accountId), NotebookSchool.query)(),
 );
 
 /**
@@ -68,7 +49,11 @@ export const now = Atom.family((accountId: string) =>
 
     if (AsyncResult.isInitial(held)) return Option.none();
 
-    const row = held.pipe(AsyncResult.value, Option.flatten, Option.getOrUndefined);
+    const row = held.pipe(
+      AsyncResult.value,
+      Option.flatMap((value) => value.school),
+      Option.getOrUndefined,
+    );
 
     return Option.map(AsyncResult.value(get(clock)), (at) => School.now(row, at));
   }),
@@ -82,6 +67,19 @@ export const today = Atom.family((accountId: string) =>
   Atom.make((get) => Option.map(get(now(accountId)), (current) => current.date)).pipe(
     Atom.withEquality(
       Option.makeEquivalence<CivilTime.PlainDate>((a, b) => CivilTime.order(a, b) === 0),
+    ),
+  ),
+);
+
+/**
+ * The day Studienbuch ends at the account's school (`NotebookSchool.Held`), `None` until the device
+ * has looked for it and while the school hasn't given notice.
+ */
+export const endsOn = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    get(school(accountId)).pipe(
+      AsyncResult.value,
+      Option.flatMap((held) => held.endsOn),
     ),
   ),
 );

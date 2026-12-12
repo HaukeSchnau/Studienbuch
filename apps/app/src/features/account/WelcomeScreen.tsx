@@ -22,11 +22,19 @@ import { Steps } from "./Steps.ts";
 import { TypedCode } from "./TypedCode.ts";
 
 /**
- * What the start says after this device was removed: by another device ("Gerät entfernen") or by
- * the operator's `accounts remove`. The server records both as `deviceRemoved`, so it names neither.
+ * What the start says after this device wiped the account it held (`AccountState.Wipe`). The
+ * server records a removal by another device and by the operator's `accounts remove` both as
+ * `deviceRemoved`, and a deletion by the student, by the operator and at the school's end as
+ * `accountDeleted`, so neither sentence names who did it.
  */
-const removedSentence =
-  "Dieses Gerät wurde aus deinem Konto entfernt, und was dein Konto hier gespeichert hatte, ist gelöscht. War das ein Versehen, melde dich wieder an und öffne dein Notizbuch mit deinem Passkey oder deiner Notfallkarte.";
+const wipedSentence: Record<AccountState.Wipe, string> = {
+  deviceRemoved:
+    "Dieses Gerät wurde aus deinem Konto entfernt, und was dein Konto hier gespeichert hatte, ist gelöscht. War das ein Versehen, melde dich wieder an und öffne dein Notizbuch mit deinem Passkey oder deiner Notfallkarte.",
+  accountDeleted:
+    "Dein Konto wurde gelöscht, und was es hier gespeichert hatte, ist ebenfalls gelöscht.",
+  schoolEnded:
+    "Studienbuch ist an deiner Schule beendet. Darum wurde dein Konto gelöscht, und was es hier gespeichert hatte, ist ebenfalls gelöscht.",
+};
 
 /**
  * "Willkommen!": the access code from the school, the old web's first step. A whole code earns a
@@ -46,7 +54,7 @@ export function WelcomeScreen() {
   const code = useAccessCode(typed, forgetResult);
   const complete = Access.isCode(code.value);
   const reason = reasonOf(result);
-  const removed = useAtomValue(AccountState.removed);
+  const wiped = useAtomValue(AccountState.wiped);
 
   const submit = async () => {
     if (!complete || redeeming()) return;
@@ -68,7 +76,10 @@ export function WelcomeScreen() {
     <>
       <AuthHeading>Willkommen!</AuthHeading>
       <Lead>Gib den Zugangscode ein, den du von deiner Schule bekommen hast.</Lead>
-      {removed ? <ProblemBox>{removedSentence}</ProblemBox> : null}
+      {Option.match(wiped, {
+        onNone: () => null,
+        onSome: (why) => <ProblemBox>{wipedSentence[why]}</ProblemBox>,
+      })}
       <Form>
         <Field
           pill
