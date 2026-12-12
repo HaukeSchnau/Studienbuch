@@ -4,8 +4,7 @@
  * Schema and counts of what only its students read. It is a plain ZIP: the runbook encrypts it on
  * the operator's own machine, and the server holds no crypto for it.
  */
-import { type Enrollment, Notebook, type School, Studienbuch } from "@stu/core";
-import { Evolution, type Sync } from "@stu/sync";
+import { ExportFormat, Notebook, type School, Studienbuch } from "@stu/core";
 import * as Arr from "effect/Array";
 import * as CliError from "effect/cli/CliError";
 import * as Crypto from "effect/Crypto";
@@ -21,36 +20,6 @@ import { SchoolExit } from "./SchoolExit.ts";
 import { SchoolWipe } from "./SchoolWipe.ts";
 
 export * as SchoolExport from "./SchoolExport.ts";
-
-/** Every readable table but the notebook's own, which live in the School and course spaces. */
-type SchoolTable = Exclude<
-  Extract<(typeof Studienbuch.tables)[number], Sync.Readable>,
-  typeof Notebook.Row | typeof Enrollment.Row
->["name"];
-
-/** What each table's file holds, for the README. A new table fails the typecheck until it says. */
-const holds = {
-  School: "die Schule: Name, Zeitzone und ihre Regeln",
-  SchoolYear: "die Schuljahre",
-  Term: "die Halbjahre",
-  Subject: "die Fächer",
-  SchoolClass: "die Klassen",
-  Course: "die Kurse",
-  CourseOffering: "wer einen Kurs in welchem Halbjahr wählen kann",
-  Teacher: "die Lehrkräfte, wie der Stundenplan sie nennt",
-  Room: "die Räume",
-  Closure: "Ferien und Feiertage",
-  WeekLabel: "die Namen der Wochen, etwa A- und B-Wochen",
-  ImportStatus: "wann die Daten zuletzt aus WebUntis übernommen wurden",
-  SchoolEnd: "der Tag, an dem Studienbuch an der Schule endet",
-  Lesson: "die Stunden im Plan mit Lehrkräften, Räumen, Vertretungen und Entfällen",
-  Exam: "die Klausuren und Lernkontrollen der Kurse",
-} satisfies Record<SchoolTable, string>;
-
-const isSchoolTable = (name: string): name is SchoolTable => Object.hasOwn(holds, name);
-
-/** In the registry's order, so the School comes first. */
-export const tables = Studienbuch.tables.map(({ name }) => name).filter(isSchoolTable);
 
 /** One file of the archive, with its row count if it holds a table. */
 const Entry = Schema.Struct({
@@ -135,7 +104,7 @@ const snapshot = Effect.fn("SchoolExport.snapshot")(function* (school: School.Id
       // tombstone has none.
       const rows = yield* sql<{ readonly tbl: string; readonly line: string }>`
         select tbl, jsonb_build_object('id', id, 'data', data)::text as line from sync_row
-        where space_id = any(${spaces}) and tbl = any(${tables}) and data is not null
+        where space_id = any(${spaces}) and tbl = any(${ExportFormat.tables}) and data is not null
         order by tbl, id, space_id
       `;
 
@@ -165,14 +134,14 @@ const readme = (options: {
   readonly school: School.Id;
   readonly exportedAt: string;
   readonly endsOn: string;
-  readonly rows: ReadonlyMap<SchoolTable, number>;
+  readonly rows: ReadonlyMap<ExportFormat.Table, number>;
 }) =>
   [
     `Studienbuch: die Daten der Schule ${options.school}`,
     "",
     `Dieses Archiv enthält die Schuldaten, die Studienbuch für die Schule verarbeitet hat, so wie sie am ${options.exportedAt} (UTC) gespeichert waren. Am ${options.endsOn} löscht Studienbuch sie, mit allen Konten, Notizbüchern und Einträgen der Schule.`,
     "",
-    `Format: JSON (RFC 8259), eine Datei je Tabelle im JSON-Lines-Format, Struktur als JSON Schema. Schema-Version ${Studienbuch.version}.`,
+    `Format: ${ExportFormat.summary}. Schema-Version ${Studienbuch.version}.`,
     "",
     "Die Dateien",
     "",
@@ -180,10 +149,10 @@ const readme = (options: {
     "- schema.json: die Struktur jeder Tabelle als JSON Schema (Draft 2020-12), unter tables.<Tabelle>.fields.",
     "- counts.json: wie viele Konten (accounts), Notizbücher (notebooks), verschlüsselte Einträge je Bereich (sealedRows), Zugangscodes (codes) und Zulassungen über diese Codes (admissions) es gibt. Die Einträge der Schülerinnen und Schüler sind Ende-zu-Ende-verschlüsselt. Nur sie selbst lesen sie und können sie in der App als PDF sichern; dieses Archiv zählt sie nur.",
     "- school/<Tabelle>.jsonl: die Zeilen einer Tabelle. Eine leere Datei heißt, dass die Tabelle keine Zeilen hat.",
-    ...tables.map((table) => {
+    ...ExportFormat.tables.map((table) => {
       const rows = options.rows.get(table) ?? 0;
 
-      return `  - ${table}.jsonl (${rows} ${rows === 1 ? "Zeile" : "Zeilen"}): ${holds[table]}`;
+      return `  - ${table}.jsonl (${rows} ${rows === 1 ? "Zeile" : "Zeilen"}): ${ExportFormat.holds[table]}`;
     }),
     "",
     "JSON Lines lesen",
@@ -206,7 +175,7 @@ export const make = Effect.fn("SchoolExport.make")(function* (school: School.Id)
   const { exit, rows, counts } = yield* snapshot(school);
   const byTable = Arr.groupBy(rows, ({ tbl }) => tbl);
 
-  const tableFiles = tables.map((table) => {
+  const tableFiles = ExportFormat.tables.map((table) => {
     const lines = byTable[table] ?? [];
 
     return {
@@ -231,7 +200,7 @@ export const make = Effect.fn("SchoolExport.make")(function* (school: School.Id)
     },
     {
       path: "schema.json",
-      bytes: yield* json(Schema.Unknown)(Evolution.snapshot(Studienbuch.schema)),
+      bytes: utf8(ExportFormat.schemaJson()),
     },
     { path: "counts.json", bytes: yield* json(Counts)(counts) },
   ];

@@ -1,0 +1,50 @@
+import { schemaPath, summary, tables, version } from "virtual:export-format";
+
+import { LegalPage } from "./LegalPage.tsx";
+
+/**
+ * The online register of the formats a school gets its data back in (Data Act Art. 26(b)). It
+ * reads the export's own format and tables, so a release that changes them changes the page.
+ */
+export function Datenformate() {
+  return (
+    <LegalPage title="Datenformate" updated={`Schema-Version ${version}`}>
+      <p>
+        Verlässt eine Schule Studienbuch, erhält sie die Schuldaten, die Studienbuch für sie
+        verarbeitet hat, als ZIP-Archiv zurück. Diese Seite nennt das Format dieses Archivs nach
+        Art.&nbsp;26 Buchst.&nbsp;b der Verordnung (EU) 2023/2854 (Data Act). Sie entsteht aus der
+        laufenden Version von Studienbuch und ändert sich mit ihr.
+      </p>
+
+      <h2>Format</h2>
+      <p>{summary}.</p>
+      <p>
+        Schema-Version {version}:{" "}
+        <a href={schemaPath} download>
+          JSON Schema herunterladen
+        </a>
+        . Dieselbe Datei liegt jedem Archiv als schema.json bei.
+      </p>
+
+      <h2>Tabellen</h2>
+      <p>
+        Jede Tabelle steht in einer eigenen Datei school/&lt;Tabelle&gt;.jsonl. Jede Zeile darin ist
+        ein JSON-Objekt mit dem Schlüssel der Zeile (id) und ihren Feldern (data).
+      </p>
+      <ul>
+        {tables.map(({ name, holds }) => (
+          <li key={name}>
+            <strong>{name}</strong>: {holds}
+          </li>
+        ))}
+      </ul>
+
+      <h2>Was das Archiv nicht enthält</h2>
+      <p>
+        Was Schülerinnen und Schüler selbst eintragen, etwa Hausaufgaben, Noten und Fehlzeiten, ist
+        Ende-zu-Ende-verschlüsselt. Studienbuch kann es nicht lesen. Das Archiv nennt nur die Zahl
+        der Konten, Notizbücher und Einträge.
+      </p>
+    </LegalPage>
+  );
+}

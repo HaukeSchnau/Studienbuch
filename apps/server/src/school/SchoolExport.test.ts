@@ -1,6 +1,6 @@
 import { WebUntisClient } from "@schnau/webuntis-api";
 import { describe, expect, layer } from "@effect/vitest";
-import { CivilTime, Course, Notebook, School } from "@stu/core";
+import { CivilTime, Course, ExportFormat, Notebook, School } from "@stu/core";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Command from "effect/cli/Command";
 import * as Crypto from "effect/Crypto";
@@ -184,7 +184,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () 
           );
 
           const lines = yield* Effect.forEach(
-            SchoolExport.tables,
+            ExportFormat.tables,
             (table) =>
               Effect.forEach(
                 text(files[`school/${table}.jsonl`]).split("\n").filter(Boolean),
@@ -208,6 +208,8 @@ describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () 
             ),
             lines: Object.fromEntries(lines),
             counts: yield* decodeCounts(text(files["counts.json"])),
+            // The text the register of export formats on the website offers for download.
+            schema: text(files["schema.json"]),
             // The exit keeps the last archive's hash and time, which moved with the second run.
             kept: [firstKept?.sha256, secondKept?.sha256, secondKept?.at?.toISOString()],
           }).toEqual({
@@ -216,16 +218,16 @@ describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () 
               "counts.json",
               "manifest.json",
               "schema.json",
-              ...SchoolExport.tables.map((table) => `school/${table}.jsonl`),
+              ...ExportFormat.tables.map((table) => `school/${table}.jsonl`),
             ].toSorted(),
             hashes: manifest.files.map(({ sha256 }) => sha256),
             school,
             avvSignedOn: "2026-11-20",
             rows: Object.fromEntries(
-              SchoolExport.tables.map((table) => [`school/${table}.jsonl`, live.get(table) ?? 0]),
+              ExportFormat.tables.map((table) => [`school/${table}.jsonl`, live.get(table) ?? 0]),
             ),
             lines: Object.fromEntries(
-              SchoolExport.tables.map((table) => [table, live.get(table) ?? 0]),
+              ExportFormat.tables.map((table) => [table, live.get(table) ?? 0]),
             ),
             counts: {
               accounts: 1,
@@ -234,6 +236,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () 
               codes: 1,
               admissions: 2,
             },
+            schema: ExportFormat.schemaJson(),
             kept: [yield* sha256(first.bytes), yield* sha256(second.bytes), manifest.exportedAt],
           });
 
@@ -241,7 +244,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () 
           // lessons, exams and teachers, so their files are no empty proof.
           expect({
             missing: [...live.keys()].filter(
-              (table) => !SchoolExport.tables.some((name) => name === table),
+              (table) => !ExportFormat.tables.some((name) => name === table),
             ),
             published: ["Lesson", "Exam", "Teacher", "SchoolEnd"].map(
               (table) => (live.get(table) ?? 0) > 0,

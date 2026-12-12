@@ -60,6 +60,8 @@ export { Term } from "./school/Term.ts";
 
 export { WeekLabel } from "./school/WeekLabel.ts";
 
+export { ExportFormat } from "./registry/ExportFormat.ts";
+
 export { Studienbuch } from "./registry/Studienbuch.ts";
 
 export { Text } from "./text/Text.ts";
