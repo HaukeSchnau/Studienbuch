@@ -5,6 +5,7 @@ import { ForgetWhenDeleted } from "../features/account/AccountGates.tsx";
 import { PublicComputerGuard } from "../features/account/PublicComputerGuard.tsx";
 import { StorageFailedScreen } from "../features/account/StorageFailedScreen.tsx";
 import { AppLockGate } from "../features/app-lock/AppLockGate.tsx";
+import { KeyUpkeep } from "../features/keys/KeyUpkeep.tsx";
 import { DeviceGate } from "../infra/device/DeviceGate.tsx";
 import { CheckForUpdates } from "../infra/updates/ApplyUpdates.tsx";
 import { AppTheme } from "../ui/AppTheme.tsx";
@@ -18,6 +19,7 @@ export default function RootLayout() {
           <ForgetWhenDeleted />
           <PublicComputerGuard />
           <AppLockGate>
+            <KeyUpkeep />
             <Stack screenOptions={{ headerShown: false }} />
           </AppLockGate>
         </DeviceGate>
