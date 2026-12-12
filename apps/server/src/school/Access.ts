@@ -15,7 +15,7 @@ import { AccountLock } from "../account/AccountLock.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { DemoSchool } from "../demo/DemoSchool.ts";
 import { Notebooks } from "../sync/Notebooks.ts";
-import type { Schools } from "./Schools.ts";
+import { Schools } from "./Schools.ts";
 
 export * as Access from "./Access.ts";
 
@@ -85,6 +85,11 @@ export const admit = Effect.fn("Access.admit")(function* (
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
+      // The school before the account, so a publish keeps this admission waiting before it holds
+      // what the account's pushes wait for. A caller that locks anything before this holds the
+      // school first (docs/internals/sign-up-locks.md).
+      yield* Schools.holdSpaces(school, "share");
+
       if (!(yield* AccountLock.hold(account, "update"))) {
         return yield* Effect.die(`The account ${account} doesn't exist`);
       }

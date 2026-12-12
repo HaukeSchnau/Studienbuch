@@ -3,12 +3,9 @@ import { School } from "@stu/core";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Command from "effect/cli/Command";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestConsole from "effect/testing/TestConsole";
-import { AccountLock } from "../account/AccountLock.ts";
 import { AccountLookupTesting } from "../account/AccountLookupTesting.ts";
-import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { AccessCodes } from "./AccessCodes.ts";
 import { AccessCommand } from "./AccessCommand.ts";
 import { SchoolExit } from "./SchoolExit.ts";
@@ -147,25 +144,17 @@ describe.skipIf(Postgres18.socket === null)("AccessCommand on PostgreSQL 18", ()
         yield* record(school, "1970-01-01");
         yield* SchoolTesting.account("ida");
 
-        const { release } = yield* DatabaseTesting.holding(publish(school, "Europe/Berlin"));
-        const admitting = yield* Effect.forkChild(admit("ida", school));
-        yield* DatabaseTesting.someoneWaits;
-
-        // A push holds its account as `Ports.Accounts` does, on `serve`'s pool with its lock
-        // timeout, and answers Retry when that runs out.
-        const pushed = yield* SqlClient.SqlClient.pipe(
-          Effect.flatMap((sql) => sql.withTransaction(AccountLock.hold("ida", "share"))),
-          Effect.provide(DatabaseTesting.serving),
-          Effect.exit,
+        const raced = yield* SchoolTesting.pushDuringPublish(
+          School.Id.make(school),
+          "ida",
+          admit("ida", school),
         );
 
-        yield* release;
-
-        expect({
-          pushed: pushed._tag,
-          admitted: yield* Fiber.join(admitting),
-          ida: (yield* SchoolTesting.memberships("ida")).length,
-        }).toEqual({ pushed: "Success", admitted: "ok", ida: 2 });
+        expect({ ...raced, ida: (yield* SchoolTesting.memberships("ida")).length }).toEqual({
+          pushed: "Success",
+          admitted: "ok",
+          ida: 2,
+        });
       }),
     );
 

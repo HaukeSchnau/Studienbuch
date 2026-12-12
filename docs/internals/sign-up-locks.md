@@ -14,7 +14,12 @@ out those it doesn't need, and takes none it doesn't hold yet after a later one:
    waits holding no connection and no lock, so it joins no cycle. A database lock would hold a
    connection while the request's hooks need another from the same pool.
 2. **The school**, shared (`Schools.holdSpaces`). A publish holds it exclusively for about 20 s,
-   which a path waits out before it holds anything others wait for.
+   which a path waits out before it holds anything others wait for. `Access.admit` takes it first,
+   so a path that holds nothing before it admits, such as the demo seed or the dev shortcuts,
+   takes no step of its own. A path that locks the account or a reservation, or reads whether the
+   school's exit is on record, before it admits takes the school first itself: a confirmation
+   (`admitConfirmed`), a sign-up without an address and the admissions job (`admitWith`), and the
+   console's `access admit`. Taking it again in the same transaction waits for nothing.
 3. **The account** (`AccountLock`): its advisory lock, its logins and its user row. A sign-up
    without an address makes its account after the reservation, which nobody else can wait for,
    since nobody else knows the account yet.
