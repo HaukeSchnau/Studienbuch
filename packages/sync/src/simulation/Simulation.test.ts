@@ -273,6 +273,111 @@ const cases = {
       Simulation.Sync.make({ device: "b" }),
     ],
   },
+  // a's choice commits while LISTEN reconnects, so its poke reaches nobody. b sits idle and catches
+  // up only because the server, listening again, tells every device that pokes were missed.
+  "a poke lost while LISTEN reconnects still reaches an idle device": {
+    seed: 30,
+    steps: [
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.LoseListen.make({}),
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: ['1 {"_tag":"LoseListen"} lost LISTEN'],
+  },
+  // Copies of a's pushes arrive after the commands in them settled, and the server answers them
+  // from its records rather than running them again.
+  "late copies of answered pushes change nothing": {
+    seed: 31,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Rename.make({ device: "a", pick: 0 }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.LateDuplicate.make({ device: "a", back: 2 }),
+      Simulation.LateDuplicate.make({ device: "a", back: 1 }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: [
+      '6 {"_tag":"LateDuplicate","device":"a","back":2} sent push request 4 again',
+      '7 {"_tag":"LateDuplicate","device":"a","back":1} sent push request 10 again',
+    ],
+  },
+  // a's session ends as the push of its note arrives. The note waits, and goes once a signs in again.
+  "a session that ends mid-push keeps the outbox for the next sign-in": {
+    seed: 32,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.EndSession.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.SignIn.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: [
+      "  a session ended as push request 7 arrived",
+      '5 {"_tag":"SignIn","device":"a"} signed in',
+    ],
+  },
+  // a renews the root key while b holds a note offline under the old key epoch. Back online, b can't
+  // seal it until it unlocks with the new key, and then reads a's rename under the new epoch too.
+  "a renewal reaches a device that was offline once it unlocks": {
+    seed: 33,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.Add.make({ device: "b", course: "course-de" }),
+      Simulation.Renew.make({ device: "a" }),
+      Simulation.Rename.make({ device: "a", pick: 0 }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Offline.make({ device: "b", offline: false }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Unlock.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+    reaches: [
+      '6 {"_tag":"Renew","device":"a"} renewed to generation 1',
+      '10 {"_tag":"Sync","device":"b"} busy',
+      '12 {"_tag":"Sync","device":"b"} idle',
+    ],
+  },
+  // a renews, then its backup from before comes back: the keychain keeps the new root key, but the
+  // database the generation before. a counts as holding the newest key only once it unlocks again.
+  "a phone restored from before its own renewal unlocks again": {
+    seed: 38,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Renew.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: ['4 {"_tag":"Renew","device":"a"} renewed to generation 1', "unlock a unlocked"],
+  },
+  // b signs out and writes a note meanwhile. The note waits for the next sign-in.
+  "a note written signed out goes once the device signs in again": {
+    seed: 35,
+    steps: [
+      Simulation.Choose.make({ device: "b", courses: ["course-de"] }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.SignOut.make({ device: "b" }),
+      Simulation.Add.make({ device: "b", course: "course-de" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.SignIn.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+    reaches: ['4 {"_tag":"Sync","device":"b"} busy', '6 {"_tag":"Sync","device":"b"} idle'],
+  },
   // b unpins what a pinned, while a unpins it offline too and pins it again. a's unpin finds nothing
   // left to delete and goes out empty, and its pin brings the deleted id back.
   "a pin deleted on two devices comes back from one": {
