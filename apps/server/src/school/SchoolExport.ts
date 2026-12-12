@@ -1,20 +1,27 @@
 /**
- * The archive a leaving school gets back (`console school exit export`, the AVV's Ziffer 9): the
- * rows of its School and course spaces as JSON Lines, read in one snapshot, the registry's JSON
- * Schema and counts of what only its students read. It is a plain ZIP: the runbook encrypts it on
- * the operator's own machine, and the server holds no crypto for it.
+ * The archives a leaving school gets back as plain ZIPs, which the runbook encrypts on the
+ * operator's machine: `make` its school data (the AVV's Ziffer 9), and `handOverAccounts`, once and
+ * only on its request, its accounts, Kurswahlen and sealed rows as stored (M5.38).
  */
-import { ExportFormat, Notebook, type School, Studienbuch } from "@stu/core";
+import { Accounts } from "@stu/api/Accounts";
+import { Enrollment, ExportFormat, Notebook, type School, Studienbuch } from "@stu/core";
 import * as Arr from "effect/Array";
 import * as CliError from "effect/cli/CliError";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Base64 from "effect/encoding/Base64";
 import * as Hex from "effect/encoding/Hex";
 import * as Option from "effect/Option";
+import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
+import type * as Sink from "effect/Sink";
 import * as SqlClient from "effect/sql/SqlClient";
-import { zipSync } from "fflate";
+import * as Stream from "effect/Stream";
+import { Zip, ZipDeflate, zipSync } from "fflate";
+// Effect's Crypto digests whole bytes only, and the accounts archive hashes its files as they pass.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- see above
+import * as NodeCrypto from "node:crypto";
 import { DemoSchool } from "../demo/DemoSchool.ts";
 import { SchoolExit } from "./SchoolExit.ts";
 import { SchoolWipe } from "./SchoolWipe.ts";
@@ -82,6 +89,18 @@ const sha256 = Effect.fn("SchoolExport.sha256")(function* (bytes: Uint8Array) {
 
   return Hex.encode(yield* crypto.digest("SHA-256", bytes));
 }, Effect.orDie);
+
+/** A whole file of an archive. */
+interface File {
+  readonly path: string;
+  readonly bytes: Uint8Array;
+}
+
+/** Each whole file with its SHA-256, in order. */
+const hashed = <F extends File>(files: ReadonlyArray<F>) =>
+  Effect.forEach(files, (file) => Effect.map(sha256(file.bytes), (hash) => ({ file, hash })), {
+    concurrency: 1,
+  });
 
 /** The exit, the school's rows as JSON lines and the counts, all from one snapshot. */
 const snapshot = Effect.fn("SchoolExport.snapshot")(function* (school: School.Id) {
@@ -205,13 +224,6 @@ export const make = Effect.fn("SchoolExport.make")(function* (school: School.Id)
     { path: "counts.json", bytes: yield* json(Counts)(counts) },
   ];
 
-  const hashed = <F extends { readonly path: string; readonly bytes: Uint8Array }>(
-    of: ReadonlyArray<F>,
-  ) =>
-    Effect.forEach(of, (file) => Effect.map(sha256(file.bytes), (hash) => ({ file, hash })), {
-      concurrency: 1,
-    });
-
   const entries = [
     ...(yield* hashed(files)).map(({ file, hash }) => ({ path: file.path, sha256: hash })),
     ...(yield* hashed(tableFiles)).map(({ file, hash }) => ({
@@ -257,4 +269,435 @@ export const recordHandedOver = Effect.fn("SchoolExport.recordHandedOver")(funct
   `;
 
   if (updated.length === 0) return yield* NoExit.make({ school });
+});
+
+/** One line of `accounts.jsonl`: an account with access to the school. */
+export const AccountLine = Schema.Struct({
+  id: Schema.String,
+  data: Schema.Struct({
+    /** ISO 8601 in UTC, as `admittedAt`. */
+    createdAt: Schema.String,
+    admittedAt: Schema.String,
+    /** The account's notebook at the school, which the notebook files and `sealed.jsonl` name. */
+    notebook: Schema.String,
+    /** Only in an archive with addresses: the confirmed address, null for an account without. */
+    address: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+});
+
+/** One line of `sealed.jsonl`: a live sealed row of one of the school's notebooks, as stored. */
+export const SealedLine = Schema.Struct({
+  id: Schema.String,
+  notebook: Schema.String,
+  version: Schema.Int,
+  /** As the device sent it: the format, the suite, the key epoch and the author, never a key. */
+  envelope: Schema.Json,
+  /** The stored ciphertext, base64. */
+  ct: Schema.String,
+});
+
+export const AccountsManifest = Schema.Struct({
+  ...Manifest.fields,
+  kind: Schema.Literal("accounts"),
+  /** Whether `accounts.jsonl` holds addresses, which only the school's written instruction adds. */
+  addresses: Schema.Boolean,
+});
+
+/** A run of the accounts export, as the school's exit keeps every one. */
+export const AccountsRun = Schema.Struct({
+  /** ISO 8601 in UTC. */
+  at: Schema.String,
+  by: Schema.String,
+  sha256: Schema.String,
+  /** The reference of the school's written instruction naming the addresses; null without them. */
+  instruction: Schema.NullOr(Schema.String),
+});
+
+export type AccountsRun = typeof AccountsRun.Type;
+
+/** The school's account data went out before, and only a lost file makes another run. */
+export class HandedOver extends Schema.TaggedError<HandedOver, { readonly brand: unique symbol }>()(
+  "SchoolExport.HandedOver",
+  { school: Schema.String, at: Schema.String },
+) {
+  override get [CliError.userMessage]() {
+    return `${this.school}'s account data was handed over at ${this.at}, and it goes out once. Only if that file is lost, run it again with --again, which is recorded too.`;
+  }
+}
+
+const encodeAccount = Schema.encodeEffect(Schema.fromJsonString(AccountLine));
+const encodeSealed = Schema.encodeEffect(Schema.fromJsonString(SealedLine));
+const encodeRun = Schema.encodeEffect(Schema.fromJsonString(AccountsRun));
+const decodeRuns = Schema.decodeUnknownEffect(Schema.Array(AccountsRun));
+
+/** `lines.schema.json`: the JSON Schema of the two files whose lines are no table's rows. */
+const linesSchemaJson = `${JSON.stringify(
+  {
+    "accounts.jsonl": Schema.toJsonSchemaDocument(AccountLine),
+    "sealed.jsonl": Schema.toJsonSchemaDocument(SealedLine),
+  },
+  null,
+  2,
+)}\n`;
+
+/** Every run of the school's accounts export, oldest first; none without an exit on record. */
+export const accountRuns = Effect.fn("SchoolExport.accountRuns")(function* (school: School.Id) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql<{ readonly runs: unknown }>`
+    select accounts_exports as runs from school_exit where school_id = ${school}
+  `;
+
+  // Only `handOverAccounts` writes the runs, so a list that doesn't decode is a defect.
+  return row === undefined ? [] : yield* Effect.orDie(decodeRuns(row.runs));
+});
+
+/**
+ * The accounts with access to the school. An address goes in only with `addresses`, and only a
+ * confirmed one: an account without an address carries a placeholder.
+ */
+const accountLines = (school: School.Id, addresses: boolean) =>
+  Stream.unwrap(
+    Effect.map(
+      SqlClient.SqlClient,
+      (sql) =>
+        sql<{
+          readonly id: string;
+          readonly createdAt: Date;
+          readonly admittedAt: Date;
+          readonly notebook: string;
+          readonly email: string;
+          readonly confirmed: boolean;
+        }>`
+        select a.account_id as id, u."createdAt" as "createdAt", a.admitted_at as "admittedAt",
+          a.notebook_id as notebook, u.email, u."emailVerified" as confirmed
+        from school_access a join auth_user u on u.id = a.account_id
+        where a.school_id = ${school}
+        order by a.account_id
+      `.stream,
+    ),
+  ).pipe(
+    Stream.mapEffect(({ id, createdAt, admittedAt, notebook, email, confirmed }) => {
+      const data = {
+        createdAt: createdAt.toISOString(),
+        admittedAt: admittedAt.toISOString(),
+        notebook,
+      };
+
+      const address = confirmed && !Accounts.isPlaceholder(email) ? email : null;
+
+      return Effect.orDie(encodeAccount({ id, data: addresses ? { ...data, address } : data }));
+    }),
+  );
+
+/** The live rows of `table` in the school's notebooks, with `data` as stored. */
+const notebookLines = (school: School.Id, table: string) =>
+  Stream.unwrap(
+    Effect.map(
+      SqlClient.SqlClient,
+      (sql) =>
+        sql<{ readonly line: string }>`
+        select jsonb_build_object('id', r.id, 'notebook', r.space_id, 'data', r.data)::text as line
+        from sync_row r join space s on s.id = r.space_id
+        where s.parent_id = ${school} and s.kind = ${Notebook.Space.name} and r.tbl = ${table}
+          and r.data is not null
+        order by r.space_id, r.id
+      `.stream,
+    ),
+  ).pipe(Stream.map(({ line }) => line));
+
+/**
+ * The live sealed rows of the school's notebooks, ciphertext byte for byte. Only a sealed row has
+ * `ct`, so key boxes and every other readable row stay out, and so do tombstones.
+ */
+const sealedLines = (school: School.Id) =>
+  Stream.unwrap(
+    Effect.map(
+      SqlClient.SqlClient,
+      (sql) =>
+        sql<{
+          readonly id: string;
+          readonly notebook: string;
+          readonly version: number;
+          readonly envelope: Schema.Json;
+          readonly ct: Uint8Array;
+        }>`
+        select r.id, r.space_id as notebook, r.version::float8 as version, r.envelope, r.ct
+        from sync_row r join space s on s.id = r.space_id
+        where s.parent_id = ${school} and s.kind = ${Notebook.Space.name} and r.ct is not null
+        order by r.space_id, r.id
+      `.stream,
+    ),
+  ).pipe(
+    Stream.mapEffect(({ ct, ...row }) =>
+      Effect.orDie(encodeSealed({ ...row, ct: Base64.encode(ct) })),
+    ),
+  );
+
+/**
+ * A ZIP written as its files' lines arrive, so neither a file nor the archive sits in memory whole.
+ * Each file starts after the one before it ended, so fflate writes it directly and hands its bytes
+ * over during `push`. The whole files `closing` makes from the streamed files' entries come last.
+ */
+const streamedZip = <E, R, RC>(
+  mtime: Date,
+  files: ReadonlyArray<{ readonly path: string; readonly lines: Stream.Stream<string, E, R> }>,
+  closing: (
+    written: ReadonlyArray<typeof Entry.Type>,
+  ) => Effect.Effect<ReadonlyArray<File>, never, RC>,
+): Stream.Stream<Uint8Array, E, R | RC> =>
+  Stream.suspend(() => {
+    const out: Array<Uint8Array> = [];
+    const failures: Array<Error> = [];
+    const written: Array<typeof Entry.Type> = [];
+
+    const zip = new Zip((error, chunk) => {
+      if (error === null) out.push(chunk);
+      else failures.push(error);
+    });
+
+    // Every name and byte is the server's own, so an error of fflate's is a defect.
+    const taken = Effect.suspend(() => {
+      const [failure] = failures;
+
+      return failure === undefined ? Effect.succeed(out.splice(0)) : Effect.die(failure);
+    });
+
+    const pushed = (file: ZipDeflate, bytes: Uint8Array, final: boolean) =>
+      Effect.andThen(
+        Effect.sync(() => file.push(bytes, final)),
+        taken,
+      );
+
+    const open = (path: string) => {
+      const file = new ZipDeflate(path, { level: 6 });
+      file.mtime = mtime;
+      zip.add(file);
+
+      return file;
+    };
+
+    const streamed = ({ path, lines }: (typeof files)[number]) =>
+      Stream.suspend(() => {
+        const file = open(path);
+        const hash = NodeCrypto.createHash("sha256");
+        const count = { rows: 0 };
+
+        return lines.pipe(
+          Stream.chunks,
+          Stream.mapEffect((chunk) => {
+            const bytes = utf8(chunk.map((line) => `${line}\n`).join(""));
+            hash.update(bytes);
+            count.rows += chunk.length;
+
+            return pushed(file, bytes, false);
+          }),
+          Stream.concat(
+            Stream.fromEffect(
+              Effect.suspend(() => {
+                written.push({ path, sha256: hash.digest("hex"), rows: count.rows });
+
+                return pushed(file, new Uint8Array(), true);
+              }),
+            ),
+          ),
+          Stream.flattenIterable,
+        );
+      });
+
+    const closed = Stream.fromEffect(
+      Effect.gen(function* () {
+        const whole = yield* closing(written);
+
+        const bytes = yield* Effect.forEach(
+          whole,
+          (file) => pushed(open(file.path), file.bytes, true),
+          { concurrency: 1 },
+        );
+
+        const end = yield* Effect.andThen(
+          Effect.sync(() => zip.end()),
+          taken,
+        );
+
+        return [...bytes.flat(), ...end];
+      }),
+    ).pipe(Stream.flattenIterable);
+
+    return Stream.fromIterable(files).pipe(Stream.flatMap(streamed), Stream.concat(closed));
+  });
+
+const accountsReadme = (options: {
+  readonly school: School.Id;
+  readonly exportedAt: string;
+  readonly endsOn: string;
+  readonly addresses: boolean;
+  readonly written: ReadonlyArray<typeof Entry.Type>;
+}) => {
+  const file = (path: string) => {
+    const rows = options.written.find((entry) => entry.path === path)?.rows ?? 0;
+
+    return `${path} (${rows} ${rows === 1 ? "Zeile" : "Zeilen"})`;
+  };
+
+  return [
+    `Studienbuch: die Konten und verschlüsselten Einträge der Schule ${options.school}`,
+    "",
+    `Dieses Archiv enthält die Konten mit Zugang zur Schule, ihre Notizbücher, Kurswahlen und verschlüsselten Einträge, so wie sie am ${options.exportedAt} (UTC) gespeichert waren. Urbs gibt sie einmalig gesondert heraus, weil die Schule auch diese Daten verlangt hat. Am ${options.endsOn} löscht Studienbuch sie.`,
+    "",
+    "Bevor die Schule diese Daten verwendet, informiert sie ihre Schülerinnen und Schüler darüber.",
+    "",
+    options.addresses
+      ? 'E-Mail-Adressen: enthalten, auf die schriftliche Weisung der Schule. Ein Konto ohne E-Mail-Adresse hat "address": null.'
+      : "E-Mail-Adressen: nicht enthalten. Die Konten stehen nur mit ihrer Kennung darin, ohne Namen und ohne E-Mail-Adresse.",
+    "",
+    `Format: ${ExportFormat.summary}. Schema-Version ${Studienbuch.version}.`,
+    "",
+    "Die Dateien",
+    "",
+    "- manifest.json: die Schule, der Tag des AVV, der Zeitpunkt des Exports, die Schema-Version, ob E-Mail-Adressen enthalten sind (addresses), und für jede Datei ihre SHA-256-Prüfsumme, bei .jsonl-Dateien auch die Zahl der Zeilen.",
+    "- schema.json: die Struktur jeder Tabelle als JSON Schema (Draft 2020-12), unter tables.<Tabelle>.fields. Für dieses Archiv zählen Notebook und Enrollment.",
+    "- lines.schema.json: die Struktur der Zeilen von accounts.jsonl und sealed.jsonl als JSON Schema.",
+    `- ${file("accounts.jsonl")}: je Konto mit Zugang zur Schule seine Kennung (id) und unter data, wann es angelegt wurde (createdAt), seit wann es Zugang zur Schule hat (admittedAt) und sein Notizbuch an der Schule (notebook)${options.addresses ? ", dazu seine bestätigte E-Mail-Adresse (address)" : ""}. Zeitpunkte stehen in UTC nach ISO 8601.`,
+    `- ${file("notebook/Notebook.jsonl")}: je Notizbuch seine Kennung (id und notebook) und unter data seine Schule.`,
+    `- ${file("notebook/Enrollment.jsonl")}: die Kurswahlen, je Notizbuch (notebook) und Halbjahr (id), unter data mit Jahrgang, Klasse und den gewählten Kursen.`,
+    `- ${file("sealed.jsonl")}: die verschlüsselten Einträge der Notizbücher unverändert, etwa Hausaufgaben, Noten und Fehlzeiten: ihre Kennung (id), ihr Notizbuch (notebook), ihre Version (version), ihr Umschlag (envelope) mit Format, Verfahren, Schlüsselgeneration und Verfasser, und ihr verschlüsselter Inhalt (ct) als Base64.`,
+    "",
+    "Die verschlüsselten Einträge kann niemand lesen, auch die Schule nicht. Ihre Schlüssel liegen nur auf den Geräten der Schülerinnen und Schüler, und dieses Archiv enthält keine Schlüssel und keine Anmeldedaten.",
+    "",
+    "JSON Lines lesen",
+    "",
+    'Jede Zeile einer .jsonl-Datei ist ein JSON-Objekt für sich. Die Dateien verweisen über die Kennung des Notizbuchs aufeinander: "notebook" eines Kontos in accounts.jsonl nennt seine Zeilen in den Notizbuch-Dateien und in sealed.jsonl.',
+    "",
+    "Jede Programmiersprache mit einer JSON-Bibliothek liest die Dateien Zeile für Zeile, das Werkzeug jq auch direkt: jq . accounts.jsonl",
+    "Die Prüfsummen im Manifest prüft zum Beispiel: sha256sum accounts.jsonl",
+    "",
+  ].join("\n");
+};
+
+/** The accounts archive of the school's snapshot, which the caller's transaction holds. */
+const accountsArchive = (
+  school: School.Id,
+  exit: SchoolExit.Exit,
+  exportedAt: Date,
+  addresses: boolean,
+) =>
+  streamedZip(
+    exportedAt,
+    [
+      { path: "accounts.jsonl", lines: accountLines(school, addresses) },
+      { path: "notebook/Notebook.jsonl", lines: notebookLines(school, Notebook.Row.name) },
+      { path: "notebook/Enrollment.jsonl", lines: notebookLines(school, Enrollment.Row.name) },
+      { path: "sealed.jsonl", lines: sealedLines(school) },
+    ],
+    (written) =>
+      Effect.gen(function* () {
+        const files = [
+          {
+            path: "README.txt",
+            bytes: utf8(
+              accountsReadme({
+                school,
+                exportedAt: exportedAt.toISOString(),
+                endsOn: exit.endsOn,
+                addresses,
+                written,
+              }),
+            ),
+          },
+          { path: "schema.json", bytes: utf8(ExportFormat.schemaJson()) },
+          { path: "lines.schema.json", bytes: utf8(linesSchemaJson) },
+        ];
+
+        const manifest = yield* json(AccountsManifest)({
+          school,
+          avvSignedOn: exit.avvSignedOn,
+          exportedAt: exportedAt.toISOString(),
+          schemaVersion: Studienbuch.version,
+          kind: "accounts",
+          addresses,
+          files: [
+            ...written,
+            ...(yield* hashed(files)).map(({ file, hash }) => ({ path: file.path, sha256: hash })),
+          ],
+        });
+
+        return [...files, { path: "manifest.json", bytes: manifest }];
+      }),
+  );
+
+export interface AccountsOptions {
+  /** The operator who runs it. */
+  readonly by: string;
+  /** Another run after one on record, for a lost file. */
+  readonly again: boolean;
+  /** The reference of the school's written instruction naming the addresses, which adds them. */
+  readonly addresses: Option.Option<string>;
+}
+
+/**
+ * Streams the school's accounts archive into `into` and records the run in the school's exit, in
+ * one repeatable-read transaction: a run that fails partway records nothing. Refuses as `make`
+ * does, and a school whose account data went out before unless `again`.
+ */
+export const handOverAccounts = Effect.fn("SchoolExport.handOverAccounts")(function* (
+  school: School.Id,
+  options: AccountsOptions,
+  into: Sink.Sink<void, Uint8Array, never, PlatformError.PlatformError>,
+) {
+  if (school === DemoSchool.id) return yield* SchoolExit.InventedSchool.make();
+
+  const sql = yield* SqlClient.SqlClient;
+  const exportedAt = DateTime.toDateUtc(yield* DateTime.now);
+  const addresses = Option.isSome(options.addresses);
+
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`set transaction isolation level repeatable read`;
+      // Holds the exit until the run is recorded: a change, a cancel or the deletion's start waits,
+      // and so does a concurrent run, which then fails rather than miss this one.
+      yield* sql`select 1 from school_exit where school_id = ${school} for no key update`;
+
+      const exit = yield* SchoolExit.recordOf(school);
+
+      if (Option.isNone(exit)) return yield* NoExit.make({ school });
+
+      // Its accounts may already be gone, so the archive would hold less than the school's data.
+      if (exit.value.deletingSince !== null) return yield* SchoolExit.Deleting.make({ school });
+
+      const last = Arr.last(yield* accountRuns(school));
+
+      if (Option.isSome(last) && !options.again) {
+        return yield* HandedOver.make({ school, at: last.value.at });
+      }
+
+      const archive = NodeCrypto.createHash("sha256");
+      const size = { bytes: 0 };
+
+      yield* accountsArchive(school, exit.value, exportedAt, addresses).pipe(
+        Stream.tap((chunk) =>
+          Effect.sync(() => {
+            archive.update(chunk);
+            size.bytes += chunk.length;
+          }),
+        ),
+        Stream.run(into),
+      );
+
+      const run = {
+        at: exportedAt.toISOString(),
+        by: options.by,
+        sha256: archive.digest("hex"),
+        instruction: Option.getOrNull(options.addresses),
+      } satisfies AccountsRun;
+
+      yield* sql`
+        update school_exit
+        set accounts_exports = accounts_exports || jsonb_build_array(${yield* Effect.orDie(encodeRun(run))}::jsonb)
+        where school_id = ${school}
+      `;
+
+      return { ...run, bytes: size.bytes };
+    }),
+  );
 });

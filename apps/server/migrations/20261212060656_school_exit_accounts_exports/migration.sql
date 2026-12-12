@@ -1,0 +1,1 @@
+ALTER TABLE "school_exit" ADD COLUMN "accounts_exports" jsonb DEFAULT '[]' NOT NULL;

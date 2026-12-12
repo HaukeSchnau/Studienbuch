@@ -27,6 +27,13 @@ export const schoolExit = pgTable(
     /** The last archive handed back, null until one is made. */
     exportedAt: timestamp("exported_at", { withTimezone: true, mode: "date" }),
     exportSha256: text("export_sha256"),
+    /**
+     * Every run of the accounts export (`SchoolExport.AccountsRun`), oldest first: when, by whom,
+     * the archive's SHA-256 and the school's instruction for addresses, if it held them.
+     */
+    accountsExports: jsonb("accounts_exports")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     /** Set when the deletion first runs; from then on no cancel and no new record. */
     deletingSince: timestamp("deleting_since", { withTimezone: true, mode: "date" }),
     /** Counts by category, taken when the deletion starts. */

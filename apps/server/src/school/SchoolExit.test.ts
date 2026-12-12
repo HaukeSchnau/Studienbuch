@@ -207,6 +207,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit on PostgreSQL 18", () =>
                 "  ends on: 2027-07-31",
                 "  AVV signed on: 2027-01-15",
                 "  exported: no archive yet",
+                "  account data handed over: never",
                 "  deleting since: not started",
               ].join("\n"),
               first: [`${school} ${school} 2027-07-31`],

@@ -34,10 +34,10 @@ const { morning } = ImportTesting;
 const sealedMarker = "sealed-marker-7f3a";
 
 /**
- * `console school exit export` with standard output as `terminal` says: the bytes it wrote there,
- * and the tag it failed with, if it did.
+ * The console with `args` and standard output as `terminal` says: the bytes it wrote there, and the
+ * tag it failed with, if it did.
  */
-const exported = (school: string, terminal = false) =>
+const ran = (args: ReadonlyArray<string>, terminal = false) =>
   Effect.gen(function* () {
     const chunks: Array<Uint8Array> = [];
 
@@ -50,7 +50,7 @@ const exported = (school: string, terminal = false) =>
     const failed = yield* Command.runWith(
       Command.make("console").pipe(Command.withSubcommands([SchoolCommand.command])),
       { version: "test" },
-    )(["school", "exit", "export", "--school", school]).pipe(
+    )(args).pipe(
       Effect.provide(
         Stdio.layerTest({
           stdout: () => stdout,
@@ -63,6 +63,17 @@ const exported = (school: string, terminal = false) =>
 
     return { failed, bytes: Buffer.concat(chunks) };
   });
+
+/** `console school exit export`. */
+const exported = (school: string, terminal = false) =>
+  ran(["school", "exit", "export", "--school", school], terminal);
+
+/** `console school exit export-accounts` by hauke, with `flags`. */
+const exportedAccounts = (school: string, flags: ReadonlyArray<string> = [], terminal = false) =>
+  ran(
+    ["school", "exit", "export-accounts", "--school", school, "--by", "hauke", ...flags],
+    terminal,
+  );
 
 const sha256 = (bytes: Uint8Array) =>
   Effect.flatMap(Crypto.Crypto, (crypto) => crypto.digest("SHA-256", bytes)).pipe(
@@ -114,6 +125,220 @@ const planSealed = (space: string) =>
         ${JSON.stringify({ marker: sealedMarker })}::jsonb, convert_to(${sealedMarker}, 'UTF8')
       )
     `,
+  );
+
+/** A school with nothing published, as `Schools.publish` leaves it. */
+const emptySchool = (school: School.Id) =>
+  Schools.publish(
+    {
+      id: school,
+      school: { name: school, timeZone: "Europe/Berlin" },
+      schoolYears: {},
+      terms: {},
+      subjects: {},
+      classes: {},
+      courses: {},
+      offerings: {},
+      teachers: {},
+      rooms: {},
+      closures: {},
+      weekLabels: {},
+      lessons: {},
+      exams: {},
+    },
+    SchoolTesting.replacing,
+  );
+
+/** An account without an address, as a sign-up with a code alone leaves it. */
+const cardAccount = (id: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`
+      insert into auth_user (id, name, email, "emailVerified")
+      values (${id}, '', ${`${id}@konto.placeholder.invalid`}, false)
+    `,
+  );
+
+const nextVersion = (space: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ readonly version: number }>`
+      select (coalesce(max(version), 0) + 1)::float8 as version from sync_row
+      where space_id = ${space}
+    `,
+  ).pipe(Effect.map(([row]) => row?.version ?? 1));
+
+const jsonText = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
+
+/** A readable row of `table` in `space`, as stored. */
+const readableRow = (space: string, table: string, id: string, data: Schema.Json) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+
+    yield* sql`
+      insert into sync_row (space_id, tbl, id, version, data)
+      values (${space}, ${table}, ${id}, ${yield* nextVersion(space)}, ${yield* jsonText(data)}::jsonb)
+    `;
+  });
+
+/** A live sealed row of `space` holding `ct`, as a device's write leaves it, or its tombstone. */
+const sealedRow = (space: string, id: string, ct: Uint8Array | null) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const envelope = { format: 1, suite: 1, keyEpoch: 0, author: `${space}-device` };
+
+    yield* sql`
+      insert into sync_row (space_id, tbl, id, version, envelope, ct, deleted_on)
+      values (
+        ${space}, '', ${id}, ${yield* nextVersion(space)},
+        ${ct === null ? null : yield* jsonText(envelope)}::jsonb, ${ct},
+        case when ${ct === null} then current_date end
+      )
+    `;
+  });
+
+/**
+ * Every kind of key material and credential the server keeps for an account, and the notebook's
+ * key box and history link, each holding a marker that no archive may contain. Answers the markers.
+ */
+const plantSecrets = (account: string, notebook: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+
+    const marker = (what: string) => `${what}-of-${account}-marker`;
+    const json = (what: string) => jsonText({ marker: marker(what) });
+    const session = `${account}-session`;
+
+    yield* sql`
+      insert into auth_account (id, "accountId", "providerId", "userId", password)
+      values (${`${account}-password`}, ${account}, 'credential', ${account}, ${marker("password")})
+    `;
+    yield* sql`
+      insert into auth_account (id, "accountId", "providerId", "userId")
+      values (${`${account}-card`}, ${marker("card-login")}, 'recovery-code', ${account})
+    `;
+    yield* sql`
+      insert into auth_session (id, "expiresAt", token, "ipAddress", "userAgent", "userId")
+      values (
+        ${session}, now() + interval '1 day', ${marker("token")}, ${marker("ip")},
+        ${marker("agent")}, ${account}
+      )
+    `;
+    yield* sql`
+      insert into auth_passkey (id, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp")
+      values (
+        ${`${account}-passkey`}, ${marker("public-key")}, ${account}, ${marker("credential-id")}, 0,
+        'singleDevice', false
+      )
+    `;
+    yield* sql`
+      insert into auth_verification (id, identifier, value, "expiresAt")
+      values (${`${account}-code`}, ${`${account}@example.test`}, ${marker("code")}, now() + interval '1 hour')
+    `;
+    yield* sql`
+      insert into account_key (account_id, generation, record)
+      values (${account}, 0, ${yield* json("account-key")}::jsonb)
+    `;
+    yield* sql`
+      insert into key_wrapper (account_id, id, kind, credential_id, statement, created_by_session)
+      values (${account}, 'wrapper', 2, ${marker("wrapper-credential")}, ${yield* json("wrapper")}::jsonb, ${session})
+    `;
+    yield* sql`
+      insert into key_wrapper_seal (account_id, wrapper_id, generation, seal)
+      values (${account}, 'wrapper', 0, ${yield* json("seal")}::jsonb)
+    `;
+    yield* sql`
+      insert into pending_card (session_id, login, statement, seal)
+      values (${session}, ${marker("pending-login")}, ${yield* json("pending-statement")}::jsonb, ${yield* json("pending-seal")}::jsonb)
+    `;
+    yield* sql`
+      insert into retired_card (account_id, digest)
+      values (${account}, convert_to(${marker("retired-card")}, 'UTF8'))
+    `;
+    yield* sql`
+      insert into key_renewal (account_id, ended_sessions)
+      values (${account}, ${[marker("ended-session")]})
+    `;
+    yield* sql`
+      insert into recovery_event (account_id, kind, method, credential_id)
+      values (${account}, 'used', 'card', ${marker("recovery")})
+    `;
+    yield* sql`
+      insert into account_lockout (account_id, reason) values (${account}, ${marker("lock")})
+    `;
+    yield* readableRow(notebook, "_key", `0:${account}`, { marker: marker("key-box") });
+    yield* readableRow(notebook, "_keychain", "1", { marker: marker("history-link") });
+
+    return [
+      "password",
+      "card-login",
+      "token",
+      "ip",
+      "agent",
+      "public-key",
+      "credential-id",
+      "code",
+      "account-key",
+      "wrapper-credential",
+      "wrapper",
+      "seal",
+      "pending-login",
+      "pending-statement",
+      "pending-seal",
+      "retired-card",
+      "ended-session",
+      "recovery",
+      "lock",
+      "key-box",
+      "history-link",
+    ].map(marker);
+  });
+
+const decodeAccountsManifest = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(SchoolExport.AccountsManifest),
+);
+
+const decodeAccount = Schema.decodeUnknownEffect(Schema.fromJsonString(SchoolExport.AccountLine));
+const decodeSealed = Schema.decodeUnknownEffect(Schema.fromJsonString(SchoolExport.SealedLine));
+
+const decodeNotebookLine = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({ id: Schema.String, notebook: Schema.String, data: Schema.Json }),
+  ),
+);
+
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
+
+/** Each line of an archive's file, decoded. */
+const linesOf = <A, E, R>(
+  files: Record<string, Uint8Array>,
+  path: string,
+  decode: (line: string) => Effect.Effect<A, E, R>,
+) =>
+  Effect.forEach(text(files[path]).split("\n").filter(Boolean), (line) => decode(line), {
+    concurrency: 1,
+  });
+
+/** The live rows of `table` in the school's notebooks, as stored, by notebook and id. */
+const notebookRows = (school: string, table: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ readonly notebook: string; readonly id: string; readonly data: string }>`
+      select r.space_id as notebook, r.id, r.data::text as data
+      from sync_row r join space s on s.id = r.space_id
+      where s.parent_id = ${school} and s.kind = ${Notebook.Space.name} and r.tbl = ${table}
+        and r.data is not null
+      order by r.space_id, r.id
+    `,
+  ).pipe(
+    Effect.flatMap((rows) =>
+      Effect.forEach(
+        rows,
+        ({ notebook, id, data }) =>
+          Effect.map(decodeJson(data), (json) => ({ id, notebook, data: json })),
+        { concurrency: 1 },
+      ),
+    ),
   );
 
 describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () => {
@@ -274,44 +499,312 @@ describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () 
     );
 
     it.effect(
+      "hands over each account once, its notebooks' rows as stored and sealed rows byte for byte, and no key, credential or other school's row",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const school = School.Id.make("accounts-export");
+          const other = School.Id.make("accounts-elsewhere");
+          const lena = "lena-accounts";
+          const card = "card-accounts";
+
+          yield* emptySchool(school);
+          yield* emptySchool(other);
+          yield* SchoolTesting.account(lena);
+          // A sign-up leaves the name empty, so an invented one shows nothing reads it.
+          yield* sql`update auth_user set name = 'Lena Erfunden' where id = ${lena}`;
+          yield* cardAccount(card);
+
+          const lenaHere = (yield* Access.admit(lena, school, Option.none())).notebook;
+          const cardHere = (yield* Access.admit(card, school, Option.none())).notebook;
+          const lenaElsewhere = (yield* Access.admit(lena, other, Option.none())).notebook;
+
+          const enrollment = (term: string) => ({
+            termId: term,
+            gradeLevel: 11,
+            courseIds: [`${term}-ma`],
+          });
+
+          yield* readableRow(lenaHere, "Enrollment", "term-here", enrollment("term-here"));
+          yield* readableRow(cardHere, "Enrollment", "term-here", enrollment("term-here"));
+          yield* readableRow(
+            lenaElsewhere,
+            "Enrollment",
+            "term-elsewhere",
+            enrollment("term-elsewhere"),
+          );
+
+          // Every byte value, so no text passes for the stored bytes.
+          const bytes = Uint8Array.from({ length: 256 }, (_, index) => index);
+          yield* sealedRow(lenaHere, "homework-1", bytes);
+          yield* sealedRow(lenaHere, "homework-gone", null);
+          yield* sealedRow(cardHere, "grade-1", bytes.toReversed());
+          yield* sealedRow(lenaElsewhere, "homework-elsewhere", bytes);
+
+          const secrets = [
+            ...(yield* plantSecrets(lena, lenaHere)),
+            ...(yield* plantSecrets(card, cardHere)),
+          ];
+
+          yield* SchoolExitTesting.record(school);
+
+          const run = yield* exportedAccounts(school);
+          const files = unzipSync(run.bytes);
+          const manifest = yield* decodeAccountsManifest(text(files["manifest.json"]));
+          const accounts = yield* linesOf(files, "accounts.jsonl", decodeAccount);
+          const sealed = yield* linesOf(files, "sealed.jsonl", decodeSealed);
+
+          const hashes = yield* Effect.forEach(
+            manifest.files,
+            ({ path }) => sha256(files[path] ?? new Uint8Array()),
+            { concurrency: 1 },
+          );
+
+          const stored = yield* sql<{
+            readonly notebook: string;
+            readonly id: string;
+            readonly version: number;
+            readonly envelope: unknown;
+            readonly ct: Uint8Array;
+          }>`
+            select r.space_id as notebook, r.id, r.version::float8 as version, r.envelope, r.ct
+            from sync_row r join space s on s.id = r.space_id
+            where s.parent_id = ${school} and r.ct is not null
+            order by r.space_id, r.id
+          `;
+
+          const admitted = yield* sql<{
+            readonly id: string;
+            readonly at: Date;
+            readonly made: Date;
+          }>`
+            select a.account_id as id, a.admitted_at as at, u."createdAt" as made
+            from school_access a join auth_user u on u.id = a.account_id
+            where a.school_id = ${school}
+            order by a.account_id
+          `;
+
+          expect({
+            failed: run.failed,
+            paths: Object.keys(files).toSorted(),
+            hashes,
+            kind: manifest.kind,
+            addresses: manifest.addresses,
+            rows: Object.fromEntries(
+              manifest.files.flatMap(({ path, rows }) =>
+                rows === undefined ? [] : [[path, rows]],
+              ),
+            ),
+            // Each account with access once, with no address key at all.
+            accounts,
+            notebooks: yield* linesOf(files, "notebook/Notebook.jsonl", decodeNotebookLine),
+            enrollments: yield* linesOf(files, "notebook/Enrollment.jsonl", decodeNotebookLine),
+            // Each live sealed row of the school's notebooks once; `ct` decodes to the stored bytes.
+            sealed: sealed.map(({ ct, ...line }) => ({ ...line, ct: Buffer.from(ct, "base64") })),
+            schema: text(files["schema.json"]),
+            runs: yield* SchoolExport.accountRuns(school),
+          }).toEqual({
+            failed: undefined,
+            paths: [
+              "README.txt",
+              "accounts.jsonl",
+              "lines.schema.json",
+              "manifest.json",
+              "notebook/Enrollment.jsonl",
+              "notebook/Notebook.jsonl",
+              "schema.json",
+              "sealed.jsonl",
+            ],
+            hashes: manifest.files.map(({ sha256 }) => sha256),
+            kind: "accounts",
+            addresses: false,
+            rows: {
+              "accounts.jsonl": 2,
+              "notebook/Notebook.jsonl": 2,
+              "notebook/Enrollment.jsonl": 2,
+              "sealed.jsonl": 2,
+            },
+            accounts: admitted.map(({ id, at, made }) => ({
+              id,
+              data: {
+                createdAt: made.toISOString(),
+                admittedAt: at.toISOString(),
+                notebook: id === lena ? lenaHere : cardHere,
+              },
+            })),
+            notebooks: yield* notebookRows(school, Notebook.Row.name),
+            enrollments: yield* notebookRows(school, "Enrollment"),
+            sealed: stored.map(({ ct, ...row }) => ({ ...row, ct: Buffer.from(ct) })),
+            schema: ExportFormat.schemaJson(),
+            runs: [
+              {
+                at: manifest.exportedAt,
+                by: "hauke",
+                sha256: yield* sha256(run.bytes),
+                instruction: null,
+              },
+            ],
+          });
+
+          // No key material, credential, lock, address, name or row of the other school.
+          const everything = Object.values(files).map(text).join("\n");
+
+          expect(
+            [
+              ...secrets,
+              "Lena Erfunden",
+              "@example.test",
+              "placeholder.invalid",
+              lenaElsewhere,
+              other,
+              "term-elsewhere",
+              "homework-gone",
+              "_key",
+            ].filter((needle) => everything.includes(needle)),
+          ).toEqual([]);
+        }),
+    );
+
+    it.effect(
+      "adds addresses only on the school's written instruction, and goes out once unless --again",
+      () =>
+        Effect.gen(function* () {
+          const school = School.Id.make("accounts-once");
+          const mia = "mia-once";
+          const card = "card-once";
+          const instruction = "Schreiben vom 20.07.2027, Az. 7";
+
+          yield* emptySchool(school);
+          yield* SchoolTesting.account(mia);
+          yield* cardAccount(card);
+          yield* Access.admit(mia, school, Option.none());
+          yield* Access.admit(card, school, Option.none());
+          yield* SchoolExitTesting.record(school);
+
+          // A pipe that breaks partway rolls the run back, so it isn't on record.
+          const broken = yield* SchoolExport.handOverAccounts(
+            school,
+            { by: "hauke", again: false, addresses: Option.none() },
+            Sink.forEach(() => Effect.die("the pipe broke")),
+          ).pipe(Effect.exit);
+
+          const first = yield* exportedAccounts(school);
+          const twice = yield* exportedAccounts(school);
+          const unnamed = yield* exportedAccounts(school, ["--again", "--with-emails"]);
+
+          const blank = yield* exportedAccounts(school, [
+            "--again",
+            "--with-emails",
+            "--instruction",
+            " ",
+          ]);
+
+          const alone = yield* exportedAccounts(school, ["--again", "--instruction", instruction]);
+
+          const again = yield* exportedAccounts(school, [
+            "--again",
+            "--with-emails",
+            "--instruction",
+            instruction,
+          ]);
+
+          const contents = (bytes: Uint8Array) =>
+            Effect.gen(function* () {
+              const files = unzipSync(bytes);
+
+              return {
+                addresses: (yield* decodeAccountsManifest(text(files["manifest.json"]))).addresses,
+                accounts: (yield* linesOf(files, "accounts.jsonl", decodeAccount)).map(
+                  ({ id, data }) => [id, Object.hasOwn(data, "address") ? data.address : "none"],
+                ),
+                mentionsAddress: Object.values(files).map(text).join("\n").includes(`${mia}@`),
+              };
+            });
+
+          expect({
+            broken: broken._tag,
+            failed: [first, twice, unnamed, blank, alone, again].map(({ failed }) => failed),
+            // A refused run writes nothing.
+            written: [twice, unnamed, blank, alone].map(({ bytes }) => bytes.length),
+            first: yield* contents(first.bytes),
+            again: yield* contents(again.bytes),
+            runs: (yield* SchoolExport.accountRuns(school)).map(({ by, sha256, instruction }) => ({
+              by,
+              sha256,
+              instruction,
+            })),
+          }).toEqual({
+            broken: "Failure",
+            failed: [
+              undefined,
+              "SchoolExport.HandedOver",
+              "SchoolCommand.Addresses",
+              "SchoolCommand.Addresses",
+              "SchoolCommand.Addresses",
+              undefined,
+            ],
+            written: [0, 0, 0, 0],
+            first: {
+              addresses: false,
+              accounts: [
+                [card, "none"],
+                [mia, "none"],
+              ],
+              mentionsAddress: false,
+            },
+            // Only a confirmed address goes in; an account without one has null.
+            again: {
+              addresses: true,
+              accounts: [
+                [card, null],
+                [mia, `${mia}@example.test`],
+              ],
+              mentionsAddress: true,
+            },
+            runs: [
+              { by: "hauke", sha256: yield* sha256(first.bytes), instruction: null },
+              { by: "hauke", sha256: yield* sha256(again.bytes), instruction },
+            ],
+          });
+        }),
+    );
+
+    it.effect(
       "refuses a school without an exit or whose deletion started, the demo school and a terminal",
       () =>
         Effect.gen(function* () {
           const school = School.Id.make("tiny-export-open");
 
-          yield* Schools.publish(
-            {
-              id: school,
-              school: { name: school, timeZone: "Europe/Berlin" },
-              schoolYears: {},
-              terms: {},
-              subjects: {},
-              classes: {},
-              courses: {},
-              offerings: {},
-              teachers: {},
-              rooms: {},
-              closures: {},
-              weekLabels: {},
-              lessons: {},
-              exams: {},
-            },
-            SchoolTesting.replacing,
-          );
+          yield* emptySchool(school);
 
-          const open = (yield* exported(school)).failed;
+          const both = (terminal = false) =>
+            Effect.all([exported(school, terminal), exportedAccounts(school, [], terminal)], {
+              concurrency: 1,
+            }).pipe(Effect.map((runs) => runs.map(({ failed }) => failed)));
 
-          const demo = yield* SchoolExport.make(DemoSchool.id).pipe(
+          const open = yield* both();
+
+          const demo = yield* Effect.all(
+            [
+              SchoolExport.make(DemoSchool.id),
+              SchoolExport.handOverAccounts(
+                DemoSchool.id,
+                { by: "hauke", again: false, addresses: Option.none() },
+                Sink.drain,
+              ),
+            ],
+            { concurrency: 1 },
+          ).pipe(
             Effect.as("ok"),
             Effect.catch((error) => Effect.succeed(error._tag)),
           );
 
-          const terminal = (yield* exported(school, true)).failed;
+          const terminal = yield* both(true);
           const keptWithoutExit = yield* kept(school);
           const sql = yield* SqlClient.SqlClient;
           yield* SchoolExitTesting.record(school);
           yield* sql`update school_exit set deleting_since = now() where school_id = ${school}`;
-          const deleting = (yield* exported(school)).failed;
+          const deleting = yield* both();
 
           expect({
             open,
@@ -320,13 +813,15 @@ describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () 
             kept: keptWithoutExit,
             deleting,
             keptWhileDeleting: (yield* kept(school))?.sha256,
+            runsWhileDeleting: yield* SchoolExport.accountRuns(school),
           }).toEqual({
-            open: "SchoolExport.NoExit",
+            open: ["SchoolExport.NoExit", "SchoolExport.NoExit"],
             demo: "SchoolExit.InventedSchool",
-            terminal: "SchoolCommand.ToTerminal",
+            terminal: ["SchoolCommand.ToTerminal", "SchoolCommand.ToTerminal"],
             kept: undefined,
-            deleting: "SchoolExit.Deleting",
+            deleting: ["SchoolExit.Deleting", "SchoolExit.Deleting"],
             keptWhileDeleting: null,
+            runsWhileDeleting: [],
           });
         }),
     );
