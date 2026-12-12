@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { useCallback, useState, type ComponentRef } from "react";
+import { useCallback, useRef, useState, type ComponentRef } from "react";
 import { flushSync } from "react-dom";
 import type { View } from "react-native";
 
@@ -10,21 +10,25 @@ import type { View } from "react-native";
  */
 export function useHeight() {
   const [height, setHeight] = useState<number | undefined>(undefined);
+  const observer = useRef<ResizeObserver | undefined>(undefined);
 
+  // React Native for the web merges refs and drops a ref callback's cleanup, so the observer ends
+  // when the ref is called with `null`.
   const ref = useCallback((view: ComponentRef<typeof View> | null) => {
+    observer.current?.disconnect();
+    observer.current = undefined;
+
     const element: unknown = view;
 
     if (!(element instanceof HTMLElement)) return;
 
-    const observer = new ResizeObserver(([entry]) => {
+    observer.current = new ResizeObserver(([entry]) => {
       const size = entry?.borderBoxSize[0];
 
       if (size !== undefined) flushSync(() => setHeight(size.blockSize));
     });
 
-    observer.observe(element);
-
-    return () => observer.disconnect();
+    observer.current.observe(element);
   }, []);
 
   return { height, props: { ref } };
