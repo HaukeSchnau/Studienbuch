@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -38,4 +39,32 @@ describe("Offline", () => {
       ]);
     }),
   );
+});
+
+describe("Offline.read", () => {
+  it("an app the server needs updated says how many changes wait, in place of the offline chip", () => {
+    const read = Offline.read(
+      Option.some({ offline: true, waiting: 3, updateRequired: true }),
+      false,
+    );
+
+    assert.deepStrictEqual(read.updateRequired, Option.some({ waiting: 3 }));
+    assert.deepStrictEqual(read.offline, Option.none());
+    // Entries still show that they wait.
+    assert.isTrue(read.disconnected);
+  });
+
+  it("an engine that syncs, or hasn't started, needs no update", () => {
+    const syncing = Option.some({ offline: false, waiting: 0, updateRequired: false });
+
+    assert.deepStrictEqual(Offline.read(syncing, false).updateRequired, Option.none());
+    assert.deepStrictEqual(Offline.read(Option.none(), false).updateRequired, Option.none());
+  });
+
+  it("offline, the chip counts what waits, unless the session has ended", () => {
+    const offline = Option.some({ offline: true, waiting: 2, updateRequired: false });
+
+    assert.deepStrictEqual(Offline.read(offline, false).offline, Option.some({ waiting: 2 }));
+    assert.deepStrictEqual(Offline.read(offline, true).offline, Option.none());
+  });
 });
