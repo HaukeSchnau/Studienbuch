@@ -11,10 +11,13 @@ import { CompactionJob } from "./CompactionJob.ts";
 
 const runAt = (at: string) => CompactionJob.runDue.pipe(ImportTesting.at(DateTime.makeUnsafe(at)));
 
+/** The live clock from the invented school's morning, moved to each run (`ImportTesting.at`). */
+const database = Layer.provideMerge(Deletion.accounts, SchoolTesting.database).pipe(
+  Layer.merge(ImportTesting.clock),
+);
+
 describe.skipIf(Postgres18.socket === null)("CompactionJob on PostgreSQL 18", () => {
-  layer(Layer.provideMerge(Deletion.accounts, SchoolTesting.database), {
-    excludeTestServices: true,
-  })((it) => {
+  layer(database, { excludeTestServices: true })((it) => {
     it.effect("runs once per UTC date from its hour and retries only a part that failed", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
