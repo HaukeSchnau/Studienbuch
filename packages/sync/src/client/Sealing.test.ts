@@ -1879,6 +1879,60 @@ describe("Seal", () => {
     ),
   );
 
+  it.effect(
+    "a rename that waits for the restored server's snapshot settles only once a push compared it",
+    () =>
+      onEachDriver((driver) =>
+        Effect.gen(function* () {
+          const a = yield* Layer.build(device(driver, "a"));
+
+          yield* Effect.provide(
+            Effect.gen(function* () {
+              const { ops } = yield* established;
+              yield* rename("n1", "Neu");
+              const { clientId } = yield* Outbox.meta;
+
+              const counts = (lastMutationId: number) =>
+                Scripted.page({ syncEpoch: "epoch-2", spaces: notebook(1, 0), lastMutationId });
+
+              // A copy of the phone's database sent another #2 to the restored server, so the
+              // server counts the rename's id. The rename's push waits for the snapshot, and the
+              // server holds the copy's command under its id.
+              const server = Scripted.scripted({
+                push: [
+                  () =>
+                    Effect.fail(
+                      Protocol.EpochChanged.make({ syncEpoch: "epoch-2", lastMutationId: 2 }),
+                    ),
+                  () => Effect.fail(Protocol.ClientUnknown.make()),
+                  () => Effect.fail(Protocol.ClientUnknown.make()),
+                  Scripted.applyAll,
+                ],
+                pull: [
+                  Scripted.page({
+                    syncEpoch: "epoch-2",
+                    spaces: notebook(1, 0),
+                    patches: [{ space: "nb-lena", reset: true, to: 1, ops }],
+                    lastMutationId: 2,
+                  }),
+                  counts(2),
+                  counts(2),
+                  counts(1),
+                ],
+              });
+
+              expect(yield* replicate(server.remote), driver).toBe("idle");
+              expect(server.pushes.map(Scripted.ids), driver).toEqual([[2], [2], [2], [1]]);
+              expect(server.pushes[3]?.clientId, driver).not.toBe(clientId);
+              expect(yield* Outbox.pending, driver).toEqual([]);
+              expect(yield* Outbox.rejected, driver).toEqual([]);
+            }),
+            a,
+          );
+        }).pipe(Effect.scoped),
+      ),
+  );
+
   it.effect("a keychain that comes back opens the box a locked start couldn't", () =>
     onEachDriver((driver) =>
       Effect.gen(function* () {
