@@ -137,6 +137,7 @@ describe("SyncClient.replicate", () => {
             role: "reader",
             version: 1,
             syncedAt: DateTime.makeUnsafe(0),
+            arriving: false,
           },
           {
             id: "nb-lena",
@@ -144,6 +145,7 @@ describe("SyncClient.replicate", () => {
             role: "owner",
             version: 1,
             syncedAt: DateTime.makeUnsafe(0),
+            arriving: false,
           },
         ]);
       }),
@@ -590,13 +592,49 @@ describe("SyncClient.replicate pages and spaces", () => {
           );
           expect(yield* cursorOf("igs"), driver).toBe(1);
           expect(yield* courses, driver).toHaveLength(5);
-          expect(
-            (yield* SyncClient.spaces.run()).find((space) => space.id === "igs")?.syncedAt,
-            driver,
-          ).toBeNull();
+
+          const school = Effect.map(SyncClient.spaces.run(), (spaces) => {
+            const igs = spaces.find((space) => space.id === "igs");
+
+            return { syncedAt: igs?.syncedAt, arriving: igs?.arriving };
+          });
+
+          expect(yield* school, driver).toEqual({ syncedAt: null, arriving: true });
 
           yield* sync.replicate(dropped.remote);
           expect(dropped.pulls[2]?.cursors, driver).toEqual([{ space: "igs", version: 1 }]);
+          expect((yield* school).arriving, driver).toBe(false);
+
+          // A restore of the server sends the school again, and a drop cuts its snapshot short. The
+          // device keeps the courses from before meanwhile, so none of them is still to come.
+          const restored = Scripted.scripted({
+            pull: [
+              () =>
+                Effect.fail(
+                  Protocol.EpochChanged.make({ syncEpoch: "epoch-2", lastMutationId: 0 }),
+                ),
+              Scripted.page({
+                syncEpoch: "epoch-2",
+                spaces: Scripted.listed(0, 2),
+                patches: [
+                  {
+                    space: "igs",
+                    reset: true,
+                    to: 1,
+                    ops: [Scripted.readable("Course", "ma", 1, { name: "Mathe" })],
+                  },
+                ],
+                more: true,
+              }),
+              () => Effect.fail(Replication.Disconnected.make()),
+            ],
+          });
+
+          expect(Exit.isFailure(yield* Effect.exit(sync.replicate(restored.remote))), driver).toBe(
+            true,
+          );
+          expect(yield* school, driver).toEqual({ syncedAt: null, arriving: false });
+          expect(yield* courses, driver).toHaveLength(5);
         }),
       ),
   );

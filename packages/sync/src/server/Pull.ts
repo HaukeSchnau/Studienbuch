@@ -173,7 +173,18 @@ export const make = Effect.fn("Pull.make")(function* (minimum: Contract.Minimum)
     let remaining = Math.min(request.limit, maxLimit);
     let more = false;
 
-    for (const space of listed) {
+    // Readable spaces, such as the school's and its courses', fill the first pages, and sealed ones
+    // follow: a new device opens on the school's rows, and a notebook's are most of its first pull.
+    // An older client would open on a notebook's first page and ask for what a later one holds.
+    const order =
+      request.contract.protocol >= Protocol.readableFirst
+        ? [
+            ...listed.filter((space) => space.keyEpoch === null),
+            ...listed.filter((space) => space.keyEpoch !== null),
+          ]
+        : listed;
+
+    for (const space of order) {
       const cursor = cursors.get(space.id);
 
       if (cursor === space.version) continue;

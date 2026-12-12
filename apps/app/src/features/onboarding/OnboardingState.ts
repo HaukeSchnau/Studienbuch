@@ -106,6 +106,7 @@ const read = Effect.gen(function* () {
   );
 
   return Onboarding.Held.Ready({
+    arriving: spaces.some((space) => space.id === notebook.id && space.arriving),
     student: {
       id: Notebook.Id.make(notebook.id),
       schoolName: schoolRow?.name ?? "",

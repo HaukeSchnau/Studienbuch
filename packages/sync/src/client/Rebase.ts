@@ -5,7 +5,9 @@
  * and returns the tables whose rows it changed, which the caller invalidates after the commit.
  */
 import type { SpaceKey } from "@stu/e2ee";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -49,75 +51,131 @@ export interface Opener {
     space: string,
     data: Schema.Json,
   ) => Effect.Effect<ReadonlyArray<SpaceKey.EpochKey>, SqlError.SqlError, SqlClient.SqlClient>;
-  /** A sealed row's table and JSON, or `None` to park it. */
-  readonly openRow: (
-    space: string,
-    id: string,
-    envelope: Schema.Json,
-    ct: Uint8Array,
-  ) => Effect.Effect<Option.Option<Keyring.Opened>, SqlError.SqlError, SqlClient.SqlClient>;
+  /** Each sealed row's table and JSON, in their order, or `None` to park it. */
+  readonly openRows: (
+    rows: ReadonlyArray<Keyring.Sealed>,
+  ) => Effect.Effect<
+    ReadonlyArray<Option.Option<Keyring.Opened>>,
+    SqlError.SqlError,
+    SqlClient.SqlClient
+  >;
 }
 
-/** Removes the base row of a sealed row, whose table only the device knows. */
-const forgetSealed = Effect.fnUntraced(function* (space: string, id: string) {
-  const sql = yield* SqlClient.SqlClient;
+/** A sealed row at its version. */
+interface Versioned extends Keyring.Sealed {
+  readonly version: number;
+}
 
-  const [old] = yield* sql<{ readonly tbl: string | null }>`
-    delete from sync_sealed_row where space = ${space} and id = ${id} returning tbl
-  `;
-
-  if (old?.tbl === null || old?.tbl === undefined) return Option.none<string>();
-  yield* sql`delete from base_row where space = ${space} and tbl = ${old.tbl} and id = ${id}`;
-
-  return Option.some(old.tbl);
-});
-
-/** Stores a sealed row opened into its base row, or parked as envelope and ciphertext. */
-const placeSealed = Effect.fnUntraced(function* (
-  opener: Opener,
-  row: {
-    readonly space: string;
-    readonly id: string;
-    readonly version: number;
-    readonly envelope: Schema.Json;
-    readonly ct: Uint8Array;
-  },
+/** Removes the base rows of sealed rows, whose tables only the device knows, and returns those. */
+const forgetSealed = Effect.fnUntraced(function* (
+  rows: ReadonlyArray<{ readonly space: string; readonly id: string }>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const opened = yield* opener.openRow(row.space, row.id, row.envelope, row.ct);
 
-  const json = Option.flatMap(opened, (each) =>
-    Result.getSuccess(CanonicalJson.normalize(each.json)),
+  if (rows.length === 0) return [];
+
+  const old = yield* sql<{
+    readonly space: string;
+    readonly id: string;
+    readonly tbl: string | null;
+  }>`
+    delete from sync_sealed_row where (space, id) in (
+      select value ->> '$.space', value ->> '$.id'
+      from json_each(${yield* batch(rows)})
+    )
+    returning space, id, tbl
+  `;
+
+  const placed = old.flatMap(({ space, id, tbl }) => (tbl === null ? [] : [{ space, id, tbl }]));
+
+  if (placed.length > 0) {
+    yield* sql`
+      delete from base_row where (space, tbl, id) in (
+        select value ->> '$.space', value ->> '$.tbl', value ->> '$.id'
+        from json_each(${yield* batch(placed)})
+      )
+    `;
+  }
+
+  return placed.map((row) => row.tbl);
+});
+
+/**
+ * Stores sealed rows: each one that opens into its base row, the others parked as envelope and
+ * ciphertext. Returns the tables of the rows it opened.
+ */
+const placeSealed = Effect.fnUntraced(function* (opener: Opener, rows: ReadonlyArray<Versioned>) {
+  const sql = yield* SqlClient.SqlClient;
+
+  if (rows.length === 0) return [];
+
+  const [placed, unopened] = Arr.partition(
+    Arr.zip(rows, yield* opener.openRows(rows)),
+    ([row, opened]) =>
+      Option.match(
+        Option.flatMap(opened, ({ table, json }) =>
+          Option.map(Result.getSuccess(CanonicalJson.normalize(json)), (data) => ({
+            space: row.space,
+            tbl: table,
+            id: row.id,
+            version: row.version,
+            data,
+          })),
+        ),
+        { onNone: () => Result.fail(row), onSome: Result.succeed },
+      ),
   );
 
-  if (Option.isSome(opened) && Option.isSome(json)) {
-    const table = opened.value.table;
+  if (placed.length > 0) {
+    const json = yield* batch(placed);
 
+    // `where true` keeps SQLite from reading `on conflict` as part of the join.
     yield* sql`
       insert into base_row (space, tbl, id, version, data)
-      values (${row.space}, ${table}, ${row.id}, ${row.version}, ${json.value})
+      select value ->> '$.space', value ->> '$.tbl', value ->> '$.id', value ->> '$.version',
+        value ->> '$.data'
+      from json_each(${json}) where true
       on conflict (space, tbl, id) do update set version = excluded.version, data = excluded.data
     `;
     yield* sql`
       insert into sync_sealed_row (space, id, version, tbl, envelope, ct)
-      values (${row.space}, ${row.id}, ${row.version}, ${table}, null, null)
+      select value ->> '$.space', value ->> '$.id', value ->> '$.version', value ->> '$.tbl',
+        null, null
+      from json_each(${json}) where true
       on conflict (space, id) do update set version = excluded.version, tbl = excluded.tbl,
         envelope = null, ct = null
     `;
-
-    return Option.some(table);
   }
 
-  const envelope = yield* CanonicalJson.encode(row.envelope).pipe(Effect.fromResult, Effect.orDie);
+  if (unopened.length > 0) {
+    // The ciphertext travels as hex, since JSON carries no bytes.
+    const parked = yield* Effect.forEach(
+      unopened,
+      (row) =>
+        Effect.fromResult(CanonicalJson.encode(row.envelope)).pipe(
+          Effect.orDie,
+          Effect.map((envelope) => ({
+            space: row.space,
+            id: row.id,
+            version: row.version,
+            envelope,
+            ct: Hex.encode(row.ct),
+          })),
+        ),
+      { concurrency: 1 },
+    );
 
-  yield* sql`
-    insert into sync_sealed_row (space, id, version, tbl, envelope, ct)
-    values (${row.space}, ${row.id}, ${row.version}, null, ${envelope}, ${row.ct})
-    on conflict (space, id) do update set version = excluded.version, tbl = null,
-      envelope = excluded.envelope, ct = excluded.ct
-  `;
+    yield* sql`
+      insert into sync_sealed_row (space, id, version, tbl, envelope, ct)
+      select value ->> '$.space', value ->> '$.id', value ->> '$.version', null,
+        value ->> '$.envelope', unhex(value ->> '$.ct')
+      from json_each(${yield* batch(parked)}) where true
+      on conflict (space, id) do update set version = excluded.version, tbl = null,
+        envelope = excluded.envelope, ct = excluded.ct
+    `;
+  }
 
-  return Option.none<string>();
+  return placed.map((row) => row.tbl);
 });
 
 const ParkedRow = Schema.Struct({
@@ -155,11 +213,12 @@ export const reopen = Effect.fnUntraced(function* (opener: Opener, space: string
     ),
   );
 
-  for (const row of parked) {
-    const table = yield* placeSealed(opener, { space, ...row, ct: new Uint8Array(row.ct) });
+  const placed = yield* placeSealed(
+    opener,
+    parked.map((row) => ({ space, ...row, ct: new Uint8Array(row.ct) })),
+  );
 
-    if (Option.isSome(table)) tables.add(table.value);
-  }
+  for (const table of placed) tables.add(table);
 
   return tables;
 });
@@ -172,6 +231,20 @@ const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json)
  * the rows still at it.
  */
 const unconfirmed = 0;
+
+/**
+ * Whether `sync_space`'s row is a space whose first snapshot is still arriving. A snapshot after a
+ * restore of the server finds the device's rows from before, which it marks `unconfirmed`.
+ */
+export const arriving = (sql: SqlClient.SqlClient) => sql`(
+  sync_space.synced_at is null
+    and not exists (
+      select 1 from base_row where space = sync_space.id and version = ${unconfirmed}
+    )
+    and not exists (
+      select 1 from sync_sealed_row where space = sync_space.id and version = ${unconfirmed}
+    )
+)`;
 
 /**
  * Writes a pull's spaces and patches into the base rows, keeping exactly the spaces it lists. A
@@ -289,23 +362,15 @@ export const applyPull = Effect.fnUntraced(function* (
     for (const table of yield* reopen(opener, space)) tables.add(table);
   }
 
-  for (const { space, op } of sealed) {
-    const old = yield* forgetSealed(space, op.id);
-
-    if (Option.isSome(old)) tables.add(old.value);
-
-    if (op.row._tag === "Sealed") {
-      const table = yield* placeSealed(opener, {
-        space,
-        id: op.id,
-        version: op.version,
-        envelope: op.row.envelope,
-        ct: op.row.ct,
-      });
-
-      if (Option.isSome(table)) tables.add(table.value);
-    }
+  for (const table of yield* forgetSealed(sealed.map(({ space, op }) => ({ space, id: op.id })))) {
+    tables.add(table);
   }
+
+  const live = sealed.flatMap(({ space, op: { id, version, row } }) =>
+    row._tag === "Sealed" ? [{ space, id, version, envelope: row.envelope, ct: row.ct }] : [],
+  );
+
+  for (const table of yield* placeSealed(opener, live)) tables.add(table);
 
   // A space is synced once the device holds it at the version the server listed. One whose
   // snapshot this completes drops the rows from before that the snapshot didn't carry.

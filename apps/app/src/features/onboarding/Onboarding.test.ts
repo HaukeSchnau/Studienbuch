@@ -334,8 +334,10 @@ const school: Onboarding.SchoolRows = {
 const holding = (
   rows: Onboarding.SchoolRows,
   examSubjects: Onboarding.Student["examSubjects"] = new Map(),
+  arriving = false,
 ) =>
   Onboarding.Held.Ready({
+    arriving,
     student: {
       id: Notebook.Id.make("lena"),
       schoolName: "Demoschule am Wiesengrund",
@@ -354,6 +356,22 @@ const onFirstOfSummer = (
 
 const termOf = (reading: Onboarding.Reading) =>
   reading._tag === "Ready" ? Option.getOrUndefined(reading.snapshot.term) : undefined;
+
+it("lets a student in while the notebook arrives, but asks nothing before its last page", () => {
+  const arriving = (rows: Onboarding.SchoolRows) =>
+    Onboarding.on(holding(rows, new Map(), true), date("2027-02-01"));
+
+  // The summer's course choice may be on a page still to come.
+  assert.strictEqual(Onboarding.next(onFirstOfSummer(school)), "courses");
+  assert.strictEqual(Onboarding.next(arriving(school)), "waiting");
+
+  const summerChoice = { ...winterChoice, termId: summer };
+
+  assert.strictEqual(
+    Onboarding.next(arriving({ ...school, enrollments: [winterChoice, summerChoice] })),
+    "done",
+  );
+});
 
 it("starts a past term from its recorded courses, else from its school year's other term's", () => {
   const past = (rows: Onboarding.SchoolRows, id: string) =>

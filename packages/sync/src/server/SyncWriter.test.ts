@@ -7,8 +7,8 @@ import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Tracer from "effect/Tracer";
 import { Postgres18 } from "../testing/Postgres18.ts";
+import { Statements } from "../testing/Statements.ts";
 import { Tx } from "../transaction/Tx.ts";
 import { Fixture } from "../testing/Fixture.ts";
 import { Pokes } from "./Pokes.ts";
@@ -65,22 +65,6 @@ const school = (name: string, courses: ReadonlyArray<string>) =>
     }
 
     return { lena: `${name}-account-lena`, tom: `${name}-account-tom` };
-  });
-
-/** How many SQL statements `effect` sends. */
-const statements = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.suspend(() => {
-    let sent = 0;
-
-    const tracer = Tracer.make({
-      span: (options) => {
-        if (options.kind === "client") sent += 1;
-
-        return new Tracer.NativeSpan(options);
-      },
-    });
-
-    return Effect.map(Effect.withTracer(effect, tracer), () => sent);
   });
 
 const enroll = (notebook: string, courseIds: ReadonlyArray<string>) =>
@@ -202,11 +186,11 @@ describe.skipIf(Postgres18.socket === null)("SyncWriter on PostgreSQL 18", () =>
           ]);
 
           // A delete-only call reads the table once, as a call without `covers` does.
-          const deleteOnly = yield* statements(
+          const deleteOnly = yield* Statements.count(
             writer.reconcile("school-reconcile", Fixture.Lesson, [], { covers: () => false }),
           );
 
-          const unchanged = yield* statements(
+          const unchanged = yield* Statements.count(
             writer.reconcile("school-reconcile", Fixture.Lesson, lessons({ "tue-1": "B2" })),
           );
 
@@ -450,7 +434,7 @@ describe.skipIf(Postgres18.socket === null)("SyncWriter on PostgreSQL 18", () =>
                 { concurrency: 1 },
               );
 
-              const sent = yield* statements(
+              const sent = yield* Statements.count(
                 spaces.create(course, Fixture.Course, { parent: school, key: "ph" }),
               );
 

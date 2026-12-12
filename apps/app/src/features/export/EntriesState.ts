@@ -88,10 +88,6 @@ const courses = Atom.family((accountId: string) =>
   SyncQuery.family(runtime(accountId), courseQuery)(),
 );
 
-const spaces = Atom.family((accountId: string) =>
-  SyncQuery.family(runtime(accountId), SyncClient.spaces)(),
-);
-
 /** The engine is fetching rows from the server right now. */
 const pulling = Atom.family((accountId: string) =>
   runtime(accountId).atom(
@@ -117,7 +113,7 @@ export const source = Atom.family((accountId: string) =>
       const homework = yield* get.result(HomeworkState.reading(accountId));
       const absences = yield* get.result(AbsencesState.reading(accountId));
       const named = yield* get.result(courses(accountId));
-      const held = yield* get.result(spaces(accountId));
+      const held = yield* get.result(DeviceStatus.spaces(accountId));
       const fetching = AsyncResult.getOrElse(get(pulling(accountId)), () => false);
 
       return Option.map(

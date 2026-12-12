@@ -16,10 +16,17 @@ import { Refusal } from "./Refusal.ts";
 export * as Protocol from "./Protocol.ts";
 
 /**
- * The protocol's version, raised with every change to a message. `wire.v<version>.schema.json`
- * records each version's messages, and `since` says which version first sent each server tag.
+ * The protocol's version, raised with every change to a message or to what the server sends a
+ * client of a version. `wire.v<version>.schema.json` records each version's messages, and `since`
+ * says which version first sent each server tag.
  */
-export const version = 3;
+export const version = 4;
+
+/**
+ * The first version whose clients wait for a sealed space's last page before they take a row it
+ * lacks as absent, so a pull may send every readable space first. Its messages are version 3's.
+ */
+export const readableFirst = 4;
 
 /** JSON frames, one message per WebSocket frame. Client and server provide this layer. */
 export const serialization = RpcSerialization.layerJson;

@@ -83,7 +83,12 @@ export const Reading = Data.taggedEnum<Reading>();
 export type Held = Data.TaggedEnum<{
   Waiting: {};
   NoSchool: {};
-  Ready: { readonly student: Student; readonly school: SchoolRows };
+  Ready: {
+    readonly student: Student;
+    readonly school: SchoolRows;
+    /** The notebook's first rows are still arriving, so one it lacks may come yet. */
+    readonly arriving: boolean;
+  };
 }>;
 
 export const Held = Data.taggedEnum<Held>();
@@ -92,12 +97,16 @@ export const Held = Data.taggedEnum<Held>();
  * The reading on `today`, with the term that holds it. Today comes from the clock rather than the
  * read, so a screen left open across a term's end shows the new term from the school's midnight.
  */
-export const on = (held: Held, today: CivilTime.PlainDate): Reading =>
-  held._tag === "Ready"
-    ? Reading.Ready({
-        snapshot: { ...held.student, term: termOn(held.school, held.student, today) },
-      })
-    : held;
+export const on = (held: Held, today: CivilTime.PlainDate): Reading => {
+  if (held._tag !== "Ready") return held;
+
+  const ready = Reading.Ready({
+    snapshot: { ...held.student, term: termOn(held.school, held.student, today) },
+  });
+
+  // A name or course choice the notebook's later pages hold would be asked for again.
+  return held.arriving && next(ready) !== "done" ? Reading.Waiting() : ready;
+};
 
 /** What can be chosen in `term`, starting from `enrollment`, else `previous`. */
 const choicesIn = (
