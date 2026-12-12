@@ -16,6 +16,7 @@ import { DeviceDatabase, DeviceSchema, type Outbox, SyncClient, SyncQuery } from
 import { and, eq, getTableName, inArray, sql } from "drizzle-orm";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -74,6 +75,54 @@ const decode = {
   ),
 };
 
+type HomeworkRow = Effect.Success<ReturnType<typeof decode.homework>>[number];
+
+type SubjectRow = Effect.Success<ReturnType<typeof decode.subject>>[number];
+
+/**
+ * Each row's `Stored` from the last read, with the subject it was made with. The decoder hands back
+ * the same row while it is unchanged, and so does this, so a read after a change keeps every other
+ * homework as it was, and comparing two readings costs little.
+ */
+const kept = new WeakMap<
+  HomeworkRow,
+  { readonly stored: Stored; readonly subject: SubjectRow | undefined }
+>();
+
+const stored = (
+  row: HomeworkRow,
+  course: string,
+  subject: SubjectRow | undefined,
+  waiting: boolean,
+): Stored => {
+  const known = kept.get(row);
+
+  if (
+    known !== undefined &&
+    known.subject === subject &&
+    known.stored.course === course &&
+    known.stored.waiting === waiting
+  ) {
+    return known.stored;
+  }
+
+  const made: Stored = {
+    id: row.id,
+    courseId: row.courseId,
+    dueOn: row.dueOn,
+    doneOn: row.doneOn,
+    title: row.title,
+    description: row.description,
+    course,
+    subject: Option.fromNullishOr(subject),
+    waiting,
+  };
+
+  kept.set(row, { stored: made, subject });
+
+  return made;
+};
+
 /** The device holds a handful of rows per table here, so each is read whole and picked in memory. */
 const read = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -105,24 +154,24 @@ const read = Effect.gen(function* () {
 
   const named = new Map(courses.map((course) => [course.id, course]));
 
-  // The homework of a school year runs to 2,000 rows, so only the notebook's are decoded.
+  // The homework of a school year runs to 2,000 rows, so only the notebook's are decoded. By id,
+  // as the view lists waiting rows first, and a row the server confirmed would move.
   const homework = (yield* Effect.flatMap(
-    db.select().from(Device.Homework).where(eq(Device.Homework.space, notebook.id)),
+    db
+      .select()
+      .from(Device.Homework)
+      .where(eq(Device.Homework.space, notebook.id))
+      .orderBy(Device.Homework.id),
     decode.homework,
-  )).map((row): Stored => {
+  )).map((row) => {
     const course = named.get(row.courseId);
 
-    return {
-      id: row.id,
-      courseId: row.courseId,
-      dueOn: row.dueOn,
-      doneOn: row.doneOn,
-      title: row.title,
-      description: row.description,
-      course: course?.name ?? "",
-      subject: Option.fromNullishOr(subjects.get(course?.subjectId ?? "")),
-      waiting: waiting.has(row.id),
-    };
+    return stored(
+      row,
+      course?.name ?? "",
+      subjects.get(course?.subjectId ?? ""),
+      waiting.has(row.id),
+    );
   });
 
   const terms = inSchool(yield* Effect.flatMap(db.select().from(Device.Term), decode.term)).map(
@@ -583,16 +632,16 @@ export const shown = (
   device.readable
     ? {
         ...held,
-        homework: held.homework.map((each) => ({
-          ...each,
-          waiting: each.waiting && device.disconnected,
-        })),
+        homework: held.homework.map((each) =>
+          each.waiting && !device.disconnected ? { ...each, waiting: false } : each,
+        ),
       }
     : { ...held, homework: [], refusals: [] };
 
 /**
  * The device's status, today at the school (`DeviceStatus.today`) and what the screens show of the
- * notebook (`shown`). `None` until today is known.
+ * notebook (`shown`). `None` until today is known. Compared by value, so the server confirming a
+ * save, which only ends its wait, draws nothing again online.
  */
 export const screen = Atom.family((accountId: string) =>
   Atom.make((get): Option.Option<Screen> => {
@@ -609,5 +658,5 @@ export const screen = Atom.family((accountId: string) =>
       today: today.value,
       reading: Option.map(held, (value) => shown(value, device)),
     });
-  }),
+  }).pipe(Atom.withEquality(Equal.equals)),
 );

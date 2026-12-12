@@ -241,6 +241,29 @@ it.effect(
     ),
 );
 
+it.effect("a view's row read again unchanged comes back without decoding again", () =>
+  Effect.gen(function* () {
+    const decode = DeviceSchema.decodeView(Notes.Note);
+
+    const row = (id: string, title: string) => ({ space: "nb-lena", id, title, done: null });
+
+    const [mathe, bio] = yield* decode([row("n1", "Mathe"), row("n2", "Bio")]);
+
+    const [again, renamed, added] = yield* decode([
+      row("n1", "Mathe"),
+      row("n2", "Chemie"),
+      row("n3", "Kunst"),
+    ]);
+
+    expect(again).toBe(mathe);
+    expect(renamed).not.toBe(bio);
+    expect([renamed, added]).toEqual([
+      { space: "nb-lena", id: "n2", title: "Chemie" },
+      { space: "nb-lena", id: "n3", title: "Kunst" },
+    ]);
+  }),
+);
+
 it.effect("a database the migrations built before views left them rebuilds nothing", () =>
   Effect.forEach(
     Devices.drivers,

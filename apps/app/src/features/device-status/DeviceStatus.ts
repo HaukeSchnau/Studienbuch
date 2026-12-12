@@ -4,6 +4,7 @@ import { SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Clock from "effect/Clock";
 import * as Cron from "effect/Cron";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -164,7 +165,10 @@ const arriving = Atom.family((accountId: string) =>
   Atom.make((get) => notebookArriving(get(spaces(accountId)))),
 );
 
-/** The notebook's key and the connection of the account's device. */
+/**
+ * The notebook's key and the connection of the account's device. Compared by value, so a count of
+ * waiting changes that only shows offline doesn't redraw every screen with each save online.
+ */
 export const status = Atom.family((accountId: string) =>
   Atom.make((get): Status => {
     const unlocked = NotebookKeys.unlocked(get(KeysState.status(accountId)));
@@ -177,7 +181,7 @@ export const status = Atom.family((accountId: string) =>
         Account.access(get(AccountState.current)) === "ended",
       ),
     };
-  }),
+  }).pipe(Atom.withEquality(Equal.equals)),
 );
 
 /**
