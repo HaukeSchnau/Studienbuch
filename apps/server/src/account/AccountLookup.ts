@@ -1,8 +1,8 @@
 /**
  * How a console command finds the account it names: by `--account <id>`, or for `access admit` and
- * `accounts show` by `--email -` with the address on standard input. sudo logs every command line
- * to the journal, so an address never goes on it. Nothing here prints, logs or fails with the
- * address either, since the journal keeps what the console prints.
+ * `accounts show` by `--email -` with the address on standard input. sudo and systemd-run log the
+ * command line to the journal, so an address never goes on it. Nothing here prints, logs or fails
+ * with the address either, since the journal keeps what the console prints.
  */
 import { Accounts } from "@stu/api/Accounts";
 import * as CliError from "effect/cli/CliError";
@@ -37,13 +37,13 @@ export class AccountRequired extends Schema.TaggedError<
   }
 }
 
-/** `--email` came with an address, which sudo has already logged with the command line. */
+/** `--email` came with an address, which the journal already holds with the command line. */
 export class AddressInArguments extends Schema.TaggedError<
   AddressInArguments,
   { readonly brand: unique symbol }
 >()("AccountLookup.AddressInArguments", {}) {
   override get [CliError.userMessage]() {
-    return "sudo logs the command line, so pass the address on standard input instead: `echo <address> | ssh srv-2 sudo -n fleet console <service> … --email -`, or name the account by --account <id>";
+    return "The command line lands in the journal, so pass the address on standard input instead: `echo <address> | ssh srv-2 sudo -n fleet console <service> … --email -`, or name the account by --account <id>";
   }
 }
 
@@ -91,20 +91,24 @@ export const flags = {
   account: Flag.String("account").pipe(Flag.withDescription("The account's id"), Flag.optional),
   email: Flag.String("email").pipe(
     Flag.withDescription(
-      "`-`, to read the account's address from standard input, which keeps it off the command line sudo logs. The output never repeats it",
+      "`-`, to read the account's address from standard input, which keeps it off the command line the journal holds. The output never repeats it",
     ),
     Flag.optional,
   ),
 };
 
-/** The first line on standard input, after a prompt when a person types it. */
+/**
+ * Standard input to its end, after a prompt when a person types it. Reading only a first line would
+ * leave stdin open, and Node with it after the answer.
+ */
 const addressFromStdin = Effect.fn("AccountLookup.addressFromStdin")(function* () {
   const stdio = yield* Stdio.Stdio;
 
-  if (yield* stdio.stdinIsTerminal) yield* Console.error("The account's address:");
+  if (yield* stdio.stdinIsTerminal) {
+    yield* Console.error("The account's address, then Enter and Ctrl-D:");
+  }
 
-  const line = yield* stdio.stdin.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead);
-  const address = Option.getOrElse(line, () => "").trim();
+  const address = (yield* stdio.stdin.pipe(Stream.decodeText(), Stream.mkString)).trim();
 
   return address === "" ? yield* NoAddress.make() : address;
 });
