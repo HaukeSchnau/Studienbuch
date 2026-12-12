@@ -1,5 +1,6 @@
 import { Keys } from "@stu/api/Keys";
 import { type AccountKey, CryptoSuite, Wrapper } from "@stu/e2ee";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -26,6 +27,14 @@ const since = DateTime.makeUnsafe("2026-10-29T12:00:00Z");
 
 const sameKey = (a: Uint8Array, b: Uint8Array) =>
   a.length === b.length && a.every((byte, index) => byte === b[index]);
+
+/**
+ * The session a call comes from, as a `Keys` request carries it. A test device gives its own
+ * (`signIn`); calls without one share a session.
+ */
+export const Caller = Context.Reference<string>("KeyServerTesting.Caller", {
+  defaultValue: () => "session",
+});
 
 /**
  * The server's keys in memory, answering as `KeyStore` does for one account. `seals` replaces what
@@ -67,6 +76,40 @@ export const make = Effect.gen(function* () {
   const due = yield* Ref.make(false);
   // Every renewal the server took.
   const rotations = yield* Ref.make<ReadonlyArray<Keys.Rotation>>([]);
+  // The session that first sent each wrapper id, as `KeyStore` binds a wrapper to it.
+  const bound = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
+  const signIns = yield* Ref.make(0);
+
+  /** A new session, as a sign-in or "Kurz bestätigen" begins. */
+  const signIn = Ref.modify(signIns, (count) => [`session-${count + 1}`, count + 1] as const);
+
+  const bind = Effect.fn("KeyServerTesting.bind")(function* ({ statement }: Keys.Sealed) {
+    const session = yield* Caller;
+
+    yield* Ref.update(bound, (all) =>
+      all.has(statement.id) ? all : new Map([...all, [statement.id, session]]),
+    );
+  });
+
+  /** Whether `statement` is the device wrapper bound to `session`. */
+  const isOwn = (
+    statement: Wrapper.Statement,
+    sessions: ReadonlyMap<string, string>,
+    session: string,
+  ) => statement.kind === Wrapper.kindByte.device && sessions.get(statement.id) === session;
+
+  /** As `KeyStore.ownSeal`: the newest seal of the device wrapper bound to `session`. */
+  const ownSeal = (session: string) =>
+    Effect.map(
+      Effect.all([Ref.get(stored), Ref.get(bound)], { concurrency: 1 }),
+      ([{ records, wrappers }, sessions]) =>
+        Option.map(
+          Option.fromNullishOr(
+            wrappers.find(({ statement }) => isOwn(statement, sessions, session)),
+          ),
+          ({ seal }) => Keys.OwnSeal.make({ seal, records }),
+        ),
+    );
 
   const answer = <A, E>(effect: Effect.Effect<A, E>) =>
     Effect.flatMap(effect, (value) =>
@@ -126,6 +169,8 @@ export const make = Effect.gen(function* () {
       ),
     });
 
+    yield* bind(wrapper);
+
     if (card && (yield* Ref.get(cardOnly)) && Option.isSome(login)) {
       yield* Ref.set(cardLogin, Option.some(Redacted.value(login.value)));
     }
@@ -141,10 +186,12 @@ export const make = Effect.gen(function* () {
           Ref.get(unbound),
           Ref.get(due),
           Ref.get(staged),
+          Ref.get(bound),
+          Effect.service(Caller),
         ],
         { concurrency: 1 },
       ),
-      ([{ records, wrappers }, hidden, away, gone, renewal, waiting]) =>
+      ([{ records, wrappers }, hidden, away, gone, renewal, waiting, sessions, session]) =>
         away
           ? Effect.fail(KeyServer.Unreachable.make())
           : Effect.succeed(
@@ -153,7 +200,13 @@ export const make = Effect.gen(function* () {
                 wrappers: wrappers.flatMap(({ statement }) =>
                   gone.includes(statement.id)
                     ? []
-                    : [Keys.Listed.make({ statement, createdAt: since })],
+                    : [
+                        Keys.Listed.make({
+                          statement,
+                          createdAt: since,
+                          own: isOwn(statement, sessions, session),
+                        }),
+                      ],
                 ),
                 renewal,
                 staged: Option.toArray(waiting).map(({ wrapper }) => wrapper.statement),
@@ -181,7 +234,7 @@ export const make = Effect.gen(function* () {
             Ref.set(stored, {
               records: zero === undefined ? [record] : records,
               wrappers: withWrapper(wrappers, wrapper),
-            }),
+            }).pipe(Effect.andThen(bind(wrapper))),
           );
         },
       ),
@@ -316,6 +369,9 @@ export const make = Effect.gen(function* () {
     unbound,
     due,
     rotations,
+    bound,
+    signIn,
+    ownSeal,
   };
 });
 

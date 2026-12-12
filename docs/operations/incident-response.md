@@ -230,11 +230,6 @@ Each lever writes to production and needs the Geschäftsführer's go.
      `just sync-secrets` and merge the fleet pull request.
 
   Before rotating, weigh what it breaks:
-  - **Until the fix on branch `fix/own-wrapper-session` merges (keys review of 12.12., F1), don't
-    rotate on beta, not even in a drill, unless the secret has leaked.** Every device that still
-    runs under its old session can't fetch the seal of the next key renewal another device makes:
-    the student is asked for the Notfallkarte or a passkey, and "Geräte" lists the device twice.
-    Nothing leaks, but every account is hit at once. Remove this bullet when the fix merges.
   - A device whose account was deleted, or that a student removed before the rotation or in
     "Geräte" after it, wipes itself if it comes back before `previousAuthSecretUntil` begins
     (UTC). After that it keeps its data, even one removed long before. Rotating without steps 1
@@ -246,6 +241,10 @@ Each lever writes to production and needs the Geschäftsführer's go.
   - The old sessions stay in the database until they expire, up to 90 days. Rotating back to the
     old secret brings every one of them back, the stolen ones included. Until they expire,
     "Geräte" lists each device twice. Never rotate back to a secret that may have leaked.
+  - Each device sends its notebook key again from its new session. One that signs in again only
+    after another device of the account renewed the key (after a removal, a new card or a password
+    change) unlocks once more with the Notfallkarte or a passkey (ADR 0036). An app without the
+    update of 12.12.2026 sends nothing again and asks after every such renewal until it updates.
 
 ## Evidence without plaintext
 

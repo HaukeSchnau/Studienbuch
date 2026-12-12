@@ -149,8 +149,8 @@ const holdSession = Effect.fn("KeyStore.holdSession")(function* (account: string
 /**
  * Stores a checked wrapper and its seal, with the session that added it. Sending the same wrapper
  * again changes nothing. Another statement under a taken id, or a second device wrapper from one
- * session, is `Invalid`. A device whose wrapper's session ended sends its key again under a new
- * id, and the old one goes with the next renewal.
+ * session, is `Invalid`. A device on a new session sends its key again under a new id, and the
+ * old one goes with the first renewal after its session ends.
  */
 const insertWrapper = Effect.fn("KeyStore.insertWrapper")(function* (
   account: string,
@@ -455,8 +455,10 @@ const listed = Effect.fn("KeyStore.listed")(function* (account: string) {
   const rows = yield* sql<{
     readonly statement: typeof statementJson.Encoded;
     readonly createdAt: Date;
+    readonly session: string | null;
   }>`
-    select w.statement, w.created_at as "createdAt" from key_wrapper w
+    select w.statement, w.created_at as "createdAt", w.created_by_session as session
+    from key_wrapper w
     where w.account_id = ${account}
       and (w.kind <> ${Wrapper.kindByte.device} or w.created_by_session is null or exists (
         select 1 from auth_session s where s.id = w.created_by_session and s."expiresAt" > now()
@@ -466,10 +468,12 @@ const listed = Effect.fn("KeyStore.listed")(function* (account: string) {
 
   const all = yield* Effect.forEach(
     rows,
-    (row) =>
-      Effect.map(decodeStatement(row.statement), (statement) =>
-        Keys.Listed.make({ statement, createdAt: DateTime.fromDateUnsafe(row.createdAt) }),
-      ),
+    ({ statement, createdAt, session }) =>
+      Effect.map(decodeStatement(statement), (decoded) => ({
+        statement: decoded,
+        createdAt: DateTime.fromDateUnsafe(createdAt),
+        session,
+      })),
     { concurrency: 1 },
   );
 
@@ -518,17 +522,23 @@ const stagedCards = Effect.fn("KeyStore.stagedCards")(function* (account: string
 });
 
 /**
- * What `Keys.state` answers: the chain, the wrappers and staged cards a renewal seals to, and
- * whether one is due. A card a renewal by an older server left under an older generation doesn't
- * wait any more (`confirmCard`).
+ * What `Keys.state` answers `session`: the chain, the wrappers and staged cards a renewal seals to,
+ * and whether one is due. A card a renewal by an older server left under an older generation
+ * doesn't wait any more (`confirmCard`).
  */
-export const state = Effect.fn("KeyStore.state")(function* (account: string) {
+export const state = Effect.fn("KeyStore.state")(function* (account: string, session: string) {
   const chain = yield* records(account);
   const newest = chain.at(-1)?.generation;
 
   return Keys.State.make({
     records: chain,
-    wrappers: yield* listed(account),
+    wrappers: (yield* listed(account)).map(({ statement, createdAt, session: boundTo }) =>
+      Keys.Listed.make({
+        statement,
+        createdAt,
+        own: statement.kind === Wrapper.kindByte.device && boundTo === session,
+      }),
+    ),
     renewal: yield* renewalDue(account),
     staged: (yield* stagedCards(account)).newest
       .map((card) => card.statement)
