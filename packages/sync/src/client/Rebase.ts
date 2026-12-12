@@ -174,10 +174,10 @@ const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json)
 const unconfirmed = 0;
 
 /**
- * Writes a pull's spaces and patches into the base rows. The device keeps exactly the spaces the
- * response lists, and drops the rows of any other. A patch holds each row once. Key boxes go in
- * before sealed rows, so a row and the key it needs can arrive in one pull. A snapshot over pages
- * replaces the space's rows only with its last page.
+ * Writes a pull's spaces and patches into the base rows, keeping exactly the spaces it lists. A
+ * patch holds each row once. Key boxes go in before sealed rows, so a row and its key can arrive in
+ * one pull. A snapshot over pages replaces the space's rows only with its last page. Returns the
+ * tables it touched and the spaces whose snapshot it completed.
  */
 export const applyPull = Effect.fnUntraced(function* (
   response: Protocol.PullResponse,
@@ -340,7 +340,7 @@ export const applyPull = Effect.fnUntraced(function* (
     yield* sql`update sync_space set synced_at = ${now} where ${sql.in("id", synced)}`;
   }
 
-  return tables;
+  return { tables, completed };
 });
 
 /**
