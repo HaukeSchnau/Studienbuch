@@ -1,19 +1,14 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { DateText } from "@stu/core";
 import { Link } from "@stu/ui/Link";
-import { Text } from "@stu/ui/Text";
-import { Theme } from "@stu/ui/Theme";
-import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
-import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
+import { Banner } from "../../ui/Banner.tsx";
 import { Links } from "../../ui/Links.ts";
-import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
 import { AccountState } from "../account/AccountState.ts";
 import { InactivityNotice } from "../device-status/InactivityNotice.ts";
 import { KeysState } from "./KeysState.ts";
@@ -54,8 +49,6 @@ function Notice({
   readonly children: ReactNode;
 }) {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
-  const { color } = Theme.useTheme();
   const access = AccountState.useAccess();
   const inactive = Option.getOrUndefined(useAtomValue(InactivityNotice.notice(accountId)));
   // "Anmelden" opens only for a session that ended; online, a live one pulls and ends the notice.
@@ -89,83 +82,42 @@ function Notice({
           text: inactive.passed
             ? `Dein Konto wurde am ${DateText.formal(inactive.deletion)} gelöscht, falls du es seit dem ${DateText.formal(inactive.lastDay)} auf keinem anderen Gerät benutzt hast. Deine Einträge bleiben auf diesem Gerät.`
             : `Dieses Gerät hat sich seit dem ${DateText.formal(inactive.lastDay)} nicht mehr abgeglichen. Hast du dein Konto auch auf keinem anderen Gerät benutzt, löschen wir es am ${DateText.formal(inactive.deletion)} mit deinen Einträgen auf unseren Servern. Melde dich vorher an, dann bleibt es.`,
-          action: signIn === undefined ? undefined : "Anmelden",
-          press: signIn === undefined ? undefined : { onPress: signIn },
+          action: signIn === undefined ? undefined : <Link label="Anmelden" onPress={signIn} />,
         }
       : access === "ended"
         ? {
             text: "Deine Anmeldung ist abgelaufen. Deine Einträge bleiben auf diesem Gerät und gleichen sich wieder ab, sobald du dich anmeldest.",
-            action: "Anmelden",
-            press: { onPress: () => router.push("/anmelden") },
+            action: <Link label="Anmelden" onPress={() => router.push("/anmelden")} />,
           }
         : Option.contains(unlocked, false) && !cardStep
           ? {
               text: "Dein Notizbuch ist gesperrt. Du entsperrst es mit deinem Passkey oder deiner Notfallkarte.",
-              action: "Entsperren",
-              press: { onPress: () => router.push("/notizbuch-entsperren") },
+              action: (
+                <Link label="Entsperren" onPress={() => router.push("/notizbuch-entsperren")} />
+              ),
             }
           : mismatch || held === "old-epoch"
             ? {
                 text: "Dein Notizbuch passt nicht zu deinem Konto. Deine neuen Einträge bleiben auf diesem Gerät. Schreib uns, dann helfen wir dir.",
-                action: "Hilfe holen",
-                press: Links.press(support),
+                action: <Link label="Hilfe holen" {...Links.press(support)} />,
               }
             : held === "keys-behind"
               ? {
                   text: "Dein Notizbuch hat auf einem anderen Gerät einen neuen Schlüssel bekommen. Entsperre es hier noch einmal, dann kommen deine neuen Einträge an.",
-                  action: "Entsperren",
-                  press: { onPress: () => router.push("/notizbuch-entsperren") },
+                  action: (
+                    <Link label="Entsperren" onPress={() => router.push("/notizbuch-entsperren")} />
+                  ),
                 }
               : held === "no-key-record"
                 ? {
                     text: "Deine neuen Einträge warten, bis der Server deinen Schlüssel wieder hat. Dieses Gerät schickt ihn gerade.",
-                    action: "Erneut senden",
-                    press: { onPress: republish },
+                    action: <Link label="Erneut senden" onPress={republish} />,
                   }
                 : privateWindow
                   ? {
                       text: "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.",
-                      action: undefined,
-                      press: undefined,
                     }
                   : undefined;
 
-  // One tree either way, so the tabs keep their state when the notice comes or goes.
-  return (
-    <View style={styles.screen}>
-      {notice === undefined ? null : (
-        // A banner landmark on the web, beside the tabs' nav and main, so its way out is found.
-        <View
-          role="banner"
-          accessibilityLiveRegion="polite"
-          style={[
-            styles.notice,
-            { paddingTop: insets.top + Tokens.space.md, backgroundColor: color.warningTint },
-          ]}
-        >
-          <TopStatusBar style="auto" />
-          <Text variant="subhead" style={styles.grow}>
-            {notice.text}
-          </Text>
-          {notice.action === undefined ? null : <Link label={notice.action} {...notice.press} />}
-        </View>
-      )}
-      {/* The notice takes the top inset, so the screens below start right under it. */}
-      <SafeAreaInsetsContext.Provider value={notice === undefined ? insets : { ...insets, top: 0 }}>
-        {children}
-      </SafeAreaInsetsContext.Provider>
-    </View>
-  );
+  return <Banner notice={notice}>{children}</Banner>;
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  notice: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Tokens.space.md,
-    paddingHorizontal: Tokens.space.lg,
-    paddingBottom: Tokens.space.md,
-  },
-  grow: { flex: 1 },
-});
