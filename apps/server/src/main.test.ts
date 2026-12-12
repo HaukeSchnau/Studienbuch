@@ -67,6 +67,9 @@ const wrongCode = "QXZW-7777-8888-9999";
 /** A name that a modified app sends in place of ids, and nothing else sends anywhere. */
 const typedName = ["Hiltrud", "Schwalbenkamp"];
 
+/** A name it spells as an id, which reaches the database, and as a mutator's name. */
+const sluggedName = ["Quirin", "Wachtelberg"];
+
 const env = (database: string) => ({
   STUDIENBUCH_ENVIRONMENT: "development",
   DATABASE_URL: `postgresql://postgres@localhost/${database}?host=${encodeURIComponent(Postgres18.socket ?? "")}`,
@@ -326,6 +329,7 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           { ...choice, courseIds: [...choice.courseIds, "Kurs von Hiltrud Schwalbenkamp"] },
           { ...choice, termId: "halbjahr von hiltrud", classId: "Klasse 11.2 (Hiltrud)" },
           { ...choice, notebook: "hiltrud.schwalbenkamp@example.test" },
+          { ...choice, termId: "quirin-wachtelberg" },
         ];
 
         const pushed = yield* Push.Service.use((push) =>
@@ -333,15 +337,24 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
             clientId: "phone",
             syncEpoch: null,
             contract: Studienbuch.schema.contract,
-            commands: choices.map((args, index) =>
+            commands: [
+              ...choices.map((args, index) =>
+                Command.Mutate.make({
+                  mutationId: index + 1,
+                  name: Enrollment.set.name,
+                  version: Enrollment.set.version,
+                  args,
+                  at: DateTime.makeUnsafe(0),
+                }),
+              ),
               Command.Mutate.make({
-                mutationId: index + 1,
-                name: Enrollment.set.name,
-                version: Enrollment.set.version,
-                args,
+                mutationId: choices.length + 1,
+                name: "Quirin Wachtelberg",
+                version: 1,
+                args: {},
                 at: DateTime.makeUnsafe(0),
               }),
-            ),
+            ],
           }),
         );
 
@@ -377,6 +390,7 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           wrongCode,
           ...clientAddresses,
           ...typedName,
+          ...sluggedName,
         ];
 
         expect({
@@ -406,6 +420,8 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
             "Enrollment.InvalidId",
             "Enrollment.InvalidId",
             "Enrollment.InvalidId",
+            "Enrollment.UnknownTerm",
+            "Sync.UnknownMutator",
           ],
           revoked: ["Failure", "Success"],
           leaks: [],

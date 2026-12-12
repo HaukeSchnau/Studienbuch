@@ -232,9 +232,9 @@ const Args = Schema.Struct({
 
 /**
  * Whether `id` has the form of every id the import and the server give a notebook and a school's
- * rows: a UUID, or a slug such as `2026-1` or `2026-11.2`, its dot from IGS's class names. Text a
- * person typed has a space, a capital or another sign. `Args` can't check it: its schema is the
- * committed snapshot's.
+ * rows: a UUID, or a slug such as `2026-1` or `2026-11.2`, its dot from IGS's class names. It
+ * stops text with a space, a capital or another sign, not a word spelled as a slug. `Args` can't
+ * check it: its schema is the committed snapshot's.
  */
 const isMadeId = Schema.is(Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9.-]{0,63}$/u)));
 
