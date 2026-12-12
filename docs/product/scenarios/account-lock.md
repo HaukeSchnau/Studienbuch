@@ -42,23 +42,20 @@ Then both devices list the homework entry written during the lock
 | An unlock for one way admits only that way   | `Auth.test.ts`: "admits only the way an unlock names, and a new password from its session, until a plain unlock"; `account-lock.e2e.ts` (the way it names)                                                                                            |
 | An unlock for a way the account lacks fails  | `AccountsCommand.test.ts`: "removes the device a student names …, locks, unlocks for one way in, and locks every way again"; `account-lock.e2e.ts`                                                                                                    |
 | A password reset stays open during the lock  | None yet                                                                                                                                                                                                                                              |
-| Entries written during the lock arrive after | `account-lock.e2e.ts`                                                                                                                                                                                                                                 |
+| Entries written during the lock arrive after | `account-lock.e2e.ts`; `NotebookKeys.test.ts` (app): "a card sign-in on a device behind a renewal elsewhere opens the newest key with that card"; checked by hand on a dev instance on 12.12.2026 (below)                                             |
 
 `account-lock.e2e.ts` locks and unlocks through the `Dev` RPCs, which call the console's code. Its
 student signs in with a Notfallkarte only, so it shows the way an unlock names admitted, not the
 other ways still refused, and it has no password to reset.
 
-## Open
-
-- A device that held the key before the lock doesn't get the renewed key from its card sign-in
-  after the unlock, when another device renewed the key first. The lock left that device's own seal
-  out of the renewal (`KeyStore.listed` lists a device wrapper only while its session lasts), and on
-  a device that holds the older key, `settleCard` in `NotebookKeys.ts` takes the card's `stale`
-  answer as a refusal, where `unlockWithCode` takes it as a key renewed elsewhere and recovers with
-  the card. So the device says "Dein Notizbuch hat auf einem anderen Gerät einen neuen Schlüssel
-  bekommen …", and its entries from the lock arrive only after the student types the card once more
-  under "Entsperren". `account-lock.e2e.ts` waits for the first device's renewal, then takes that
-  step and checks the notice, so a fix fails it until the step goes.
+Checked by hand on a dev instance on 12.12.2026, on the web: the demo persona Lena locked, device
+A showed the expired sign-in and its entries, took a homework entry, refused the persona's sign-in
+with the locked sentence, `unlock --only password` refused because the persona has no password,
+and after `accounts unlock` devices A and B both listed the entry. A persona's key never renews,
+so the renewal the lock makes due was checked with a card-only account the same day: after the
+unlock, web device A signed in with the card and renewed, then the second device (web B, and a
+Pixel 8) signed in with the card, opened the new key without a second entry and sent the homework
+it wrote offline to A.
 
 ## State
 

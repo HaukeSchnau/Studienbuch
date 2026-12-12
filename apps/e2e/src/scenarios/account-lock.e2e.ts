@@ -60,20 +60,19 @@ RunSchool.test(
 
     expect(await Operator.unlock(account, "card")).toBe("unlocked");
     await Student.signInWithCard(a, card, "Lia");
-    // A renews the key the lock made due before B signs in, as the scenario's "Open" needs.
+    // A renews the key the lock made due before B signs in, so B signs in behind that renewal.
     await Device.keyRenewed(a);
 
     expect(await Operator.unlock(account)).toBe("unlocked");
     await Student.signInWithCard(b, card, "Lia");
-    // B held the key before the lock, and the renewal A made at its sign-in left B's own seal out.
-    // Its card sign-in doesn't open the renewed key yet, so B asks for the card once more (the
-    // scenario's "Open"). Once it does, this notice goes and the step with it.
-    await expect(b.getByRole("banner").getByText(renewedElsewhere)).toBeVisible();
-    await Student.unlockWithCard(b, card);
 
     for (const device of [a, b]) {
       await expect(Homework.rows(device, during)).toHaveCount(1);
     }
+
+    // B held the key before the lock, and A renewed it first: the card B signed in with opened the
+    // newest key, so B asks for no second unlock.
+    await expect(b.getByRole("banner").getByText(renewedElsewhere)).toHaveCount(0);
 
     await other.close();
   },

@@ -103,7 +103,7 @@ function Notice({
               }
             : held === "keys-behind"
               ? {
-                  text: "Dein Notizbuch hat auf einem anderen Gerät einen neuen Schlüssel bekommen. Entsperre es hier noch einmal, dann kommen deine neuen Einträge an.",
+                  text: "Dein Notizbuch hat auf einem anderen Gerät einen neuen Schlüssel bekommen. Bis du es hier noch einmal entsperrst, bleiben deine neuen Einträge auf diesem Gerät.",
                   action: (
                     <Link label="Entsperren" onPress={() => router.push("/notizbuch-entsperren")} />
                   ),

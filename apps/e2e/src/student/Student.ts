@@ -111,11 +111,3 @@ export const newCard = async (page: Page): Promise<Card> => {
 
   return shownCard(page);
 };
-
-/** "Entsperren" in the notice of a device whose notebook is shut or behind, with `card`. */
-export const unlockWithCard = async (page: Page, card: Card) => {
-  await page.getByRole("button", { name: "Entsperren" }).click();
-  await page.getByText("Mit der Notfallkarte").click();
-  await page.getByRole("textbox", { name: "Code von deiner Notfallkarte" }).fill(card);
-  await page.getByRole("button", { name: "Öffnen" }).click();
-};
