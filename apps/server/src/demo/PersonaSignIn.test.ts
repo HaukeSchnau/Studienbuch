@@ -389,6 +389,18 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               ),
               // Without a session, so Mia stays for the calls below.
               "AccountDeletion.delete": Effect.exit(client["AccountDeletion.delete"](undefined)),
+              // Without a session too: a lock would end Mia's.
+              "Dev.lock": Effect.exit(client["Dev.lock"](undefined)),
+              "Dev.unlock": Effect.exit(client["Dev.unlock"]({ account: "mia" }, bearer(mia))),
+              "Dev.recordExit": Effect.exit(
+                client["Dev.recordExit"]({ school: "dev-none" }, bearer(mia)),
+              ),
+              "Dev.cancelExit": Effect.exit(
+                client["Dev.cancelExit"]({ school: "dev-none" }, bearer(mia)),
+              ),
+              "Dev.deleteSchool": Effect.exit(
+                client["Dev.deleteSchool"]({ school: "dev-none" }, bearer(mia)),
+              ),
             },
             { concurrency: 1 },
           );
@@ -464,6 +476,12 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "WaysIn.remove": "Failure",
               "WaysIn.removeKept": "Failure",
               "AccountDeletion.delete": "Failure",
+              // Mia isn't locked, and no school has this id.
+              "Dev.lock": "Failure",
+              "Dev.unlock": "Failure",
+              "Dev.recordExit": "Failure",
+              "Dev.cancelExit": "Failure",
+              "Dev.deleteSchool": "Failure",
             },
             unstaged: "unstaged",
             miasKey: "Demo.NotDemo",

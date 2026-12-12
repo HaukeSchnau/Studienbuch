@@ -51,12 +51,14 @@ other ways still refused, and it has no password to reset.
 ## Open
 
 - A device that held the key before the lock doesn't get the renewed key from its card sign-in
-  after the unlock. The first device to sign in renews the key, the lock left the other devices'
-  own seals out, and the card sign-in on a device that still holds the older key doesn't open the
-  newer one. So that device says "Dein Notizbuch hat auf einem anderen Gerät einen neuen Schlüssel
+  after the unlock, when another device renewed the key first. The lock left that device's own seal
+  out of the renewal (`KeyStore.listed` lists a device wrapper only while its session lasts), and on
+  a device that holds the older key, `settleCard` in `NotebookKeys.ts` takes the card's `stale`
+  answer as a refusal, where `unlockWithCode` takes it as a key renewed elsewhere and recovers with
+  the card. So the device says "Dein Notizbuch hat auf einem anderen Gerät einen neuen Schlüssel
   bekommen …", and its entries from the lock arrive only after the student types the card once more
-  under "Entsperren". `account-lock.e2e.ts` takes that step and checks the notice, so a fix fails it
-  until the step goes.
+  under "Entsperren". `account-lock.e2e.ts` waits for the first device's renewal, then takes that
+  step and checks the notice, so a fix fails it until the step goes.
 
 ## State
 

@@ -163,11 +163,14 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
     );
 
     it.effect(
-      "a dev lock locks the caller, and a dev unlock ends only a dev lock, for one way only if the account has it",
+      "a dev lock locks the caller but no persona, and a dev unlock ends only a dev lock, for one way only if the account has it",
       () =>
         Effect.gen(function* () {
           yield* SchoolTesting.account("ida");
           yield* SchoolTesting.account("ole");
+          yield* SchoolTesting.account("demo-tom");
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`insert into demo_account (account_id, persona) values ('demo-tom', 'tom')`;
           const dev = yield* client("development");
 
           const unlock = (only?: "card" | "password") =>
@@ -181,6 +184,7 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
             Option.map((lock) => lock.reason),
           );
 
+          const persona = yield* Effect.flip(dev["Dev.lock"](undefined, signedIn("demo-tom")));
           const unlocked = yield* unlock();
           const locked = yield* dev["Dev.lock"](undefined, signedIn("ida"));
           const byWay = [yield* unlock("password"), yield* unlock("card")];
@@ -190,12 +194,13 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
           yield* Lockouts.add("ida", "inc-1");
           const operators = yield* unlock();
 
-          expect({ unlocked, locked, byWay, kept, plain, after, operators }).toEqual({
+          expect({ persona, unlocked, locked, byWay, kept, plain, after, operators }).toEqual({
+            persona: Dev.Persona.make(),
             unlocked: "Dev.NotLocked",
             locked: Dev.Locked.make({ account: "ida" }),
             // A bare account has neither a password nor a Notfallkarte.
             byWay: ["Dev.NotItsWay", "Dev.NotItsWay"],
-            kept: Option.some("dev"),
+            kept: Option.some("Dev"),
             plain: "unlocked",
             after: Option.none(),
             operators: "Dev.NotLocked",
@@ -204,7 +209,7 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
     );
 
     it.effect(
-      "a dev school's exit is recorded due today, cancelled and deleted, and no other school's",
+      "a dev school's exit is recorded due today and cancelled, the school deleted with or without one on record, and no other school's",
       () =>
         Effect.gen(function* () {
           yield* SchoolTesting.account("pia");
@@ -235,7 +240,6 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
           const recorded = yield* exit;
           yield* call("Dev.cancelExit", school.id);
           const cancelled = yield* exit;
-          yield* call("Dev.recordExit", school.id);
           const deleted = yield* call("Dev.deleteSchool", school.id);
           const gone = yield* exit;
           const again = yield* call("Dev.deleteSchool", school.id);

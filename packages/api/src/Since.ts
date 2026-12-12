@@ -63,6 +63,7 @@ export const errors = {
   "Dev.lock": {
     "Dev.Unavailable": { pr: 0, oldClients: "Never sent: they don't call `Dev.lock`." },
     "Dev.SignedOut": { pr: 0, oldClients: "Never sent: they don't call `Dev.lock`." },
+    "Dev.Persona": { pr: 0, oldClients: "Never sent: they don't call `Dev.lock`." },
   },
   "Dev.unlock": {
     "Dev.Unavailable": { pr: 0, oldClients: "Never sent: they don't call `Dev.unlock`." },

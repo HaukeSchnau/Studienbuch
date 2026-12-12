@@ -19,6 +19,7 @@ import { AccountLookup } from "../account/AccountLookup.ts";
 import { AccountReport } from "../account/AccountReport.ts";
 import { Containment } from "../account/Containment.ts";
 import { Lockouts } from "../auth/Lockouts.ts";
+import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { DemoSchool } from "../demo/DemoSchool.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { Access } from "../school/Access.ts";
@@ -96,13 +97,20 @@ export const admit = Effect.fn("Shortcuts.admit")(function* (
 
 /**
  * The operator's tag the group writes: the reason a `Dev.lock` keeps, by which `Dev.unlock` tells
- * its own locks from an operator's, and who recorded and deleted a dev school's exit.
+ * its own locks from an operator's, and who recorded and deleted a dev school's exit. The console's
+ * `--reason` refuses capitals, so no operator's lock carries it, unless an operator locks an
+ * account `Dev.lock` locked already, which keeps the first reason (`Lockouts.add`).
  */
-const devTag = "dev";
+const devTag = "Dev";
 
-/** Locks the account as `accounts lock --confirm` does. */
+/**
+ * Locks the account as `accounts lock --confirm` does. Never a demo persona: every run's school
+ * and "Anmelden als" sign in as one.
+ */
 const lock = Effect.fn("Shortcuts.lock")(
   function* (account: string) {
+    if (yield* DemoAccounts.isDemo(account)) return yield* Dev.Persona.make();
+
     yield* Containment.lock(account, devTag);
 
     return Dev.Locked.make({ account });
@@ -145,26 +153,29 @@ const devSchool = Effect.fn("Shortcuts.devSchool")(function* (school: string) {
 
 /**
  * Records the school's exit as `school exit record` does, with the deletion due today, which the
- * school asked for (`--earlier`), so that `deleteSchool` may follow at once.
+ * school asked for (`--earlier`), so that the deletion may follow at once.
  */
+const record = Effect.fn("Shortcuts.record")(function* (id: School.Id) {
+  const row = yield* Schools.row(id);
+  const today = School.today(Option.getOrUndefined(row), yield* Clock.currentTimeMillis);
+
+  yield* SchoolExit.record(id, {
+    choice: "delete",
+    instructedOn: today,
+    endsOn: today,
+    earlier: true,
+    by: devTag,
+  }).pipe(
+    // A dev school is never the demo school, an exit due on its instruction's day is never too
+    // soon, and a deletion that started has taken the school away from `devSchool` unless it
+    // crashed, which is a defect here.
+    Effect.orDie,
+  );
+});
+
 const recordExit = Effect.fn("Shortcuts.recordExit")(
   function* (school: string) {
-    const id = yield* devSchool(school);
-    const row = yield* Schools.row(id);
-    const today = School.today(Option.getOrUndefined(row), yield* Clock.currentTimeMillis);
-
-    yield* SchoolExit.record(id, {
-      choice: "delete",
-      instructedOn: today,
-      endsOn: today,
-      earlier: true,
-      by: devTag,
-    }).pipe(
-      // A dev school is never the demo school, an exit due on its instruction's day is never too
-      // soon, and a deletion that started has taken the school away from `devSchool` unless it
-      // crashed, which is a defect here.
-      Effect.orDie,
-    );
+    yield* record(yield* devSchool(school));
   },
   Effect.catchTags({ SqlError: Effect.die }),
 );
@@ -178,11 +189,16 @@ const cancelExit = Effect.fn("Shortcuts.cancelExit")(
   Effect.catchTags({ SqlError: Effect.die }),
 );
 
-/** Deletes the school as `school exit delete --confirm` does. */
+/**
+ * Deletes the school as `school exit delete --confirm` does, after `record` records its exit due
+ * today, replacing any on record.
+ */
 const deleteSchool = Effect.fn("Shortcuts.deleteSchool")(
   function* (school: string) {
-    // A step that deletes a school records its exit first, so a refusal is a defect of the step.
-    yield* Effect.orDie(SchoolExit.erase(yield* devSchool(school), devTag));
+    const id = yield* devSchool(school);
+    yield* record(id);
+    // With the exit due today, only a crashed deletion or one that missed rows refuses.
+    yield* Effect.orDie(SchoolExit.erase(id, devTag));
   },
   Effect.catchTags({ SqlError: Effect.die }),
 );

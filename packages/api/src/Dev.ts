@@ -68,6 +68,12 @@ export class NotItsWay extends Schema.TaggedError<NotItsWay, { readonly brand: u
   {},
 ) {}
 
+/** The caller signed in as a demo persona, whose lock would stop every other run. */
+export class Persona extends Schema.TaggedError<Persona, { readonly brand: unique symbol }>()(
+  "Dev.Persona",
+  {},
+) {}
+
 /** The caller signed in as a demo persona, which gets into the demo school only. */
 export class DemoAccount extends Schema.TaggedError<
   DemoAccount,
@@ -104,7 +110,7 @@ export const Rpcs = RpcGroup.make(
    */
   Rpc.make("Dev.lock", {
     success: Locked,
-    error: Schema.Union([Unavailable, SignedOut]),
+    error: Schema.Union([Unavailable, SignedOut, Persona]),
   }),
   /**
    * Ends a lock `Dev.lock` made, as `accounts unlock` does, or with `only` admits that way in
@@ -128,8 +134,8 @@ export const Rpcs = RpcGroup.make(
     error: Schema.Union([Unavailable, SignedOut, UnknownSchool]),
   }),
   /**
-   * Deletes a school `Dev.createSchool` made, once `Dev.recordExit` recorded its exit, as
-   * `school exit delete --confirm` does.
+   * Deletes a school `Dev.createSchool` made as `school exit delete --confirm` does, after
+   * recording its exit due today as `Dev.recordExit` does, replacing any on record.
    */
   Rpc.make("Dev.deleteSchool", {
     payload: { school: Schema.String },

@@ -4,6 +4,7 @@
  * the card is the one way) and entries written during the lock.
  */
 import { expect } from "playwright/test";
+import { Device } from "../device/Device.ts";
 import { Homework } from "../homework/Homework.ts";
 import { Operator } from "../operator/Operator.ts";
 import { RunSchool } from "../school/RunSchool.ts";
@@ -59,6 +60,8 @@ RunSchool.test(
 
     expect(await Operator.unlock(account, "card")).toBe("unlocked");
     await Student.signInWithCard(a, card, "Lia");
+    // A renews the key the lock made due before B signs in, as the scenario's "Open" needs.
+    await Device.keyRenewed(a);
 
     expect(await Operator.unlock(account)).toBe("unlocked");
     await Student.signInWithCard(b, card, "Lia");

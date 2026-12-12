@@ -1,5 +1,6 @@
 /** A device's network and restarts. A device is one browser context; its pages are app starts. */
 import { expect, type Page } from "playwright/test";
+import { RunSchool } from "../school/RunSchool.ts";
 import { Waits } from "./Waits.ts";
 
 export * as Device from "./Device.ts";
@@ -72,4 +73,30 @@ export const restartOffline = async (page: Page): Promise<Page> => {
   await goOffline(page);
 
   return restart(page, "/app/");
+};
+
+/**
+ * The session `page`'s device signs in with, from the first request it sends after a restart.
+ * The device seals its token, so only its requests show it.
+ */
+export const session = async (page: Page) => {
+  const sent = page.waitForRequest(
+    async (request) => (await request.headerValue("authorization"))?.startsWith("Bearer ") === true,
+  );
+
+  await page.reload();
+  const header = (await (await sent).headerValue("authorization")) ?? "";
+
+  return header.slice("Bearer ".length);
+};
+
+/**
+ * Waits until the server no longer has the key renewal of `page`'s account due, which a lock or a
+ * removal made due and the device renews after its sign-in. No screen says so.
+ */
+export const keyRenewed = async (page: Page) => {
+  const token = await session(page);
+  const due = () => RunSchool.call(token, (client) => client["Keys.state"]());
+
+  await expect.poll(async () => (await due()).renewal).toBe(false);
 };

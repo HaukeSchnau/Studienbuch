@@ -41,7 +41,7 @@ Then device A wipes the account and shows "Willkommen!"
 | The deletion deletes one-school accounts         | `SchoolExit.test.ts`: "deletes the school on its day: a one-school account goes, a kept one leaves it, and nothing names it but its record"                                         |
 | A sign-up under way goes with the school         | `SchoolExit.test.ts`: "a sign-up under way when the exit was recorded goes with the school, confirmed after it or not, and the letter counts it"                                    |
 | A device of a deleted account wipes its copy     | `Deletion.test.ts` (app): "a device whose session ends because its account was deleted or it was removed forgets it; any other end keeps it"; `school-exit.e2e.ts`                  |
-| The window keeps the app working, with the PDF   | `school-exit.e2e.ts`: the overview and "Einträge sichern" in Profil, not the PDF itself                                                                                             |
+| The window keeps the app working, with the PDF   | `school-exit.e2e.ts`: the overview and "Einträge sichern" in Profil after the record, without waiting for the day to reach the device, and not the PDF itself                       |
 
 `school-exit.e2e.ts` records, cancels and deletes through the `Dev` RPCs, which call the console's
 code, on a school of its own that `Dev.createSchool` made.
