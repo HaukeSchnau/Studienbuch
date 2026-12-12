@@ -1,14 +1,15 @@
 /**
  * Accounts an operator locked in an incident, such as a stolen password or a copied Notfallkarte
  * (AVV § 7(2), GDPR Art. 32). A lock ends the account's sessions, and until the operator unlocks
- * it, every way in refuses: Better Auth makes every session through one path, whose hook calls
- * `refused`. The devices keep their entries and outboxes, as after `Sessions.end`.
+ * it, every way in refuses: Better Auth makes every session through one path, whose hook asks
+ * `isLockedOn`. The devices keep their entries and outboxes, as after `Sessions.end`.
  */
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { Pool } from "pg";
 import { Sessions } from "./Sessions.ts";
 
 export * as Lockouts from "./Lockouts.ts";
@@ -39,7 +40,7 @@ const lockoutOf = ({ account, reason, lockedAt }: Row): Lockout => ({
 
 /**
  * Locks the account, or keeps its earlier lock, and ends its sessions. The lock commits before the
- * sessions end, so a session that a sign-in makes meanwhile either finds the lock in `refused` or
+ * sessions end, so a session that a sign-in makes meanwhile either finds the lock in `isLockedOn` or
  * ends here: never call it inside a transaction. Running it again ends what an interrupted run left.
  */
 export const lock = Effect.fn("Lockouts.lock")(function* (
@@ -84,13 +85,11 @@ export const list = Effect.fn("Lockouts.list")(function* () {
 });
 
 /**
- * Whether a session Better Auth just made for the account must be refused, because the account is
- * locked. Then this ends its sessions, the new one too, so no way in keeps one.
+ * Whether the account is locked, on Better Auth's own pool for its session hook: a card sign-in
+ * holds a `serve` connection while Better Auth makes its session, so waiting for another could
+ * starve that pool.
  */
-export const refused = Effect.fn("Lockouts.refused")(function* (account: string) {
-  if (Option.isNone(yield* find(account))) return false;
-
-  yield* Sessions.end(Sessions.Scope.Account({ account }));
-
-  return true;
-});
+export const isLockedOn = (pool: Pool, account: string) =>
+  pool
+    .query("select 1 from account_lockout where account_id = $1", [account])
+    .then(({ rowCount }) => (rowCount ?? 0) > 0);

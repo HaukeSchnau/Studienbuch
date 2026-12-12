@@ -202,13 +202,17 @@ Each lever writes to production and needs the Geschäftsführer's go.
   `accounts lock --account <id> --reason <incident id>`, first without `--confirm`, which only
   counts, then with it. It ends the account's sessions as `sessions end` does, and every way in
   (password, passkey, Notfallkarte, an email code) refuses until
-  `accounts unlock --account <id> --confirm`. `accounts locked` lists the locks. The app tells
-  the student to turn to their school, so tell the school's contact in its AVV's Anlage 3 that
-  you locked the account, by the channel [Who is told](#who-is-told-by-when) names. Each device keeps
-  its entries and its outbox and says the account is locked when it signs in; after the unlock it
-  signs in and sends what waited. A reset by email code stays open, so the student can replace a
-  leaked password before the unlock. A lock doesn't stop the 13-month deletion of an inactive
-  account, and pending device wipes still happen.
+  `accounts unlock --account <id> --confirm`. `accounts locked` lists the locks.
+  - The app tells the student to turn to their school, so tell the school's contact in its AVV's
+    Anlage 3 that you locked the account, by the channel [Who is told](#who-is-told-by-when) names.
+  - Each device keeps its entries and its outbox and says the account is locked when it signs in.
+    After the unlock it signs in and sends what waited.
+  - A reset by email code stays open, so the student can replace a leaked password before the
+    unlock. It closes only a leaked password: the unlock lets every way in back, a copied passkey
+    or Notfallkarte too, until the student removes it under "Geräte und Schlüssel" or replaces the
+    card. Weigh that with the Geschäftsführer before unlocking.
+  - A lock doesn't stop the 13-month deletion of an inactive account, and pending device wipes
+    still happen.
 - **Rotate `AUTH_SECRET`** only when the secret itself may have leaked. It ends every session,
   because every bearer token carries its signature: each device signs in again, and codes already
   mailed stop working. The old secret keeps one job for 90 days: it still tells a device whose

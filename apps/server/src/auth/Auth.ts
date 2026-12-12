@@ -126,8 +126,11 @@ export interface Callbacks {
    */
   readonly proven: (account: string, request: Request | undefined) => Promise<Proven>;
   readonly sessionDeleted: (sessionId: string) => void;
-  /** Rejects once a new session's account is locked, whose sessions then end (`Lockouts`). */
-  readonly sessionCreated: (account: string) => Promise<void>;
+  /** Ends a new session and rejects when its account is locked (`Lockouts`). */
+  readonly sessionCreated: (session: {
+    readonly userId: string;
+    readonly token: string;
+  }) => Promise<void>;
   /** A new password ended the account's other sessions (`KeySteps.removed`). */
   readonly passwordChanged: (account: string) => Promise<void>;
   /** Whether the request's session belongs to a demo account. */
@@ -373,7 +376,7 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
         // sign-in racing the lock either finds it or has its session ended by it.
         create: {
           before: () => Promise.resolve({ data: { ipAddress: null } }),
-          after: (session) => callbacks.sessionCreated(session.userId),
+          after: (session) => callbacks.sessionCreated(session),
         },
         delete: { after: (session) => Promise.resolve(callbacks.sessionDeleted(session.id)) },
       },
@@ -1173,11 +1176,14 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
       sessionDeleted: (sessionId) => {
         PubSub.publishUnsafe(deleted, sessionId);
       },
-      sessionCreated: (account) =>
-        run(Lockouts.refused(account)).then((locked) =>
+      // Better Auth's own pool and delete, whose hook tells the resolver (`sessionDeleted`).
+      sessionCreated: ({ userId, token }) =>
+        Lockouts.isLockedOn(pool, userId).then((locked) =>
           locked
-            ? // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
-              Promise.reject(APIError.from("FORBIDDEN", accountLocked))
+            ? context.internalAdapter.deleteSession(token).then(() =>
+                // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+                Promise.reject(APIError.from("FORBIDDEN", accountLocked)),
+              )
             : undefined,
         ),
       passwordChanged: (account) => run(keys.removed(account)),
