@@ -1333,6 +1333,42 @@ describe("SyncClient.replicate client ids", () => {
     ),
   );
 
+  it.effect("a copy's command just past a full batch the server answered goes again", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* enrolled;
+        const made = Replication.pushBatch + 2;
+
+        for (let index = 0; index < made; index++) yield* choose(index % 2 === 0 ? "ma" : "de");
+        const { clientId } = yield* Outbox.meta;
+        const server = Scripted.logged();
+
+        // A copy of the device sent every command but the last, and another command under its id.
+        for (const command of yield* sent) {
+          server.hold(clientId, {
+            command: command.mutationId === made ? { ...command, args: forged } : command,
+            outcome: Protocol.Applied.make({ mutationId: command.mutationId }),
+          });
+        }
+
+        // The device settled #1, so its first push is a full batch the server answers from its log.
+        yield* Effect.flatMap(SqlClient.SqlClient, (sql) =>
+          Effect.andThen(
+            sql`delete from sync_outbox where mutation_id = 1`,
+            sql`update sync_meta set settled_mutation_id = 1 where id = 1`,
+          ),
+        );
+
+        expect(yield* sync.replicate(server.remote), driver).toBe("idle");
+        expect(server.pushes[0]?.commands, driver).toHaveLength(Replication.pushBatch);
+        expect(server.pushes.at(-1)?.clientId, driver).not.toBe(clientId);
+        expect(server.pushes.at(-1)?.commands.map(courseOf), driver).toEqual(["de"]);
+        expect(yield* Outbox.pending, driver).toEqual([]);
+      }),
+    ),
+  );
+
   it.effect(
     "a command the server holds as another's goes again, however the pushes around it end",
     () => {
