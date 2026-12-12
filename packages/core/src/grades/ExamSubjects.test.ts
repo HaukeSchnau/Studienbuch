@@ -178,6 +178,7 @@ describe("ExamSubjects.fixed", () => {
   const biology = Subject.Id.make("demo-bi");
   const marks = ExamSubjects.bySubject({ p1: math, p3: biology });
   const lower = { state: "DE-NI" as const };
+  const kinds = new Map<string, Subject.Kind>();
 
   const courses = [
     { id: "bi-1", subjectId: biology },
@@ -189,7 +190,9 @@ describe("ExamSubjects.fixed", () => {
 
   it("keeps every course of a Prüfungsfach in the Qualifikationsphase, through Jahrgang 13", () => {
     for (const gradeLevel of [12, 13] as const) {
-      expect(ExamSubjects.fixed(marks, GradeRules.forTerm(lower, gradeLevel), courses)).toEqual(
+      expect(
+        ExamSubjects.fixed(marks, kinds, GradeRules.forTerm(lower, gradeLevel), courses),
+      ).toEqual(
         new Map([
           ["bi-1", 3],
           ["bi-2", 3],
@@ -200,8 +203,45 @@ describe("ExamSubjects.fixed", () => {
   });
 
   it("keeps none where Prüfungsfächer don't count: before Jahrgang 12, unmarked, or unknown rules", () => {
-    expect(ExamSubjects.fixed(marks, GradeRules.forTerm(lower, 11), courses).size).toBe(0);
-    expect(ExamSubjects.fixed(new Map(), GradeRules.forTerm(lower, 13), courses).size).toBe(0);
-    expect(ExamSubjects.fixed(marks, GradeRules.forTerm({}, 13), courses).size).toBe(0);
+    expect(ExamSubjects.fixed(marks, kinds, GradeRules.forTerm(lower, 11), courses).size).toBe(0);
+    expect(ExamSubjects.fixed(new Map(), kinds, GradeRules.forTerm(lower, 13), courses).size).toBe(
+      0,
+    );
+    expect(ExamSubjects.fixed(marks, kinds, GradeRules.forTerm({}, 13), courses).size).toBe(0);
+  });
+
+  it("keeps a course of the Prüfungsfach's Fach under another subject, as MA23 for P1 on MA1", () => {
+    const ma1 = Subject.Id.make("ma1");
+
+    const ma23 = Subject.Id.make("ma23");
+
+    const byKind = new Map<string, Subject.Kind>([
+      [ma1, "Mathematics"],
+      [ma23, "Mathematics"],
+      [german, "German"],
+    ]);
+
+    const thirteen = [
+      { id: "ma23-1", subjectId: ma23 },
+      { id: "de-1", subjectId: german },
+    ];
+
+    expect(
+      ExamSubjects.fixed(
+        ExamSubjects.bySubject({ p1: ma1 }),
+        byKind,
+        GradeRules.forTerm(lower, 13),
+        thirteen,
+      ),
+    ).toEqual(new Map([["ma23-1", 1]]));
+    // Without a course of its Fach, the Prüfungsfach holds none, so the Kurswahl warns.
+    expect(
+      ExamSubjects.fixed(
+        ExamSubjects.bySubject({ p1: ma1, p2: history }),
+        byKind,
+        GradeRules.forTerm(lower, 13),
+        thirteen,
+      ),
+    ).toEqual(new Map([["ma23-1", 1]]));
   });
 });

@@ -43,7 +43,7 @@ const tables = new Map<string, Sync.Readable>(
 );
 
 /** The school's own space and its course spaces, in id order, as a publish locks them. */
-const spacesOf = Effect.fn("SchoolWipe.spacesOf")(function* (school: School.Id) {
+export const spacesOf = Effect.fn("SchoolWipe.spacesOf")(function* (school: School.Id) {
   const sql = yield* SqlClient.SqlClient;
 
   const spaces = yield* sql<{ readonly id: string }>`

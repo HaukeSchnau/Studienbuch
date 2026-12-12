@@ -123,7 +123,7 @@ export const list = Effect.fn("WaysIn.list")(function* (account: string, current
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       yield* sql`set transaction isolation level repeatable read, read only`;
-      const keys = yield* KeyStore.state(account);
+      const keys = yield* KeyStore.state(account, current);
       const listed = new Set(keys.wrappers.map(({ statement }) => statement.id));
 
       const added = yield* sql<{ readonly id: string; readonly session: string | null }>`

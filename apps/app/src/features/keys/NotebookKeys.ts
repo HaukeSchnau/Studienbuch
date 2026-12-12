@@ -326,17 +326,20 @@ const older = Effect.fn("NotebookKeys.older")(function* (
   return false;
 });
 
-/** Sends this device's wrapper at `keys` unless the server lists one for its seed. */
+/**
+ * Sends this device's wrapper at `keys` unless the server lists one for its seed under this
+ * session, the only one whose seal reaches it (`Keys.ownSeal`). One under a session the device no
+ * longer uses, as after "Kurz bestätigen" whose sign-out failed, stays until that session ends.
+ */
 const ownWrapper = Effect.fn("NotebookKeys.ownWrapper")(function* (
   keys: AccountKey.Keys,
   seed: Redacted.Redacted<Uint8Array>,
   state: Keys.State,
 ) {
-  const own = yield* Effect.orDie(Wrapper.derive("device", seed, keys.accountId));
+  const mine = yield* Effect.orDie(Wrapper.derive("device", seed, keys.accountId));
 
   const listed = state.wrappers.some(
-    ({ statement }) =>
-      statement.kind === Wrapper.kindByte.device && sameBytes(statement.publicKey, own.publicKey),
+    ({ statement, own }) => own && sameBytes(statement.publicKey, mine.publicKey),
   );
 
   if (listed) return;
@@ -346,7 +349,8 @@ const ownWrapper = Effect.fn("NotebookKeys.ownWrapper")(function* (
     .pipe(
       Effect.catchTags({
         ...fromServer,
-        // This session added its device's wrapper already, under another seed.
+        // This session added its device's wrapper already, under another seed, or a server from
+        // before `own` marks none.
         "Keys.Invalid": () => Effect.logWarning("The server took no device wrapper"),
         "Keys.Stale": () => Effect.logWarning("The account renewed its key"),
         "Keys.NotFresh": Effect.die,
@@ -426,10 +430,10 @@ const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) 
 export type Reconciled = "current" | "behind" | "mismatch";
 
 /**
- * Makes sure the server holds this device's generation 0 and device wrapper, after a lost answer,
- * a restore or a new session, and renews the account's root key when a removal made that due. A
- * device whose wrapper's session ended sends its key again under a new id, so a renewal seals to
- * it. It publishes only the device's own record and never adopts another chain.
+ * Makes sure the server holds this device's generation 0, and its device wrapper under the session
+ * it holds now, whose seal alone reaches it, after a lost answer, a restore or a new session. Renews
+ * the root key when a removal made that due. Publishes only the device's own record and never
+ * adopts another chain.
  */
 export const reconcile = guarded(
   Effect.gen(function* () {
