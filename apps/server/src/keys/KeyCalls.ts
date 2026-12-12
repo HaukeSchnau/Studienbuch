@@ -10,8 +10,10 @@ import type * as Headers from "effect/http/Headers";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import { WaysIn } from "../account/WaysIn.ts";
 import { Auth } from "../auth/Auth.ts";
 import { KeyStore } from "./KeyStore.ts";
+import { Receipts } from "./Receipts.ts";
 
 export * as KeyCalls from "./KeyCalls.ts";
 
@@ -40,7 +42,7 @@ export const handlers = Keys.Rpcs.toLayer(
         function* (_, { headers }) {
           const { accountId, sessionId } = yield* caller(headers);
 
-          return yield* KeyStore.state(accountId, sessionId);
+          return yield* KeyStore.state(accountId, Option.some(sessionId));
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),
@@ -106,6 +108,26 @@ export const handlers = Keys.Rpcs.toLayer(
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),
+      "Keys.rotateKept": Effect.fn("KeyCalls.rotateKept")(
+        function* ({ rotation }, { headers }) {
+          const { accountId, sessionId } = yield* caller(headers);
+
+          return yield* KeyStore.rotateKept(accountId, sessionId, rotation);
+        },
+        Effect.catchTags({ SqlError: Effect.die }),
+      ),
+      "Keys.resend": Effect.fn("KeyCalls.resend")(
+        function* ({ operations }, { headers }) {
+          const { accountId, sessionId } = yield* caller(headers);
+          const { resent, ended } = yield* WaysIn.resend(accountId, sessionId, operations);
+
+          // Each renewal committed on its own, so the sockets of what it ended close now.
+          yield* auth.ended(ended);
+
+          return resent;
+        },
+        Effect.catchTags({ SqlError: Effect.die }),
+      ),
       "Keys.ownSeal": Effect.fn("KeyCalls.ownSeal")(
         function* (_, { headers }) {
           const { accountId, sessionId } = yield* caller(headers);
@@ -116,4 +138,4 @@ export const handlers = Keys.Rpcs.toLayer(
       ),
     });
   }),
-).pipe(Layer.provide(CryptoSuite.layer));
+).pipe(Layer.provide([CryptoSuite.layer, Receipts.layer]));

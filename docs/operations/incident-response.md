@@ -152,6 +152,7 @@ Read freely. Anything that writes needs the Geschäftsführer's go. Each console
 | Which alerts fired?                       | Alertmanager on srv-1, which posts to the fleet's Telegram chat: `StudienbuchSyntheticJourneyFailing`, `EndpointProbeFailed`, `FailedSystemdUnits`, `BackupStale`, `RestoreDrillFailed` |
 | Is the import healthy, or paused?         | `import status` in the console. It pauses itself after a refused password or two lost sessions in a row                                                                                 |
 | Who can sign up at a school?              | `access avv show --school <id>`, `access code list --school <id>`                                                                                                                       |
+| What state is one account in?             | `accounts show --account <id>`. `--email <address>` works too, but sudo logs it to srv-2's journal                                                                                      |
 | Can the server open some accounts' seals? | `keys scan-empty-prf` in the console                                                                                                                                                    |
 | Is there a backup to restore?             | The weekly restore drill: `ssh srv-2 systemctl status studienbuch-restore-drill@fleet-studienbuch-beta`, and its journal                                                                |
 
@@ -183,7 +184,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
   `access code list` shows.
 - **A school leaves:** no lever for an incident, because it needs the school's instruction in
   Textform. [school-exit.md](school-exit.md) records the exit, which stops the school's codes at
-  once, and deletes everything that names the school on its day.
+  once, and deletes everything that names the school on its day. A restore within 35 days of a
+  deletion brings the school back; school-exit.md's "After the deletion day" deletes it again.
 - **Rotate a leaked secret:** replace it in fleet's SOPS under `projects/studienbuch/<stage>/`,
   run `just sync-secrets`, merge the fleet pull request, and redeploy beta. srv-2 reads a SOPS
   change only once that pull request is merged. A leaked WebUntis password is the school's to
@@ -205,7 +207,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
   `accounts lock --account <id> --reason <incident id>`, first without `--confirm`, which only
   counts, then with it. It ends the account's sessions as `sessions end` does, and every way in
   (password, passkey, Notfallkarte, an email code) refuses until
-  `accounts unlock --account <id> --confirm`. `accounts locked` lists the locks.
+  `accounts unlock --account <id> --confirm`. `accounts locked` lists the locks, each with the day
+  the 13-month sweep deletes its account.
   - The app tells the student to turn to their school, so tell the school's contact in its AVV's
     Anlage 3 that you locked the account, by the channel [Who is told](#who-is-told-by-when) names.
   - Each device keeps its entries and its outbox and says the account is locked when it signs in.
@@ -215,7 +218,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
     or Notfallkarte too, until the student removes it under "Geräte und Schlüssel" or replaces the
     card. Weigh that with the Geschäftsführer before unlocking.
   - A lock doesn't stop the 13-month deletion of an inactive account, and pending device wipes
-    still happen.
+    still happen. `accounts locked` and `accounts show` print the day, so a forgotten lock shows
+    up long before it.
 - **Rotate `AUTH_SECRET`** only when the secret itself may have leaked. It ends every session,
   because every bearer token carries its signature: each device signs in again, and codes already
   mailed stop working. The old secret keeps one job for 90 days: it still tells a device whose

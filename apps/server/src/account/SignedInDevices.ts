@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { Auth } from "../auth/Auth.ts";
 import { WaysIn } from "./WaysIn.ts";
+import { Receipts } from "../keys/Receipts.ts";
 
 export * as SignedInDevices from "./SignedInDevices.ts";
 
@@ -37,6 +38,7 @@ export const remove = (account: string, session: string, id: string) =>
       "WaysIn.LastWayIn": Effect.die,
       "Keys.Stale": Effect.die,
     }),
+    Effect.map(({ ended }) => ended),
   );
 
 export const handlers = Devices.Rpcs.toLayer(
@@ -58,7 +60,7 @@ export const handlers = Devices.Rpcs.toLayer(
         function* (_, { headers }) {
           const { accountId, sessionId } = yield* caller(headers);
 
-          return yield* WaysIn.devices(accountId, sessionId);
+          return yield* WaysIn.devices(accountId, Option.some(sessionId));
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),
@@ -73,4 +75,4 @@ export const handlers = Devices.Rpcs.toLayer(
       ),
     });
   }),
-).pipe(Layer.provide(CryptoSuite.layer));
+).pipe(Layer.provide([CryptoSuite.layer, Receipts.layer]));

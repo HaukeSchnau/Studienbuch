@@ -1,0 +1,1 @@
+ALTER TABLE "school_exit" ADD COLUMN "school_name" text;

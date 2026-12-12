@@ -109,7 +109,7 @@ export const make = Effect.gen(function* () {
           Option.fromNullishOr(
             wrappers.find(({ statement }) => isOwn(statement, sessions, session)),
           ),
-          ({ seal }) => Keys.OwnSeal.make({ seal, records }),
+          ({ seal }) => Keys.OwnSeal.make({ seal, records, kept: [] }),
         ),
     );
 
@@ -211,6 +211,7 @@ export const make = Effect.gen(function* () {
                       ],
                 ),
                 renewal,
+                droppedCard: false,
                 staged: Option.toArray(waiting).map(({ wrapper }) => wrapper.statement),
               }),
             ),

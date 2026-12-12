@@ -7,7 +7,6 @@ import UIKit
 // notification itself: iOS takes the picture without waiting for JavaScript (Apple's QA1838).
 public class AppCoverModule: Module {
   private var on = false
-  private var cover: UIView?
   private var departures = 0
   private var observer: NSObjectProtocol?
 
@@ -40,7 +39,7 @@ public class AppCoverModule: Module {
 
   private func depart() {
     departures += 1
-    guard on, cover == nil else { return }
+    guard on, Cover.current == nil else { return }
 
     let window = UIApplication.shared.connectedScenes
       .compactMap { $0 as? UIWindowScene }
@@ -49,16 +48,15 @@ public class AppCoverModule: Module {
 
     guard let window else { return }
 
-    let view = UIView(frame: window.bounds)
+    let view = Cover(frame: window.bounds)
     view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     view.backgroundColor = UIColor(named: "SplashScreenBackground") ?? .systemBackground
     window.addSubview(view)
-    cover = view
   }
 
   // Two display frames later the mounted views have drawn. A departure in between keeps the cover.
   private func mounted() {
-    guard cover != nil, UIApplication.shared.applicationState == .active else { return }
+    guard Cover.current != nil, UIApplication.shared.applicationState == .active else { return }
 
     let departure = departures
     Frames.after(2) { [weak self] in
@@ -70,8 +68,22 @@ public class AppCoverModule: Module {
   }
 
   private func hide() {
-    cover?.removeFromSuperview()
-    cover = nil
+    Cover.current?.removeFromSuperview()
+  }
+}
+
+/**
+ * The view over the window. A JavaScript reload starts a new module while the window and the cover
+ * in it stay, so the module looks for it there rather than keeping it: the new run's first mark
+ * lifts the cover the old run put up.
+ */
+private final class Cover: UIView {
+  static var current: Cover? {
+    UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .flatMap(\.windows)
+      .flatMap(\.subviews)
+      .lazy.compactMap { $0 as? Cover }.first
   }
 }
 

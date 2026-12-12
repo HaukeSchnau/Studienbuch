@@ -691,10 +691,8 @@ export const make = Effect.gen(function* () {
   const made = new Map<string, AccountKey.Keys>();
   const madeId = (record: AccountKey.Record) => bytesToHex(record.signature);
 
-  // When the server first started on its last restored backup, and the accounts whose renewals a
-  // device sent again since, as `prepare` and the key store record them.
+  // When the server first started on its last restored backup, as `prepare` records it.
   let restoredAt = Option.none<number>();
-  const landed = new Set<string>();
 
   const accountKeys = Layer.succeed(
     Ports.AccountKeys,
@@ -828,14 +826,10 @@ export const make = Effect.gen(function* () {
     return { verdict: "takes", operation, recordKeys } as const;
   });
 
-  /** Whether automatic renewals of `account` wait for a fresh sign-in after a restore (M5.35). */
-  const quarantined = (account: Account) =>
-    Effect.map(
-      Clock.currentTimeMillis,
-      (now) =>
-        Option.exists(restoredAt, (at) => now - at < Duration.toMillis(keepFor)) &&
-        !landed.has(account),
-    );
+  /** Whether automatic renewals wait for a fresh sign-in, in the 35 days after a restore. */
+  const quarantined = Effect.map(Clock.currentTimeMillis, (now) =>
+    Option.exists(restoredAt, (at) => now - at < Duration.toMillis(keepFor)),
+  );
 
   const closes: Array<string> = [];
 
@@ -919,7 +913,6 @@ export const make = Effect.gen(function* () {
 
           for (const account of atBackup.due) due.add(account);
           restoredAt = Option.some(now);
-          landed.clear();
         }),
       ),
       Effect.andThen(
@@ -958,7 +951,7 @@ export const make = Effect.gen(function* () {
     /**
      * Takes a renewal to `next` with its boxes, as `Keys.rotateKept` does, and answers it as kept.
      * `stale` when the boxes are, or a basis names a box the server no longer lists. An `automatic`
-     * renewal, as a due one, waits 35 days after a restore until a re-send landed (`not-fresh`).
+     * renewal, as a due one, waits for a fresh sign-in in the 35 days after a restore (`not-fresh`).
      */
     renew: Effect.fn("World.renew")(function* (
       account: Account,
@@ -966,7 +959,7 @@ export const make = Effect.gen(function* () {
       renewal: Keyring.Renewal,
       automatic: boolean,
     ) {
-      if (automatic && (yield* quarantined(account))) return "not-fresh" satisfies Renewed;
+      if (automatic && (yield* quarantined)) return "not-fresh" satisfies Renewed;
 
       const took = yield* Effect.provide(
         Effect.flatMap(SqlClient.SqlClient, (sql) =>
@@ -1055,7 +1048,6 @@ export const make = Effect.gen(function* () {
 
         chains.set(account, [...chain, record]);
         keys.set(account, recordKeys);
-        landed.add(account);
         yield* keep(account, operation);
 
         if (left > 0) due.add(account);

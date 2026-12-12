@@ -337,6 +337,19 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
                 client["Keys.fetchSeals"]({ method: Keys.RecoveryCode.make({}) }, bearer(mia)),
               ),
               "Keys.ownSeal": Effect.exit(client["Keys.ownSeal"](undefined, bearer(mia))),
+              "Keys.resend": Effect.exit(client["Keys.resend"]({ operations: [] }, bearer(mia))),
+              "Keys.rotateKept": Effect.exit(
+                client["Keys.rotateKept"](
+                  {
+                    rotation: Keys.Rotation.make({
+                      record: miaKeys.record,
+                      wrappers: [],
+                      boxes: [],
+                    }),
+                  },
+                  bearer(mia),
+                ),
+              ),
               "Keys.rotate": Effect.exit(
                 client["Keys.rotate"](
                   {
@@ -363,6 +376,12 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "WaysIn.list": Effect.exit(client["WaysIn.list"](undefined, bearer(mia))),
               "WaysIn.remove": Effect.exit(
                 client["WaysIn.remove"](
+                  { sessions: ["no-such-session"], passkeys: [], card: false },
+                  bearer(mia),
+                ),
+              ),
+              "WaysIn.removeKept": Effect.exit(
+                client["WaysIn.removeKept"](
                   { sessions: ["no-such-session"], passkeys: [], card: false },
                   bearer(mia),
                 ),
@@ -431,8 +450,10 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "Keys.confirmCard": "Success",
               "Keys.fetchSeals": "Success",
               "Keys.ownSeal": "Success",
+              "Keys.resend": "Success",
               // Generation 0 is no renewal of generation 0.
               "Keys.rotate": "Failure",
+              "Keys.rotateKept": "Failure",
               "AccountDeletion.deleted": "Success",
               "AccountDeletion.endedBy": "Success",
               "Devices.list": "Success",
@@ -440,6 +461,7 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "Devices.remove": "Failure",
               "WaysIn.list": "Success",
               "WaysIn.remove": "Failure",
+              "WaysIn.removeKept": "Failure",
               "AccountDeletion.delete": "Failure",
             },
             unstaged: "unstaged",

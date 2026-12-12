@@ -83,44 +83,56 @@ const recordExit = Effect.fn("SchoolCommand.recordExit")(
     yield* Console.log(
       [
         `${moved ? "Changed" : "Recorded"} ${school}'s exit: Studienbuch ${data} on ${options.endsOn}.`,
-        `Its codes answer "nicht verfügbar" from now on, and its students' devices hold the day at their next sync. school exit cancel takes it back.`,
+        `Its codes are refused from now on as a revoked code is, also in a sign-up under way, and its students' devices hold the day at their next sync. school exit cancel takes it back.`,
       ].join("\n"),
     );
   },
   Effect.provide(SyncServer.writers(Studienbuch.schema)),
 );
 
+/** The exit on record, one field a line. */
+const recorded = (school: string, on: SchoolExit.Exit) =>
+  [
+    `${school}: exit recorded by ${on.recordedBy} at ${on.recordedAt.toISOString()}`,
+    `  choice: ${on.choice}`,
+    `  instructed on: ${on.instructedOn}`,
+    `  ends on: ${on.endsOn}`,
+    `  AVV signed on: ${on.avvSignedOn ?? "none on record"}`,
+    `  exported: ${on.exportedAt === null ? "no archive yet" : `${on.exportedAt.toISOString()}, SHA-256 ${on.exportSha256 ?? "?"}`}`,
+    `  deleting since: ${on.deletingSince?.toISOString() ?? "not started"}`,
+    ...(on.deletedAt === null
+      ? on.deletingSince === null
+        ? []
+        : [
+            "  deleted: not yet. The deletion is under way; school exit delete --confirm finishes it",
+          ]
+      : [`  deleted: ${on.deletedAt.toISOString()} by ${on.deletedBy ?? "?"}`]),
+  ].join("\n");
+
+/**
+ * Once the deletion has finished, the Löschbestätigung on standard output, so `> letter.txt` keeps
+ * it as it is, and the record on standard error. A school without an AVV gets no letter.
+ */
 const showExit = Effect.fn("SchoolCommand.showExit")(function* (options: {
   readonly school: string;
 }) {
   const school = yield* SchoolExit.schoolOf(options.school);
   const exit = yield* SchoolExit.recordOf(school);
 
+  if (Option.isNone(exit)) return yield* Console.log(`${school}: no exit on record`);
+
+  const letter = yield* SchoolExit.letter(exit.value);
+
+  if (Option.isSome(letter)) {
+    yield* Console.error(recorded(school, exit.value));
+
+    return yield* Console.log(letter.value);
+  }
+
   yield* Console.log(
-    Option.match(exit, {
-      onNone: () => `${school}: no exit on record`,
-      onSome: (on) =>
-        [
-          `${school}: exit recorded by ${on.recordedBy} at ${on.recordedAt.toISOString()}`,
-          `  choice: ${on.choice}`,
-          `  instructed on: ${on.instructedOn}`,
-          `  ends on: ${on.endsOn}`,
-          `  AVV signed on: ${on.avvSignedOn ?? "none on record"}`,
-          `  exported: ${on.exportedAt === null ? "no archive yet" : `${on.exportedAt.toISOString()}, SHA-256 ${on.exportSha256 ?? "?"}`}`,
-          `  deleting since: ${on.deletingSince?.toISOString() ?? "not started"}`,
-          ...(on.deletedAt === null
-            ? on.deletingSince === null
-              ? []
-              : [
-                  "  deleted: not yet. The deletion is under way; school exit delete --confirm finishes it",
-                ]
-            : [
-                `  deleted: ${on.deletedAt.toISOString()} by ${on.deletedBy ?? "?"}`,
-                "",
-                SchoolExit.confirmation(school, on, on.deletedAt),
-              ]),
-        ].join("\n"),
-    }),
+    exit.value.deletedAt === null
+      ? recorded(school, exit.value)
+      : `${recorded(school, exit.value)}\n  Löschbestätigung: none, because the school signed no AVV, whose Ziffer 9 the letter confirms`,
   );
 });
 
@@ -269,7 +281,9 @@ const exit = Command.make("exit").pipe(
       ),
     ),
     Command.make("show", { school }, showExit).pipe(
-      Command.withDescription("The school's exit on record"),
+      Command.withDescription(
+        "The school's exit on record, and once the deletion has finished, the Löschbestätigung to send",
+      ),
     ),
     Command.make("cancel", { school, by }, cancelExit).pipe(
       Command.withDescription(

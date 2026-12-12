@@ -332,8 +332,8 @@ export function Datenschutz() {
       <p>
         Verschlüsselte Inhalte können wir nicht lesen. Sie sehen sie vollständig in der App auf
         Ihren Geräten; über alle übrigen Daten geben wir Auskunft. In der App können Sie Ihre
-        Einträge jederzeit als PDF sichern. Die Datei entsteht auf Ihrem Gerät; dabei wird nichts an
-        uns gesendet.
+        Einträge jederzeit als PDF sichern, außer im Modus „Öffentlicher Computer“. Die Datei
+        entsteht auf Ihrem Gerät; dabei wird nichts an uns gesendet.
       </p>
       <p>
         Soweit eine Verarbeitung auf einer Einwilligung beruht, können Sie diese jederzeit mit

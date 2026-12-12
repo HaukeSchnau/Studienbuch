@@ -8,7 +8,7 @@ import { Keys } from "@stu/api/Keys";
 import { Notebook } from "@stu/core";
 import { AccountKey, CryptoSuite, SpaceKey, Wrapper } from "@stu/e2ee";
 import { Protocol } from "@stu/sync";
-import { Rekey } from "@stu/sync/server";
+import { Rekey, SyncEpoch } from "@stu/sync/server";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -19,6 +19,7 @@ import { CardLogins } from "../auth/CardLogins.ts";
 import { AccountLock } from "../account/AccountLock.ts";
 import { FreshSignIn } from "../auth/FreshSignIn.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
+import { Receipts } from "./Receipts.ts";
 
 export * as KeyStore from "./KeyStore.ts";
 
@@ -42,9 +43,18 @@ const jsonText = <S extends Schema.Top>(schema: S) => {
   return (value: S["Type"]) => Effect.orDie(encode(value));
 };
 
+/** How long the server keeps a renewal to send again, and quarantines renewals after a restore. */
+export const keptDays = 35;
+
+const keptJson = Schema.toCodecJson(Keys.Kept);
+
+const decodeKept = (json: typeof keptJson.Encoded) =>
+  Effect.orDie(Schema.decodeEffect(keptJson)(json));
+
 const recordText = jsonText(recordJson);
 const statementText = jsonText(statementJson);
 const sealText = jsonText(sealJson);
+const keptText = jsonText(keptJson);
 
 /** Device-chosen ids follow the sync engine's rule: 1 to 64 characters. */
 const isId = (id: string) => id.length >= 1 && id.length <= 64;
@@ -281,7 +291,7 @@ const replaceLogin = Effect.fn("KeyStore.replaceLogin")(function* (
   login: Option.Option<string>,
 ) {
   const replaced = Option.isNone(login)
-    ? Option.none<ReadonlyArray<string>>()
+    ? Option.none<ReadonlyArray<CardLogins.Ended>>()
     : yield* CardLogins.replace(account, login.value, session);
 
   // The app one release back sends no login, and knows no newer reason than `statement`.
@@ -522,11 +532,31 @@ const stagedCards = Effect.fn("KeyStore.stagedCards")(function* (account: string
 });
 
 /**
+ * Whether a renewal sent again after a restore dropped the account's Notfallkarte, made in the time
+ * the restore took back, and the account has none since (`resend`).
+ */
+const droppedCard = Effect.fn("KeyStore.droppedCard")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql`
+    select 1 from key_resent
+    where account_id = ${account} and dropped_card and not exists (
+      select 1 from key_wrapper where account_id = ${account} and kind = ${Wrapper.kindByte.code}
+    )
+  `;
+
+  return row !== undefined;
+});
+
+/**
  * What `Keys.state` answers `session`: the chain, the wrappers and staged cards a renewal seals to,
  * and whether one is due. A card a renewal by an older server left under an older generation
- * doesn't wait any more (`confirmCard`).
+ * doesn't wait any more (`confirmCard`). The console asks without a session, so nothing is `own`.
  */
-export const state = Effect.fn("KeyStore.state")(function* (account: string, session: string) {
+export const state = Effect.fn("KeyStore.state")(function* (
+  account: string,
+  session: Option.Option<string>,
+) {
   const chain = yield* records(account);
   const newest = chain.at(-1)?.generation;
 
@@ -536,10 +566,14 @@ export const state = Effect.fn("KeyStore.state")(function* (account: string, ses
       Keys.Listed.make({
         statement,
         createdAt,
-        own: statement.kind === Wrapper.kindByte.device && boundTo === session,
+        own:
+          statement.kind === Wrapper.kindByte.device &&
+          boundTo !== null &&
+          Option.contains(session, boundTo),
       }),
     ),
     renewal: yield* renewalDue(account),
+    droppedCard: yield* droppedCard(account),
     staged: (yield* stagedCards(account)).newest
       .map((card) => card.statement)
       .filter((statement) => statement.endorsedGeneration === newest),
@@ -551,15 +585,21 @@ export const state = Effect.fn("KeyStore.state")(function* (account: string, ses
  * retired a card, in the caller's transaction, once the account has one: a device that ended may
  * hold it, wrapper or not, as a public computer does. A demo account's key never changes (ADR 0027).
  */
-export const removed = Effect.fn("KeyStore.removed")(function* (account: string) {
+export const removed = Effect.fn("KeyStore.removed")(function* (
+  account: string,
+  /** The SHA-256 of each ended session's token, which the renewal keeps (`Keys.Ended`). */
+  ended: ReadonlyArray<string> = [],
+) {
   const sql = yield* SqlClient.SqlClient;
 
   if (yield* DemoAccounts.isDemo(account)) return;
 
   yield* sql`
-    insert into key_renewal (account_id)
-    select ${account} where exists (select 1 from account_key where account_id = ${account})
-    on conflict (account_id) do nothing
+    insert into key_renewal (account_id, ended_sessions)
+    select ${account}, ${ended}::text[]
+    where exists (select 1 from account_key where account_id = ${account})
+    on conflict (account_id) do update
+      set ended_sessions = key_renewal.ended_sessions || excluded.ended_sessions
   `;
 });
 
@@ -721,11 +761,16 @@ const store = Effect.fn("KeyStore.store")(function* (
 
   // Whoever found the old card, or held a session it ended, may hold the root key, so a renewal is
   // due, as after a removal. A first card renews nothing.
-  if ((yield* retireOtherCards(account, statement)) || ended.length > 0) yield* removed(account);
+  if ((yield* retireOtherCards(account, statement)) || ended.length > 0) {
+    yield* removed(
+      account,
+      ended.map((each) => each.hash),
+    );
+  }
 
   yield* insertWrapper(account, wrapper, session);
 
-  return ended;
+  return ended.map((each) => each.id);
 });
 
 /**
@@ -1065,6 +1110,82 @@ const endorsed = Effect.fn("KeyStore.endorsed")(function* (
   return kept;
 });
 
+/** Records the restore epoch the server starts on, the first time it does (`prepare`). */
+export const restoreStarted = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`
+    insert into restore_start (epoch) values (${yield* SyncEpoch.current}) on conflict do nothing
+  `;
+});
+
+/**
+ * Whether a device sent the account's renewals again since the server started on a restored
+ * backup, as in `resend`. Then its renewal due needs a basis, which an old client doesn't send.
+ */
+const resentHere = Effect.fn("KeyStore.resentHere")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql`
+    select 1 from key_resent where account_id = ${account} and epoch = ${yield* SyncEpoch.current}
+  `;
+
+  return row !== undefined;
+});
+
+/**
+ * Whether the server started on a restored backup in the last 35 days. A renewal due then would
+ * seal to a device the restore signed in again, so it waits for a fresh sign-in, which shows the
+ * student the ways in first. A re-send lifts nothing: the removed phone may send an older one.
+ */
+export const quarantined = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const epoch = yield* SyncEpoch.current;
+
+  const [row] = yield* sql`
+    select 1 from restore_start now
+    where now.epoch = ${epoch} and now.started_at > now() - make_interval(days => ${keptDays})
+      and exists (
+        select 1 from restore_start before
+        where before.epoch <> now.epoch and before.started_at < now.started_at
+      )
+  `;
+
+  return row !== undefined;
+}).pipe(Effect.withSpan("KeyStore.quarantined"));
+
+/**
+ * Whether each of `boxes` has one basis, at its space's current epoch in `spaces`, and the server
+ * lists the account's box there that the basis names. Otherwise its keys of those epochs aren't the
+ * device's (M5.35).
+ */
+const listsBasis = Effect.fn("KeyStore.listsBasis")(function* (
+  account: string,
+  spaces: ReadonlyMap<string, number>,
+  boxes: ReadonlyArray<SpaceKey.KeyBox>,
+  basis: ReadonlyArray<Keys.Basis>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  for (const box of boxes) {
+    const [named, ...more] = basis.filter((each) => each.space === box.space);
+
+    if (named === undefined || more.length > 0 || spaces.get(box.space) !== named.epoch) {
+      return false;
+    }
+
+    const [row] = yield* sql<{ readonly signature: string | null }>`
+      select data ->> 'signature' as signature from sync_row
+      where space_id = ${named.space} and tbl = ${Protocol.keyBoxTable}
+        and data ->> 'recipient' = ${account} and (data ->> 'keyEpoch')::int = ${named.epoch}
+    `;
+
+    if (row?.signature !== named.signature) return false;
+  }
+
+  return true;
+});
+
 /**
  * Renews the root key once a removal made that due, in the caller's transaction after it holds the
  * account for update, locking the sealed spaces before the newest key as a `Seal` does. Keeps the
@@ -1074,6 +1195,8 @@ const endorsed = Effect.fn("KeyStore.endorsed")(function* (
 export const renew = Effect.fn("KeyStore.renew")(function* (
   account: string,
   rotation: Keys.Rotation,
+  /** What the removal that renews ended itself, beside the sessions whose end made it due. */
+  ended: Keys.Ended,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { record } = rotation;
@@ -1087,6 +1210,15 @@ export const renew = Effect.fn("KeyStore.renew")(function* (
   if (Option.isNone(newest) || record.generation !== newest.value.generation + 1) {
     return yield* Keys.Stale.make();
   }
+
+  // A renewal due after a re-send needs a basis: an old client's history may hold a key whose box
+  // the restore took back, which would replace the key the server lists now.
+  const basis =
+    rotation.basis === undefined
+      ? !(yield* resentHere(account))
+      : yield* listsBasis(account, spaces, rotation.boxes, rotation.basis);
+
+  if (!basis) return yield* Keys.Stale.make();
 
   if (!(yield* isNextRecord(account, record, newest.value))) {
     return yield* Keys.Invalid.make({ reason: "record" });
@@ -1186,11 +1318,35 @@ export const renew = Effect.fn("KeyStore.renew")(function* (
     }
   }
 
-  yield* sql`delete from key_renewal where account_id = ${account}`;
+  const [due] = yield* sql<{ readonly ended: ReadonlyArray<string> }>`
+    delete from key_renewal where account_id = ${account} returning ended_sessions as ended
+  `;
+
+  const sessions = [...new Set([...(due?.ended ?? []), ...ended.sessions])];
+
+  const done = Keys.Ended.make(
+    ended.card === undefined
+      ? { sessions, passkeys: ended.passkeys }
+      : { sessions, passkeys: ended.passkeys, card: ended.card },
+  );
+
+  const receipt = yield* (yield* Receipts.Service).sign({ rotation, ended: done });
+  const taken = Keys.Kept.make({ rotation, ended: done, receipt });
+
+  yield* sql`
+    insert into key_operation (account_id, generation, kept)
+    values (${account}, ${record.generation}, ${yield* keptText(taken)})
+    on conflict (account_id, generation) do update set kept = excluded.kept, created_at = now()
+  `;
+
+  return taken;
 });
 
-/** `renew` after a removal (`Keys.rotate`), holding the account and the caller's session. */
-export const rotate = Effect.fn("KeyStore.rotate")(function* (
+/**
+ * `renew` after a removal by another device (`Keys.rotateKept`), holding the account and the
+ * caller's session. In the 35 days after a restore, it needs a fresh sign-in (`quarantined`).
+ */
+export const rotateKept = Effect.fn("KeyStore.rotateKept")(function* (
   account: string,
   session: string,
   rotation: Keys.Rotation,
@@ -1207,10 +1363,20 @@ export const rotate = Effect.fn("KeyStore.rotate")(function* (
         return yield* Keys.Invalid.make({ reason: "record" });
       }
 
-      yield* renew(account, rotation);
+      if ((yield* quarantined) && !(yield* FreshSignIn.isFresh(account, session))) {
+        return yield* Keys.NotFresh.make();
+      }
+
+      return yield* renew(account, rotation, Keys.Ended.make({ sessions: [], passkeys: [] }));
     }),
   );
 });
+
+/** `rotateKept` for `Keys.rotate`, whose errors have no `NotFresh`: it answers `Stale` there. */
+export const rotate = (account: string, session: string, rotation: Keys.Rotation) =>
+  rotateKept(account, session, rotation).pipe(
+    Effect.catchTags({ "Keys.NotFresh": () => Effect.fail(Keys.Stale.make()) }),
+  );
 
 /**
  * The newest seal of the device wrapper bound to `session`, with the chain, so a device behind a
@@ -1235,9 +1401,187 @@ export const ownSeal = Effect.fn("KeyStore.ownSeal")(function* (account: string,
 
       if (row === undefined) return Option.none<Keys.OwnSeal>();
 
+      const kept = yield* sql<{ readonly kept: typeof keptJson.Encoded }>`
+        select kept from key_operation
+        where account_id = ${account} and created_at > now() - make_interval(days => ${keptDays})
+        order by generation
+      `;
+
       return Option.some(
-        Keys.OwnSeal.make({ seal: yield* decodeSeal(row.seal), records: yield* records(account) }),
+        Keys.OwnSeal.make({
+          seal: yield* decodeSeal(row.seal),
+          records: yield* records(account),
+          kept: yield* Effect.forEach(kept, (each) => decodeKept(each.kept), { concurrency: 1 }),
+        }),
       );
     }),
   );
+});
+
+/**
+ * What the server makes of a renewal a device sends again, in the caller's transaction once it holds
+ * the account: the same record at its generation is `applied` already, another one a `fork`; one
+ * that doesn't follow the newest is `stale`. Locks the sealed spaces before the newest record, as
+ * `renew` does, and answers them for `replay`.
+ */
+export const judge = Effect.fn("KeyStore.judge")(function* (account: string, kept: Keys.Kept) {
+  const sql = yield* SqlClient.SqlClient;
+  const { record } = kept.rotation;
+  const spaces = yield* Rekey.lock(account);
+  const newest = yield* lockNewest(account);
+
+  const [held] = yield* sql<{ readonly record: typeof recordJson.Encoded }>`
+    select record from account_key where account_id = ${account} and generation = ${record.generation}
+  `;
+
+  if (held !== undefined) {
+    return sameRecord(yield* decodeRecord(held.record), record)
+      ? ({ verdict: "applied" } as const)
+      : ({ verdict: "fork" } as const);
+  }
+
+  if (
+    Option.isNone(newest) ||
+    record.generation !== newest.value.generation + 1 ||
+    !(yield* isNextRecord(account, record, newest.value))
+  ) {
+    return { verdict: "stale" } as const;
+  }
+
+  return { verdict: "next", spaces, newest: newest.value } as const;
+});
+
+/**
+ * Puts back a renewal a restore took back, in the caller's transaction after `judge` said `next`
+ * and its removals went again: its record, the wrappers it kept that the server still lists, its
+ * stagings, and each box whose basis the server lists. A sealed space left without a box makes a
+ * renewal due. Answers the wrappers it deleted.
+ */
+export const replay = Effect.fn("KeyStore.replay")(function* (
+  account: string,
+  kept: Keys.Kept,
+  judged: {
+    readonly spaces: ReadonlyMap<string, number>;
+    readonly newest: AccountKey.Record;
+  },
+  card: boolean,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { rotation } = kept;
+  const { record } = rotation;
+
+  yield* dropRemoved(account, card);
+  const stored = yield* endorsed(account, judged.newest);
+
+  // Exactly what the server took before, for a wrapper it still lists: a wrapper added since isn't
+  // endorsed by this record, and the server can't tell the student's from one planted under the
+  // older key.
+  const keep = rotation.wrappers.filter((wrapper) => {
+    const before = stored.get(wrapper.statement.id);
+
+    return before !== undefined && isReendorsed(before, wrapper.statement, record);
+  });
+
+  const keptIds = keep.map((wrapper) => wrapper.statement.id);
+
+  const dropped = yield* sql<{ readonly id: string; readonly kind: number }>`
+    delete from key_wrapper
+    where account_id = ${account} and not (id = any(${keptIds}::text[]))
+    returning id, kind
+  `;
+
+  yield* sql`
+    insert into account_key (account_id, generation, record)
+    values (${account}, ${record.generation}, ${yield* recordText(record)})
+  `;
+
+  for (const { statement, seal } of keep) {
+    yield* sql`
+      update key_wrapper set statement = ${yield* statementText(statement)}
+      where account_id = ${account} and id = ${statement.id}
+    `;
+
+    yield* sql`
+      insert into key_wrapper_seal (account_id, wrapper_id, generation, seal)
+      values (${account}, ${statement.id}, ${seal.generation}, ${yield* sealText(seal)})
+    `;
+  }
+
+  yield* sql`
+    delete from key_wrapper_seal where account_id = ${account} and generation < ${record.generation}
+  `;
+
+  const carried = new Map(
+    (rotation.staged ?? []).map((wrapper) => [wrapper.statement.id, wrapper]),
+  );
+
+  for (const staging of (yield* stagedCards(account)).all) {
+    const wrapper = carried.get(staging.statement.id);
+
+    if (wrapper === undefined) {
+      yield* sql`delete from pending_card where session_id = ${staging.session}`;
+    } else {
+      yield* sql`
+        update pending_card set statement = ${yield* statementText(wrapper.statement)},
+          seal = ${yield* sealText(wrapper.seal)}
+        where session_id = ${staging.session}
+      `;
+    }
+  }
+
+  // A box opens its space's next epoch only where the server lists the box its history came from:
+  // elsewhere the epochs up to it may hold other keys now.
+  const opening = new Map<string, number>();
+  const boxes: Array<SpaceKey.KeyBox> = [];
+
+  for (const box of rotation.boxes) {
+    const epoch = judged.spaces.get(box.space);
+    const basis = rotation.basis ?? [];
+
+    if (epoch !== undefined && (yield* listsBasis(account, judged.spaces, [box], basis))) {
+      opening.set(box.space, epoch);
+      boxes.push(box);
+    }
+  }
+
+  // `Rekey.open` takes the boxes all or none: a space whose members changed since leaves every box
+  // of this re-send unopened, and a renewal due, as a basis that doesn't match does.
+  const opened =
+    boxes.length > 0 &&
+    (yield* Rekey.open(account, opening, boxes, record).pipe(
+      Effect.as(true),
+      Effect.catchTags({
+        "Rekey.Stale": () => Effect.succeed(false),
+        "Rekey.Forged": () => Effect.fail(Keys.Invalid.make({ reason: "box" })),
+      }),
+    ));
+
+  // A renewal the backup had due that this one answered is done: it ended every session the due
+  // row names. One a removal in the restored time made due stays.
+  yield* sql`
+    delete from key_renewal
+    where account_id = ${account} and cardinality(ended_sessions) > 0
+      and ended_sessions <@ ${kept.ended.sessions}::text[]
+  `;
+
+  if ((boxes.length > 0 && !opened) || opening.size < judged.spaces.size) {
+    yield* removed(account, kept.ended.sessions);
+  }
+
+  const droppedCode = dropped.some((wrapper) => wrapper.kind === Wrapper.kindByte.code);
+
+  yield* sql`
+    insert into key_resent (account_id, epoch, dropped_card)
+    values (${account}, ${yield* SyncEpoch.current}, ${droppedCode})
+    on conflict (account_id, epoch) do update
+      set dropped_card = key_resent.dropped_card or excluded.dropped_card
+  `;
+
+  yield* sql`
+    insert into key_operation (account_id, generation, kept)
+    values (${account}, ${record.generation}, ${yield* keptText(kept)})
+    on conflict (account_id, generation) do update set kept = excluded.kept, created_at = now()
+  `;
+
+  return dropped.map((wrapper) => wrapper.id);
 });

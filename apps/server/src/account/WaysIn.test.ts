@@ -148,7 +148,13 @@ const removing = (account: string, session: string, removal: Partial<WaysIn.Remo
   });
 
 describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18", () => {
-  layer(Layer.merge(SchoolTesting.database, TestCrypto.layer("WaysIn.test")))((it) => {
+  layer(
+    Layer.mergeAll(
+      SchoolTesting.database,
+      TestCrypto.layer("WaysIn.test"),
+      KeyStoreTesting.receipts,
+    ),
+  )((it) => {
     // Path A0 (recovery-freshness.md): Lena's phone is lost, and whoever has it added a passkey and
     // a Notfallkarte from it. Her browser removes the phone with both and renews in one call.
     it.effect(
@@ -169,7 +175,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           yield* KeyStore.fetchSeals("lena", Keys.Passkey.make({ credentialId: "cred-own" }));
           yield* KeyStore.fetchSeals("lena", Keys.RecoveryCode.make({}));
 
-          const listed = yield* WaysIn.list("lena", lena.browser);
+          const listed = yield* WaysIn.list("lena", Option.some(lena.browser));
 
           const renewed = yield* keeping(
             lena,
@@ -178,7 +184,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
             [notebook],
           );
 
-          const ended = yield* removing("lena", lena.browser, {
+          const { ended } = yield* removing("lena", lena.browser, {
             sessions: [phone],
             passkeys: ["pk-thief"],
             card: true,
@@ -273,7 +279,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           yield* mia.add(phone, yield* passkey("mia-prf-planted", "cred", 23, mia.keys));
           // Its passkey went, as confirming an address deletes them.
           yield* mia.add(mia.browser, yield* passkey("mia-prf-gone", "cred-gone", 24, mia.keys));
-          const listed = yield* WaysIn.list("mia", mia.browser);
+          const listed = yield* WaysIn.list("mia", Option.some(mia.browser));
 
           const renewed = yield* keeping(mia, listed.keys.wrappers, [
             "mia-prf-replaced",
@@ -316,7 +322,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           yield* noa.add(noa.browser, card, Option.some(loginOf(31)));
           const phone = yield* signedIn("noa", 1);
           yield* passkeyRow("noa", "noa-pk", "cred");
-          const { wrappers } = yield* KeyStore.state("noa", noa.browser);
+          const { wrappers } = yield* KeyStore.state("noa", Option.some(noa.browser));
           const renewed = yield* keeping(noa, wrappers, []);
 
           const attempt = (removal: Partial<WaysIn.Removal>) =>
@@ -354,7 +360,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           const card = yield* cardFrom("ivo-card", 41, ivo.keys);
           yield* ivo.add(ivo.browser, card, Option.some(loginOf(41)));
           yield* passkeyRow("ivo", "ivo-pk", "cred");
-          const before = yield* KeyStore.state("ivo", ivo.browser);
+          const before = yield* KeyStore.state("ivo", Option.some(ivo.browser));
           const renewed = yield* keeping(ivo, before.wrappers, ["ivo-card"]);
 
           yield* removing("ivo", ivo.browser, {
@@ -362,7 +368,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
             rotation: Option.some(renewed.rotation),
           });
 
-          const after = yield* KeyStore.state("ivo", ivo.browser);
+          const after = yield* KeyStore.state("ivo", Option.some(ivo.browser));
           const next = yield* renewal(renewed.next, renewed.record, after.wrappers, []);
 
           const last = yield* outcome(
@@ -375,7 +381,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           expect({
             signsIn: Option.isSome(yield* CardLogins.owner(loginOf(41))),
             wrappers: yield* wrapperIds("ivo"),
-            card: (yield* WaysIn.list("ivo", ivo.browser)).card,
+            card: (yield* WaysIn.list("ivo", Option.some(ivo.browser))).card,
             last,
             passkeys: yield* passkeyIds("ivo"),
           }).toEqual({
@@ -399,7 +405,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           const ida = yield* keyed("ida", 50, false);
           yield* passkeyRow("ida", "pk-1", "cred-1");
           yield* passkeyRow("ida", "pk-2", "cred-2");
-          const { wrappers } = yield* KeyStore.state("ida", ida.browser);
+          const { wrappers } = yield* KeyStore.state("ida", Option.some(ida.browser));
           const renewed = yield* keeping(ida, wrappers, []);
           const holding = yield* Deferred.make<void>();
           const release = yield* Deferred.make<void>();
@@ -456,7 +462,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           yield* passkeyRow("ole", "pk-thief", "cred-thief");
           yield* ole.add(phone, yield* passkey("ole-prf-thief", "cred-thief", 62, ole.keys));
           const notebook = yield* sealedNotebook("ole", ole.keys, ole.record);
-          const { wrappers } = (yield* WaysIn.list("ole", ole.browser)).keys;
+          const { wrappers } = (yield* WaysIn.list("ole", Option.some(ole.browser))).keys;
 
           const attempt = (left: ReadonlyArray<string>) =>
             Effect.flatMap(keeping(ole, wrappers, left, [notebook]), ({ rotation }) =>
@@ -511,7 +517,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           yield* SchoolTesting.account("ben");
           const ben = yield* signedIn("ben", 0);
           yield* passkeyRow("ben", "pk-ben", "cred-ben");
-          const { wrappers } = yield* KeyStore.state("uta", uta.browser);
+          const { wrappers } = yield* KeyStore.state("uta", Option.some(uta.browser));
           const renewed = yield* keeping(uta, wrappers, []);
           const rotation = Option.some(renewed.rotation);
           yield* SchoolTesting.account("demo-uta");
@@ -529,7 +535,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
             demo: yield* outcome(removing("demo-uta", demo, { sessions: [tester] })),
           };
 
-          const ended = yield* removing("uta", uta.browser, { sessions: [phone, old] });
+          const { ended } = yield* removing("uta", uta.browser, { sessions: [phone, old] });
 
           expect({
             refused,
@@ -552,5 +558,313 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           });
         }),
     );
+
+    // b removed laptop X, phone P picked up that renewal, and then b removed P too. After a restore, P sends the older renewal again first. It goes, but P can't
+    // renew to itself without a fresh sign-in, and b's newer renewal then removes P again.
+    it.effect("a phone removed later can send an older renewal again, but renews nothing", () =>
+      Effect.gen(function* () {
+        yield* KeyStore.restoreStarted;
+        const uwe = yield* keyed("uwe", 30);
+        const laptop = yield* signedIn("uwe", 1);
+        const phone = yield* signedIn("uwe", 31);
+        yield* uwe.add(laptop, yield* device("uwe-laptop", 31, uwe.keys));
+        yield* uwe.add(phone, yield* device("uwe-phone", 32, uwe.keys));
+        yield* KeyStoreTesting.backup;
+
+        const first = yield* keeping(
+          uwe,
+          (yield* WaysIn.list("uwe", Option.some(uwe.browser))).keys.wrappers,
+          ["uwe-laptop"],
+        );
+
+        const one = yield* removing("uwe", uwe.browser, {
+          sessions: [laptop],
+          rotation: Option.some(first.rotation),
+        });
+
+        const second = yield* keeping(
+          { keys: first.next, record: first.record },
+          (yield* WaysIn.list("uwe", Option.some(uwe.browser))).keys.wrappers,
+          ["uwe-phone"],
+        );
+
+        const two = yield* removing("uwe", uwe.browser, {
+          sessions: [phone],
+          rotation: Option.some(second.rotation),
+        });
+
+        if (Option.isNone(one.kept) || Option.isNone(two.kept)) {
+          return yield* Effect.die("A removal kept no renewal");
+        }
+
+        yield* KeyStoreTesting.restore;
+        // A device opened the notebook in the restored time, which neither renewal has a box for.
+        yield* sealedNotebook("uwe", uwe.keys, uwe.record);
+
+        const outOfOrder = yield* WaysIn.resend("uwe", uwe.browser, [two.kept.value]);
+        const byPhone = yield* WaysIn.resend("uwe", phone, [one.kept.value]);
+        const dueAfter = yield* KeyStore.renewalDue("uwe");
+
+        const listed = (yield* WaysIn.list("uwe", Option.some(phone))).keys.wrappers;
+        const toItself = yield* keeping({ keys: first.next, record: first.record }, listed, []);
+        const renewByPhone = yield* outcome(KeyStore.rotateKept("uwe", phone, toItself.rotation));
+
+        const byBrowser = yield* WaysIn.resend("uwe", uwe.browser, [
+          one.kept.value,
+          two.kept.value,
+        ]);
+
+        expect({
+          outOfOrder: outOfOrder.resent.outcomes,
+          byPhone: byPhone.resent.outcomes,
+          dueAfter,
+          renewByPhone,
+          byBrowser: { outcomes: byBrowser.resent.outcomes, ended: byBrowser.ended },
+          sessions: yield* sessionIds("uwe"),
+        }).toEqual({
+          outOfOrder: ["stale"],
+          byPhone: ["applied"],
+          dueAfter: true,
+          renewByPhone: "Keys.NotFresh",
+          byBrowser: { outcomes: ["applied", "applied"], ended: [phone] },
+          sessions: [uwe.browser],
+        });
+      }),
+    );
+
+    // A renewal on the restored chain came first, with a fresh sign-in. The one the restore took back
+    // forks from it, and goes nowhere.
+    it.effect("a renewal sent again after another one on the restored chain is a fork", () =>
+      Effect.gen(function* () {
+        yield* KeyStore.restoreStarted;
+        const vera = yield* keyed("vera", 40);
+        const phone = yield* signedIn("vera", 1);
+        yield* vera.add(phone, yield* device("vera-phone", 41, vera.keys));
+        yield* KeyStoreTesting.backup;
+
+        const listed = (yield* WaysIn.list("vera", Option.some(vera.browser))).keys.wrappers;
+        const lost = yield* keeping(vera, listed, ["vera-phone"]);
+
+        const { kept } = yield* removing("vera", vera.browser, {
+          sessions: [phone],
+          rotation: Option.some(lost.rotation),
+        });
+
+        if (Option.isNone(kept)) return yield* Effect.die("The removal kept no renewal");
+        yield* KeyStoreTesting.restore;
+
+        const other = yield* keeping(vera, listed, ["vera-phone"]);
+
+        yield* removing("vera", vera.browser, {
+          sessions: [phone],
+          rotation: Option.some(other.rotation),
+        });
+
+        const resent = yield* WaysIn.resend("vera", vera.browser, [kept.value]);
+
+        expect(resent.resent.outcomes).toEqual(["fork"]);
+      }),
+    );
   });
 });
+
+/** The basis a device reads for `space`: the epoch and signature of the account's newest box. */
+const basisOf = (space: string, account: string) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    Effect.flatMap(
+      sql<{ readonly epoch: number; readonly signature: string }>`
+        select (data ->> 'keyEpoch')::int as epoch, data ->> 'signature' as signature
+        from sync_row where space_id = ${space} and tbl = '_key' and data ->> 'recipient' = ${account}
+        order by (data ->> 'keyEpoch')::int desc
+        limit 1
+      `,
+      ([row]) =>
+        row === undefined
+          ? Effect.die(`${space} lists no box of ${account}`)
+          : Effect.succeed(Keys.Basis.make({ space, ...row })),
+    ),
+  );
+
+/** `rotation` with the basis of `space`. */
+const withBasis = (rotation: Keys.Rotation, space: string, account: string) =>
+  Effect.map(basisOf(space, account), (basis) =>
+    Keys.Rotation.make({
+      record: rotation.record,
+      wrappers: rotation.wrappers,
+      boxes: rotation.boxes,
+      basis: [basis],
+    }),
+  );
+
+describe.skipIf((Postgres18.socket ?? null) === null)(
+  "A renewal sent again after a restore",
+  () => {
+    layer(
+      Layer.mergeAll(
+        SchoolTesting.database,
+        TestCrypto.layer("WaysIn.resend"),
+        KeyStoreTesting.receipts,
+      ),
+    )((it) => {
+      // Path A0 again, and the server comes back from a backup taken before the removal (M5.35). The
+      // phone is signed in again with its passkey and card, until Lena's browser sends it again.
+      it.effect("a removal a restore took back goes again, once, and only with its receipt", () =>
+        Effect.gen(function* () {
+          yield* KeyStore.restoreStarted;
+          const lena = yield* keyed("lena", 10);
+          const phone = yield* signedIn("lena", 1);
+          yield* passkeyRow("lena", "pk-thief", "cred-thief");
+          yield* lena.add(phone, yield* device("lena-phone", 12, lena.keys));
+          yield* lena.add(phone, yield* passkey("lena-prf-thief", "cred-thief", 13, lena.keys));
+          yield* lena.add(phone, yield* cardFrom("lena-card", 14, lena.keys));
+          const notebook = yield* sealedNotebook("lena", lena.keys, lena.record);
+          yield* KeyStoreTesting.backup;
+
+          const listed = yield* WaysIn.list("lena", Option.some(lena.browser));
+          const left = ["lena-phone", "lena-prf-thief", "lena-card"];
+          const renewed = yield* keeping(lena, listed.keys.wrappers, left, [notebook]);
+
+          const { kept } = yield* removing("lena", lena.browser, {
+            sessions: [phone],
+            passkeys: ["pk-thief"],
+            card: true,
+            rotation: Option.some(yield* withBasis(renewed.rotation, notebook.space, "lena")),
+          });
+
+          if (Option.isNone(kept)) return yield* Effect.die("The removal kept no renewal");
+          yield* KeyStoreTesting.restore;
+
+          const restored = {
+            sessions: yield* sessionIds("lena"),
+            passkeys: yield* passkeyIds("lena"),
+            quarantined: yield* KeyStore.quarantined,
+          };
+
+          // Lena makes a new card in the time the restore took back, which the renewal never saw.
+          yield* lena.add(lena.browser, yield* cardFrom("lena-card-new", 15, lena.keys));
+          const first = yield* WaysIn.resend("lena", lena.browser, [kept.value]);
+          const again = yield* WaysIn.resend("lena", lena.browser, [kept.value]);
+
+          const forged = yield* WaysIn.resend("lena", lena.browser, [
+            Keys.Kept.make({
+              rotation: kept.value.rotation,
+              ended: kept.value.ended,
+              receipt: "not the server's",
+            }),
+          ]);
+
+          expect({
+            restored,
+            first: {
+              outcomes: first.resent.outcomes,
+              dropped: first.resent.dropped.toSorted(),
+              ended: first.ended,
+            },
+            again: { outcomes: again.resent.outcomes, ended: again.ended },
+            forged: forged.resent.outcomes,
+            sessions: yield* sessionIds("lena"),
+            why: yield* Deletion.endedBy(phone),
+            passkeys: yield* passkeyIds("lena"),
+            wrappers: yield* wrapperIds("lena"),
+            droppedCard: (yield* KeyStore.state("lena", Option.some(lena.browser))).droppedCard,
+            keyEpoch: yield* keyEpoch(notebook.space),
+            due: yield* KeyStore.renewalDue("lena"),
+            quarantined: yield* KeyStore.quarantined,
+          }).toEqual({
+            restored: {
+              sessions: [lena.browser, phone],
+              passkeys: ["pk-thief"],
+              quarantined: true,
+            },
+            first: {
+              outcomes: ["applied"],
+              dropped: ["lena-card-new", "lena-phone"],
+              ended: [phone],
+            },
+            again: { outcomes: ["applied"], ended: [] },
+            forged: ["invalid"],
+            sessions: [lena.browser],
+            why: Option.some("deviceRemoved"),
+            passkeys: [],
+            wrappers: ["lena-device"],
+            droppedCard: true,
+            keyEpoch: 1,
+            // The new card retired the old one, which makes a renewal due, as in the restored time.
+            due: true,
+            // A re-send lifts no quarantine: a phone removed later may send an older one.
+            quarantined: true,
+          });
+        }),
+      );
+
+      // The notebook had no key at the backup, and a device opened it again in the time the restore
+      // took back. The renewal sent again can't open its next epoch, so one is due, which an old
+      // client without a basis can't make. Before that, a renewal due waits for a fresh sign-in.
+      it.effect("a re-send whose box the restored server doesn't list leaves a renewal due", () =>
+        Effect.gen(function* () {
+          yield* KeyStore.restoreStarted;
+          const ina = yield* keyed("ina", 20);
+          const phone = yield* signedIn("ina", 1);
+          const laptop = yield* signedIn("ina", 30);
+          yield* ina.add(phone, yield* device("ina-phone", 21, ina.keys));
+          yield* KeyStoreTesting.backup;
+
+          const before = yield* sealedNotebook("ina", ina.keys, ina.record);
+          const listed = yield* WaysIn.list("ina", Option.some(ina.browser));
+          const renewed = yield* keeping(ina, listed.keys.wrappers, ["ina-phone"], [before]);
+
+          const { kept } = yield* removing("ina", ina.browser, {
+            sessions: [phone],
+            rotation: Option.some(yield* withBasis(renewed.rotation, before.space, "ina")),
+          });
+
+          if (Option.isNone(kept)) return yield* Effect.die("The removal kept no renewal");
+          yield* KeyStoreTesting.restore;
+          const reopened = yield* sealedNotebook("ina", ina.keys, ina.record);
+
+          // A renewal the backup had due, as from another removal, which a stale laptop would make.
+          yield* KeyStore.removed("ina");
+          const automatic = yield* outcome(KeyStore.rotateKept("ina", laptop, renewed.rotation));
+          const old = yield* outcome(KeyStore.rotate("ina", laptop, renewed.rotation));
+
+          const resent = yield* WaysIn.resend("ina", ina.browser, [kept.value]);
+
+          const newer = yield* keeping(
+            { keys: renewed.next, record: renewed.record },
+            (yield* WaysIn.list("ina", Option.some(ina.browser))).keys.wrappers,
+            [],
+            [reopened],
+          );
+
+          const withoutBasis = yield* outcome(KeyStore.rotate("ina", ina.browser, newer.rotation));
+
+          const withIt = yield* outcome(
+            KeyStore.rotateKept(
+              "ina",
+              ina.browser,
+              yield* withBasis(newer.rotation, reopened.space, "ina"),
+            ),
+          );
+
+          expect({
+            automatic,
+            old,
+            resent: resent.resent.outcomes,
+            withoutBasis,
+            withIt,
+            keyEpoch: yield* keyEpoch(reopened.space),
+            due: yield* KeyStore.renewalDue("ina"),
+          }).toEqual({
+            automatic: "Keys.NotFresh",
+            old: "Keys.Stale",
+            resent: ["applied"],
+            withoutBasis: "Keys.Stale",
+            withIt: "removed",
+            keyEpoch: 1,
+            due: false,
+          });
+        }),
+      );
+    });
+  },
+);

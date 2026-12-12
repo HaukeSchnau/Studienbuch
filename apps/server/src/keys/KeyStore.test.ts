@@ -153,7 +153,13 @@ const isInvalid = Schema.is(Keys.Invalid);
 const reason = (error: { readonly _tag: string }) => (isInvalid(error) ? error.reason : error._tag);
 
 describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18", () => {
-  layer(Layer.merge(SchoolTesting.database, TestCrypto.layer("KeyStore.test")))((it) => {
+  layer(
+    Layer.mergeAll(
+      SchoolTesting.database,
+      TestCrypto.layer("KeyStore.test"),
+      KeyStoreTesting.receipts,
+    ),
+  )((it) => {
     it.effect(
       "publishes generation 0 once: the same record again changes nothing, another one is refused, and of two at once one wins",
       () =>
@@ -194,7 +200,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             { concurrency: "unbounded" },
           );
 
-          const state = yield* KeyStore.state("lena", lenaSession);
+          const state = yield* KeyStore.state("lena", Option.some(lenaSession));
 
           expect({
             records: state.records.length,
@@ -202,7 +208,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             matches: AccountKey.matches(lena.keys, state.records[0] ?? other.record),
             refused: refused._tag,
             race: race.toSorted(),
-            tom: (yield* KeyStore.state("tom", tomSession)).wrappers.length,
+            tom: (yield* KeyStore.state("tom", Option.some(tomSession))).wrappers.length,
           }).toEqual({
             records: 1,
             wrappers: ["lena-device"],
@@ -221,7 +227,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
         const sql = yield* SqlClient.SqlClient;
 
         const ids = (account: string, session: string) =>
-          Effect.map(KeyStore.state(account, session), (state) =>
+          Effect.map(KeyStore.state(account, Option.some(session)), (state) =>
             state.wrappers.map((wrapper) => wrapper.statement.id),
           );
 
@@ -251,7 +257,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             yield* KeyStore.addWrapper(account, two, yield* card("b", fill + 2), loginB);
 
             // Device 2 renews the key at once, as B's retirement of A made that due.
-            const { wrappers } = yield* KeyStore.state(account, two);
+            const { wrappers } = yield* KeyStore.state(account, Option.some(two));
             const renewed = yield* renewal(first.keys, first.record, wrappers, []);
             yield* KeyStore.rotate(account, two, renewed.rotation);
 
@@ -378,7 +384,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           expect({
             refused: refused._tag,
             due,
-            wrappers: (yield* KeyStore.state("mia", phone)).wrappers.map(
+            wrappers: (yield* KeyStore.state("mia", Option.some(phone))).wrappers.map(
               (wrapper) => wrapper.statement.id,
             ),
           }).toEqual({
@@ -499,7 +505,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           const firstCard = {
             owner: yield* owner(1),
-            wrappers: (yield* KeyStore.state("noa", session)).wrappers.length,
+            wrappers: (yield* KeyStore.state("noa", Option.some(session))).wrappers.length,
             sessions: yield* sessions,
           };
 
@@ -561,13 +567,13 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             firstCard,
             card1: yield* owner(1),
             card2: yield* owner(2),
-            wrappers: (yield* KeyStore.state("noa", session)).wrappers.map(
+            wrappers: (yield* KeyStore.state("noa", Option.some(session))).wrappers.map(
               (wrapper) => wrapper.statement.id,
             ),
             seals: (yield* sql`select 1 from key_wrapper_seal where account_id = 'noa'`).length,
             taken: taken._tag === "Keys.Invalid" ? taken.reason : taken._tag,
             email: yield* owner(3),
-            emailWrappers: (yield* KeyStore.state("max", maxSession)).wrappers.map(
+            emailWrappers: (yield* KeyStore.state("max", Option.some(maxSession))).wrappers.map(
               (wrapper) => wrapper.statement.id,
             ),
             ended,
@@ -693,7 +699,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             left: (yield* sql`select 1 from pending_card`).length,
             approvedSeal: kept?.seal,
             email,
-            emailWrappers: (yield* KeyStore.state("juno", junoSession)).wrappers.map(
+            emailWrappers: (yield* KeyStore.state("juno", Option.some(junoSession))).wrappers.map(
               (wrapper) => wrapper.statement.id,
             ),
             emailSessions: (yield* sql`select 1 from auth_session where "userId" = 'juno'`).length,
@@ -762,7 +768,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           expect({
             refused: refused._tag === "Keys.Invalid" ? refused.reason : refused._tag,
             made,
-            jan: (yield* KeyStore.state("jan", janSession)).wrappers.map(
+            jan: (yield* KeyStore.state("jan", Option.some(janSession))).wrappers.map(
               (wrapper) => wrapper.statement.id,
             ),
           }).toEqual({
@@ -838,7 +844,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           // Asked by a session without a device wrapper, which changes no record.
           const records = (account: string) =>
-            Effect.map(KeyStore.state(account, "none"), (state) => state.records.length);
+            Effect.map(KeyStore.state(account, Option.none()), (state) => state.records.length);
 
           // The server lost Lea's key records, or never had them: her notebook still has its box.
           yield* SchoolTesting.account("lea");
@@ -853,7 +859,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           const afterSecond = yield* records("lea");
           yield* sql.withTransaction(KeyStore.publishFirst("lea", lea.record, Option.none()));
-          const [back] = (yield* KeyStore.state("lea", "none")).records;
+          const [back] = (yield* KeyStore.state("lea", Option.none())).records;
 
           // A key epoch without a box to compare with, and a notebook Ole only reads, block nothing.
           yield* SchoolTesting.account("uta");
@@ -1007,10 +1013,10 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           const notebook = yield* sealedNotebook("rena", rena.keys, rena.record);
 
           yield* SignedInDevices.remove("rena", browser, phone);
-          const before = yield* KeyStore.state("rena", ipad);
+          const before = yield* KeyStore.state("rena", Option.some(ipad));
           const renewed = yield* renewal(rena.keys, rena.record, before.wrappers, [notebook]);
           yield* KeyStore.rotate("rena", browser, renewed.rotation);
-          const after = yield* KeyStore.state("rena", browser);
+          const after = yield* KeyStore.state("rena", Option.some(browser));
 
           const opens = (kind: "prf" | "code", method: Keys.Method, fill: number, length = 32) =>
             Effect.gen(function* () {
@@ -1149,7 +1155,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           const notebook = yield* sealedNotebook("eva", eva.keys, eva.record);
           yield* SignedInDevices.remove("eva", browser, phone);
-          const before = yield* KeyStore.state("eva", browser);
+          const before = yield* KeyStore.state("eva", Option.some(browser));
           const renewed = yield* renewal(eva.keys, eva.record, before.wrappers, [notebook]);
           yield* KeyStore.rotate("eva", browser, renewed.rotation);
 
@@ -1220,7 +1226,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             Option.none(),
           );
           const notebook = yield* sealedNotebook("sami", sami.keys, sami.record);
-          const withPhone = yield* KeyStore.state("sami", browser);
+          const withPhone = yield* KeyStore.state("sami", Option.some(browser));
 
           // Without a removal, nothing is due: a device can't drop a way in on its own.
           const notDue = yield* KeyStore.rotate(
@@ -1233,7 +1239,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           );
 
           yield* SignedInDevices.remove("sami", browser, phone);
-          const listed = (yield* KeyStore.state("sami", browser)).wrappers;
+          const listed = (yield* KeyStore.state("sami", Option.some(browser))).wrappers;
 
           const good = yield* renewal(sami.keys, sami.record, listed, [notebook]);
           const { rotation } = good;
@@ -1291,7 +1297,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             skipped: yield* outcome(
               variant({ record: yield* AccountKey.record(skipped, "first") }),
             ),
-            records: (yield* KeyStore.state("sami", browser)).records.length,
+            records: (yield* KeyStore.state("sami", Option.some(browser))).records.length,
           };
 
           // Two devices renew at once: the first wins, and the second hears `Stale`.
@@ -1349,7 +1355,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           yield* sql.withTransaction(KeyStore.publishFirst("ivo", ivo.record, first));
 
           const ids = (asking: string) =>
-            Effect.map(KeyStore.state("ivo", asking), (state) =>
+            Effect.map(KeyStore.state("ivo", Option.some(asking)), (state) =>
               state.wrappers.map((each) => each.statement.id),
             );
 
@@ -1371,9 +1377,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           // A public computer holds the key without a wrapper; removing it makes a renewal due too.
           const publicComputer = yield* signedIn("ivo", 2);
-          const dueBefore = (yield* KeyStore.state("ivo", session)).renewal;
+          const dueBefore = (yield* KeyStore.state("ivo", Option.some(session))).renewal;
           yield* SignedInDevices.remove("ivo", session, publicComputer);
-          const dueAfter = (yield* KeyStore.state("ivo", session)).renewal;
+          const dueAfter = (yield* KeyStore.state("ivo", Option.some(session))).renewal;
 
           // A key write from the removed session finds it gone.
           const fromRemoved = yield* Effect.flip(
@@ -1388,7 +1394,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           const renewed = yield* renewal(
             ivo.keys,
             ivo.record,
-            (yield* KeyStore.state("ivo", session)).wrappers,
+            (yield* KeyStore.state("ivo", Option.some(session))).wrappers,
             [],
           );
 
@@ -1403,7 +1409,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             noSeal,
             rebound,
             ownSeal,
-            due: [dueBefore, dueAfter, (yield* KeyStore.state("ivo", session)).renewal],
+            due: [
+              dueBefore,
+              dueAfter,
+              (yield* KeyStore.state("ivo", Option.some(session))).renewal,
+            ],
             fromRemoved: fromRemoved._tag,
             rows: rows.map((row) => row.id),
           }).toEqual({
@@ -1448,7 +1458,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
               if (restage) yield* KeyStore.newCard(account, fresh, card, loginOf(fill + 3));
               yield* SignedInDevices.remove(account, laptop, tablet);
-              const before = yield* KeyStore.state(account, laptop);
+              const before = yield* KeyStore.state(account, Option.some(laptop));
 
               const renewed = yield* renewal(
                 first.keys,
@@ -1567,7 +1577,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               unstaged: reason(unstaged),
               behind: reason(behind),
               oldSignsIn: Option.isSome(yield* CardLogins.owner(loginOf(232))),
-              waiting: (yield* KeyStore.state("lotte", lotte.laptop)).staged.length,
+              waiting: (yield* KeyStore.state("lotte", Option.some(lotte.laptop))).staged.length,
             },
             mats: {
               staged: mats.before.staged.map((statement) => statement.id),
@@ -1599,225 +1609,227 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
   // Pia replaces her Notfallkarte on her phone while her laptop adds its own wrapper and fetches
   // seals. The replacement holds her logins for update from its start, so the others wait for it
   // instead of holding her logins while it waits for her key record.
-  layer(Layer.mergeAll(pausing, TestCrypto.layer("KeyStore.test")))((it) => {
-    it.effect("a card replacement and other key writes of the account all finish", () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const pause = yield* Pause;
-        yield* withoutAddress("pia");
-        const pia = yield* firstDevice("pia", 140);
-        const session = yield* signedIn("pia", 0);
-        const laptopSession = yield* signedIn("pia", 1);
-        const first = Option.some({ wrapper: pia.device, session });
-        yield* sql.withTransaction(KeyStore.publishFirst("pia", pia.record, first));
-        yield* KeyStore.addWrapper(
-          "pia",
-          session,
-          yield* cardFrom("pia-card-1", 141, pia.keys),
-          Option.some(loginOf(41)),
-        );
-
-        // The next card's replacement stops after its locks, when it asks for its login's row id.
-        yield* Ref.set(pause.armed, 1);
-
-        const replacing = yield* Effect.forkChild(
-          KeyStore.addWrapper(
-            "pia",
-            session,
-            yield* cardFrom("pia-card-2", 142, pia.keys),
-            Option.some(loginOf(42)),
-          ),
-        );
-
-        yield* Queue.take(pause.held);
-
-        const laptop = yield* Effect.forkChild(
-          KeyStore.addWrapper(
-            "pia",
-            laptopSession,
-            yield* device("pia-laptop", 143, pia.keys),
-            Option.none(),
-          ),
-        );
-
-        const fetching = yield* Effect.forkChild(
-          KeyStore.fetchSeals("pia", Keys.RecoveryCode.make({})),
-        );
-
-        // Both wait for the replacement's locks before it goes on.
-        yield* DatabaseTesting.waiting(2);
-
-        yield* Queue.offer(pause.release, undefined);
-
-        const exits = {
-          replacing: yield* Fiber.await(replacing),
-          laptop: yield* Fiber.await(laptop),
-          fetching: yield* Fiber.await(fetching),
-        };
-
-        // The new card's login ended the laptop's session, so its wrapper finds it gone.
-        expect({
-          replacing: Exit.isSuccess(exits.replacing),
-          laptop: Exit.isFailure(exits.laptop) ? Cause.squash(exits.laptop.cause) : "success",
-          fetching: Exit.isSuccess(exits.fetching),
-          card: Option.isSome(yield* CardLogins.owner(loginOf(42))),
-        }).toEqual({
-          replacing: true,
-          laptop: Keys.SignedOut.make(),
-          fetching: true,
-          card: true,
-        });
-      }),
-    );
-
-    // Rio replaces his card on his phone (a), then again on his laptop (b), which waits for (a).
-    // While (b) replaces, a seal fetch comes in, after (a)'s new login was in place.
-    // PR 3 of ways-in: a card that retires another makes a renewal due, so a second replacement
-    // queued behind it waits for that renewal.
-    it.effect(
-      "a second replacement and a seal fetch queued behind a replacement all finish, the second refused until the renewal",
-      () =>
-        Effect.gen(function* () {
-          const pause = yield* Pause;
-          const rio = yield* cardAccount("rio", 150);
-          yield* Ref.set(pause.armed, 1);
-
-          const a = yield* Effect.forkChild(rio.replace("rio-card-2", 152, loginOf(52)));
-          yield* Queue.take(pause.held);
-          const b = yield* Effect.forkChild(rio.replace("rio-card-3", 153, loginOf(53)));
-          yield* DatabaseTesting.waiting(1);
-
-          const fetching = yield* Effect.forkChild(
-            KeyStore.fetchSeals("rio", Keys.RecoveryCode.make({})),
-          );
-
-          yield* DatabaseTesting.waiting(2);
-          yield* Queue.offer(pause.release, undefined);
-
-          expect({
-            a: Exit.isSuccess(yield* Fiber.await(a)),
-            b: Exit.match(yield* Fiber.await(b), {
-              onSuccess: () => "replaced",
-              onFailure: (cause) => Option.map(Cause.findErrorOption(cause), reason),
-            }),
-            fetching: Exit.isSuccess(yield* Fiber.await(fetching)),
-            card: Option.isSome(yield* CardLogins.owner(loginOf(52))),
-            due: yield* KeyStore.renewalDue("rio"),
-          }).toEqual({
-            a: true,
-            b: Option.some("Keys.Stale"),
-            fetching: true,
-            card: true,
-            due: true,
-          });
-        }),
-    );
-
-    // Someone signed in with Noor's old card asks to delete her account while she replaces the
-    // card. The deletion waits for the replacement, which ends that session, and then refuses.
-    it.effect("a deletion queued behind a replacement checks its sign-in after it", () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const pause = yield* Pause;
-        const noor = yield* cardAccount("noor", 180);
-        const finder = yield* signedIn("noor", 1);
-
-        yield* Ref.set(pause.armed, 1);
-        const replacing = yield* Effect.forkChild(noor.replace("noor-card-2", 182, loginOf(82)));
-        yield* Queue.take(pause.held);
-
-        const fresh = Effect.flatMap(FreshSignIn.isFresh("noor", finder), (isFresh) =>
-          isFresh ? Effect.void : Effect.fail("not-fresh" as const),
-        );
-
-        const deleting = yield* Effect.forkChild(
-          Deletion.run("noor", fresh).pipe(Effect.provide(Deletion.ended)),
-        );
-
-        yield* DatabaseTesting.waiting(1);
-        yield* Queue.offer(pause.release, undefined);
-
-        expect({
-          replacing: Exit.isSuccess(yield* Fiber.await(replacing)),
-          deleting: Exit.match(yield* Fiber.await(deleting), {
-            onSuccess: () => "deleted",
-            onFailure: (cause) => Cause.findErrorOption(cause),
-          }),
-          left: (yield* sql`select 1 from auth_user where id = 'noor'`).length,
-        }).toEqual({ replacing: true, deleting: Option.some("not-fresh"), left: 1 });
-      }),
-    );
-
-    // Sia replaces her card, and her deletion queues behind it. Right after, a device signs in with
-    // the new card, through Better Auth's own pool for its session.
-    it.effect(
-      "a deletion queued behind a replacement, and a card sign-in after it, all finish",
-      () =>
+  layer(Layer.mergeAll(pausing, TestCrypto.layer("KeyStore.test"), KeyStoreTesting.receipts))(
+    (it) => {
+      it.effect("a card replacement and other key writes of the account all finish", () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const pause = yield* Pause;
-          const sia = yield* cardAccount("sia", 170);
-
-          const [database] = yield* sql<{
-            readonly name: string;
-          }>`select current_database() as name`;
-
-          const socket = encodeURIComponent(Postgres18.socket ?? "");
-
-          const pool = yield* Effect.acquireRelease(
-            Effect.sync(
-              () =>
-                new Pool({
-                  connectionString: `postgresql://postgres@localhost/${database?.name}?host=${socket}`,
-                  statement_timeout: 15_000,
-                }),
-            ),
-            (opened) => Effect.promise(() => opened.end()),
+          yield* withoutAddress("pia");
+          const pia = yield* firstDevice("pia", 140);
+          const session = yield* signedIn("pia", 0);
+          const laptopSession = yield* signedIn("pia", 1);
+          const first = Option.some({ wrapper: pia.device, session });
+          yield* sql.withTransaction(KeyStore.publishFirst("pia", pia.record, first));
+          yield* KeyStore.addWrapper(
+            "pia",
+            session,
+            yield* cardFrom("pia-card-1", 141, pia.keys),
+            Option.some(loginOf(41)),
           );
 
+          // The next card's replacement stops after its locks, when it asks for its login's row id.
           yield* Ref.set(pause.armed, 1);
-          const replacing = yield* Effect.forkChild(sia.replace("sia-card-2", 172, loginOf(72)));
+
+          const replacing = yield* Effect.forkChild(
+            KeyStore.addWrapper(
+              "pia",
+              session,
+              yield* cardFrom("pia-card-2", 142, pia.keys),
+              Option.some(loginOf(42)),
+            ),
+          );
+
           yield* Queue.take(pause.held);
 
+          const laptop = yield* Effect.forkChild(
+            KeyStore.addWrapper(
+              "pia",
+              laptopSession,
+              yield* device("pia-laptop", 143, pia.keys),
+              Option.none(),
+            ),
+          );
+
+          const fetching = yield* Effect.forkChild(
+            KeyStore.fetchSeals("pia", Keys.RecoveryCode.make({})),
+          );
+
+          // Both wait for the replacement's locks before it goes on.
+          yield* DatabaseTesting.waiting(2);
+
+          yield* Queue.offer(pause.release, undefined);
+
+          const exits = {
+            replacing: yield* Fiber.await(replacing),
+            laptop: yield* Fiber.await(laptop),
+            fetching: yield* Fiber.await(fetching),
+          };
+
+          // The new card's login ended the laptop's session, so its wrapper finds it gone.
+          expect({
+            replacing: Exit.isSuccess(exits.replacing),
+            laptop: Exit.isFailure(exits.laptop) ? Cause.squash(exits.laptop.cause) : "success",
+            fetching: Exit.isSuccess(exits.fetching),
+            card: Option.isSome(yield* CardLogins.owner(loginOf(42))),
+          }).toEqual({
+            replacing: true,
+            laptop: Keys.SignedOut.make(),
+            fetching: true,
+            card: true,
+          });
+        }),
+      );
+
+      // Rio replaces his card on his phone (a), then again on his laptop (b), which waits for (a).
+      // While (b) replaces, a seal fetch comes in, after (a)'s new login was in place.
+      // PR 3 of ways-in: a card that retires another makes a renewal due, so a second replacement
+      // queued behind it waits for that renewal.
+      it.effect(
+        "a second replacement and a seal fetch queued behind a replacement all finish, the second refused until the renewal",
+        () =>
+          Effect.gen(function* () {
+            const pause = yield* Pause;
+            const rio = yield* cardAccount("rio", 150);
+            yield* Ref.set(pause.armed, 1);
+
+            const a = yield* Effect.forkChild(rio.replace("rio-card-2", 152, loginOf(52)));
+            yield* Queue.take(pause.held);
+            const b = yield* Effect.forkChild(rio.replace("rio-card-3", 153, loginOf(53)));
+            yield* DatabaseTesting.waiting(1);
+
+            const fetching = yield* Effect.forkChild(
+              KeyStore.fetchSeals("rio", Keys.RecoveryCode.make({})),
+            );
+
+            yield* DatabaseTesting.waiting(2);
+            yield* Queue.offer(pause.release, undefined);
+
+            expect({
+              a: Exit.isSuccess(yield* Fiber.await(a)),
+              b: Exit.match(yield* Fiber.await(b), {
+                onSuccess: () => "replaced",
+                onFailure: (cause) => Option.map(Cause.findErrorOption(cause), reason),
+              }),
+              fetching: Exit.isSuccess(yield* Fiber.await(fetching)),
+              card: Option.isSome(yield* CardLogins.owner(loginOf(52))),
+              due: yield* KeyStore.renewalDue("rio"),
+            }).toEqual({
+              a: true,
+              b: Option.some("Keys.Stale"),
+              fetching: true,
+              card: true,
+              due: true,
+            });
+          }),
+      );
+
+      // Someone signed in with Noor's old card asks to delete her account while she replaces the
+      // card. The deletion waits for the replacement, which ends that session, and then refuses.
+      it.effect("a deletion queued behind a replacement checks its sign-in after it", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const pause = yield* Pause;
+          const noor = yield* cardAccount("noor", 180);
+          const finder = yield* signedIn("noor", 1);
+
+          yield* Ref.set(pause.armed, 1);
+          const replacing = yield* Effect.forkChild(noor.replace("noor-card-2", 182, loginOf(82)));
+          yield* Queue.take(pause.held);
+
+          const fresh = Effect.flatMap(FreshSignIn.isFresh("noor", finder), (isFresh) =>
+            isFresh ? Effect.void : Effect.fail("not-fresh" as const),
+          );
+
           const deleting = yield* Effect.forkChild(
-            Deletion.run("sia").pipe(Effect.provide(Deletion.ended)),
+            Deletion.run("noor", fresh).pipe(Effect.provide(Deletion.ended)),
           );
 
           yield* DatabaseTesting.waiting(1);
           yield* Queue.offer(pause.release, undefined);
 
-          const signingIn = yield* Effect.forkChild(
-            CardLogins.signingIn(loginOf(72), (account) =>
-              Effect.tryPromise(() =>
-                pool.query(
-                  `insert into auth_session (id, "expiresAt", token, "userId")
-                 values ('sia-card-session', now() + interval '1 day', 'token-sia-card', $1)`,
-                  [account],
-                ),
-              ),
-            ),
-          );
+          expect({
+            replacing: Exit.isSuccess(yield* Fiber.await(replacing)),
+            deleting: Exit.match(yield* Fiber.await(deleting), {
+              onSuccess: () => "deleted",
+              onFailure: (cause) => Cause.findErrorOption(cause),
+            }),
+            left: (yield* sql`select 1 from auth_user where id = 'noor'`).length,
+          }).toEqual({ replacing: true, deleting: Option.some("not-fresh"), left: 1 });
+        }),
+      );
 
-          const finished = (fiber: Fiber.Fiber<unknown, unknown>) =>
-            Fiber.await(fiber).pipe(
-              Effect.timeoutOption("10 seconds"),
-              Effect.map(Option.exists(Exit.isSuccess)),
+      // Sia replaces her card, and her deletion queues behind it. Right after, a device signs in with
+      // the new card, through Better Auth's own pool for its session.
+      it.effect(
+        "a deletion queued behind a replacement, and a card sign-in after it, all finish",
+        () =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const pause = yield* Pause;
+            const sia = yield* cardAccount("sia", 170);
+
+            const [database] = yield* sql<{
+              readonly name: string;
+            }>`select current_database() as name`;
+
+            const socket = encodeURIComponent(Postgres18.socket ?? "");
+
+            const pool = yield* Effect.acquireRelease(
+              Effect.sync(
+                () =>
+                  new Pool({
+                    connectionString: `postgresql://postgres@localhost/${database?.name}?host=${socket}`,
+                    statement_timeout: 15_000,
+                  }),
+              ),
+              (opened) => Effect.promise(() => opened.end()),
             );
 
-          expect({
-            replacing: yield* finished(replacing),
-            deleting: yield* finished(deleting),
-            signingIn: yield* finished(signingIn),
-            left: Number(
-              (yield* sql<{ readonly count: number }>`
+            yield* Ref.set(pause.armed, 1);
+            const replacing = yield* Effect.forkChild(sia.replace("sia-card-2", 172, loginOf(72)));
+            yield* Queue.take(pause.held);
+
+            const deleting = yield* Effect.forkChild(
+              Deletion.run("sia").pipe(Effect.provide(Deletion.ended)),
+            );
+
+            yield* DatabaseTesting.waiting(1);
+            yield* Queue.offer(pause.release, undefined);
+
+            const signingIn = yield* Effect.forkChild(
+              CardLogins.signingIn(loginOf(72), (account) =>
+                Effect.tryPromise(() =>
+                  pool.query(
+                    `insert into auth_session (id, "expiresAt", token, "userId")
+                 values ('sia-card-session', now() + interval '1 day', 'token-sia-card', $1)`,
+                    [account],
+                  ),
+                ),
+              ),
+            );
+
+            const finished = (fiber: Fiber.Fiber<unknown, unknown>) =>
+              Fiber.await(fiber).pipe(
+                Effect.timeoutOption("10 seconds"),
+                Effect.map(Option.exists(Exit.isSuccess)),
+              );
+
+            expect({
+              replacing: yield* finished(replacing),
+              deleting: yield* finished(deleting),
+              signingIn: yield* finished(signingIn),
+              left: Number(
+                (yield* sql<{ readonly count: number }>`
             select (select count(*) from auth_user where id = 'sia')
               + (select count(*) from auth_account where "userId" = 'sia')
               + (select count(*) from auth_session where "userId" = 'sia')
               + (select count(*) from account_key where account_id = 'sia') as count
           `)[0]?.count,
-            ),
-          }).toEqual({ replacing: true, deleting: true, signingIn: true, left: 0 });
-        }),
-    );
-  });
+              ),
+            }).toEqual({ replacing: true, deleting: true, signingIn: true, left: 0 });
+          }),
+      );
+    },
+  );
 });
