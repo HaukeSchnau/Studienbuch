@@ -136,6 +136,14 @@ const device = (
 
         return NotebookKeys.Keyring.of({
           unlock: (keys) => unlock(keys),
+          // As the engine does: the keys it installed last, which it derives no second time.
+          held: (generation) =>
+            Effect.map(Ref.get(unlocked), (all) =>
+              Option.filter(
+                Option.fromNullishOr(all.at(-1)),
+                (keys) => keys.generation === generation,
+              ),
+            ),
           renewTo: (generation) =>
             renewTo(generation).pipe(
               Effect.provideService(CryptoSuite.Service, suite),
@@ -240,6 +248,45 @@ describe("NotebookKeys", () => {
       assert.deepStrictEqual(NotebookKeys.unlocked(status), expected);
     }
   });
+
+  // Deriving an account's keys computes two public keys, a tenth of a second or more on a phone.
+  // The first device derives them for its new key; the key upkeep and the summary that "Profil"
+  // shows take them from the engine.
+  it.effect("a start's key steps derive the account's keys once", () =>
+    Effect.gen(function* () {
+      const derived = yield* Ref.make(0);
+
+      const counting = Layer.effect(CryptoSuite.Service)(
+        Effect.map(CryptoSuite.Service, (suite) =>
+          CryptoSuite.Service.of({
+            ...suite,
+            sign: {
+              ...suite.sign,
+              publicKey: (seed) =>
+                Effect.andThen(
+                  Ref.update(derived, (n) => n + 1),
+                  suite.sign.publicKey(seed),
+                ),
+            },
+          }),
+        ),
+      ).pipe(Layer.provide(TestCrypto.layer("NotebookKeys.test")));
+
+      const steps = yield* Effect.gen(function* () {
+        const phone = yield* device(yield* fakeServer);
+        const status = (yield* phone.run(NotebookKeys.status))._tag;
+        const reconciled = yield* phone.run(NotebookKeys.reconcile);
+        const { methods } = yield* phone.run(NotebookKeys.summary);
+
+        return { status, reconciled, methods: methods.length };
+      }).pipe(Effect.scoped, Effect.provide(counting));
+
+      assert.deepStrictEqual(
+        { ...steps, derived: yield* Ref.get(derived) },
+        { status: "Unlocked", reconciled: "current", methods: 1, derived: 1 },
+      );
+    }),
+  );
 
   it.effect(
     "the first device starts the key, and a second device opens it with the Notfallkarte",

@@ -21,6 +21,7 @@ import { DeviceDatabase, DeviceSchema, type Outbox, SyncClient, SyncQuery } from
 import * as Arr from "effect/Array";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -104,24 +105,27 @@ const read = Effect.gen(function* () {
 
   const waiting = new Set(pending.flatMap((row) => (row.tbl === Grade.Row.name ? [row.id] : [])));
 
-  const grades = (yield* Effect.flatMap(db.select().from(Device.Grade), decode.grade)).flatMap(
-    (row): ReadonlyArray<Gradebook.Stored> =>
-      row.space === notebook.id
-        ? [
-            {
-              id: row.id,
-              courseId: row.courseId,
-              termId: row.termId,
-              kind: row.kind,
-              value: row.value,
-              date: row.date,
-              note: row.note,
-              endOfTerm: row.endOfTerm === true,
-              scale: row.scale,
-              waiting: waiting.has(row.id),
-            },
-          ]
-        : [],
+  // By id, as the view lists waiting rows first, and a row the server confirmed would move.
+  const grades = (yield* Effect.flatMap(
+    db.select().from(Device.Grade).orderBy(Device.Grade.id),
+    decode.grade,
+  )).flatMap((row): ReadonlyArray<Gradebook.Stored> =>
+    row.space === notebook.id
+      ? [
+          {
+            id: row.id,
+            courseId: row.courseId,
+            termId: row.termId,
+            kind: row.kind,
+            value: row.value,
+            date: row.date,
+            note: row.note,
+            endOfTerm: row.endOfTerm === true,
+            scale: row.scale,
+            waiting: waiting.has(row.id),
+          },
+        ]
+      : [],
   );
 
   const terms = inSchool(yield* Effect.flatMap(db.select().from(Device.Term), decode.term)).map(
@@ -236,14 +240,16 @@ const shown = (
   device.readable
     ? {
         ...held,
-        grades: held.grades.map((each) => ({
-          ...each,
-          waiting: each.waiting && device.disconnected,
-        })),
+        grades: held.grades.map((each) =>
+          each.waiting && !device.disconnected ? { ...each, waiting: false } : each,
+        ),
       }
     : { ...held, kept: [], grades: [], refusals: [] };
 
-/** The device's status, today at the school and what the screens show of the notebook. */
+/**
+ * The device's status, today at the school and what the screens show of the notebook. Compared by
+ * value, so the server confirming a save, which only ends its wait, draws nothing again online.
+ */
 export const screen = Atom.family((accountId: string) =>
   Atom.make((get): Option.Option<Screen> => {
     const held = get(reading(accountId)).pipe(AsyncResult.value, Option.flatten);
@@ -258,7 +264,7 @@ export const screen = Atom.family((accountId: string) =>
       today: today.value,
       reading: Option.map(held, (value) => shown(value, device)),
     });
-  }),
+  }).pipe(Atom.withEquality(Equal.equals)),
 );
 
 /** "Nochmal versuchen": runs a refused change again from its stored arguments. */

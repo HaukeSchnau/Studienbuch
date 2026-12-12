@@ -157,6 +157,12 @@ export interface Interface {
     records: ReadonlyArray<AccountKey.Record>,
   ) => Effect.Effect<void, Ports.SecretsUnavailable | E2ee.Untrusted | SqlError.SqlError>;
   /**
+   * The keys of the root key the device holds at `generation`, or `None` while it holds none or
+   * keeps another generation. The engine derives them once and keeps them (`Keyring.account`), so
+   * a caller that needs these keys asks here rather than deriving them again.
+   */
+  readonly accountKeys: (generation: number) => Effect.Effect<Option.Option<AccountKey.Keys>>;
+  /**
    * Fetches the device's own seal (`Options.ownSeal`) and unlocks with the renewed root key it
    * holds, if that reaches `generation`. Answers whether it did.
    */
@@ -705,6 +711,18 @@ export const make = Effect.fnUntraced(function* (
     yield* PubSub.publish(writes, undefined);
   });
 
+  const accountKeys = Effect.fn("SyncClient.accountKeys")(function* (generation: number) {
+    if (!Option.contains(yield* keyring.generation, generation)) {
+      return Option.none<AccountKey.Keys>();
+    }
+
+    // A renewal can land between the two reads, so the keys' own generation decides.
+    return Option.filter(
+      Option.map(yield* withSuite(keyring.account), (own) => own.keys),
+      (keys) => keys.generation === generation,
+    );
+  });
+
   /**
    * Picks up the account's keys at `generation` from the device's own seal. A generation at or below
    * the device's own means the server lost newer key records, which a seal can't bring back: the
@@ -948,6 +966,7 @@ export const make = Effect.fnUntraced(function* (
     dismiss,
     replicate,
     unlock,
+    accountKeys,
     renewTo,
     renewal,
     rekey: (keys, record) =>
