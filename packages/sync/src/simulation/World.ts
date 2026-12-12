@@ -124,8 +124,9 @@ export interface Device {
   /** Whether the device holds the account's root key. */
   readonly unlocked: Effect.Effect<boolean>;
   /**
-   * Whether the device holds `keys`' root key. Two renewals of one generation, one of them taken
-   * back by a restore of the server, make two keys, so the generation alone doesn't tell.
+   * Whether the device holds `keys` as installed: their root key, and their generation in its
+   * database, as `SyncClient.unlock` tells an install that happened. Two renewals of one generation
+   * make two keys, and a restored backup takes the database's generation back but not the keychain.
    */
   readonly holds: (keys: AccountKey.Keys) => Effect.Effect<boolean>;
 }
@@ -545,15 +546,26 @@ const makeDevice = Effect.fnUntraced(function* (
       ),
     ),
     unlocked: Effect.map(Effect.orDie(secrets.get("root-key")), Option.isSome),
-    holds: (keys) =>
-      Effect.map(Effect.orDie(secrets.get("root-key")), (held) => {
-        const want = Redacted.value(keys.rootKey);
+    holds: Effect.fnUntraced(function* (keys: AccountKey.Keys) {
+      const held = yield* secrets.get("root-key");
+      const want = Redacted.value(keys.rootKey);
 
-        return Option.exists(
-          held,
-          (root) => root.length === want.length && root.every((byte, at) => byte === want[at]),
-        );
-      }),
+      const same = Option.exists(
+        held,
+        (root) => root.length === want.length && root.every((byte, at) => byte === want[at]),
+      );
+
+      const [meta] = yield* sql(
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (client) => client<{ readonly generation: number }>`
+            select key_generation as generation from sync_meta where id = 1
+          `,
+        ),
+      );
+
+      return same && meta?.generation === keys.generation;
+    }, Effect.orDie),
   };
 
   return device;

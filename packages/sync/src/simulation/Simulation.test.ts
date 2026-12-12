@@ -347,6 +347,23 @@ const cases = {
       '12 {"_tag":"Sync","device":"b"} idle',
     ],
   },
+  // a renews, then its backup from before comes back: the keychain keeps the new root key, but the
+  // database the generation before. a counts as holding the newest key only once it unlocks again.
+  "a phone restored from before its own renewal unlocks again": {
+    seed: 38,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Renew.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: ['4 {"_tag":"Renew","device":"a"} renewed to generation 1', "unlock a unlocked"],
+  },
   // b signs out and writes a note meanwhile. The note waits for the next sign-in.
   "a note written signed out goes once the device signs in again": {
     seed: 35,
