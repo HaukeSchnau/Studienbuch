@@ -1,0 +1,133 @@
+diff --git a/android/src/main/java/expo/modules/localauthentication/LocalAuthenticationModule.kt b/android/src/main/java/expo/modules/localauthentication/LocalAuthenticationModule.kt
+index c470cd093ec3cbf212baa3890b19ff861729f2d7..38587e09d9a916572f9935314c35285c9f4e9f6a 100644
+--- a/android/src/main/java/expo/modules/localauthentication/LocalAuthenticationModule.kt
++++ b/android/src/main/java/expo/modules/localauthentication/LocalAuthenticationModule.kt
+@@ -6,11 +6,14 @@ import android.app.KeyguardManager
+ import android.content.Context
+ import android.os.Build
+ import android.os.Bundle
++import android.view.ViewTreeObserver
+ import androidx.annotation.UiThread
+ import androidx.biometric.BiometricManager
+ import androidx.biometric.BiometricPrompt
+ import androidx.biometric.BiometricPrompt.PromptInfo
+ import androidx.fragment.app.FragmentActivity
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.LifecycleEventObserver
+ import expo.modules.kotlin.Promise
+ import expo.modules.kotlin.exception.Exceptions
+ import expo.modules.kotlin.exception.UnexpectedException
+@@ -93,7 +96,9 @@ class LocalAuthenticationModule : Module() {
+       // BiometricPrompt callbacks are invoked on the main thread so also run this there to avoid
+       // having to do locking.
+       appContext.mainQueue.launch {
+-        authenticate(fragmentActivity, options, promise)
++        whenInFront(fragmentActivity, promise) {
++          authenticate(fragmentActivity, options, promise)
++        }
+       }
+     }
+ 
+@@ -197,6 +202,45 @@ class LocalAuthenticationModule : Module() {
+     resolve()
+   }
+ 
++  // BiometricPrompt refuses to start once the activity has saved its state, without calling back,
++  // and the system fails it at once while the window isn't in front yet, even in onResume. So the
++  // prompt waits until the activity is resumed and its window has focus, such as when the student
++  // returns to an app whose JavaScript restarted in the background.
++  @UiThread
++  private fun whenInFront(activity: FragmentActivity, promise: Promise, run: () -> Unit) {
++    val lifecycle = activity.lifecycle
++    val decor = activity.window.decorView
++    val inFront = { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && decor.hasWindowFocus() }
++    if (inFront()) {
++      run()
++      return
++    }
++    lateinit var focus: ViewTreeObserver.OnWindowFocusChangeListener
++    lateinit var observer: LifecycleEventObserver
++    val stop = {
++      decor.viewTreeObserver.removeOnWindowFocusChangeListener(focus)
++      lifecycle.removeObserver(observer)
++    }
++    focus = ViewTreeObserver.OnWindowFocusChangeListener {
++      if (inFront()) {
++        stop()
++        run()
++      }
++    }
++    observer = LifecycleEventObserver { _, event ->
++      if (event == Lifecycle.Event.ON_RESUME && inFront()) {
++        stop()
++        run()
++      } else if (event == Lifecycle.Event.ON_DESTROY) {
++        stop()
++        val cancel = { promise.resolve(createResponse(error = "app_cancel")) }
++        if (activePromise === promise) finishCall(promise, cancel) else cancel()
++      }
++    }
++    decor.viewTreeObserver.addOnWindowFocusChangeListener(focus)
++    lifecycle.addObserver(observer)
++  }
++
+   @UiThread
+   private fun authenticate(fragmentActivity: FragmentActivity, options: AuthOptions, promise: Promise) {
+     if (isAuthenticating) {
+@@ -258,32 +302,34 @@ class LocalAuthenticationModule : Module() {
+     // BiometricPrompt callbacks are invoked on the main thread so also run this there to avoid
+     // having to do locking.
+     appContext.mainQueue.launch {
+-      // On Android devices older than 11, we need to use Keyguard to unlock by Device Credentials.
+-      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+-        val credentialConfirmationIntent = keyguardManager.createConfirmDeviceCredentialIntent(promptMessage, promptDescription)
+-        fragmentActivity.startActivityForResult(credentialConfirmationIntent, DEVICE_CREDENTIAL_FALLBACK_CODE)
+-        return@launch
+-      }
++      whenInFront(fragmentActivity, promise) {
++        // On Android devices older than 11, we need to use Keyguard to unlock by Device Credentials.
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
++          val credentialConfirmationIntent = keyguardManager.createConfirmDeviceCredentialIntent(promptMessage, promptDescription)
++          fragmentActivity.startActivityForResult(credentialConfirmationIntent, DEVICE_CREDENTIAL_FALLBACK_CODE)
++          return@whenInFront
++        }
+ 
+-      val executor: Executor = Executors.newSingleThreadExecutor()
+-      val localBiometricPrompt = BiometricPrompt(fragmentActivity, executor, buildAuthenticationCallback(promise, options))
++        val executor: Executor = Executors.newSingleThreadExecutor()
++        val localBiometricPrompt = BiometricPrompt(fragmentActivity, executor, buildAuthenticationCallback(promise, options))
+ 
+-      biometricPrompt = localBiometricPrompt
++        biometricPrompt = localBiometricPrompt
+ 
+-      val promptInfoBuilder = PromptInfo.Builder().apply {
+-        setTitle(promptMessage)
+-        setSubtitle(options.promptSubtitle)
+-        setDescription(promptDescription)
+-        setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+-        setConfirmationRequired(options.requireConfirmation)
+-      }
++        val promptInfoBuilder = PromptInfo.Builder().apply {
++          setTitle(promptMessage)
++          setSubtitle(options.promptSubtitle)
++          setDescription(promptDescription)
++          setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
++          setConfirmationRequired(options.requireConfirmation)
++        }
+ 
+-      val promptInfo = promptInfoBuilder.build()
+-      try {
+-        localBiometricPrompt.authenticate(promptInfo)
+-      } catch (e: NullPointerException) {
+-        finishCall(promise) {
+-          promise.reject(UnexpectedException("Canceled authentication due to an internal error", e))
++        val promptInfo = promptInfoBuilder.build()
++        try {
++          localBiometricPrompt.authenticate(promptInfo)
++        } catch (e: NullPointerException) {
++          finishCall(promise) {
++            promise.reject(UnexpectedException("Canceled authentication due to an internal error", e))
++          }
+         }
+       }
+     }

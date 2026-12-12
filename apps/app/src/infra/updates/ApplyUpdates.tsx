@@ -10,8 +10,6 @@ import * as Updates from "expo-updates";
 import { usePathname } from "expo-router";
 import { AppState, type AppStateStatus } from "react-native";
 
-import { Cover } from "../device/Cover.ts";
-
 // Over-the-air updates (ADR 0041) without waiting for cold starts, which students rarely make:
 // expo-updates checks only at launch, so a return to the app checks too, and a downloaded update
 // runs when the student leaves the app while it rests (`ApplyUpdates`), not at the next launch.
@@ -50,13 +48,11 @@ const checks = Atom.make(
 );
 
 // expo-updates queues a reload behind a running check or download, which would then reload in the
-// student's hands. With the app lock on, Android's restart tells the locked new run it is on
-// screen while it is away, the system refuses the prompt it opens, and the lock screen would wait
-// for good. Either way the update waits for the next launch.
+// student's hands, so the update waits for the next launch.
 const ready = () => {
   const { isUpdatePending, isChecking, isDownloading } = Updates.latestContext;
 
-  return isUpdatePending && !isChecking && !isDownloading && !Cover.isProtecting();
+  return isUpdatePending && !isChecking && !isDownloading;
 };
 
 // It stops the moment the Übersicht goes, not after the registry's idle time.
