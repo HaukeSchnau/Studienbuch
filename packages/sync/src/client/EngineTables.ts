@@ -38,8 +38,9 @@ export const sync_meta = sqliteTable("sync_meta", {
 
 /**
  * The spaces the account reads, as the last pull listed them. `version` is the device's cursor,
- * `null` until the space's first patch, and `synced_at` the epoch milliseconds of the last pull that
- * left the space whole: `null` while its snapshot is due, as after a restore, and its rows wait.
+ * `null` until the space's first patch. `synced_at` and `first_synced_at` are the epoch milliseconds
+ * of the last and the first pull that left the space whole. A snapshot due, as after a restore,
+ * clears only `synced_at`, and the space's rows wait.
  */
 export const sync_space = sqliteTable("sync_space", {
   id: text().primaryKey(),
@@ -48,6 +49,7 @@ export const sync_space = sqliteTable("sync_space", {
   version: integer(),
   key_epoch: integer(),
   synced_at: integer(),
+  first_synced_at: integer(),
 });
 
 /**

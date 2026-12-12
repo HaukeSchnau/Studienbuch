@@ -8,6 +8,8 @@ import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { Sync } from "../definition/Sync.ts";
 import { Command } from "../protocol/Command.ts";
+import { Protocol } from "../protocol/Protocol.ts";
+import { Statements } from "../testing/Statements.ts";
 import { Devices } from "./fixture/Devices.ts";
 import { Notes } from "./fixture/Notes.ts";
 import { Keyring } from "./Keyring.ts";
@@ -274,6 +276,109 @@ describe("Rebase.replay", () => {
   );
 });
 
+describe("Rebase.applyPull", () => {
+  /** Opens every row to a note titled by its id, except those of a format this build lacks. */
+  const opener: Rebase.Opener = {
+    openBox: () => Effect.succeed([]),
+    openRows: (rows) =>
+      Effect.succeed(
+        rows.map((row) =>
+          JSON.stringify(row.envelope).includes(`"format":9`)
+            ? Option.none()
+            : Option.some({ table: "Note", json: JSON.stringify({ title: row.id }) }),
+        ),
+      ),
+  };
+
+  /** A page of `count` sealed rows of Lena's notebook, of which `n0` is of a newer format. */
+  const page = (count: number): Protocol.PullResponse => ({
+    syncEpoch: "epoch-1",
+    spaces: [{ id: "nb-lena", kind: "notebook", role: "owner", version: count, keyEpoch: 0 }],
+    patches: [
+      {
+        space: "nb-lena",
+        reset: false,
+        to: count,
+        ops: Array.from({ length: count }, (_, index) => ({
+          tbl: "",
+          id: `n${index}`,
+          version: index + 1,
+          row: Protocol.Sealed.make({
+            envelope: { format: index === 0 ? 9 : 1 },
+            ct: new Uint8Array([index, 0, 255]),
+          }),
+        })),
+      },
+    ],
+    removed: [],
+    lastMutationId: 0,
+    refusals: [],
+    more: false,
+  });
+
+  // On the web each statement is a message to the database's worker, which a phone answers slowly.
+  it.effect(
+    "takes a page's sealed rows in as many statements at any size, parking what's shut",
+    () =>
+      Effect.forEach(
+        Devices.drivers,
+        (driver) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+
+            const sizes = yield* Effect.forEach(
+              [3, 40],
+              (count) =>
+                Effect.gen(function* () {
+                  yield* sql`delete from base_row`;
+                  yield* sql`delete from sync_sealed_row`;
+                  yield* sql`delete from sync_space`;
+                  // n2 was a pin, so the page moves it to another table.
+                  yield* sql`insert into base_row values ('nb-lena', 'Pin', 'n2', 1, '{}')`;
+                  yield* sql`
+                insert into sync_sealed_row (space, id, version, tbl, envelope, ct)
+                values ('nb-lena', 'n2', 1, 'Pin', null, null)
+              `;
+
+                  let tables = new Set<string>();
+
+                  const statements = yield* Statements.count(
+                    Effect.map(Rebase.applyPull(page(count), 0, opener), (applied) => {
+                      tables = applied.tables;
+                    }),
+                  );
+
+                  return { statements, tables: [...tables].sort() };
+                }),
+              { concurrency: 1 },
+            );
+
+            const [small, large] = sizes;
+            expect(large, driver).toEqual(small);
+            expect(small?.tables, driver).toEqual(["Note", "Pin"]);
+
+            expect(
+              yield* sql`select tbl, count(*) as rows from base_row group by tbl`,
+              driver,
+            ).toEqual([{ tbl: "Note", rows: 39 }]);
+            expect(yield* sql`select data from base_row where id = 'n39'`, driver).toEqual([
+              { data: `{"title":"n39"}` },
+            ]);
+
+            const parked = yield* sql<{ readonly envelope: string; readonly ct: Uint8Array }>`
+            select envelope, ct from sync_sealed_row where tbl is null
+          `;
+
+            expect(
+              parked.map((row) => [row.envelope, [...new Uint8Array(row.ct)]]),
+              driver,
+            ).toEqual([[`{"format":9}`, [0, 0, 255]]]);
+          }).pipe(Effect.provide(Devices.database(driver)), Effect.scoped),
+        { concurrency: 1, discard: true },
+      ),
+  );
+});
+
 describe("Rebase.reopen", () => {
   // After a restore of the server, a box from before can sit at version 0 beside the box the server
   // lists now, each giving another key for one epoch. The listed box's key wins, whatever its id.
@@ -292,7 +397,7 @@ describe("Rebase.reopen", () => {
               ),
             },
           ]),
-        openRow: () => Effect.succeedNone,
+        openRows: (rows) => Effect.succeed(rows.map(() => Option.none())),
       };
 
       yield* sql`

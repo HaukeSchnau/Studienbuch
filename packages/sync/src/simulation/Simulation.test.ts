@@ -950,7 +950,7 @@ const cases = {
       Simulation.Offline.make({ device: "a", offline: false }),
     ],
     reaches: [
-      '22 {"_tag":"Offline","device":"a","offline":true} offline, waiting for the snapshot of notebook-lena, school-1',
+      '22 {"_tag":"Offline","device":"a","offline":true} offline, waiting for the snapshot of notebook-lena',
       '23 {"_tag":"Toggle","device":"a","pick":0,"done":true} queued #5',
       '24 {"_tag":"Toggle","device":"a","pick":1,"done":true} queued #6',
     ],
