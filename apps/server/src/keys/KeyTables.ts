@@ -57,8 +57,8 @@ export const keyWrapper = pgTable(
     statement: jsonb("statement").notNull(),
     /**
      * The session that added it, so a device's wrapper belongs to the device that made it. `null`
-     * for what the demo seed publishes. A device wrapper follows its device to a new session when
-     * the device sends it again after the old one ended (`KeyStore.addWrapper`).
+     * for what the demo seed publishes. A device on a new session sends its key again under a new
+     * id, bound to that one (`NotebookKeys.reconcile`).
      */
     createdBySession: text("created_by_session"),
     createdAt: createdAt(),

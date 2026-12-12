@@ -18,7 +18,7 @@ import { Ids } from "../protocol/Ids.ts";
 import type { Protocol } from "../protocol/Protocol.ts";
 import { Refusal } from "../protocol/Refusal.ts";
 import { DeviceSchema } from "./DeviceSchema.ts";
-import type { Keyring } from "./Keyring.ts";
+import { Keyring } from "./Keyring.ts";
 import { Outbox } from "./Outbox.ts";
 import { Rebase } from "./Rebase.ts";
 import { Sealing } from "./Sealing.ts";
@@ -111,6 +111,7 @@ type Step =
   | "snapshot"
   | "forgotten"
   | "keys-behind"
+  | "key-missing"
   | "retry"
   | "revoked?"
   | "renumber-after-pull"
@@ -220,6 +221,9 @@ export const make = (device: Device) => {
       Effect.gen(function* () {
         yield* Rebase.forgetCursors;
         const gapless = yield* Outbox.restore(changed.lastMutationId, changed.syncEpoch);
+        // The restored server holds nothing past its count, so what the push sealed of those seals
+        // again: the key it took may be one whose box the restore took back (`Keyring.currentKey`).
+        yield* Outbox.forgetSealedAfter(changed.lastMutationId);
         const renumbered = gapless ? Option.none() : Option.some(yield* renumberTo(to));
         const replayed = yield* Rebase.replay(definition, actor);
         yield* Outbox.setReplayDue(false);
@@ -350,7 +354,9 @@ export const make = (device: Device) => {
         // No step of the device's brings the newer epoch back, so the student learns why.
         if (Option.contains(blocked, "old-epoch")) yield* hold(Option.some("old-epoch"));
 
-        return snapshot ? "snapshot" : "retry";
+        if (snapshot) return "snapshot";
+
+        return Option.contains(blocked, "key-missing") ? "key-missing" : "retry";
       }
 
       const result = yield* Effect.result(
@@ -772,6 +778,14 @@ export const make = (device: Device) => {
       if (pushed === "keys-behind") {
         if (fence.keysBehind !== null && (yield* device.renewTo(fence.keysBehind))) continue;
         yield* hold(Option.some("keys-behind"));
+
+        return "retry";
+      }
+
+      // A key counts once the server lists its box, as a renewal's own keys do after the pull that
+      // brings its boxes back. Then the push goes on at once rather than after a backoff.
+      if (pushed === "key-missing") {
+        if (pulled === "done" && !(yield* Keyring.keyMissing)) continue;
 
         return "retry";
       }

@@ -263,6 +263,7 @@ describe("Abitur.project", () => {
         required: [],
         others: false,
         exams: expect.any(Array),
+        gaps: [],
       }),
     );
 
@@ -272,6 +273,7 @@ describe("Abitur.project", () => {
         required: [],
         others: true,
         exams: expect.any(Array),
+        gaps: [],
       }),
     );
   });
@@ -459,6 +461,17 @@ describe("Abitur.project under Anlage 3", () => {
       grade: Option.none(),
     });
 
+    // Without a Stand in any Halbjahr, the card still waits for one, and names the gap as well.
+    expect(checked({ ...exam, ...required, bi: [undefined, null, null, null], xx: [10] })).toEqual(
+      Abitur.Projection.Waiting({
+        subjects: [{ examSubject: 2, subject: "bi" }],
+        required: [],
+        others: false,
+        exams: expect.any(Array),
+        gaps: [{ examSubject: 2, subject: "bi", halbjahre: ["1. Halbjahr"] }],
+      }),
+    );
+
     // Chosen without a Stand yet, or in a Halbjahr still to come, it may still get one.
     const chosen = checked({ ...exam, ...required, bi: [null, 10, 10, 10] });
 
@@ -511,6 +524,7 @@ describe("Abitur.project under Anlage 3", () => {
       required: ["ph"],
       others: false,
       exams: expect.any(Array),
+      gaps: [],
     });
 
     // In the first Halbjahr, Physik without a Stand can still bring its four results.

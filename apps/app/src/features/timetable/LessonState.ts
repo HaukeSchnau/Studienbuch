@@ -45,11 +45,11 @@ export type Sheet = Data.TaggedEnum<{
 export const Sheet = Data.taggedEnum<Sheet>();
 
 /** The sheet of the lesson `id`, again whenever the lesson, its course's lessons or homework change. */
-export const sheet = Atom.family((accountId: string) =>
-  Atom.family((id: string) =>
+export const sheet = Atom.family(
+  ({ accountId, id }: { readonly accountId: string; readonly id: string }) =>
     Atom.make((get): Sheet => {
       const screen = get(HomeworkState.screen(accountId));
-      const held = get(TimetableState.lesson(accountId)(id));
+      const held = get(TimetableState.lesson({ accountId, id }));
 
       if (Option.isNone(screen) || AsyncResult.isInitial(held)) return Sheet.Reading();
 
@@ -83,5 +83,4 @@ export const sheet = Atom.family((accountId: string) =>
         ),
       });
     }),
-  ),
 );

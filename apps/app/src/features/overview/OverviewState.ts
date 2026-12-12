@@ -78,7 +78,7 @@ export const overview = Atom.family((accountId: string) =>
     const { today, readable, reading, disconnected } = current.value;
     // The week's lessons decide its free periods, so the read starts on its Monday.
     const monday = CivilTime.addDays(today, 1 - CivilTime.dayOfWeek(today));
-    const timetable = get(TimetableState.reading(accountId)(CivilTime.format(monday)));
+    const timetable = get(TimetableState.reading({ accountId, from: CivilTime.format(monday) }));
 
     if (AsyncResult.isInitial(timetable)) return Option.none();
 
