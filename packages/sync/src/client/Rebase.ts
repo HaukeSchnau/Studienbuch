@@ -134,13 +134,17 @@ export const reopen = Effect.fnUntraced(function* (opener: Opener, space: string
   const sql = yield* SqlClient.SqlClient;
   const tables = new Set<string>();
 
-  const boxes = yield* sql<{ readonly data: string }>`
-    select data from base_row where space = ${space} and tbl = ${Protocol.keyBoxTable}
+  // Boxes from before a snapshot first: where two give another key for one epoch, the box the
+  // server lists now wins.
+  const boxes = yield* sql<{ readonly data: string; readonly signature: string }>`
+    select data, data ->> '$.signature' as signature from base_row
+    where space = ${space} and tbl = ${Protocol.keyBoxTable}
+    order by version
   `;
 
   for (const box of boxes) {
     const data = yield* Effect.orDie(decodeJson(box.data));
-    yield* Keyring.storeKeys(space, yield* opener.openBox(space, data));
+    yield* Keyring.storeKeys(space, yield* opener.openBox(space, data), box.signature);
   }
 
   const parked = yield* Effect.orDie(
@@ -197,6 +201,7 @@ export const applyPull = Effect.fnUntraced(function* (
     yield* sql`delete from base_row where ${sql.in("space", dropped)}`;
     yield* sql`delete from sync_sealed_row where ${sql.in("space", dropped)}`;
     yield* sql`delete from sync_space_key where ${sql.in("space", dropped)}`;
+    yield* sql`delete from sync_key_box where ${sql.in("space", dropped)}`;
     yield* sql`delete from sync_space where ${sql.in("id", dropped)}`;
   }
 
@@ -601,15 +606,18 @@ export const holds = Effect.fnUntraced(function* (
 /**
  * Forgets every cursor, so each space comes back whole with the next pull. The base rows stay,
  * so the screens keep showing them, and each snapshot replaces its space's rows when its last page
- * arrives (`applyPull`).
+ * arrives (`applyPull`). They stay `unconfirmed` until then: the restored server may not hold a
+ * key box from before, whose key then seals nothing (`Keyring.currentKey`).
  */
 export const forgetCursors = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`update sync_space set version = null, synced_at = null`;
+  yield* sql`update base_row set version = ${unconfirmed}`;
+  yield* sql`update sync_sealed_row set version = ${unconfirmed}`;
 });
 
-/** Drops every row and space, for a device another device removed. */
+/** Drops every row, space and key, for a device another device removed. */
 export const clear = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
@@ -617,5 +625,7 @@ export const clear = Effect.gen(function* () {
   yield* sql`delete from base_row`;
   yield* sql`delete from sync_sealed_row`;
   yield* sql`delete from sync_space_key`;
+  yield* sql`delete from sync_key_box`;
+  yield* sql`delete from sync_key_operation`;
   yield* sql`delete from sync_space`;
 });
