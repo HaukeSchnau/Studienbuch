@@ -6,6 +6,7 @@ import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import * as DateTime from "effect/DateTime";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -60,8 +61,12 @@ const capitalized = (text: string) => `${text.charAt(0).toUpperCase()}${text.sli
 export function useReview() {
   const [ticks, setTicks] = useState<ReadonlySet<string>>(new Set());
 
+  // With the time of the list it was shown over, so a newer read can tell a lost answer apart.
   const [refusal, setRefusal] = useState(
-    Option.none<Extract<Refusal, { readonly text: string }>>(),
+    Option.none<{
+      readonly refusal: Extract<Refusal, { readonly text: string }>;
+      readonly at: DateTime.Utc;
+    }>(),
   );
 
   const [confirming, setConfirming] = useState(false);
@@ -155,7 +160,7 @@ function Step({
     );
   }
 
-  const { list, rows, devicesOnly } = shown.value;
+  const { list, rows, devicesOnly, at } = shown.value;
   const lost = rows.devices.find((row) => row.session === removing && !row.current);
 
   if (lost === undefined) {
@@ -246,11 +251,14 @@ function Step({
 
     const refusal = refusalOf(exit.cause);
 
+    // Only a lost answer may have gone through; any other answer says it didn't.
+    if (refusal._tag !== "Lost") state.setSent(Option.none());
+
     if (refusal._tag === "NotFresh") return state.setConfirming(true);
 
     if (refusal._tag === "Changed") readAgain();
 
-    state.setRefusal(Option.some(refusal));
+    state.setRefusal(Option.some({ refusal, at }));
   };
 
   return (
@@ -280,10 +288,13 @@ function Step({
       </Card>
       {Option.match(state.refusal, {
         onNone: () => null,
-        onSome: ({ text }) => (
+        onSome: ({ refusal, at: shownAt }) => (
           <View style={[styles.notice, { backgroundColor: color.warningTint }]}>
             <Text variant="subhead" style={{ color: color.warning }}>
-              {text}
+              {/* A newer read that still lists the device says the lost removal didn't happen. */}
+              {refusal._tag === "Lost" && DateTime.isGreaterThan(at, shownAt)
+                ? "Das hat nicht geklappt. Versuch es noch einmal."
+                : refusal.text}
             </Text>
           </View>
         ),

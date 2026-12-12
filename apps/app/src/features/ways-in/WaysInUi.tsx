@@ -125,6 +125,8 @@ const isProblem = Schema.is(NotebookKeys.Problem);
 export type Refusal = Data.TaggedEnum<{
   NotFresh: {};
   Changed: { readonly text: string };
+  /** No answer came, so the removal may have gone through. */
+  Lost: { readonly text: string };
   Said: { readonly text: string };
 }>;
 
@@ -142,18 +144,20 @@ export const refusalOf = (cause: Cause.Cause<unknown>): Refusal => {
     });
   }
 
+  if (isUnreachable(error)) {
+    return Refusal.Lost({ text: "Ob es geklappt hat, siehst du, wenn du wieder online bist." });
+  }
+
   return Refusal.Said({
-    text: isUnreachable(error)
-      ? "Ob es geklappt hat, siehst du, wenn du wieder online bist."
-      : isLastWayIn(error)
-        ? "Ohne E-Mail-Adresse meldest du dich nur mit einem Passkey oder deiner Notfallkarte an. Einen davon behältst du, oder du erstellst zuerst einen neuen."
-        : isSignedOut(error)
-          ? "Deine Anmeldung ist abgelaufen. Melde dich neu an, dann kannst du hier etwas entfernen."
-          : isDemoAccount(error)
-            ? "Dieses Demo-Konto teilen sich alle Tester, darum lässt sich hier nichts entfernen."
-            : isProblem(error)
-              ? NotebookKeys.sentence[error.reason]
-              : "Das hat nicht geklappt. Versuch es noch einmal.",
+    text: isLastWayIn(error)
+      ? "Ohne E-Mail-Adresse meldest du dich nur mit einem Passkey oder deiner Notfallkarte an. Einen davon behältst du, oder du erstellst zuerst einen neuen."
+      : isSignedOut(error)
+        ? "Deine Anmeldung ist abgelaufen. Melde dich neu an, dann kannst du hier etwas entfernen."
+        : isDemoAccount(error)
+          ? "Dieses Demo-Konto teilen sich alle Tester, darum lässt sich hier nichts entfernen."
+          : isProblem(error)
+            ? NotebookKeys.sentence[error.reason]
+            : "Das hat nicht geklappt. Versuch es noch einmal.",
   });
 };
 
