@@ -2,8 +2,8 @@ import type * as Rpc from "effect/rpc/Rpc";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
 import type { Api } from "./Api.ts";
 
-// Which errors at `Api.path` the app one release back can read. The server deploys first, and a
-// client can't decode an error member it doesn't know (AGENTS.md, "Old clients"), as
+// Which errors and answers at `Api.path` the app one release back can read. The server deploys
+// first, and a client can't decode a member it doesn't know (AGENTS.md, "Old clients"), as
 // `Protocol.since` guards for sync. These requests carry no client version, so the server can't
 // answer an old client otherwise, and each entry records what such a client does instead.
 
@@ -175,5 +175,76 @@ export const literals = {
 } as const satisfies {
   readonly [Field in LiteralField<Rpc.ErrorExit<Requests>> as Field["key"]]: {
     readonly [Literal in Field["literals"]]: Member;
+  };
+};
+
+/** An answer's options: absent and `null` dropped, an array read as its elements, a tuple not. */
+type Options<T> = T extends null | undefined
+  ? never
+  : T extends ReadonlyArray<infer Element>
+    ? number extends T["length"]
+      ? Options<Element>
+      : never
+    : T;
+
+/**
+ * A string literal, or a tagged member's tag: what a decoder refuses when it doesn't know it. An
+ * Effect value such as a `DateTime` has a `_tag` too, but its symbol keys tell it from a plain
+ * member, and its schema sends its own wire form.
+ */
+type MemberOf<T> = T extends string
+  ? string extends T
+    ? never
+    : T
+  : T extends { readonly _tag: infer Tag extends string }
+    ? [Extract<keyof T, symbol>] extends [never]
+      ? Tag
+      : never
+    : never;
+
+type Position<Key extends string, T> = [MemberOf<Options<T>>] extends [never]
+  ? never
+  : { readonly key: Key; readonly members: MemberOf<Options<T>> };
+
+type FieldPosition<Tag extends string, O> = O extends object
+  ? {
+      [Field in Exclude<keyof O, "_tag"> & string]-?: Position<`${Tag}.${Field}`, O[Field]>;
+    }[Exclude<keyof O, "_tag"> & string]
+  : never;
+
+/** The encoded side, which an old client decodes: a stream's element, or the answer. */
+type AnswerPosition<R> = R extends Requests
+  ? Rpc.SuccessExitSchema<R>["Encoded"] extends infer Answer
+    ? Position<R["_tag"], Answer> | FieldPosition<R["_tag"], Options<Answer>>
+    : never
+  : never;
+
+type AnswerPositions = AnswerPosition<Requests>;
+
+/**
+ * Every string literal and tagged member's tag each RPC's answer can carry, of the answer itself by
+ * `<rpc>` and of its top-level fields by `<rpc>.<field>`. A stream's elements count as its answer,
+ * an array's as the array. Not covered: members nested deeper or in a tuple, record or `Option`,
+ * and number literals. A new member needs an entry here, or this doesn't compile.
+ */
+export const answers = {
+  "System.info.environment": {
+    development: "audited",
+    preview: "audited",
+    beta: "audited",
+    production: "audited",
+  },
+  "Keys.newCard": { added: "audited", staged: "audited" },
+  "Keys.resend.outcomes": {
+    applied: { pr: 361, oldClients: "Never sent: they don't call `Keys.resend`." },
+    stale: { pr: 361, oldClients: "Never sent: they don't call `Keys.resend`." },
+    fork: { pr: 361, oldClients: "Never sent: they don't call `Keys.resend`." },
+    invalid: { pr: 361, oldClients: "Never sent: they don't call `Keys.resend`." },
+  },
+  "Access.redeem.kind": { student: "audited" },
+  "AccountDeletion.endedBy": { accountDeleted: "audited", deviceRemoved: "audited" },
+} as const satisfies {
+  readonly [Key in AnswerPositions["key"]]: {
+    readonly [Name in Extract<AnswerPositions, { readonly key: Key }>["members"]]: Member;
   };
 };
