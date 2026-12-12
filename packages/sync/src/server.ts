@@ -6,6 +6,8 @@ export { PostgresTx } from "./server/PostgresTx.ts";
 
 export { Ports } from "./server/Ports.ts";
 
+export { Pokes } from "./server/Pokes.ts";
+
 export { Pull } from "./server/Pull.ts";
 
 export { Rekey } from "./server/Rekey.ts";

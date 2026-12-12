@@ -171,8 +171,10 @@ both files deleted once the school confirms receipt.
       - An account at no other school is deleted as "Konto löschen" deletes it. Its devices that
         are still signed in at the deletion wipe themselves the next time they connect.
       - An account kept at another school loses its access, its memberships and its notebook at
-        this school. Its devices drop them at their next sync. Its command log keeps no readable
-        arguments for this school, such as a Kurswahl, only ids, sizes and hashes.
+        this school, and its uses of this school's codes no longer name it. Its devices drop them
+        at their next sync, those online at once. Its command log keeps no readable arguments for
+        this school, such as a Kurswahl, only ids, sizes and hashes. A school's instruction for one
+        account deletes the same part (`accounts delete`, incident-response.md).
       - An account at no school that one of this school's codes made or signed up is deleted as
         "Konto löschen" deletes it. That is a sign-up under way when the exit was recorded,
         whether its address was confirmed after it or not, and one whose admission failed. It was
@@ -218,10 +220,12 @@ deletion under the AVV's Ziffer 9. Ask the legal thread what to send it.
 
 The school's `school_exit` row stays as the record: the school's name, the dates, the choice, the
 operators, the archive's hash and the counts, and no data about any student. So do the rows of
-`account_handover` for each account-data run of step 2b. The hourly `retention` job deletes the
-`school_exit` row on 1 January of the seventh year after the deletion, and each `account_handover`
-row on 1 January of the seventh year after its run, by Germany's calendar. A run can't follow the
-deletion's start, so none outlives the letter's date.
+`account_handover` for each account-data run of step 2b, and the rows of `instructed_deletion` for
+each account whose part the school had deleted on its instruction before. The hourly `retention`
+job deletes the `school_exit` row on 1 January of the seventh year after the deletion, and each
+other row on 1 January of the seventh year after its run or deletion, by Germany's calendar. A run
+can't follow the deletion's start, so none outlives the letter's date. The letter names the
+records of deletions on instruction only when the school has any.
 
 ## After the deletion day
 

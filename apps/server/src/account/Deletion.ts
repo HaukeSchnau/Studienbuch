@@ -1,11 +1,13 @@
 /**
- * "Konto löschen" on the server (Art. 17 DSGVO). The account, its ways in, its keys, its notebooks
- * with their ciphertext, its school access and its devices' sync state go in one transaction, and
- * its sessions end. What stays: ids in logs until they rotate out, and backups until they expire,
- * whose ciphertext no key opens once the key records are gone. Nothing readable about the student.
+ * "Konto löschen" on the server (Art. 17 DSGVO), and a school's part of an account (`atSchool`).
+ * The account, its ways in, keys, notebooks, school access and devices' sync state go in one
+ * transaction, and its sessions end. What stays: ids in logs until they rotate out, and backups
+ * until they expire, whose ciphertext no key opens once the key records are gone.
  */
 import { AccountDeletion } from "@stu/api/AccountDeletion";
-import { Ports } from "@stu/sync/server";
+import type { School } from "@stu/core";
+import { Pokes, Ports } from "@stu/sync/server";
+import * as CliError from "effect/cli/CliError";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -23,8 +25,10 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import { FreshSignIn } from "../auth/FreshSignIn.ts";
+import { Sessions } from "../auth/Sessions.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { Database } from "../infra/database/Database.ts";
+import { Jobs } from "../infra/jobs/Jobs.ts";
 import { AccountLock } from "./AccountLock.ts";
 
 export * as Deletion from "./Deletion.ts";
@@ -161,6 +165,178 @@ export const run = Effect.fn("Deletion.run")(function* <E = never, R = never>(
   const sessions = yield* sql.withTransaction(deleteRows(account, guard));
 
   yield* Effect.flatMap(Ended, (pubsub) => PubSub.publishAll(pubsub, sessions));
+});
+
+/**
+ * Tells every serving process by `NOTIFY` that `sessions` ended, from a process that serves no
+ * device, such as the console. The deletion committed, so a failed announcement leaves the sessions
+ * to their next check.
+ */
+const announce = (sessions: ReadonlyArray<string>) =>
+  Sessions.notify(sessions).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("A deletion's ended sessions weren't announced").pipe(
+        Effect.annotateLogs({ sessions: sessions.length, failure: Jobs.failureTag(cause) }),
+      ),
+    ),
+  );
+
+/**
+ * Runs `deleting`, such as `run`, with the sessions it ends collected here, and announces them
+ * once it committed. Answers what it answered and how many sessions ended.
+ */
+export const announcing = <A, E, R>(deleting: Effect.Effect<A, E, R>) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const ended = yield* PubSub.unbounded<string>();
+      const heard = yield* PubSub.subscribe(ended);
+      const value = yield* Effect.provideService(deleting, Ended, ended);
+      const sessions = yield* PubSub.takeUpTo(heard, Number.POSITIVE_INFINITY);
+      yield* announce(sessions);
+
+      return { value, sessions: sessions.length };
+    }),
+  );
+
+/** The school isn't among the account's, so no part of the account is that school's. */
+export class NotAtSchool extends Schema.TaggedError<
+  NotAtSchool,
+  { readonly brand: unique symbol }
+>()("Deletion.NotAtSchool", { account: Schema.String, school: Schema.String }) {
+  override get [CliError.userMessage]() {
+    return `${this.account} isn't at ${this.school}, so that school's instruction covers nothing of it. Ask the school again and delete nothing.`;
+  }
+}
+
+/** The ids of the school's space and the spaces it parents: courses and notebooks. */
+const spacesOf = (sql: SqlClient.SqlClient, school: School.Id) =>
+  sql`array(select id from space where id = ${school} or parent_id = ${school})`;
+
+/**
+ * Command-log entries `l` that keep a `Mutate`'s readable arguments for one of the school's spaces,
+ * or that may, because they were logged before the log named spaces or by a release before that.
+ */
+export const keepsArguments = (sql: SqlClient.SqlClient, school: School.Id) => sql`
+  l.kind = 'Mutate' and l.detail -> 'args' is not null
+  and (l.space_ids is null or l.space_ids && ${spacesOf(sql, school)})
+`;
+
+/**
+ * Under the account's lock, its part at a school that isn't its only one: the ties of the school's
+ * codes to it, its command log's readable arguments for the school's spaces, its resets and
+ * memberships there, its access, and its notebook with the notebook's rows and key boxes. Its
+ * devices drop them at their next pull, which the poke brings on at once for those connected.
+ */
+const leave = Effect.fn("Deletion.leave")(function* (account: string, school: School.Id) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const ofSchool = sql`code_id in (select id from access_code where school_id = ${school})`;
+
+  // The school's reservations that name the account or carry its sign-ups, in id order and before
+  // its spaces (`docs/internals/sign-up-locks.md`).
+  yield* sql`
+    select 1 from access_reservation
+    where ${ofSchool}
+      and (spent_by = ${account} or pending_account = ${account}
+        or id in (select reservation_id from access_sign_up where account_id = ${account}))
+    order by id
+    for update
+  `;
+
+  // Its spaces at the school in id order, as `deleteRows` locks them, before its memberships go.
+  yield* sql`
+    select 1 from space
+    where id = any(${spacesOf(sql, school)})
+      and (id in (select space_id from space_member where account_id = ${account})
+        or id in (select notebook_id from school_access where account_id = ${account}))
+    order by id
+    for no key update
+  `;
+
+  // The legal thread's Q7: ids, sizes and hashes may age out, the arguments may not. Deleting
+  // the entries would break the gapless prefix a device's refusals and `Forgotten` rely on.
+  yield* sql`
+    update command_log l
+    set detail = jsonb_build_object('argsBytes', octet_length((l.detail -> 'args')::text))
+    where l.client_id in (select id from sync_client where account_id = ${account})
+      and ${keepsArguments(sql, school)}
+  `;
+
+  yield* sql`
+    delete from access_sign_up
+    where account_id = ${account}
+      and reservation_id in (select id from access_reservation where ${ofSchool})
+  `;
+
+  // The code's use stays spent, and names the account no more.
+  yield* sql`
+    update access_reservation
+    set spent_by = nullif(spent_by, ${account}), pending_account = nullif(pending_account, ${account})
+    where ${ofSchool} and (spent_by = ${account} or pending_account = ${account})
+  `;
+
+  yield* sql`
+    delete from sync_reset where account_id = ${account} and space_id = any(${spacesOf(sql, school)})
+  `;
+
+  // No foreign key cascades the memberships its notebook granted (`granted_by` has none).
+  yield* sql`
+    delete from space_member where account_id = ${account} and space_id = any(${spacesOf(sql, school)})
+  `;
+
+  const access = yield* sql<{ readonly notebook: string }>`
+    delete from school_access where account_id = ${account} and school_id = ${school}
+    returning notebook_id as notebook
+  `;
+
+  // Its rows, key boxes and resets cascade.
+  yield* sql`delete from space where id = any(${access.map(({ notebook }) => notebook)})`;
+  yield* Pokes.notify({ spaces: [], accounts: [account] });
+});
+
+/**
+ * The account's part at the school, in one transaction under its lock, as the school's exit and its
+ * instruction delete it (the Urbs legal thread, 12.12.): with no other school, the whole account as
+ * `run` deletes it, ending its sessions; else its part there ({@link leave}). `also` runs in that
+ * transaction once the account is found at the school. Answers which, or none once it's gone.
+ */
+export const atSchool = Effect.fn("Deletion.atSchool")(function* <E = never, R = never>(
+  account: string,
+  school: School.Id,
+  also: Effect.Effect<void, E, R> = Effect.void,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const outcome = yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* Database.waitLonger;
+
+      // Exclusively, as `deleteRows` takes it again, so no school admits or drops it meanwhile.
+      if (Option.isNone(yield* AccountLock.take(account))) return Option.none();
+
+      const schools = yield* sql<{ readonly school: string }>`
+        select school_id as school from school_access where account_id = ${account}
+      `;
+
+      if (!schools.some((row) => row.school === school)) {
+        return yield* NotAtSchool.make({ account, school });
+      }
+
+      yield* also;
+
+      if (schools.length === 1) {
+        return Option.some({ deleted: true, sessions: yield* deleteRows(account, Effect.void) });
+      }
+
+      yield* leave(account, school);
+
+      return Option.some({ deleted: false, sessions: [] });
+    }),
+  );
+
+  yield* announce(Option.match(outcome, { onNone: () => [], onSome: (it) => it.sessions }));
+
+  return Option.map(outcome, ({ deleted, sessions }) => ({ deleted, sessions: sessions.length }));
 });
 
 /**
