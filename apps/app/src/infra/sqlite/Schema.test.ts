@@ -66,6 +66,9 @@ const released = {
     observedAt: "text",
     coveredUntil: "text",
   },
+  SchoolEnd: {
+    endsOn: "text",
+  },
   Lesson: {
     courseId: "text",
     date: "text",

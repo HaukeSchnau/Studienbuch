@@ -16,6 +16,8 @@ import * as TestClock from "effect/testing/TestClock";
 import { Database } from "../infra/database/Database.ts";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { AccessCodes } from "./AccessCodes.ts";
+import { SchoolExit } from "./SchoolExit.ts";
+import { SchoolExitTesting } from "./SchoolExitTesting.ts";
 import { SchoolTesting } from "./SchoolTesting.ts";
 import { Schools } from "./Schools.ts";
 
@@ -619,6 +621,75 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
           retyped: "reserved",
         });
       }),
+    );
+
+    it.effect(
+      "a recorded exit ends the school's codes as a revocation does, and a cancel brings them back",
+      () =>
+        Effect.gen(function* () {
+          const ending = School.Id.make("am-see-exit-codes");
+          yield* Schools.publish({ ...data, id: ending }, SchoolTesting.replacing);
+          const minted = yield* AccessCodes.mint({ school: ending, kind: "student", maxUses: 30 });
+
+          // Sign-ups under way: one confirms its address, one reserved and signs up next, and one
+          // signs up with a passkey.
+          const confirming = yield* AccessCodes.reserve(minted.code);
+          yield* signUp("ben-exit", confirming.token);
+          const reserved = yield* AccessCodes.reserve(minted.code);
+          const passkey = yield* AccessCodes.reserve(minted.code);
+
+          yield* SchoolExitTesting.record(ending);
+
+          const reserves = Effect.map(
+            Effect.exit(AccessCodes.reserve(minted.code)),
+            Exit.isSuccess,
+          );
+
+          const recorded = {
+            reserve: yield* reserves,
+            claim: yield* signUp("eva-exit", reserved.token),
+            usable: yield* AccessCodes.usable(passkey.token),
+            takeUse: yield* AccessCodes.takeUse(passkey.token),
+            confirm: Option.isSome(
+              yield* AccessCodes.admitConfirmed("ben-exit", Option.some(confirming.token)),
+            ),
+            ben: yield* SchoolTesting.memberships("ben-exit"),
+          };
+
+          yield* SchoolExit.cancel(ending);
+
+          const cancelled = {
+            reserve: yield* reserves,
+            claim: yield* signUp("ida-exit", reserved.token),
+            usable: yield* AccessCodes.usable(passkey.token),
+            takeUse: yield* AccessCodes.takeUse(passkey.token),
+            confirm: Option.isSome(
+              yield* AccessCodes.admitConfirmed("ida-exit", Option.some(reserved.token)),
+            ),
+            ida: (yield* SchoolTesting.memberships("ida-exit")).length > 0,
+          };
+
+          expect({ recorded, cancelled, stored: yield* uses(minted.id) }).toEqual({
+            recorded: {
+              reserve: false,
+              claim: false,
+              usable: false,
+              takeUse: false,
+              confirm: false,
+              ben: [],
+            },
+            cancelled: {
+              reserve: true,
+              claim: true,
+              usable: true,
+              takeUse: true,
+              confirm: true,
+              ida: true,
+            },
+            // Ida's confirmation and the passkey's use, nothing while the exit stood.
+            stored: { uses: 2, reserved: 4 },
+          });
+        }),
     );
   });
 });

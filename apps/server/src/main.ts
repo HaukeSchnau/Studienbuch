@@ -51,7 +51,7 @@ import { DevServers } from "./routes/DevServers.ts";
 import { Rpc } from "./routes/Rpc.ts";
 import { AccessCodes } from "./school/AccessCodes.ts";
 import { AccessCommand } from "./school/AccessCommand.ts";
-import { SchoolWipe } from "./school/SchoolWipe.ts";
+import { SchoolCommand } from "./school/SchoolCommand.ts";
 import { WebBuilds } from "./routes/WebBuilds.ts";
 import { WellKnown } from "./routes/WellKnown.ts";
 import { CompactionJob } from "./sync/CompactionJob.ts";
@@ -240,7 +240,7 @@ const cli = Command.make("studienbuch-server", {}, () => serve(Option.none())).p
         InactiveAccounts.command.pipe(Command.provide(runtime)),
         ImportCommand.command.pipe(Command.provide(runtime)),
         KeysCommand.command.pipe(Command.provide(runtime)),
-        SchoolWipe.command.pipe(Command.provide(runtime)),
+        SchoolCommand.command.pipe(Command.provide(runtime)),
         SessionsCommand.command.pipe(Command.provide(runtime)),
         UpdatesCommand.command.pipe(Command.provide(runtime)),
         Seed.command.pipe(Command.provide(Layer.merge(runtime, DemoAccounts.seeding))),

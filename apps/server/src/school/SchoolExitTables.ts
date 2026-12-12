@@ -1,0 +1,36 @@
+import { sql } from "drizzle-orm";
+import { check, date, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+
+export * as SchoolExitTables from "./SchoolExitTables.ts";
+
+/**
+ * A school's exit (`SchoolExit`): its instruction, the deletion day and, once it ran, the proof.
+ * It names the school and operators, nothing else, and has no foreign key, because it outlives
+ * the school's rows as the copy of the Löschbestätigung, for six years after `deleted_at`.
+ */
+export const schoolExit = pgTable(
+  "school_exit",
+  {
+    schoolId: text("school_id").primaryKey(),
+    /** Copied from `processing_agreement` at `record`; null for a school without an AVV. */
+    avvSignedOn: date("avv_signed_on", { mode: "string" }),
+    /** What happens to the school's data: handed back first, or deleted only. */
+    choice: text("choice").notNull(),
+    /** The day of the school's instruction in Textform. */
+    instructedOn: date("instructed_on", { mode: "string" }).notNull(),
+    /** The deletion day. */
+    endsOn: date("ends_on", { mode: "string" }).notNull(),
+    recordedBy: text("recorded_by").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true, mode: "date" }).notNull(),
+    /** The last archive handed back, null until one is made. */
+    exportedAt: timestamp("exported_at", { withTimezone: true, mode: "date" }),
+    exportSha256: text("export_sha256"),
+    /** Set when the deletion first runs; from then on no cancel and no new record. */
+    deletingSince: timestamp("deleting_since", { withTimezone: true, mode: "date" }),
+    /** Counts by category, taken when the deletion starts. */
+    planned: jsonb("planned"),
+    /** Null until nothing names the school any more. */
+    deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [check("school_exit_choice", sql`${table.choice} in ('return', 'delete')`)],
+);

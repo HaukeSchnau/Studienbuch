@@ -24,6 +24,7 @@ import { Lesson } from "../school/Lesson.ts";
 import { Room } from "../school/Room.ts";
 import { School } from "../school/School.ts";
 import { SchoolClass } from "../school/SchoolClass.ts";
+import { SchoolEnd } from "../school/SchoolEnd.ts";
 import { SchoolYear } from "../school/SchoolYear.ts";
 import { Subject } from "../school/Subject.ts";
 import { Teacher } from "../school/Teacher.ts";
@@ -32,7 +33,7 @@ import { WeekLabel } from "../school/WeekLabel.ts";
 
 export * as Studienbuch from "./Studienbuch.ts";
 
-export const version = 16;
+export const version = 17;
 
 export const tables = [
   School.Row,
@@ -47,6 +48,7 @@ export const tables = [
   Closure.Row,
   WeekLabel.Row,
   ImportStatus.Row,
+  SchoolEnd.Row,
   Lesson.Row,
   Exam.Row,
   Notebook.Row,

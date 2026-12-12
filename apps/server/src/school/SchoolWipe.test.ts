@@ -21,6 +21,7 @@ import { ImportTesting } from "../import/ImportTesting.ts";
 import { Lease } from "../import/Lease.ts";
 import { RecordedWebUntis } from "../infra/webuntis/RecordedWebUntis.ts";
 import { Access } from "./Access.ts";
+import { SchoolCommand } from "./SchoolCommand.ts";
 import { SchoolTesting } from "./SchoolTesting.ts";
 import { Schools } from "./Schools.ts";
 import { SchoolWipe } from "./SchoolWipe.ts";
@@ -30,7 +31,7 @@ const thisYear = SchoolYear.Id.make("2026");
 const { morning } = ImportTesting;
 
 const cli = (args: ReadonlyArray<string>) =>
-  Command.runWith(Command.make("console").pipe(Command.withSubcommands([SchoolWipe.command])), {
+  Command.runWith(Command.make("console").pipe(Command.withSubcommands([SchoolCommand.command])), {
     version: "test",
   })(["school", "wipe", ...args]);
 
