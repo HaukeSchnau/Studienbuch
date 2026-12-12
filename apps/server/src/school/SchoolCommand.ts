@@ -106,13 +106,13 @@ const recorded = (school: string, on: SchoolExit.Exit) =>
         : [
             "  deleted: not yet. The deletion is under way; school exit delete --confirm finishes it",
           ]
-      : [
-          `  deleted: ${on.deletedAt.toISOString()} by ${on.deletedBy ?? "?"}`,
-          "  Löschbestätigung: none, because the school signed no AVV, whose Ziffer 9 the letter confirms",
-        ]),
+      : [`  deleted: ${on.deletedAt.toISOString()} by ${on.deletedBy ?? "?"}`]),
   ].join("\n");
 
-/** Once the deletion has finished, only the Löschbestätigung, so it can go to a file as it is. */
+/**
+ * Once the deletion has finished, the Löschbestätigung on standard output, so `> letter.txt` keeps
+ * it as it is, and the record on standard error. A school without an AVV gets no letter.
+ */
 const showExit = Effect.fn("SchoolCommand.showExit")(function* (options: {
   readonly school: string;
 }) {
@@ -121,8 +121,18 @@ const showExit = Effect.fn("SchoolCommand.showExit")(function* (options: {
 
   if (Option.isNone(exit)) return yield* Console.log(`${school}: no exit on record`);
 
+  const letter = yield* SchoolExit.letter(exit.value);
+
+  if (Option.isSome(letter)) {
+    yield* Console.error(recorded(school, exit.value));
+
+    return yield* Console.log(letter.value);
+  }
+
   yield* Console.log(
-    Option.getOrElse(yield* SchoolExit.letter(exit.value), () => recorded(school, exit.value)),
+    exit.value.deletedAt === null
+      ? recorded(school, exit.value)
+      : `${recorded(school, exit.value)}\n  Löschbestätigung: none, because the school signed no AVV, whose Ziffer 9 the letter confirms`,
   );
 });
 

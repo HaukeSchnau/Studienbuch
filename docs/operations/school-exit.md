@@ -140,8 +140,10 @@ The deletion refuses a school that chose return until an export exists.
    twice in a row with "rows still named" the school, the deletion misses those rows. Stop and ask
    Hauke: it needs a code change.
 
-3. Check: `school exit show --school igs-lilienthal` now prints the Löschbestätigung and nothing
-   else. `school exit delete` without `--confirm` now says when the school was deleted.
+3. Check: `school exit show --school igs-lilienthal` now prints the Löschbestätigung on standard
+   output and the record, with who deleted it and when, on standard error. `school exit show
+   --school igs-lilienthal > letter.txt` keeps only the letter. `school exit delete` without
+   `--confirm` now says when the school was deleted.
 
 ### Step 4: the Löschbestätigung
 
@@ -156,8 +158,8 @@ words. Fill in what the database doesn't hold:
   name. Take it from the AVV.
 
 Send it to the school in Textform, by mail to the contact Anlage 3 names. File a copy with the
-output of step 3's check in the legal thread's records. Both stay six years from the end of the
-year of the deletion.
+whole output of step 3's check, the record included, in the legal thread's records. Both stay six
+years from the end of the year of the deletion.
 
 A school that never signed an AVV gets no letter: `show` says so, because the letter confirms a
 deletion under the AVV's Ziffer 9. Ask the legal thread what to send it.
@@ -174,7 +176,8 @@ Copies outside the database run out on fixed clocks, which the Löschbestätigun
   after the server processed them.
 - Backups within 35 days.
 - The mail provider's logs of earlier account mails, on its own retention (M5.20).
-- Copies on students' devices are not in Urbs's possession.
+- Copies on students' devices: devices of deleted accounts remove them when they next connect,
+  and the rest are not in Urbs's possession.
 
 **Roll beta back no further than this release for 90 days after a deletion.** An older release
 logs a kept student's queued Kurswahl for the school, which the server refuses, with its readable
@@ -184,7 +187,7 @@ arguments, and the Löschbestätigung says no entry keeps them.
 ("Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut."). Until the list of
 ended schools exists (M5.17 PR 4, which waits on Hauke's decision D122), nothing does that by
 itself. So after every restore, for each school deleted in the 35 days before the restore, record
-the exit again and run the deletion again:
+the exit again and run the deletion again, before you reopen and before the next backup runs:
 
 ```sh
 school exit record --school igs-lilienthal --choice delete --instructed-on <the day> \
@@ -194,6 +197,8 @@ school exit delete --school igs-lilienthal --by <your name> --confirm
 
 Use the original days, with `--earlier` if the original record had it. A dump from before the
 instruction day holds no exit at all, and a dump from the window holds the old one, which
-`record` replaces. `--choice delete` stands for an export the school already has. If Hauke says
+`record` replaces. `--choice delete` stands for an export the school already has. If a backup
+ran before the deletion did, it holds the school past the backup date the first letter named:
+send the school the new letter `show` prints, and file it beside the first. If Hauke says
 yes to D122, PR 4 makes `prepare` do this at every start for 35 days after a deletion, and this
 step goes.
