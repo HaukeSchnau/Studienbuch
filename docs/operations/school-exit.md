@@ -169,7 +169,8 @@ both files deleted once the school confirms receipt.
       reads.
    3. Each account, one at a time:
       - An account at no other school is deleted as "Konto löschen" deletes it. Its devices that
-        are still signed in at the deletion wipe themselves the next time they connect.
+        are still signed in at the deletion wipe themselves the next time they connect, if that
+        is within 13 months.
       - An account kept at another school loses its access, its memberships and its notebook at
         this school, and its uses of this school's codes no longer name it. Its devices drop them
         at their next sync, those online at once. Its command log keeps no readable arguments for

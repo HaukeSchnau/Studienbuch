@@ -10,7 +10,10 @@
       "default": "./src/Arrive.web.tsx"
     },
     "./AuthBackdrop": "./src/AuthBackdrop.tsx",
-    "./AuthCard": "./src/AuthCard.tsx",
+    "./AuthCard": {
+      "react-native": "./src/AuthCard.tsx",
+      "default": "./src/AuthCard.web.tsx"
+    },
     "./AuthHeading": "./src/AuthHeading.tsx",
     "./Button": "./src/Button.tsx",
     "./Card": "./src/Card.tsx",
@@ -58,6 +61,7 @@
       "default": "./src/useRefocus.web.ts"
     },
     "./useStableCallback": "./src/useStableCallback.ts",
+    "./memo-by-value": "./src/memo-by-value.ts",
     "./Vector": {
       "react-native": "./src/Vector.tsx",
       "default": "./src/Vector.web.tsx"

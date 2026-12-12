@@ -86,9 +86,10 @@ const schemes: Record.ReadonlyRecord<Tokens.Scheme, Values> = {
   dark: { color: Tokens.color.dark, elevation: Tokens.elevation.dark, subject: subjects.dark },
 };
 
-/** Colours, subject colours and elevations for styles that depend on the colour scheme. */
-export const useTheme = (): Values => {
-  const colorScheme = useColorScheme();
+const useScheme = (): Values => schemes[useColorScheme() === "dark" ? "dark" : "light"];
 
-  return Platform.OS === "web" ? references : schemes[colorScheme === "dark" ? "dark" : "light"];
-};
+/** Colours, subject colours and elevations for styles that depend on the colour scheme. */
+export const useTheme: () => Values =
+  // The variables follow the scheme by themselves, and react-native-web's `useColorScheme` adds a
+  // `matchMedia` listener per call, which cost a list of 1,900 rows 0.8 s (perf audit, 12.12.).
+  Platform.OS === "web" ? () => references : useScheme;

@@ -15,9 +15,10 @@ Profil → Diagnose, "Konto-ID", which the student passes on to the school. "Pas
 password by mailed code, but it signs nobody in until an unlock admits the password. An unlock for
 one way in admits only that way, and every other way is still refused. A command for a way the
 account doesn't have changes nothing. After a full unlock, the student signs in as before, and what
-the devices wrote during the lock reaches every device. If the school has the account deleted instead,
-each device wipes its copy when the app next starts or comes back on screen online, and says the
-account was deleted. A lock keeps the account from the 13-month
+the devices wrote during the lock reaches every device. If the school has the account deleted
+instead, within 90 days of the lock, each device wipes its copy when the app next starts or comes
+back on screen online within 13 months of the deletion, and says the account was deleted. A device
+that misses either bound keeps its copy. A lock keeps the account from the 13-month
 inactivity deletion while it refuses every way in, and an unlock, full or for one way, leaves the
 account at least 30 days before that deletion.
 
@@ -40,7 +41,7 @@ Then both devices list the homework entry written during the lock
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The lock signs every device out                              | `LockoutsCommand.test.ts`: "locks an account after a dry run, ends its sessions, …"; `account-lock.e2e.ts`                                                                                                                                            |
 | A signed-out device keeps its entries                        | `LockoutsCommand.test.ts`: the lock tells no device to wipe itself (`wipes: []`); `Deletion.test.ts` (app): "a device whose session ends because its account was deleted or it was removed forgets it; any other end keeps it"; `account-lock.e2e.ts` |
-| A deletion on the school's instruction wipes every device    | `Deletion.test.ts` (server): "a device a lock signed out wipes itself once the school has the account deleted"; `Deletion.test.ts` (app): "a device whose session ended asks again at each return, and forgets an account deleted since"              |
+| A deletion within 90 days wipes every device                 | `Deletion.test.ts` (server): "a device a lock signed out wipes itself once the school has the account deleted"; `Deletion.test.ts` (app): "a device whose session ended asks again at each return, and forgets an account deleted since"              |
 | Every way in is refused while locked                         | `Auth.test.ts`: "refuses every way into a locked account with its reason, and none after unlock"                                                                                                                                                      |
 | The refusal sends the student to the school                  | `Account.test.ts` (app): "says the server failed rather than that the device is offline, or locked the account"; the sentence is `Account.sentence["account-locked"]`; `account-lock.e2e.ts`                                                          |
 | The locked device shows its account id                       | `account-lock.e2e.ts`                                                                                                                                                                                                                                 |

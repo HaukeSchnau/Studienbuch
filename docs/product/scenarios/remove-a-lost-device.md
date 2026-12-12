@@ -9,9 +9,9 @@ Confidence: established
 Geräte in Profil lists every device signed in to the student's account. Removing another device
 signs it out at once and gives the notebook a new key, which the Notfallkarte, passkeys and the
 other devices open without being present. The removed device keeps working offline, and wipes what
-the account left on it as soon as it reaches the server again, then says why. A device removed by
-mistake signs in again and opens the notebook, old and new entries alike, with the Notfallkarte or
-a passkey.
+the account left on it as soon as it reaches the server again within 13 months, then says why. A
+device removed by mistake signs in again and opens the notebook, old and new entries alike, with the
+Notfallkarte or a passkey.
 
 ## Example
 

@@ -1,4 +1,5 @@
 import { Text } from "@stu/ui/Text";
+import { memoByValue } from "@stu/ui/memo-by-value";
 import { Theme } from "@stu/ui/Theme";
 import { TickBox } from "@stu/ui/TickBox";
 import { Tokens } from "@stu/ui/Tokens";
@@ -24,7 +25,12 @@ export interface HomeworkCardProps {
  * title in green, and when it is due. The box at the top right ticks it done with a pen stroke; the
  * rest of the card opens the homework. The box sits beside the card's button, not inside it.
  */
-export function HomeworkCard({ item, onToggle, onOpen, width }: HomeworkCardProps) {
+export const HomeworkCard = memoByValue(function HomeworkCard({
+  item,
+  onToggle,
+  onOpen,
+  width,
+}: HomeworkCardProps) {
   const { color } = Theme.useTheme();
   const { fontScale } = useWindowDimensions();
   const size = titleSize(item.title, width - padding.left - padding.right, fontScale);
@@ -91,7 +97,7 @@ export function HomeworkCard({ item, onToggle, onOpen, width }: HomeworkCardProp
       </View>
     </View>
   );
-}
+});
 
 // Nunito Bold sets German words at about 0.55 em a letter ("Reaktionsgleichungen" measures 0.51),
 // so a title with a long word gets smaller until that word fits on a line, instead of breaking

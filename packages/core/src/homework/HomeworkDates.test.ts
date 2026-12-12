@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
+import * as Order from "effect/Order";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 import { Fixture } from "../testing/Fixture.ts";
 import { HomeworkDates } from "./HomeworkDates.ts";
@@ -24,13 +25,12 @@ describe("HomeworkDates", () => {
       homework("e", "2026-10-20", "2026-10-19"),
     ];
 
-    expect(Arr.sort(listed, HomeworkDates.order).map(({ id }) => id)).toEqual([
-      "c",
-      "d",
-      "b",
-      "e",
-      "a",
-    ]);
+    const ids = ["c", "d", "b", "e", "a"];
+
+    expect(Arr.sort(listed, HomeworkDates.order).map(({ id }) => id)).toEqual(ids);
+    expect(Arr.sortWith(listed, HomeworkDates.orderKey, Order.String).map(({ id }) => id)).toEqual(
+      ids,
+    );
   });
 
   it.each([

@@ -126,6 +126,10 @@ describe("InactiveAccounts.step", () => {
       early: ["2027-01-02", "2027-01-03"].map((today) =>
         stepOn(standing({ ...quiet, unlockedOn: "2026-11-01" }), today),
       ),
+      // A lock that holds the deletion sends no mail naming a day; one that admits a way in does.
+      warningDay: (["full", "one way"] as const).map((lock) =>
+        stepOn(standing({ ...quiet, email: "tom@example.org", lock }), "2026-12-04"),
+      ),
       // The mail named a day the lock held past: a new one names the day after the unlock.
       mailedLocked: stepOn(standing({ ...mailed, lock: "full" }), "2027-01-03"),
       mailedUnlocked: ["2027-02-01", "2027-02-02"].map((today) =>
@@ -140,6 +144,7 @@ describe("InactiveAccounts.step", () => {
       unlocked: ["Wait", "Delete"],
       oneWay: ["Wait", "Delete"],
       early: ["Wait", "Delete"],
+      warningDay: ["Wait", "Warn for 2027-01-03"],
       mailedLocked: "Wait",
       mailedUnlocked: ["Warn for 2027-03-03", "Warn for 2027-03-04"],
       renamed: "Delete",
@@ -462,47 +467,55 @@ describe.skipIf(Postgres18.socket === null)("A warning mail that fails every day
 
 describe.skipIf(Postgres18.socket === null)("A locked account's warning mail", () => {
   layer(server, { excludeTestServices: true })((it) => {
-    it.effect("tells a locked student to ask their school, since a sign-in is refused", () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const { sent } = yield* Outbox;
-        const advice = "öffne Studienbuch vorher mit Internetverbindung";
+    it.effect(
+      "tells a student whose lock admits one way to ask their school, and a fully locked one nothing",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const { sent } = yield* Outbox;
+          const advice = "öffne Studienbuch vorher mit Internetverbindung";
 
-        // Lena and Tom as students with addresses, last seen on 10 June 2025; only Tom is locked.
-        yield* sql`delete from demo_account where account_id in ('demo-lena', 'demo-tom')`;
-        yield* sql`
+          // Lena, Tom and Mia as students with addresses, last seen on 10 June 2025. Tom's lock admits
+          // his password since long before, and Mia's refuses every way in, which holds her deletion.
+          yield* sql`delete from demo_account where account_id in ('demo-lena', 'demo-tom', 'demo-mia')`;
+          yield* sql`
           insert into account_activity (account_id, active_on)
-          values ('demo-lena', '2025-06-10'), ('demo-tom', '2025-06-10')
+          values ('demo-lena', '2025-06-10'), ('demo-tom', '2025-06-10'), ('demo-mia', '2025-06-10')
           on conflict (account_id) do update set active_on = excluded.active_on
         `;
 
-        yield* Lockouts.add("demo-tom", "incident-1");
+          yield* Lockouts.add("demo-tom", "incident-1");
+          yield* Lockouts.admitOnly("demo-tom", "password");
+          yield* sql`delete from account_unlock where account_id = 'demo-tom'`;
+          yield* Lockouts.add("demo-mia", "incident-1");
 
-        const warningDay = yield* InactiveAccounts.sweep(day("2026-06-10"));
-        const mails = [yield* Queue.take(sent), yield* Queue.take(sent)];
-        const to = (address: string) => mails.find((mail) => mail.to === address)?.text ?? "";
+          const warningDay = yield* InactiveAccounts.sweep(day("2026-06-10"));
+          const mails = [yield* Queue.take(sent), yield* Queue.take(sent)];
+          const to = (address: string) => mails.find((mail) => mail.to === address)?.text ?? "";
 
-        const text = {
-          locked: to("tom@demo.studienbuch.app"),
-          open: to("lena@demo.studienbuch.app"),
-        };
+          const text = {
+            locked: to("tom@demo.studienbuch.app"),
+            open: to("lena@demo.studienbuch.app"),
+          };
 
-        expect({
-          warningDay,
-          locked: {
-            // The legal thread's wording, verbatim. A lift notes no activity, so the sign-in after it has the deletion's day too.
-            paragraph: text.locked.includes(
-              "Dein Konto ist derzeit gesperrt. Wenn du es behalten möchtest, wende dich an deine Schule. Sobald du dich wieder anmelden kannst, öffne Studienbuch vor dem 10. Juli 2026 mit Internetverbindung auf einem deiner Geräte und melde dich an. Dann bleibt alles, wie es ist.",
-            ),
-            advice: text.locked.includes(advice),
-          },
-          open: { lock: text.open.includes("gesperrt"), advice: text.open.includes(advice) },
-        }).toEqual({
-          warningDay: { deleted: 0, warned: 2, failed: 0 },
-          locked: { paragraph: true, advice: false },
-          open: { lock: false, advice: true },
-        });
-      }),
+          expect({
+            warningDay,
+            locked: {
+              // The legal thread's wording, verbatim. A lift notes no activity, so the sign-in after it has the deletion's day too.
+              paragraph: text.locked.includes(
+                "Dein Konto ist derzeit gesperrt. Wenn du es behalten möchtest, wende dich an deine Schule. Sobald du dich wieder anmelden kannst, öffne Studienbuch vor dem 10. Juli 2026 mit Internetverbindung auf einem deiner Geräte und melde dich an. Dann bleibt alles, wie es ist.",
+              ),
+              advice: text.locked.includes(advice),
+            },
+            open: { lock: text.open.includes("gesperrt"), advice: text.open.includes(advice) },
+            held: yield* Queue.size(sent),
+          }).toEqual({
+            warningDay: { deleted: 0, warned: 2, failed: 0 },
+            locked: { paragraph: true, advice: false },
+            open: { lock: false, advice: true },
+            held: 0,
+          });
+        }),
     );
   });
 });
@@ -576,7 +589,8 @@ describe.skipIf(Postgres18.socket === null)("An unlock", () => {
         const today = Inactivity.dateAt(DateTime.toEpochMillis(yield* DateTime.now));
         const after = (days: number) => CivilTime.addDays(today, days);
 
-        // Lena and Tom were last seen 14 months ago and mailed for a day a month ago, all while locked.
+        // Lena and Tom were last seen 14 months ago, and both locked. Lena was mailed for a day a
+        // month ago, before her lock; Tom was locked before his warning day, so no mail named his.
         const lastDay = CivilTime.format(CivilTime.addMonths(today, -14));
         const named = CivilTime.format(CivilTime.addMonths(today, -1));
 
@@ -584,7 +598,7 @@ describe.skipIf(Postgres18.socket === null)("An unlock", () => {
         yield* sql`
           insert into account_activity (account_id, active_on, warned_for)
           values ('demo-lena', ${lastDay}::date, ${named}::date),
-            ('demo-tom', ${lastDay}::date, ${named}::date)
+            ('demo-tom', ${lastDay}::date, null)
           on conflict (account_id) do update
           set active_on = excluded.active_on, warned_for = excluded.warned_for
         `;
