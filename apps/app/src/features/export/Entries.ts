@@ -25,40 +25,41 @@ export interface Course {
   readonly subject: string;
   /** The timetable's name, such as "MA-E". */
   readonly code: string;
-  /** Who teaches it, from the lessons the device holds. */
-  readonly teachers: ReadonlyArray<string>;
+  /** Who taught it on which day, from the lessons the device holds (`taught`). */
+  readonly taught: ReadonlyArray<Taught>;
+}
+
+/** One teacher of one lesson, by name. */
+export interface Taught {
+  readonly on: CivilTime.PlainDate;
+  readonly name: string;
 }
 
 /**
- * Who teaches each course, by name, from its lessons: for a substitution, whom it replaced. The
- * device holds lessons a few weeks back, so a course of an earlier term may name nobody.
+ * Who taught each course on which day, from its lessons: for a substitution, whom it replaced. A
+ * course lasts across Halbjahre and its teacher may change between them, so the day matters.
  */
-export const teachers = (
-  lessons: ReadonlyArray<Pick<Lesson.Row, "courseId" | "teacherIds" | "change">>,
+export const taught = (
+  lessons: ReadonlyArray<Pick<Lesson.Row, "courseId" | "date" | "teacherIds" | "change">>,
   names: ReadonlyMap<string, string>,
-): ReadonlyMap<string, ReadonlyArray<string>> => {
-  const taught = new Map<string, Set<string>>();
+): ReadonlyMap<string, ReadonlyArray<Taught>> => {
+  const byCourse = new Map<string, Array<Taught>>();
 
   for (const lesson of lessons) {
     const replaced = lesson.change?.previousTeacherIds ?? [];
     const regular = replaced.length > 0 ? replaced : lesson.teacherIds;
-    const named = taught.get(lesson.courseId) ?? new Set();
+    const course = byCourse.get(lesson.courseId) ?? [];
 
     for (const id of regular) {
       const name = names.get(id);
 
-      if (name !== undefined) named.add(name);
+      if (name !== undefined) course.push({ on: lesson.date, name });
     }
 
-    taught.set(lesson.courseId, named);
+    byCourse.set(lesson.courseId, course);
   }
 
-  return new Map(
-    [...taught].map(([course, named]) => [
-      course,
-      [...named].sort((a, b) => a.localeCompare(b, "de")),
-    ]),
-  );
+  return byCourse;
 };
 
 /** Everything the PDF holds, as the device reads it. */
@@ -88,10 +89,21 @@ const courseName = (courses: Source["courses"], id: string, known = "Ein früher
     onSome: ({ subject, code }) => (subject === code ? subject : `${subject} (${code})`),
   });
 
-const taughtBy = (course: Course | undefined) =>
-  course === undefined || course.teachers.length === 0
+/**
+ * " · Lehrkraft: Müller" from the course's lessons within `dates`. The device holds lessons a few
+ * weeks back, so an earlier Halbjahr names nobody.
+ */
+const taughtBy = (course: Course | undefined, dates: CivilTime.DateRange) => {
+  const names = Arr.dedupe(
+    (course?.taught ?? [])
+      .filter(({ on }) => CivilTime.contains(dates, on))
+      .map(({ name }) => name),
+  ).sort((a, b) => a.localeCompare(b, "de"));
+
+  return names.length === 0
     ? ""
-    : ` · ${course.teachers.length === 1 ? "Lehrkraft" : "Lehrkräfte"}: ${course.teachers.join(", ")}`;
+    : ` · ${names.length === 1 ? "Lehrkraft" : "Lehrkräfte"}: ${names.join(", ")}`;
+};
 
 const block = (style: Pdf.Style, text: string, indent = 0): Pdf.Block => ({ style, text, indent });
 
@@ -126,7 +138,7 @@ const halbjahr = (term: Gradebook.TermBook, source: Source): ReadonlyArray<Pdf.B
     ),
     ...term.courses.flatMap((course) => [
       lead(
-        `${courseName(source.courses, course.id, course.subject)}${taughtBy(source.courses.get(course.id))}${course.chosen ? "" : " · nicht mehr gewählt"}`,
+        `${courseName(source.courses, course.id, course.subject)}${taughtBy(source.courses.get(course.id), term.dates)}${course.chosen ? "" : " · nicht mehr gewählt"}`,
       ),
       block("note", course.entries.length === 0 ? "Noch keine Noten" : stand(course), 1),
       ...course.entries.flatMap((entry) => [
