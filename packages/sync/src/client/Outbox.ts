@@ -493,13 +493,15 @@ export const restore = Effect.fnUntraced(function* (lastMutationId: number, sync
 });
 
 /**
- * Gives the outbox to a new client id, numbered from 1 in the same order after `first`, and keeps
- * the settled commands of the old one in `sync_earlier_command`. Returns each waiting command's
- * new mutation id by its old one.
+ * Gives the outbox to `clientId`, numbered from `after + 1` in the same order after `first`, and
+ * keeps the settled commands of the old one in `sync_earlier_command`. A new client id starts after
+ * 0. An earlier one the device takes back keeps the commands of it the server counts as settled.
+ * Returns each waiting command's new mutation id by its old one.
  */
 export const renumber = Effect.fnUntraced(function* (
   clientId: string,
   first: ReadonlyArray<Command> = [],
+  after = 0,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { clientId: from } = yield* meta;
@@ -517,22 +519,30 @@ export const renumber = Effect.fnUntraced(function* (
   `;
   yield* sql`delete from sync_outbox`;
   yield* sql`delete from sync_settled_command`;
+  yield* sql`
+    insert into sync_settled_command (mutation_id, name, version, args, at, mode, settled_at)
+    select mutation_id, name, version, args, at, mode, settled_at from sync_earlier_command
+    where client_id = ${clientId}
+  `;
+  yield* sql`delete from sync_earlier_command where client_id = ${clientId}`;
 
   for (const [index, each] of [...first, ...commands].entries()) {
     // The arguments were stored canonical, so they encode again. A sealed command seals again
     // under its new id, which the server hasn't seen.
-    yield* insert({ ...each, mutationId: index + 1, sealed: null }).pipe(
+    yield* insert({ ...each, mutationId: after + index + 1, sealed: null }).pipe(
       Effect.catchTags({ "CanonicalJson.Unrepresentable": Effect.die }),
     );
   }
 
   yield* sql`
     update sync_meta set client_id = ${clientId},
-      last_mutation_id = ${first.length + commands.length}, settled_mutation_id = 0
+      last_mutation_id = ${after + first.length + commands.length}, settled_mutation_id = ${after}
     where id = 1
   `;
 
-  return new Map(commands.map((each, index) => [each.mutationId, first.length + index + 1]));
+  return new Map(
+    commands.map((each, index) => [each.mutationId, after + first.length + index + 1]),
+  );
 });
 
 /** The client ids the device used before its current one and holds settled commands of. */
@@ -550,14 +560,28 @@ const decodeEarlier = decodeRows(
   Schema.Struct({ ...commandFields, mode: Schema.Literals(["Mutate", "Seal"]) }),
 );
 
+/** Settled commands of an earlier client id that a restored server no longer holds. */
+export interface Taken {
+  readonly clientId: string;
+  /** How many commands the server counts under the id. */
+  readonly count: number;
+  /** Those above `count`, in order. */
+  readonly commands: ReadonlyArray<Command>;
+  /**
+   * They follow on from `count` with no hole, and no refusal holds an id after it, so they can go
+   * again under their own ids.
+   */
+  readonly resumable: boolean;
+}
+
 /**
  * After a restore of the server, takes the settled commands of earlier client ids that it no
  * longer holds, those above the count it named for their id, out of `sync_earlier_command`: the
- * oldest id's first, each in its order. Those it holds stay, for a restore to an older backup.
+ * oldest id's first. Those it holds stay, for a restore to an older backup.
  */
 export const takeEarlier = Effect.fnUntraced(function* (counts: ReadonlyMap<string, number>) {
   const sql = yield* SqlClient.SqlClient;
-  const taken: Array<Command> = [];
+  const taken: Array<Taken> = [];
 
   for (const clientId of yield* earlier) {
     const count = counts.get(clientId);
@@ -571,12 +595,21 @@ export const takeEarlier = Effect.fnUntraced(function* (counts: ReadonlyMap<stri
       `,
     );
 
+    if (rows.length === 0) continue;
+
     yield* sql`
       delete from sync_earlier_command where client_id = ${clientId} and mutation_id > ${count}
     `;
 
-    taken.push(
-      ...rows.map((row) => ({
+    const [refused] = yield* sql<{ readonly mutation_id: number }>`
+      select mutation_id from sync_rejected_command
+      where client_id = ${clientId} and mutation_id > ${count} limit 1
+    `;
+
+    taken.push({
+      clientId,
+      count,
+      commands: rows.map((row) => ({
         mutationId: row.mutation_id,
         name: row.name,
         version: row.version,
@@ -587,7 +620,9 @@ export const takeEarlier = Effect.fnUntraced(function* (counts: ReadonlyMap<stri
         failure: null,
         sealed: null,
       })),
-    );
+      resumable:
+        refused === undefined && rows.every((row, index) => row.mutation_id === count + index + 1),
+    });
   }
 
   return taken;

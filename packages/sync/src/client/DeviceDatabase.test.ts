@@ -303,14 +303,18 @@ it.effect(
           ).toEqual([1]);
           expect(yield* Outbox.earlier, driver).toEqual(["client-1"]);
 
-          // A later restore of a server that counts none of the old id's commands takes the first.
+          // A later restore of a server that counts none of the old id's commands takes the first,
+          // which can go again under its own id.
           expect(
-            (yield* Outbox.takeEarlier(new Map([["client-1", 0]]))).map((command) => [
-              command.mutationId,
-              command.args,
+            (yield* Outbox.takeEarlier(new Map([["client-1", 0]]))).map((taken) => [
+              taken.clientId,
+              taken.resumable,
+              taken.commands.map((command) => [command.mutationId, command.args]),
             ]),
             driver,
-          ).toEqual([[1, { course: "ma", notebook: "nb-lena", school: "igs" }]]);
+          ).toEqual([
+            ["client-1", true, [[1, { course: "ma", notebook: "nb-lena", school: "igs" }]]],
+          ]);
           expect(yield* Outbox.earlier, driver).toEqual([]);
         }).pipe(Effect.provide(Devices.client(driver))),
       { concurrency: 1, discard: true },

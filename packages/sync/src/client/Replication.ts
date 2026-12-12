@@ -179,16 +179,17 @@ export const make = (device: Device) => {
     );
 
   /**
-   * Gives the outbox a new client id, numbered again from 1 after `first`, inside the caller's
-   * transaction.
+   * Gives the outbox another client id, numbered from `after + 1` after `first`, inside the
+   * caller's transaction.
    */
   const renumberTo = Effect.fnUntraced(function* (
     to: string,
     first: ReadonlyArray<Outbox.Command> = [],
+    after = 0,
   ) {
     const { clientId: from } = yield* Outbox.meta;
 
-    return { from, to, ids: yield* Outbox.renumber(to, first) } satisfies Renumbered;
+    return { from, to, ids: yield* Outbox.renumber(to, first, after) } satisfies Renumbered;
   });
 
   /** A new client id for an outbox the server can't place under the old one. */
@@ -243,8 +244,8 @@ export const make = (device: Device) => {
   /**
    * The server's database came back from a backup (`sync.md` section 1, ADR 0021). Every space
    * comes back whole with the next pull. What settled under earlier client ids past the server's
-   * count of each goes first, and with it, or with a hole in the commands past `lastMutationId`,
-   * the outbox takes a new client id before anything is pushed.
+   * count of each goes first. The oldest of those ids comes back with its commands under their own
+   * ids, so a copy that sends them later meets duplicates, unless a hole stops that; then a new id.
    */
   const recover = Effect.fnUntraced(function* (remote: Remote, changed: Protocol.EpochChanged) {
     const to = yield* Ids.random;
@@ -257,16 +258,24 @@ export const make = (device: Device) => {
     const { renumbered } = yield* device.commit(
       Effect.gen(function* () {
         yield* Rebase.forgetCursors;
-        const earlier = yield* Outbox.takeEarlier(counts);
+        const taken = yield* Outbox.takeEarlier(counts);
         const gapless = yield* Outbox.restore(changed.lastMutationId, changed.syncEpoch);
         // The restored server holds nothing past its count, so what the push sealed of those seals
         // again: the key it took may be one whose box the restore took back (`Keyring.currentKey`).
         yield* Outbox.forgetSealedAfter(changed.lastMutationId);
+        const first = taken.flatMap((each) => each.commands);
+        const [oldest] = taken;
 
         const renumbered =
-          gapless && earlier.length === 0
-            ? Option.none()
-            : Option.some(yield* renumberTo(to, earlier));
+          oldest === undefined
+            ? gapless
+              ? Option.none()
+              : Option.some(yield* renumberTo(to))
+            : Option.some(
+                yield* oldest.resumable
+                  ? renumberTo(oldest.clientId, first, oldest.count)
+                  : renumberTo(to, first),
+              );
 
         const replayed = yield* Rebase.replay(definition, actor);
         yield* Outbox.setReplayDue(false);

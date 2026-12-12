@@ -987,17 +987,17 @@ describe("SyncClient.replicate client ids", () => {
   );
 
   it.effect("a restore after a new client id brings back what settled under the old one", () => {
-    // How many of the old client id's two commands the restored backup holds, and what the
-    // device then sends again, once each.
+    // How many of the old client id's two commands the restored backup holds, what the device
+    // then sends again, once each, and under which client id.
     const cases = [
-      { held: 0, resent: ["ma", "de", "en"] },
-      { held: 1, resent: ["de", "en"] },
-      { held: 2, resent: ["en"] },
-    ];
+      { held: 0, resent: ["ma", "de", "en"], under: "old" },
+      { held: 1, resent: ["de", "en"], under: "old" },
+      { held: 2, resent: ["en"], under: "new" },
+    ] as const;
 
     return Effect.forEach(
       cases,
-      ({ held, resent }) =>
+      ({ held, resent, under }) =>
         onEachDevice((driver) =>
           Effect.gen(function* () {
             const sync = yield* SyncClient.Service;
@@ -1021,15 +1021,29 @@ describe("SyncClient.replicate client ids", () => {
             });
 
             expect(yield* sync.replicate(server.remote), driver).toBe("idle");
-            expect((yield* Outbox.meta).clientId, driver).not.toBe(old);
+            const renamed = (yield* Outbox.meta).clientId;
+            expect(renamed, driver).not.toBe(old);
 
             // The server comes back from a backup that holds the first `held` commands of the old
-            // client id and nothing of the new one. It counts a client's commands for a push with
-            // none.
-            const answer: Scripted.PushAnswer = (request) =>
-              request.commands.length === 0 && request.clientId === old
-                ? Effect.succeed({ lastMutationId: held, outcomes: [] })
-                : Scripted.applyAll(request);
+            // client id and nothing of the new one. It answers every push, one of none too, with
+            // the client's count.
+            const counts = new Map<string, number>([[old, held]]);
+
+            const answer: Scripted.PushAnswer = (request) => {
+              const last = Math.max(
+                counts.get(request.clientId) ?? 0,
+                ...(Scripted.ids(request) ?? []),
+              );
+
+              counts.set(request.clientId, last);
+
+              return Effect.succeed({
+                lastMutationId: last,
+                outcomes: request.commands.map((command) =>
+                  Protocol.Applied.make({ mutationId: command.mutationId }),
+                ),
+              });
+            };
 
             const restored = Scripted.scripted({
               push: [answer, answer, answer],
@@ -1038,20 +1052,27 @@ describe("SyncClient.replicate client ids", () => {
                   Effect.fail(
                     Protocol.EpochChanged.make({ syncEpoch: "epoch-2", lastMutationId: 0 }),
                   ),
-                Scripted.page({
-                  syncEpoch: "epoch-2",
-                  patches: [Scripted.schoolPatch],
-                  lastMutationId: resent.length,
-                }),
+                (request) =>
+                  Scripted.page({
+                    syncEpoch: "epoch-2",
+                    patches: [Scripted.schoolPatch],
+                    lastMutationId: counts.get(request.clientId) ?? 0,
+                  })(request),
               ],
             });
 
             expect(yield* sync.replicate(restored.remote), driver).toBe("idle");
+            const sending = restored.pushes.filter((push) => push.commands.length > 0);
 
             expect(
-              restored.pushes.flatMap((push) => push.commands.map(courseOf)),
+              sending.flatMap((push) => push.commands.map(courseOf)),
               `${driver} ${held}`,
             ).toEqual(resent);
+
+            expect(
+              sending.map((push) => push.clientId),
+              `${driver} ${held}`,
+            ).toEqual(sending.map(() => (under === "old" ? old : renamed)));
 
             expect(yield* Outbox.pending, driver).toEqual([]);
           }),
