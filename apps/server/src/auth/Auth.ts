@@ -18,6 +18,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
+import * as Hex from "effect/encoding/Hex";
 import * as FiberSet from "effect/FiberSet";
 import * as Cookies from "effect/http/Cookies";
 import * as Headers from "effect/http/Headers";
@@ -877,6 +878,35 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
     return response;
   });
 
+  // Better Auth looks the address up before it makes the account, so two sign-ups of one address
+  // at once would both find none, and the second would fail on the first's row. So a sign-up holds
+  // its address first (`sign-up-locks.md`), and the second, once the first answered, finds the
+  // account and answers as for any known address. Its key is a digest, so no log shows the address.
+  const holdingAddress = Effect.fn("Auth.holdingAddress")(function* (request: Request) {
+    const address = yield* addressIn(request);
+
+    if (Option.isNone(address)) return yield* answer(request);
+
+    const digest = yield* Effect.orDie(crypto.digest("SHA-256", text.encode(address.value)));
+    const key = `studienbuch.address:${Hex.encode(digest)}`;
+
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          // The first waits for Better Auth's pool while this transaction idles, and the second
+          // for all of the first.
+          yield* Database.waitLonger;
+          yield* sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+
+          return yield* answer(request);
+        }),
+      )
+      .pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.catchTags({ SqlError: Effect.die }),
+      );
+  });
+
   // A school's network shares one client address, so a client gets a ceiling per route, and an
   // email address its caps: a few code mails an hour, and a few wrong passwords.
   const limited = Effect.fn("Auth.limited")(function* (request: Request) {
@@ -902,7 +932,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
 
     if (passwordRoutes.has(route)) return yield* checkingPassword(route, request, now);
 
-    const response = yield* answer(request);
+    const response = yield* route === "/sign-up/email" ? holdingAddress(request) : answer(request);
 
     // Better Auth did the work, so the answer stands even if the count stays spent.
     if (reservedRoutes.has(route) && response.status === 200) {

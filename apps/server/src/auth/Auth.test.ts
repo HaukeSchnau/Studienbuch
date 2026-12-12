@@ -310,6 +310,27 @@ const wrongCode = (code: string) => String((Number(code) + 1) % 1_000_000).padSt
 const outcomes = (answers: ReadonlyArray<{ readonly status: number; readonly text: string }>) =>
   Effect.succeed(answers.map((answer) => `${answer.status} ${answer.text}`));
 
+const decodeSignedUp = Schema.decodeUnknownOption(
+  Schema.Struct({
+    token: Schema.Null,
+    user: Schema.Struct({
+      email: Schema.String,
+      name: Schema.String,
+      image: Schema.Null,
+      emailVerified: Schema.Boolean,
+    }),
+  }),
+);
+
+/**
+ * A sign-up's answer without the account's id and times, in which Better Auth's stand-in for a
+ * known address differs from a new account.
+ */
+const sameForEveryAddress = (answer: { readonly status: number; readonly json: unknown }) => ({
+  status: answer.status,
+  body: decodeSignedUp(answer.json),
+});
+
 /** Registers a passkey for the account of a fresh session, as "Passkey anlegen" does. */
 const addPasskey = Effect.fnUntraced(function* (token: string) {
   const authenticator = yield* VirtualAuthenticator.make;
@@ -2490,6 +2511,63 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               },
             );
           }),
+      );
+      it.effect("answers two sign-ups of one address at once alike, with one account", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const email = "lena.zweimal@example.org";
+          const tabA = yield* reservation;
+          const tabB = yield* reservation;
+
+          const signUp = (held: string) =>
+            call("POST", "/sign-up/email", {
+              body: { email, password, name: "" },
+              reservation: held,
+            });
+
+          // Holds the first sign-up after Better Auth found no account, before it makes one.
+          const { release } = yield* DatabaseTesting.holding(
+            sql`lock table auth_user in share mode`,
+          );
+
+          const first = yield* Effect.forkChild(signUp(tabA));
+          yield* DatabaseTesting.someoneWaits;
+
+          // The second tab presses "Konto erstellen" at the same moment.
+          const second = yield* Effect.forkChild(signUp(tabB));
+          yield* DatabaseTesting.waiting(2);
+          yield* release;
+
+          const answers = [yield* Fiber.join(first), yield* Fiber.join(second)];
+
+          // The address got one code, and the second tab confirms with it.
+          const confirmed = yield* call("POST", "/email-otp/verify-email", {
+            body: { email, otp: yield* codeFor(email), password },
+            reservation: tabB,
+          });
+
+          const [users] = yield* sql<{ readonly count: number }>`
+            select count(*)::int as count from auth_user where email = ${email}
+          `;
+
+          const signedUp = {
+            status: 200,
+            body: Option.some({
+              token: null,
+              user: { email, name: "", image: null, emailVerified: false },
+            }),
+          };
+
+          assert.deepStrictEqual(
+            {
+              answers: answers.map(sameForEveryAddress),
+              accounts: users?.count,
+              mails: yield* mailCount(email),
+              confirmed: confirmed.status,
+            },
+            { answers: [signedUp, signedUp], accounts: 1, mails: 1, confirmed: 200 },
+          );
+        }),
       );
       it.effect("answers a card sign-up's retry that overlaps it with the account it makes", () =>
         Effect.gen(function* () {
