@@ -55,7 +55,7 @@ export function Datenformate() {
       <p>
         Verlangt die Schule auch diese Daten, gibt Urbs sie einmalig gesondert heraus: Konten,
         Zugangsstatus und Kurswahlen als JSON nach demselben Muster, verschlüsselte Einträge
-        unverändert. Lesen kann diese niemand, auch die Schule nicht.
+        unverändert. Die verschlüsselten Einträge kann niemand lesen, auch die Schule nicht.
       </p>
     </LegalPage>
   );

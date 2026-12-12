@@ -180,6 +180,14 @@ patchedDependencies:
   # `database.browser.test.ts` hangs without it. Upstream 4.2.1 still has the bug; delete the patch
   # once a release fails the open itself.
   "@effect/sql-sqlite-wasm@4.0.7": patches/@effect__sql-sqlite-wasm@4.0.7.patch
+  # Android's BiometricPrompt silently refuses to start in an activity that saved its state, and
+  # the system fails it while the window isn't in front yet: after an over-the-air restart in the
+  # background the app lock asked at once, and "Entsperren" stayed busy until a force-quit (ADR
+  # 0044). The patch waits until the activity is resumed and its window has focus. Expo links a
+  # prebuilt Android library unless `expo.autolinking.android.buildFromSource` in apps/app's
+  # package.json names the package, which it does for this patch. Delete both once upstream asks
+  # only in front.
+  expo-local-authentication@58.0.2: patches/expo-local-authentication@58.0.2.patch
   # Expo Router ignores `experiments.baseUrl` while NODE_ENV is development (expo/expo#47701), so
   # behind the dev server's front door `/app/...` matched no route and links left `/app`. The patch
   # is upstream's fix, expo/expo#49236: apply the base URL in every mode, as release builds do.
