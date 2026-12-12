@@ -7,9 +7,9 @@ import { Blob } from "#/ui/Blob.tsx";
 import { Operator } from "./Operator.ts";
 
 /**
- * The frame of the Impressum and the Datenschutzerklärung: one narrow column of prose. They address
- * parents, school administrators and, if it comes to it, a supervisory authority, so they say "Sie"
- * where the landing page says "du" to students.
+ * The frame of the legal pages: one narrow column of prose. They address parents, school
+ * administrators and, if it comes to it, a supervisory authority, so they say "Sie" where the
+ * landing page says "du" to students.
  */
 export function LegalPage({
   title,
