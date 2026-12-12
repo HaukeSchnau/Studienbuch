@@ -178,11 +178,13 @@ export const literals = {
   };
 };
 
-/** An answer's options: absent and `null` dropped, and an array read as its elements. */
+/** An answer's options: absent and `null` dropped, an array read as its elements, a tuple not. */
 type Options<T> = T extends null | undefined
   ? never
   : T extends ReadonlyArray<infer Element>
-    ? Options<Element>
+    ? number extends T["length"]
+      ? Options<Element>
+      : never
     : T;
 
 /**
@@ -222,8 +224,8 @@ type AnswerPositions = AnswerPosition<Requests>;
 /**
  * Every string literal and tagged member's tag each RPC's answer can carry, of the answer itself by
  * `<rpc>` and of its top-level fields by `<rpc>.<field>`. A stream's elements count as its answer,
- * an array's as the array. A member nested deeper isn't covered. A new member needs an entry here,
- * or this doesn't compile.
+ * an array's as the array. Not covered: members nested deeper or in a tuple, record or `Option`,
+ * and number literals. A new member needs an entry here, or this doesn't compile.
  */
 export const answers = {
   "System.info.environment": {

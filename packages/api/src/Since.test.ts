@@ -60,20 +60,25 @@ const members = (rpc: Request) =>
     }));
   });
 
-/** An answer's options: absent and `null` dropped, and an array read as its elements. */
+/** An answer's options: absent and `null` dropped, an array read as its elements, a tuple not. */
 const options = (ast: SchemaAST.AST): ReadonlyArray<SchemaAST.AST> =>
   flatten(ast).flatMap((option) => {
     if (SchemaAST.isUndefined(option) || SchemaAST.isNull(option)) return [];
 
-    return SchemaAST.isArrays(option)
-      ? [...option.elements, ...option.rest].flatMap(options)
-      : [option];
+    if (!SchemaAST.isArrays(option)) return [option];
+
+    return option.elements.length === 0 ? option.rest.flatMap(options) : [];
   });
 
-/** The string literals and tagged members' tags among an answer's options. */
+/**
+ * The string literals and tagged members' tags among an answer's options. Beside any string, a
+ * literal is no member: an old decoder takes it as a string.
+ */
 const names = (answer: ReadonlyArray<SchemaAST.AST>) =>
   answer.flatMap((option) => {
-    if (!SchemaAST.isObjects(option)) return stringLiteral(option);
+    if (!SchemaAST.isObjects(option)) {
+      return answer.some(SchemaAST.isString) ? [] : stringLiteral(option);
+    }
 
     const tag = option.propertySignatures.find((field) => field.name === "_tag");
 
