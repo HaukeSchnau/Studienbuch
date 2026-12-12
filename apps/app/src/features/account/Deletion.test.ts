@@ -11,6 +11,7 @@ import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
@@ -51,9 +52,33 @@ const keychain = Layer.effect(Keychain.Store)(
   Layer.provideMerge(Layer.effect(Refuse)(Ref.make(false))),
 );
 
+/** Whether the device's app is on screen and online, which a test changes. */
+class Awake extends Context.Service<Awake, SubscriptionRef.SubscriptionRef<Ports.LifecycleState>>()(
+  "@stu/app/features/account/Deletion.test/Awake",
+) {}
+
+const lifecycle = Layer.effect(Ports.Lifecycle)(
+  Effect.map(Awake, (awake) => Ports.Lifecycle.of({ changes: SubscriptionRef.changes(awake) })),
+).pipe(
+  Layer.provideMerge(
+    Layer.effect(Awake)(
+      SubscriptionRef.make<Ports.LifecycleState>({ foreground: true, online: true }),
+    ),
+  ),
+);
+
+/** Takes the app to the background, or offline, and back. */
+const comeBack = (away: Ports.LifecycleState) =>
+  Effect.flatMap(Awake, (awake) =>
+    Effect.andThen(
+      SubscriptionRef.set(awake, away),
+      SubscriptionRef.set(awake, { foreground: true, online: true }),
+    ),
+  );
+
 /** One device, signed out, with nothing kept from before. */
 const device = Layer.mergeAll(SessionStore.layer, Account.confirmations).pipe(
-  Layer.provideMerge(Layer.mergeAll(DeviceSessions.layer, signUpStore)),
+  Layer.provideMerge(Layer.mergeAll(DeviceSessions.layer, signUpStore, lifecycle)),
   Layer.provideMerge(keychain),
   Layer.provideMerge(Device.layer({ name: "phone" })),
   Layer.provideMerge(Layer.succeed(Ports.Server)({ origin: new URL("https://one.example") })),
@@ -175,6 +200,46 @@ describe("Deletion", () => {
         }).pipe(
           Effect.provide(server(new Set(["token-deleted"]), asked, {}, new Set(["token-removed"]))),
         );
+      }).pipe(Effect.provide(device)),
+  );
+
+  // The school had Lena's account locked, which ended the laptop's session and left it its copy.
+  // The laptop asks again whenever it comes back to the screen or online, and once the school has
+  // the account deleted, it forgets it.
+  it.effect(
+    "a device whose session ended asks again at each return, and forgets an account deleted since",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* SessionStore.Service;
+        const asked = yield* Queue.unbounded<string>();
+        const gone = new Set<string>();
+        const { left, why, leave } = yield* leaving;
+
+        yield* Effect.gen(function* () {
+          yield* Effect.forkChild(Deletion.forgetWhenDeleted(leave), { startImmediately: true });
+          yield* signIn("lena", "token-locked");
+          yield* store.ended(Redacted.make("token-locked"));
+          const first = yield* Queue.take(asked);
+          yield* comeBack({ foreground: false, online: true });
+          const back = yield* Queue.take(asked);
+          const kept = yield* holder;
+          gone.add("token-locked");
+          yield* comeBack({ foreground: true, online: false });
+          const online = yield* Queue.take(asked);
+          yield* Stream.runHead(Stream.filter(store.changes, Option.isNone));
+
+          expect({
+            asked: [first, back, online],
+            kept,
+            left: yield* Ref.get(left),
+            why: yield* Ref.get(why),
+          }).toEqual({
+            asked: ["token-locked", "token-locked", "token-locked"],
+            kept: Option.some("lena"),
+            left: ["lena"],
+            why: ["accountDeleted"],
+          });
+        }).pipe(Effect.provide(server(gone, asked)));
       }).pipe(Effect.provide(device)),
   );
 
