@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
 import { Icon, type IconName } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
+import { useAnnounceStatus } from "@stu/ui/useAnnounce";
 
 export type Status = "ok" | "pending" | "failed" | "missing";
 
@@ -21,6 +22,8 @@ export interface StatusRowProps {
   readonly icon?: IconName | undefined;
   /** What the press does, for a screen reader, when the icon says it only to the eye. */
   readonly hint?: string | undefined;
+  /** The detail answers a press, such as "Kopiert", so a screen reader reads it out when it shows. */
+  readonly live?: boolean;
   /** The title is a code someone may type off the screen, so it takes the monospaced face. */
   readonly code?: boolean;
   /** The first row of a card has no line above it. */
@@ -37,10 +40,13 @@ export function StatusRow({
   onPress,
   icon,
   hint,
+  live = false,
   code = false,
   first = false,
 }: StatusRowProps) {
   const { color } = Theme.useTheme();
+
+  useAnnounceStatus(live ? detail : undefined);
 
   const titleColor = {
     ok: color.accent,
@@ -55,6 +61,7 @@ export function StatusRow({
       disabled={onPress === undefined}
       accessibilityRole={onPress === undefined ? undefined : "button"}
       accessibilityHint={hint}
+      accessibilityLiveRegion={live ? "polite" : "none"}
       style={({ pressed }) => [
         styles.row,
         { borderTopColor: color.hairline, borderTopWidth: first ? 0 : StyleSheet.hairlineWidth },

@@ -211,6 +211,89 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
     );
 
     it.effect(
+      "shows the day a school's exit takes an account, or only its part there, also while locked",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const anDerBucht = School.Id.make("an-der-bucht");
+          const amBerg = School.Id.make("am-berg");
+          const amMoor = School.Id.make("am-moor");
+
+          yield* sql`
+            insert into space (id, kind)
+            values (${anDerBucht}, 'school'), (${amBerg}, 'school'), (${amMoor}, 'school')
+          `;
+
+          yield* withoutAddress("jona");
+          yield* withoutAddress("noah");
+          yield* withoutAddress("lio");
+
+          yield* Access.admit("jona", anDerBucht, Option.none(), Notebook.Id.make("nb-jona"));
+          yield* Access.admit("noah", anDerBucht, Option.none(), Notebook.Id.make("nb-noah-bucht"));
+          yield* Access.admit("noah", amBerg, Option.none(), Notebook.Id.make("nb-noah-berg"));
+          yield* Access.admit("lio", anDerBucht, Option.none(), Notebook.Id.make("nb-lio-bucht"));
+          yield* Access.admit("lio", amMoor, Option.none(), Notebook.Id.make("nb-lio-moor"));
+
+          yield* sql`
+            update school_access set admitted_at = '2026-09-02T08:05:00Z'
+            where account_id in ('jona', 'noah', 'lio')
+          `;
+
+          yield* sql`
+            insert into account_activity (account_id, active_on) values
+              ('jona', '2026-12-12'), ('noah', '2026-12-12'), ('lio', '2026-12-12')
+          `;
+
+          yield* sql`
+            insert into school_exit (school_id, choice, instructed_on, ends_on, recorded_by, recorded_at)
+            values
+              (${anDerBucht}, 'delete', '2027-06-15', '2027-07-31', 'hauke', '2027-06-15T09:00:00Z'),
+              (${amMoor}, 'delete', '2027-06-15', '2028-03-31', 'hauke', '2027-06-15T09:00:00Z')
+          `;
+
+          yield* sql`
+            insert into account_lockout (account_id, reason, locked_at)
+            values ('jona', 'inc-2026-12-12b', '2026-12-12T21:04:00Z')
+          `;
+
+          const jona = yield* run(["show", "--account", "jona"]);
+          const noah = yield* run(["show", "--account", "noah"]);
+          const lio = yield* run(["show", "--account", "lio"]);
+          const locked = yield* run(["locked"]);
+
+          expect({
+            jona: Array.isArray(jona) ? jona.slice(2, 6) : jona,
+            noah: Array.isArray(noah) ? noah.slice(2, 7) : noah,
+            lio: Array.isArray(lio) ? lio.slice(6, 7) : lio,
+            locked: Array.isArray(locked)
+              ? locked.filter((line) => line.startsWith("jona"))
+              : locked,
+          }).toEqual({
+            jona: [
+              "activity  last 2026-12-12, deletion 2028-01-12, mail no address, held while locked",
+              "schools   1",
+              "  an-der-bucht  admitted 2026-09-02T08:05:00.000Z  notebook nb-jona  exit, deletion 31.07.2027",
+              "exit      account goes 31.07.2027 with an-der-bucht's exit, its only school",
+            ],
+            noah: [
+              "activity  last 2026-12-12, deletion 2028-01-12, mail no address",
+              "schools   2",
+              "  am-berg  admitted 2026-09-02T08:05:00.000Z  notebook nb-noah-berg",
+              "  an-der-bucht  admitted 2026-09-02T08:05:00.000Z  notebook nb-noah-bucht  exit, deletion 31.07.2027",
+              "exit      an-der-bucht's part goes 31.07.2027 with its exit; the account stays at 1 school without an exit",
+            ],
+            // Its earlier exit leaves it at am-moor, and 13 months away come before am-moor's.
+            lio: [
+              "exit      account goes 12.01.2028 after 13 months away, before am-moor's exit on 31.03.2028",
+            ],
+            locked: [
+              "jona  since 2026-12-12T21:04:00.000Z, reason inc-2026-12-12b, deletion 2028-01-12, mail no address, held while locked, account goes 31.07.2027 with an-der-bucht's exit, its only school",
+            ],
+          });
+        }),
+    );
+
+    it.effect(
       "shows an account without an address by its card, an unconfirmed sign-up and a demo account",
       () =>
         Effect.gen(function* () {
