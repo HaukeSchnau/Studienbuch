@@ -1,8 +1,8 @@
 /**
  * A school's exit: from `record` on, its codes admit nobody and its members' devices hold the day
  * (`SchoolEnd`), until `cancel`. On the day, `erase` deletes everything that names the school but
- * its `school_exit` row, the copy of the Löschbestätigung, and the record of account hand-overs
- * (docs/operations/school-exit.md).
+ * its `school_exit` row, the copy of the Löschbestätigung, and the record of account hand-overs,
+ * which `forgetRecords` deletes once their six years are over (docs/operations/school-exit.md).
  */
 import { CivilTime, Course, DateText, Notebook, School, SchoolEnd } from "@stu/core";
 import { Compaction, SyncWriter } from "@stu/sync/server";
@@ -762,6 +762,57 @@ const lasting = { traces: 7, logs: 10, backups: 35 } as const;
 export const recordYears = 6;
 
 /**
+ * The year through whose end the records of a deletion at `deletedAt` stay, by Germany's calendar,
+ * as the letter promises them.
+ */
+const keptThrough = (deletedAt: Date) =>
+  School.today(undefined, deletedAt.getTime()).year + recordYears;
+
+/**
+ * Deletes the records of each deletion past the year {@link keptThrough} names at `now`: its
+ * `school_exit` row and the accounts export's runs up to the deletion. An exit not yet deleted
+ * keeps its records. Answers how many rows went.
+ */
+export const forgetRecords = Effect.fn("SchoolExit.forgetRecords")(function* (now: DateTime.Utc) {
+  const sql = yield* SqlClient.SqlClient;
+  const year = School.today(undefined, DateTime.toEpochMillis(now)).year;
+
+  const deleted = yield* sql<{ readonly school: string; readonly deletedAt: Date }>`
+    select school_id as school, deleted_at as "deletedAt" from school_exit
+    where deleted_at is not null
+  `;
+
+  const past = deleted
+    .filter(({ deletedAt }) => keptThrough(deletedAt) < year)
+    .map(({ school }) => school);
+
+  if (past.length === 0) return { exits: 0, handovers: 0 };
+
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const handovers = yield* sql`
+        delete from account_handover h using school_exit e
+        where e.school_id = h.school_id and e.school_id in ${sql.in(past)} and h.at <= e.deleted_at
+        returning 1
+      `;
+
+      const exits = yield* sql`
+        delete from school_exit where school_id in ${sql.in(past)} and deleted_at is not null
+        returning 1
+      `;
+
+      const counts = { exits: exits.length, handovers: handovers.length };
+
+      yield* Effect.logInfo("Deleted the records of school deletions past their retention").pipe(
+        Effect.annotateLogs({ schools: past, ...counts }),
+      );
+
+      return counts;
+    }),
+  );
+});
+
+/**
  * The Löschbestätigung in the Urbs legal thread's words of 12.12., filled in, with the address,
  * place and date left for the sender and times in Germany's zone. It names the accounts export's
  * records only when `handedOver`. None before the deletion has finished, or without an AVV.
@@ -821,7 +872,7 @@ export const letter = Effect.fn("SchoolExit.letter")(function* (exit: Exit, hand
       `- Datensicherungen, bis ${after(lasting.backups)}. Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut.`,
       "- Protokolle unseres E-Mail-Dienstleisters über frühere E-Mails an Konten, nach dessen Aufbewahrungsfrist",
       "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte gelöschter Konten entfernen sie, sobald sie sich wieder verbinden. Die übrigen Kopien sind nicht in unserem Besitz.",
-      `- ${handedOver ? "dieser Nachweis und die Aufzeichnungen über die Herausgabe (Zeitpunkt, Prüfsumme, Weisung)" : "dieser Nachweis, mit Daten und Zahlen"}, ohne Daten über Schülerinnen und Schüler, bis 31.12.${deleted.date.year + recordYears}`,
+      `- ${handedOver ? "dieser Nachweis und die Aufzeichnungen über die Herausgabe (Zeitpunkt, Prüfsumme, Weisung)" : "dieser Nachweis, mit Daten und Zahlen"}, ohne Daten über Schülerinnen und Schüler, bis 31.12.${keptThrough(deletedAt)}`,
       "",
       "Hauke Schnau, Geschäftsführer",
     ].join("\n"),
