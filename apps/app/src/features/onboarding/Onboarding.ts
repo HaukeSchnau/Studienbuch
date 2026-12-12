@@ -396,6 +396,7 @@ export const electiveGroups = (
 
   const fixed = ExamSubjects.fixed(
     term.examSubjects,
+    Subject.kinds(term.subjects),
     GradeRules.forTerm(term.settings, chooser.gradeLevel),
     groups.flatMap(({ courseIds }) =>
       courseIds.map((id) => ({ id, subjectId: term.courses.get(id)?.subjectId })),
@@ -449,20 +450,26 @@ export const leftOut = (
   chooser: CourseOffering.Chooser,
   chosen: ReadonlySet<Course.Id>,
 ): ReadonlyArray<LeftOut> => {
-  if (!GradeRules.countsExamSubjects(GradeRules.forTerm(term.settings, chooser.gradeLevel))) {
-    return [];
-  }
+  const rules = GradeRules.forTerm(term.settings, chooser.gradeLevel);
+
+  if (!GradeRules.countsExamSubjects(rules)) return [];
 
   const held = new Set(
-    Enrollment.courses(term.offerings, chooser, chosen).map(
-      (id) => term.courses.get(id)?.subjectId,
-    ),
+    ExamSubjects.fixed(
+      term.examSubjects,
+      Subject.kinds(term.subjects),
+      rules,
+      Enrollment.courses(term.offerings, chooser, chosen).map((id) => ({
+        id,
+        subjectId: term.courses.get(id)?.subjectId,
+      })),
+    ).values(),
   );
 
   const free = electiveGroups(term, chooser).filter((group) => Option.isNone(kept(chosen, group)));
 
   return [...term.examSubjects]
-    .filter(([subjectId]) => !held.has(Subject.Id.make(subjectId)))
+    .filter(([, examSubject]) => !held.has(examSubject))
     .sort(([, a], [, b]) => a - b)
     .map(([subjectId, examSubject]) => ({
       examSubject,
