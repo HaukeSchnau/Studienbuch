@@ -18,6 +18,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { AccountLock } from "../account/AccountLock.ts";
 import { Database } from "../infra/database/Database.ts";
@@ -105,6 +106,12 @@ export const mint = Effect.fn("AccessCodes.mint")(function* (minting: Minting) {
 export const ensure = Effect.fn("AccessCodes.ensure")(function* (minting: Minting, code: string) {
   return yield* store(minting, code);
 });
+
+/**
+ * A code's id, as `list` prints it. Its column is a UUID, and Postgres's log quotes any other text
+ * it refuses there, so the console parses the id first: a code pasted in its place stays out.
+ */
+export const Id = Schema.String.check(Schema.isUUID(4));
 
 export interface Listed {
   readonly id: string;
@@ -447,6 +454,7 @@ const admitTo = Effect.fn("AccessCodes.admitTo")(function* (account: string, hel
       "Enrollment.ClassRequired": (error) => refused(error._tag),
       "Enrollment.CourseNotOffered": (error) => refused(error._tag),
       "Enrollment.TwoInOneGroup": (error) => refused(error._tag),
+      "Enrollment.InvalidId": (error) => refused(error._tag),
     }),
   );
 });

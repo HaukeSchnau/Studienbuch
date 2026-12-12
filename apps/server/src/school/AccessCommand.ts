@@ -414,9 +414,16 @@ const codes = Command.make("code").pipe(
     Command.make("list", { school: Flag.String("school") }, listCodes).pipe(
       Command.withDescription("The school's codes with their uses, without the codes themselves"),
     ),
-    Command.make("revoke", { id: Flag.String("id") }, revokeCode).pipe(
-      Command.withDescription("Ends a code for new sign-ups and unspent reservations"),
-    ),
+    Command.make(
+      "revoke",
+      {
+        id: Flag.String("id").pipe(
+          Flag.withSchema(AccessCodes.Id),
+          Flag.withDescription("The code's id, as list prints it"),
+        ),
+      },
+      revokeCode,
+    ).pipe(Command.withDescription("Ends a code for new sign-ups and unspent reservations")),
   ]),
 );
 

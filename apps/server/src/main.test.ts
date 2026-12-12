@@ -17,6 +17,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Cron from "effect/Cron";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -62,6 +63,9 @@ const operator = "Wiebke Haselgrund";
 
 /** A code that names no school, as a student might mistype one. */
 const wrongCode = "QXZW-7777-8888-9999";
+
+/** A name that a modified app sends in place of ids, and nothing else sends anywhere. */
+const typedName = ["Hiltrud", "Schwalbenkamp"];
 
 const env = (database: string) => ({
   STUDIENBUCH_ENVIRONMENT: "development",
@@ -289,6 +293,11 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
         yield* cli(["access", "code", "list", "--school", school]);
         yield* cli(["import", "status"]);
 
+        // An operator pastes the code where its id belongs, which Postgres's error would quote.
+        const revoke = (id: string) => Effect.exit(cli(["access", "code", "revoke", "--id", id]));
+        const other = yield* AccessCodes.mint({ school, kind: "student", maxUses: 5 });
+        const revoked = [(yield* revoke(code))._tag, (yield* revoke(other.id))._tag];
+
         const [account] = yield* sql<{ readonly id: string; readonly notebook: string }>`
           select u.id, s.id as notebook from auth_user u
           join space_member m on m.account_id = u.id
@@ -304,25 +313,35 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           select id from sync_row where space_id = ${school} and tbl = 'Course' order by id limit 1
         `;
 
+        const choice = {
+          notebook: account?.notebook ?? "",
+          termId: term?.id ?? "",
+          gradeLevel: 11,
+          courseIds: [course?.id ?? ""],
+        };
+
+        // The app's own choice, then a modified app's text in place of each id.
+        const choices = [
+          choice,
+          { ...choice, courseIds: [...choice.courseIds, "Kurs von Hiltrud Schwalbenkamp"] },
+          { ...choice, termId: "halbjahr von hiltrud", classId: "Klasse 11.2 (Hiltrud)" },
+          { ...choice, notebook: "hiltrud.schwalbenkamp@example.test" },
+        ];
+
         const pushed = yield* Push.Service.use((push) =>
           push.push(account?.id ?? "", {
             clientId: "phone",
             syncEpoch: null,
             contract: Studienbuch.schema.contract,
-            commands: [
+            commands: choices.map((args, index) =>
               Command.Mutate.make({
-                mutationId: 1,
+                mutationId: index + 1,
                 name: Enrollment.set.name,
                 version: Enrollment.set.version,
-                args: {
-                  notebook: account?.notebook ?? "",
-                  termId: term?.id ?? "",
-                  gradeLevel: 11,
-                  courseIds: [course?.id ?? ""],
-                },
+                args,
                 at: DateTime.makeUnsafe(0),
               }),
-            ],
+            ),
           }),
         );
 
@@ -334,6 +353,16 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
 
         yield* served;
         const all = [...lines, ...commandLog.map(({ line }) => `command_log ${line}`)];
+
+        // The test server logs every statement with its parameters, and srv-2 each error's message.
+        const postgres =
+          Postgres18.log === null
+            ? []
+            : (yield* FileSystem.FileSystem.use((files) =>
+                files.readFileString(Postgres18.log ?? ""),
+              )).split("\n");
+
+        const errors = postgres.filter((line) => /\b(?:ERROR|FATAL|PANIC):/u.test(line));
 
         const seeded = [
           ...NamedSchoolTesting.names,
@@ -347,6 +376,7 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           code.replaceAll("-", ""),
           wrongCode,
           ...clientAddresses,
+          ...typedName,
         ];
 
         expect({
@@ -357,7 +387,11 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           pushed: pushed.outcomes.map((outcome) =>
             outcome._tag === "Rejected" ? outcome.reason._tag : outcome._tag,
           ),
+          revoked,
           leaks: TelemetryTesting.holding(all, seeded),
+          journal: TelemetryTesting.holding(errors, seeded),
+          // The ids are refused before the database, so not even a statement carries them.
+          statements: TelemetryTesting.holding(postgres, typedName),
         }).toEqual({
           outcomes: [
             Option.some("Published"),
@@ -367,8 +401,16 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           mistyped: "Failure",
           auth: [200, 200, 200, 401, 401],
           typed: [404, 404],
-          pushed: ["Enrollment.ClassRequired"],
+          pushed: [
+            "Enrollment.ClassRequired",
+            "Enrollment.InvalidId",
+            "Enrollment.InvalidId",
+            "Enrollment.InvalidId",
+          ],
+          revoked: ["Failure", "Success"],
           leaks: [],
+          journal: [],
+          statements: [],
         });
 
         // Every path wrote something, so the search above searched it.
@@ -383,6 +425,8 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
             "span Push.process",
           ].filter((part) => !lines.some((line) => line.includes(part))),
         ).toEqual([]);
+
+        expect(postgres.some((line) => line.includes("insert into command_log"))).toBe(true);
       }),
     );
   });

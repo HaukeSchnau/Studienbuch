@@ -216,8 +216,9 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
   const accounts = yield* Ports.Accounts;
 
   /**
-   * What the command log keeps of a command: never content it can't read, and of a command past a
-   * bound only its kind, size and hash, because its name or version may not fit the columns.
+   * What the command log keeps of a command: never content it can't read, of a command past a
+   * bound only its kind, size and hash, because its name or version may not fit the columns, and
+   * the arguments of a readable one only once it applied, since a refused one's may hold any text.
    */
   const loggedOf = Effect.fnUntraced(function* (
     command: Command.Any,
@@ -232,7 +233,7 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
     if (command._tag === "Seal") return { ...unnamed, detail: yield* sealDetail(command) };
     const named = { name: command.name, version: command.version };
 
-    if (reason?._tag === "Sync.NotMember") return { ...named, detail: yield* opaque, spaces: null };
+    if (reason !== null) return { ...named, detail: yield* opaque, spaces: null };
     const mutator = definition.byName.mutators.Mutate.get(command.name);
 
     const invoked =

@@ -75,12 +75,22 @@ export class TwoInOneGroup extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Enrollment.TwoInOneGroup", { groupKey: Schema.String }) {}
 
+/**
+ * An id of the choice has none of the forms {@link isMadeId} admits, as text a modified app sends.
+ * It names no id, because the command log keeps a refusal for 90 days.
+ */
+export class InvalidId extends Schema.TaggedError<InvalidId, { readonly brand: unique symbol }>()(
+  "Enrollment.InvalidId",
+  {},
+) {}
+
 export const Refusal = Schema.Union([
   UnknownTerm,
   TermEnded,
   ClassRequired,
   CourseNotOffered,
   TwoInOneGroup,
+  InvalidId,
 ]);
 
 export type Refusal = typeof Refusal.Type;
@@ -221,6 +231,21 @@ const Args = Schema.Struct({
 });
 
 /**
+ * Whether `id` has the form of every id the import and the server give a notebook and a school's
+ * rows: a UUID, or a slug such as `2026-1` or `2026-11.2`, its dot from IGS's class names. Text a
+ * person typed has a space, a capital or another sign. `Args` can't check it: its schema is the
+ * committed snapshot's.
+ */
+const isMadeId = Schema.is(Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9.-]{0,63}$/u)));
+
+const idsOf = (args: typeof Args.Type) => [
+  args.notebook,
+  args.termId,
+  ...(args.classId === undefined ? [] : [args.classId]),
+  ...args.courseIds,
+];
+
+/**
  * Which terms a choice may name, asked once the notebook's school and the term are known: refusing
  * the term fails with `E`. {@link open} and {@link any} are the engine's; `courseHistory.record`
  * asks for an ended term without a Kurswahl.
@@ -240,14 +265,16 @@ export const any: Terms<never> = () => Effect.void;
 
 /**
  * The row a choice of one term's courses makes, or why it can't: with the class's required courses
- * added ({@link asOffered}), so an empty list leaves every elective. It checks the term, `terms`,
- * the class, each course's offering and the elective groups, in that order, for `set`, the demo
- * seed and `courseHistory.record` alike.
+ * added ({@link asOffered}), so an empty list leaves every elective. It checks the ids' form, the
+ * term, `terms`, the class, each course's offering and the elective groups, in that order, for
+ * `set`, the demo seed and `courseHistory.record` alike.
  */
 export const check = Effect.fn("Enrollment.check")(function* <E>(
   args: typeof Args.Type,
   terms: Terms<E>,
 ) {
+  if (!idsOf(args).every(isMadeId)) return yield* InvalidId.make();
+
   const tx = yield* Tx.Service;
 
   const notebook = yield* tx.get(Notebook.Row, args.notebook, args.notebook);
@@ -324,7 +351,9 @@ export const set = Sync.mutator("enrollment.set", {
   args: Args,
   error: Refusal,
   writes: [Row],
-  spaces: (args) => [args.notebook],
+  // A malformed notebook id names no space, so `check` refuses it as `InvalidId` before the
+  // engine's membership check could repeat it in `Sync.NotMember`.
+  spaces: (args) => (isMadeId(args.notebook) ? [args.notebook] : []),
   run: (args) => choose(args, open),
 });
 
