@@ -793,6 +793,41 @@ export const make = Effect.gen(function* () {
     return true;
   });
 
+  // Checks records outside the server, whose tracer would log each check into its lines.
+  const verifier = yield* Layer.build(NobleCrypto.layer("verifier"));
+
+  /** What the server makes of a renewal a device sends again, before it applies it (`resend`). */
+  const judge = Effect.fnUntraced(function* (account: Account, kept: Keyring.KeptOperation) {
+    const decoded = yield* Effect.option(decodeKept(kept.operation));
+
+    if (Option.isNone(decoded)) return { verdict: "invalid" } as const;
+    const { receipt, ...operation } = decoded.value;
+
+    if (receipt !== (yield* receiptOf(operation))) return { verdict: "invalid" } as const;
+    const chain = chains.get(account) ?? [];
+    const { record } = operation;
+    const held = chain.find((each) => each.generation === record.generation);
+
+    if (held !== undefined) {
+      return { verdict: madeId(held) === madeId(record) ? "taken already" : "fork" } as const;
+    }
+
+    const newest = chain.at(-1);
+
+    const follows =
+      newest !== undefined &&
+      record.generation === newest.generation + 1 &&
+      (yield* Effect.provide(AccountKey.verify(record, newest), verifier).pipe(
+        Effect.orElseSucceed(() => false),
+      ));
+
+    const recordKeys = made.get(madeId(record));
+
+    if (!follows || recordKeys === undefined) return { verdict: "stale" } as const;
+
+    return { verdict: "takes", operation, recordKeys } as const;
+  });
+
   /** Whether automatic renewals of `account` wait for a fresh sign-in after a restore (M5.35). */
   const quarantined = (account: Account) =>
     Effect.map(
@@ -970,47 +1005,21 @@ export const make = Effect.gen(function* () {
       const answers: Array<string> = [];
 
       for (const each of sent) {
-        const decoded = yield* Effect.option(decodeKept(each.operation));
+        const judged = yield* judge(account, each);
 
-        if (Option.isNone(decoded)) {
-          answers.push("invalid");
+        if (judged.verdict === "taken already") {
+          answers.push(judged.verdict);
+          continue;
+        }
+
+        if (judged.verdict !== "takes") {
+          answers.push(judged.verdict);
           break;
         }
 
-        const { receipt, ...operation } = decoded.value;
-
-        if (receipt !== (yield* receiptOf(operation))) {
-          answers.push("invalid");
-          break;
-        }
-
-        const chain = chains.get(account) ?? [];
+        const { operation, recordKeys } = judged;
         const { record } = operation;
-        const held = chain.find((each) => each.generation === record.generation);
-
-        if (held !== undefined) {
-          const same = madeId(held) === madeId(record);
-          answers.push(same ? "taken already" : "fork");
-
-          if (same) continue;
-          break;
-        }
-
-        const newest = chain.at(-1);
-
-        const follows =
-          newest !== undefined &&
-          record.generation === newest.generation + 1 &&
-          (yield* Effect.provide(AccountKey.verify(record, newest), server).pipe(
-            Effect.orElseSucceed(() => false),
-          ));
-
-        const recordKeys = made.get(madeId(record));
-
-        if (!follows || recordKeys === undefined) {
-          answers.push("stale");
-          break;
-        }
+        const chain = chains.get(account) ?? [];
 
         const left = yield* Effect.provide(
           Effect.flatMap(SqlClient.SqlClient, (sql) =>
@@ -1057,6 +1066,9 @@ export const make = Effect.gen(function* () {
 
       return answers;
     }),
+    /** Whether the server would take `kept` if a device sent it again now. */
+    wouldTake: (account: Account, kept: Keyring.KeptOperation) =>
+      Effect.map(judge(account, kept), (judged) => judged.verdict === "takes"),
     /** Whether a renewal of the account's root key is due: a re-send left a sealed space boxless. */
     due: (account: Account) => due.has(account),
     /**

@@ -947,6 +947,26 @@ export const nothingLost = (
   return found;
 };
 
+/** The renewals a device keeps past the server's `newest` generation, oldest first, as stored. */
+export const keptRenewals = Effect.fn("Invariants.keptRenewals")(function* (newest: number) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{ readonly generation: number; readonly operation: string }>`
+    select generation, operation from sync_key_operation where generation > ${newest}
+    order by generation
+  `;
+
+  return yield* Effect.forEach(
+    rows,
+    (row) =>
+      Effect.map(decodeArgs(row.operation), (operation) => ({
+        generation: row.generation,
+        operation,
+      })),
+    { concurrency: 1 },
+  );
+}, Effect.orDie);
+
 /** The `Seal`s with rows the server applied from any of `clients`, by client and mutation id. */
 export const sealedBy = Effect.fn("Invariants.sealedBy")(function* (clients: ReadonlySet<string>) {
   const sealed = new Set<string>();

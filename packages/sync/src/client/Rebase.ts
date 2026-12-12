@@ -134,9 +134,12 @@ export const reopen = Effect.fnUntraced(function* (opener: Opener, space: string
   const sql = yield* SqlClient.SqlClient;
   const tables = new Set<string>();
 
+  // Boxes from before a snapshot first: where two give another key for one epoch, the box the
+  // server lists now wins.
   const boxes = yield* sql<{ readonly data: string; readonly signature: string }>`
     select data, data ->> '$.signature' as signature from base_row
     where space = ${space} and tbl = ${Protocol.keyBoxTable}
+    order by version
   `;
 
   for (const box of boxes) {

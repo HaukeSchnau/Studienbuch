@@ -787,6 +787,29 @@ export const run = (workload: Workload) =>
       Effect.map(on.pin, (pin) => world.refusal(on.account, pin));
 
     /**
+     * Whether the device keeps a renewal the server would take back now, as its table holds it, so
+     * a re-send that never went out can't pass for a justified refusal.
+     */
+    const unsent = Effect.fn("Simulation.unsent")(function* (on: World.Device) {
+      const newest = world.holding(on.account).keys.generation;
+      const [oldest] = yield* on.sql(Invariants.keptRenewals(newest));
+
+      return oldest !== undefined && (yield* world.wouldTake(on.account, oldest));
+    });
+
+    /**
+     * Why the device may refuse the server's keys: the chain forked under the record it pins, or
+     * lacks it while the device keeps nothing the server would take back.
+     */
+    const refusedFor = Effect.fn("Simulation.refusedFor")(function* (on: World.Device) {
+      const refusal = yield* refusalOf(on);
+
+      if (!Option.contains(refusal, "behind")) return refusal;
+
+      return (yield* unsent(on)) ? Option.none<"fork" | "behind">() : refusal;
+    });
+
+    /**
      * Renews the account's root key on `on`, which must hold the newest one, as a removal after a
      * fresh sign-in does, or for a due renewal when `automatic`. The device keeps what the server
      * answered, to send again after a restore.
@@ -1622,7 +1645,7 @@ export const run = (workload: Workload) =>
      * it is online and neither pushes nor pulls.
      */
     const resting = (on: World.Device) =>
-      Effect.flatMap(refusalOf(on), (refusal) =>
+      Effect.flatMap(refusedFor(on), (refusal) =>
         Option.isSome(refusal)
           ? Effect.zipWith(on.online, on.syncing, (online, syncing) => online && !syncing)
           : on.idle,
@@ -1662,7 +1685,7 @@ export const run = (workload: Workload) =>
         const state = yield* syncing(each, Duration.zero);
         const refused = yield* each.sql(SyncClient.refusals.run()).pipe(Effect.orDie);
         const shown = refused.map((refusal) => `#${refusal.mutationId} ${refusal.reason._tag}`);
-        const refusal = yield* refusalOf(each);
+        const refusal = yield* refusedFor(each);
 
         trace.push(
           `${label} ${each.id} ${state}${shown.length === 0 ? "" : `, refused ${shown.join(", ")}`}${Option.isSome(refusal) ? `, pins a record the server's chain lacks (${refusal.value})` : ""}`,
@@ -1682,7 +1705,13 @@ export const run = (workload: Workload) =>
         const place = `device ${each.id}`;
         const refusal = yield* refusalOf(each);
 
-        if (Option.isSome(refusal)) refused.add(each.id);
+        if (Option.contains(refusal, "behind") && (yield* unsent(each))) {
+          found.push({
+            invariant: "refusal",
+            place,
+            detail: "keeps a renewal the server would take back, and didn't send it",
+          });
+        } else if (Option.isSome(refusal)) refused.add(each.id);
         else if (!(yield* holdsNewest(each))) {
           found.push({
             invariant: "refusal",
