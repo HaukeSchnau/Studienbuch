@@ -1,5 +1,5 @@
 diff --git a/android/src/main/java/expo/modules/localauthentication/LocalAuthenticationModule.kt b/android/src/main/java/expo/modules/localauthentication/LocalAuthenticationModule.kt
-index c470cd093ec3cbf212baa3890b19ff861729f2d7..38587e09d9a916572f9935314c35285c9f4e9f6a 100644
+index c470cd0..38587e0 100644
 --- a/android/src/main/java/expo/modules/localauthentication/LocalAuthenticationModule.kt
 +++ b/android/src/main/java/expo/modules/localauthentication/LocalAuthenticationModule.kt
 @@ -6,11 +6,14 @@ import android.app.KeyguardManager
