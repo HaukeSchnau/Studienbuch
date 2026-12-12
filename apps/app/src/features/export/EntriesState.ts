@@ -108,7 +108,7 @@ const pulling = Atom.family((accountId: string) =>
  * notebook, or before the device knows the time at its school.
  */
 export const source = Atom.family((accountId: string) =>
-  Atom.make((get) =>
+  Logging.runtime.atom((get) =>
     Effect.gen(function* () {
       const grades = yield* get.result(GradesState.reading(accountId));
       const homework = yield* get.result(HomeworkState.reading(accountId));

@@ -9,6 +9,7 @@ import * as Stream from "effect/Stream";
 import * as Updates from "expo-updates";
 import { usePathname } from "expo-router";
 import { AppState, type AppStateStatus } from "react-native";
+import { Logging } from "../telemetry/Logging.ts";
 
 // Over-the-air updates (ADR 0041) without waiting for cold starts, which students rarely make:
 // expo-updates checks only at launch, so a return to the app checks too, and a downloaded update
@@ -29,7 +30,7 @@ const moves = Stream.callback<AppStateStatus>((queue) =>
 ).pipe(Stream.changes);
 
 // The launch's own check counts as the first. A failed check, such as offline, waits for the next.
-const checks = Atom.make(
+const checks = Logging.runtime.atom(
   Effect.gen(function* () {
     const checkedAt = yield* Ref.make(yield* Clock.currentTimeMillis);
 
@@ -56,14 +57,16 @@ const ready = () => {
 };
 
 // It stops the moment the Übersicht goes, not after the registry's idle time.
-const reloads = Atom.make(
-  Stream.runForEach(
-    Stream.filter(moves, (state) => state === "background" && ready()),
-    () => Effect.ignore(Effect.tryPromise(() => Updates.reloadAsync())),
-  ),
-).pipe(Atom.setIdleTTL(0));
+const reloads = Logging.runtime
+  .atom(
+    Stream.runForEach(
+      Stream.filter(moves, (state) => state === "background" && ready()),
+      () => Effect.ignore(Effect.tryPromise(() => Updates.reloadAsync())),
+    ),
+  )
+  .pipe(Atom.setIdleTTL(0));
 
-const idle = Atom.make(Effect.void);
+const idle = Logging.runtime.atom(Effect.void);
 
 /** Checks for an update on returns to the app. The root layout renders it. */
 export function CheckForUpdates() {

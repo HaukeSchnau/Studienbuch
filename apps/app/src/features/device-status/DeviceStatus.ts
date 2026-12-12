@@ -17,6 +17,7 @@ import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { NotebookSchool } from "./NotebookSchool.ts";
 import { Offline } from "./Offline.ts";
+import { Logging } from "../../infra/telemetry/Logging.ts";
 
 // What every screen of the account shows around its content: today at the school, whether the
 // device holds the notebook's key, and whether it is offline with changes waiting.
@@ -28,7 +29,7 @@ const runtime = Atom.family((accountId: string) => Atom.runtime(AccountEngine.ap
 const everyMinute = Cron.make({ minutes: [], hours: [], days: [], months: [], weekdays: [] });
 
 /** The device's clock in epoch milliseconds, read at once and then as each minute begins. */
-const clock = Atom.make(
+const clock = Logging.runtime.atom(
   Stream.concat(Stream.make(undefined), Schedule.cron(everyMinute).pipe(Stream.fromSchedule)).pipe(
     Stream.mapEffect(() => Clock.currentTimeMillis),
   ),

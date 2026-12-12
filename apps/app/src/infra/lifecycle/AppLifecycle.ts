@@ -7,6 +7,7 @@ import * as Stream from "effect/Stream";
 import { AppState } from "react-native";
 
 import { onlineNow, onOnlineChange } from "./network.ts";
+import { Logging } from "../telemetry/Logging.ts";
 
 // React Native's AppState follows the app on iOS and Android and the tab's visibility in
 // react-native-web. The network comes from expo-network on phones and from the browser's own
@@ -53,4 +54,4 @@ const changes = Stream.callback<Ports.LifecycleState>((queue) =>
 export const layer = Layer.succeed(Ports.Lifecycle)({ changes });
 
 /** The same states for screens: the latest one. */
-export const state = Atom.make(changes).pipe(Atom.keepAlive);
+export const state = Logging.runtime.atom(changes).pipe(Atom.keepAlive);
