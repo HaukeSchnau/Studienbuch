@@ -168,6 +168,8 @@ const server = (
 
 interface CallOptions {
   readonly body?: object;
+  /** Sends `body` as a form, which Better Auth reads too, instead of JSON. */
+  readonly form?: boolean;
   /** The access code reservation a sign-up carries. */
   readonly reservation?: string;
   readonly token?: string;
@@ -213,7 +215,10 @@ const call = Effect.fnUntraced(function* (
   }
 
   if (options.body !== undefined) {
-    request = HttpClientRequest.bodyJsonUnsafe(request, options.body);
+    request =
+      options.form === true
+        ? HttpClientRequest.bodyUrlParams(request, { ...options.body })
+        : HttpClientRequest.bodyJsonUnsafe(request, options.body);
   }
 
   const response = yield* client.execute(request);
@@ -2512,38 +2517,30 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             );
           }),
       );
-      it.effect("answers two sign-ups of one address at once alike, with one account", () =>
+      it.effect("answers sign-ups of one address at once alike, with one account", () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const email = "lena.zweimal@example.org";
-          const tabA = yield* reservation;
-          const tabB = yield* reservation;
 
-          const signUp = (held: string) =>
-            call("POST", "/sign-up/email", {
-              body: { email, password, name: "" },
-              reservation: held,
-            });
+          // A student's tabs and retries, each with its own reservation.
+          const tabs = yield* Effect.forEach(Array.from({ length: 6 }), () => reservation, {
+            concurrency: 1,
+          });
 
-          // Holds the first sign-up after Better Auth found no account, before it makes one.
-          const { release } = yield* DatabaseTesting.holding(
-            sql`lock table auth_user in share mode`,
+          const answers = yield* Effect.forEach(
+            tabs,
+            (held) =>
+              call("POST", "/sign-up/email", {
+                body: { email, password, name: "" },
+                reservation: held,
+              }),
+            { concurrency: "unbounded" },
           );
 
-          const first = yield* Effect.forkChild(signUp(tabA));
-          yield* DatabaseTesting.someoneWaits;
-
-          // The second tab presses "Konto erstellen" at the same moment.
-          const second = yield* Effect.forkChild(signUp(tabB));
-          yield* DatabaseTesting.waiting(2);
-          yield* release;
-
-          const answers = [yield* Fiber.join(first), yield* Fiber.join(second)];
-
-          // The address got one code, and the second tab confirms with it.
+          // The address got one code, and the last tab confirms with it.
           const confirmed = yield* call("POST", "/email-otp/verify-email", {
             body: { email, otp: yield* codeFor(email), password },
-            reservation: tabB,
+            reservation: tabs.at(-1),
           });
 
           const [users] = yield* sql<{ readonly count: number }>`
@@ -2565,7 +2562,23 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               mails: yield* mailCount(email),
               confirmed: confirmed.status,
             },
-            { answers: [signedUp, signedUp], accounts: 1, mails: 1, confirmed: 200 },
+            { answers: tabs.map(() => signedUp), accounts: 1, mails: 1, confirmed: 200 },
+          );
+        }),
+      );
+      it.effect("refuses a sign-up sent as a form, which would take no turn", () =>
+        Effect.gen(function* () {
+          const email = "lena.formular@example.org";
+
+          const answer = yield* call("POST", "/sign-up/email", {
+            body: { email, password, name: "" },
+            form: true,
+            reservation: yield* reservation,
+          });
+
+          assert.deepStrictEqual(
+            { status: answer.status, account: yield* userOf(email) },
+            { status: 415, account: undefined },
           );
         }),
       );
