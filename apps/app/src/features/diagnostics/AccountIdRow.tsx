@@ -1,6 +1,6 @@
 import { Tokens } from "@stu/ui/Tokens";
 
-import { useCopy } from "../../infra/device/clipboard.ts";
+import { useCopy } from "../../infra/device/copy.ts";
 import { StatusRow } from "./StatusRow.tsx";
 
 const outcomeText = { copied: "Kopiert", failed: "Kopieren hat nicht geklappt" } as const;

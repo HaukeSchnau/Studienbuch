@@ -19,13 +19,31 @@ it.each([
     write: () => Promise.reject(new DOMException("Write permission denied.", "NotAllowedError")),
     said: "Kopieren hat nicht geklappt",
   },
-])("$case is said in a live region", async ({ write, said }) => {
+])("$case is said in a live region, again on a repeat press", async ({ write, said }) => {
   clipboard(write);
 
   await using view = await render(<AccountIdRow id="demo-lena" />);
+  const button = view.getByRole("button", { name: /^Konto-ID demo-lena/ });
 
-  await userEvent.click(view.getByRole("button", { name: /^Konto-ID demo-lena/ }));
+  await userEvent.click(button);
 
   await expect.element(view.getByText(said)).toBeVisible();
   expect(view.getByText(said).element().closest('[aria-live="polite"]')).not.toBeNull();
+
+  // A screen reader reads a live region's additions, so the repeat must add the line anew.
+  const added: Array<string | null> = [];
+
+  const observer = new MutationObserver((records) =>
+    added.push(
+      ...records.flatMap((record) => [...record.addedNodes].map((node) => node.textContent)),
+    ),
+  );
+
+  observer.observe(view.container, { childList: true, subtree: true, characterData: true });
+
+  await userEvent.click(button);
+
+  await expect.poll(() => added).toContain(said);
+  observer.disconnect();
+  await expect.element(view.getByText(said)).toBeVisible();
 });
