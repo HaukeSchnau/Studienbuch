@@ -842,6 +842,49 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
     );
 
     it.effect(
+      "a cancel admits a sign-up confirmed after the record with a use of its code, and leaves an unconfirmed one as it was",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const fixture = yield* leaving("cancel-admits", false);
+          const ida = yield* inFlight(fixture.school, "ida-cancel-admits");
+          yield* inFlight(fixture.school, "eva-cancel-admits");
+          const refused = yield* confirmed("ida-cancel-admits", Option.some(ida));
+
+          const signUps = (account: string) =>
+            Effect.map(
+              sql<{ readonly count: number }>`
+                select count(*)::int as count from access_sign_up where account_id = ${account}
+              `,
+              ([row]) => row?.count,
+            );
+
+          const cancelled = yield* SchoolExit.cancel(fixture.school);
+
+          expect({
+            refused,
+            cancelled,
+            ida: yield* SchoolTesting.memberships("ida-cancel-admits"),
+            idaSignUps: yield* signUps("ida-cancel-admits"),
+            eva: yield* SchoolTesting.memberships("eva-cancel-admits"),
+            evaSignUps: yield* signUps("eva-cancel-admits"),
+            // The fixture's code, Ida's and Eva's.
+            uses: yield* sql`
+              select uses from access_code where school_id = ${fixture.school} order by uses
+            `,
+          }).toEqual({
+            refused: Option.none(),
+            cancelled: true,
+            ida: [expect.stringMatching(/^notebook /), `school ${fixture.school} reader`],
+            idaSignUps: 0,
+            eva: [],
+            evaSignUps: 1,
+            uses: [{ uses: 0 }, { uses: 0 }, { uses: 1 }],
+          });
+        }),
+    );
+
+    it.effect(
       "nothing brings an ended school's import back: its next run, a pause, an export or a sweep",
       () =>
         Effect.gen(function* () {

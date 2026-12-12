@@ -303,16 +303,19 @@ export const signUpPassword = Effect.fn("AccessCodes.signUpPassword")(function* 
 });
 
 /**
- * Locks the reservations the account's sign-ups carry, in id order, before the caller writes their
+ * Locks the reservations the accounts' sign-ups carry, in id order, before the caller writes their
  * rows, and answers their ids.
  */
-const holdSignUpsOf = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, account: string) {
+const holdSignUpsOf = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  accounts: ReadonlyArray<string>,
+) {
   // A deletion holds them while it waits for its school's publish (`Deletion`).
   yield* Database.waitLonger;
 
   const held = yield* sql<{ readonly id: string }>`
     select id from access_reservation
-    where id in (select reservation_id from access_sign_up where account_id = ${account})
+    where id in (select reservation_id from access_sign_up where account_id in ${sql.in(accounts)})
     order by id
     for update
   `;
@@ -328,7 +331,7 @@ export const forgetSignUpPasswords = Effect.fn("AccessCodes.forgetSignUpPassword
 
   yield* sql.withTransaction(
     Effect.gen(function* () {
-      const signedUp = yield* holdSignUpsOf(sql, account);
+      const signedUp = yield* holdSignUpsOf(sql, [account]);
 
       if (signedUp.length === 0) return;
 
@@ -388,13 +391,13 @@ const lockHeld = (sql: SqlClient.SqlClient, which: Statement.Fragment) => sql<He
 const heldBy = (sql: SqlClient.SqlClient, token: string) =>
   Effect.flatMap(digest(token), (tokenHash) => lockHeld(sql, sql`r.token_hash = ${tokenHash}`));
 
-/** Whether the reservation may still spend a use: unspent and unexpired, of an open code with one left. */
+/** Whether the reservation may spend a use, its lifetime aside: unspent, of an open code with one left. */
+const unspent = (held: Held | undefined, now: Date): held is Held =>
+  held !== undefined && held.spentAt === null && open(held, now) && !spent(held);
+
+/** Whether the reservation may still spend a use: {@link unspent}, and unexpired. */
 const available = (held: Held | undefined, now: Date): held is Held =>
-  held !== undefined &&
-  held.spentAt === null &&
-  held.expires > now &&
-  open(held, now) &&
-  !spent(held);
+  unspent(held, now) && held.expires > now;
 
 /**
  * Spends a use of the code and the reservation, in the caller's transaction, which holds both. A
@@ -445,6 +448,25 @@ const admitTo = Effect.fn("AccessCodes.admitTo")(function* (account: string, hel
 });
 
 /**
+ * Deletes the confirmed account's sign-ups, whose reservations `signedUp` the caller holds. One at a
+ * school whose exit is on record stays as the account's tie to the school, which deletes the account
+ * if no school admitted it (`SchoolExit`), or admits it if the exit is cancelled ({@link admitKept}).
+ */
+const forgetConfirmed = (
+  sql: SqlClient.SqlClient,
+  account: string,
+  signedUp: ReadonlyArray<string>,
+) =>
+  sql`
+    delete from access_sign_up s
+    where s.account_id = ${account} and s.reservation_id in ${sql.in(signedUp)}
+      and not exists (
+        select 1 from access_reservation r join access_code c on c.id = r.code_id
+        where r.id = s.reservation_id and ${exitRecorded(sql)}
+      )
+  `;
+
+/**
  * Admits an account whose address was just confirmed to the school of the reservation the
  * confirming device carries, and spends the use. The reservation must be one a sign-up for this
  * address carried. Without one, or with one that can't spend a use, the account gets nothing.
@@ -467,7 +489,7 @@ export const admitConfirmed = Effect.fn("AccessCodes.admitConfirmed")(function* 
 
       // Every reservation its sign-ups carry, not only the device's: a use spent with any of them
       // meanwhile writes this account's sign-up too.
-      const signedUp = yield* holdSignUpsOf(sql, account);
+      const signedUp = yield* holdSignUpsOf(sql, [account]);
 
       if (signedUp.length === 0) return Option.none<Access.Admission>();
 
@@ -476,16 +498,7 @@ export const admitConfirmed = Effect.fn("AccessCodes.admitConfirmed")(function* 
           ? []
           : yield* lockHeld(sql, sql`r.token_hash = ${tokenHash} and r.id in ${sql.in(signedUp)}`);
 
-      // A sign-up at a school whose exit is on record stays, without its password, as the account's
-      // tie to the school, which deletes the account if no school admitted it (`SchoolExit`).
-      yield* sql`
-        delete from access_sign_up s
-        where s.account_id = ${account} and s.reservation_id in ${sql.in(signedUp)}
-          and not exists (
-            select 1 from access_reservation r join access_code c on c.id = r.code_id
-            where r.id = s.reservation_id and ${exitRecorded(sql)}
-          )
-      `;
+      yield* forgetConfirmed(sql, account, signedUp);
       yield* sql`
         update access_sign_up set password_hash = null
         where account_id = ${account} and reservation_id in ${sql.in(signedUp)}
@@ -501,6 +514,78 @@ export const admitConfirmed = Effect.fn("AccessCodes.admitConfirmed")(function* 
       return admitted;
     }),
   );
+});
+
+/**
+ * Admits every confirmed account at no school that a sign-up with one of the school's codes ties to
+ * it, in the transaction of `SchoolExit.cancel`, which holds the school and took its exit back: as
+ * the account's confirmation during the exit would have, with the use of the first of those
+ * reservations that may still spend one, its lifetime aside. Answers how many it admitted.
+ */
+export const admitKept = Effect.fn("AccessCodes.admitKept")(function* (school: School.Id) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = at(yield* DateTime.now);
+
+  const confirmedAtNoSchool = sql`
+    u."emailVerified" and not exists (select 1 from school_access a where a.account_id = u.id)
+  `;
+
+  const found = yield* sql<{ readonly account: string }>`
+    select distinct u.id as account
+    from access_sign_up s
+    join access_reservation r on r.id = s.reservation_id
+    join access_code c on c.id = r.code_id
+    join auth_user u on u.id = s.account_id
+    where c.school_id = ${school} and ${confirmedAtNoSchool}
+    order by u.id
+  `;
+
+  // Every account before any reservation, since two accounts' sign-ups may carry one reservation.
+  const accounts = yield* Effect.filter(found, ({ account }) =>
+    AccountLock.hold(account, "update"),
+  );
+
+  if (accounts.length === 0) return 0;
+
+  yield* holdSignUpsOf(
+    sql,
+    accounts.map(({ account }) => account),
+  );
+
+  let admitted = 0;
+
+  for (const { account } of accounts) {
+    const signedUp = yield* holdSignUpsOf(sql, [account]);
+
+    const still = yield* sql`
+      select 1 from auth_user u where u.id = ${account} and ${confirmedAtNoSchool}
+    `;
+
+    if (still.length === 0 || signedUp.length === 0) continue;
+
+    const held = (yield* lockHeld(
+      sql,
+      sql`r.id in ${sql.in(signedUp)} and c.school_id = ${school} order by r.id`,
+    )).find((each) => unspent(each, now));
+
+    if (held === undefined) continue;
+
+    const admission = yield* admitTo(account, held);
+
+    if (Option.isNone(admission)) continue;
+
+    yield* spend(held, account, now);
+    yield* forgetConfirmed(sql, account, signedUp);
+    admitted++;
+  }
+
+  if (admitted > 0) {
+    yield* Effect.logInfo("A cancelled exit admitted sign-ups confirmed during it").pipe(
+      Effect.annotateLogs({ school, admitted }),
+    );
+  }
+
+  return admitted;
 });
 
 /**

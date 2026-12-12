@@ -48,7 +48,8 @@ Einträge sichern."
 
 Running `record` again before the deletion moves the day or changes the choice.
 `school exit cancel --school igs-lilienthal --by <your name>` takes the exit back: the codes work
-again, and the devices drop the day.
+again, the students who confirmed their address during the exit are admitted with a use of their
+code if it is still open, and the devices drop the day.
 
 ## 2. The window
 
