@@ -4,9 +4,9 @@ import { flushSync } from "react-dom";
 import type { View } from "react-native";
 
 /**
- * useHeight.ts on the web. React Native for the web reports `onLayout` a task after the browser
- * painted; a ResizeObserver answers between layout and paint, and `flushSync` renders its answer
- * in that same frame.
+ * A view's height for AuthCard.web.tsx. React Native for the web reports `onLayout` a task after
+ * the browser painted; a ResizeObserver answers between layout and paint, and `flushSync` renders
+ * its answer in that same frame.
  */
 export function useHeight() {
   const [height, setHeight] = useState<number | undefined>(undefined);
