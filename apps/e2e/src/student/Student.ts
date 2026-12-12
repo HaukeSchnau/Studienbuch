@@ -94,3 +94,33 @@ export const newCard = async (page: Page): Promise<Card> => {
 
   return shownCard(page);
 };
+
+/**
+ * Gives `page`'s browser an authenticator with the PRF extension, as a phone's password manager
+ * is, so passkeys sign in and open the notebook there (Chromium's virtual authenticator).
+ */
+export const withPasskeys = async (page: Page) => {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+      hasPrf: true,
+    },
+  });
+};
+
+/** "Passkey hinzufügen" on "Geräte und Schlüssel", within a fresh sign-in, on a `withPasskeys` page. */
+export const addPasskey = async (page: Page) => {
+  await page.goto("/app/notizbuch-schluessel");
+  await page.getByRole("button", { name: "Passkey hinzufügen" }).click();
+  await expect(
+    page.getByText("Passkey gespeichert. Er meldet dich an und öffnet dein Notizbuch."),
+  ).toBeVisible();
+};
