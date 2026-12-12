@@ -136,14 +136,14 @@ export const plan = (standing: Standing, today: CivilTime.PlainDate): Plan => {
 
 /**
  * A deletion on its day unless a lock holds it, and before it a mail from its warning day until one
- * goes out.
+ * goes out. A held account gets none, since no day applies; its unlock gives a new one.
  */
 export const step = (standing: Standing, today: CivilTime.PlainDate): Step => {
   const { deletion, mail, held } = plan(standing, today);
 
   if (onOrAfter(today, deletion)) return held ? Step.Wait() : Step.Delete();
 
-  if (mail === "no address" || mail === "sent") return Step.Wait();
+  if (held || mail === "no address" || mail === "sent") return Step.Wait();
 
   const named = later(deletion, CivilTime.addDays(today, Inactivity.warningDays));
 
@@ -237,9 +237,9 @@ const stillDue = Effect.fn("InactiveAccounts.stillDue")(function* (
 
 /**
  * The warning mail, in the words the legal thread approved on 11.12.2026 except a locked account's
- * advice. That account (`Lockouts`, also one an `--only` unlock left) signs in only after its
- * school has it unlocked, so its mail sends the student there. A lift notes no activity, so the
- * sign-in must still come before the day.
+ * advice: its lock admits one way in since an `--only` unlock (a full one gets no mail), so the
+ * mail sends the student to their school. A lift notes no activity, so the sign-in must still
+ * come before the day.
  */
 export const warningMail = (
   to: string,
@@ -291,7 +291,7 @@ const apply = Effect.fn("InactiveAccounts.apply")(function* (
   // counts as sent, and so does one to an address that takes no mail: the account goes on the day
   // that mail named, and it goes again daily until then. After any other failure no mail left us.
   const refused = yield* mail
-    .send(warningMail(next.to, standing.activeOn, next.deletion, standing.lock !== "none"))
+    .send(warningMail(next.to, standing.activeOn, next.deletion, standing.lock === "one way"))
     .pipe(
       Effect.as(false),
       Effect.catchIf(Mail.refusedRecipient, (error) =>

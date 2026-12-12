@@ -81,7 +81,9 @@ export function StatusRow({
           {title}
         </Text>
         {detail === undefined ? null : (
-          <Text variant="subhead" selectable>
+          // On Android a selectable Text is its own focusable node, which TalkBack leaves out of
+          // the row's text, so a live detail must not be selectable or its change is never read.
+          <Text variant="subhead" selectable={!live}>
             {detail}
           </Text>
         )}
