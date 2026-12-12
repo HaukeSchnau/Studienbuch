@@ -122,7 +122,7 @@ const simulationSoak = Task.make("simulation-soak", {
  * as ImportRun.test.ts would have from 01.02.2027 (clock sweep, 11.12.). libfaketime moves the clock
  * of `node` processes only: under a clock ahead of the real one, PostgreSQL's `lock_timeout` never
  * fires. The browser tests stay out, because Chromium fails under libfaketime even 10 minutes off.
- * The log ends with the failing tests, which the run's excerpt and the failing step's alert show.
+ * The log ends with the failing tests, which the run's excerpt shows and the failing step's alert links to.
  */
 const testClockAhead = Task.make("test-clock-ahead", {
   shell,
@@ -142,7 +142,7 @@ const testClockAhead = Task.make("test-clock-ahead", {
     '  (cd "$dir" && vp test run "$@") 2>&1 | tee "$logs/$name"',
     '  if [ "${PIPESTATUS[0]}" -eq 0 ]; then echo "=== $name passed in $((SECONDS - start)) s"; else failed+=("$name"); fi',
     "}",
-    "suite test . --project root --exclude 'apps/app/**'",
+    "suite test . --project root",
     "suite test-app apps/app --project node",
     "suite test-server apps/server",
     "suite test-sync packages/sync",
