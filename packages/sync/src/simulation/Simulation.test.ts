@@ -347,6 +347,26 @@ const cases = {
       '12 {"_tag":"Sync","device":"b"} idle',
     ],
   },
+  // b renews, and a restore of the server takes the renewal back. a renews on the restored chain,
+  // which opens epoch 1 again with another key. b still holds its own epoch-1 key, whose box the
+  // server no longer lists, and must not seal its pin under it: a could never open the pin.
+  "a key whose box a restore took back seals nothing": {
+    seed: 38,
+    steps: [
+      Simulation.Pin.make({ device: "a", course: "course-bio" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Renew.make({ device: "b" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Renew.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Pin.make({ device: "b", course: "course-ma" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+  },
   // a renews, then its backup from before comes back: the keychain keeps the new root key, but the
   // database the generation before. a counts as holding the newest key only once it unlocks again.
   "a phone restored from before its own renewal unlocks again": {
