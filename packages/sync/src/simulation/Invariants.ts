@@ -41,7 +41,8 @@ export type Name =
   | "content"
   | "lineage"
   | "opened"
-  | "padding";
+  | "padding"
+  | "refusal";
 
 export interface Violation {
   readonly invariant: Name;
@@ -850,6 +851,8 @@ export const nothingLost = (
   log: ReadonlyArray<Processed>,
   dismissed: ReadonlySet<number>,
   deletes: ReadonlySet<string>,
+  /** Waiting commands the device keeps for good, as one that refuses the server's keys does. */
+  keeps: ReadonlySet<number> = new Set(),
 ): ReadonlyArray<Violation> => {
   const found: Array<Violation> = [];
 
@@ -857,15 +860,21 @@ export const nothingLost = (
     found.push({ invariant: "nothing-lost", place, detail });
   };
 
-  if (device.waiting.length > 0) {
-    violation(`commands ${device.waiting.map((command) => command.mutationId).join(",")} wait`);
+  const waiting = device.waiting.filter((command) => !keeps.has(command.mutationId));
+
+  if (waiting.length > 0) {
+    violation(`commands ${waiting.map((command) => command.mutationId).join(",")} wait`);
   }
 
   if (device.meta.replayDue) violation("a replay of the outbox is still due");
 
+  const logged = new Set(log.map((entry) => entry.mutationId));
   const processed = log.map((entry) => entry.mutationId).join(",");
   const count = device.meta.lastMutationId;
-  const expected = Array.from({ length: count }, (_, index) => index + 1).join(",");
+
+  const expected = Array.from({ length: count }, (_, index) => index + 1)
+    .filter((id) => !keeps.has(id) || logged.has(id))
+    .join(",");
 
   if (processed !== expected) violation(`server processed ${processed}, expected ${expected}`);
 
@@ -937,6 +946,40 @@ export const nothingLost = (
 
   return found;
 };
+
+/** The `Seal`s with rows the server applied from any of `clients`, by client and mutation id. */
+export const sealedBy = Effect.fn("Invariants.sealedBy")(function* (clients: ReadonlySet<string>) {
+  const sealed = new Set<string>();
+
+  for (const row of yield* entries) {
+    if (row.kind !== "Seal" || row.reason !== null || !clients.has(row.client_id)) continue;
+    const detail = yield* Effect.option(decodeSealDetail(row.detail));
+
+    if (Option.exists(detail, (each) => each.writes.length > 0)) {
+      sealed.add(`${row.client_id} #${row.mutation_id}`);
+    }
+  }
+
+  return sealed;
+});
+
+/** A device that refuses the server's chain since the last check sealed nothing in between. */
+export const sealedWhileRefused = (
+  place: string,
+  before: ReadonlySet<string> | undefined,
+  now: ReadonlySet<string>,
+): ReadonlyArray<Violation> =>
+  [...now].flatMap((entry) =>
+    before?.has(entry) === true
+      ? []
+      : [
+          {
+            invariant: "refusal",
+            place,
+            detail: `${entry} sealed rows while the device refuses the server's keys`,
+          } satisfies Violation,
+        ],
+  );
 
 /** A command as the device and the server can both name it: what it says, and when it was made. */
 const keyOf = (kind: string, said: Effect.Effect<string>, at: number) =>

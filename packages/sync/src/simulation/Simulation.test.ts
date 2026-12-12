@@ -101,6 +101,33 @@ interface Case extends Simulation.Workload {
 }
 
 /**
+ * b renews and pulls its box, then stays offline while a restore of the server takes the renewal
+ * back and a renews on the restored chain. b comes back over a slow link, goes offline again after
+ * `quarters` quarter seconds, pins a course and syncs.
+ */
+const snapshotDue = (quarters: number) => [
+  Simulation.Pin.make({ device: "a", course: "course-bio" }),
+  Simulation.Sync.make({ device: "a" }),
+  Simulation.Sync.make({ device: "b" }),
+  Simulation.ServerBackup.make({}),
+  Simulation.Renew.make({ device: "b" }),
+  Simulation.Sync.make({ device: "b" }),
+  Simulation.Offline.make({ device: "b", offline: true }),
+  Simulation.ServerRestore.make({}),
+  Simulation.Sync.make({ device: "a" }),
+  Simulation.Renew.make({ device: "a" }),
+  Simulation.Latency.make({ device: "b", millis: 1_000 }),
+  Simulation.Offline.make({ device: "b", offline: false }),
+  // Steps of a quarter second let each answer land before the clock moves on.
+  ...Array.from({ length: quarters }, () => Simulation.Wait.make({ millis: 250 })),
+  Simulation.Offline.make({ device: "b", offline: true }),
+  Simulation.Pin.make({ device: "b", course: "course-ma" }),
+  Simulation.Offline.make({ device: "b", offline: false }),
+  Simulation.Sync.make({ device: "b" }),
+  Simulation.Sync.make({ device: "a" }),
+];
+
+/**
  * Small workloads, each the shortest path to one guard, which random workloads reach only now and
  * then.
  */
@@ -347,6 +374,66 @@ const cases = {
       '12 {"_tag":"Sync","device":"b"} idle',
     ],
   },
+  // b renews before the notebook has a key, and a restore of the server takes the renewal back. a
+  // opens the notebook meanwhile under generation 0, which b can't open. b sends its renewal again,
+  // which leaves the notebook without a box of the new generation, so a renews once more.
+  "a renewal a restore took back is sent again, and renewed once more": {
+    seed: 36,
+    steps: [
+      Simulation.Renew.make({ device: "b" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Pin.make({ device: "a", course: "course-bio" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+    reaches: [
+      "reconcile b sent 1 renewals again: taken, a renewal is due, keys missing, no renewal",
+      "reconcile a unlocked, renewed to generation 2",
+    ],
+  },
+  // The notebook has a key when b renews, and a restore takes the renewal back. b holds the key of
+  // epoch 1, which the restored server doesn't list, so its pin waits until it sends the renewal
+  // again with its box.
+  "a renewal a restore took back is sent again with its box": {
+    seed: 37,
+    steps: [
+      Simulation.Pin.make({ device: "a", course: "course-bio" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Renew.make({ device: "b" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Pin.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Pin.make({ device: "b", course: "course-ma" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+    reaches: ["reconcile b sent 1 renewals again: taken"],
+  },
+  // As below, but b holds its own renewal's box when the restore takes it back, and reconnects slowly
+  // after a renewed. Cut off while its snapshot is due, b still lists that box from before, which
+  // counts for nothing until the snapshot sends it again.
+  "a key whose box a restore took back seals nothing while the snapshot is due": {
+    seed: 38,
+    steps: snapshotDue(12),
+    reaches: [
+      '24 {"_tag":"Offline","device":"b","offline":true} offline, waiting for the snapshot of notebook-lena, school-1',
+      "settled b busy, pins a record the server's chain lacks (fork)",
+    ],
+    timed: true,
+  },
+  // Cut off sooner, b seals its pin before it learns of the restore. The restored server refuses the
+  // push and holds nothing under its id, so b seals the pin again rather than sending those bytes.
+  "a write sealed before the device saw a restore seals again": {
+    seed: 38,
+    steps: snapshotDue(6),
+    reaches: [
+      '18 {"_tag":"Offline","device":"b","offline":true} offline',
+      "settled b busy, pins a record the server's chain lacks (fork)",
+    ],
+    timed: true,
+  },
   // b renews, and a restore of the server takes the renewal back. a renews on the restored chain,
   // which opens epoch 1 again with another key. b still holds its own epoch-1 key, whose box the
   // server no longer lists, and must not seal its pin under it: a could never open the pin.
@@ -365,6 +452,10 @@ const cases = {
       Simulation.Pin.make({ device: "b", course: "course-ma" }),
       Simulation.Sync.make({ device: "b" }),
       Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: [
+      "unlock b failed E2ee.Untrusted",
+      "settled b busy, pins a record the server's chain lacks (fork)",
     ],
   },
   // a renews, then its backup from before comes back: the keychain keeps the new root key, but the

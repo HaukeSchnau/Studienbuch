@@ -230,11 +230,19 @@ export const Unpin = Schema.TaggedStruct("Unpin", {
 export const Misplace = Schema.TaggedStruct("Misplace", { device: Device });
 
 /**
- * The device renews the account's root key, as after removing another device: the next key epoch of
- * each sealed space opens on the server, sealed to the new key. The account's other devices read
- * what goes out under it only once they unlock again.
+ * The device renews the account's root key, as after removing another device with a fresh sign-in:
+ * the next key epoch of each sealed space opens on the server, sealed to the new key. The account's
+ * other devices read what goes out under it only once they unlock again. It is the one renewal the
+ * server takes in the 35 days after a restore before a device sent the account's renewals again.
  */
 export const Renew = Schema.TaggedStruct("Renew", { device: Device });
+
+/**
+ * The app reconciles the device's keys with the server's: it sends again the renewals the device
+ * kept that a restore of the server took back, and while a renewal is due, picks up the newest key
+ * and renews it (M5.35).
+ */
+export const Reconcile = Schema.TaggedStruct("Reconcile", { device: Device });
 
 /**
  * A push the device sent `back` pushes before its last reaches the server again, late, on a
@@ -276,6 +284,7 @@ const noteSteps = [
   Lock,
   Unlock,
   Renew,
+  Reconcile,
 ] as const;
 
 const readableSteps = [
@@ -419,6 +428,12 @@ const calmFor = Duration.seconds(5);
  * backoff, 5 minutes, and as long again.
  */
 const restLimit = Duration.minutes(10);
+
+/**
+ * How many times the devices reconcile their keys before the run's final unlock: one to send again
+ * what a restore took back, one to renew a key due after that, one for the rest to pick it up.
+ */
+const reconcilePasses = 4;
 
 /** How far `Forget` moves the calendar: one day past the command log's period. */
 const forgetAfter = Duration.days(Compaction.commandDays + 1);
@@ -631,6 +646,12 @@ export const run = (workload: Workload) =>
     /** The devices that may take a new client id because the server was restored under them. */
     const underRestore = new Set<World.DeviceId>();
 
+    /** The `Seal`s with rows the server applied from each device, as the last check read them. */
+    const sealedBefore = new Map<World.DeviceId, ReadonlySet<string>>();
+
+    /** The devices whose chain the server had forked at the last check (`World.refusal`). */
+    const forkedBefore = new Set<World.DeviceId>();
+
     /** Moves the simulated clock once the server answered what it was asked. */
     const advance = (by: Duration.Duration) =>
       Effect.andThen(
@@ -760,6 +781,82 @@ export const run = (workload: Workload) =>
 
     /** Whether the device holds the account's newest root key. */
     const holdsNewest = (on: World.Device) => on.holds(world.holding(on.account).keys);
+
+    /** Why the device's pin stands outside its account's chain, if it does (`World.refusal`). */
+    const refusalOf = (on: World.Device) =>
+      Effect.map(on.pin, (pin) => world.refusal(on.account, pin));
+
+    /**
+     * Renews the account's root key on `on`, which must hold the newest one, as a removal after a
+     * fresh sign-in does, or for a due renewal when `automatic`. The device keeps what the server
+     * answered, to send again after a restore.
+     */
+    const renewOn = Effect.fn("Simulation.renewOn")(function* (
+      on: World.Device,
+      automatic: boolean,
+    ) {
+      if (!(yield* holdsNewest(on))) return "without the newest key, no renewal";
+      const next = yield* world.successor(on.account);
+      const generation = next.keys.generation;
+
+      const made = yield* on.engine(
+        Effect.flatMap(SyncClient.Service, (sync) => sync.renewal(next.keys, next.record)),
+      );
+
+      if (Exit.isFailure(made)) return describe(made, () => "");
+      const renewal = made.value;
+
+      if (Option.isNone(renewal)) return "keys missing, no renewal";
+      const answer = yield* world.renew(on.account, next, renewal.value, automatic);
+
+      if (answer === "stale") return "stale, no renewal";
+
+      if (answer === "not-fresh") return "no fresh sign-in after a restore, no renewal";
+
+      const kept = yield* on.engine(
+        Effect.flatMap(SyncClient.Service, (sync) =>
+          sync
+            .opened(renewal.value.boxes, next.keys, next.record)
+            .pipe(
+              Effect.andThen(sync.unlock(next.keys, world.holding(on.account).chain)),
+              Effect.andThen(sync.keep([answer])),
+            ),
+        ),
+      );
+
+      return describe(kept, () => `renewed to generation ${generation}`);
+    });
+
+    /**
+     * What the app does when it reconciles the device's keys: sends again the renewals it kept past
+     * the server's newest, and while a renewal is due, picks up the newest key and renews it.
+     */
+    const reconcile = Effect.fn("Simulation.reconcile")(function* (on: World.Device) {
+      if ((yield* SubscriptionRef.get(on.faults.settings)).offline) return "offline";
+
+      if (Option.isNone(yield* world.sessions.current(on.id))) return "signed out";
+      const done: Array<string> = [];
+      const newest = world.holding(on.account).keys.generation;
+
+      const kept = yield* on.engine(
+        Effect.flatMap(SyncClient.Service, (sync) => sync.toResend(newest)),
+      );
+
+      if (Exit.isFailure(kept)) return describe(kept, () => "");
+
+      if (kept.value.length > 0) {
+        const answers = yield* world.resend(on.account, kept.value);
+        done.push(`sent ${kept.value.length} renewals again: ${answers.join(", ")}`);
+      }
+
+      if (world.due(on.account) && !(yield* holdsNewest(on))) {
+        done.push(describe(yield* on.unlock, () => "unlocked"));
+      }
+
+      if (world.due(on.account)) done.push(yield* renewOn(on, true));
+
+      return done.length === 0 ? "nothing to do" : done.join(", ");
+    });
 
     /** The keys of the commands each device's `confirmed` handles counted as applied. */
     const confirmed = new Map<World.DeviceId, Array<string>>();
@@ -1017,32 +1114,11 @@ export const run = (workload: Workload) =>
             return "signed out, no renewal";
           }
 
-          if (!(yield* holdsNewest(on))) return "without the newest key, no renewal";
-          const next = yield* world.successor(on.account);
-          const generation = next.keys.generation;
-
-          const boxes = yield* on.engine(
-            Effect.flatMap(SyncClient.Service, (sync) => sync.rekey(next.keys, next.record)),
-          );
-
-          if (Exit.isFailure(boxes)) return describe(boxes, () => "");
-          const made = boxes.value;
-
-          if (Option.isNone(made)) return "keys missing, no renewal";
-
-          if (!(yield* world.renew(on.account, next, made.value))) return "stale, no renewal";
-
-          const kept = yield* on.engine(
-            Effect.flatMap(SyncClient.Service, (sync) =>
-              Effect.andThen(
-                sync.opened(made.value, next.keys, next.record),
-                sync.unlock(next.keys, world.holding(on.account).chain),
-              ),
-            ),
-          );
-
-          return describe(kept, () => `renewed to generation ${generation}`);
+          return yield* renewOn(on, false);
         }
+
+        case "Reconcile":
+          return yield* reconcile(yield* device(step.device));
 
         case "LateDuplicate": {
           const pushes = world
@@ -1428,6 +1504,23 @@ export const run = (workload: Workload) =>
           }
         }
 
+        // A device whose chain the server forked seals nothing more: any key it holds may be one no
+        // other device opens (M5.35 seed 38).
+        const refusal = yield* refusalOf(each);
+
+        const sealed = yield* world.server(
+          Invariants.sealedBy(clientIds.get(each.id) ?? new Set()),
+        );
+
+        if (forkedBefore.has(each.id) && Option.contains(refusal, "fork")) {
+          found.push(...Invariants.sealedWhileRefused(place, sealedBefore.get(each.id), sealed));
+        }
+
+        sealedBefore.set(each.id, sealed);
+
+        if (Option.contains(refusal, "fork")) forkedBefore.add(each.id);
+        else forkedBefore.delete(each.id);
+
         const held = yield* each.sql(Invariants.deviceHeld(encrypted));
         const server = yield* world.server(Invariants.serverHeld(each.account));
         const before = heldBefore.get(each.id);
@@ -1523,10 +1616,32 @@ export const run = (workload: Workload) =>
 
     const devices = [...world.devices.values()];
 
-    const allIdle = Effect.map(
-      Effect.forEach(devices, (each) => each.idle, { concurrency: 1 }),
-      (idle) => idle.every(Boolean),
+    /**
+     * Whether `on` has nothing to push, pull or wait for. A device that refuses the server's keys,
+     * whose pin its chain doesn't hold, keeps its sealed commands for good, so it is at rest once
+     * it is online and neither pushes nor pulls.
+     */
+    const resting = (on: World.Device) =>
+      Effect.flatMap(refusalOf(on), (refusal) =>
+        Option.isSome(refusal)
+          ? Effect.zipWith(on.online, on.syncing, (online, syncing) => online && !syncing)
+          : on.idle,
+      );
+
+    const allIdle = Effect.map(Effect.forEach(devices, resting, { concurrency: 1 }), (idle) =>
+      idle.every(Boolean),
     );
+
+    /** The accounts' newest generations and due renewals, and which devices hold the newest key. */
+    const keyState = Effect.gen(function* () {
+      const held = yield* Effect.forEach(devices, holdsNewest, { concurrency: 1 });
+
+      const accounts = World.accountIds.map(
+        (account) => `${world.holding(account).keys.generation} ${world.due(account)}`,
+      );
+
+      return `${accounts.join(", ")}; ${held.join(", ")}`;
+    });
 
     /** Every device idle, and the server ran nothing for `calmFor`. */
     const calm = stillIdle(allIdle);
@@ -1535,7 +1650,7 @@ export const run = (workload: Workload) =>
     const rest = Effect.fn("Simulation.rest")(function* (label: "settled" | "resumed") {
       if (!(yield* until(calm, restLimit, Duration.seconds(1)))) {
         for (const each of devices) {
-          if (!(yield* each.idle)) {
+          if (!(yield* resting(each))) {
             hung.push({ invariant: "liveness", place: `device ${each.id}`, detail: "never idle" });
           }
         }
@@ -1547,9 +1662,10 @@ export const run = (workload: Workload) =>
         const state = yield* syncing(each, Duration.zero);
         const refused = yield* each.sql(SyncClient.refusals.run()).pipe(Effect.orDie);
         const shown = refused.map((refusal) => `#${refusal.mutationId} ${refusal.reason._tag}`);
+        const refusal = yield* refusalOf(each);
 
         trace.push(
-          `${label} ${each.id} ${state}${shown.length === 0 ? "" : `, refused ${shown.join(", ")}`}`,
+          `${label} ${each.id} ${state}${shown.length === 0 ? "" : `, refused ${shown.join(", ")}`}${Option.isSome(refusal) ? `, pins a record the server's chain lacks (${refusal.value})` : ""}`,
         );
       }
     });
@@ -1557,6 +1673,24 @@ export const run = (workload: Workload) =>
     /** What must hold once the world is at rest. */
     const atRest = Effect.gen(function* () {
       const found: Array<Invariants.Violation> = [];
+
+      // A device whose pin the account's chain lacks refuses the server's keys: its sealed rows
+      // and the commands behind them wait for good, and it alone has to start over (M5.35).
+      const refused = new Set<World.DeviceId>();
+
+      for (const each of world.devices.values()) {
+        const place = `device ${each.id}`;
+        const refusal = yield* refusalOf(each);
+
+        if (Option.isSome(refusal)) refused.add(each.id);
+        else if (!(yield* holdsNewest(each))) {
+          found.push({
+            invariant: "refusal",
+            place,
+            detail: "doesn't hold the newest key, though the server's chain holds its pin",
+          });
+        }
+      }
 
       for (const each of world.devices.values()) {
         const place = `device ${each.id}`;
@@ -1571,7 +1705,11 @@ export const run = (workload: Workload) =>
           ),
         );
 
-        found.push(...Invariants.nothingLost(place, state, log, dismissedHere, deletes));
+        const keeps = new Set(
+          refused.has(each.id) ? state.waiting.map((command) => command.mutationId) : [],
+        );
+
+        found.push(...Invariants.nothingLost(place, state, log, dismissedHere, deletes, keeps));
 
         const mine = clientIds.get(each.id) ?? new Set<string>();
 
@@ -1613,6 +1751,8 @@ export const run = (workload: Workload) =>
           ),
         );
 
+        if (refused.has(each.id)) continue;
+
         found.push(
           ...Invariants.sealedConverged(
             place,
@@ -1624,7 +1764,9 @@ export const run = (workload: Workload) =>
 
       // Only devices read sealed rows, so the devices of one account compare what they opened.
       for (const account of World.accountIds) {
-        const [first, ...others] = devices.filter((each) => each.account === account);
+        const [first, ...others] = devices.filter(
+          (each) => each.account === account && !refused.has(each.id),
+        );
 
         if (first === undefined) continue;
         const shown = yield* first.sql(Invariants.openedRows(encrypted));
@@ -1687,7 +1829,30 @@ export const run = (workload: Workload) =>
       yield* world.sessions.disarm(each.id);
 
       if (yield* world.sessions.signIn(each.id)) trace.push(`sign in ${each.id}`);
+    }
 
+    // Each device sends again what a restore of the server took back, and one renews a key that is
+    // due after that, until a pass changes nothing.
+    for (let pass = 0; pass < reconcilePasses; pass++) {
+      const before = yield* keyState;
+      let acted = false;
+
+      for (const each of devices) {
+        const done = yield* reconcile(each);
+
+        if (done === "nothing to do") continue;
+        acted = true;
+        trace.push(`reconcile ${each.id} ${done}`);
+      }
+
+      if (!acted) break;
+
+      for (const each of devices) yield* syncing(each);
+
+      if ((yield* keyState) === before) break;
+    }
+
+    for (const each of devices) {
       if (!(yield* holdsNewest(each))) {
         trace.push(`unlock ${each.id} ${describe(yield* each.unlock, () => "unlocked")}`);
       }
