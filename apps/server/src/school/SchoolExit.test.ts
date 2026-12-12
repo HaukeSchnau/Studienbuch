@@ -1,7 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import { WebUntisClient } from "@schnau/webuntis-api";
-import { describe, expect, layer } from "@effect/vitest";
+import { describe, expect, it, layer } from "@effect/vitest";
 import { CivilTime, Enrollment, School, SchoolEnd, Studienbuch, Term } from "@stu/core";
 import { CryptoSuite } from "@stu/e2ee";
 import { Command as SyncCommand } from "@stu/sync";
@@ -693,20 +693,21 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
 
           const letter = yield* printed("exit", "show", "--school", school);
 
+          // The school's name, days and counts come from the database; `SchoolExit.letter`'s own
+          // test holds the whole text.
           expect(String(letter).split("\n")).toEqual(
             expect.arrayContaining([
-              `Löschbestätigung für ${school}`,
-              "Auftragsverarbeitungsvertrag: unterzeichnet am 2026-10-01",
-              `Weisung der Schule vom ${instructedOn}: Löschung`,
-              `Löschtag laut Weisung: ${endsOn}`,
+              "An: Erfundene Schule, <Anschrift der Schule>",
+              "Vertrag zur Auftragsverarbeitung: unterzeichnet am 01.10.2026",
+              "Weisung der Schule vom 02.11.2026: Löschung",
+              "Löschtag laut Weisung: 02.12.2026",
               "- 1 Konto ohne weitere Schule, mit Anmeldedaten, Schlüsseln, Geräten und Notizbüchern",
-              "- Zugang, Mitgliedschaften und Notizbuch an dieser Schule bei 1 Konto, das an einer anderen Schule bleibt",
+              "- bei 1 Konto, das an einer anderen Schule bleibt: Zugang, Mitgliedschaften und Notizbuch an dieser Schule",
+              "- 2 Notizbücher mit 2 Datensätzen, darunter die Ende-zu-Ende-verschlüsselten Einträge und ihre Schlüssel",
               "- 1 Zugangscode samt Reservierungen",
-              "- bei bis zu 2 Protokolleinträgen bleibender Konten die lesbaren Argumente, etwa die Kurswahl",
-              "- Traces bis 2026-12-09",
-              "- Logs bis 2026-12-12, mit Kennungen und Zahlen, ohne Inhalte",
-              "- Sicherungen bis 2027-01-06",
-              "- dieser Nachweis, mit Daten und Zahlen und ohne Daten über Schülerinnen und Schüler, bis 2032-12-31",
+              "Außerdem haben wir in 2 Protokolleinträgen von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.",
+              "- technische Abläufe (Traces), bis 09.12.2026",
+              "- dieser Nachweis, mit Daten und Zahlen, ohne Daten über Schülerinnen und Schüler, bis 31.12.2032",
             ]),
           );
         }).pipe(Effect.scoped),
@@ -934,4 +935,164 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
       }),
     );
   });
+});
+
+/** An instant as the database hands it back. */
+const instant = (iso: string) => DateTime.toDateUtc(DateTime.makeUnsafe(iso));
+
+/** An exit whose deletion has finished, with `each` in every count. */
+const finished = (each: number, more: Partial<SchoolExit.Exit>): SchoolExit.Exit => ({
+  schoolName: "IGS Lilienthal",
+  choice: "delete",
+  avvSignedOn: "2026-09-01",
+  instructedOn: "2026-12-10",
+  endsOn: "2026-12-11",
+  recordedBy: "hauke",
+  recordedAt: instant("2026-12-10T09:00:00Z"),
+  exportedAt: null,
+  exportSha256: null,
+  deletingSince: instant("2026-12-12T02:14:56Z"),
+  planned: Option.some({
+    accounts: each,
+    keptAccounts: each,
+    notebooks: each,
+    notebookRows: each,
+    courses: each,
+    schoolRows: each,
+    codes: each,
+    reads: each,
+    importRuns: each,
+    corpusExports: each,
+    commands: each,
+  }),
+  deletedAt: instant("2026-12-12T02:14:56.105Z"),
+  deletedBy: "hauke",
+  ...more,
+});
+
+// The Urbs legal thread's text of 12.12., filled in; only the counts' forms differ between them.
+describe("SchoolExit.letter", () => {
+  it.effect("is legal's letter, with every count's form for more than one", () =>
+    Effect.gen(function* () {
+      expect(yield* SchoolExit.letter(finished(2, {}))).toEqual(
+        Option.some(
+          [
+            "Urbs UG (haftungsbeschränkt), Stellinger Chaussee 19, 22529 Hamburg",
+            "",
+            "An: IGS Lilienthal, <Anschrift der Schule>",
+            "<Ort>, den <Datum des Schreibens>",
+            "",
+            "Löschbestätigung nach Ziffer 9 des Vertrags zur Auftragsverarbeitung",
+            "",
+            "Vertrag zur Auftragsverarbeitung: unterzeichnet am 01.09.2026",
+            "Weisung der Schule vom 10.12.2026: Löschung",
+            "Löschtag laut Weisung: 11.12.2026",
+            "Gelöscht am 12.12.2026 um 03:14 Uhr",
+            "",
+            "Wir haben alle Daten gelöscht, die wir im Auftrag der Schule verarbeitet haben, mit den unten genannten Ausnahmen. Bei Beginn der Löschung waren das:",
+            "- 2 Konten ohne weitere Schule, mit Anmeldedaten, Schlüsseln, Geräten und Notizbüchern",
+            "- bei 2 Konten, die an einer anderen Schule bleiben: Zugang, Mitgliedschaften und Notizbuch an dieser Schule",
+            "- 2 Notizbücher mit 2 Datensätzen, darunter die Ende-zu-Ende-verschlüsselten Einträge und ihre Schlüssel",
+            "- 2 Datensätze der Schuldaten, in 2 Kursen",
+            "- 2 Zugangscodes samt Reservierungen",
+            "- 2 gespeicherte Abrufe aus WebUntis, 2 Importläufe und 2 Exporte des Imports",
+            "- der Eintrag zum Vertrag zur Auftragsverarbeitung",
+            "Außerdem haben wir in 2 Protokolleinträgen von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.",
+            "",
+            "Danach haben wir geprüft, dass keine Tabelle und kein Datenbereich die Schule noch nennt, außer diesem Nachweis, und dass kein Protokolleintrag noch lesbare Angaben zu ihren Bereichen enthält.",
+            "",
+            "Was danach noch besteht, und bis wann:",
+            "- technische Abläufe (Traces), bis 19.12.2026",
+            "- Protokolle mit Kennungen und Zahlen, ohne Inhalte, bis 22.12.2026",
+            "- Protokolleinträge von Konten, die an einer anderen Schule bleiben, mit Kennungen, Größen und Prüfsummen, ohne lesbare Angaben, bis spätestens 12.03.2027",
+            "- Datensicherungen, bis 16.01.2027. Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut.",
+            "- Protokolle unseres E-Mail-Dienstleisters über frühere E-Mails an Konten, nach dessen Aufbewahrungsfrist",
+            "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte gelöschter Konten entfernen sie, sobald sie sich wieder verbinden. Die übrigen Kopien sind nicht in unserem Besitz.",
+            "- dieser Nachweis, mit Daten und Zahlen, ohne Daten über Schülerinnen und Schüler, bis 31.12.2032",
+            "",
+            "Hauke Schnau, Geschäftsführer",
+          ].join("\n"),
+        ),
+      );
+    }),
+  );
+
+  it.effect(
+    "takes each count's form for one, names the archive, and dates in German summer time",
+    () =>
+      Effect.gen(function* () {
+        const exit = finished(1, {
+          choice: "return",
+          instructedOn: "2027-06-15",
+          endsOn: "2027-07-31",
+          exportedAt: instant("2027-07-30T21:30:00Z"),
+          exportSha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+          deletedAt: instant("2027-07-31T22:30:00Z"),
+        });
+
+        expect(yield* SchoolExit.letter(exit)).toEqual(
+          Option.some(
+            [
+              "Urbs UG (haftungsbeschränkt), Stellinger Chaussee 19, 22529 Hamburg",
+              "",
+              "An: IGS Lilienthal, <Anschrift der Schule>",
+              "<Ort>, den <Datum des Schreibens>",
+              "",
+              "Löschbestätigung nach Ziffer 9 des Vertrags zur Auftragsverarbeitung",
+              "",
+              "Vertrag zur Auftragsverarbeitung: unterzeichnet am 01.09.2026",
+              "Weisung der Schule vom 15.06.2027: Löschung",
+              "Löschtag laut Weisung: 31.07.2027",
+              "Gelöscht am 01.08.2027 um 00:30 Uhr",
+              "",
+              "Vorher herausgegeben: Archiv vom 30.07.2027, Prüfsumme (SHA-256) 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+              "",
+              "Wir haben alle Daten gelöscht, die wir im Auftrag der Schule verarbeitet haben, mit den unten genannten Ausnahmen. Bei Beginn der Löschung waren das:",
+              "- 1 Konto ohne weitere Schule, mit Anmeldedaten, Schlüsseln, Geräten und Notizbüchern",
+              "- bei 1 Konto, das an einer anderen Schule bleibt: Zugang, Mitgliedschaften und Notizbuch an dieser Schule",
+              "- 1 Notizbuch mit 1 Datensatz, darunter die Ende-zu-Ende-verschlüsselten Einträge und ihre Schlüssel",
+              "- 1 Datensatz der Schuldaten, in 1 Kurs",
+              "- 1 Zugangscode samt Reservierungen",
+              "- 1 gespeicherter Abruf aus WebUntis, 1 Importlauf und 1 Export des Imports",
+              "- der Eintrag zum Vertrag zur Auftragsverarbeitung",
+              "Außerdem haben wir in 1 Protokolleintrag von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.",
+              "",
+              "Danach haben wir geprüft, dass keine Tabelle und kein Datenbereich die Schule noch nennt, außer diesem Nachweis, und dass kein Protokolleintrag noch lesbare Angaben zu ihren Bereichen enthält.",
+              "",
+              "Was danach noch besteht, und bis wann:",
+              "- technische Abläufe (Traces), bis 08.08.2027",
+              "- Protokolle mit Kennungen und Zahlen, ohne Inhalte, bis 11.08.2027",
+              "- Protokolleinträge von Konten, die an einer anderen Schule bleiben, mit Kennungen, Größen und Prüfsummen, ohne lesbare Angaben, bis spätestens 30.10.2027",
+              "- Datensicherungen, bis 05.09.2027. Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut.",
+              "- Protokolle unseres E-Mail-Dienstleisters über frühere E-Mails an Konten, nach dessen Aufbewahrungsfrist",
+              "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte gelöschter Konten entfernen sie, sobald sie sich wieder verbinden. Die übrigen Kopien sind nicht in unserem Besitz.",
+              "- dieser Nachweis, mit Daten und Zahlen, ohne Daten über Schülerinnen und Schüler, bis 31.12.2033",
+              "",
+              "Hauke Schnau, Geschäftsführer",
+            ].join("\n"),
+          ),
+        );
+      }),
+  );
+
+  it.effect(
+    "leaves the name to fill in when the record lacks it, and writes none before the deletion has finished or without an AVV",
+    () =>
+      Effect.gen(function* () {
+        const addressee = Option.map(
+          yield* SchoolExit.letter(finished(0, { schoolName: null })),
+          (text) => text.split("\n")[2],
+        );
+
+        expect({
+          addressee,
+          underWay: yield* SchoolExit.letter(finished(1, { deletedAt: null })),
+          withoutAvv: yield* SchoolExit.letter(finished(1, { avvSignedOn: null })),
+        }).toEqual({
+          addressee: Option.some("An: <Name der Schule>, <Anschrift der Schule>"),
+          underWay: Option.none(),
+          withoutAvv: Option.none(),
+        });
+      }),
+  );
 });

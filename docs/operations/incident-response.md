@@ -183,7 +183,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
   `access code list` shows.
 - **A school leaves:** no lever for an incident, because it needs the school's instruction in
   Textform. [school-exit.md](school-exit.md) records the exit, which stops the school's codes at
-  once, and deletes everything that names the school on its day.
+  once, and deletes everything that names the school on its day. A restore within 35 days of a
+  deletion brings the school back; school-exit.md's "After the deletion day" deletes it again.
 - **Rotate a leaked secret:** replace it in fleet's SOPS under `projects/studienbuch/<stage>/`,
   run `just sync-secrets`, merge the fleet pull request, and redeploy beta. srv-2 reads a SOPS
   change only once that pull request is merged. A leaked WebUntis password is the school's to

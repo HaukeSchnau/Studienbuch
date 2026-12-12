@@ -12,6 +12,8 @@ export const schoolExit = pgTable(
   "school_exit",
   {
     schoolId: text("school_id").primaryKey(),
+    /** The School row's name when the deletion started, which the letter is addressed to. */
+    schoolName: text("school_name"),
     /** Copied from `processing_agreement` at `record`; null for a school without an AVV. */
     avvSignedOn: date("avv_signed_on", { mode: "string" }),
     /** What happens to the school's data: handed back first, or deleted only. */
