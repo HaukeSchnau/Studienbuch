@@ -15,8 +15,9 @@ out those it doesn't need, and takes none it doesn't hold yet after a later one:
    connection while the request's hooks need another from the same pool.
 2. **The school**, shared (`Schools.holdSpaces`). A publish holds it exclusively for about 20 s,
    which a path waits out before it holds anything others wait for. `Access.admit` takes it first.
-   A path that locks anything, or reads whether the school's exit is on record, before it admits
-   takes the school first itself. Taking it again in the same transaction waits for nothing.
+   A path that locks anything later in this order, or reads whether the school's exit is on
+   record, before it admits takes the school first itself. Taking it again in the same
+   transaction waits for nothing.
 3. **The account** (`AccountLock`): its advisory lock, its logins and its user row. A sign-up
    without an address makes its account after the reservation, which nobody else can wait for,
    since nobody else knows the account yet.

@@ -86,8 +86,8 @@ export const admit = Effect.fn("Access.admit")(function* (
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       // The school before the account, so a publish keeps this admission waiting before it holds
-      // what the account's pushes wait for. A caller that locks anything before this holds the
-      // school first (docs/internals/sign-up-locks.md).
+      // what the account's pushes wait for. A caller that locks anything later in the order
+      // before this holds the school first (docs/internals/sign-up-locks.md).
       yield* Schools.holdSpaces(school, "share");
 
       if (!(yield* AccountLock.hold(account, "update"))) {
