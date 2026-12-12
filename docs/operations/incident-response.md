@@ -155,15 +155,17 @@ Read freely. Anything that writes needs the Geschäftsführer's go. Each console
 | Can the server open some accounts' seals? | `keys scan-empty-prf` in the console                                                                                                                                                    |
 | Is there a backup to restore?             | The weekly restore drill: `ssh srv-2 systemctl status studienbuch-restore-drill@fleet-studienbuch-beta`, and its journal                                                                |
 
-**Before reopening after a restore** (valid until roadmap item M5.35 ships): a restore takes back
-every key renewal and device removal made after the backup. A device the student removed since
-then is signed in again, and can read, add and delete entries until it is removed again. The device
-that removed it shows that its key doesn't match, holds back what it writes, and can't open entries
-a new notebook key protects. Before reopening, list the affected accounts if the database from
-before the restore still exists (accounts whose newest `account_key.generation` is higher there),
-and tell those students: remove the device again from another device, then on the device that
-removed it the first time, reinstall the app (web: clear the site's data) and unlock with the
-Notfallkarte or a passkey. Entries that device hadn't sent are lost.
+**Before reopening after a restore:** a restore takes back key renewals and device removals made
+after the backup until a device that saw them reconnects and sends them again (ADR 0046). Until
+then the removed device is signed in again and can read, add and delete entries. For 35 days the
+app asks students to confirm their devices before an automatic key renewal. Tell students who
+removed a device since the backup to open the app on a device they kept. A device the restore left
+on another key chain says so; it needs a reinstall and an unlock. A restore to a backup older than
+35 days brings none of this back: list the affected accounts if the database from before the
+restore still exists (accounts whose newest `account_key.generation` is higher there), and tell
+those students to remove the device again from another device, then reinstall the app on the
+device that removed it the first time (web: clear the site's data) and unlock with the Notfallkarte
+or a passkey. Entries that device hadn't sent are lost.
 
 Studienbuch's logs carry ids, tags and counts, never content (AGENTS.md, "Leaking plaintext").
 A log line with a name, an address or a row's content in it is itself a breach: record it.
@@ -218,10 +220,11 @@ Each lever writes to production and needs the Geschäftsführer's go.
     still happen.
 - **Rotate `AUTH_SECRET`** only when the secret itself may have leaked. It ends every session,
   because every bearer token carries its signature: each device signs in again, and codes already
-  mailed stop working. The old secret keeps one job for 90 days: it still tells a device whose
-  account was deleted, or that a student removed, to wipe itself when it comes back. Rotate in this
-  order, so that no deploy runs the new secret without the old one, and none names a SOPS key that
-  doesn't exist yet:
+  mailed stop working. The old secret keeps two jobs for 90 days: it still tells a device whose
+  account was deleted, or that a student removed, to wipe itself when it comes back, and it still
+  checks the receipts of key renewals that devices send again after a restore, which they keep 35
+  days (ADR 0046). Rotate in this order, so that no deploy runs the new secret without the old one,
+  and none names a SOPS key that doesn't exist yet:
   1. In fleet's SOPS under `projects/studienbuch/<stage>/`, add `auth-secret-previous` with the
      current secret. Run `just sync-secrets` and merge the fleet pull request.
   2. In a pull request, set the stage's `previousAuthSecretUntil` in `deploy/environments.ts` to
