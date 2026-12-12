@@ -77,6 +77,34 @@ export const sync_space_key = sqliteTable(
 );
 
 /**
+ * The key boxes that delivered each epoch key: the box's signature as its row's JSON holds it, and
+ * the key it delivered. A key seals and goes into a renewal's history only while one of its boxes
+ * is listed (`Keyring.currentKey`). The key column makes a key an older build replaced, which
+ * writes no rows here, count for none of the old key's boxes.
+ */
+export const sync_key_box = sqliteTable(
+  "sync_key_box",
+  {
+    space: text().notNull(),
+    key_epoch: integer().notNull(),
+    signature: text().notNull(),
+    key: blob({ mode: "buffer" }).notNull(),
+  },
+  (row) => [primaryKey({ columns: [row.space, row.key_epoch, row.signature] })],
+);
+
+/**
+ * The renewals of the account's root key the server took, as it answered them with its receipt, by
+ * the generation each made, for 35 days after `kept_at`. After a restore of the server took one
+ * back, the device sends it again (`SyncClient.toResend`).
+ */
+export const sync_key_operation = sqliteTable("sync_key_operation", {
+  generation: integer().primaryKey(),
+  operation: text().notNull(),
+  kept_at: integer().notNull(),
+});
+
+/**
  * Every encrypted row the device holds. An opened one names its table, so its base row can be
  * found again. A parked one keeps its envelope and ciphertext until its key arrives or an update
  * knows its format.
