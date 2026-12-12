@@ -6,7 +6,7 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
@@ -204,22 +204,45 @@ function DiagnosticsRow({ accountId }: { readonly accountId: string }) {
   );
 }
 
-/** Whether the notebook opens without this device, with the way to Notizbuch-Schlüssel. */
+/**
+ * Whether the notebook opens without this device, with the way to Notizbuch-Schlüssel. The phones'
+ * tab bar builds every tab at start, and the check derives the account's keys, so it starts only
+ * once Profil is in front rather than beside the first screen.
+ */
 function NotebookKeyRow({ accountId }: { readonly accountId: string }) {
-  const router = useRouter();
-  const summary = useAtomValue(KeysState.summary(accountId));
+  const shown = useIsFocused();
 
   // Present from the first render, so a screen reader reads the result that replaces "Wird geprüft".
   return (
     <View accessibilityLiveRegion="polite">
-      <SettingsRow
-        icon="key"
-        tint="green"
-        seed={0}
-        {...keyRow(summary)}
-        onPress={() => router.push("/notizbuch-schluessel")}
-      />
+      {shown ? (
+        <CheckedKeyRow accountId={accountId} />
+      ) : (
+        <KeyRowOf summary={AsyncResult.initial()} />
+      )}
     </View>
+  );
+}
+
+function CheckedKeyRow({ accountId }: { readonly accountId: string }) {
+  return <KeyRowOf summary={useAtomValue(KeysState.summary(accountId))} />;
+}
+
+function KeyRowOf({
+  summary,
+}: {
+  readonly summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>;
+}) {
+  const router = useRouter();
+
+  return (
+    <SettingsRow
+      icon="key"
+      tint="green"
+      seed={0}
+      {...keyRow(summary)}
+      onPress={() => router.push("/notizbuch-schluessel")}
+    />
   );
 }
 

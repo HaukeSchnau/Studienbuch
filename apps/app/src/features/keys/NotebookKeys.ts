@@ -48,6 +48,11 @@ export class Keyring extends Context.Service<
       records: ReadonlyArray<AccountKey.Record>,
     ) => Effect.Effect<void, Ports.SecretsUnavailable | E2ee.Untrusted>;
     /**
+     * The keys of the root key the device holds at `generation`, which the engine derives once and
+     * keeps (`SyncClient.accountKeys`), or `None` while it holds none or keeps another generation.
+     */
+    readonly held: (generation: number) => Effect.Effect<Option.Option<AccountKey.Keys>>;
+    /**
      * Unlocks with the renewed root key in the device's own seal, if it reaches `generation`
      * (`SyncClient.renewTo`), and answers whether it did.
      */
@@ -74,6 +79,7 @@ export const keyring = Layer.effect(Keyring)(
     Keyring.of({
       unlock: (keys, records) =>
         sync.unlock(keys, records).pipe(Effect.catchTags({ SqlError: Effect.die })),
+      held: sync.accountKeys,
       renewTo: (generation) =>
         sync.renewTo(generation).pipe(Effect.catchTags({ SqlError: Effect.die })),
       rekey: (keys, record) =>
@@ -216,6 +222,29 @@ const wrap = Effect.fn("NotebookKeys.wrap")(function* (
 const firstRecord = (keys: AccountKey.Keys) => Effect.orDie(AccountKey.record(keys, "first"));
 
 /**
+ * What `rootKey` derives for `account` at `generation`: the engine's keys when they are of the same
+ * root key, account and generation, as on every start. Deriving computes two public keys, long
+ * enough to hold up a phone's screen, so the device does it once.
+ */
+const keysOf = Effect.fn("NotebookKeys.keysOf")(function* (
+  rootKey: Redacted.Redacted<Uint8Array>,
+  account: string,
+  generation: number,
+) {
+  const held = Option.filter(
+    yield* (yield* Keyring).held(generation),
+    (keys) =>
+      keys.accountId === account &&
+      keys.generation === generation &&
+      sameBytes(Redacted.value(keys.rootKey), Redacted.value(rootKey)),
+  );
+
+  return Option.isSome(held)
+    ? held.value
+    : yield* Effect.orDie(AccountKey.derive(rootKey, account, generation));
+});
+
+/**
  * The keys of the newest record, if this device's root key derives them for the signed-in account.
  * A device whose key the newest generation doesn't match never writes under it.
  */
@@ -228,7 +257,7 @@ const ownKeys = Effect.fn("NotebookKeys.ownKeys")(function* (
 
   if (newest === undefined || newest.accountId !== account) return Option.none<AccountKey.Keys>();
 
-  const keys = yield* Effect.orDie(AccountKey.derive(rootKey, account, newest.generation));
+  const keys = yield* keysOf(rootKey, account, newest.generation);
 
   return AccountKey.matches(keys, newest) ? Option.some(keys) : Option.none();
 });
