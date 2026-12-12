@@ -35,8 +35,9 @@ deleted. Note the day of its Textform.
 
 From the commit on:
 
-- The school's codes answer "nicht verfügbar", as a revoked code does, also in a sign-up under
-  way. `access admit` refuses the school.
+- The school's codes are refused as a revoked code is, also in a sign-up under way. A student sees
+  the sentence for a refused code, on the welcome screen or in the sign-up, and neither names the
+  school exit. `access admit` refuses the school.
 - Every device of its students learns the day at its next sync.
 - Everything else keeps working, the import included.
 

@@ -83,7 +83,7 @@ const recordExit = Effect.fn("SchoolCommand.recordExit")(
     yield* Console.log(
       [
         `${moved ? "Changed" : "Recorded"} ${school}'s exit: Studienbuch ${data} on ${options.endsOn}.`,
-        `Its codes answer "nicht verfügbar" from now on, and its students' devices hold the day at their next sync. school exit cancel takes it back.`,
+        `Its codes are refused from now on as a revoked code is, also in a sign-up under way, and its students' devices hold the day at their next sync. school exit cancel takes it back.`,
       ].join("\n"),
     );
   },

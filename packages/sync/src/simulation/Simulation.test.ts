@@ -388,7 +388,7 @@ const cases = {
     ],
     reaches: [
       "reconcile b sent 1 renewals again: taken, a renewal is due, keys missing, no renewal",
-      "reconcile a unlocked, renewed to generation 2",
+      "reconcile a unlocked, no fresh sign-in after a restore, no renewal, confirmed: renewed to generation 2",
     ],
   },
   // The notebook has a key when b renews, and a restore takes the renewal back. b holds the key of
