@@ -35,10 +35,29 @@ it.effect("the keyring opens with the root key only, never with a pending one", 
   }).pipe(Effect.provide(services)),
 );
 
+/** Lists a key box of `nb-lena` by its row id and signature, at `version`, as a pull leaves it. */
+const listBox = (id: string, signature: string, version: number) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`
+      insert into base_row (space, tbl, id, version, data)
+      values ('nb-lena', '_key', ${id}, ${version}, json_object('signature', ${signature}))
+      on conflict (space, tbl, id) do update set version = excluded.version, data = excluded.data
+    `,
+  );
+
+const epochKey = (epoch: number, fill: number) => ({
+  epoch,
+  key: Redacted.make(new Uint8Array(32).fill(fill)),
+});
+
+const firstByte = (key: Option.Option<Redacted.Redacted<Uint8Array>>) =>
+  Option.map(key, (each) => Redacted.value(each)[0]);
+
 // A renewal opens the next key epoch of every sealed space in the same commit, and a device that
 // recovers only the new root key must read the history from that box.
 it.effect(
-  "a renewal's boxes open each sealed space's next epoch with every older key, once all are here",
+  "a renewal's boxes open each sealed space's next epoch with every older key, once all are current",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -50,23 +69,23 @@ it.effect(
       );
 
       const next = { keys, record: yield* AccountKey.record(keys, "first") };
-      const older = [new Uint8Array(32).fill(1), new Uint8Array(32).fill(2)];
 
       yield* sql`
         insert into sync_space (id, kind, role, version, key_epoch)
         values ('nb-lena', 'notebook', 'owner', 3, 1), ('igs', 'school', 'reader', 3, null)
       `;
-      yield* sql`
-        insert into sync_space_key (space, key_epoch, key, made_here) values ('nb-lena', 0, ${older[0]}, 0)
-      `;
+      yield* Keyring.storeKeys("nb-lena", [epochKey(0, 1)], "box-0");
+      yield* listBox("0:lena", "box-0", 1);
 
       const missing = yield* Keyring.rekey(next);
 
-      yield* sql`
-        insert into sync_space_key (space, key_epoch, key, made_here) values ('nb-lena', 1, ${older[1]}, 0)
-      `;
+      // The box of epoch 1 carries epoch 0 too, and the server lists only it from here on.
+      yield* Keyring.storeKeys("nb-lena", [epochKey(1, 2), epochKey(0, 1)], "box-1");
+      const unlisted = yield* Keyring.rekey(next);
+      yield* listBox("1:lena", "box-1", 2);
 
-      const boxes = Option.getOrElse(yield* Keyring.rekey(next), () => []);
+      const renewal = yield* Keyring.rekey(next);
+      const boxes = Option.match(renewal, { onNone: () => [], onSome: (each) => each.boxes });
 
       const opened = yield* Effect.forEach(
         boxes,
@@ -74,16 +93,108 @@ it.effect(
         { concurrency: 1 },
       );
 
+      const actual = {
+        missing: Option.isNone(missing),
+        unlisted: Option.isNone(unlisted),
+        spaces: boxes.map((box) => `${box.space} ${box.keyEpoch}`),
+        epochs: opened.map((epochKeys) => epochKeys.map(({ epoch }) => epoch)),
+        older: opened.map((epochKeys) =>
+          epochKeys.slice(1).map(({ key }) => [...Redacted.value(key)][0]),
+        ),
+        basis: Option.map(renewal, (each) => each.basis),
+      };
+
+      const expected: typeof actual = {
+        missing: true,
+        unlisted: true,
+        spaces: ["nb-lena 2"],
+        epochs: [[2, 1, 0]],
+        older: [[2, 1]],
+        basis: Option.some([{ space: "nb-lena", epoch: 1, signature: "box-1" }]),
+      };
+
+      assert.deepStrictEqual(actual, expected);
+    }).pipe(Effect.provide(services)),
+);
+
+// After a restore of the server, a key whose box it took back may share its epoch with another key
+// it lists now (M5.35 seed 38). Only the key of a listed box seals.
+it.effect("a key is current only while the server lists, past a snapshot, a box that gave it", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const current = Effect.map(Keyring.currentKey("nb-lena", 1), firstByte);
+
+    yield* sql`
+      insert into sync_space (id, kind, role, version, key_epoch)
+      values ('nb-lena', 'notebook', 'owner', 3, 1)
+    `;
+    yield* Keyring.storeKeys("nb-lena", [epochKey(1, 7)], "lost");
+    yield* listBox("1:lena", "lost", 3);
+    const listed = yield* current;
+
+    // A restore's snapshot begins: the box sits at version 0 until the snapshot sends it again.
+    yield* sql`update base_row set version = 0 where space = 'nb-lena'`;
+    const midSnapshot = yield* current;
+
+    // The restored server never had it, and lists another box under the same id.
+    yield* listBox("1:lena", "other", 4);
+    const replaced = yield* current;
+
+    // A server that lists the box again makes the key current again.
+    yield* listBox("1:lena", "lost", 5);
+    const relisted = yield* current;
+
+    // A box that gives another key for the epoch replaces it: the old box says nothing about it.
+    yield* Keyring.storeKeys("nb-lena", [epochKey(1, 8)], "other");
+    const otherKey = yield* current;
+    yield* listBox("1:lena", "other", 6);
+
+    assert.deepStrictEqual(
+      {
+        listed,
+        midSnapshot,
+        replaced,
+        relisted,
+        otherKey,
+        theirs: yield* current,
+        missing: yield* Keyring.keyMissing,
+        held: firstByte(yield* Keyring.spaceKey("nb-lena", 1)),
+      },
+      {
+        listed: Option.some(7),
+        midSnapshot: Option.none(),
+        replaced: Option.none(),
+        relisted: Option.some(7),
+        otherKey: Option.none(),
+        theirs: Option.some(8),
+        missing: false,
+        held: Option.some(8),
+      },
+    );
+  }).pipe(Effect.provide(services)),
+);
+
+// After a restore took a renewal back, the device that renewed may have to send it again.
+it.effect(
+  "kept renewals go out again oldest first, past the server's generation, for 35 days",
+  () =>
+    Effect.gen(function* () {
+      const operation = (generation: number) => ({ generation, operation: { generation } });
+      const day = 86_400_000;
+
+      yield* Keyring.keep([operation(2), operation(1)], 0);
+      yield* Keyring.keep([operation(3)], 20 * day);
+      const all = yield* Keyring.toResend(0);
+      const pastOne = yield* Keyring.toResend(1);
+      yield* Keyring.keep([operation(1)], 36 * day);
+
       assert.deepStrictEqual(
         {
-          missing: Option.isNone(missing),
-          spaces: boxes.map((box) => `${box.space} ${box.keyEpoch}`),
-          epochs: opened.map((epochKeys) => epochKeys.map(({ epoch }) => epoch)),
-          older: opened.map((epochKeys) =>
-            epochKeys.slice(1).map(({ key }) => [...Redacted.value(key)][0]),
-          ),
+          all: all.map((each) => each.generation),
+          pastOne: pastOne.map((each) => each.operation),
+          later: (yield* Keyring.toResend(0)).map((each) => each.generation),
         },
-        { missing: true, spaces: ["nb-lena 2"], epochs: [[2, 1, 0]], older: [[2, 1]] },
+        { all: [1, 2, 3], pastOne: [{ generation: 2 }, { generation: 3 }], later: [3] },
       );
     }).pipe(Effect.provide(services)),
 );

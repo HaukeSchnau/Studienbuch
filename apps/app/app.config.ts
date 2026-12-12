@@ -10,7 +10,7 @@ const projectId = "76a4b2c7-e6dc-40fa-808e-27c1b574d342";
 const identity = "dev.schnau.studienbuch";
 
 // The store builds (`@calder-ci/std/Expo` in .calder/ci.ts) stamp a build number into each one. The
-// version comes from package.json, which fingerprint.config.js hashes as well.
+// version comes from package.json. The native fingerprint leaves out both (fingerprint.config.js).
 const { IOS_BUILD_NUMBER, ANDROID_VERSION_CODE } = process.env;
 
 // A native build's server (AGENTS.md, "Baking in an origin"), which its JavaScript updates come

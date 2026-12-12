@@ -70,10 +70,14 @@ const record = Effect.fn("RetentionSweep.record")(function* (
   const on = CivilTime.format(today);
   const at = DateTime.toDateUtc(now);
 
+  // A sweep that waited for a school's exit to delete the school records nothing that names it.
   yield* sql`
     insert into retention_sweep
       (school_id, swept_on, swept_at, lessons, checkpoint, versions, failure)
-    values (${school}, ${on}::date, ${at}, ${lessons}, ${checkpoint}, ${versions}, ${failure})
+    select ${school}, ${on}::date, ${at}, ${lessons}, ${checkpoint}, ${versions}, ${failure}
+    where not exists (
+      select 1 from school_exit where school_id = ${school} and deleting_since is not null
+    )
     on conflict (school_id) do update set swept_on = excluded.swept_on,
       swept_at = excluded.swept_at, lessons = excluded.lessons, checkpoint = excluded.checkpoint,
       versions = excluded.versions, failure = excluded.failure

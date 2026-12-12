@@ -53,8 +53,8 @@ export interface Screen {
  * from the week it opens on, so the screen doesn't change as it appears. A week before that one
  * reads from its own Monday, and while it does, the hero stays and the card waits.
  */
-export const screen = Atom.family((accountId: string) =>
-  Atom.family((requested: string) =>
+export const screen = Atom.family(
+  ({ accountId, requested }: { readonly accountId: string; readonly requested: string }) =>
     Atom.make((get): Option.Option<Screen> => {
       const current = get(HomeworkState.screen(accountId));
       const now = get(DeviceStatus.now(accountId));
@@ -71,13 +71,13 @@ export const screen = Atom.family((accountId: string) =>
 
       const opening = Timetable.schoolWeek(today);
       const monday = Option.getOrElse(CivilTime.mondayOf(requested), () => opening);
-      const opened = get(TimetableState.reading(accountId)(CivilTime.format(opening)));
+      const opened = get(TimetableState.reading({ accountId, from: CivilTime.format(opening) }));
 
       if (AsyncResult.isInitial(opened)) return Option.none();
 
       const timetable =
         CivilTime.order(monday, opening) < 0
-          ? get(TimetableState.reading(accountId)(CivilTime.format(monday)))
+          ? get(TimetableState.reading({ accountId, from: CivilTime.format(monday) }))
           : opened;
 
       const card = AsyncResult.isInitial(timetable)
@@ -131,5 +131,4 @@ export const screen = Atom.family((accountId: string) =>
         card,
       });
     }),
-  ),
 );

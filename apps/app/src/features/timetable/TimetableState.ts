@@ -177,8 +177,9 @@ export const query = SyncQuery.read({
 });
 
 /** The account's timetable from a date on, such as `2026-11-16`. `None` without a notebook. */
-export const reading = Atom.family((accountId: string) =>
-  SyncQuery.family(runtime(accountId), query),
+export const reading = Atom.family(
+  ({ accountId, from }: { readonly accountId: string; readonly from: string }) =>
+    SyncQuery.family(runtime(accountId), query)(from),
 );
 
 /** One lesson the device holds, with the timetable from its day on. */
@@ -216,6 +217,7 @@ export const lessonQuery = SyncQuery.read({
 });
 
 /** The account's lesson by its id, as the lesson sheet shows it. */
-export const lesson = Atom.family((accountId: string) =>
-  SyncQuery.family(runtime(accountId), lessonQuery),
+export const lesson = Atom.family(
+  ({ accountId, id }: { readonly accountId: string; readonly id: string }) =>
+    SyncQuery.family(runtime(accountId), lessonQuery)(id),
 );

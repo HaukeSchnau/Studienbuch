@@ -139,3 +139,15 @@ export const listen = Effect.gen(function* () {
 
   return Stream.fromPubSub(ids);
 });
+
+/**
+ * Tells every listening process of sessions a deletion ended elsewhere, such as a school's exit run
+ * from the console, so their connections close at once, as after `end`. Call it after the commit.
+ */
+export const notify = Effect.fn("Sessions.notify")(function* (ids: ReadonlyArray<string>) {
+  const sql = yield* SqlClient.SqlClient;
+
+  if (ids.length === 0) return;
+
+  yield* sql`select pg_notify(${channel}, id) from unnest(${ids}::text[]) as id`;
+});
