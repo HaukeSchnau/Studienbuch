@@ -27,6 +27,13 @@ export const order: Order.Order<Listed> = Order.combineAll([
   Order.mapInput(Order.String, (homework: Listed) => homework.id),
 ]);
 
+/**
+ * Text that sorts as `order` does. Comparing two dates costs about a microsecond, which a year of
+ * homework, sorted again on every change, turned into a quarter of a second on a slow phone.
+ */
+export const orderKey = (homework: Listed): string =>
+  `${homework.doneOn === undefined ? 0 : 1}${CivilDate.format(homework.dueOn)}${homework.id}`;
+
 /** Open and past its due date, but not on the due date itself. The list shows its date in red. */
 export const isOverdue = (homework: Listed, today: CivilTime.PlainDate): boolean =>
   homework.doneOn === undefined && CivilDate.order(homework.dueOn, today) < 0;
@@ -40,11 +47,19 @@ export const isDimmed = (homework: Listed, today: CivilTime.PlainDate): boolean 
  * ticked by mistake stays in reach to undo, however late it was ticked (D72).
  */
 export const isInReach = (homework: Listed, today: CivilTime.PlainDate): boolean =>
-  homework.doneOn === undefined ||
-  Order.isLessThanOrEqualTo(CivilDate.order)(
-    today,
-    CivilDate.addDays(Order.max(CivilDate.order)(homework.dueOn, homework.doneOn), 7),
-  );
+  inReachOn(today)(homework);
+
+/** `isInReach` for many homework on one day, which works out the week back once. */
+export const inReachOn = (today: CivilTime.PlainDate): ((homework: Listed) => boolean) => {
+  const from = CivilDate.addDays(today, -7);
+
+  return (homework) =>
+    homework.doneOn === undefined ||
+    Order.isGreaterThanOrEqualTo(CivilDate.order)(
+      Order.max(CivilDate.order)(homework.dueOn, homework.doneOn),
+      from,
+    );
+};
 
 /**
  * The due dates the form offers: today to 365 days ahead. No mutator checks them, because a

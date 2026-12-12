@@ -1,0 +1,150 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "c01da3a7-273a-4f27-bd11-f0f4449d65cb",
+  "prevIds": ["2995007b-4ffb-4674-8a5a-c460ea478e21"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "ended_session"],
+      "writes": [
+        "s|tbl|public.ended_session",
+        "n|tbl|public.ended_session",
+        "e|tbl|public.ended_session",
+        "n|rel|public.ended_session",
+        "n|type|public.ended_session",
+        "n|rel|public.ended_session_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "ended_session", "ended_session_account_id_idx"],
+      "writes": [
+        "s|idx|public.ended_session_account_id_idx",
+        "n|idx|public.ended_session_account_id_idx",
+        "e|idx|public.ended_session_account_id_idx",
+        "n|rel|public.ended_session_account_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.ended_session",
+        "n|sch|public",
+        "n|col|public.ended_session.account_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "ended_session"],
+      "writes": [
+        "s|fk|public.ended_session.ended_session_account_id_auth_user_id_fkey",
+        "n|fk|public.ended_session.ended_session_account_id_auth_user_id_fkey",
+        "e|fk|public.ended_session.ended_session_account_id_auth_user_id_fkey",
+        "n|con|public.ended_session.ended_session_account_id_auth_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.ended_session",
+        "n|sch|public",
+        "n|tbl|public.auth_user",
+        "n|sch|public",
+        "n|col|public.ended_session.account_id",
+        "n|col|public.auth_user.id",
+        "e|uniqueness|public.auth_user.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "ended_session",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ended_session",
+        "name": "token_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ended_session",
+        "name": "account_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ended_session",
+        "name": "ended_session_account_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "account_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ended_session",
+        "name": "ended_session_account_id_auth_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["account_id"],
+        "schemaTo": "public",
+        "tableTo": "auth_user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ended_session",
+        "name": "ended_session_pkey",
+        "columns": ["token_hash"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

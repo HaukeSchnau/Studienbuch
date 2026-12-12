@@ -47,21 +47,18 @@ describe("HomeworkItem", () => {
   });
 
   it("lists every open homework by due date, then every done one by when it was ticked, the latest first", () => {
-    const { open, done } = HomeworkItem.list(
-      [
-        homework("done-in-september", "2026-09-10", "2026-09-09"),
-        homework("next-week", "2026-11-04"),
-        homework("done-yesterday", "2026-10-30", "2026-10-27"),
-        homework("forgotten", "2026-10-01"),
-        homework("b-same-day", "2026-10-29"),
-        homework("a-same-day", "2026-10-29"),
-        homework("done-last-week", "2026-10-21", "2026-10-21"),
-        // Ticked today though long overdue, and ticked last week though due next month.
-        homework("late-done-today", "2026-10-01", "2026-10-28"),
-        homework("early-done-last-week", "2026-11-20", "2026-10-21"),
-      ],
-      today,
-    );
+    const { open, done } = HomeworkItem.list([
+      homework("done-in-september", "2026-09-10", "2026-09-09"),
+      homework("next-week", "2026-11-04"),
+      homework("done-yesterday", "2026-10-30", "2026-10-27"),
+      homework("forgotten", "2026-10-01"),
+      homework("b-same-day", "2026-10-29"),
+      homework("a-same-day", "2026-10-29"),
+      homework("done-last-week", "2026-10-21", "2026-10-21"),
+      // Ticked today though long overdue, and ticked last week though due next month.
+      homework("late-done-today", "2026-10-01", "2026-10-28"),
+      homework("early-done-last-week", "2026-11-20", "2026-10-21"),
+    ]);
 
     expect(open.map((item) => item.id)).toEqual([
       "forgotten",

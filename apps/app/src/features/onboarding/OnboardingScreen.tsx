@@ -11,6 +11,7 @@ import {
   type Term,
 } from "@stu/core";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
+import { AuthBackdrop } from "@stu/ui/AuthBackdrop";
 import { AuthHeading } from "@stu/ui/AuthHeading";
 import { Button } from "@stu/ui/Button";
 import { Field } from "@stu/ui/Field";
@@ -21,6 +22,8 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
+import { StatusBar } from "expo-status-bar";
+import { useEffect, useState } from "react";
 import { Keyboard, StyleSheet, View } from "react-native";
 
 import { AuthShell } from "../../ui/AuthShell.tsx";
@@ -29,7 +32,7 @@ import { Form, Lead, ProblemBox } from "../account/AccountForm.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
-import { CardStep } from "./CardStep.tsx";
+import { CardStep, type CardStepProps } from "./CardStep.tsx";
 import { CourseTiles, LeftOutNotes } from "./Choices.tsx";
 import { Onboarding } from "./Onboarding.ts";
 import { OnboardingState } from "./OnboardingState.ts";
@@ -47,25 +50,74 @@ export interface OnboardingScreenProps {
  */
 export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) {
   const draft = useAtomValue(OnboardingState.draft(accountId));
+  // Whether the account holds a card, which the card step asks; read here, so one wait covers it.
+  const summary = useAtomValue(KeysState.summary(accountId));
+
+  const steps =
+    reading._tag === "Ready" && AsyncResult.isSuccess(draft)
+      ? Option.some({
+          snapshot: reading.snapshot,
+          start: Onboarding.next(reading),
+          draft: OnboardingState.draftFor(draft.value, reading.snapshot),
+        })
+      : Option.none();
+
+  const asksForCard = Option.exists(steps, ({ snapshot, draft }) =>
+    Onboarding.asksForCard(snapshot, draft.card !== undefined),
+  );
+
+  const waiting = Option.isNone(steps) || (asksForCard && AsyncResult.isInitial(summary));
+  const waitedLong = useWaitedLong(waiting);
+
+  if (waiting && !waitedLong) {
+    return (
+      <AuthBackdrop>
+        <StatusBar style="auto" />
+      </AuthBackdrop>
+    );
+  }
 
   return (
     <AuthShell>
-      {reading._tag !== "Ready" || !AsyncResult.isSuccess(draft) ? (
-        <Waiting />
-      ) : (
-        <Steps
-          flow={firstStart}
-          accountId={accountId}
-          snapshot={reading.snapshot}
-          start={Onboarding.next(reading)}
-          draft={OnboardingState.draftFor(draft.value, reading.snapshot)}
-        />
-      )}
+      {Option.match(steps, {
+        onNone: () => <Waiting />,
+        onSome: (ready) =>
+          !asksForCard ? (
+            <Choices flow={firstStart} accountId={accountId} {...ready} />
+          ) : AsyncResult.isInitial(summary) ? (
+            <Waiting school={false} />
+          ) : (
+            <CardFirst accountId={accountId} summary={summary} {...ready} />
+          ),
+      })}
       <View style={styles.signOut}>
         <SignOutButton />
       </View>
     </AuthShell>
   );
+}
+
+// A wait shows only the backdrop this long. Most waits end sooner, so the step arrives as the first
+// card rather than a short one that re-centres and moves "Abmelden" under a press. Long enough for
+// this device's own database, short enough not to look stuck.
+const patience = 400;
+
+/** Whether `waiting` has lasted {@link patience} ms. It starts over with each wait. */
+export function useWaitedLong(waiting: boolean) {
+  const [long, setLong] = useState(false);
+
+  useEffect(() => {
+    if (!waiting) return;
+
+    const timer = setTimeout(() => setLong(true), patience);
+
+    return () => {
+      clearTimeout(timer);
+      setLong(false);
+    };
+  }, [waiting]);
+
+  return waiting && long;
 }
 
 /**
@@ -109,26 +161,18 @@ export interface StepsProps {
 }
 
 /**
- * The Notfallkarte first, unless the student passed it on this device (`Onboarding.asksForCard`).
- * A card a restore loses after that shows in Profil, as it would after the first start.
+ * The Notfallkarte first, while the account holds none and the student didn't pass it on this device
+ * (`Onboarding.asksForCard`), then the choices. A card a restore loses after that shows in Profil,
+ * as it would after the first start.
  */
-function Steps(props: StepsProps) {
-  return Onboarding.asksForCard(props.snapshot, props.draft.card !== undefined) ? (
-    <CardFirst {...props} />
-  ) : (
-    <Choices {...props} />
-  );
-}
-
-/** The card step while the account holds no card, then the choices. */
-function CardFirst(props: StepsProps) {
-  const summary = useAtomValue(KeysState.summary(props.accountId));
+function CardFirst({
+  summary,
+  ...props
+}: Omit<StepsProps, "flow"> & { readonly summary: CardStepProps["summary"] }) {
   const save = useAtomSet(OnboardingState.draft(props.accountId));
 
-  if (AsyncResult.isInitial(summary)) return <Waiting school={false} />;
-
   return Option.exists(AsyncResult.value(summary), NotebookKeys.holdsCard) ? (
-    <Choices {...props} />
+    <Choices flow={firstStart} {...props} />
   ) : (
     <CardStep
       accountId={props.accountId}

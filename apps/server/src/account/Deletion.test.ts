@@ -6,6 +6,7 @@ import { Access } from "@stu/api/Access";
 import { Accounts } from "@stu/api/Accounts";
 import { Dev } from "@stu/api/Dev";
 import { Keys } from "@stu/api/Keys";
+import { School } from "@stu/core";
 import { AccountKey, Wrapper } from "@stu/e2ee";
 import { TestCrypto } from "@stu/e2ee/testing";
 import { Ports } from "@stu/sync/server";
@@ -15,6 +16,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Base64 from "effect/encoding/Base64";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -22,6 +24,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Headers from "effect/http/Headers";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as Layer from "effect/Layer";
@@ -36,7 +39,9 @@ import { Auth } from "../auth/Auth.ts";
 import { Containment } from "./Containment.ts";
 import { AuthTesting } from "../auth/AuthTesting.ts";
 import { CardLogins } from "../auth/CardLogins.ts";
+import { Lockouts } from "../auth/Lockouts.ts";
 import { Deletion } from "./Deletion.ts";
+import { InstructedDeletion } from "./InstructedDeletion.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { Seed } from "../demo/Seed.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
@@ -139,6 +144,19 @@ const rpc = Effect.gen(function* () {
 
 const bearer = (token: string) => ({ headers: { authorization: `Bearer ${token}` } });
 
+const encoder = new TextEncoder();
+
+/** `token` with the server's signature, as a bearer token carries it. */
+const signed = (token: string) =>
+  Effect.promise(() =>
+    crypto.subtle
+      .importKey("raw", encoder.encode(authSecret), { name: "HMAC", hash: "SHA-256" }, false, [
+        "sign",
+      ])
+      .then((key) => crypto.subtle.sign("HMAC", key, encoder.encode(token)))
+      .then((signature) => `${token}.${Base64.encode(new Uint8Array(signature))}`),
+  );
+
 /** The session token in a signed bearer, as `auth_session` keeps it. */
 const rawOf = (signed: string) => decodeURIComponent(signed).split(".")[0] ?? "";
 
@@ -227,6 +245,55 @@ const lenaEverywhere = Effect.gen(function* () {
 
   return { phone: phone.token, laptop: laptop.token };
 });
+
+/** A Notfallkarte's login, 32 bytes of `byte`, as a device sends it. */
+const loginOf = (byte: number) => Base64Url.encode(new Uint8Array(32).fill(byte));
+
+/** Signs up or in at the auth route's `path` with the Notfallkarte of `byte`s, as a device does. */
+const withCard = (path: string, byte: number, headers: Readonly<Record<string, string>> = {}) =>
+  Effect.flatMap(HttpClient.HttpClient, (http) =>
+    http.execute(
+      HttpClientRequest.post(`${Accounts.path}${path}`, {
+        headers: { origin: publicUrl, ...headers },
+      }).pipe(HttpClientRequest.bodyJsonUnsafe({ login: loginOf(byte) })),
+    ),
+  );
+
+const tokenOf = (response: HttpClientResponse.HttpClientResponse) =>
+  Option.getOrElse(Headers.get(response.headers, "set-auth-token"), () => "no token");
+
+/**
+ * An account at the demo school without an address, signed up with the Notfallkarte of `byte`s:
+ * its id, placeholder address, notebook and the signing-up device's bearer token.
+ */
+const cardAccount = (byte: number) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const client = yield* rpc;
+    const { token: reservation } = yield* client["Access.redeem"]({ code: Dev.demoSchoolCode });
+
+    const token = tokenOf(
+      yield* withCard(Accounts.cardSignUpPath, byte, { [Access.reservationHeader]: reservation }),
+    );
+
+    const [account] = yield* sql<{
+      readonly id: string;
+      readonly email: string;
+      readonly notebook: string;
+    }>`
+      select u.id, u.email, a.notebook_id as notebook
+      from auth_session s join auth_user u on u.id = s."userId"
+      join school_access a on a.account_id = u.id
+      where s.token = ${rawOf(token)}
+    `;
+
+    return {
+      id: account?.id ?? "missing",
+      email: account?.email ?? "missing",
+      notebook: account?.notebook ?? "missing",
+      token,
+    };
+  });
 
 /** Ages the session behind `token` past `Keys.freshSignInMinutes`. */
 const ageSession = (token: string) =>
@@ -520,6 +587,85 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
       }),
     );
 
+    // A school has a locked student's account deleted (`accounts delete`). The devices the lock
+    // signed out keep their copy while it stands, an unlock too, and wipe themselves after. Nobody
+    // else learns of it: an id, a card or an unsigned token answers as for an account that never
+    // existed (legal thread, 12.12.).
+    it.effect(
+      "a device a lock signed out wipes itself once the school has the account deleted",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const client = yield* rpc;
+          const paul = yield* cardAccount(11);
+          const laptop = tokenOf(yield* withCard(Accounts.cardSignInPath, 11));
+
+          const [school] = yield* sql<{ readonly id: string }>`
+          select school_id as id from school_access where account_id = ${paul.id}
+        `;
+
+          const endedBy = (token: string) =>
+            client["AccountDeletion.endedBy"](undefined, bearer(token));
+
+          const devices = Effect.all(
+            {
+              phone: endedBy(paul.token),
+              laptop: endedBy(laptop),
+              // As the release before `endedBy` asks.
+              deleted: client["AccountDeletion.deleted"](undefined, bearer(paul.token)),
+            },
+            { concurrency: 1 },
+          );
+
+          /** What someone hears who holds the card of `byte`s, the account `id` or a session's `raw` token. */
+          const stranger = (byte: number, id: string, raw: string) =>
+            Effect.gen(function* () {
+              const signIn = yield* withCard(Accounts.cardSignInPath, byte);
+
+              return {
+                card: { status: signIn.status, body: yield* signIn.json },
+                // Even with the server's own signature, an id is no token.
+                id: yield* endedBy(yield* signed(id)),
+                // A backup holds the raw token, without the signature only the device has.
+                raw: yield* endedBy(raw),
+                forged: yield* endedBy(`${raw}.${btoa("not the server's signature")}`),
+                nobody: yield* client["AccountDeletion.endedBy"](undefined),
+              };
+            });
+
+          yield* Containment.lock(paul.id, "qa1212f-delete");
+          const locked = yield* devices;
+          yield* Lockouts.unlock(paul.id);
+          const unlocked = yield* devices;
+          yield* Containment.lock(paul.id, "qa1212f-delete");
+
+          const deletion = yield* InstructedDeletion.run(
+            paul.id,
+            School.Id.make(school?.id ?? "missing"),
+            {
+              reference: "Schreiben vom 12.12.2026",
+              by: "deletion-test",
+            },
+          );
+
+          expect({
+            locked,
+            unlocked,
+            deletion,
+            deleted: yield* devices,
+            stranger: yield* stranger(11, paul.id, rawOf(paul.token)),
+            after: yield* mentions([paul.id, paul.email, paul.notebook]),
+          }).toEqual({
+            locked: { phone: null, laptop: null, deleted: false },
+            unlocked: { phone: null, laptop: null, deleted: false },
+            deletion: { deleted: true, sessions: 0 },
+            deleted: { phone: "accountDeleted", laptop: "accountDeleted", deleted: true },
+            stranger: yield* stranger(12, "never-signed-up", "a-token-no-session-had"),
+            after: [],
+          });
+        }),
+    );
+
     // A card sign-in holds its login while Better Auth's own pool adds the session, and the
     // account's deletion starts in between. The sign-in finishes, and the deletion ends its session
     // too, with nothing of the account left.
@@ -741,52 +887,22 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
           const sql = yield* SqlClient.SqlClient;
           const client = yield* rpc;
           const outbox = yield* Outbox;
-
-          const { token: reservation } = yield* client["Access.redeem"]({
-            code: Dev.demoSchoolCode,
-          });
-
-          const signedUp = yield* (yield* HttpClient.HttpClient).execute(
-            HttpClientRequest.post(`${Accounts.path}${Accounts.cardSignUpPath}`, {
-              headers: { origin: publicUrl, [Access.reservationHeader]: reservation },
-            }).pipe(
-              HttpClientRequest.bodyJsonUnsafe({
-                login: Base64Url.encode(new Uint8Array(32).fill(7)),
-              }),
-            ),
-          );
-
-          const token = Option.getOrElse(
-            Headers.get(signedUp.headers, "set-auth-token"),
-            () => "no token",
-          );
-
-          const [account] = yield* sql<{
-            readonly id: string;
-            readonly email: string;
-            readonly notebook: string;
-          }>`
-            select u.id, u.email, a.notebook_id as notebook
-            from auth_session s join auth_user u on u.id = s."userId"
-            join school_access a on a.account_id = u.id
-            where s.token = ${token.split(".")[0] ?? ""}
-          `;
-
-          const needles = [account?.id ?? "missing", account?.email ?? "missing"];
+          const account = yield* cardAccount(7);
+          const needles = [account.id, account.email];
 
           yield* sql`
             insert into auth_passkey
               (id, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp", "createdAt")
-            values ('card-passkey', 'key', ${needles[0]}, 'card-credential', 0, 'singleDevice', true, now())
+            values ('card-passkey', 'key', ${account.id}, 'card-credential', 0, 'singleDevice', true, now())
           `;
 
-          const before = yield* mentions([...needles, account?.notebook ?? "missing"]);
-          yield* client["AccountDeletion.delete"](undefined, bearer(token));
+          const before = yield* mentions([...needles, account.notebook]);
+          yield* client["AccountDeletion.delete"](undefined, bearer(account.token));
 
           expect({
-            placeholder: Accounts.isPlaceholder(account?.email ?? ""),
+            placeholder: Accounts.isPlaceholder(account.email),
             before: before.filter((line) => /^auth_(account|passkey|user) /u.test(line)),
-            after: yield* mentions([...needles, account?.notebook ?? "missing"]),
+            after: yield* mentions([...needles, account.notebook]),
             mailed: yield* Queue.size(outbox),
           }).toEqual({
             placeholder: true,

@@ -141,6 +141,11 @@ const kemCall = <A>(operation: () => A) =>
 
 const probeRandomness = new Uint8Array(64);
 
+// A device computes a few public keys per start, too few to pay for the base-point table noble
+// builds on the first (most of a second on Hermes). Without it, noble multiplies in constant time
+// over a small fixed window. Signing and verifying run on WebCrypto and never use the table.
+ed25519.Point.BASE.precompute(1);
+
 // Not every browser's WebCrypto derives a public key from a private one, and exporting the private
 // key to read it would take the key out of WebCrypto, so noble computes it in every suite.
 export const ed25519PublicKey: Signature["publicKey"] = (seed) =>
