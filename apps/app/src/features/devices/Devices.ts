@@ -1,6 +1,6 @@
 import type { Devices as Api } from "@stu/api/Devices";
-import { DeviceName, type Notebook } from "@stu/core";
-import * as DateTime from "effect/DateTime";
+import { CivilTime, DeviceName, type Notebook } from "@stu/core";
+import type * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -25,13 +25,12 @@ export interface Shown {
 /** A device that never wrote its name: one that never opened the notebook, or an older release. */
 export const unnamed = "Anderes Gerät";
 
-/** "heute", "gestern" or the date, in Germany's zone as `Dates` reads it. */
-const lastUse = (at: DateTime.Utc, now: DateTime.Utc) =>
-  Dates.day(at) === Dates.day(now)
-    ? "heute"
-    : Dates.day(at) === Dates.day(DateTime.subtract(now, { days: 1 }))
-      ? "gestern"
-      : `am ${Dates.day(at)}`;
+/** "heute", "gestern" or the date, by calendar day in Germany's zone as `Dates` reads it. */
+const lastUse = (at: DateTime.Utc, now: DateTime.Utc) => {
+  const ago = CivilTime.daysUntil(Dates.date(at), Dates.date(now));
+
+  return ago === 0 ? "heute" : ago === 1 ? "gestern" : `am ${Dates.day(at)}`;
+};
 
 /**
  * The account's devices as "Geräte" shows them: this one first under the name it gives itself
