@@ -10,7 +10,10 @@
       "default": "./src/Arrive.web.tsx"
     },
     "./AuthBackdrop": "./src/AuthBackdrop.tsx",
-    "./AuthCard": "./src/AuthCard.tsx",
+    "./AuthCard": {
+      "react-native": "./src/AuthCard.tsx",
+      "default": "./src/AuthCard.web.tsx"
+    },
     "./AuthHeading": "./src/AuthHeading.tsx",
     "./Button": "./src/Button.tsx",
     "./Card": "./src/Card.tsx",
