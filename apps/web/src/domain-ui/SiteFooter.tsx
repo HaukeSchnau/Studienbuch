@@ -2,8 +2,8 @@ import { Site } from "./Site.ts";
 import { Wordmark } from "./Wordmark.tsx";
 
 /**
- * The Impressum and the Datenschutzerklärung sit in a row of their own: §5 DDG wants the Impressum
- * easy to find from every page, which a row apart from the section links serves best.
+ * The legal pages sit in a row of their own: §5 DDG wants the Impressum easy to find from every
+ * page, which a row apart from the section links serves best.
  */
 export function SiteFooter() {
   return (
@@ -37,6 +37,9 @@ export function SiteFooter() {
           </li>
           <li>
             <a href="/datenschutz">Datenschutz</a>
+          </li>
+          <li>
+            <a href="/datenformate">Datenformate</a>
           </li>
         </ul>
       </nav>
