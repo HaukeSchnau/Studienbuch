@@ -1538,7 +1538,8 @@ export const replay = Effect.fn("KeyStore.replay")(function* (
     }
   }
 
-  // A space whose members changed since gets no box, as one whose basis doesn't match.
+  // `Rekey.open` takes the boxes all or none: a space whose members changed since leaves every box
+  // of this re-send unopened, and a renewal due, as a basis that doesn't match does.
   const opened =
     boxes.length > 0 &&
     (yield* Rekey.open(account, opening, boxes, record).pipe(
