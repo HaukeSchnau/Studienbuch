@@ -4,9 +4,7 @@
  * the same.
  */
 import { CivilTime, DateText, HomeworkDates, type Subject } from "@stu/core";
-import * as Arr from "effect/Array";
 import type * as Option from "effect/Option";
-import * as Order from "effect/Order";
 
 import { SubjectMark } from "../subject/SubjectMark.ts";
 import { Due } from "./Due.ts";
@@ -68,44 +66,43 @@ export const panel = (
   homework: ReadonlyArray<Source>,
   today: CivilTime.PlainDate,
 ): ReadonlyArray<Item> =>
-  Arr.sort(
-    homework.filter((each) => HomeworkDates.isInReach(each, today)),
-    HomeworkDates.order,
-  ).map((each) => make(each, today));
+  sortedBy(homework.filter(HomeworkDates.inReachOn(today)), HomeworkDates.orderKey).map((each) =>
+    make(each, today),
+  );
 
-/** The full list's two parts, each in the order it shows. */
+/**
+ * The full list's two parts, each in the order it shows. A list renders only the rows near the
+ * screen, so it makes each row's `Item` as it shows it.
+ */
 export interface Listing {
-  readonly open: ReadonlyArray<Item>;
-  readonly done: ReadonlyArray<Item>;
+  readonly open: ReadonlyArray<Source>;
+  readonly done: ReadonlyArray<Source>;
 }
 
 /**
  * The full list ("Alle"): every open homework by due date, then every done one by the day it was
- * ticked, the latest first, so what was just finished is on top however late it was.
+ * ticked, the latest first, so what was just finished is on top however late it was. Ties go by
+ * due date, then id, so every device shows the same order.
  */
-export const list = (homework: ReadonlyArray<Source>, today: CivilTime.PlainDate): Listing => ({
-  open: Arr.sort(
+export const list = (homework: ReadonlyArray<Source>): Listing => ({
+  open: sortedBy(
     homework.filter((each) => each.doneOn === undefined),
-    HomeworkDates.order,
-  ).map((each) => make(each, today)),
-  done: Arr.sort(
-    homework.flatMap((each) =>
-      each.doneOn === undefined ? [] : [{ ...each, doneOn: each.doneOn }],
-    ),
-    recentlyDone,
-  ).map((each) => make(each, today)),
+    HomeworkDates.orderKey,
+  ),
+  done: sortedBy(
+    homework.flatMap((each) => (each.doneOn === undefined ? [] : [{ each, doneOn: each.doneOn }])),
+    ({ each, doneOn }) => `${CivilTime.format(doneOn)}${CivilTime.format(each.dueOn)}${each.id}`,
+  )
+    .map(({ each }) => each)
+    .reverse(),
 });
 
-type Done = Source & { readonly doneOn: CivilTime.PlainDate };
-
-// Ties go by due date, then id, so every device shows the same order.
-const recentlyDone: Order.Order<Done> = Order.flip(
-  Order.combineAll([
-    Order.mapInput(CivilTime.order, (each: Done) => each.doneOn),
-    Order.mapInput(CivilTime.order, (each: Done) => each.dueOn),
-    Order.mapInput(Order.String, (each: Done) => each.id),
-  ]),
-);
+// Sorts by a key worked out once per homework, not twice in every comparison (`orderKey`).
+const sortedBy = <A>(items: ReadonlyArray<A>, key: (item: A) => string): Array<A> =>
+  items
+    .map((item) => ({ key: key(item), item }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .map(({ item }) => item);
 
 /** One homework's page: the card's facts, the text, and its dates written out. */
 export interface Detail extends Item {

@@ -7,6 +7,7 @@ import { Link } from "@stu/ui/Link";
 import { Pill } from "@stu/ui/Pill";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
 import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
@@ -45,6 +46,15 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
   const overview = useAtomValue(OverviewState.overview(accountId));
   const toggle = useAtomSet(HomeworkState.setDone(accountId));
 
+  // One identity, so a card renders again only when its homework changed.
+  const setDone = useStableCallback((id: string, done: boolean) => {
+    if (Option.isNone(overview)) return;
+
+    const { panel, today } = overview.value;
+
+    Option.map(panel, ({ notebook }) => toggle({ notebook, id, doneOn: done ? today : undefined }));
+  });
+
   // Until the notebook is read, the canvas alone: a greeting without the name would flash first.
   if (Option.isNone(overview)) {
     return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
@@ -52,9 +62,6 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
 
   const { name, today, locked, readable, offline, reading, panel, agenda, ending } = overview.value;
   const card = Option.getOrUndefined(agenda)?.card;
-
-  const setDone = (id: string, done: boolean) =>
-    Option.map(panel, ({ notebook }) => toggle({ notebook, id, doneOn: done ? today : undefined }));
 
   const notice = Option.map(ending, (end) => ({
     text: endingText(end),

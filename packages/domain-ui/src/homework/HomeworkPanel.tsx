@@ -11,8 +11,8 @@ import { useLingeringOrder } from "@stu/ui/useLingeringOrder";
 import * as Arr from "effect/Array";
 import type { ReactNode } from "react";
 import {
+  FlatList,
   Pressable,
-  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -112,13 +112,14 @@ export function HomeworkPanel({
             ))}
           </View>
         ) : (
-          <ScrollView
+          <FlatList
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.grid}
-          >
-            {columns(shown).map((column) => (
-              <View key={column[0].id} style={styles.gridColumn}>
+            data={columns(shown)}
+            keyExtractor={(column) => column[0].id}
+            renderItem={({ item: column }) => (
+              <View style={styles.gridColumn}>
                 {column.map((item) => (
                   <HomeworkCard
                     key={item.id}
@@ -129,8 +130,11 @@ export function HomeworkPanel({
                   />
                 ))}
               </View>
-            ))}
-          </ScrollView>
+            )}
+            // A late Abitur year holds over a hundred open homework; only those near the screen render.
+            initialNumToRender={4}
+            windowSize={5}
+          />
         )}
       </View>
     </View>

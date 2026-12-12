@@ -15,6 +15,9 @@ export const order: Order.Order<CivilTime.PlainDate> = Order.make((self, that) =
   return sign < 0 ? -1 : sign > 0 ? 1 : 0;
 });
 
+/** The date as rows write it, such as `2026-10-29`. Such text sorts as the dates do. */
+export const format = (date: CivilTime.PlainDate): string => PlainDateFns.toString(date);
+
 export const addDays = (date: CivilTime.PlainDate, days: number): CivilTime.PlainDate =>
   PlainDateFns.addDays(date, days);
 

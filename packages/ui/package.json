@@ -58,6 +58,7 @@
       "default": "./src/useRefocus.web.ts"
     },
     "./useStableCallback": "./src/useStableCallback.ts",
+    "./memo-by-value": "./src/memo-by-value.ts",
     "./Vector": {
       "react-native": "./src/Vector.tsx",
       "default": "./src/Vector.web.tsx"

@@ -105,27 +105,24 @@ const read = Effect.gen(function* () {
 
   const named = new Map(courses.map((course) => [course.id, course]));
 
+  // The homework of a school year runs to 2,000 rows, so only the notebook's are decoded.
   const homework = (yield* Effect.flatMap(
-    db.select().from(Device.Homework),
+    db.select().from(Device.Homework).where(eq(Device.Homework.space, notebook.id)),
     decode.homework,
-  )).flatMap((row): ReadonlyArray<Stored> => {
-    if (row.space !== notebook.id) return [];
-
+  )).map((row): Stored => {
     const course = named.get(row.courseId);
 
-    return [
-      {
-        id: row.id,
-        courseId: row.courseId,
-        dueOn: row.dueOn,
-        doneOn: row.doneOn,
-        title: row.title,
-        description: row.description,
-        course: course?.name ?? "",
-        subject: Option.fromNullishOr(subjects.get(course?.subjectId ?? "")),
-        waiting: waiting.has(row.id),
-      },
-    ];
+    return {
+      id: row.id,
+      courseId: row.courseId,
+      dueOn: row.dueOn,
+      doneOn: row.doneOn,
+      title: row.title,
+      description: row.description,
+      course: course?.name ?? "",
+      subject: Option.fromNullishOr(subjects.get(course?.subjectId ?? "")),
+      waiting: waiting.has(row.id),
+    };
   });
 
   const terms = inSchool(yield* Effect.flatMap(db.select().from(Device.Term), decode.term)).map(
