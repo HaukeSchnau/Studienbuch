@@ -453,14 +453,43 @@ export const newest = Effect.fn("KeyStore.newest")(function* (account: string) {
   return Option.isNone(stored) ? Option.none() : Option.some(yield* decodeRecord(stored.value));
 });
 
+/** Whether the renewal due drops the passkey links of sessions that ended (ADR 0047). */
+export const dropsEndedLinks = Effect.fn("KeyStore.dropsEndedLinks")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [due] = yield* sql`
+    select 1 from key_renewal where account_id = ${account} and drop_ended_links
+  `;
+
+  return due !== undefined;
+});
+
 /**
- * The wrappers a renewal seals to, oldest first: a device's only while the session it's bound to
- * lasts, as "Geräte" lists it. A device that isn't listed can't be removed, so it gets no new root
- * key. Neither does a passkey wrapper an empty PRF output made, whose seals the server opens
- * (`scanEmptyPrf`), so the next renewal deletes it.
+ * The account's passkey links (`prf` wrappers), as `w`, whose passkey is gone or whose adding
+ * session no longer lives. The server can't tell whose such a link is, and a thief can plant one
+ * under the student's credential (ADR 0043).
+ */
+const endedLink = (sql: SqlClient.SqlClient, account: string) => sql`
+  w.kind = ${Wrapper.kindByte.prf} and (
+    not exists (
+      select 1 from auth_passkey p
+      where p."userId" = ${account} and p."credentialID" = w.credential_id
+    )
+    or not exists (
+      select 1 from auth_session s
+      where s.id = w.created_by_session and s."expiresAt" > now()
+    )
+  )
+`;
+
+/**
+ * The wrappers a renewal seals to, oldest first: a device's only while its session lasts, since
+ * "Geräte" can't remove an unlisted one. Not a passkey wrapper an empty PRF output made, whose seals
+ * the server opens (`scanEmptyPrf`), nor, while `dropsEndedLinks`, an `endedLink`.
  */
 const listed = Effect.fn("KeyStore.listed")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
+  const dropping = yield* dropsEndedLinks(account);
 
   const rows = yield* sql<{
     readonly statement: typeof statementJson.Encoded;
@@ -473,6 +502,7 @@ const listed = Effect.fn("KeyStore.listed")(function* (account: string) {
       and (w.kind <> ${Wrapper.kindByte.device} or w.created_by_session is null or exists (
         select 1 from auth_session s where s.id = w.created_by_session and s."expiresAt" > now()
       ))
+      and not (${dropping}::boolean and ${endedLink(sql, account)})
     order by w.created_at, w.id
   `;
 
@@ -589,17 +619,20 @@ export const removed = Effect.fn("KeyStore.removed")(function* (
   account: string,
   /** The SHA-256 of each ended session's token, which the renewal keeps (`Keys.Ended`). */
   ended: ReadonlyArray<string> = [],
+  /** Whether the renewal drops the passkey links of sessions that ended, until it's done. */
+  dropEndedLinks = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
   if (yield* DemoAccounts.isDemo(account)) return;
 
   yield* sql`
-    insert into key_renewal (account_id, ended_sessions)
-    select ${account}, ${ended}::text[]
+    insert into key_renewal (account_id, ended_sessions, drop_ended_links)
+    select ${account}, ${ended}::text[], ${dropEndedLinks}
     where exists (select 1 from account_key where account_id = ${account})
     on conflict (account_id) do update
-      set ended_sessions = key_renewal.ended_sessions || excluded.ended_sessions
+      set ended_sessions = key_renewal.ended_sessions || excluded.ended_sessions,
+        drop_ended_links = key_renewal.drop_ended_links or excluded.drop_ended_links
   `;
 });
 
@@ -615,19 +648,7 @@ export const dropRemoved = Effect.fn("KeyStore.dropRemoved")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`
-    delete from key_wrapper w
-    where w.account_id = ${account} and w.kind = ${Wrapper.kindByte.prf} and (
-      not exists (
-        select 1 from auth_passkey p
-        where p."userId" = ${account} and p."credentialID" = w.credential_id
-      )
-      or not exists (
-        select 1 from auth_session s
-        where s.id = w.created_by_session and s."expiresAt" > now()
-      )
-    )
-  `;
+  yield* sql`delete from key_wrapper w where w.account_id = ${account} and ${endedLink(sql, account)}`;
 
   if (!card) return;
 

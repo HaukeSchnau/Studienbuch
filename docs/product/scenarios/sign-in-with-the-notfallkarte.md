@@ -14,7 +14,8 @@ say that the sign-in ended. It does so only once the student typed the new card 
 abtippen"). Until then the old card works everywhere and the new one nowhere, and leaving the
 read-back, or losing the connection, changes nothing. "Kurz bestätigen" before a new card, a new passkey or "Konto löschen"
 takes the card too. An account signed in on a public computer keeps its card in the tab's memory
-when it signs in again there, as its first sign-in chose.
+when it signs in again there, as its first sign-in chose. The device sends its own key until the
+server holds it, from whatever screen the app shows, so a renewal on another device reaches it.
 
 ## Example
 
@@ -36,6 +37,7 @@ a's sign-in has ended
 | Other devices are signed out   | Device a shows "Deine Anmeldung ist abgelaufen" and keeps its entries                        |
 | A public computer works        | With "Öffentlicher Computer", the card signs in and opens the notebook                       |
 | The card confirms a sign-in    | An hour after sign-in, "Notfallkarte erstellen" asks "Kurz bestätigen" and the card confirms |
+| The device's key arrives       | Its first sends lost, a start straight on "Notizbuch-Schlüssel" lists "Dieses Gerät"         |
 
 ## State
 

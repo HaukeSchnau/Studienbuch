@@ -1,4 +1,4 @@
-import { useAtomMount, useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { DateText } from "@stu/domain-ui/calendar/DateText";
 import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
@@ -72,10 +72,8 @@ function Notice({
 
   const held = Option.getOrUndefined(KeysState.useHeld(accountId));
   const mismatch = useAtomValue(KeysState.mismatch);
+  // `KeyUpkeep` mounts it, so a refresh runs it again.
   const republish = useAtomRefresh(KeysState.republish(accountId));
-
-  useAtomMount(KeysState.republish(accountId));
-  useAtomMount(KeysState.reconciled(accountId));
 
   // A public computer chose memory. A private window had no choice: it offers no OPFS.
   const storage = AsyncResult.value(useAtomValue(StoragePersistence.state(publicComputer)));

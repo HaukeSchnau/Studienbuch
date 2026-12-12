@@ -88,6 +88,11 @@ export const count = Effect.fn("Sessions.count")(function* (scope: Scope) {
   );
 });
 
+/** What `end` ended: its counts, and the SHA-256 of each ended session's token. */
+export interface Ended extends Counted {
+  readonly hashes: ReadonlyArray<string>;
+}
+
 /**
  * Deletes the sessions of `scope` and notifies each id on `channel` in one statement, whose
  * notifications Postgres delivers to every listening process once it commits.
@@ -95,16 +100,16 @@ export const count = Effect.fn("Sessions.count")(function* (scope: Scope) {
 export const end = Effect.fn("Sessions.end")(function* (scope: Scope) {
   const sql = yield* SqlClient.SqlClient;
 
-  return counted(
-    yield* sql<Found>`
-      with ended as (
-        delete from auth_session where ${inScope(sql, scope)}
-        returning id, "userId"
-      )
-      select u.id as account, ${signIn(sql)}, pg_notify(${channel}, ended.id)
-      from ended join auth_user u on u.id = ended."userId"
-    `,
-  );
+  const rows = yield* sql<Found & { readonly hash: string }>`
+    with ended as (
+      delete from auth_session where ${inScope(sql, scope)}
+      returning id, "userId", encode(sha256(convert_to(token, 'UTF8')), 'hex') as hash
+    )
+    select u.id as account, ${signIn(sql)}, ended.hash, pg_notify(${channel}, ended.id)
+    from ended join auth_user u on u.id = ended."userId"
+  `;
+
+  return { ...counted(rows), hashes: rows.map((row) => row.hash) } satisfies Ended;
 });
 
 /**

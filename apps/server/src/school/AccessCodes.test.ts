@@ -195,6 +195,55 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
       }),
     );
 
+    // Each holds the school before the account and the reservation, which `Access.admit` takes
+    // only after both.
+    it.effect(
+      "every sign-up's admission during a publish waits for it before it holds the account",
+      () =>
+        Effect.gen(function* () {
+          yield* Schools.publish(data, SchoolTesting.replacing);
+          const minted = yield* AccessCodes.mint({ school, kind: "student", maxUses: 30 });
+          const confirming = yield* AccessCodes.reserve(minted.code);
+          const card = yield* AccessCodes.reserve(minted.code);
+          const passkey = yield* AccessCodes.reserve(minted.code);
+          yield* SchoolTesting.signUp("ava", confirming.token);
+          yield* AccessCodes.takeUse(card.token);
+          yield* SchoolTesting.account("bo");
+          yield* AccessCodes.takeUse(passkey.token);
+          yield* SchoolTesting.account("cy");
+          yield* AccessCodes.claim(passkey.token, "cy");
+
+          const pushed = [
+            yield* SchoolTesting.pushDuringPublish(
+              school,
+              "ava",
+              AccessCodes.admitConfirmed("ava", Option.some(confirming.token)),
+            ),
+            yield* SchoolTesting.pushDuringPublish(
+              school,
+              "bo",
+              AccessCodes.admitSignedUp("bo", card.token),
+            ),
+            // The admissions job, which admits a passkey sign-up whose admission failed.
+            yield* SchoolTesting.pushDuringPublish(school, "cy", AccessCodes.admitPending),
+          ].map((raced) => raced.pushed);
+
+          const admitted = yield* Effect.forEach(
+            ["ava", "bo", "cy"],
+            (account) =>
+              Effect.map(SchoolTesting.memberships(account), (lines) =>
+                lines.includes("school am-see reader"),
+              ),
+            { concurrency: 1 },
+          );
+
+          expect({ pushed, admitted }).toEqual({
+            pushed: ["Success", "Success", "Success"],
+            admitted: [true, true, true],
+          });
+        }),
+    );
+
     it.effect(
       "a sign-up without an address takes the use before its account exists, and of two racing for the last one, one gets it",
       () =>

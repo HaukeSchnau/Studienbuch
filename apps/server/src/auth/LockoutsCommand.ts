@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AccountLookup } from "../account/AccountLookup.ts";
 import { AccountReport } from "../account/AccountReport.ts";
+import { Containment } from "../account/Containment.ts";
 import { Lockouts } from "./Lockouts.ts";
 import { Sessions } from "./Sessions.ts";
 import { SessionsCommand } from "./SessionsCommand.ts";
@@ -53,20 +54,21 @@ const lock = Effect.fn("LockoutsCommand.lock")(function* (options: {
     yield* Console.log(
       [
         ...already,
-        `Locking ${account} refuses every way in until \`accounts unlock\`, and ends ${SessionsCommand.described(scope, yield* Sessions.count(scope))}.`,
+        `Locking ${account} refuses every way in until \`accounts unlock\`, ends ${SessionsCommand.described(scope, yield* Sessions.count(scope))}, and makes its key renewal due.`,
       ].join("\n"),
     );
 
     return yield* NotConfirmed.make();
   }
 
-  const ended = yield* Lockouts.lock(account, reason);
+  const ended = yield* Containment.lock(account, reason);
 
   yield* Console.log(
     [
       ...(Option.isSome(earlier) ? already : [`Locked ${account}, reason ${reason}.`]),
       `Ended ${SessionsCommand.described(scope, ended)}.`,
       "Its open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each device keeps its entries and unsent changes, and says the account is locked when it tries to sign in. Every way in refuses until `accounts unlock`.",
+      ...(ended.due ? [SessionsCommand.renewalNotice] : []),
     ].join("\n"),
   );
 });
@@ -138,7 +140,7 @@ export const commands = [
     lock,
   ).pipe(
     Command.withDescription(
-      "Locks an account whose password or Notfallkarte someone else may hold: ends its sessions, and every way in refuses until `accounts unlock`. Each device keeps its entries and unsent changes",
+      "Locks an account whose password or Notfallkarte someone else may hold: ends its sessions and makes its key renewal due, and every way in refuses until `accounts unlock`. Each device keeps its entries and unsent changes",
     ),
   ),
   Command.make("unlock", { account, confirm }, unlock).pipe(

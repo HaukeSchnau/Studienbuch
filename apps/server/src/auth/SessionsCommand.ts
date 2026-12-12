@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AccountLookup } from "../account/AccountLookup.ts";
+import { Containment } from "../account/Containment.ts";
 import { Schools } from "../school/Schools.ts";
 import { Sessions } from "./Sessions.ts";
 
@@ -78,6 +79,10 @@ export const described = (
       : `. ${counting(cardOnly, "account signs in again only with its", "accounts sign in again only with their")} Notfallkarte, having no address and no passkey`,
   ].join("");
 
+/** What ending an account's sessions from the console does to its key (`Containment`). */
+export const renewalNotice =
+  "Its key renewal is due. The first of its devices that signs in again and holds the key renews it, leaving out the ended devices and every passkey link; each passkey links itself again at its next use on a device with the key. Until then its encrypted changes wait.";
+
 const end = Effect.fn("SessionsCommand.end")(function* (options: {
   readonly account: Option.Option<string>;
   readonly school: Option.Option<string>;
@@ -86,16 +91,31 @@ const end = Effect.fn("SessionsCommand.end")(function* (options: {
 }) {
   const scope = yield* scopeOf(options);
 
+  // A leaked token carries no key, and a renewal for each account would have every other device
+  // unlock again, so only one account's end makes a renewal due (ADR 0047).
+  const account = scope._tag === "Account" ? Option.some(scope.account) : Option.none<string>();
+
   if (!options.confirm) {
-    yield* Console.log(`Ending them ends ${described(scope, yield* Sessions.count(scope))}.`);
+    const counted = described(scope, yield* Sessions.count(scope));
+
+    yield* Console.log(
+      Option.isSome(account)
+        ? `Ending them ends ${counted}, and makes its key renewal due.`
+        : `Ending them ends ${counted}. Keys stay; to renew an account's key, end its sessions with --account.`,
+    );
 
     return yield* NotConfirmed.make();
   }
 
+  const ended = Option.isSome(account)
+    ? yield* Containment.endSessions(account.value)
+    : { ...(yield* Sessions.end(scope)), due: false };
+
   yield* Console.log(
     [
-      `Ended ${described(scope, yield* Sessions.end(scope))}.`,
+      `Ended ${described(scope, ended)}.`,
       "Their open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each device keeps its entries and unsent changes, stops syncing and asks to sign in again, then sends what waited.",
+      ...(ended.due ? [renewalNotice] : []),
     ].join("\n"),
   );
 });
@@ -128,7 +148,7 @@ export const command = Command.make("sessions").pipe(
       end,
     ).pipe(
       Command.withDescription(
-        "Signs devices out in an incident: their connections close at once, and each device keeps its entries and unsent changes and asks to sign in again. Ends nothing else: accounts, keys, passkeys and passwords stay",
+        "Signs devices out in an incident: their connections close at once, and each device keeps its entries and unsent changes and asks to sign in again. With --account, the account's key renewal becomes due. Ends nothing else: accounts, passkeys and passwords stay",
       ),
     ),
   ]),
