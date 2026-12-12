@@ -3,7 +3,9 @@ import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { lazy, Suspense } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -14,8 +16,15 @@ import { SettingsGroup } from "../../ui/SettingsRow.tsx";
 import { Licenses } from "./Licenses.ts";
 
 // The texts outweigh the list several times over, so the web loads them only for a licence's page.
+// Offline, a browser without a service worker can't fetch them, so the page asks again until the
+// network is back rather than failing.
 const LicenseText = lazy(() =>
-  import("./LicenseText.tsx").then((module) => ({ default: module.LicenseText })),
+  Effect.runPromise(
+    Effect.tryPromise(() => import("./LicenseText.tsx")).pipe(
+      Effect.retry({ schedule: Schedule.spaced("3 seconds") }),
+      Effect.map((module) => ({ default: module.LicenseText })),
+    ),
+  ),
 );
 
 const facts = (each: Licenses.Package) =>
@@ -106,7 +115,13 @@ function License({ each }: { readonly each: Licenses.Package }) {
             })}
           </View>
         ) : (
-          <Suspense fallback={null}>
+          <Suspense
+            fallback={
+              <Text variant="body" style={{ color: color.inkSoft }}>
+                Der Lizenztext lädt. Ohne Internet kommt er, sobald das Gerät wieder online ist.
+              </Text>
+            }
+          >
             <LicenseText each={each} />
           </Suspense>
         )}
