@@ -642,6 +642,9 @@ const reconcilePreviews = Task.make("reconcile-previews", {
 export default Environments.project({
   stack,
   checks,
+  // Two pull requests that each changed pnpm-lock.yaml conflict in its pinned hash even when the lock
+  // merges cleanly. The merge queue then runs the script on the merged tree instead of dropping one.
+  regenerated: [{ files: ["nix/pnpm-deps.json"], run: "nix/update-pnpm-hash.sh" }],
   artifacts: { CALDER_BUNDLE: bundle, CALDER_NODE: node },
   readiness: (outputs) => outputs.readiness,
   // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
