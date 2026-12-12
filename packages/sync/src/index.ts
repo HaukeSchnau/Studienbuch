@@ -19,3 +19,5 @@ export { Refusal } from "./protocol/Refusal.ts";
 export { CanonicalJson } from "./transaction/CanonicalJson.ts";
 
 export { Tx } from "./transaction/Tx.ts";
+
+export { Textless } from "./telemetry/Textless.ts";

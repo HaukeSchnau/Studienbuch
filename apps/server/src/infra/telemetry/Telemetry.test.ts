@@ -1,5 +1,5 @@
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import { describe, expect, it, layer } from "@effect/vitest";
+import { expect, layer } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
@@ -33,30 +33,6 @@ const postgres = Object.assign(
   new Error('duplicate key value violates unique constraint "auth_user_email_key"'),
   { code: "23505", constraint: "auth_user_email_key", detail: `Key (email)=(${address})` },
 );
-
-describe("Telemetry.withoutText", () => {
-  it("keeps a failure's tag, code, constraint and frames, and drops its messages and fields", () => {
-    const shown = QueryFailed.make({ address, cause: postgres }).pipe(
-      Cause.fail,
-      Telemetry.withoutText,
-      Cause.pretty,
-    );
-
-    expect({
-      head: shown.split("\n")[0],
-      cause: shown.includes("[cause]: Error: 23505 auth_user_email_key"),
-      frames: shown.includes("Telemetry.test.ts"),
-      address: shown.includes(address),
-      message: shown.includes("duplicate key"),
-    }).toEqual({
-      head: "Test.QueryFailed: ",
-      cause: true,
-      frames: true,
-      address: false,
-      message: false,
-    });
-  });
-});
 
 /** Every OTLP request the collector received, as its path and its body's bytes as text. */
 class Received extends Context.Service<

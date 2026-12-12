@@ -1,5 +1,3 @@
-import * as Arr from "effect/Array";
-import * as Cause from "effect/Cause";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -15,91 +13,8 @@ import * as OtlpSerialization from "effect/observability/OtlpSerialization";
 import * as Predicate from "effect/Predicate";
 import * as References from "effect/References";
 import * as Tracer from "effect/Tracer";
+import { Textless } from "@stu/sync";
 import { Deployment } from "../config/Deployment.ts";
-
-/** A code that names a kind of failure, such as SQLSTATE `23505` or Node's `ECONNREFUSED`. */
-const failureCode = /^[A-Z0-9_]{2,16}$/u;
-
-/** A Postgres constraint's name, which our migrations choose. */
-const constraintName = /^[a-z0-9_]{1,63}$/u;
-
-const frame = /^\s+at /u;
-
-/**
- * The stack frames below a failure's message. V8 writes the message into the stack, a multi-line
- * one included, so the frames start after it; without the message in the stack there are none.
- */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- a cause holds failures of any type, and this is where they are read.
-const framesOf = (failure: unknown): ReadonlyArray<string> => {
-  if (!Predicate.hasProperty(failure, "stack") || !Predicate.isString(failure.stack)) return [];
-
-  const message =
-    Predicate.hasProperty(failure, "message") && Predicate.isString(failure.message)
-      ? failure.message
-      : "";
-
-  const at = message === "" ? failure.stack.indexOf("\n") : failure.stack.indexOf(message);
-
-  if (at === -1) return [];
-
-  return failure.stack
-    .slice(message === "" ? at : at + message.length)
-    .split("\n")
-    .filter((line) => frame.test(line));
-};
-
-/**
- * `failure` as telemetry shows it: its tag, its code and constraint, where it was raised, and the
- * same for what caused it. Its message and fields go, because a library's message can quote a
- * value, such as Postgres's detail of a unique key or a WebUntis error body.
- */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- a cause holds failures of any type, and this is where they are read.
-const shown = (failure: unknown, seen: Set<unknown> = new Set()): Error => {
-  seen.add(failure);
-
-  const field = (key: string, pattern: RegExp) =>
-    Predicate.hasProperty(failure, key) &&
-    Predicate.isString(failure[key]) &&
-    pattern.test(failure[key])
-      ? [failure[key]]
-      : [];
-
-  const tag =
-    Predicate.hasProperty(failure, "_tag") && Predicate.isString(failure._tag)
-      ? failure._tag
-      : failure instanceof Error
-        ? failure.name
-        : "Defect";
-
-  const cause = Predicate.hasProperty(failure, "cause") ? failure.cause : undefined;
-
-  const error = new Error(
-    [...field("code", failureCode), ...field("constraint", constraintName)].join(" "),
-    { cause: cause === undefined || seen.has(cause) ? undefined : shown(cause, seen) },
-  );
-
-  error.name = tag;
-
-  error.stack = [`${tag}: ${error.message}`, ...framesOf(failure)].join("\n");
-
-  return error;
-};
-
-/** `cause` with each failure and defect as `shown`, each keeping its annotations. */
-export const withoutText = <E>(cause: Cause.Cause<E>): Cause.Cause<unknown> =>
-  Cause.fromReasons(
-    cause.reasons.flatMap(
-      (reason): ReadonlyArray<Cause.Reason<unknown>> =>
-        Cause.annotate(
-          reason._tag === "Fail"
-            ? Cause.fail(shown(reason.error))
-            : reason._tag === "Die"
-              ? Cause.die(shown(reason.defect))
-              : Cause.fromReasons([reason]),
-          Cause.reasonAnnotations(reason),
-        ).reasons,
-    ),
-  );
 
 /**
  * Span attributes that hold what a client sent: a URL's query, a request's path, host and user
@@ -132,15 +47,11 @@ const routed = (fiber: Fiber.Fiber<unknown, unknown>): Fiber.Fiber<unknown, unkn
   });
 };
 
-/** A logged value with a cause or an error in it as `withoutText` and `shown` leave them. */
-const textlessPart = <A>(part: A) =>
-  Cause.isCause(part) ? withoutText(part) : part instanceof Error ? shown(part) : part;
-
 /**
- * Wraps the current loggers and tracer, so that what they write holds no free text from a failure:
- * a cause, an error logged as a value, a failed span's exit and a URL's query. Messages and
- * annotations stay as the call site wrote them; `schnau/constant-log-message` keeps values
- * out of them.
+ * Wraps the current loggers and tracer, so that what they write holds no free text from a failure
+ * (`Textless`), wherever it sits: a log line's message, cause and annotations, a failed span's
+ * exit and a span's attributes. A URL leaves without its query. Messages and annotations stay
+ * as the call site wrote them otherwise; `schnau/constant-log-message` keeps values out of them.
  */
 export const textless = Layer.effectContext(
   Effect.gen(function* () {
@@ -148,18 +59,11 @@ export const textless = Layer.effectContext(
     const tracer = yield* Tracer.Tracer;
 
     const wrapped = new Set(
-      [...loggers].map((logger) =>
-        Logger.make((options) =>
-          logger.log({
-            ...options,
-            fiber: routed(options.fiber),
-            cause: withoutText(options.cause),
-            message: Array.isArray(options.message)
-              ? Arr.map(options.message, textlessPart)
-              : textlessPart(options.message),
-          }),
-        ),
-      ),
+      [...loggers].map((logger) => {
+        const textless = Textless.logger(logger);
+
+        return Logger.make((options) => textless.log({ ...options, fiber: routed(options.fiber) }));
+      }),
     );
 
     const textlessTracer = Tracer.make({
@@ -170,7 +74,10 @@ export const textless = Layer.effectContext(
         const set = span.attribute.bind(span);
 
         span.end = (endTime, exit) =>
-          end(endTime, Exit.isFailure(exit) ? exit.cause.pipe(withoutText, Exit.failCause) : exit);
+          end(
+            endTime,
+            Exit.isFailure(exit) ? exit.cause.pipe(Textless.withoutText, Exit.failCause) : exit,
+          );
 
         // A URL's query holds whatever a client typed.
         span.attribute = (key, value) => {
@@ -180,7 +87,7 @@ export const textless = Layer.effectContext(
             key,
             key === "url.full" && Predicate.isString(value)
               ? value.replace(/[?#].*$/su, "")
-              : value,
+              : Textless.value(value),
           );
         };
 
