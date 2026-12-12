@@ -2,7 +2,7 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it, layer } from "@effect/vitest";
 import { Accounts } from "@stu/api/Accounts";
-import { CivilTime, Inactivity } from "@stu/core";
+import { CivilTime, DateText, Inactivity } from "@stu/core";
 import { Ports } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -37,12 +37,16 @@ const standing = (fields: {
   readonly warnedFor?: string;
   readonly refusedFor?: string;
   readonly email?: string;
+  readonly lock?: InactiveAccounts.Standing["lock"];
+  readonly unlockedOn?: string;
 }): InactiveAccounts.Standing => ({
   account: "someone",
   activeOn: day(fields.activeOn),
   warnedFor: Option.map(Option.fromNullishOr(fields.warnedFor), day),
   refusedFor: Option.map(Option.fromNullishOr(fields.refusedFor), day),
   email: Option.fromNullishOr(fields.email),
+  lock: fields.lock ?? "none",
+  unlockedOn: Option.map(Option.fromNullishOr(fields.unlockedOn), day),
 });
 
 /** The step on `today` as text: "Wait", "Delete", or "Warn for <deletion day>". */
@@ -100,6 +104,46 @@ describe("InactiveAccounts.step", () => {
       "Wait",
       "Warn for 2028-01-20",
     ]);
+  });
+
+  it("holds a locked account past its day, and gives it 30 days from an unlock", () => {
+    // Due on 3 January 2027, and unlocked on 1 February.
+    const quiet = { activeOn: "2025-12-03" };
+
+    const unlocked = (lock: InactiveAccounts.Standing["lock"]) =>
+      standing({ ...quiet, lock, unlockedOn: "2027-02-01" });
+
+    const mailed = { ...quiet, email: "tom@example.org", warnedFor: "2027-01-03" };
+
+    expect({
+      locked: ["2027-01-03", "2028-06-01"].map((today) =>
+        stepOn(standing({ ...quiet, lock: "full" }), today),
+      ),
+      unlocked: ["2027-03-02", "2027-03-03"].map((today) => stepOn(unlocked("none"), today)),
+      // `unlock --only` lets the student sign in again, so it counts as an unlock.
+      oneWay: ["2027-03-02", "2027-03-03"].map((today) => stepOn(unlocked("one way"), today)),
+      // An unlock more than 30 days before the day leaves it.
+      early: ["2027-01-02", "2027-01-03"].map((today) =>
+        stepOn(standing({ ...quiet, unlockedOn: "2026-11-01" }), today),
+      ),
+      // The mail named a day the lock held past: a new one names the day after the unlock.
+      mailedLocked: stepOn(standing({ ...mailed, lock: "full" }), "2027-01-03"),
+      mailedUnlocked: ["2027-02-01", "2027-02-02"].map((today) =>
+        stepOn(standing({ ...mailed, unlockedOn: "2027-02-01" }), today),
+      ),
+      renamed: stepOn(
+        standing({ ...mailed, warnedFor: "2027-03-03", unlockedOn: "2027-02-01" }),
+        "2027-03-03",
+      ),
+    }).toEqual({
+      locked: ["Wait", "Wait"],
+      unlocked: ["Wait", "Delete"],
+      oneWay: ["Wait", "Delete"],
+      early: ["Wait", "Delete"],
+      mailedLocked: "Wait",
+      mailedUnlocked: ["Warn for 2027-03-03", "Warn for 2027-03-04"],
+      renamed: "Delete",
+    });
   });
 });
 
@@ -457,6 +501,76 @@ describe.skipIf(Postgres18.socket === null)("A locked account's warning mail", (
           warningDay: { deleted: 0, warned: 2, failed: 0 },
           locked: { paragraph: true, advice: false },
           open: { lock: false, advice: true },
+        });
+      }),
+    );
+  });
+});
+
+describe.skipIf(Postgres18.socket === null)("An unlock", () => {
+  // The live clock: an unlock notes the real day.
+  layer(server, { excludeTestServices: true })((it) => {
+    it.effect("a lock holds the deletion, and an unlock, full or to one way, gives 30 days", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const { sent } = yield* Outbox;
+        const today = Inactivity.dateAt(DateTime.toEpochMillis(yield* DateTime.now));
+        const after = (days: number) => CivilTime.addDays(today, days);
+
+        // Lena and Tom were last seen 14 months ago and mailed for a day a month ago, all while locked.
+        const lastDay = CivilTime.format(CivilTime.addMonths(today, -14));
+        const named = CivilTime.format(CivilTime.addMonths(today, -1));
+
+        yield* sql`delete from demo_account where account_id in ('demo-lena', 'demo-tom')`;
+        yield* sql`
+          insert into account_activity (account_id, active_on, warned_for)
+          values ('demo-lena', ${lastDay}::date, ${named}::date),
+            ('demo-tom', ${lastDay}::date, ${named}::date)
+          on conflict (account_id) do update
+          set active_on = excluded.active_on, warned_for = excluded.warned_for
+        `;
+
+        yield* Lockouts.add("demo-lena", "incident-1");
+        yield* Lockouts.add("demo-tom", "incident-1");
+
+        const whileLocked = yield* InactiveAccounts.sweep(today);
+
+        // Lena is unlocked, and Tom may sign in by his password only.
+        yield* Lockouts.unlock("demo-lena");
+        yield* Lockouts.admitOnly("demo-tom", "password");
+
+        const unlockDay = yield* InactiveAccounts.sweep(today);
+        const mails = [yield* Queue.take(sent), yield* Queue.take(sent)];
+        const to = (address: string) => mails.find((mail) => mail.to === address);
+        const newDay = DateText.formal(after(30));
+
+        const quiet = yield* sweepDaily(CivilTime.format(after(1)), 29);
+        const theirDay = yield* InactiveAccounts.sweep(after(30));
+
+        expect({
+          whileLocked,
+          unlockDay,
+          lena: {
+            day: to("lena@demo.studienbuch.app")?.subject.includes(newDay),
+            locked: to("lena@demo.studienbuch.app")?.text.includes("gesperrt"),
+          },
+          tom: {
+            day: to("tom@demo.studienbuch.app")?.subject.includes(newDay),
+            locked: to("tom@demo.studienbuch.app")?.text.includes(
+              "Dein Konto ist derzeit gesperrt",
+            ),
+          },
+          quiet,
+          theirDay,
+          gone: [!(yield* exists("demo-lena")), !(yield* exists("demo-tom"))],
+        }).toEqual({
+          whileLocked: { deleted: 0, warned: 0, failed: 0 },
+          unlockDay: { deleted: 0, warned: 2, failed: 0 },
+          lena: { day: true, locked: false },
+          tom: { day: true, locked: true },
+          quiet: { deleted: 0, warned: 0, failed: 0, days: 29 },
+          theirDay: { deleted: 2, warned: 0, failed: 0 },
+          gone: [true, true],
         });
       }),
     );

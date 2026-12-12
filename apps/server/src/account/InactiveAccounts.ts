@@ -1,7 +1,8 @@
 /**
  * D97 Q6 on the server, as the privacy notice's "Speicherdauer" states it: the day each account last
  * signed in or used its session, and a daily sweep that mails an address 30 days ahead and deletes
- * the account through `Deletion.run` on its day. Devices warn from their own last pull instead.
+ * the account through `Deletion.run` on its day, held while a lock keeps it from signing in and 30
+ * days at least after the lift. Devices warn from their own last pull instead.
  */
 import { CivilTime, DateText, Inactivity, School } from "@stu/core";
 import * as Command from "effect/cli/Command";
@@ -15,7 +16,6 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { Lockouts } from "../auth/Lockouts.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { Jobs } from "../infra/jobs/Jobs.ts";
 import { Mail } from "../infra/mail/Mail.ts";
@@ -51,6 +51,10 @@ export const Standing = Schema.Struct({
   refusedFor: Schema.OptionFromNullOr(CivilTime.PlainDate),
   /** Its confirmed address. An account without one is warned on its devices only. */
   email: Schema.OptionFromNullOr(Schema.String),
+  /** Whether an operator's lock (`Lockouts`) refuses every way in, or admits one since `unlock --only`. */
+  lock: Schema.Literals(["none", "full", "one way"]),
+  /** The day its lock was last lifted, fully or to one way in. */
+  unlockedOn: Schema.OptionFromNullOr(CivilTime.PlainDate),
 });
 
 export type Standing = typeof Standing.Type;
@@ -75,6 +79,9 @@ export const Step = Data.taggedEnum<Step>();
 const onOrAfter = (date: CivilTime.PlainDate, than: CivilTime.PlainDate) =>
   CivilTime.order(date, than) >= 0;
 
+const later = (date: CivilTime.PlainDate, than: CivilTime.PlainDate) =>
+  onOrAfter(date, than) ? date : than;
+
 /** An account's deletion day as of a date, and whether a mail names it. */
 export interface Plan {
   readonly deletion: CivilTime.PlainDate;
@@ -83,44 +90,57 @@ export interface Plan {
    * `refused` for one whose address took no mail, which goes again until `deletion`.
    */
   readonly mail: "no address" | "sent" | "refused" | "unsent";
+  /** A lock that refuses every way in holds the deletion until it's lifted. */
+  readonly held: boolean;
 }
 
 /**
- * The rule's day for an account without an address. One with an address goes on the day its mail
- * named, which a late mail moves on so it still gives 30 days. A mail from before the account's
- * last day named an earlier day than the rule's, and no longer counts.
+ * The rule's day for an account without an address, or 30 days after its lock was lifted if that
+ * is later, as a mail gives. One with an address goes on the day its mail named, which a late mail
+ * moves on so it still gives 30 days. A mail that named an earlier day than that no longer counts.
  */
 export const plan = (standing: Standing, today: CivilTime.PlainDate): Plan => {
-  const due = Inactivity.deletionDay(standing.activeOn);
+  const ruleDay = Inactivity.deletionDay(standing.activeOn);
 
-  if (Option.isNone(standing.email)) return { deletion: due, mail: "no address" };
+  const due = Option.match(standing.unlockedOn, {
+    onNone: () => ruleDay,
+    onSome: (lifted) => later(ruleDay, CivilTime.addDays(lifted, Inactivity.warningDays)),
+  });
+
+  const held = standing.lock === "full";
+
+  if (Option.isNone(standing.email)) return { deletion: due, mail: "no address", held };
 
   const current = (named: Option.Option<CivilTime.PlainDate>) =>
     Option.filter(named, (day) => onOrAfter(day, due));
 
   const warned = current(standing.warnedFor);
 
-  if (Option.isSome(warned)) return { deletion: warned.value, mail: "sent" };
+  if (Option.isSome(warned)) return { deletion: warned.value, mail: "sent", held };
 
   const refused = current(standing.refusedFor);
 
-  if (Option.isSome(refused)) return { deletion: refused.value, mail: "refused" };
+  if (Option.isSome(refused)) return { deletion: refused.value, mail: "refused", held };
 
-  const earliest = CivilTime.addDays(today, Inactivity.warningDays);
-
-  return { deletion: onOrAfter(due, earliest) ? due : earliest, mail: "unsent" };
+  return {
+    deletion: later(due, CivilTime.addDays(today, Inactivity.warningDays)),
+    mail: "unsent",
+    held,
+  };
 };
 
-/** A deletion on its day, and before it a mail from its warning day until one goes out. */
+/**
+ * A deletion on its day unless a lock holds it, and before it a mail from its warning day until one
+ * goes out.
+ */
 export const step = (standing: Standing, today: CivilTime.PlainDate): Step => {
-  const { deletion, mail } = plan(standing, today);
+  const { deletion, mail, held } = plan(standing, today);
 
-  if (onOrAfter(today, deletion)) return Step.Delete();
+  if (onOrAfter(today, deletion)) return held ? Step.Wait() : Step.Delete();
 
   if (mail === "no address" || mail === "sent") return Step.Wait();
 
-  const earliest = CivilTime.addDays(today, Inactivity.warningDays);
-  const named = onOrAfter(deletion, earliest) ? deletion : earliest;
+  const named = later(deletion, CivilTime.addDays(today, Inactivity.warningDays));
 
   return Option.match(standing.email, {
     onNone: () => Step.Wait(),
@@ -145,7 +165,7 @@ const standings = Effect.fn("InactiveAccounts.standings")(function* (
 
   const rows = yield* sql`
     select account, active_on::text as "activeOn", warned_for::text as "warnedFor",
-      refused_for::text as "refusedFor", email
+      refused_for::text as "refusedFor", email, lock, unlocked_on::text as "unlockedOn"
     from (
       select u.id as account,
         greatest(
@@ -157,8 +177,13 @@ const standings = Effect.fn("InactiveAccounts.standings")(function* (
         ) as active_on,
         a.warned_for,
         a.refused_for,
-        case when u."emailVerified" then u.email end as email
+        case when u."emailVerified" then u.email end as email,
+        case when l.account_id is null then 'none' when l.only_way is null then 'full'
+          else 'one way' end as lock,
+        (ul.unlocked_at at time zone ${School.defaultTimeZone})::date as unlocked_on
       from auth_user u left join account_activity a on a.account_id = u.id
+        left join account_lockout l on l.account_id = u.id
+        left join account_unlock ul on ul.account_id = u.id
       where ${account === undefined ? sql`true` : sql`u.id = ${account}`}
     ) s
     where ${Option.match(latest, {
@@ -255,13 +280,12 @@ const apply = Effect.fn("InactiveAccounts.apply")(function* (
   }
 
   const mail = yield* Mail.Service;
-  const locked = Option.isSome(yield* Lockouts.find(account));
 
   // The notice promises a confirmed address a mail. A mail the server took and that bounces later
   // counts as sent, and so does one to an address that takes no mail: the account goes on the day
   // that mail named, and it goes again daily until then. After any other failure no mail left us.
   const refused = yield* mail
-    .send(warningMail(next.to, standing.activeOn, next.deletion, locked))
+    .send(warningMail(next.to, standing.activeOn, next.deletion, standing.lock !== "none"))
     .pipe(
       Effect.as(false),
       Effect.catchIf(Mail.refusedRecipient, (error) =>

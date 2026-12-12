@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 import type { Pool } from "pg";
 
 export * as Lockouts from "./Lockouts.ts";
@@ -79,6 +80,18 @@ export const add = Effect.fn("Lockouts.add")(function* (
   `;
 });
 
+/**
+ * Notes the lift of a lock that `lifted` returns: the student can sign in again from now, so the
+ * inactivity sweep gives the account 30 days from now (`InactiveAccounts.plan`).
+ */
+const noteLift = (sql: SqlClient.SqlClient, lifted: Statement.Fragment) =>
+  sql`
+    with lifted as (${lifted})
+    insert into account_unlock (account_id) select account_id from lifted
+    on conflict (account_id) do update set unlocked_at = excluded.unlocked_at
+    returning 1
+  `;
+
 /** Lets the locked account sign in only by `only` until it's unlocked, and answers whether it was locked. */
 export const admitOnly = Effect.fn("Lockouts.admitOnly")(function* (
   account: string,
@@ -86,9 +99,10 @@ export const admitOnly = Effect.fn("Lockouts.admitOnly")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const rows = yield* sql`
-    update account_lockout set only_way = ${only} where account_id = ${account} returning 1
-  `;
+  const rows = yield* noteLift(
+    sql,
+    sql`update account_lockout set only_way = ${only} where account_id = ${account} returning account_id`,
+  );
 
   return rows.length > 0;
 });
@@ -96,7 +110,11 @@ export const admitOnly = Effect.fn("Lockouts.admitOnly")(function* (
 /** Unlocks the account, and answers whether it was locked. */
 export const unlock = Effect.fn("Lockouts.unlock")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql`delete from account_lockout where account_id = ${account} returning 1`;
+
+  const rows = yield* noteLift(
+    sql,
+    sql`delete from account_lockout where account_id = ${account} returning account_id`,
+  );
 
   return rows.length > 0;
 });

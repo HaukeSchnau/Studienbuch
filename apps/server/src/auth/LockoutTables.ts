@@ -26,3 +26,20 @@ export const lockout = pgTable(
     ),
   ],
 );
+
+/**
+ * When an operator last lifted each account's lock, fully or to one way in (`Lockouts.unlock`,
+ * `Lockouts.admitOnly`). The inactivity sweep gives the account 30 days from then.
+ */
+export const unlock = pgTable(
+  "account_unlock",
+  {
+    accountId: text("account_id").primaryKey(),
+    unlockedAt: timestamp("unlocked_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
