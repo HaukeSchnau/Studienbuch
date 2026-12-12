@@ -64,6 +64,7 @@ export const update: Option.Option<Update> = Option.map(
     id,
     embedded: Updates.isEmbeddedLaunch,
     runtimeVersion: Option.fromNullishOr(Updates.runtimeVersion),
-    channel: Option.fromNullishOr(Updates.channel),
+    // A build without a channel reports "", not null.
+    channel: Option.fromNullishOr(Updates.channel).pipe(Option.filter((channel) => channel !== "")),
   }),
 );
