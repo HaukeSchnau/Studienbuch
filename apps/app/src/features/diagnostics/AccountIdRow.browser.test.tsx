@@ -30,12 +30,16 @@ it.each([
   await expect.element(view.getByText(said)).toBeVisible();
   expect(view.getByText(said).element().closest('[aria-live="polite"]')).not.toBeNull();
 
-  // A screen reader reads a live region's additions, so the repeat must add the line anew.
+  // A screen reader reads a live region's additions and text changes, so the repeat must make one.
   const added: Array<string | null> = [];
 
   const observer = new MutationObserver((records) =>
     added.push(
-      ...records.flatMap((record) => [...record.addedNodes].map((node) => node.textContent)),
+      ...records.flatMap((record) =>
+        record.type === "characterData"
+          ? [record.target.textContent]
+          : [...record.addedNodes].map((node) => node.textContent),
+      ),
     ),
   );
 

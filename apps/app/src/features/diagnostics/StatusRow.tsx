@@ -22,7 +22,10 @@ export interface StatusRowProps {
   readonly icon?: IconName | undefined;
   /** What the press does, for a screen reader, when the icon says it only to the eye. */
   readonly hint?: string | undefined;
-  /** The detail answers a press, such as "Kopiert", so a screen reader reads it out when it shows. */
+  /**
+   * The detail answers a press, such as "Kopiert", so a screen reader reads it out when it shows.
+   * An empty detail keeps its line, so the card doesn't jump while the next answer comes.
+   */
   readonly live?: boolean;
   /** The title is a code someone may type off the screen, so it takes the monospaced face. */
   readonly code?: boolean;
@@ -46,7 +49,7 @@ export function StatusRow({
 }: StatusRowProps) {
   const { color } = Theme.useTheme();
 
-  useAnnounceStatus(live ? detail : undefined);
+  useAnnounceStatus(live && detail !== "" ? detail : undefined);
 
   const titleColor = {
     ok: color.accent,
@@ -84,7 +87,7 @@ export function StatusRow({
           // On Android a selectable Text is its own focusable node, which TalkBack leaves out of
           // the row's text, so a live detail must not be selectable or its change is never read.
           <Text variant="subhead" selectable={!live}>
-            {detail}
+            {detail === "" ? "\u00a0" : detail}
           </Text>
         )}
       </View>
