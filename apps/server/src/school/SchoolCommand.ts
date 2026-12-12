@@ -11,7 +11,6 @@ import * as Flag from "effect/cli/Flag";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
@@ -124,25 +123,23 @@ export class ToTerminal extends Schema.TaggedError<ToTerminal, { readonly brand:
   }
 }
 
-const exportData = Effect.fn("SchoolCommand.exportData")(
-  function* (options: { readonly school: string }) {
-    const stdio = yield* Stdio.Stdio;
+const exportData = Effect.fn("SchoolCommand.exportData")(function* (options: {
+  readonly school: string;
+}) {
+  const stdio = yield* Stdio.Stdio;
 
-    if (yield* stdio.stdoutIsTerminal) return yield* ToTerminal.make();
+  if (yield* stdio.stdoutIsTerminal) return yield* ToTerminal.make();
 
-    const school = yield* Schools.idOf(options.school);
-    const archive = yield* SchoolExport.make(school);
+  const school = yield* Schools.idOf(options.school);
+  const archive = yield* SchoolExport.make(school);
 
-    yield* Stream.run(Stream.succeed(archive.bytes), stdio.stdout());
-    yield* SchoolExport.recordHandedOver(school, archive);
+  yield* Stream.run(Stream.succeed(archive.bytes), stdio.stdout());
+  yield* SchoolExport.recordHandedOver(school, archive);
 
-    yield* Console.error(
-      `Exported ${school}'s data: ${archive.bytes.length} bytes, SHA-256 ${archive.sha256}, which its exit now keeps.`,
-    );
-  },
-  // Standard output carries the archive, so every log line goes to standard error.
-  Effect.provideService(References.LogToStderr, true),
-);
+  yield* Console.error(
+    `Exported ${school}'s data: ${archive.bytes.length} bytes, SHA-256 ${archive.sha256}, which its exit now keeps.`,
+  );
+});
 
 const school = Flag.String("school").pipe(
   Flag.withDescription("The school's id, such as igs-lilienthal"),

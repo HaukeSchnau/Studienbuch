@@ -17,6 +17,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as References from "effect/References";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 // NodeHttpServer.layer takes Node's own server factory; Effect has no counterpart to it.
@@ -273,6 +274,9 @@ const reported = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 Command.run(cli, { version: packageJson.version }).pipe(
   reported,
+  // Standard output is a command's answer, such as the archive `school exit export` writes, so
+  // every log line goes to standard error. The journal takes both.
+  Effect.provideService(References.LogToStderr, true),
   Effect.provide(SecretFiles.layer.pipe(Layer.provideMerge(NodeServices.layer))),
   NodeRuntime.runMain({ teardown, disableErrorReporting: true }),
 );

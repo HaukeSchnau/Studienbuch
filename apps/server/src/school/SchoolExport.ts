@@ -126,6 +126,9 @@ const snapshot = Effect.fn("SchoolExport.snapshot")(function* (school: School.Id
 
       if (Option.isNone(exit)) return yield* NoExit.make({ school });
 
+      // Its accounts may already be gone, so the archive would hold less than the school's data.
+      if (exit.value.deletingSince !== null) return yield* SchoolExit.Deleting.make({ school });
+
       const spaces = yield* SchoolWipe.spacesOf(school);
 
       // `data` as stored, so the archive holds what devices receive and needs no mapping. A
@@ -193,8 +196,8 @@ const readme = (options: {
   ].join("\n");
 
 /**
- * The school's archive, from one snapshot. Refuses the demo school, whose data is invented, and a
- * school without an exit on record.
+ * The school's archive, from one snapshot. Refuses the demo school, whose data is invented, a
+ * school without an exit on record, and one whose deletion has started.
  */
 export const make = Effect.fn("SchoolExport.make")(function* (school: School.Id) {
   if (school === DemoSchool.id) return yield* SchoolExit.InventedSchool.make();

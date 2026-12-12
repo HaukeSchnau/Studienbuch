@@ -145,8 +145,18 @@ describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () 
           yield* Access.enroll(notebook, Option.getOrThrow(offered));
           yield* planSealed(notebook);
 
-          const code = yield* AccessCodes.mint({ school, kind: "student", maxUses: 30 });
+          // A lesson the import removed later, whose tombstone stays out of the archive.
           const sql = yield* SqlClient.SqlClient;
+
+          yield* sql`
+            update sync_row set data = null, deleted_on = current_date
+            where (space_id, tbl, id) = (
+              select r.space_id, r.tbl, r.id from sync_row r join space s on s.id = r.space_id
+              where s.parent_id = ${school} and r.tbl = 'Lesson' order by r.id limit 1
+            )
+          `;
+
+          const code = yield* AccessCodes.mint({ school, kind: "student", maxUses: 30 });
           yield* sql`update access_code set uses = 2 where id = ${code.id}`;
 
           yield* ProcessingAgreement.set(
@@ -260,45 +270,62 @@ describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () 
         }),
     );
 
-    it.effect("refuses a school without an exit, the demo school and a terminal", () =>
-      Effect.gen(function* () {
-        const school = School.Id.make("tiny-export-open");
+    it.effect(
+      "refuses a school without an exit or whose deletion started, the demo school and a terminal",
+      () =>
+        Effect.gen(function* () {
+          const school = School.Id.make("tiny-export-open");
 
-        yield* Schools.publish(
-          {
-            id: school,
-            school: { name: school, timeZone: "Europe/Berlin" },
-            schoolYears: {},
-            terms: {},
-            subjects: {},
-            classes: {},
-            courses: {},
-            offerings: {},
-            teachers: {},
-            rooms: {},
-            closures: {},
-            weekLabels: {},
-            lessons: {},
-            exams: {},
-          },
-          SchoolTesting.replacing,
-        );
+          yield* Schools.publish(
+            {
+              id: school,
+              school: { name: school, timeZone: "Europe/Berlin" },
+              schoolYears: {},
+              terms: {},
+              subjects: {},
+              classes: {},
+              courses: {},
+              offerings: {},
+              teachers: {},
+              rooms: {},
+              closures: {},
+              weekLabels: {},
+              lessons: {},
+              exams: {},
+            },
+            SchoolTesting.replacing,
+          );
 
-        expect({
-          open: (yield* exported(school)).failed,
-          demo: yield* SchoolExport.make(DemoSchool.id).pipe(
+          const open = (yield* exported(school)).failed;
+
+          const demo = yield* SchoolExport.make(DemoSchool.id).pipe(
             Effect.as("ok"),
             Effect.catch((error) => Effect.succeed(error._tag)),
-          ),
-          terminal: (yield* exported(school, true)).failed,
-          kept: yield* kept(school),
-        }).toEqual({
-          open: "SchoolExport.NoExit",
-          demo: "SchoolExit.InventedSchool",
-          terminal: "SchoolCommand.ToTerminal",
-          kept: undefined,
-        });
-      }),
+          );
+
+          const terminal = (yield* exported(school, true)).failed;
+          const keptWithoutExit = yield* kept(school);
+          const sql = yield* SqlClient.SqlClient;
+          yield* SchoolExitTesting.record(school);
+          yield* sql`update school_exit set deleting_since = now() where school_id = ${school}`;
+          const deleting = (yield* exported(school)).failed;
+
+          expect({
+            open,
+            demo,
+            terminal,
+            kept: keptWithoutExit,
+            deleting,
+            keptWhileDeleting: (yield* kept(school))?.sha256,
+          }).toEqual({
+            open: "SchoolExport.NoExit",
+            demo: "SchoolExit.InventedSchool",
+            terminal: "SchoolCommand.ToTerminal",
+            kept: undefined,
+            deleting: "SchoolExit.Deleting",
+            keptWhileDeleting: null,
+          });
+        }),
     );
   });
 });
