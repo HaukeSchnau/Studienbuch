@@ -3,12 +3,12 @@ import { PanelWave } from "@stu/ui/PanelWave";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { StatusBar } from "expo-status-bar";
 import type { ReactNode } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useHeroCover } from "./HeroScreen.tsx";
+import { TopStatusBar } from "./TopStatusBar.tsx";
 
 export interface PanelScreenProps {
   readonly title: string;
@@ -39,7 +39,7 @@ export function PanelScreen({ title, onBack, action, status, children }: PanelSc
 
   return (
     <View style={[styles.screen, { backgroundColor: color.surface }]}>
-      <StatusBar style={overCanvas ? "auto" : "light"} />
+      <TopStatusBar style={overCanvas ? "auto" : "light"} />
       {/* Overscroll above the header shows its blue. */}
       <View style={[styles.overscroll, { backgroundColor: color.panel }]} />
       <ScrollView

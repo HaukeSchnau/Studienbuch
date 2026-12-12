@@ -13,6 +13,7 @@ import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area
 
 import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { Links } from "../../ui/Links.ts";
+import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
 import { AccountState } from "../account/AccountState.ts";
 import { InactivityNotice } from "../device-status/InactivityNotice.ts";
 import { KeysState } from "./KeysState.ts";
@@ -142,6 +143,7 @@ function Notice({
             { paddingTop: insets.top + Tokens.space.md, backgroundColor: color.warningTint },
           ]}
         >
+          <TopStatusBar style="auto" />
           <Text variant="subhead" style={styles.grow}>
             {notice.text}
           </Text>
