@@ -1,0 +1,2 @@
+ALTER TABLE "deleted_session" ADD COLUMN "deleted_at" timestamp with time zone DEFAULT now() NOT NULL;--> statement-breakpoint
+ALTER TABLE "ended_session" ADD COLUMN "ended_at" timestamp with time zone DEFAULT now() NOT NULL;

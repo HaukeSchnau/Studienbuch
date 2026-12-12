@@ -14,6 +14,7 @@ import { Postgres18 } from "@stu/sync/testing";
 import * as Arr from "effect/Array";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
@@ -51,6 +52,8 @@ import { Mail } from "../infra/mail/Mail.ts";
 import { Rpc } from "../routes/Rpc.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
 import { KeyStore } from "../keys/KeyStore.ts";
+import { KeyStoreTesting } from "../keys/KeyStoreTesting.ts";
+import { SchoolTesting } from "../school/SchoolTesting.ts";
 
 const publicUrl = "http://localhost:3000";
 
@@ -1039,6 +1042,98 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
             undated: false,
             unsigned: false,
             german: false,
+          });
+        }),
+    );
+  });
+});
+
+// The Urbs legal thread, 12.12.: a hash of a session the console ended goes 90 days after it ended,
+// one a deletion left 13 months after the deletion.
+describe.skipIf(Postgres18.socket === null)("Session hashes on PostgreSQL 18", () => {
+  layer(SchoolTesting.database.pipe(Layer.merge(Deletion.ended)))((it) => {
+    const { signedIn } = KeyStoreTesting;
+
+    /** When `table` stamped the hash of `token`'s session, up to the next millisecond. */
+    const stamped = (table: "ended_session" | "deleted_session", token: string) =>
+      Effect.flatMap(SqlClient.SqlClient, (sql) =>
+        Effect.map(
+          sql<{ readonly at: number }>`
+            select ceil(extract(epoch from ${sql(table === "ended_session" ? "ended_at" : "deleted_at")}) * 1000)::float8 as at
+            from ${sql(table)}
+            where token_hash = encode(sha256(convert_to(${token}, 'UTF8')), 'hex')
+          `,
+          ([row]) => DateTime.makeUnsafe(row?.at ?? Number.NaN),
+        ),
+      );
+
+    /** Whether the hash of `token`'s session is still in `ended_session`. */
+    const stillEnded = (token: string) =>
+      Effect.flatMap(SqlClient.SqlClient, (sql) =>
+        Effect.map(
+          sql`
+            select 1 from ended_session
+            where token_hash = encode(sha256(convert_to(${token}, 'UTF8')), 'hex')
+          `,
+          (rows) => rows.length === 1,
+        ),
+      );
+
+    it.effect("a session the console ended keeps its hash 89 days, and loses it at 90", () =>
+      Effect.gen(function* () {
+        yield* SchoolTesting.account("hash-ended");
+        const phone = yield* signedIn("hash-ended", 0);
+        yield* Containment.endSessions("hash-ended");
+        const at = yield* stamped("ended_session", phone);
+
+        yield* Deletion.forgetSessions(DateTime.add(at, { days: 89 }));
+        const at89 = yield* stillEnded(phone);
+        yield* Deletion.forgetSessions(DateTime.add(at, { days: 90 }));
+
+        expect({ at89, at90: yield* stillEnded(phone) }).toEqual({ at89: true, at90: false });
+      }),
+    );
+
+    it.effect("a removed device learns why for 13 months, and after them no more", () =>
+      Effect.gen(function* () {
+        yield* SchoolTesting.account("hash-removed");
+        yield* signedIn("hash-removed", 0);
+        const phone = yield* signedIn("hash-removed", 1);
+        yield* Containment.removeDevices("hash-removed", [phone]);
+        const until = DateTime.add(yield* stamped("deleted_session", phone), { months: 13 });
+
+        yield* Deletion.forgetSessions(DateTime.subtract(until, { milliseconds: 1 }));
+        const before = yield* Deletion.endedBy(phone);
+        yield* Deletion.forgetSessions(until);
+
+        expect({ before, after: yield* Deletion.endedBy(phone) }).toEqual({
+          before: Option.some("deviceRemoved"),
+          after: Option.none(),
+        });
+      }),
+    );
+
+    it.effect(
+      "a hash the deletion moves from ended_session starts its 13 months at the deletion",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* SchoolTesting.account("hash-moved");
+          const phone = yield* signedIn("hash-moved", 0);
+          yield* Containment.endSessions("hash-moved");
+          yield* sql`update ended_session set ended_at = ended_at - interval '80 days'`;
+          const ended = yield* stamped("ended_session", phone);
+          yield* Deletion.run("hash-moved");
+          const until = DateTime.add(yield* stamped("deleted_session", phone), { months: 13 });
+
+          // 13 months from the session's end would be over 10 days before this.
+          yield* Deletion.forgetSessions(DateTime.add(ended, { months: 13, days: 70 }));
+          const before = yield* Deletion.endedBy(phone);
+          yield* Deletion.forgetSessions(until);
+
+          expect({ before, after: yield* Deletion.endedBy(phone) }).toEqual({
+            before: Option.some("accountDeleted"),
+            after: Option.none(),
           });
         }),
     );
