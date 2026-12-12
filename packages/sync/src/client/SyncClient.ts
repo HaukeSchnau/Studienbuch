@@ -291,7 +291,7 @@ export const spaces: SyncQuery.SyncQuery<
       Effect.flatMap(
         sql`
           select id, kind, role, version, synced_at as "syncedAt",
-            first_synced_at is null as arriving
+            (synced_at is null and first_synced_at is null) as arriving
           from sync_space order by id
         `,
         decodeSynced,

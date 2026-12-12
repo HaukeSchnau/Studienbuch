@@ -353,12 +353,19 @@ it.effect(
         `;
           yield* DeviceDatabase.migrate(NotesMigrations.migrations, Notes.schema.tables);
 
+          // The build before, run again after an update rolled back, knows no `first_synced_at`.
+          yield* sql`
+            insert into sync_space (id, kind, role, version, synced_at)
+            values ('rolled-back', 'notebook', 'owner', 2, 7)
+          `;
+
           expect(
             (yield* SyncClient.spaces.run()).map((space) => [space.id, space.arriving]),
             driver,
           ).toEqual([
             ["cut", true],
             ["restoring", false],
+            ["rolled-back", false],
             ["whole", false],
           ]);
         }).pipe(Effect.provide(Devices.client(driver))),
