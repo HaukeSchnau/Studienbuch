@@ -801,18 +801,18 @@ const cases = {
   },
 } satisfies Record<string, Case>;
 
-const runCases = (database: "pglite" | "postgres") =>
+/** One small case, a test of its own, so a slow machine times out no other and a failure hides none. */
+const runCase = (
+  database: "pglite" | "postgres",
+  { reaches = [], timed = false, ...workload }: Case,
+) =>
   Effect.gen(function* () {
-    for (const [name, { reaches = [], timed = false, ...workload }] of Object.entries<Case>(
-      cases,
-    )) {
-      const { trace, violations } = yield* Simulation.run(workload);
+    const { trace, violations } = yield* Simulation.run(workload);
 
-      expect(violations, name).toStrictEqual([]);
+    expect(violations).toStrictEqual([]);
 
-      if (!timed || database === "pglite") {
-        expect(trace, name).toEqual(expect.arrayContaining([...reaches]));
-      }
+    if (!timed || database === "pglite") {
+      expect(trace).toEqual(expect.arrayContaining([...reaches]));
     }
   });
 
@@ -927,7 +927,10 @@ describe("Simulation", () => {
       }),
     );
 
-    it.effect("each small case keeps every invariant", () => runCases("pglite"));
+    it.effect.each(Object.entries<Case>(cases))(
+      "the small case %s keeps every invariant",
+      ([, each]) => runCase("pglite", each),
+    );
 
     it.effect("random workloads keep every invariant", () => random, randomTimeout);
 
@@ -953,7 +956,10 @@ describe("Simulation", () => {
         }),
       );
 
-      it.effect("each small case keeps every invariant", () => runCases("postgres"));
+      it.effect.each(Object.entries<Case>(cases))(
+        "the small case %s keeps every invariant",
+        ([, each]) => runCase("postgres", each),
+      );
 
       it.effect("random workloads keep every invariant", () => random, randomTimeout);
 
