@@ -5,13 +5,16 @@ import { EmptyPrfWrapper, TestCrypto } from "@stu/e2ee/testing";
 import { Ports } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
@@ -1135,6 +1138,76 @@ describe("NotebookKeys", () => {
             afterRemoval: { stands: "current", holdsNewest: true },
             afterOldEntry: { stands: "current", holdsNewest: true },
             generations: [0, 1, 2],
+          },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  // e2e flakes 12.12.: the own wrapper a card sign-in sends got lost on the way while the device
+  // stayed online, and nothing sent it again, so a renewal elsewhere sealed nothing to the device.
+  it.effect(
+    "a device's own wrapper lost on the way goes again, once, and the device follows a renewal elsewhere",
+    () =>
+      Effect.gen(function* () {
+        const server = yield* fakeServer;
+        const sent = yield* Queue.unbounded<void>();
+
+        // Each `addWrapper` once it has left the device.
+        const watched: FakeServer = {
+          ...server,
+          server: KeyServer.Service.of({
+            ...server.server,
+            addWrapper: (wrapper, login) =>
+              Effect.ensuring(
+                server.server.addWrapper(wrapper, login),
+                Queue.offer(sent, undefined),
+              ),
+          }),
+        };
+
+        const phone = yield* device(server);
+        const laptop = yield* device(watched);
+
+        yield* phone.run(NotebookKeys.status);
+        const code = Redacted.value(yield* phone.run(createCard));
+        yield* laptop.run(NotebookKeys.unlockWithCode(code));
+        yield* Ref.set(server.loseRequest, true);
+
+        const reconciling = yield* Effect.forkChild(
+          laptop.run(NotebookKeys.untilAnswered(NotebookKeys.reconcile)),
+          { startImmediately: true },
+        );
+
+        yield* Queue.take(sent);
+        // Between tries another key step takes the guard rather than wait out the retry.
+        const meanwhile = yield* laptop.run(NotebookKeys.settle);
+        yield* TestClock.adjust("5 seconds");
+        const answered = yield* Fiber.join(reconciling);
+        // The server lists the wrapper as the laptop's own now, so the next round sends nothing.
+        yield* laptop.run(NotebookKeys.reconcile);
+        const sends = (yield* Ref.get(server.logins)).length;
+
+        yield* Ref.set(server.due, true);
+        yield* phone.run(NotebookKeys.reconcile);
+        const stands = yield* laptop.run(NotebookKeys.reconcile);
+        const newest = (yield* Ref.get(server.stored)).records.at(-1);
+        const last = (yield* Ref.get(laptop.unlocked)).at(-1);
+
+        assert.deepStrictEqual(
+          {
+            meanwhile: meanwhile.status._tag,
+            answered,
+            sends,
+            stands,
+            holdsNewest:
+              last !== undefined && newest !== undefined && AccountKey.matches(last, newest),
+          },
+          {
+            meanwhile: "Unlocked",
+            answered: "current",
+            sends: 2,
+            stands: "current",
+            holdsNewest: true,
           },
         );
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),

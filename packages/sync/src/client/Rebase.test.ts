@@ -1,11 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { Sync } from "../definition/Sync.ts";
 import { Command } from "../protocol/Command.ts";
 import { Devices } from "./fixture/Devices.ts";
 import { Notes } from "./fixture/Notes.ts";
+import { Keyring } from "./Keyring.ts";
 import { Outbox } from "./Outbox.ts";
 import { Rebase } from "./Rebase.ts";
 
@@ -206,5 +209,43 @@ describe("Rebase.replay", () => {
           }).pipe(Effect.provide(Devices.database(driver)), Effect.scoped),
         { concurrency: 1, discard: true },
       ),
+  );
+});
+
+describe("Rebase.reopen", () => {
+  // After a restore of the server, a box from before can sit at version 0 beside the box the server
+  // lists now, each giving another key for one epoch. The listed box's key wins, whatever its id.
+  it.effect("keeps the key of the box the server lists over one from before its snapshot", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      // The stub opens each box to a key filled with its byte, as the device's keys would.
+      const opener: Rebase.Opener = {
+        openBox: (_space, data) =>
+          Effect.succeed([
+            {
+              epoch: 1,
+              key: Redacted.make(
+                new Uint8Array(32).fill(JSON.stringify(data).includes("stale") ? 7 : 8),
+              ),
+            },
+          ]),
+        openRow: () => Effect.succeedNone,
+      };
+
+      yield* sql`
+        insert into sync_space (id, kind, role, version, key_epoch)
+        values ('nb-lena', 'notebook', 'owner', 4, 1)
+      `;
+      yield* sql`
+        insert into base_row (space, tbl, id, version, data) values
+          ('nb-lena', '_key', '1:lena', 4, '{"signature":"listed"}'),
+          ('nb-lena', '_key', '2:lena', 0, '{"signature":"stale"}')
+      `;
+      yield* Rebase.reopen(opener, "nb-lena");
+      const key = yield* Keyring.currentKey("nb-lena", 1);
+
+      expect(Option.map(key, (each) => Redacted.value(each)[0])).toEqual(Option.some(8));
+    }).pipe(Effect.provide(Devices.database("sqlite-node")), Effect.scoped),
   );
 });

@@ -48,13 +48,16 @@ export class Service extends Context.Service<
   }
 >()("@stu/sync/server/Push/Service") {}
 
-/** What the command log keeps of a `Mutate`: arguments a readable table's mutator decoded. */
+/**
+ * What the command log keeps of a `Mutate`: arguments a readable table's mutator decoded, for spaces
+ * the account reads.
+ */
 const MutateDetail = Schema.Struct({ args: Schema.Json });
 
 /**
- * What it keeps of a command it can't read safely: one naming no readable table's mutator, with
- * arguments that mutator doesn't decode, or past a bound. Such arguments may be anything, a
- * homework's title sent as a `Mutate` included, so only their size and hash stay.
+ * What it keeps of a command it can't read safely, whose arguments may be anything, such as a
+ * homework's title sent as a `Mutate`, or for a space the account doesn't read, such as its
+ * notebook at a school that left (`SchoolExit`): only their size and hash.
  */
 const OpaqueDetail = Schema.Struct({ bytes: Schema.Int, sha256: Schema.String });
 
@@ -216,29 +219,41 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
    * What the command log keeps of a command: never content it can't read, and of a command past a
    * bound only its kind, size and hash, because its name or version may not fit the columns.
    */
-  const loggedOf = Effect.fnUntraced(function* (command: Command.Any, print: Fingerprint) {
-    const unnamed = { name: null, version: null };
+  const loggedOf = Effect.fnUntraced(function* (
+    command: Command.Any,
+    print: Fingerprint,
+    reason: Refusal.Reason | null,
+  ) {
+    const unnamed = { name: null, version: null, spaces: null };
     const opaque = encodeOpaqueDetail(print);
 
     if (Option.isSome(Bounds.refusalOf(command))) return { ...unnamed, detail: yield* opaque };
 
     if (command._tag === "Seal") return { ...unnamed, detail: yield* sealDetail(command) };
+    const named = { name: command.name, version: command.version };
+
+    if (reason?._tag === "Sync.NotMember") return { ...named, detail: yield* opaque, spaces: null };
     const mutator = definition.byName.mutators.Mutate.get(command.name);
 
-    const decodes =
-      mutator !== undefined &&
-      Result.isSuccess(yield* Effect.result(Sync.invoke(mutator, command.version, command.args)));
+    const invoked =
+      mutator === undefined
+        ? Option.none()
+        : Result.getSuccess(
+            yield* Effect.result(Sync.invoke(mutator, command.version, command.args)),
+          );
 
     const args =
-      mutator !== undefined && decodes
+      mutator !== undefined && Option.isSome(invoked)
         ? yield* Effect.option(argsAsRead(mutator, command.args))
         : Option.none();
 
-    return {
-      name: command.name,
-      version: command.version,
-      detail: Option.isSome(args) ? yield* encodeMutateDetail({ args: args.value }) : yield* opaque,
-    };
+    return Option.isSome(args) && Option.isSome(invoked)
+      ? {
+          ...named,
+          detail: yield* encodeMutateDetail({ args: args.value }),
+          spaces: invoked.value.spaces,
+        }
+      : { ...named, detail: yield* opaque, spaces: null };
   });
 
   const clientRow = Effect.fn("Push.clientRow")(function* (client: string) {
@@ -300,18 +315,18 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
     reason: Refusal.Reason | null,
   ) {
     const print = yield* Effect.orDie(fingerprint(command));
-    const { name, version, detail } = yield* Effect.orDie(loggedOf(command, print));
+    const { name, version, detail, spaces } = yield* Effect.orDie(loggedOf(command, print, reason));
     const encodedReason = reason === null ? null : yield* Effect.orDie(encodeReason(reason));
     const processedAt = DateTime.toDateUtc(yield* DateTime.now);
 
     yield* sql`
         insert into command_log
-          (client_id, mutation_id, account_id, kind, name, version, detail, sha256, applied,
-            reason, at, processed_at)
+          (client_id, mutation_id, account_id, kind, name, version, detail, space_ids, sha256,
+            applied, reason, at, processed_at)
         values (
           ${client}, ${command.mutationId}, ${account}, ${command._tag}, ${name},
-          ${version}::int, ${detail}::jsonb, ${print.sha256}, ${reason === null},
-          ${encodedReason}::jsonb, ${loggedAt(command.at)}, ${processedAt}
+          ${version}::int, ${detail}::jsonb, ${spaces}::text[], ${print.sha256},
+          ${reason === null}, ${encodedReason}::jsonb, ${loggedAt(command.at)}, ${processedAt}
         )
       `;
   });

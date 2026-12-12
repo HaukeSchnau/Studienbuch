@@ -278,8 +278,8 @@ export const dismiss = Atom.family((accountId: string) =>
 const draftKey = (key: string) => `grade-touched-${key}`;
 
 /** What the student touched in the sheet under its `GradeInput.draftKey`, kept across a restart. */
-export const draft = Atom.family((accountId: string) =>
-  Atom.family((key: string) =>
+export const draft = Atom.family(
+  ({ accountId, key }: { readonly accountId: string; readonly key: string }) =>
     Atom.kvs({
       runtime: runtime(accountId),
       key: draftKey(key),
@@ -287,7 +287,6 @@ export const draft = Atom.family((accountId: string) =>
       defaultValue: () => ({}),
       mode: "async",
     }),
-  ),
 );
 
 /** A save from the sheet: a new grade, or the fields an edit changed. */
@@ -359,7 +358,7 @@ export const save = Atom.family((accountId: string) =>
               .pipe(Effect.mapError(unsaved));
 
         const registry = yield* AtomRegistry.AtomRegistry;
-        const now = AsyncResult.value(registry.get(draft(accountId)(key)));
+        const now = AsyncResult.value(registry.get(draft({ accountId, key })));
 
         const changed = Option.exists(
           now,
@@ -419,7 +418,7 @@ export const discard = Atom.family((accountId: string) =>
 const dropDraft = (accountId: string, key: string, get: Atom.FnContext) =>
   Effect.flatMap(KeyValueStore.KeyValueStore, (store) => store.remove(draftKey(key))).pipe(
     Effect.ignore,
-    Effect.andThen(Effect.sync(() => get.set(draft(accountId)(key), {}))),
+    Effect.andThen(Effect.sync(() => get.set(draft({ accountId, key }), {}))),
   );
 
 /** Deletes a grade on this device at once, and its edit's draft; the engine sends it later. */

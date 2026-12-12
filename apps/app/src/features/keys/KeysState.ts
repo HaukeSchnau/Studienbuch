@@ -6,7 +6,6 @@ import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
-import * as Schedule from "effect/Schedule";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Stream from "effect/Stream";
@@ -154,9 +153,6 @@ export const status = Atom.family((accountId: string) =>
   ),
 );
 
-/** While the server holds the device's entries, a renewal it waits for is tried again this often. */
-const again = Schedule.min([Schedule.exponential("5 seconds"), Schedule.spaced("2 minutes")]);
-
 /** Whether the device holds the notebook's key, as a value that changes only when that does. */
 const holdsKey = Atom.family((accountId: string) =>
   Atom.make((get) => NotebookKeys.unlocked(get(status(accountId)))).pipe(
@@ -166,8 +162,9 @@ const holdsKey = Atom.family((accountId: string) =>
 
 /**
  * `NotebookKeys.reconcile` while the device holds the key, again whenever the engine reaches the
- * server or the server holds its entries for later, as while a removal's renewal is due. It runs
- * in the engine's scope, so sign-out stops it. The tabs mount it.
+ * server or the server holds its entries for later, as while a removal's renewal is due, and after
+ * a try the server didn't answer. It runs in the engine's scope, so sign-out stops it. The tabs
+ * mount it.
  */
 export const reconciled = Atom.family((accountId: string) =>
   runtime(accountId).atom((get) =>
@@ -176,21 +173,26 @@ export const reconciled = Atom.family((accountId: string) =>
 
       if (!online || !Option.contains(get(holdsKey(accountId)), true)) return;
 
+      // What a try sent, such as this device's own wrapper, shows on "Notizbuch-Schlüssel".
       const flag = (stands: NotebookKeys.Reconciled) =>
         Effect.sync(() => {
           get.set(mismatch, stands === "mismatch");
           get.set(behind, stands === "behind");
+          get.registry.refresh(summary(accountId));
         });
 
-      // Each attempt runs in the engine's scope, so a refresh of this atom never cuts a renewal
-      // off between the server's commit and the device keeping the new key.
-      const once = AccountEngine.inEngineScope(
-        NotebookKeys.reconcile.pipe(Effect.flatMap(flag), Effect.ignore),
-      );
+      // Each try runs in the engine's scope, so a refresh of this atom never cuts a renewal off
+      // between the server's commit and the device keeping the new key. A try the server didn't
+      // answer goes again, since an engine that stays online runs this atom for nothing else.
+      const once = NotebookKeys.untilAnswered(
+        AccountEngine.inEngineScope(NotebookKeys.reconcile.pipe(Effect.flatMap(flag))),
+      ).pipe(Effect.ignore);
 
       // Until the server takes the held entries: the hold ending runs this atom again, which
       // stops the repeat.
-      if (get(retrying(accountId))) return yield* Effect.repeat(once, { schedule: again });
+      if (get(retrying(accountId))) {
+        return yield* Effect.repeat(once, { schedule: NotebookKeys.again });
+      }
 
       yield* once;
     }),

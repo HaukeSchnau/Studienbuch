@@ -27,9 +27,11 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as RcMap from "effect/RcMap";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
@@ -630,6 +632,21 @@ const addressIn = (request: Request) =>
 
 const decodeAddressJson = Schema.decodeUnknownOption(Schema.fromJsonString(Address));
 
+/** A sign-up's `email`, also one longer than `Accounts.Address` allows, which Better Auth takes. */
+const decodeEmailJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ email: Schema.String })),
+);
+
+/** The content types Better Auth reads as JSON, by better-call's own test. */
+const jsonContentType = /^application\/([a-z0-9.+-]*\+)?json/iu;
+
+// Shaped like Better Auth's own answer to a content type it doesn't read.
+const notJson = () =>
+  Response.json(
+    { code: "UNSUPPORTED_MEDIA_TYPE", message: "A sign-up's body is JSON" },
+    { status: 415 },
+  );
+
 const dateOf = (date: DateTime.Utc) =>
   DateTime.format(date, {
     locale: "de-DE",
@@ -807,6 +824,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
   const mails = Limits.make("1 hour");
   const cooldowns = Limits.make(Duration.seconds(Accounts.resendSeconds));
   const passwords = Limits.make(Limits.clientWindow);
+  const signUpTurns = yield* RcMap.make({ lookup: (_address: string) => Semaphore.make(1) });
 
   // A request within the cooldown mails nothing, so the code already on its way stays the one
   // that works (D90).
@@ -877,6 +895,25 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
     return response;
   });
 
+  // Better Auth looks the address up before it makes the account, so two sign-ups of one address
+  // at once would both find none, and the second would fail on the first's row. So they take
+  // turns, and the second finds the account and answers as for any known address. The turn is
+  // this process's, like the limits, as a database lock would hold a connection the hooks need.
+  const holdingAddress = Effect.fn("Auth.holdingAddress")(function* (request: Request) {
+    // Better Auth reads a form too, whose address would take no turn, and no client sends one.
+    if (!jsonContentType.test(request.headers.get("content-type") ?? "")) return notJson();
+
+    const email = yield* peek(request, decodeEmailJson);
+
+    if (Option.isNone(email)) return yield* answer(request);
+
+    const turn = yield* RcMap.get(signUpTurns, email.value.email.toLowerCase());
+
+    // A client that hangs up interrupts its request, but Better Auth's work goes on, so the turn
+    // lasts until Better Auth answered.
+    return yield* turn.withPermits(1)(Effect.uninterruptible(answer(request)));
+  }, Effect.scoped);
+
   // A school's network shares one client address, so a client gets a ceiling per route, and an
   // email address its caps: a few code mails an hour, and a few wrong passwords.
   const limited = Effect.fn("Auth.limited")(function* (request: Request) {
@@ -902,7 +939,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
 
     if (passwordRoutes.has(route)) return yield* checkingPassword(route, request, now);
 
-    const response = yield* answer(request);
+    const response = yield* route === "/sign-up/email" ? holdingAddress(request) : answer(request);
 
     // Better Auth did the work, so the answer stands even if the count stays spent.
     if (reservedRoutes.has(route) && response.status === 200) {

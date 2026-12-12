@@ -47,6 +47,8 @@ export const make = Effect.gen(function* () {
   const hideRecords = yield* Ref.make(false);
   // The next `init` or `addWrapper` takes effect, and its answer is lost on the way back.
   const loseAnswer = yield* Ref.make(false);
+  // The next `addWrapper` is lost on the way and never reaches the server.
+  const loseRequest = yield* Ref.make(false);
   // The key the account's notebook was sealed with, which the server knows by its key boxes.
   const sealedWith = yield* Ref.make(Option.none<AccountKey.Record>());
   // The root key the server derives for a demo account, and how often a device asked for it.
@@ -243,6 +245,8 @@ export const make = Effect.gen(function* () {
       login: Option.Option<Redacted.Redacted>,
     ) {
       yield* Ref.update(logins, (all) => [...all, Option.map(login, Redacted.value)]);
+
+      if (yield* Ref.getAndSet(loseRequest, false)) return yield* KeyServer.Unreachable.make();
       yield* admit(wrapper);
 
       return yield* answer(add(wrapper, login));
@@ -357,6 +361,7 @@ export const make = Effect.gen(function* () {
     seals,
     hideRecords,
     loseAnswer,
+    loseRequest,
     sealedWith,
     demoKey,
     demoAsked,

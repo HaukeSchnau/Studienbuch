@@ -56,7 +56,7 @@ function AccountSheet({
   const navigation = useNavigation();
   const key = GradeInput.draftKey(id, courseId, termId ?? "");
   const status = useAtomValue(GradesState.screen(accountId));
-  const [draft, setDraft] = useAtom(GradesState.draft(accountId)(key));
+  const [draft, setDraft] = useAtom(GradesState.draft({ accountId, key }));
   const [saved, reset] = useAtom(GradesState.save(accountId));
   const save = useAtomSet(GradesState.save(accountId), { mode: "promiseExit" });
   const discard = useAtomSet(GradesState.discard(accountId), { mode: "promise" });

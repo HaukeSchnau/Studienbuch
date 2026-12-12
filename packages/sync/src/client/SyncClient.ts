@@ -161,10 +161,15 @@ export interface Interface {
    */
   readonly renewTo: (generation: number) => Effect.Effect<boolean, SqlError.SqlError>;
   /**
-   * The key boxes that open the next key epoch of every sealed space, for a renewal of the
-   * account's root key to `keys`, whose new `record` signs them (`Keyring.rekey`). `None` while a
-   * space's older keys aren't all here.
+   * A renewal of the account's root key to `keys`, whose new `record` signs it: the key boxes that
+   * open the next key epoch of every sealed space, and the box each space's older keys came from
+   * (`Keyring.rekey`). `None` while a space's older keys aren't all current.
    */
+  readonly renewal: (
+    keys: AccountKey.Keys,
+    record: AccountKey.Record,
+  ) => Effect.Effect<Option.Option<Keyring.Renewal>, SqlError.SqlError>;
+  /** `renewal`'s boxes, for an app that doesn't send the basis yet. */
   readonly rekey: (
     keys: AccountKey.Keys,
     record: AccountKey.Record,
@@ -178,6 +183,17 @@ export interface Interface {
     keys: AccountKey.Keys,
     record: AccountKey.Record,
   ) => Effect.Effect<void, SqlError.SqlError>;
+  /**
+   * Keeps renewals of the account's root key the server took, from a renewal's answer or from the
+   * device's own seal, to send again once a restore of the server took them back (`Keyring.keep`).
+   */
+  readonly keep: (
+    operations: ReadonlyArray<Keyring.KeptOperation>,
+  ) => Effect.Effect<void, SqlError.SqlError>;
+  /** The kept renewals that made generations above `newest`, the server's newest, oldest first. */
+  readonly toResend: (
+    newest: number,
+  ) => Effect.Effect<ReadonlyArray<Keyring.KeptOperation>, SqlError.SqlError>;
   /**
    * One round of push and pull over a connection. The connection supervisor runs it after each
    * connect and after pokes; a second round waits for the first.
@@ -729,25 +745,33 @@ export const make = Effect.fnUntraced(function* (
 
   /**
    * The first time in this engine's life that the account's keys are available, opens the boxes
-   * of the account that hold no key yet, as after a start with the keychain locked.
+   * sealed to them that delivered no key yet, as after a start with the keychain locked.
    */
   const retryBoxes = Effect.gen(function* () {
-    if (boxesRetried || Option.isNone(yield* withSuite(keyring.account))) return;
+    const own = yield* withSuite(keyring.account);
+
+    if (boxesRetried || Option.isNone(own)) return;
     boxesRetried = true;
 
     const waiting = yield* sql`
       select 1 from base_row as box
       where box.tbl = ${Protocol.keyBoxTable} and box.data ->> '$.recipient' = ${actor}
+        and box.data ->> '$.recipientGeneration' = ${own.value.keys.generation}
         and not exists (
-          select 1 from sync_space_key as known
+          select 1 from sync_key_box as known
           where known.space = box.space and known.key_epoch = box.data ->> '$.keyEpoch'
-            and known.made_here = 0
+            and known.signature = box.data ->> '$.signature'
         )
       limit 1
     `;
 
     if (waiting.length > 0) yield* reopenAll;
   }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+
+  const renewal: Interface["renewal"] = (keys, record) =>
+    withSuite(Keyring.rekey({ keys, record })).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
 
   const replication = Replication.make({
     definition,
@@ -889,9 +913,11 @@ export const make = Effect.fnUntraced(function* (
     replicate,
     unlock,
     renewTo,
+    renewal,
     rekey: (keys, record) =>
-      withSuite(Keyring.rekey({ keys, record })).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.map(
+        renewal(keys, record),
+        Option.map((each) => each.boxes),
       ),
     opened: (boxes, keys, record) =>
       commit(
@@ -900,6 +926,12 @@ export const make = Effect.fnUntraced(function* (
           Effect.as({ tables: [DeviceSchema.keys.spaces] }),
         ),
       ),
+    keep: (operations) =>
+      Effect.flatMap(Clock.currentTimeMillis, (now) => Keyring.keep(operations, now)).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ),
+    toResend: (newest) =>
+      Keyring.toResend(newest).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
     setOffline: (latched) => SubscriptionRef.set(offline, latched),
     refresh: Supervisor.refresh(progress, (answer) => Queue.offer(refreshes, answer)).pipe(
       Effect.raceFirst(Deferred.await(closed)),

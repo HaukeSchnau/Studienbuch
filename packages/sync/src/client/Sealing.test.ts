@@ -1538,6 +1538,7 @@ describe("Seal", () => {
         const box0 = yield* SpaceKey.box("nb-lena", [{ epoch: 0, key: epoch0 }], record0, keys0);
         const keys1 = yield* AccountKey.generate(Devices.actor, 1);
         const record1 = yield* AccountKey.record(keys1, { keys: keys0, record: record0 });
+        let renewed = Option.none<SpaceKey.KeyBox>();
 
         yield* Effect.provide(
           Effect.gen(function* () {
@@ -1545,7 +1546,7 @@ describe("Seal", () => {
             const held = Effect.map(sync.status.get, (status) => status.held);
             yield* Devices.space("nb-lena", "notebook", "owner");
 
-            // The server takes the renewal, keeps its boxes back, and later lists epoch 0 again.
+            // The server takes the renewal and sends its box back, and later lists epoch 0 again.
             const server = Scripted.scripted({
               push: [Scripted.applyAll],
               pull: [
@@ -1554,9 +1555,20 @@ describe("Seal", () => {
                   patches: [{ space: "nb-lena", reset: true, to: 1, ops: [yield* boxOp(box0, 1)] }],
                   lastMutationId: 0,
                 }),
-                Scripted.page({ spaces: notebook(2, 1), lastMutationId: 1 }),
-                Scripted.page({ spaces: notebook(2, 0), lastMutationId: 1 }),
-                Scripted.page({ spaces: notebook(2, 0), lastMutationId: 1 }),
+                (request) =>
+                  Effect.gen(function* () {
+                    if (Option.isNone(renewed)) return yield* Effect.die("No renewal yet");
+                    const ops = [yield* Effect.orDie(boxOp(renewed.value, 2))];
+
+                    return yield* Scripted.page({
+                      spaces: notebook(2, 1),
+                      patches: [{ space: "nb-lena", reset: false, to: 2, ops }],
+                      lastMutationId: 0,
+                    })(request);
+                  }),
+                Scripted.page({ spaces: notebook(3, 1), lastMutationId: 1 }),
+                Scripted.page({ spaces: notebook(3, 0), lastMutationId: 1 }),
+                Scripted.page({ spaces: notebook(3, 0), lastMutationId: 1 }),
               ],
             });
 
@@ -1571,8 +1583,10 @@ describe("Seal", () => {
             const [box1] = boxes.value;
 
             if (box1 === undefined) return yield* Effect.die("No box");
+            renewed = Option.some(box1);
             const [epoch1] = yield* SpaceKey.openBox(box1, "nb-lena", keys1, record1);
 
+            // n0 waits for the pull that lists the renewal's box, and goes in the same round.
             yield* create("n0", "Gleich danach");
             expect(yield* replicate(server.remote), driver).toBe("idle");
             yield* replicate(server.remote);
@@ -1592,6 +1606,117 @@ describe("Seal", () => {
           a,
         );
       }).pipe(Effect.provide(TestCrypto.layer("own-renewal")), Effect.scoped),
+    ),
+  );
+
+  // A restore of the server took back the box of epoch 1, and a renewal on the restored chain opened
+  // epoch 1 again with a key this device can't open (M5.35 seed 38). Its own epoch-1 key seals
+  // nothing from the snapshot's first page on, until the server lists its box again.
+  it.effect("a key seals only while the server lists the box that delivered it", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+        const keys0 = yield* AccountKey.derive(Redacted.make(Devices.rootKey), Devices.actor, 0);
+        const record0 = yield* AccountKey.record(keys0, "first");
+        const epoch0 = yield* SpaceKey.generate;
+        const epoch1 = yield* SpaceKey.generate;
+
+        const own = yield* SpaceKey.box(
+          "nb-lena",
+          [
+            { epoch: 1, key: epoch1 },
+            { epoch: 0, key: epoch0 },
+          ],
+          record0,
+          keys0,
+        );
+
+        const fork = yield* AccountKey.derive(Redacted.make(bytes(66)), Devices.actor, 1);
+        const forkRecord = yield* AccountKey.record(fork, { keys: keys0, record: record0 });
+
+        const theirs = yield* SpaceKey.box(
+          "nb-lena",
+          [
+            { epoch: 1, key: yield* SpaceKey.generate },
+            { epoch: 0, key: epoch0 },
+          ],
+          forkRecord,
+          fork,
+        );
+
+        const lost: Scripted.PullAnswer = () => Effect.fail(Replication.Disconnected.make());
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            yield* Devices.space("nb-lena", "notebook", "owner");
+
+            const listing = (to: number, box: SpaceKey.KeyBox, reset: boolean) =>
+              Effect.map(boxOp(box, to), (op) => ({ space: "nb-lena", reset, to, ops: [op] }));
+
+            const server = Scripted.scripted({
+              push: [Scripted.applyAll, Scripted.applyAll],
+              pull: [
+                Scripted.page({ spaces: notebook(1, 1), patches: [yield* listing(1, own, true)] }),
+                Scripted.page({
+                  spaces: notebook(2, 1),
+                  patches: [{ space: "nb-lena", reset: false, to: 2, ops: [] }],
+                  lastMutationId: 1,
+                }),
+                Scripted.page({
+                  spaces: notebook(1, 1),
+                  patches: [{ space: "nb-lena", reset: true, to: 1, ops: [] }],
+                  more: true,
+                }),
+                lost,
+                Scripted.page({
+                  spaces: notebook(1, 1),
+                  patches: [yield* listing(1, theirs, true)],
+                }),
+                Scripted.page({
+                  spaces: notebook(2, 1),
+                  patches: [yield* listing(2, own, false)],
+                  lastMutationId: 1,
+                }),
+                Scripted.page({ spaces: notebook(3, 1), lastMutationId: 2 }),
+              ],
+            });
+
+            yield* replicate(server.remote);
+            yield* create("n1", "Vorher");
+            yield* replicate(server.remote);
+
+            // The restored server's snapshot begins, and the connection drops after its first page.
+            // n2 waits while the box sits at version 0, and after the snapshot lists another box.
+            yield* Effect.flip(replicate(server.remote));
+            yield* create("n2", "Danach");
+            const afterCut = yield* replicate(server.remote);
+            const pushedBefore = server.pushes.length;
+
+            // The server lists the device's box again, and n2 goes in the same round.
+            const relisted = yield* replicate(server.remote);
+
+            expect(
+              {
+                afterCut,
+                pushedBefore,
+                relisted,
+                pushes: server.pushes.length,
+                sealedUnder: Option.isSome(
+                  yield* openPushed(server.pushes[1]?.commands ?? [], "n2", epoch1),
+                ),
+              },
+              driver,
+            ).toEqual({
+              afterCut: "retry",
+              pushedBefore: 1,
+              relisted: "idle",
+              pushes: 2,
+              sealedUnder: true,
+            });
+          }),
+          a,
+        );
+      }).pipe(Effect.provide(TestCrypto.layer("listed-box")), Effect.scoped),
     ),
   );
 
@@ -1985,8 +2110,10 @@ describe("Seal", () => {
     ),
   );
 
+  // The restored server's count says it holds neither, so they seal again under the keys it lists
+  // now: bytes from before may use a key whose box the restore took back.
   it.effect(
-    "commands a dropped connection may have applied go out again unchanged, restore or not",
+    "commands a dropped connection may have applied go out again unchanged, until a restore",
     () =>
       onEachDriver((driver) =>
         Effect.gen(function* () {
@@ -2026,7 +2153,8 @@ describe("Seal", () => {
               );
 
               expect(sent, driver).toHaveLength(3);
-              expect(new Set(sent).size, driver).toBe(1);
+              expect(sent[1], driver).toBe(sent[0]);
+              expect(sent[2], driver).not.toBe(sent[1]);
             }),
             a,
           );
