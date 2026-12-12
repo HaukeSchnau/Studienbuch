@@ -18,6 +18,7 @@ import NotesMigrations from "./fixture/migrations/migrations.js";
 import { Notes } from "./fixture/Notes.ts";
 import { NotesDevice } from "./fixture/NotesDevice.ts";
 import { Outbox } from "./Outbox.ts";
+import { SyncClient } from "./SyncClient.ts";
 
 /**
  * What the typed view returns for a row the `Tx` returns: its JSON encoding, so `NaN` reads as the
@@ -316,6 +317,50 @@ it.effect(
             ["client-1", true, [[1, { course: "ma", notebook: "nb-lena", school: "igs" }]]],
           ]);
           expect(yield* Outbox.earlier, driver).toEqual([]);
+        }).pipe(Effect.provide(Devices.client(driver))),
+      { concurrency: 1, discard: true },
+    ),
+);
+
+// A phone that takes this build offline must still show the notebook it held.
+it.effect(
+  "a database from before first pulls were told apart counts only a cut first one as arriving",
+  () =>
+    Effect.forEach(
+      Devices.drivers,
+      (driver) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          const before = Object.fromEntries(
+            Object.entries(NotesMigrations.migrations).filter(
+              ([name]) => !name.endsWith("_first_synced"),
+            ),
+          );
+
+          yield* DeviceDatabase.migrate(before, Notes.schema.tables);
+
+          // `whole` was synced, `restoring` waits for a restore's snapshot, and `cut` lost the
+          // connection during its first one.
+          yield* sql`
+          insert into sync_space (id, kind, role, version, synced_at) values
+            ('whole', 'notebook', 'owner', 3, 5), ('restoring', 'notebook', 'owner', null, null),
+            ('cut', 'notebook', 'owner', 1, null)
+        `;
+          yield* sql`
+          insert into base_row (space, tbl, id, version, data) values
+            ('restoring', 'Choice', 'ma', 0, '{}'), ('cut', 'Choice', 'ma', 1, '{}')
+        `;
+          yield* DeviceDatabase.migrate(NotesMigrations.migrations, Notes.schema.tables);
+
+          expect(
+            (yield* SyncClient.spaces.run()).map((space) => [space.id, space.arriving]),
+            driver,
+          ).toEqual([
+            ["cut", true],
+            ["restoring", false],
+            ["whole", false],
+          ]);
         }).pipe(Effect.provide(Devices.client(driver))),
       { concurrency: 1, discard: true },
     ),

@@ -233,20 +233,6 @@ const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json)
 const unconfirmed = 0;
 
 /**
- * Whether `sync_space`'s row is a space whose first snapshot is still arriving. A snapshot after a
- * restore of the server finds the device's rows from before, which it marks `unconfirmed`.
- */
-export const arriving = (sql: SqlClient.SqlClient) => sql`(
-  sync_space.synced_at is null
-    and not exists (
-      select 1 from base_row where space = sync_space.id and version = ${unconfirmed}
-    )
-    and not exists (
-      select 1 from sync_sealed_row where space = sync_space.id and version = ${unconfirmed}
-    )
-)`;
-
-/**
  * Writes a pull's spaces and patches into the base rows, keeping exactly the spaces it lists. A
  * patch holds each row once. Key boxes go in before sealed rows, so a row and its key can arrive in
  * one pull. A snapshot over pages replaces the space's rows only with its last page. Returns the
@@ -402,7 +388,10 @@ export const applyPull = Effect.fnUntraced(function* (
   const synced = whole.map((space) => space.id);
 
   if (synced.length > 0) {
-    yield* sql`update sync_space set synced_at = ${now} where ${sql.in("id", synced)}`;
+    yield* sql`
+      update sync_space set synced_at = ${now}, first_synced_at = coalesce(first_synced_at, ${now})
+      where ${sql.in("id", synced)}
+    `;
   }
 
   return { tables, completed };

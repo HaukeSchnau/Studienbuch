@@ -270,9 +270,9 @@ export const SyncedSpace = Schema.Struct({
   version: Schema.NullOr(Ids.Version),
   syncedAt: Schema.NullOr(Schema.DateTimeUtcFromMillis),
   /**
-   * The space's first rows are still arriving: the device never held it whole, unlike after a
-   * restore of the server (`Rebase.forgetCursors`). Until its last page it holds only the oldest
-   * rows, so a row it lacks may yet come.
+   * The space's first rows are still arriving: the device never held it whole, unlike during a
+   * later snapshot, as after a restore of the server. Until then it holds only the oldest rows, so
+   * a row it lacks may yet come.
    */
   arriving: Schema.BooleanFromBit,
 });
@@ -290,7 +290,8 @@ export const spaces: SyncQuery.SyncQuery<
     Effect.flatMap(SqlClient.SqlClient, (sql) =>
       Effect.flatMap(
         sql`
-          select id, kind, role, version, synced_at as "syncedAt", ${Rebase.arriving(sql)} as arriving
+          select id, kind, role, version, synced_at as "syncedAt",
+            first_synced_at is null as arriving
           from sync_space order by id
         `,
         decodeSynced,

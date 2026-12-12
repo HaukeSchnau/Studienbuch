@@ -34,7 +34,7 @@ const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`
-    insert into sync_space (id, kind, role, version, synced_at) values
+    insert into sync_space (id, kind, role, version, first_synced_at) values
       ('nb-lena', 'notebook', 'owner', 1, 0), ('demo', 'school', 'reader', 1, 0)
   `;
 
