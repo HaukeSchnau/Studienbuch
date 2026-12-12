@@ -98,6 +98,10 @@ const passkeyRow = (account: string, id: string, credentialId: string, createdAt
 const address = "Lena.Beispiel@example.test";
 const displayName = "Lena Beispiel";
 
+/** What the operator tells the instructing school, whether the account is gone or not. */
+const confirmation =
+  "Tell the school only that its school's data for the account is deleted, the same whether the account is gone or not, and never name another school.";
+
 describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", () => {
   layer(
     Layer.mergeAll(
@@ -456,16 +460,35 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
 
           const before = (yield* TestConsole.logLines).length;
           const instruction = "IGS 2026-12-12 Az. 17";
-          const ben = ["delete", "--account", "ben", "--instruction", instruction, "--by", "hauke"];
+
+          const ben = [
+            "delete",
+            "--account",
+            "ben",
+            "--school",
+            "am-berg",
+            "--instruction",
+            instruction,
+            "--by",
+            "hauke",
+          ];
 
           const steps = {
-            noInstruction: yield* run(["delete", "--account", "ben", "--by", "hauke"]),
-            blankInstruction: yield* run([...ben.slice(0, 3), "--instruction", " ", "--by", "x"]),
-            nobody: yield* run([...ben.slice(0, 5), "--by", " ", "--confirm"]),
+            noInstruction: yield* run([...ben.slice(0, 5), "--by", "hauke"]),
+            blankInstruction: yield* run([...ben.slice(0, 5), "--instruction", " ", "--by", "x"]),
+            nobody: yield* run([...ben.slice(0, 7), "--by", " ", "--confirm"]),
+            noSchool: yield* run([...ben.slice(0, 3), ...ben.slice(5), "--confirm"]),
             unknown: yield* run(["delete", "--account", "noa", ...ben.slice(3), "--confirm"]),
             demo: yield* run(["delete", "--account", "demo-ole", ...ben.slice(3)]),
+            elsewhere: yield* run([...ben.slice(0, 4), "im-tal", ...ben.slice(5)]),
+            elsewhereConfirmed: yield* run([
+              ...ben.slice(0, 4),
+              "im-tal",
+              ...ben.slice(5),
+              "--confirm",
+            ]),
             dryRun: yield* dryRun(ben),
-            pia: yield* dryRun(["delete", "--account", "pia", ...ben.slice(3)]),
+            pia: yield* run(["delete", "--account", "pia", ...ben.slice(3)]),
             deleted: yield* run([...ben, "--confirm"]),
             again: yield* run([...ben, "--confirm"]),
           };
@@ -483,48 +506,139 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
                 (select count(*)::int from account_lockout where account_id = 'ben') as lock,
                 (select count(*)::int from school_access where account_id = 'ben') as schools
             `,
-            recorded: yield* sql`select instruction, by from instructed_deletion`,
+            recorded: yield* sql`
+              select instruction, school_id as school, by from instructed_deletion
+              where instruction = ${instruction}
+            `,
             address: printed.join("\n").toLowerCase().includes(benAddress.toLowerCase()),
           }).toEqual({
             noInstruction: "ShowHelp",
             blankInstruction: "ShowHelp",
             nobody: "ShowHelp",
+            noSchool: "ShowHelp",
             unknown: "AccountLookup.UnknownAccount",
             demo: "InstructedDeletion.DemoAccount",
+            elsewhere: "Deletion.NotAtSchool",
+            elsewhereConfirmed: "Deletion.NotAtSchool",
             deleted: [
-              `Deleted ben on the school's instruction ${instruction}, recorded with the time and hauke.`,
-              "Ended 1 session. Their open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each of those devices wipes its entries and unsent changes when it connects again, and opens at the start. Devices signed out before, as by a lock, keep their copy.",
+              `Deleted the data of ben at am-berg (access, memberships, notebook) on the school's instruction ${instruction}, recorded with the school, the time and hauke.`,
+              'am-berg was its only school, so the account is gone too, as "Konto löschen" deletes it. Ended 1 session. Their open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each of those devices wipes its entries and unsent changes when it connects again, and opens at the start. Devices signed out before, as by a lock, keep their copy.',
+              confirmation,
             ],
             again: "AccountLookup.UnknownAccount",
             dryRun: {
               failed: "LockoutsCommand.NotConfirmed",
               asks: [
-                `Deleting ben on the school's instruction ${instruction} deletes it as "Konto löschen" does: its notebooks at 1 school, its 1 session, passkeys, Notfallkarte and keys.`,
+                `Deleting the data of ben at am-berg on the school's instruction ${instruction} deletes its access, memberships and notebook there. am-berg is its only school, so the account goes too, as "Konto löschen" deletes it: its 1 session, passkeys, Notfallkarte and keys.`,
                 "Match it against the instruction before --confirm:",
                 "  Schule: am-berg (Am Berg)",
                 "  Angemeldet am 02.09.2026",
                 "  Adresse: ja",
-                "The school that instructed must be among these. If it isn't, ask it again and delete nothing.",
-                "It records the instruction, the time and hauke, not the account.",
+                "Where the instruction says when the student signed up, or whether with an address, it must fit. If it doesn't, ask the school again and delete nothing.",
+                "It records the instruction, the school, the time and hauke, not the account.",
               ],
             },
-            pia: {
-              failed: "LockoutsCommand.NotConfirmed",
-              asks: [
-                `Deleting pia on the school's instruction ${instruction} deletes it as "Konto löschen" does: its notebooks at 0 schools, its 0 sessions, passkeys, Notfallkarte and keys.`,
-                "Match it against the instruction before --confirm:",
-                "  Schule: keine",
-                expect.stringMatching(/^ {2}Angemeldet am \d{2}\.\d{2}\.\d{4}$/u),
-                "  Adresse: nein",
-                "The account is at no school, so no instruction can name it. Ask the school again and delete nothing.",
-                "It records the instruction, the time and hauke, not the account.",
-              ],
-            },
+            // At no school, so no school's instruction can name it.
+            pia: "Deletion.NotAtSchool",
             told: [laptop],
             why: { phone: Option.none(), laptop: Option.some("accountDeleted") },
             left: [{ account: 0, lock: 0, schools: 0 }],
-            recorded: [{ instruction, by: "hauke" }],
+            recorded: [{ instruction, school: "am-berg", by: "hauke" }],
             address: false,
+          });
+        }),
+    );
+
+    // The Urbs legal thread, 12.12.: each school is controller only for its own part, and its
+    // confirmation never names the student's other schools.
+    it.effect(
+      "deletes only the instructing school's part of an account at two schools, keeps the account, and names no other school after the dry run",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          const school = (id: string, name: string) =>
+            Effect.gen(function* () {
+              const { data } = yield* Schools.simple({
+                id: School.Id.make(id),
+                school: { name, timeZone: School.defaultTimeZone },
+                today: School.today(undefined, 0),
+                gradeLevels: [],
+                subjects: [],
+              });
+
+              yield* Schools.publish(data, SchoolTesting.replacing);
+            });
+
+          yield* school("am-see", "Am See");
+          yield* school("im-tal", "Im Tal");
+          yield* sql`
+            insert into auth_user (id, name, email, "emailVerified", "createdAt")
+            values ('kim', '', 'kim@example.test', true, '2026-09-01T08:00:00Z')
+          `;
+
+          for (const at of ["am-see", "im-tal"]) {
+            yield* Access.admit(
+              "kim",
+              School.Id.make(at),
+              Option.none(),
+              Notebook.Id.make(`nb-kim-${at}`),
+            );
+          }
+
+          yield* signedIn("kim", 0);
+          const instruction = "Am See 2026-12-12 Az. 3";
+
+          const kim = [
+            "delete",
+            "--account",
+            "kim",
+            "--school",
+            "am-see",
+            "--instruction",
+            instruction,
+            "--by",
+            "hauke",
+          ];
+
+          const asked = yield* dryRun(kim);
+          const before = (yield* TestConsole.logLines).length;
+          const deleted = yield* run([...kim, "--confirm"]);
+
+          const printed = (yield* TestConsole.logLines)
+            .slice(before)
+            .flatMap((line) => String(line).split("\n"))
+            .join("\n");
+
+          expect({
+            asked,
+            deleted,
+            names: ["im-tal", "Im Tal"].filter((other) => printed.includes(other)),
+            schools:
+              yield* sql`select school_id as school from school_access where account_id = 'kim'`,
+            sessions: yield* sql`select id from auth_session where "userId" = 'kim'`,
+          }).toEqual({
+            asked: {
+              failed: "LockoutsCommand.NotConfirmed",
+              asks: [
+                `Deleting the data of kim at am-see on the school's instruction ${instruction} deletes its access, memberships and notebook there. The account is at 1 other school, so it stays, and its devices drop the notebook at their next pull.`,
+                "Match it against the instruction before --confirm:",
+                "  Schule: am-see (Am See)",
+                "  Schule: im-tal (Im Tal)",
+                "  Angemeldet am 01.09.2026",
+                "  Adresse: ja",
+                "Where the instruction says when the student signed up, or whether with an address, it must fit. If it doesn't, ask the school again and delete nothing.",
+                "It records the instruction, the school, the time and hauke, not the account.",
+              ],
+            },
+            deleted: [
+              `Deleted the data of kim at am-see (access, memberships, notebook) on the school's instruction ${instruction}, recorded with the school, the time and hauke.`,
+              "The account stays, since another school keeps it. Its devices drop the notebook at their next pull, those online within seconds. Devices signed out before, as by a lock, keep their copy until they sign in again.",
+              confirmation,
+            ],
+            names: [],
+            schools: [{ school: "im-tal" }],
+            sessions: [{ id: "kim-0" }],
           });
         }),
     );
