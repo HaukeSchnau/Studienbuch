@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { Lockouts } from "../auth/Lockouts.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { Jobs } from "../infra/jobs/Jobs.ts";
 import { Mail } from "../infra/mail/Mail.ts";
@@ -203,11 +204,17 @@ const stillDue = Effect.fn("InactiveAccounts.stillDue")(function* (
   if (standing === undefined || step(standing, today)._tag !== "Delete") return yield* Kept.make();
 });
 
-/** The warning mail, in the words the legal thread approved on 11.12.2026. */
+/**
+ * The warning mail, in the words the legal thread approved on 11.12.2026 except a locked account's
+ * advice. That account (`Lockouts`, also one an `--only` unlock left) signs in only after its
+ * school has it unlocked, so its mail sends the student there. A lift notes no activity, so the
+ * sign-in must still come before the day.
+ */
 export const warningMail = (
   to: string,
   lastDay: CivilTime.PlainDate,
   deletion: CivilTime.PlainDate,
+  locked: boolean,
 ): Mail.Message => ({
   to,
   subject: `Dein Studienbuch-Konto wird am ${DateText.formal(deletion)} gelöscht`,
@@ -216,7 +223,9 @@ export const warningMail = (
     "",
     `seit dem ${DateText.formal(lastDay)} hat sich kein Gerät mehr mit deinem Studienbuch-Konto angemeldet oder abgeglichen. Ein Konto, mit dem sich ${Inactivity.months} Monate lang kein Gerät angemeldet oder abgeglichen hat, löschen wir mit allen Einträgen von unseren Servern. Dein Konto löschen wir deshalb am ${DateText.formal(deletion)}.`,
     "",
-    "Wenn du es behalten möchtest, öffne Studienbuch vorher mit Internetverbindung auf einem deiner Geräte und melde dich an, falls die App danach fragt. Dann bleibt alles, wie es ist.",
+    locked
+      ? `Dein Konto ist derzeit gesperrt. Wenn du es behalten möchtest, wende dich an deine Schule. Sobald du dich wieder anmelden kannst, öffne Studienbuch vor dem ${DateText.formal(deletion)} mit Internetverbindung auf einem deiner Geräte und melde dich an. Dann bleibt alles, wie es ist.`
+      : "Wenn du es behalten möchtest, öffne Studienbuch vorher mit Internetverbindung auf einem deiner Geräte und melde dich an, falls die App danach fragt. Dann bleibt alles, wie es ist.",
     "",
     "Wenn du dein Konto nicht mehr brauchst, musst du nichts tun.",
   ].join("\n"),
@@ -246,21 +255,24 @@ const apply = Effect.fn("InactiveAccounts.apply")(function* (
   }
 
   const mail = yield* Mail.Service;
+  const locked = Option.isSome(yield* Lockouts.find(account));
 
   // The notice promises a confirmed address a mail. A mail the server took and that bounces later
   // counts as sent, and so does one to an address that takes no mail: the account goes on the day
   // that mail named, and it goes again daily until then. After any other failure no mail left us.
-  const refused = yield* mail.send(warningMail(next.to, standing.activeOn, next.deletion)).pipe(
-    Effect.as(false),
-    Effect.catchIf(Mail.refusedRecipient, (error) =>
-      Effect.as(
-        Effect.logWarning(
-          "An inactive account's address takes no mail, and it goes on the day the first refusal fixed",
-        ).pipe(Effect.annotateLogs({ account, status: error.status })),
-        true,
+  const refused = yield* mail
+    .send(warningMail(next.to, standing.activeOn, next.deletion, locked))
+    .pipe(
+      Effect.as(false),
+      Effect.catchIf(Mail.refusedRecipient, (error) =>
+        Effect.as(
+          Effect.logWarning(
+            "An inactive account's address takes no mail, and it goes on the day the first refusal fixed",
+          ).pipe(Effect.annotateLogs({ account, status: error.status })),
+          true,
+        ),
       ),
-    ),
-  );
+    );
 
   // An account that never had a session gets its row here, dated as the sweep read it.
   yield* sql`
