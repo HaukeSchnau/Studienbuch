@@ -164,6 +164,10 @@ Copies outside the database run out on fixed clocks, which the Löschbestätigun
 - The mail provider's logs of earlier account mails, on its own retention (M5.20).
 - Copies on students' devices are not in Urbs's possession.
 
+**Roll beta back no further than this release for 90 days after a deletion.** An older release
+logs a kept student's queued Kurswahl for the school, which the server refuses, with its readable
+arguments, and the Löschbestätigung says no entry keeps them.
+
 **A restore within 35 days brings the school back.** Until the list of ended schools exists (M5.17
 PR 4), record the exit again after a restore and run the deletion again:
 
