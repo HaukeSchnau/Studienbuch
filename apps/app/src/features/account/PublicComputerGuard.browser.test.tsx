@@ -14,6 +14,9 @@ import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { TabOwner } from "../../infra/device/TabOwner.ts";
 import { VirtualDevice } from "../../infra/device/VirtualDevice.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { KeysState } from "../keys/KeysState.ts";
+import { NotebookKeys } from "../keys/NotebookKeys.ts";
+import { RecoveryCode } from "@stu/e2ee";
 import { render } from "../../infra/testing/render.tsx";
 import { PublicComputerGuard } from "./PublicComputerGuard.tsx";
 
@@ -123,5 +126,41 @@ it.effect("keeps a public computer's tab and its unsent change, and says why", (
         parked: false,
       },
     );
+  }).pipe(Effect.scoped),
+);
+
+// A card typed to sign in opened a key this tab started, and its wrapper hasn't reached the server:
+// closing the tab now would leave the key with no way back.
+it.effect("asks before a public computer's tab closes while a Notfallkarte waits", () =>
+  Effect.gen(function* () {
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    yield* signInPublic(registry, "carded-lena");
+
+    yield* Effect.acquireDisposable(
+      Effect.promise(() =>
+        render(
+          <RegistryContext.Provider value={registry}>
+            <PublicComputerGuard />
+          </RegistryContext.Provider>,
+        ),
+      ),
+    );
+
+    yield* AtomRegistry.getResult(
+      registry,
+      Atom.runtime(AccountEngine.app("carded-lena")).atom(
+        Effect.flatMap(RecoveryCode.generate, ({ bytes: code }) =>
+          NotebookKeys.holdCard({ code, endsAtSaved: false, unsaved: false }),
+        ),
+      ),
+      { suspendOnWaiting: true },
+    );
+
+    registry.refresh(KeysState.pendingCard("carded-lena"));
+    yield* Effect.promise(() => expect.poll(asksBeforeLeaving).toBe(true));
+
+    yield* signOut(registry, "carded-lena");
+    yield* Effect.promise(() => expect.poll(asksBeforeLeaving).toBe(false));
   }).pipe(Effect.scoped),
 );

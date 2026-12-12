@@ -8,7 +8,8 @@
     "start": "expo start",
     "build:web": "expo export --platform web --output-dir dist && node licenses/check-wasm.mts && node precache.mts",
     "db:generate": "drizzle-kit generate",
-    "licenses": "node licenses.mts"
+    "licenses": "node licenses.mts",
+    "pdf:font": "node pdf-font.mts"
   },
   "dependencies": {
     "@effect/atom-react": "catalog:",

@@ -227,23 +227,24 @@ const tests = [
     inputs: Files.of("vite.config.ts"),
     vitest: ["vp", "test"],
   }),
-  // The app's Node project. app.config.test.ts loads the app config through Expo and lists the route
-  // files from disk, which Calder's import graph doesn't see.
+  // Both app steps take every test file in the app and its vite.config.ts picks the project that runs
+  // each, so a new test file needs no line here. app.config.test.ts loads the app config through Expo
+  // and lists the route files from disk, and sw.test.ts reads public/sw.js, which Calder's import graph
+  // doesn't see.
   Vitest.files({
     name: "test-app",
     shell,
     setup: install,
     dir: "apps/app",
-    tests: [
-      "src/**/*.test.ts",
-      "modules/**/*.test.ts",
-      "licenses/**/*.test.ts",
-      "app.config.test.ts",
-      "!src/**/*.browser.test.ts",
-    ],
+    tests: ["**/*.test.ts", "!**/*.browser.test.ts"],
     // The licence check reads native.json from disk and asks autolinking about the installed packages.
     inputs: Files.union(
-      Files.of("apps/app/vite.config.ts", "apps/app/licenses/native.json", "pnpm-lock.yaml"),
+      Files.of(
+        "apps/app/vite.config.ts",
+        "apps/app/licenses/native.json",
+        "apps/app/public/sw.js",
+        "pnpm-lock.yaml",
+      ),
       Files.imports("apps/app/app.config.ts"),
       Files.glob("apps/app/src/app/**"),
     ),
@@ -257,7 +258,7 @@ const tests = [
     shell,
     setup: install,
     dir: "apps/app",
-    tests: ["src/**/*.browser.test.ts", "src/**/*.browser.test.tsx"],
+    tests: ["**/*.browser.test.ts", "**/*.browser.test.tsx"],
     inputs: Files.union(
       Files.of("apps/app/vite.config.ts"),
       Files.imports([

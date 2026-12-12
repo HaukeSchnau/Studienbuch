@@ -62,3 +62,6 @@ export const cardSignInPath = "/sign-in/recovery-code";
 
 /** The one answer to a login that belongs to no account. */
 export const unknownCard = "UNKNOWN_RECOVERY_CODE";
+
+/** The answer to every way in of an account an operator locked, until they unlock it. */
+export const locked = "ACCOUNT_LOCKED";

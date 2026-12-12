@@ -19,6 +19,7 @@ const halbjahre = (
   const count = Math.max(...Object.values(subjects).map((results) => results.length));
 
   return Array.from({ length: count }, (_, index) => ({
+    name: `${String(index + 1)}. Halbjahr`,
     gradeLevel: levels[index] ?? 13,
     chosen: Object.keys(subjects).filter((subject) => subjects[subject]?.[index] !== undefined),
     results: new Map(
@@ -448,6 +449,41 @@ describe("Abitur.project under Anlage 3", () => {
     expect(
       checked({ ...exam, ...withoutArt, ku: [undefined, undefined, undefined, null] }),
     ).toMatchObject({ unmet: [{ requirement: "Arts", missing: 1 }] });
+  });
+
+  it("fails the Abitur when a recorded Halbjahr's courses leave out a Prüfungsfach, and names it", () => {
+    // Biologie, P2, isn't among the first Halbjahr's courses, so it can't have four results. A
+    // course without a kind beside it can't be Biologie, which has one.
+    expect(checked({ ...exam, ...required, bi: [undefined, 10, 10, 10], xx: [10] })).toMatchObject({
+      gaps: [{ examSubject: 2, subject: "bi", halbjahre: ["1. Halbjahr"] }],
+      grade: Option.none(),
+    });
+
+    // Chosen without a Stand yet, or in a Halbjahr still to come, it may still get one.
+    const chosen = checked({ ...exam, ...required, bi: [null, 10, 10, 10] });
+
+    expect(chosen).toMatchObject({ gaps: [] });
+    expect(chosen._tag === "Projected" && Option.isSome(chosen.grade)).toBe(true);
+
+    expect(
+      checked({ ...exam, ...required, bi: [10, undefined, 10, 10], de: [10, 10, undefined, 10] }),
+    ).toMatchObject({
+      gaps: [
+        { examSubject: 2, subject: "bi", halbjahre: ["2. Halbjahr"] },
+        { examSubject: 5, subject: "de", halbjahre: ["3. Halbjahr"] },
+      ],
+    });
+
+    // A P4 without a kind may be the same Fach as another course without one, as Chemie is under
+    // two codes, so a Halbjahr with such a course can't be told to lack it.
+    const { ge: _, ...withoutHistory } = exam;
+
+    expect(
+      checked(
+        { ...withoutHistory, ...required, wi: [10, undefined, 10, 10], wi2: [undefined, 10] },
+        ["ma", "bi", "en", "wi", "de"],
+      ),
+    ).toMatchObject({ gaps: [] });
   });
 
   it("counts a Fach's results under every code a school gives it, as one subject", () => {

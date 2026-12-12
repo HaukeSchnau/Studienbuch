@@ -10,11 +10,21 @@ export * as Student from "./Student.ts";
 /** The card's 28 characters as the app shows them: seven groups of four, joined by dashes. */
 export type Card = string;
 
-/** Redeems `code` and makes the account with "Notfallkarte erstellen". Answers the card it shows. */
-export const createAccount = async (page: Page, code: string): Promise<Card> => {
+/**
+ * Redeems `code` and makes the account with "Notfallkarte erstellen", on a public computer when
+ * `publicComputer`. Answers the card it shows.
+ */
+export const createAccount = async (
+  page: Page,
+  code: string,
+  { publicComputer = false } = {},
+): Promise<Card> => {
   await page.goto("/app/");
   await page.getByRole("textbox", { name: "Zugangscode" }).fill(code);
   await page.getByRole("button", { name: "Weiter" }).click();
+
+  if (publicComputer) await page.getByRole("checkbox", { name: "Öffentlicher Computer" }).check();
+
   await page.getByRole("button", { name: "Notfallkarte erstellen" }).click();
 
   return shownCard(page);

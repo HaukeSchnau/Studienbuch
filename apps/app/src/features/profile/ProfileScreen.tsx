@@ -17,6 +17,7 @@ import { AccountState } from "../account/AccountState.ts";
 import { DeleteAccountButton } from "../account/DeleteAccountButton.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { AppLockRow } from "../app-lock/AppLockRow.tsx";
+import { EntriesRow } from "../export/EntriesRow.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { keyReasonOf } from "../keys/KeysUi.tsx";
 import type { NotebookKeys } from "../keys/NotebookKeys.ts";
@@ -71,6 +72,7 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
           detail="Wo du angemeldet bist, und ein verlorenes Gerät entfernen"
           onPress={() => router.push("/geraete")}
         />
+        <EntriesRow accountId={accountId} />
       </SettingsGroup>
       <SettingsGroup title="App">
         <AppLockRow accountId={accountId} />

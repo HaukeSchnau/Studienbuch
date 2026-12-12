@@ -50,8 +50,12 @@ interface RowProps {
   readonly pending?: boolean;
 }
 
-/** A row opens a screen of the app with `onPress`, or leaves it as `Links.press` says. */
-export type SettingsRowProps = RowProps & ({ readonly onPress: () => void } | Links.Press);
+/**
+ * A row opens a screen of the app with `onPress`, or leaves it as `Links.press` says. A `disabled`
+ * row is shown and said, but not pressable, such as what this device can't do.
+ */
+export type SettingsRowProps = RowProps &
+  ({ readonly onPress: () => void } | Links.Press | { readonly disabled: true });
 
 /** One row that opens a page: a glyph on its blob, the title with a line below, a chevron. */
 export function SettingsRow({
@@ -83,7 +87,7 @@ export function SettingsRow({
         trail={
           pending ? (
             <ActivityIndicator color={color.inkSoft} />
-          ) : (
+          ) : "disabled" in target ? null : (
             <Icon name="chevron" color={attention ? ink : color.inkSoft} size={22} />
           )
         }

@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { Sessions } from "../auth/Sessions.ts";
 import { DemoSchool } from "./DemoSchool.ts";
 
 export * as DemoAccounts from "./DemoAccounts.ts";
@@ -39,12 +40,12 @@ export const password = Config.option(Config.schema(Schema.Redacted(Password), "
 
 /**
  * Ends every way into the account but its password: its sessions and passkeys. Changing or removing
- * the demo password then locks out whoever learned the old one. Open sync connections close at
- * their next session check.
+ * the demo password then locks out whoever learned the old one. Open sync connections close once
+ * the caller's transaction commits (`Sessions.end`).
  */
 const signOutEverywhere = Effect.fn("DemoAccounts.signOutEverywhere")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`delete from auth_session where "userId" = ${account}`;
+  yield* Sessions.end(Sessions.Scope.Account({ account }));
   yield* sql`delete from auth_passkey where "userId" = ${account}`;
 });
 

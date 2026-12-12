@@ -189,6 +189,7 @@ function Projected({
   grade: tenths,
   shortfalls: broken,
   unmet,
+  gaps,
   counted,
   halbjahre,
   schwerpunkt,
@@ -202,6 +203,10 @@ function Projected({
   const shown = Option.map(tenths, grade);
 
   const failing = [
+    ...gaps.map(
+      (each) =>
+        `${subject(each.subject)} (${GradeText.examSubject(each.examSubject)}) fehlt ${listed(each.halbjahre.map((name) => `im ${name}`))}.`,
+    ),
     ...unmet.map(({ requirement, missing }) =>
       [
         missing === 1

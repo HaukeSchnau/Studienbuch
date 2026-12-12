@@ -30,6 +30,7 @@ import { Deletion } from "./account/Deletion.ts";
 import { InactiveAccounts } from "./account/InactiveAccounts.ts";
 import { Auth } from "./auth/Auth.ts";
 import { Expiry } from "./auth/Expiry.ts";
+import { LockoutsCommand } from "./auth/LockoutsCommand.ts";
 import { SessionsCommand } from "./auth/SessionsCommand.ts";
 import { DemoAccounts } from "./demo/DemoAccounts.ts";
 import { Seed } from "./demo/Seed.ts";
@@ -237,7 +238,11 @@ const cli = Command.make("studienbuch-server", {}, () => serve(Option.none())).p
           Command.withDescription("Prints what /api/health/ready reports"),
         ),
         AccessCommand.command.pipe(Command.provide(runtime)),
-        InactiveAccounts.command.pipe(Command.provide(runtime)),
+        Command.make("accounts").pipe(
+          Command.withDescription("Accounts: their deletion after 13 months away, and their locks"),
+          Command.withSubcommands([InactiveAccounts.command, ...LockoutsCommand.commands]),
+          Command.provide(runtime),
+        ),
         ImportCommand.command.pipe(Command.provide(runtime)),
         KeysCommand.command.pipe(Command.provide(runtime)),
         SchoolCommand.command.pipe(Command.provide(runtime)),

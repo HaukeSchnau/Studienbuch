@@ -45,6 +45,7 @@ import { CardLogins } from "./CardLogins.ts";
 import { Sessions } from "./Sessions.ts";
 import { AuthTables } from "./AuthTables.ts";
 import { Expiry } from "./Expiry.ts";
+import { Lockouts } from "./Lockouts.ts";
 import { KeyStore } from "../keys/KeyStore.ts";
 
 const publicUrl = "http://localhost:3000";
@@ -232,6 +233,7 @@ const call = Effect.fnUntraced(function* (
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const decodeToken = Schema.decodeUnknownEffect(Schema.Struct({ token: Schema.String }));
 const decodeCode = Schema.decodeUnknownEffect(Schema.Struct({ code: Schema.String }));
+const decodeCodeOption = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.String }));
 const decodeChallenge = Schema.decodeUnknownEffect(Schema.Struct({ challenge: Schema.String }));
 
 const decodeRegistrationOptions = Schema.decodeUnknownEffect(
@@ -1033,6 +1035,135 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           );
           assert.isTrue(Option.isNone(yield* resolver.resolve(bearer(token))));
         }),
+      );
+
+      // Every way in makes its session through Better Auth's one path, whose hook refuses it.
+      it.effect(
+        "refuses every way into a locked account with its reason, and none after unlock",
+        () =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const email = "lena.locked@example.org";
+            const token = yield* signUp(email);
+            const account = (yield* userOf(email))?.id ?? "";
+            const authenticator = yield* VirtualAuthenticator.make;
+            const offered = yield* call("GET", "/passkey/generate-register-options", { token });
+
+            yield* call("POST", "/passkey/verify-registration", {
+              token,
+              challenge: offered.challenge,
+              body: {
+                response: authenticator.create(yield* decodeChallenge(offered.json), {
+                  verified: true,
+                }),
+              },
+            });
+
+            const login = loginOf(7);
+
+            yield* sql`
+            insert into auth_account (id, "accountId", "providerId", "userId")
+            values ('lena-locked-card', ${yield* CardLogins.digest(login)}, ${CardLogins.provider}, ${account})
+          `;
+
+            // Another account, signed up and waiting for its code, which would sign it in.
+            const waiting = "tom.locked@example.org";
+            const held = yield* reservation;
+
+            yield* call("POST", "/sign-up/email", {
+              body: { email: waiting, password, name: "" },
+              reservation: held,
+            });
+
+            const ended = yield* Lockouts.lock(account, "incident-1");
+            yield* Lockouts.lock((yield* userOf(waiting))?.id ?? "", "incident-1");
+
+            const passkey = Effect.gen(function* () {
+              const asked = yield* call("GET", "/passkey/generate-authenticate-options");
+
+              return yield* call("POST", "/passkey/verify-authentication", {
+                challenge: asked.challenge,
+                body: {
+                  response: yield* authenticator.get(yield* decodeChallenge(asked.json), {
+                    verified: true,
+                  }),
+                },
+              });
+            });
+
+            const waysIn = Effect.all(
+              {
+                password: call("POST", "/sign-in/email", { body: { email, password } }),
+                passkey,
+                card: call("POST", Accounts.cardSignInPath, { body: { login } }),
+              },
+              { concurrency: 1 },
+            );
+
+            const answers = (
+              found: Record<
+                string,
+                {
+                  readonly status: number;
+                  readonly json: unknown;
+                  readonly token?: string | undefined;
+                }
+              >,
+            ) =>
+              Effect.forEach(
+                Object.entries(found),
+                ([way, answer]) =>
+                  Effect.map(accountOf(answer.token), (signedIn) => [
+                    way,
+                    answer.status,
+                    Option.getOrNull(Option.map(decodeCodeOption(answer.json), ({ code }) => code)),
+                    Option.isSome(signedIn),
+                  ]),
+                { concurrency: 1 },
+              );
+
+            const locked = yield* answers({
+              ...(yield* waysIn),
+              code: yield* call("POST", "/email-otp/verify-email", {
+                body: { email: waiting, otp: yield* codeFor(waiting), password },
+                reservation: held,
+              }),
+            });
+
+            const sessions = yield* sql<{ readonly count: number }>`
+            select count(*)::int as count from auth_session where "userId" = ${account}
+          `;
+
+            const unlocked = yield* Lockouts.unlock(account);
+
+            assert.deepStrictEqual(
+              {
+                ended: ended.sessions,
+                locked,
+                sessions,
+                old: yield* accountOf(token),
+                unlocked,
+                again: yield* answers(yield* waysIn),
+              },
+              {
+                ended: 1,
+                locked: [
+                  ["password", 403, Accounts.locked, false],
+                  ["passkey", 403, Accounts.locked, false],
+                  ["card", 403, Accounts.locked, false],
+                  ["code", 403, Accounts.locked, false],
+                ],
+                sessions: [{ count: 0 }],
+                old: Option.none(),
+                unlocked: true,
+                again: [
+                  ["password", 200, null, true],
+                  ["passkey", 200, null, true],
+                  ["card", 200, null, true],
+                ],
+              },
+            );
+          }),
       );
 
       it.effect("reports every session a new password ends, past a hundred", () =>
@@ -2921,6 +3052,9 @@ const VirtualAuthenticator = {
         JSON.stringify({ type, challenge, origin: publicUrl, crossOrigin: false }),
       );
 
+    // The signature counter, which a real authenticator raises with every sign-in.
+    let signIns = 0;
+
     // User present, verified when asked, and attested credential data on registration.
     const flags = (verified: boolean, attested: boolean) =>
       0x01 | (verified ? 0x04 : 0) | (attested ? 0x40 : 0);
@@ -2966,7 +3100,7 @@ const VirtualAuthenticator = {
       ) {
         const authenticatorData = concat(
           rpIdHash,
-          Uint8Array.of(flags(verified, false), 0, 0, 0, 1),
+          Uint8Array.of(flags(verified, false), 0, 0, 0, ++signIns),
         );
 
         const clientDataJSON = clientData("webauthn.get", ceremony);

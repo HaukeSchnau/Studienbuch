@@ -13,6 +13,7 @@ export default defineConfig({
     "./src/keys/KeyTables.ts",
     "./src/account/DeletionTables.ts",
     "./src/account/InactiveAccountsTables.ts",
+    "./src/auth/LockoutTables.ts",
     "./src/import/source/SourceTables.ts",
     "./src/sync/CompactionTables.ts",
     "./src/updates/UpdatesTables.ts",

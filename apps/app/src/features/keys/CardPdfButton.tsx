@@ -5,6 +5,7 @@ import type * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { download } from "../../infra/device/download.ts";
+import { PdfFile } from "../../infra/pdf/PdfFile.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { KeysState } from "./KeysState.ts";
 
@@ -22,6 +23,9 @@ export function useCardPdf() {
 /** "Als PDF sichern oder drucken" under a new card, where `useCardPdf` allows it. */
 export function CardPdfButton({ text }: { readonly text: Redacted.Redacted }) {
   const save = useAtomSet(KeysState.cardPdf);
+
+  // Loads the writer while the card shows, so the press hands the file over at once.
+  useAtomValue(PdfFile.writer);
 
   if (!useCardPdf()) return null;
 

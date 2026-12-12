@@ -5,6 +5,7 @@ import * as Command from "effect/cli/Command";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestConsole from "effect/testing/TestConsole";
 import { AccountLock } from "../account/AccountLock.ts";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { AccessCodes } from "./AccessCodes.ts";
@@ -61,6 +62,15 @@ const create = (school: string, ...more: ReadonlyArray<string>) =>
 
 const admit = (account: string, school: string, ...more: ReadonlyArray<string>) =>
   outcome(["admit", "--email", `${account}@example.test`, "--school", school, ...more]);
+
+/** What `access code list` prints for the school. */
+const listed = (school: string) =>
+  Effect.gen(function* () {
+    const before = (yield* TestConsole.logLines).length;
+    yield* cli(["code", "list", "--school", school]);
+
+    return (yield* TestConsole.logLines).slice(before);
+  });
 
 const record = (school: string, signedOn: string, by = "hauke") =>
   outcome(["avv", "record", "--school", school, "--signed-on", signedOn, "--by", by]);
@@ -223,28 +233,93 @@ describe.skipIf(Postgres18.socket === null)("AccessCommand on PostgreSQL 18", ()
         }),
     );
 
-    it.effect("admits nobody, not even --owner, to a school with an exit on record", () =>
-      Effect.gen(function* () {
-        const school = "am-see-ending";
-        yield* publish(school, "Europe/Berlin");
-        yield* record(school, "1970-01-01");
-        yield* SchoolTesting.account("tom-ending");
+    it.effect(
+      "admits nobody and makes no codes, not even --owner, at a school with an exit on record",
+      () =>
+        Effect.gen(function* () {
+          const school = "am-see-ending";
+          yield* publish(school, "Europe/Berlin");
+          yield* record(school, "1970-01-01");
+          yield* SchoolTesting.account("tom-ending");
 
-        yield* SchoolExitTesting.record(School.Id.make(school));
+          const { id } = yield* AccessCodes.mint({
+            school: School.Id.make(school),
+            kind: "student",
+            maxUses: 1,
+          });
 
-        const recorded = {
-          admit: yield* admit("tom-ending", school),
-          owner: yield* admit("tom-ending", school, "--owner"),
-          tom: yield* SchoolTesting.memberships("tom-ending"),
-        };
+          yield* SchoolExitTesting.record(School.Id.make(school));
 
-        yield* SchoolExit.cancel(School.Id.make(school));
+          const recorded = {
+            admit: yield* admit("tom-ending", school),
+            owner: yield* admit("tom-ending", school, "--owner"),
+            tom: yield* SchoolTesting.memberships("tom-ending"),
+            create: yield* create(school),
+            listed: yield* listed(school),
+          };
 
-        expect({ recorded, cancelled: yield* admit("tom-ending", school) }).toEqual({
-          recorded: { admit: "SchoolExit.Recorded", owner: "SchoolExit.Recorded", tom: [] },
-          cancelled: "ok",
-        });
-      }),
+          yield* SchoolExit.cancel(School.Id.make(school));
+
+          expect({
+            recorded,
+            cancelled: yield* admit("tom-ending", school),
+            listed: yield* listed(school),
+          }).toEqual({
+            recorded: {
+              admit: "SchoolExit.Recorded",
+              owner: "SchoolExit.Recorded",
+              tom: [],
+              create: "AccessCommand.ExitRecorded",
+              listed: [
+                `${school} has an exit on record, ending on 2027-07-31, so none of its codes admits anyone. Only \`school exit cancel\` takes it back.`,
+                `${id} student 0/1`,
+              ],
+            },
+            cancelled: "ok",
+            listed: [`${id} student 0/1`],
+          });
+        }),
+    );
+
+    it.effect(
+      "admits an email account once its address is confirmed, and one without an address as it is",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const school = "am-moor";
+          yield* publish(school, "Europe/Berlin");
+          yield* record(school, "1970-01-01");
+
+          // As sign-up leaves them: an address nobody confirmed yet, and a card account's
+          // placeholder, which has nothing to confirm (ADR 0030).
+          yield* sql`
+            insert into auth_user (id, name, email, "emailVerified") values
+              ('mia', '', 'mia@example.test', false),
+              ('card', '', 'x7@konto.placeholder.invalid', false)
+          `;
+
+          const unconfirmed = {
+            admit: yield* admit("mia", school),
+            owner: yield* admit("mia", school, "--owner"),
+            byId: yield* outcome(["admit", "--account", "mia", "--school", school]),
+            mia: yield* SchoolTesting.memberships("mia"),
+          };
+
+          const card = yield* outcome(["admit", "--account", "card", "--school", school]);
+
+          yield* sql`update auth_user set "emailVerified" = true where id = 'mia'`;
+
+          expect({ unconfirmed, card, confirmed: yield* admit("mia", school) }).toEqual({
+            unconfirmed: {
+              admit: "AccessCommand.Unconfirmed",
+              owner: "AccessCommand.Unconfirmed",
+              byId: "AccessCommand.Unconfirmed",
+              mia: [],
+            },
+            card: "ok",
+            confirmed: "ok",
+          });
+        }),
     );
   });
 });

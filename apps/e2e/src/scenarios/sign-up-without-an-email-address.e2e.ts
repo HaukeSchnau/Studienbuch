@@ -1,7 +1,7 @@
 /**
  * docs/product/scenarios/sign-up-without-an-email-address.md, on a computer without passkeys: "The
  * card makes the account", "The card survives a restart", "A typo or another card is caught" (the
- * typo) and "The read-back signs in".
+ * typo), "The read-back signs in" and "A public computer starts".
  */
 import { expect } from "playwright/test";
 import { RunSchool } from "../school/RunSchool.ts";
@@ -27,5 +27,20 @@ RunSchool.test(
     await expect(
       page.getByRole("textbox", { name: "Wie soll die App dich nennen?" }),
     ).toBeVisible();
+  },
+);
+
+RunSchool.test(
+  "on a public computer the read-back leads to the first start",
+  async ({ page, school }) => {
+    const card = await Student.createAccount(page, school.code, { publicComputer: true });
+
+    // A public computer offers neither the PDF nor a passkey.
+    await page.getByRole("button", { name: "Ich habe ihn aufgeschrieben" }).click();
+    await Student.readBack(page, card);
+    await expect(
+      page.getByRole("textbox", { name: "Wie soll die App dich nennen?" }),
+    ).toBeVisible();
+    await expect(page.getByText("Dein Notizbuch ist gesperrt")).toHaveCount(0);
   },
 );

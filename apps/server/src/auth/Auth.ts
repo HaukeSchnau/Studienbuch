@@ -43,6 +43,7 @@ import { Mail } from "../infra/mail/Mail.ts";
 import { Limits } from "../limits/Limits.ts";
 import { ContentSecurityPolicy } from "../routes/ContentSecurityPolicy.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
+import { Lockouts } from "./Lockouts.ts";
 import { NativeApps } from "./NativeApps.ts";
 import { Sessions } from "./Sessions.ts";
 import { WithoutAddress } from "./WithoutAddress.ts";
@@ -125,6 +126,11 @@ export interface Callbacks {
    */
   readonly proven: (account: string, request: Request | undefined) => Promise<Proven>;
   readonly sessionDeleted: (sessionId: string) => void;
+  /** Ends a new session and rejects when its account is locked (`Lockouts`). */
+  readonly sessionCreated: (session: {
+    readonly userId: string;
+    readonly token: string;
+  }) => Promise<void>;
   /** A new password ended the account's other sessions (`KeySteps.removed`). */
   readonly passwordChanged: (account: string) => Promise<void>;
   /** Whether the request's session belongs to a demo account. */
@@ -366,7 +372,12 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       },
       session: {
         // The privacy claim lists what the server sees, and a client's IP address isn't on it.
-        create: { before: () => Promise.resolve({ data: { ipAddress: null } }) },
+        // Every way in makes its session here. A lock is checked once the session exists, so a
+        // sign-in racing the lock either finds it or has its session ended by it.
+        create: {
+          before: () => Promise.resolve({ data: { ipAddress: null } }),
+          after: (session) => callbacks.sessionCreated(session),
+        },
         delete: { after: (session) => Promise.resolve(callbacks.sessionDeleted(session.id)) },
       },
     },
@@ -452,6 +463,8 @@ const passwordRequired = {
 // a wrong code (`sameAnswerForBadCodes`).
 const accountGone = { code: "USER_NOT_FOUND", message: "User not found" };
 
+const accountLocked = { code: Accounts.locked, message: "Account locked" };
+
 // Sign-in's code, which the app one release back already words as a wrong password.
 const otherPassword = {
   code: "INVALID_EMAIL_OR_PASSWORD",
@@ -510,6 +523,17 @@ export class NotDemo extends Schema.TaggedError<NotDemo, { readonly brand: uniqu
   "Auth.NotDemo",
   { accountId: Schema.String },
 ) {}
+
+/** An operator locked the account (`Lockouts`), so it gets no session. */
+export class Locked extends Schema.TaggedError<Locked, { readonly brand: unique symbol }>()(
+  "Auth.Locked",
+  { accountId: Schema.String },
+) {}
+
+/** Whether Better Auth refused a session because its account is locked (`sessionCreated`). */
+const isLockedRefusal = Schema.is(
+  Schema.Struct({ body: Schema.Struct({ code: Schema.Literal(Accounts.locked) }) }),
+);
 
 const codeMail = (to: string, code: string): Mail.Message => ({
   to,
@@ -716,7 +740,7 @@ export class Service extends Context.Service<
      * returns. Only `Demo.signIn` calls it. It refuses outside development and preview servers and
      * for any account the seed didn't make, whatever the caller checked.
      */
-    readonly signInDemo: (accountId: string) => Effect.Effect<string, NotDemo>;
+    readonly signInDemo: (accountId: string) => Effect.Effect<string, NotDemo | Locked>;
     /** Notes the day of the session a sign-in hands out, by its signed token (`InactiveAccounts`). */
     readonly signedIn: (token: string) => Effect.Effect<void>;
     /** Tells the resolver of sessions deleted outside Better Auth, as a new card deletes them. */
@@ -1152,6 +1176,16 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
       sessionDeleted: (sessionId) => {
         PubSub.publishUnsafe(deleted, sessionId);
       },
+      // Better Auth's own pool and delete, whose hook tells the resolver (`sessionDeleted`).
+      sessionCreated: ({ userId, token }) =>
+        Lockouts.isLockedOn(pool, userId).then((locked) =>
+          locked
+            ? context.internalAdapter.deleteSession(token).then(() =>
+                // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+                Promise.reject(APIError.from("FORBIDDEN", accountLocked)),
+              )
+            : undefined,
+        ),
       passwordChanged: (account) => run(keys.removed(account)),
       isDemo: demoSession,
       isDemoAddress: (email) => run(DemoAccounts.isDemoAddress(email).pipe(Effect.orDie)),
@@ -1220,7 +1254,13 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
     if (!demo) return yield* NotDemo.make({ accountId });
 
     // Better Auth's own path, so its session hooks and expiry apply.
-    const session = yield* Effect.promise(() => context.internalAdapter.createSession(accountId));
+    const session = yield* Effect.tryPromise(() =>
+      context.internalAdapter.createSession(accountId),
+    ).pipe(
+      Effect.catch(({ cause }) =>
+        isLockedRefusal(cause) ? Locked.make({ accountId }) : Effect.die(cause),
+      ),
+    );
 
     // Signed as the bearer plugin signs a session cookie, which is what a sign-in hands a device.
     const cookie = yield* Effect.promise(() =>
