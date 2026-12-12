@@ -114,6 +114,12 @@ export class Forgotten extends Schema.TaggedError<Forgotten, { readonly brand: u
   { since: Schema.String },
 ) {}
 
+/** The school's exit has started its deletion, so its reads are nobody's to export (`SchoolExit`). */
+export class Ended extends Schema.TaggedError<Ended, { readonly brand: unique symbol }>()(
+  "Export.Ended",
+  {},
+) {}
+
 /** Whether the store still holds every read a window starting at `since` can need, at `now`. */
 export const holds = (timeZone: School.Row["timeZone"], since: DateTime.Utc, now: DateTime.Utc) => {
   const dateOf = (at: DateTime.Utc) => CivilTime.dateIn(DateTime.toEpochMillis(at), timeZone);
@@ -316,18 +322,25 @@ const encodeReport = Schema.encodeEffect(Schema.fromJsonString(Schema.Union([Pus
 
 /**
  * Exports what the store observed in the `days` before `until`, records the export for `import
- * status`, and fails with a sanitized error when it pushed nothing. It reads no WebUntis.
+ * status`, and fails with a sanitized error when it pushed nothing. It reads no WebUntis. It
+ * refuses with `Ended`, and records nothing, once the school's exit started its deletion.
  */
 export const run = Effect.fn("Export.run")(
   function* (input: Options) {
     const sql = yield* SqlClient.SqlClient;
     const startedAt = DateTime.toDateUtc(yield* DateTime.now);
+    const school = input.profile.id;
 
     const [row] = yield* sql<{ readonly id: string }>`
       insert into import_export (id, school_id, started_at)
-      values (gen_random_uuid(), ${input.profile.id}, ${startedAt})
+      select gen_random_uuid(), ${school}, ${startedAt}
+      where not exists (
+        select 1 from school_exit where school_id = ${school} and deleting_since is not null
+      )
       returning id
     `;
+
+    if (row === undefined) return yield* Ended.make();
 
     const exit = yield* make(input).pipe(sanitized, Effect.exit);
     const endedAt = DateTime.toDateUtc(yield* DateTime.now);
@@ -344,7 +357,7 @@ export const run = Effect.fn("Export.run")(
     yield* sql`
       update import_export
       set ended_at = ${endedAt}, outcome = ${outcome}, report = ${yield* encodeReport(report)}::jsonb
-      where id = ${row?.id ?? ""}
+      where id = ${row.id}
     `;
 
     return yield* exit;
