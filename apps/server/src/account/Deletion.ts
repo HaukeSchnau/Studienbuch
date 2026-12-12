@@ -12,6 +12,7 @@ import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
 import * as Headers from "effect/http/Headers";
@@ -469,6 +470,39 @@ export const endedBy = Effect.fn("Deletion.endedBy")(function* (token: string) {
   return found === undefined
     ? Option.none<AccountDeletion.Ending>()
     : Option.some(yield* Effect.orDie(decodeEnding(found.reason)));
+});
+
+/**
+ * Deletes the token hashes whose time is over at `now`: an `ended_session` row 90 days after its
+ * session ended, a `deleted_session` row 13 months after it was written (the Urbs legal thread,
+ * 12.12.). A device that comes back later keeps its copy. Answers how many rows went.
+ */
+export const forgetSessions = Effect.fn("Deletion.forgetSessions")(function* (now: DateTime.Utc) {
+  const sql = yield* SqlClient.SqlClient;
+  // Months and days count in UTC, from each row's own instant, as `DateTime.add` counts them.
+  const utcNow = sql`(${DateTime.toDate(now)}::timestamptz at time zone 'UTC')`;
+
+  const ended = yield* sql`
+    delete from ended_session
+    where (ended_at at time zone 'UTC') + interval '90 days' <= ${utcNow}
+    returning 1
+  `;
+
+  const deleted = yield* sql`
+    delete from deleted_session
+    where (deleted_at at time zone 'UTC') + interval '13 months' <= ${utcNow}
+    returning 1
+  `;
+
+  const counts = { ended: ended.length, deleted: deleted.length };
+
+  if (counts.ended + counts.deleted > 0) {
+    yield* Effect.logInfo("Deleted the session hashes past their retention").pipe(
+      Effect.annotateLogs(counts),
+    );
+  }
+
+  return counts;
 });
 
 /** `endedBy` for the request's signed bearer token: none for a token the server didn't sign. */

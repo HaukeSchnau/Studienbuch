@@ -1,0 +1,63 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "4acf78f0-580c-404b-82cd-3b84fe0480d4",
+  "prevIds": ["c01da3a7-273a-4f27-bd11-f0f4449d65cb"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "deleted_session", "deleted_at"],
+      "writes": [
+        "s|col|public.deleted_session.deleted_at",
+        "n|col|public.deleted_session.deleted_at",
+        "e|col|public.deleted_session.deleted_at"
+      ],
+      "reads": ["n|tbl|public.deleted_session", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "ended_session", "ended_at"],
+      "writes": [
+        "s|col|public.ended_session.ended_at",
+        "n|col|public.ended_session.ended_at",
+        "e|col|public.ended_session.ended_at"
+      ],
+      "reads": ["n|tbl|public.ended_session", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "deleted_session",
+        "name": "deleted_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ended_session",
+        "name": "ended_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}
