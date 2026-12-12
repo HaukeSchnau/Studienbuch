@@ -155,6 +155,16 @@ Read freely. Anything that writes needs the Geschäftsführer's go. Each console
 | Can the server open some accounts' seals? | `keys scan-empty-prf` in the console                                                                                                                                                    |
 | Is there a backup to restore?             | The weekly restore drill: `ssh srv-2 systemctl status studienbuch-restore-drill@fleet-studienbuch-beta`, and its journal                                                                |
 
+**Before reopening after a restore** (valid until roadmap item M5.35 ships): a restore takes back
+every key renewal and device removal made after the backup. A device the student removed since
+then is signed in again, and can read, add and delete entries until it is removed again. The device
+that removed it shows that its key doesn't match, holds back what it writes, and can't open entries
+a new notebook key protects. Before reopening, list the affected accounts if the database from
+before the restore still exists (accounts whose newest `account_key.generation` is higher there),
+and tell those students: remove the device again from another device, then on the device that
+removed it the first time, reinstall the app (web: clear the site's data) and unlock with the
+Notfallkarte or a passkey. Entries that device hadn't sent are lost.
+
 Studienbuch's logs carry ids, tags and counts, never content (AGENTS.md, "Leaking plaintext").
 A log line with a name, an address or a row's content in it is itself a breach: record it.
 

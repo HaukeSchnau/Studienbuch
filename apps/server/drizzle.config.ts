@@ -8,6 +8,7 @@ export default defineConfig({
     "./src/auth/AuthTables.ts",
     "./src/infra/mail/MailTables.ts",
     "./src/school/SchoolTables.ts",
+    "./src/school/SchoolExitTables.ts",
     "./src/demo/DemoTables.ts",
     "./src/keys/KeyTables.ts",
     "./src/account/DeletionTables.ts",

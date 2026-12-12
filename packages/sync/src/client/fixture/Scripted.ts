@@ -4,7 +4,8 @@
  * a school with five courses.
  */
 import * as Effect from "effect/Effect";
-import type * as Schema from "effect/Schema";
+import * as Schema from "effect/Schema";
+import { Command } from "../../protocol/Command.ts";
 import { Protocol } from "../../protocol/Protocol.ts";
 import type { Replication } from "../Replication.ts";
 
@@ -58,6 +59,93 @@ export const scripted = (script: {
 
 export const ids = (request: Protocol.PushRequest | undefined) =>
   request?.commands.map((command) => command.mutationId);
+
+/** A command a logged server holds under one id of a client, and how it answered it. */
+export interface Entry {
+  readonly command: Command.Any;
+  readonly outcome: Protocol.Outcome;
+}
+
+const encodeCommand = Schema.encodeEffect(Command.Any);
+
+const fingerprint = (command: Command.Any) =>
+  Effect.orDie(Effect.map(encodeCommand(command), (encoded) => JSON.stringify(encoded)));
+
+/**
+ * A server with a command log per client id, which answers a push as the real one does: a command
+ * under an id it holds is answered from the log when it is the same one, and fails the push with
+ * `ClientUnknown` when it differs. The next id applies, and a later one is out of order. A pull
+ * brings no rows, only the client's count and refusals.
+ */
+export const logged = () => {
+  const log = new Map<string, ReadonlyArray<Entry>>();
+  const pushes: Array<Protocol.PushRequest> = [];
+  const pulls: Array<Protocol.PullRequest> = [];
+  const entries = (clientId: string) => log.get(clientId) ?? [];
+
+  /** Adds an entry under the client's next id, as an earlier push left it. */
+  const hold = (clientId: string, entry: Entry) => {
+    log.set(clientId, [...entries(clientId), entry]);
+  };
+
+  const answer = Effect.fnUntraced(function* (clientId: string, command: Command.Any) {
+    const held = entries(clientId);
+    const entry = held[command.mutationId - 1];
+
+    if (entry !== undefined) {
+      if ((yield* fingerprint(entry.command)) !== (yield* fingerprint(command))) {
+        return yield* Protocol.ClientUnknown.make();
+      }
+
+      return entry.outcome;
+    }
+
+    if (command.mutationId > held.length + 1) {
+      return yield* Protocol.OutOfOrder.make({ expected: held.length + 1 });
+    }
+
+    const outcome: Protocol.Outcome = Protocol.Applied.make({ mutationId: command.mutationId });
+    hold(clientId, { command, outcome });
+
+    return outcome;
+  });
+
+  const remote: Replication.Remote = {
+    push: (request) =>
+      Effect.suspend(() => {
+        pushes.push(request);
+
+        return Effect.map(
+          Effect.forEach(request.commands, (command) => answer(request.clientId, command), {
+            concurrency: 1,
+          }),
+          (outcomes) => ({ lastMutationId: entries(request.clientId).length, outcomes }),
+        );
+      }),
+    pull: (request) =>
+      Effect.suspend(() => {
+        pulls.push(request);
+        const held = entries(request.clientId);
+
+        return page({
+          lastMutationId: held.length,
+          refusals: held.flatMap(({ outcome }) =>
+            outcome._tag === "Rejected" && outcome.mutationId > request.settledMutationId
+              ? [{ mutationId: outcome.mutationId, reason: outcome.reason }]
+              : [],
+          ),
+        })(request);
+      }),
+  };
+
+  /** Every command the server applied, under any client id. */
+  const applied = () =>
+    [...log.values()]
+      .flat()
+      .flatMap((entry) => (entry.outcome._tag === "Applied" ? [entry.command] : []));
+
+  return { remote, pushes, pulls, hold, applied };
+};
 
 /** Applies every command it receives. */
 export const applyAll: PushAnswer = (request) =>

@@ -178,6 +178,31 @@ describe("Gradebook.terms", () => {
     expect(average(12)).toEqual({ marks: [undefined, undefined, 1], average: Option.some(32 / 3) });
   });
 
+  it("weighs a Prüfungsfach by its Fach, which may have another subject in each Jahrgang", () => {
+    // P1 is MA1 of Jahrgang 12. In Jahrgang 13 Mathematik is MA23, a subject of the same kind.
+    const [book] = Gradebook.terms({
+      ...source,
+      enrollments: [{ termId: winter.id, gradeLevel: 13, courseIds: ["ma-1", "de-1"] }],
+      courses: new Map([
+        ["ma-1", course("ma-1", "Mathematik", "MA23", "Mathematics")],
+        ["ma1-1", course("ma1-1", "Mathematik", "MA1", "Mathematics")],
+        ["de-1", course("de-1", "Deutsch", "DE", "German")],
+        ["ku-1", course("ku-1", "Kunst", "KU", "Art")],
+      ]),
+      examSubjects: new Map([["ma1", 1]]),
+    });
+
+    // A change of the mark on MA23's page writes to MA1, which holds it.
+    expect(book?.courses.map((each) => [each.id, each.examSubject, each.markedSubject])).toEqual([
+      ["de-1", undefined, undefined],
+      ["ku-1", undefined, undefined],
+      ["ma-1", 1, "ma1"],
+    ]);
+    expect(
+      Option.map(book?.average ?? Option.none(), (each) => BigDecimal.toNumberUnsafe(each.value)),
+    ).toEqual(Option.some(32 / 3));
+  });
+
   it("leaves the mark off a dropped course of the same subject", () => {
     const [book] = Gradebook.terms({
       ...source,

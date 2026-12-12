@@ -414,19 +414,24 @@ export const project = (input: Input): Projection => {
     Option.map(Option.fromUndefinedOr(kindOfKey.get(key)), (kind) => categories[kind]);
 
   // Two Stände of one Fach in a Halbjahr, such as Sport's practice and theory, count 1:1, and
-  // the Halbjahr's result is their mean, rounded (EB-VO-GO Nr. 7.7) once both are final.
+  // the Halbjahr's result is their mean, rounded (EB-VO-GO Nr. 7.7) once both are final. One
+  // chosen without a Stand yet leaves the result an estimate.
   const halbjahre = kept.map(({ results, chosen }) => ({
     results: new Map(
       Object.entries(Arr.groupBy([...results], ([subject]) => keyOf(subject))).map(
         ([key, [[, first], ...rest]]): readonly [string, Result] => {
           const all: Arr.NonEmptyReadonlyArray<Result> = [first, ...rest.map(([, each]) => each)];
-          const estimated = all.some((each) => each.estimated);
+
+          const estimated =
+            all.some((each) => each.estimated) ||
+            chosen.some((subject) => keyOf(subject) === key && !results.has(subject));
+
           const value = mean(Arr.map(all, (each) => each.value));
 
           return [
             key,
             rest.length === 0
-              ? first
+              ? { value: first.value, estimated }
               : { value: estimated ? value : decimal(round(value)), estimated },
           ];
         },

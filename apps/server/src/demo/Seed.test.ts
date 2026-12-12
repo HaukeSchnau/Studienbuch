@@ -618,7 +618,7 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
 
   it.effect("a refused part of a notebook's content leaves it to the next seed to seal whole", () =>
     Effect.gen(function* () {
-      // Mia's 81 rows in March take two commands. Postgres refuses the second's first row.
+      // Mia's 121 rows in March take two commands. Postgres refuses the second's first row.
       yield* TestClock.adjust("60 days");
 
       const refuseMore = Effect.flatMap(SqlClient.SqlClient, (sql) =>

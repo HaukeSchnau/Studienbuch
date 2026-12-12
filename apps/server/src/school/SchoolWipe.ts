@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ImportRun } from "../import/ImportRun.ts";
 import { SourceStore } from "../import/source/SourceStore.ts";
+import { SchoolExit } from "./SchoolExit.ts";
 import { Schools } from "./Schools.ts";
 
 export * as SchoolWipe from "./SchoolWipe.ts";
@@ -118,8 +119,9 @@ const removeAll = Effect.fn("SchoolWipe.removeAll")(function* (
 
 /**
  * Deletes every row of the school's spaces and every version of its WebUntis reads, and starts its
- * import over, in one transaction. It takes the import's row before the school's lock, in the
- * order a run's publish takes them, and refuses with `Lease.Busy` while a run reads.
+ * import over, in one transaction, taking the import's row before the school's lock as a publish
+ * does. It refuses with `Lease.Busy` while a run reads, and with `SchoolExit.Recorded` once an exit
+ * is on record, whose `SchoolEnd` it would remove.
  */
 export const wipe = Effect.fn("SchoolWipe.wipe")(function* (school: School.Id) {
   const sql = yield* SqlClient.SqlClient;
@@ -129,6 +131,7 @@ export const wipe = Effect.fn("SchoolWipe.wipe")(function* (school: School.Id) {
       const restarted = yield* ImportRun.startOver(school);
 
       yield* Schools.holdSpaces(school, "update");
+      yield* SchoolExit.refuseRecorded(school);
 
       const spaces = yield* spacesOf(school);
       const rows = yield* liveRows(spaces);
@@ -201,25 +204,21 @@ const run = Effect.fn("SchoolWipe.run")(
   Effect.provide(SyncServer.writers(Studienbuch.schema)),
 );
 
-export const command = Command.make("school").pipe(
-  Command.withDescription("A school's published data"),
-  Command.withSubcommands([
-    Command.make(
-      "wipe",
-      {
-        school: Flag.String("school").pipe(
-          Flag.withDescription("The school's id, such as igs-lilienthal"),
-        ),
-        confirm: Flag.Boolean("confirm").pipe(
-          Flag.withDescription("Deletes the rows and reads. Without it, the wipe only counts them"),
-          Flag.withDefault(false),
-        ),
-      },
-      run,
-    ).pipe(
-      Command.withDescription(
-        "Deletes every row of the school's School and course spaces, which devices drop at their next sync, and every WebUntis read its import stored, and starts its import over, so the next nightly run publishes it afresh. Accounts, notebooks, enrollments, memberships, codes and the AVV record stay. A signing-day step (docs/operations/signing-day.md)",
-      ),
+/** `console school wipe`, beside the exit in `SchoolCommand`. */
+export const command = Command.make(
+  "wipe",
+  {
+    school: Flag.String("school").pipe(
+      Flag.withDescription("The school's id, such as igs-lilienthal"),
     ),
-  ]),
+    confirm: Flag.Boolean("confirm").pipe(
+      Flag.withDescription("Deletes the rows and reads. Without it, the wipe only counts them"),
+      Flag.withDefault(false),
+    ),
+  },
+  run,
+).pipe(
+  Command.withDescription(
+    "Deletes every row of the school's School and course spaces, which devices drop at their next sync, and every WebUntis read its import stored, and starts its import over, so the next nightly run publishes it afresh. Accounts, notebooks, enrollments, memberships, codes and the AVV record stay. A signing-day step (docs/operations/signing-day.md)",
+  ),
 );

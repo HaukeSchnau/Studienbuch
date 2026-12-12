@@ -87,7 +87,9 @@ const app = ({ config }: ConfigContext): ExpoConfig =>
       plugins: [
         // `/_sitemap` would list every route, the Sync Lab's too. It stays off on the dev instance
         // as well: the fingerprint hashes this config, so it must not depend on how Expo runs.
-        ["expo-router", { sitemap: false }],
+        // Every route ships in the web build's entry bundle, so a tab without a service worker
+        // (Firefox's private windows, some school browsers) opens any screen once offline.
+        ["expo-router", { sitemap: false, asyncRoutes: false }],
         ["expo-sqlite", { useSQLCipher: true }],
         // The backup rules of modules/device-files also leave out the secure store's entries.
         ["expo-secure-store", { configureAndroidBackup: false }],

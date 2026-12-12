@@ -116,6 +116,26 @@ const decodePush = Schema.decodeUnknownEffect(PushJson);
 
 const encodePush = Schema.encodeEffect(PushJson);
 
+/**
+ * Sends `request` on a connection of its own and waits until its answer arrives, which goes
+ * nowhere, until `answered` completes or the connection ends. Scoped to that connection.
+ */
+export const sendAside = Effect.fnUntraced(function* (
+  side: Ports.Connected,
+  request: RpcMessage.RequestEncoded,
+  answered: Deferred.Deferred<void>,
+) {
+  yield* Effect.forkScoped(
+    side.protocol.run(0, (message) =>
+      message._tag === "Exit" && message.requestId === String(request.id)
+        ? Deferred.succeed(answered, undefined)
+        : Effect.void,
+    ),
+  );
+  yield* side.protocol.send(0, request);
+  yield* Effect.raceFirst(Deferred.await(answered), side.closed);
+});
+
 export const make = Effect.gen(function* () {
   yield* Allowed;
   const settings = yield* SubscriptionRef.make(initial);
@@ -201,14 +221,7 @@ export const make = Effect.gen(function* () {
 
         drops.add(drop);
         yield* Effect.addFinalizer(() => Effect.sync(() => drops.delete(drop)));
-
-        yield* Effect.forkScoped(
-          side.protocol.run(0, (message) =>
-            message._tag === "Exit" && message.requestId === request.id ? drop : Effect.void,
-          ),
-        );
-        yield* side.protocol.send(0, request);
-        yield* Effect.raceFirst(Deferred.await(answered), side.closed);
+        yield* sendAside(side, request, answered);
       }),
     ).pipe(Effect.ignore, Effect.forkIn(scope));
 

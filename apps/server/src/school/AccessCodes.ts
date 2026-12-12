@@ -147,16 +147,25 @@ interface Locked {
   readonly uses: number;
   readonly expiresAt: Date | null;
   readonly revokedAt: Date | null;
+  /** The school's exit is on record (`SchoolExit`), which ends its codes as a revocation does. */
+  readonly exitRecorded: boolean;
 }
 
+/** Whether the school of the code `c` has an exit on record, in SQL. */
+const exitRecorded = (sql: SqlClient.SqlClient) =>
+  sql`exists (select 1 from school_exit e where e.school_id = c.school_id)`;
+
 const open = (code: Locked, now: Date) =>
-  code.revokedAt === null && (code.expiresAt === null || code.expiresAt > now);
+  code.revokedAt === null &&
+  !code.exitRecorded &&
+  (code.expiresAt === null || code.expiresAt > now);
 
 const spent = (code: Locked) => code.uses >= code.maxUses;
 
 /**
  * Answers a reservation's token with the school's name, for the sign-up that follows. A code that
- * is unknown, revoked, expired or spent to its limit is unavailable. Redeeming holds no use, so
+ * is unknown, revoked, expired or spent to its limit, or of a school with an exit on record, is
+ * unavailable. Redeeming holds no use, so
  * nobody blocks a code by redeeming it or signing up with it.
  */
 export const reserve = Effect.fn("AccessCodes.reserve")(function* (typed: string) {
@@ -173,6 +182,7 @@ export const reserve = Effect.fn("AccessCodes.reserve")(function* (typed: string
   const [code] = yield* sql<Locked & { readonly schoolName: string | null }>`
     select c.id, c.school_id as "schoolId", c.kind, c.max_uses as "maxUses", c.uses,
       c.expires_at as "expiresAt", c.revoked_at as "revokedAt",
+      ${exitRecorded(sql)} as "exitRecorded",
       (select r.data ->> 'name' from sync_row r
         where r.space_id = c.school_id and r.tbl = 'School' and r.id = c.school_id) as "schoolName"
     from access_code c where c.secret_hash = ${secretHash}
@@ -230,7 +240,7 @@ export const claimSignUp = Effect.fn("AccessCodes.claimSignUp")(function* (token
       and r.sign_ups < ${signUpBudget}
       and exists (
         select 1 from access_code c
-        where c.id = r.code_id and c.revoked_at is null
+        where c.id = r.code_id and c.revoked_at is null and not ${exitRecorded(sql)}
           and (c.expires_at is null or c.expires_at > ${now})
           and c.uses < c.max_uses
       )
@@ -368,7 +378,8 @@ const lockHeld = (sql: SqlClient.SqlClient, which: Statement.Fragment) => sql<He
   select r.id as reservation, r.expires_at as expires, r.spent_at as "spentAt",
     r.spent_by as "spentBy", r.pending_account as "pendingAccount", c.id,
     c.school_id as "schoolId", c.kind, c.max_uses as "maxUses", c.uses,
-    c.expires_at as "expiresAt", c.revoked_at as "revokedAt"
+    c.expires_at as "expiresAt", c.revoked_at as "revokedAt",
+    ${exitRecorded(sql)} as "exitRecorded"
   from access_reservation r join access_code c on c.id = r.code_id
   where ${which}
   for update of r for no key update of c

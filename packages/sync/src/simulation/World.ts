@@ -4,11 +4,11 @@
  * A device's database and secrets outlive its engine, so a crash interrupts the engine and its
  * calls wherever they are, and a restart resumes on the same database.
  */
-import type { AccountKey, CryptoSuite } from "@stu/e2ee";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { AccountKey, type CryptoSuite, type SpaceKey } from "@stu/e2ee";
 import { NobleCrypto } from "@stu/e2ee/testing";
 import { eq } from "drizzle-orm";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -20,8 +20,10 @@ import * as PubSub from "effect/PubSub";
 import * as Random from "effect/Random";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Redacted from "effect/Redacted";
+import type * as RpcMessage from "effect/rpc/RpcMessage";
 import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { DeviceDatabase } from "../client/DeviceDatabase.ts";
@@ -33,6 +35,7 @@ import type { Connections } from "../server/Connections.ts";
 import { Fixture } from "../testing/Fixture.ts";
 import { Listener } from "../server/Listener.ts";
 import { Ports } from "../server/Ports.ts";
+import { Rekey } from "../server/Rekey.ts";
 import { ServerDatabase } from "../testing/ServerDatabase.ts";
 import { Spaces } from "../server/Spaces.ts";
 import { SyncEpoch } from "../server/SyncEpoch.ts";
@@ -45,6 +48,7 @@ import { Network } from "./Network.ts";
 import { Planner } from "./Planner.ts";
 import { PlannerDevice } from "./PlannerDevice.ts";
 import { Recorder } from "./Recorder.ts";
+import { Sessions } from "./Sessions.ts";
 
 export * as World from "./World.ts";
 
@@ -115,10 +119,22 @@ export interface Device {
    * locked. The space keys it opened stay in its database.
    */
   readonly lock: Effect.Effect<void>;
-  /** Hands the engine the account's keys, as a passkey or the Notfallkarte would. */
+  /** Hands the engine the account's newest keys, as a passkey or the Notfallkarte would. */
   readonly unlock: Effect.Effect<Exit.Exit<void, { readonly _tag: string }>>;
   /** Whether the device holds the account's root key. */
   readonly unlocked: Effect.Effect<boolean>;
+  /**
+   * Whether the device holds `keys` as installed: their root key, and their generation in its
+   * database, as `SyncClient.unlock` tells an install that happened. Two renewals of one generation
+   * make two keys, and a restored backup takes the database's generation back but not the keychain.
+   */
+  readonly holds: (keys: AccountKey.Keys) => Effect.Effect<boolean>;
+}
+
+/** An account's newest keys, and its key records from the first, as the server lists them. */
+export interface Holding {
+  readonly keys: AccountKey.Keys;
+  readonly chain: ReadonlyArray<AccountKey.Record>;
 }
 
 /** Where a device's engine was when it stopped before a statement. */
@@ -318,37 +334,18 @@ const load = (backup: Backup) =>
     ),
   ).pipe(Effect.orDie);
 
-/**
- * Signed in for good. The supervisor connects only with a token, and the simulation's transport
- * needs no ticket, so the token is never read.
- */
-const session = (account: Account) => {
-  const token = Option.some(Redacted.make(`token-${account}`));
-
-  return Layer.succeed(ClientPorts.Session, {
-    accountId: account,
-    token: Effect.succeed(token),
-    changes: Stream.concat(Stream.make(token), Stream.never),
-    ended: () => Effect.void,
-  });
-};
-
 /** The server's side of one connection, as its WebSocket route runs it after the ticket. */
 const serve =
   (server: Context.Context<Connections.Service>): Network.Serve =>
   (resolved, socket) =>
     Effect.provide(SyncServer.connection(resolved, socket), server);
 
-/** Nobody signs in over HTTP in the simulation, so no session resolves and none is revoked. */
-const sessions = Layer.succeed(
-  Ports.SessionResolver,
-  Ports.SessionResolver.of({ resolve: () => Effect.succeedNone, revoked: Stream.never }),
-);
-
 const makeDevice = Effect.fnUntraced(function* (
   id: DeviceId,
   network: Network.Network,
-  keys: AccountKey.Keys,
+  sessions: Sessions.Sessions,
+  /** The account's newest keys and the chain of its records, which unlocking hands the device. */
+  held: () => Holding,
   seals: Model.Seals,
 ) {
   const account = devices[id];
@@ -391,7 +388,7 @@ const makeDevice = Effect.fnUntraced(function* (
 
   const platform = yield* Layer.build(devicePlatform(before, yield* uuid, seals));
   const secrets = Context.get(platform, ClientPorts.DeviceSecrets);
-  yield* Effect.orDie(secrets.set("root-key", Redacted.value(keys.rootKey)));
+  yield* Effect.orDie(secrets.set("root-key", Redacted.value(held().keys.rootKey)));
 
   const faults = yield* Faults.make.pipe(
     Effect.provideService(Faults.Allowed, { environment: "development" }),
@@ -403,16 +400,7 @@ const makeDevice = Effect.fnUntraced(function* (
   const sql = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
     Effect.provide(effect, platform).pipe(Effect.provideService(RunsOwn, true));
 
-  const transport = faults.transport(
-    network.transport({
-      id,
-      session: {
-        accountId: account,
-        sessionId: `session-${id}`,
-        expiresAt: DateTime.makeUnsafe("2100-01-01T00:00:00Z"),
-      },
-    }),
-  );
+  const transport = faults.transport(sessions.transport(id, network));
 
   const foreground = yield* SubscriptionRef.make(true);
 
@@ -435,7 +423,7 @@ const makeDevice = Effect.fnUntraced(function* (
   const engineLayer = SyncClient.layer(Planner.schema, { pullEvery: Duration.infinity }).pipe(
     Layer.provide(
       Layer.mergeAll(
-        session(account),
+        sessions.client(id),
         lifecycle,
         Layer.succeed(ClientPorts.Transport, transport),
         Layer.succeedContext(platform),
@@ -548,8 +536,36 @@ const makeDevice = Effect.fnUntraced(function* (
       Effect.andThen(restart),
       Effect.asVoid,
     ),
-    unlock: engine(Effect.flatMap(SyncClient.Service, (sync) => sync.unlock(keys, []))),
+    unlock: engine(
+      Effect.flatMap(SyncClient.Service, (sync) =>
+        Effect.suspend(() => {
+          const { keys, chain } = held();
+
+          return sync.unlock(keys, chain);
+        }),
+      ),
+    ),
     unlocked: Effect.map(Effect.orDie(secrets.get("root-key")), Option.isSome),
+    holds: Effect.fnUntraced(function* (keys: AccountKey.Keys) {
+      const held = yield* secrets.get("root-key");
+      const want = Redacted.value(keys.rootKey);
+
+      const same = Option.exists(
+        held,
+        (root) => root.length === want.length && root.every((byte, at) => byte === want[at]),
+      );
+
+      const [meta] = yield* sql(
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (client) => client<{ readonly generation: number }>`
+            select key_generation as generation from sync_meta where id = 1
+          `,
+        ),
+      );
+
+      return same && meta?.generation === keys.generation;
+    }, Effect.orDie),
   };
 
   return device;
@@ -560,6 +576,45 @@ export const make = Effect.gen(function* () {
   yield* resetServer.pipe(Effect.orDie);
   const recorder = yield* Recorder.make;
   const frames: Array<Network.Frame> = [];
+  const sessions = yield* Sessions.make(new Map(deviceIds.map((id) => [id, devices[id]])));
+
+  // `LISTEN` loses its connection when a step says so, as when the database restarts. What is
+  // notified until the server listens again is lost.
+  const losses = yield* PubSub.unbounded<void>();
+  const listener = yield* Listener.Service;
+
+  const lostListen = SqlError.SqlError.make({
+    reason: SqlError.ConnectionError.make({ cause: "the simulation dropped it" }),
+  });
+
+  const lossy = Listener.Service.of({
+    listen: Effect.fn("World.listen")(function* (channel: string) {
+      const lost = yield* PubSub.subscribe(losses);
+      const payloads = yield* listener.listen(channel);
+
+      return Stream.merge(
+        payloads,
+        Stream.fromSubscription(lost).pipe(
+          Stream.take(1),
+          Stream.flatMap(() => Stream.fail(lostListen)),
+        ),
+      );
+    }),
+  });
+
+  // The newest key record and keys of each account, which a restore of the server takes back, as
+  // its key store lives in the same database.
+  const chains = new Map<string, ReadonlyArray<AccountKey.Record>>();
+  const keys = new Map<string, AccountKey.Keys>();
+  let atBackup = { chains: new Map(chains), keys: new Map(keys) };
+
+  const accountKeys = Layer.succeed(
+    Ports.AccountKeys,
+    Ports.AccountKeys.of({
+      newest: (account) => Effect.sync(() => Option.fromNullishOr(chains.get(account)?.at(-1))),
+      renewing: () => Effect.succeed(false),
+    }),
+  );
 
   // The recorder's logger and tracer reach everything the server runs: connections, imports,
   // writes from the steps.
@@ -567,12 +622,12 @@ export const make = Effect.gen(function* () {
     SyncServer.layer(Planner.schema).pipe(
       Layer.provideMerge(
         Layer.mergeAll(
-          sessions,
+          Layer.succeed(Ports.SessionResolver)(sessions.resolver),
           Fixture.crypto,
-          Fixture.accountKeys,
+          accountKeys,
           Fixture.accounts,
           NobleCrypto.layer("server"),
-          Layer.succeed(Listener.Service)(yield* Listener.Service),
+          Layer.succeed(Listener.Service)(lossy),
           Layer.succeed(SqlClient.SqlClient)(yield* SqlClient.SqlClient),
           recorder.layer,
         ),
@@ -594,25 +649,32 @@ export const make = Effect.gen(function* () {
 
   // Each account's generation-0 keys, as a first device published their record. The server checks
   // key boxes against it.
-  const published = Effect.fnUntraced(function* (account: Account) {
-    yield* (yield* Fixture.Keys).publish(yield* Fixture.recordOf(account));
-
-    return yield* Fixture.keysOf(account);
-  });
-
-  const keys = yield* Effect.provide(
-    Effect.all({ lena: published("lena"), tom: published("tom") }, { concurrency: 1 }),
+  const first = yield* Effect.provide(
+    Effect.all({ lena: Fixture.keysOf("lena"), tom: Fixture.keysOf("tom") }, { concurrency: 1 }),
     server,
   );
+
+  for (const account of accountIds) {
+    chains.set(account, [yield* Effect.provide(Fixture.recordOf(account), server)]);
+    keys.set(account, first[account]);
+  }
+
+  const holding = (account: Account) => (): Holding => ({
+    keys: keys.get(account) ?? first[account],
+    chain: chains.get(account) ?? [],
+  });
 
   const closes: Array<string> = [];
 
   const network = yield* Network.make(
     serve(server),
     (frame) =>
-      Effect.sync(() => {
-        frames.push(frame);
-      }),
+      Effect.andThen(
+        Effect.sync(() => {
+          frames.push(frame);
+        }),
+        sessions.observe(frame),
+      ),
     (device, code) =>
       Effect.sync(() => {
         closes.push(`${device} ${code}`);
@@ -623,9 +685,11 @@ export const make = Effect.gen(function* () {
 
   const all = yield* Effect.forEach(
     deviceIds,
-    (id) => makeDevice(id, network, keys[devices[id]], seals),
+    (id) => makeDevice(id, network, sessions, holding(devices[id]), seals),
     { concurrency: 1 },
   );
+
+  const scope = yield* Effect.scope;
 
   return {
     devices: new Map(all.map((device) => [device.id, device])),
@@ -658,16 +722,100 @@ export const make = Effect.gen(function* () {
       return true;
     }),
     /** Copies the server's database, as its nightly backup does. */
-    backupServer: Effect.provide(backupServer, server),
+    backupServer: Effect.provide(backupServer, server).pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          atBackup = { chains: new Map(chains), keys: new Map(keys) };
+        }),
+      ),
+    ),
     /**
      * Puts the last backup in place of the server's database under a new restore epoch. The server
      * restarts on it, so every connection drops.
      */
     restoreServer: Effect.provide(restoreServer, server).pipe(
       Effect.andThen(
+        Effect.sync(() => {
+          for (const [account, chain] of atBackup.chains) chains.set(account, chain);
+
+          for (const [account, held] of atBackup.keys) keys.set(account, held);
+        }),
+      ),
+      Effect.andThen(
         Effect.forEach(deviceIds, (id) => network.sever(id), { concurrency: 1, discard: true }),
       ),
     ),
+    /** The server's `LISTEN` loses its connection. */
+    loseListen: Effect.asVoid(PubSub.publish(losses, undefined)),
+    sessions,
+    /** The account's newest keys and the chain of its key records, oldest first. */
+    holding: (account: Account) => holding(account)(),
+    /**
+     * The account's next root key, new each time as a renewing device makes one, so a generation a
+     * restore took back never comes again. Its record links from the newest.
+     */
+    successor: Effect.fn("World.successor")(function* (account: Account) {
+      const { keys: current, chain } = holding(account)();
+      const newest = chain.at(-1);
+
+      if (newest === undefined) return yield* Effect.die(`${account} has no key record`);
+      const generation = current.generation + 1;
+      const rootKey = sha256(new TextEncoder().encode(`${account}/${generation}/${yield* uuid}`));
+
+      return yield* Effect.provide(
+        Effect.gen(function* () {
+          const keys = yield* AccountKey.derive(Redacted.make(rootKey), account, generation);
+
+          return {
+            keys,
+            record: yield* AccountKey.record(keys, { keys: current, record: newest }),
+          };
+        }),
+        server,
+      ).pipe(Effect.orDie);
+    }),
+    /**
+     * Takes a renewal of the account's root key to `next`, opening the next key epoch of each of
+     * its sealed spaces with `boxes`, as `Keys.rotate` does. `false` when the boxes are stale.
+     */
+    renew: (
+      account: Account,
+      next: { readonly keys: AccountKey.Keys; readonly record: AccountKey.Record },
+      boxes: ReadonlyArray<SpaceKey.KeyBox>,
+    ) =>
+      Effect.provide(
+        Effect.flatMap(SqlClient.SqlClient, (sql) =>
+          sql.withTransaction(
+            Effect.flatMap(Rekey.lock(account), (epochs) =>
+              Rekey.open(account, epochs, boxes, next.record),
+            ),
+          ),
+        ),
+        server,
+      ).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            chains.set(account, [...(chains.get(account) ?? []), next.record]);
+            keys.set(account, next.keys);
+
+            return true;
+          }),
+        ),
+        Effect.catchTags({ "Rekey.Stale": () => Effect.succeed(false) }),
+        Effect.orDie,
+      ),
+    /**
+     * Sends the device's push `request` again on a connection of its own, as a copy that arrives
+     * late, under the session the device holds now. `false` while it holds none.
+     */
+    replay: Effect.fnUntraced(function* (id: DeviceId, request: RpcMessage.RequestEncoded) {
+      const session = yield* sessions.current(id);
+
+      if (Option.isNone(session)) return false;
+      yield* Effect.forkIn(network.replay({ id, session: session.value }, request), scope);
+
+      return true;
+    }),
     /** Runs an effect against the server engine. */
     server: <A, E>(
       effect: Effect.Effect<
