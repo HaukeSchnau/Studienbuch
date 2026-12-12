@@ -25,6 +25,11 @@ export function Datenformate() {
         </a>
         . Dieselbe Datei liegt jedem Archiv als schema.json bei.
       </p>
+      <p>
+        Außerdem enthält das Archiv eine Beschreibung auf Deutsch (README.txt), ein Manifest mit den
+        Prüfsummen der Dateien und den Zeilenzahlen der Tabellen (manifest.json) und die Zahlen
+        unten (counts.json).
+      </p>
 
       <h2>Tabellen</h2>
       <p>
@@ -41,9 +46,11 @@ export function Datenformate() {
 
       <h2>Was das Archiv nicht enthält</h2>
       <p>
-        Was Schülerinnen und Schüler selbst eintragen, etwa Hausaufgaben, Noten und Fehlzeiten, ist
-        Ende-zu-Ende-verschlüsselt. Studienbuch kann es nicht lesen. Das Archiv nennt nur die Zahl
-        der Konten, Notizbücher und Einträge.
+        Das Archiv enthält die Daten der Schule, nicht die der Schülerinnen und Schüler: Ihre
+        Notizbücher und Kurswahlen bleiben draußen. Was sie in ihr Notizbuch eintragen, etwa
+        Hausaufgaben, Noten und Fehlzeiten, ist zudem Ende-zu-Ende-verschlüsselt, und Studienbuch
+        kann es nicht lesen. Das Archiv nennt davon nur Zahlen: Konten, Notizbücher, verschlüsselte
+        Einträge, Zugangscodes und die Zulassungen über diese Codes.
       </p>
     </LegalPage>
   );
