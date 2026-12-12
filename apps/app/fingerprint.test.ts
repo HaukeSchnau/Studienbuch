@@ -86,10 +86,11 @@ const runtimes = async (change: Change) => {
 };
 
 const native = {
-  "the native part of app.config.ts": {
+  "the splash colour in app.config.ts": {
     files: (app) => edit(app, "app.config.ts", '"#6DB868"', '"#000000"'),
   },
   "a config plugin": { files: (app) => append(app, "src/infra/passkeys/plugin.ts") },
+  "the update certificate": { files: (app) => append(app, "updates/certificate.pem") },
   "a native module's code": {
     files: (app) => {
       append(app, "modules/app-cover/ios/AppCoverModule.swift");
