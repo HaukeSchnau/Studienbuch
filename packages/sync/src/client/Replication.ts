@@ -621,7 +621,7 @@ export const make = (device: Device) => {
       Effect.gen(function* () {
         const meta = yield* Outbox.meta;
         yield* Outbox.setSyncEpoch(response.syncEpoch);
-        const tables = yield* Rebase.applyPull(response, now, device.opener);
+        const { tables, completed } = yield* Rebase.applyPull(response, now, device.opener);
 
         // Only the last page carries a last mutation id. The server's count may take in another
         // copy's commands under this id, so only those the push saw it answer as the device's
@@ -693,10 +693,13 @@ export const make = (device: Device) => {
 
         const refused = Option.exists(settled, (each) => each.refused.length > 0);
 
+        // A sealed command in a space whose snapshot was due ran without drafts, so it seals only
+        // after a replay on the whole space, even one that brought no rows.
         const changed =
           meta.replayDue ||
           unsent ||
           tables.size > 0 ||
+          completed.length > 0 ||
           Option.isSome(renumbered) ||
           Option.exists(settled, (each) => each.applied.length > 0) ||
           refused;
