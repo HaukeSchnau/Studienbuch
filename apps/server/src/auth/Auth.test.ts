@@ -108,6 +108,33 @@ const admissionsFail = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     ),
   );
 
+/** The address whose new account `slowAccounts` makes slowly. */
+const slowAddress = "lena.langsam@example.org";
+
+/** Runs `effect` while Better Auth takes a second to insert an account for `slowAddress`. */
+const slowAccounts = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    Effect.acquireUseRelease(
+      Effect.orDie(
+        Effect.andThen(
+          sql.unsafe(`
+            create function account_slow() returns trigger language plpgsql
+            as $$ begin
+              if new.email = '${slowAddress}' then perform pg_sleep(1); end if;
+              return new;
+            end $$
+          `),
+          sql`
+            create trigger account_slow before insert on auth_user
+            for each row execute function account_slow()
+          `,
+        ),
+      ),
+      () => effect,
+      () => Effect.orDie(sql`drop function account_slow() cascade`),
+    ),
+  );
+
 const school = School.Id.make("auth-school");
 
 const schoolCode = "A7H5-0000-0000-0001";
@@ -168,6 +195,8 @@ const server = (
 
 interface CallOptions {
   readonly body?: object;
+  /** Sends `body` as a form, which Better Auth reads too, instead of JSON. */
+  readonly form?: boolean;
   /** The access code reservation a sign-up carries. */
   readonly reservation?: string;
   readonly token?: string;
@@ -213,7 +242,10 @@ const call = Effect.fnUntraced(function* (
   }
 
   if (options.body !== undefined) {
-    request = HttpClientRequest.bodyJsonUnsafe(request, options.body);
+    request =
+      options.form === true
+        ? HttpClientRequest.bodyUrlParams(request, { ...options.body })
+        : HttpClientRequest.bodyJsonUnsafe(request, options.body);
   }
 
   const response = yield* client.execute(request);
@@ -309,6 +341,36 @@ const wrongCode = (code: string) => String((Number(code) + 1) % 1_000_000).padSt
 /** Each answer's status and raw body, which must not tell a known address from another. */
 const outcomes = (answers: ReadonlyArray<{ readonly status: number; readonly text: string }>) =>
   Effect.succeed(answers.map((answer) => `${answer.status} ${answer.text}`));
+
+const decodeSignedUp = Schema.decodeUnknownOption(
+  Schema.Struct({
+    token: Schema.Null,
+    user: Schema.Struct({
+      email: Schema.String,
+      name: Schema.String,
+      image: Schema.Null,
+      emailVerified: Schema.Boolean,
+    }),
+  }),
+);
+
+/**
+ * A sign-up's answer without the account's id and times, in which Better Auth's stand-in for a
+ * known address differs from a new account.
+ */
+const sameForEveryAddress = (answer: { readonly status: number; readonly json: unknown }) => ({
+  status: answer.status,
+  body: decodeSignedUp(answer.json),
+});
+
+/** What `sameForEveryAddress` keeps of the answer to a sign-up of `email`. */
+const signedUp = (email: string) => ({
+  status: 200,
+  body: Option.some({
+    token: null,
+    user: { email, name: "", image: null, emailVerified: false },
+  }),
+});
 
 /** Registers a passkey for the account of a fresh session, as "Passkey anlegen" does. */
 const addPasskey = Effect.fnUntraced(function* (token: string) {
@@ -2490,6 +2552,102 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               },
             );
           }),
+      );
+      it.effect("answers sign-ups of one address at once alike, with one account", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const email = "lena.zweimal@example.org";
+
+          // A student's tabs and retries, each with its own reservation.
+          const tabs = yield* Effect.forEach(Array.from({ length: 6 }), () => reservation, {
+            concurrency: 1,
+          });
+
+          const answers = yield* Effect.forEach(
+            tabs,
+            (held) =>
+              call("POST", "/sign-up/email", {
+                body: { email, password, name: "" },
+                reservation: held,
+              }),
+            { concurrency: "unbounded" },
+          );
+
+          // The address got one code, and the last tab confirms with it.
+          const confirmed = yield* call("POST", "/email-otp/verify-email", {
+            body: { email, otp: yield* codeFor(email), password },
+            reservation: tabs.at(-1),
+          });
+
+          const [users] = yield* sql<{ readonly count: number }>`
+            select count(*)::int as count from auth_user where email = ${email}
+          `;
+
+          assert.deepStrictEqual(
+            {
+              answers: answers.map(sameForEveryAddress),
+              accounts: users?.count,
+              mails: yield* mailCount(email),
+              confirmed: confirmed.status,
+            },
+            { answers: tabs.map(() => signedUp(email)), accounts: 1, mails: 1, confirmed: 200 },
+          );
+        }),
+      );
+      it.effect("answers a retry alike while the sign-up its client gave up on goes on", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const email = slowAddress;
+          const gaveUp = yield* reservation;
+          const retried = yield* reservation;
+
+          const answer = yield* slowAccounts(
+            Effect.gen(function* () {
+              const first = yield* Effect.forkChild(
+                call("POST", "/sign-up/email", {
+                  body: { email, password, name: "" },
+                  reservation: gaveUp,
+                }),
+              );
+
+              // The app gives up while Better Auth makes the account, and the student taps again.
+              yield* sql<{ readonly sleeping: number }>`
+                select count(*)::int as sleeping from pg_stat_activity where wait_event = 'PgSleep'
+              `.pipe(Effect.repeat({ until: ([row]) => row !== undefined && row.sleeping > 0 }));
+              yield* Fiber.interrupt(first);
+
+              return yield* call("POST", "/sign-up/email", {
+                body: { email, password, name: "" },
+                reservation: retried,
+              });
+            }),
+          );
+
+          const [users] = yield* sql<{ readonly count: number }>`
+            select count(*)::int as count from auth_user where email = ${email}
+          `;
+
+          assert.deepStrictEqual(
+            { answer: sameForEveryAddress(answer), accounts: users?.count },
+            { answer: signedUp(email), accounts: 1 },
+          );
+        }),
+      );
+      it.effect("refuses a sign-up sent as a form, which would take no turn", () =>
+        Effect.gen(function* () {
+          const email = "lena.formular@example.org";
+
+          const answer = yield* call("POST", "/sign-up/email", {
+            body: { email, password, name: "" },
+            form: true,
+            reservation: yield* reservation,
+          });
+
+          assert.deepStrictEqual(
+            { status: answer.status, account: yield* userOf(email) },
+            { status: 415, account: undefined },
+          );
+        }),
       );
       it.effect("answers a card sign-up's retry that overlaps it with the account it makes", () =>
         Effect.gen(function* () {

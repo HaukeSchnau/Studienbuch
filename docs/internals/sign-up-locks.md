@@ -8,7 +8,11 @@ out those it doesn't need, and takes none it doesn't hold yet after a later one:
 
 1. **The card**, in a sign-up without an address: an advisory lock on the card's login
    (`CardLogins.holdSignUp`). A retry that overlaps the first sign-up with the card waits for it,
-   then finds the account it made.
+   then finds the account it made. **The address**, in a sign-up with one: a turn per address in
+   `serve`'s process for the whole request (`Auth`'s `holdingAddress`), not a database lock. A
+   second sign-up of the address waits for the first, then answers as for any known address. It
+   waits holding no connection and no lock, so it joins no cycle. A database lock would hold a
+   connection while the request's hooks need another from the same pool.
 2. **The school**, shared (`Schools.holdSpaces`). A publish holds it exclusively for about 20 s,
    which a path waits out before it holds anything others wait for.
 3. **The account** (`AccountLock`): its advisory lock, its logins and its user row. A sign-up
