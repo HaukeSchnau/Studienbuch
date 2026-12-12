@@ -150,9 +150,10 @@ const flow = (blocks: ReadonlyArray<Pdf.Block>, footer: string) => {
   laid.forEach(({ look, left, lines }, index) => {
     const atTop = top === margin.top;
     const before = atTop ? 0 : look.before;
+    const startsRun = laid[index - 1]?.keep !== true;
 
     // A run taller than a page starts at the top and breaks where it must.
-    if (!atTop && top + needed(index) > bottom) newPage();
+    if (startsRun && !atTop && top + needed(index) > bottom) newPage();
     else top += before;
 
     lines.forEach((text) => {

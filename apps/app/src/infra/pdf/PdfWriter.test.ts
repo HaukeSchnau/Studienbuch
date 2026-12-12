@@ -76,3 +76,22 @@ it("keeps a run of headings and kept lines on the page of the line that follows 
     assert.include(page, "Stand 12", `after ${String(filler)} lines`);
   });
 });
+
+it("breaks a run of kept lines taller than a page only where it must", () => {
+  const read = PdfTesting.text(
+    flow([
+      { style: "body", text: "Davor" },
+      ...Array.from({ length: 80 }, (_, index) => ({
+        style: "body" as const,
+        text: `Zeile ${String(index + 1)}`,
+        keep: true,
+      })),
+      { style: "body", text: "Danach" },
+    ]),
+  );
+
+  const pages = read.output.split("\f").filter((page) => page.trim() !== "");
+
+  // "Davor" alone, then the run from the top of the next page on.
+  assert.strictEqual(pages.length, 3);
+});

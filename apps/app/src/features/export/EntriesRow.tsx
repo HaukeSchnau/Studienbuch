@@ -67,6 +67,7 @@ export function EntriesRow({ accountId }: { readonly accountId: string }) {
     status.readable &&
     AsyncResult.isSuccess(keepsNothing) &&
     AsyncResult.isSuccess(source) &&
+    Option.isSome(source.value) &&
     AsyncResult.isSuccess(writer);
 
   return (
