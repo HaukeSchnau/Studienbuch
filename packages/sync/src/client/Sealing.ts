@@ -94,11 +94,11 @@ export const drafts = Effect.fnUntraced(function* <E, R>(
 
 /**
  * Why a sealed command can't go out yet: no account keys, no current key for the space's epoch
- * (`Keyring.currentKey`), no drafts while its space comes back whole or until a run gives a verdict
- * on it, or the server lists an older epoch than a key the device holds (`old-epoch`). The push
- * stops before it, and the round retries.
+ * (`Keyring.currentKey`), no drafts while its space comes back whole or before a run's verdict, an
+ * older listed epoch than a key the device holds (`old-epoch`), or a rejoin before the student's
+ * review (`rejoined`, `Rejoin`). The push stops before it, and the round retries.
  */
-export type Blocked = "locked" | "key-missing" | "held" | "old-epoch";
+export type Blocked = "locked" | "key-missing" | "held" | "old-epoch" | "rejoined";
 
 /**
  * Seals a command's drafts for the push. `opening` holds the spaces this batch already opens epoch

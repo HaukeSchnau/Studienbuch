@@ -646,7 +646,7 @@ export const forgetCursors = Effect.gen(function* () {
   yield* sql`update sync_sealed_row set version = ${unconfirmed}`;
 });
 
-/** Drops every row, space and key, for a device another device removed. */
+/** Drops every row, space and key, and a rejoin's hold, for a device another device removed. */
 export const clear = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
@@ -656,5 +656,6 @@ export const clear = Effect.gen(function* () {
   yield* sql`delete from sync_space_key`;
   yield* sql`delete from sync_key_box`;
   yield* sql`delete from sync_key_operation`;
+  yield* sql`delete from sync_rejoin`;
   yield* sql`delete from sync_space`;
 });

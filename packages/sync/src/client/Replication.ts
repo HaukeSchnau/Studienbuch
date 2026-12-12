@@ -8,6 +8,7 @@ import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -21,6 +22,7 @@ import { DeviceSchema } from "./DeviceSchema.ts";
 import { Keyring } from "./Keyring.ts";
 import { Outbox } from "./Outbox.ts";
 import { Rebase } from "./Rebase.ts";
+import { Rejoin } from "./Rejoin.ts";
 import { Sealing } from "./Sealing.ts";
 
 export * as Replication from "./Replication.ts";
@@ -121,9 +123,10 @@ type Step =
 /**
  * Why `Seal`s wait: the account has no key record on the server (`no-key-record`), the server and
  * the device hold different newest generations (`keys-behind`), the server asked for them later
- * (`retry`), or it lists an older key epoch than the device holds (`old-epoch`, `Sealing.Blocked`).
+ * (`retry`), it lists an older key epoch than the device holds (`old-epoch`, `Sealing.Blocked`), or
+ * the device rejoined the server's chain and waits for the student's review (`rejoined`).
  */
-export type Held = "no-key-record" | "keys-behind" | "retry" | "old-epoch";
+export type Held = "no-key-record" | "keys-behind" | "retry" | "old-epoch" | "rejoined";
 
 /** Where a round's push stands: what the server confirmed, and the generation it asked for. */
 interface Fence {
@@ -314,6 +317,7 @@ export const make = (device: Device) => {
         const meta = yield* Outbox.meta;
         const waiting = yield* Outbox.after(pushedUpTo, limit);
         const awaiting = yield* Rebase.awaitingSnapshot;
+        const rejoined = yield* Rejoin.holds;
 
         // After a restore the server reuses versions, so a version the device saw before it may
         // name another row there now. A write based on one waits for its space's snapshot.
@@ -336,6 +340,12 @@ export const make = (device: Device) => {
             continue;
           }
 
+          // Nothing sealed leaves before the student's review renews (`Rejoin`).
+          if (rejoined) {
+            blocked = Option.some("rejoined");
+            break;
+          }
+
           if (command.sealed !== null) {
             if (early(command.sealed.writes)) {
               blocked = Option.some("held");
@@ -352,12 +362,7 @@ export const make = (device: Device) => {
               ? "held"
               : yield* Sealing.seal(command, actor, device.keyring, opening);
 
-          if (
-            sealed === "locked" ||
-            sealed === "key-missing" ||
-            sealed === "held" ||
-            sealed === "old-epoch"
-          ) {
+          if (Predicate.isString(sealed)) {
             blocked = Option.some(sealed);
             break;
           }
@@ -422,8 +427,11 @@ export const make = (device: Device) => {
       }
 
       if (commands.length === 0) {
-        // No step of the device's brings the newer epoch back, so the student learns why.
+        // No step of the device's brings the newer epoch back or ends the review, so the student
+        // learns why.
         if (Option.contains(blocked, "old-epoch")) yield* hold(Option.some("old-epoch"));
+
+        if (Option.contains(blocked, "rejoined")) yield* hold(Option.some("rejoined"));
 
         if (snapshot) return "snapshot";
 
