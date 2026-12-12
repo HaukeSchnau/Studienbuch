@@ -1141,6 +1141,7 @@ DIAGRAMS.server = {
     { a: "m-jobs", b: "t-auth", as: "l", bs: "l", ao: 10, bo: 14, via: [[590, 444], [590, 26], [896, 26], [896, 84]] },
     { a: "m-jobs", b: "m-keystore", as: "l", bs: "l", ao: -10, bo: 16, via: [[584, 424], [584, 166]], k: "key" },
     { a: "m-jobs", b: "m-access", as: "l", bs: "l", ao: -26, bo: -16, via: [[572, 413], [572, 57]], k: "read" },
+    { a: "m-jobs", b: "m-exit", as: "l", bs: "r", ao: 30, bo: -24, via: [[590, 469], [590, 810]], k: "read" },
     { a: "m-import", b: "m-live", as: "r", bs: "r", ao: 14, via: [[862, 520], [862, 831]], k: "stop" },
     { a: "m-import", b: "t-import", as: "r", bs: "l", via: [[880, 520], [880, 437]] },
     { a: "m-corpus", b: "m-import", as: "r", bs: "r", via: [[880, 290], [880, 506]], k: "stop" },

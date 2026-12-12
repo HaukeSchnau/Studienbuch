@@ -770,8 +770,8 @@ const keptThrough = (deletedAt: Date) =>
 
 /**
  * Deletes the records of each deletion past the year {@link keptThrough} names at `now`: its
- * `school_exit` row and the accounts export's runs up to the deletion. An exit not yet deleted
- * keeps its records. Answers how many rows went.
+ * `school_exit` row and the accounts export's runs, which stop once the deletion starts. An exit
+ * not yet deleted keeps its records. Answers how many rows went.
  */
 export const forgetRecords = Effect.fn("SchoolExit.forgetRecords")(function* (now: DateTime.Utc) {
   const sql = yield* SqlClient.SqlClient;
@@ -788,12 +788,10 @@ export const forgetRecords = Effect.fn("SchoolExit.forgetRecords")(function* (no
 
   if (past.length === 0) return { exits: 0, handovers: 0 };
 
-  return yield* sql.withTransaction(
+  const counts = yield* sql.withTransaction(
     Effect.gen(function* () {
       const handovers = yield* sql`
-        delete from account_handover h using school_exit e
-        where e.school_id = h.school_id and e.school_id in ${sql.in(past)} and h.at <= e.deleted_at
-        returning 1
+        delete from account_handover where school_id in ${sql.in(past)} returning 1
       `;
 
       const exits = yield* sql`
@@ -801,15 +799,15 @@ export const forgetRecords = Effect.fn("SchoolExit.forgetRecords")(function* (no
         returning 1
       `;
 
-      const counts = { exits: exits.length, handovers: handovers.length };
-
-      yield* Effect.logInfo("Deleted the records of school deletions past their retention").pipe(
-        Effect.annotateLogs({ schools: past, ...counts }),
-      );
-
-      return counts;
+      return { exits: exits.length, handovers: handovers.length };
     }),
   );
+
+  yield* Effect.logInfo("Deleted the records of school deletions past their retention").pipe(
+    Effect.annotateLogs({ schools: past, ...counts }),
+  );
+
+  return counts;
 });
 
 /**
