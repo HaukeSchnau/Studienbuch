@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { InstructedDeletion } from "../account/InstructedDeletion.ts";
 import { Jobs } from "../infra/jobs/Jobs.ts";
+import { SchoolExit } from "../school/SchoolExit.ts";
 import { Schools } from "../school/Schools.ts";
 import { ImportRun } from "./ImportRun.ts";
 import { Retention } from "./Retention.ts";
@@ -148,17 +149,21 @@ export const sweepDue = Effect.gen(function* () {
 });
 
 /**
- * The records of deletions on a school's instruction past their six years
- * (`InstructedDeletion.forget`). Each slot asks, so a server down on New Year's Day misses none.
+ * Deletes the records past their six years that no school's sweep above finds any more, by
+ * `forget`. Each slot asks, so a server down on New Year's Day misses none.
  */
-const sweepDeletionRecords = Effect.flatMap(DateTime.now, InstructedDeletion.forget).pipe(
-  Effect.asVoid,
-  Effect.catchCause((cause) =>
-    Effect.logWarning("The sweep of deletion records failed, and the next slot tries again").pipe(
-      Effect.annotateLogs({ failure: Jobs.failureTag(cause) }),
+const forgetting = <A, E, R>(
+  records: string,
+  forget: (now: DateTime.Utc) => Effect.Effect<A, E, R>,
+) =>
+  Effect.flatMap(DateTime.now, forget).pipe(
+    Effect.asVoid,
+    Effect.catchCause((cause) =>
+      Effect.logWarning(
+        "A sweep of records past their retention failed, and the next slot tries again",
+      ).pipe(Effect.annotateLogs({ records, failure: Jobs.failureTag(cause) })),
     ),
-  ),
-);
+  );
 
 /** The hourly slot that runs `sweepDue`, everywhere jobs run, with or without an import. */
 export const layer = ClusterCron.make({
@@ -167,7 +172,8 @@ export const layer = ClusterCron.make({
   // One executor for every slot, so a slot replayed after a restart never overlaps a fresh one.
   calculateNextRunFromPrevious: true,
   execute: sweepDue.pipe(
-    Effect.andThen(sweepDeletionRecords),
+    Effect.andThen(forgetting("school exits", SchoolExit.forgetRecords)),
+    Effect.andThen(forgetting("instructed deletions", InstructedDeletion.forget)),
     Effect.andThen(Jobs.recordRun("retention")),
   ),
 }).pipe(Layer.provide(SyncServer.writers(Studienbuch.schema)));

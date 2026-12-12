@@ -176,6 +176,12 @@ Each lever writes to production and needs the Geschäftsführer's go.
 - **Take beta offline:** `ssh srv-2 sudo -n fleet stop studienbuch-beta`. It stops the server and
   removes its route. Devices keep working offline and their outboxes wait. The next stack run
   deploys it again, which every push to `main` starts, so hold merges until the Geschäftsführer says.
+- **Keep a backup through a backup outage:** since fleet #333 the nightly B2 backup deletes
+  snapshots older than 30 days by the clock, also on nights it fails, so an outage longer than 30
+  days leaves no backup. When `BackupStale` has fired for about three weeks, fix the cause and take
+  a fresh dump and snapshot by hand, with the Geschäftsführer's go:
+  `ssh srv-2 sudo systemctl start restic-backups-studienbuch` (it runs `fleet-dump` first and
+  refuses a dump that run didn't write), then check its journal.
 - **Ship a fix or a revert:** a pull request to `main`. Beta deploys from every green push to
   `main`, server first.
 - **Stop the WebUntis import:** `import pause --by <incident id>`, then `import resume --by
@@ -205,9 +211,14 @@ Each lever writes to production and needs the Geschäftsführer's go.
   6. The student checks "Geräte und Schlüssel", removes what they don't recognise, and makes a new
      Notfallkarte if the old one may be copied. Once `accounts show` prints a higher generation
      and no renewal due, unlock fully.
-- **Remove a lost device** the student names: `accounts remove --account <id> --session <id>`,
-  with `--session` once for each device, first without `--confirm`, then with it. Match the device
-  to `accounts show`'s sessions by when it signed in and was last renewed.
+- **Remove a lost device** the student names: `accounts remove --account <id> --session <id>`, with
+  `--session` once for each device, first without `--confirm`, then with it. Match the device to
+  `accounts show`'s sessions by what the student reads under "Geräte": the sign-in to the minute in
+  German time ("angemeldet am 12.12.2026 um 10:13", the console's `signed in` before the ISO time)
+  and the name. A browser carries the same name on both sides ("Chrome auf Linux"), except that the
+  console can't tell an iPad from a Mac and prints "Safari auf macOS oder iPad". A phone's name is
+  encrypted, so the console prints the app only as "App auf iOS" or "App" where "Geräte" says
+  "iPhone" or "Google Pixel 8"; match those by the time alone.
   - Each named device signs out within seconds, wipes its entries and unsent changes when it
     connects again, and says it was removed from the account, as after a removal under "Geräte und
     Schlüssel". The key renewal becomes due and drops the passkey links of sessions that ended

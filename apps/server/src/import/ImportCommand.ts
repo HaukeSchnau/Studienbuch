@@ -229,6 +229,12 @@ const failedLines = (heading: string, failure: Export.Failure) => {
     ];
   }
 
+  if (failure.failure === "Export.Signed") {
+    return [
+      `${heading} refused: the school's AVV is signed, and corpus exports end at the signature (D112)`,
+    ];
+  }
+
   if (failure.failure === "Gitea.CommitUnconfirmed") {
     return [
       `${heading} unconfirmed: Gitea didn't confirm the commit, so the corpus repository may hold it`,
