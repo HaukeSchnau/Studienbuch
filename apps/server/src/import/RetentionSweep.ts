@@ -148,8 +148,8 @@ export const sweepDue = Effect.gen(function* () {
 });
 
 /**
- * The records of school deletions past their six years (`SchoolExit.forgetRecords`), whose schools
- * no sweep above finds any more. Each slot asks, so a server down on New Year's Day misses none.
+ * The records of school exits and account exports past their six years (`SchoolExit.forgetRecords`),
+ * whose schools no sweep above may find any more. Each slot asks, so a server down on New Year's Day misses none.
  */
 const sweepExitRecords = Effect.flatMap(DateTime.now, SchoolExit.forgetRecords).pipe(
   Effect.asVoid,
