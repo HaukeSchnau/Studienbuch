@@ -7,7 +7,7 @@ pmOnFail: error
 
 catalog:
   "@effect/tsgo": 0.76.0
-  knip: 6.43.0
+  knip: 6.55.0
   # Exactly the tsrs that Vite+ bundles, so the lint's type check and `tsrs -p` are one compiler.
   tsrs: 7.1.0-beta.tsrs7
   # Vite+ bundles Vite and Vitest. These two follow its release, so every package and plugin
@@ -17,53 +17,53 @@ catalog:
   vitest: 5.1.2
   # Effect's unstable modules change in patch releases, so `effect` and every `@effect/*` sit at one
   # exact version and move together.
-  effect: 4.0.7
-  "@effect/platform-node": 4.0.7
-  "@effect/sql-pg": 4.0.7
-  "@effect/vitest": 4.0.7
-  "@effect/atom-react": 4.0.7
-  "@effect/sql-pglite": 4.0.7
-  "@effect/sql-sqlite-node": 4.0.7
-  "@effect/sql-sqlite-wasm": 4.0.7
+  effect: 4.2.1
+  "@effect/platform-node": 4.2.1
+  "@effect/sql-pg": 4.2.1
+  "@effect/vitest": 4.2.1
+  "@effect/atom-react": 4.2.1
+  "@effect/sql-pglite": 4.2.1
+  "@effect/sql-sqlite-node": 4.2.1
+  "@effect/sql-sqlite-wasm": 4.2.1
   # The wasm SQLite build behind @effect/sql-sqlite-wasm, which bundles SQLite 3.50.4. The app's
   # worker uses @journeyapps/wa-sqlite; the app lists this one as the page-side driver's peer.
   "@effect/wa-sqlite": 0.2.1
   # PowerSync's wa-sqlite fork, whose `mc-` build adds SQLite3 Multiple Ciphers, so the web app's
   # database is encrypted at rest. It bundles SQLite 3.53.0 and PowerSync's unused core extension.
   "@journeyapps/wa-sqlite": 2.0.11
-  "@electric-sql/pglite": 0.5.13
+  "@electric-sql/pglite": 0.6.3
   # Drizzle's Effect driver exists only in the 1.0 release candidates. Its pin moves together with
   # Effect's (ADR 0012).
-  drizzle-kit: 1.0.0-rc.5
-  drizzle-orm: 1.0.0-rc.5
-  "@types/node": 26.6.5
-  "@fontsource-variable/nunito": 5.3.0
-  "@tanstack/react-router": 1.170.46
-  "@tanstack/react-start": 1.169.4
-  "@types/react": 19.3.0
+  drizzle-kit: 1.0.0-rc.5-ab785fc
+  drizzle-orm: 1.0.0-rc.5-ab785fc
+  "@types/node": 26.6.12
+  "@fontsource-variable/nunito": 5.3.1
+  "@tanstack/react-router": 1.171.0
+  "@tanstack/react-start": 1.170.1
+  "@types/react": 19.3.3
   "@types/react-dom": 19.3.0
-  "@vitejs/plugin-react": 6.1.2
+  "@vitejs/plugin-react": 6.3.1
   # The React Compiler on Oxc for the web build. Its 0.x version follows @vitejs/plugin-react's peer
   # range (`^0.152.0` in 6.1.2), so it moves when the plugin does.
-  oxc-transform-react: 0.152.0
+  oxc-transform-react: 0.162.0
   # React, React Native and React Native Web follow Expo SDK 58's pins, so the landing page renders
   # with the versions the app runs.
-  react: 19.3.0
-  react-dom: 19.3.0
-  react-native: 0.88.2
+  react: 19.3.1
+  react-dom: 19.3.1
+  react-native: 0.89.0
   react-native-web: 0.21.4
   # The Expo app. Expo 58.1.2 pins React Native 0.88.2 above, the first pair whose StatusBar works
   # on iOS 27. Every Expo module below sits at the version Expo 58.1.2 names in
   # `bundledNativeModules.json`, so the native SDK moves as one.
-  expo: 58.1.2
+  expo: 58.1.3
   expo-constants: 58.0.16
   expo-font: 58.0.12
   expo-linking: 58.0.17
   expo-local-authentication: 58.0.3
-  expo-router: 58.0.35
+  expo-router: 58.1.0
   expo-secure-store: 58.0.4
   expo-splash-screen: 58.0.15
-  expo-sqlite: 58.0.18
+  expo-sqlite: 58.0.19
   expo-status-bar: 58.0.6
   expo-symbols: 58.0.5
   expo-system-ui: 58.0.7
@@ -71,63 +71,63 @@ catalog:
   "@expo/metro-runtime": 58.0.19
   react-native-safe-area-context: 5.11.1
   react-native-screens: 4.31.0
-  react-native-svg: 15.16.0
+  react-native-svg: 15.16.2
   # Nunito as static TTFs, which native builds embed. The web keeps the variable font from @stu/ui.
   "@expo-google-fonts/nunito": 0.4.2
   # The native crypto pair WP-2 proved on Hermes; quick-crypto was built against these two.
-  react-native-quick-crypto: 1.1.9
-  react-native-nitro-modules: 0.37.1
-  react-native-quick-base64: 3.0.1
+  react-native-quick-crypto: 1.1.11
+  react-native-nitro-modules: 0.37.2
+  react-native-quick-base64: 3.0.3
   # X-Wing for key boxes (D38).
-  "@noble/post-quantum": 0.7.1
+  "@noble/post-quantum": 0.8.0
   # SHA-256 for the sync contract's hash, synchronous on Hermes, browsers and Node.
-  "@noble/hashes": 2.4.0
+  "@noble/hashes": 2.5.0
   # Civil dates through its functional API, which defers to a native Temporal where one exists
   # and runs on Hermes, which has none (ADR 0001).
-  temporal-polyfill: 1.0.6
+  temporal-polyfill: 1.0.9
   # Accounts. Better Auth and its passkey plugin move together, and the passkey patch below names
   # the exact release (ADR 0028).
-  better-auth: 1.7.14
-  "@better-auth/passkey": 1.7.14
+  better-auth: 1.7.30
+  "@better-auth/passkey": 1.7.30
   # Better Auth's own pool, beside Effect's client (stack.md). Pure JS: the bundle never loads the
   # optional pg-native addon.
   pg: 8.23.1
   "@types/pg": 8.23.1
   # SMTP for `MAIL_URL`. It ships its own types.
-  nodemailer: 10.2.1
+  nodemailer: 10.6.6
   # The network state that the engine's connection supervisor follows on iOS and Android, at the
   # version Expo 58.1.2 names in `bundledNativeModules.json`.
   expo-network: 58.0.6
   # Browser tests (`*.browser.test.ts`): Vitest's Playwright provider at Vite+'s Vitest version, and
   # the Playwright whose browsers nixpkgs builds (`playwright-driver.browsers`).
   "@vitest/browser-playwright": 5.1.2
-  playwright: 1.64.1
+  playwright: 1.66.0
   # Metro's Babel transformer, which apps/app/metro.transformer.js wraps, at the version Expo 58.1.2
   # depends on.
-  "@expo/metro-config": 58.0.26
+  "@expo/metro-config": 58.0.27
   # Signs a demo session's token the way Better Auth's bearer plugin does, at Better Auth's own
   # version of it.
-  better-call: 1.4.4
+  better-call: 1.4.9
   # Ed25519 public keys from a seed without exporting the private key. The version
   # @noble/post-quantum pins.
-  "@noble/curves": 2.4.0
+  "@noble/curves": 2.5.0
   # Passkeys in the app: the browser's WebAuthn through SimpleWebAuthn, and iOS and Android
   # through react-native-passkeys, the one library that maps PRF on iOS (stack.md).
-  "@simplewebauthn/browser": 14.0.0
+  "@simplewebauthn/browser": 14.2.0
   react-native-passkeys: 0.4.2
   # AES-256-GCM for NobleCrypto, the synchronous suite in @stu/e2ee/testing. The version Better
   # Auth and @noble/post-quantum already install.
-  "@noble/ciphers": 2.4.0
+  "@noble/ciphers": 2.5.0
   # Motion on iOS, Android and the web (stack.md), at the versions Expo 58.1.2 names in
   # `bundledNativeModules.json`. babel-preset-expo adds the worklets plugin once it resolves.
-  react-native-reanimated: 4.7.1
-  react-native-worklets: 0.13.0
+  react-native-reanimated: 4.8.1
+  react-native-worklets: 0.14.1
   # Gestures, which links natively through expo-router's drawer (react-native-drawer-layout's peer),
   # at the version Expo 58.1.2 names in `bundledNativeModules.json`. No app code imports it.
-  react-native-gesture-handler: 3.3.0
+  react-native-gesture-handler: 3.5.1
   # Better Auth's placeholder address and its transactions for our own sign-in routes, at the
   # version Better Auth itself depends on, so both share one instance.
-  "@better-auth/core": 1.7.14
+  "@better-auth/core": 1.7.30
   # WebUntis, read-only, behind the import's seam (m2-import-corpus.md). The harness decodes recorded
   # bodies with its schemas, so the import sees what the live client would return.
   "@schnau/webuntis-api": 0.4.0
@@ -135,7 +135,7 @@ catalog:
   # fetching need no age binary on the dev hosts or in CI.
   age-encryption: 0.3.1
   # The archive a leaving school gets back (`SchoolExport`): plain ZIP, no encryption on the server.
-  fflate: 0.8.3
+  fflate: 0.8.4
   "@schnau/tsconfig": ^0.1.3
   "@schnau/oxlint": ^0.1.2
 
