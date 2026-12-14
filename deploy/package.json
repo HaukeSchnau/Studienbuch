@@ -5,15 +5,15 @@
   "type": "module",
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.88",
-    "@effect/platform-node": "4.2.0",
-    "@effect/vitest": "4.2.0",
+    "@effect/platform-node": "4.2.1",
+    "@effect/vitest": "4.2.1",
     "@schnau/fleet": "0.3.0",
     "@schnau/tsconfig": "^0.1.0",
-    "@types/node": "26.6.5",
+    "@types/node": "26.6.12",
     "alchemy": "2.0.0-beta.88",
-    "effect": "4.2.0",
+    "effect": "4.2.1",
     "tsrs": "7.1.0-beta.tsrs7",
     "vitest": "5.1.2"
   },
-  "packageManager": "pnpm@12.9.0"
+  "packageManager": "pnpm@12.29.0"
 }
