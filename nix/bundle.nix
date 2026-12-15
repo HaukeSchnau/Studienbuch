@@ -116,7 +116,7 @@ let
         '') ([ "." ] ++ packageDirs)}
       '';
 
-  # Every platform's packages, so the hash is the same on every system that evaluates it.
+  # Every platform's packages, so the x86_64 bundle and the aarch64 checks share one cache.
   bunDeps = (pkgs.callPackage "${sdk}/lib/fetch-bun-deps.nix" { }) {
     pname = "studienbuch";
     version = "0.0.0";
