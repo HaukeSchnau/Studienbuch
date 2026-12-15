@@ -59,21 +59,21 @@ step() {
   fi
 }
 
-# Node and pnpm come from CI's shell, the SDK and the JDK from the host.
+# Bun and Node come from CI's shell, the SDK and the JDK from the host.
 ci() { nix develop "$root#ci" --command "$@"; }
 
-step install ci pnpm --dir "$root" install --frozen-lockfile
+step install ci bun install --cwd "$root" --frozen-lockfile
 # Prebuild recreates android/, and with it the debug keystore that --swap-js signs with.
 keystore=$app/android/app/debug.keystore
 if [ -z "$base" ] || [ ! -d "$app/android" ]; then
-  step prebuild ci pnpm --dir "$app" exec expo prebuild --platform android --no-install
+  step prebuild ci bun run --cwd "$app" expo prebuild --platform android --no-install
 fi
 
 if [ -n "$base" ]; then
   apk=$out/$(basename "$base" .apk)-swapped.apk
   tools=$(printf '%s\n' "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
   rm -rf "$out/embed" && mkdir -p "$out/embed/assets"
-  step bundle ci pnpm --dir "$app" exec expo export:embed --platform android --dev false \
+  step bundle ci bun run --cwd "$app" expo export:embed --platform android --dev false \
     --bytecode --bundle-output "$out/embed/assets/index.android.bundle"
   python3 -c 'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read("assets/app.manifest"))' \
     "$base" >"$out/embed/assets/app.manifest"

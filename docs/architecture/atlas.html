@@ -1837,7 +1837,7 @@ const INFO = {
 
   "c-checks": { t: "Checks", d: ["fmt, lint (oxlint with type information from tsrs, and the local plugin), knip, typecheck (<code>tsrs -p</code> for every project, which also checks shared packages under each app's options), and the test jobs: test, test-app, test-app-browser (headless Chromium and Firefox), test-server and test-sync (both on a real PostgreSQL 18), typecheck-deploy and test-deploy, plus the flake checks serverSmoke and closureGuard."], f: [".calder/ci.ts", "vite.config.ts"], a: [10, 32] },
 
-  "c-build": { t: "Artifacts", k: "infra", d: ["The architecture-independent bundle (server, landing, console, Expo web export), built on x86_64 on the tower or dev-hauke from npm tarballs fetched by pnpm-lock.yaml's integrities, and Node for aarch64."], f: ["nix/bundle.nix", "nix/npm-registry.nix", "flake.nix"], a: [5] },
+  "c-build": { t: "Artifacts", k: "infra", d: ["The architecture-independent bundle (server, landing, console, Expo web export), built on x86_64 on the tower or dev-hauke from the packages bun.lock names, fetched once (fetchBunDeps), and Node for aarch64."], f: ["nix/bundle.nix", "flake.nix"], a: [5] },
 
   "c-smoke": { t: "serverSmoke", d: ["serverSmoke runs the bundle against PostgreSQL 18: prepare, verify, serve, readiness with the revision, pages and ETags, then SIGTERM. It is the only check a preview waits for.", "closureGuard, which fails when the bundle drags in other store paths, runs with the other checks; beta waits for it, a preview doesn't."], f: ["nix/server-smoke.nix", "nix/closure-guard.nix", ".calder/ci.ts"], a: [5, 7] },
 

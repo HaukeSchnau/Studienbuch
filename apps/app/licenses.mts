@@ -145,7 +145,7 @@ const sourceOf = (repository: string | { readonly url: string }) =>
 
 const order = NativeLicenses.Platform.literals;
 
-// pnpm installs a version once for each set of peer dependencies, so it can ship twice.
+// Bun installs a version once for each set of peer dependencies, so it can ship twice.
 const byKey = new Map<string, Entry>();
 
 for (const { path, platform } of paths) {

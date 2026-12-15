@@ -150,13 +150,13 @@ export const noRoomFor = (
       );
 };
 
-/** The root files nix/bundle.nix and its pnpm install read. */
+/** The root files nix/bundle.nix and its Bun install read. */
 const bundleRootFiles = [
   "flake.nix",
   "flake.lock",
   "package.json",
-  "pnpm-lock.yaml",
-  "pnpm-workspace.yaml",
+  "bun.lock",
+  "bunfig.toml",
   "tsconfig.base.json",
 ];
 

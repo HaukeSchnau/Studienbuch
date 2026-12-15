@@ -4,11 +4,11 @@
 { pkgs, sdk }:
 let
   inherit (pkgs) lib stdenvNoCC;
-  inherit (import ./toolchain.nix { inherit pkgs sdk; }) nodejs pnpm;
+  inherit (import ./toolchain.nix { inherit pkgs sdk; }) nodejs bun;
   fs = lib.fileset;
   root = ../.;
 
-  # The packages that pnpm-workspace.yaml's `apps/*` and `packages/*` match.
+  # The packages that package.json's `workspaces` (`apps/*` and `packages/*`) match.
   packageDirs =
     lib.concatMap
       (
@@ -68,14 +68,13 @@ let
       fileset = fs.unions (
         [
           (root + "/package.json")
-          (root + "/pnpm-workspace.yaml")
           (root + "/tsconfig.base.json")
         ]
         ++ map (dir: fs.fileFilter (file: !isTest file) (root + "/${dir}")) (withWorkspaceDeps dir)
       );
     };
 
-  # What `pnpm install` reads: the lockfile, the workspace settings, and the fields of each
+  # What `bun install` reads: the lockfile, the install settings, and the fields of each
   # package.json that name dependencies. A changed script or export then installs nothing again.
   installFields = [
     "name"
@@ -85,11 +84,11 @@ let
     "optionalDependencies"
     "peerDependencies"
     "peerDependenciesMeta"
-    "dependenciesMeta"
     "bin"
-    "engines"
-    "packageManager"
-    "pnpm"
+    "workspaces"
+    "overrides"
+    "patchedDependencies"
+    "trustedDependencies"
   ];
   installManifest =
     dir:
@@ -102,8 +101,8 @@ let
         settings = fs.toSource {
           inherit root;
           fileset = fs.unions [
-            (root + "/pnpm-lock.yaml")
-            (root + "/pnpm-workspace.yaml")
+            (root + "/bun.lock")
+            (root + "/bunfig.toml")
             (fs.maybeMissing (root + "/patches"))
           ];
         };
@@ -117,46 +116,28 @@ let
         '') ([ "." ] ++ packageDirs)}
       '';
 
-  # The packages pnpm installs on x86_64-linux, the only system the release builds on (flake.nix).
-  registry = pkgs.callPackage ./npm-registry.nix { } {
-    lockfile = root + "/pnpm-lock.yaml";
-    os = "linux";
-    cpu = "x64";
-    libc = "glibc";
+  # Every platform's packages, so the hash is the same on every system that evaluates it.
+  bunDeps = (pkgs.callPackage "${sdk}/lib/fetch-bun-deps.nix" { }) {
+    pname = "studienbuch";
+    version = "0.0.0";
+    src = depsSource;
+    os = "*";
+    cpu = "*";
+    hash = "sha256-15FVeLBSkxRDqrk6GqqWagPX/mCF3SwE4kaunlNnQ3I=";
   };
 
-  # Every workspace package's node_modules, installed by pnpm from `registry`.
+  # Every workspace package's node_modules, installed by Bun from `bunDeps`.
   deps = stdenvNoCC.mkDerivation {
     name = "studienbuch-deps";
     src = depsSource;
+    inherit bunDeps;
     nativeBuildInputs = [
+      (pkgs.callPackage "${sdk}/lib/bun-config-hook.nix" { })
       nodejs
-      pnpm
     ];
     dontBuild = true;
     dontFixup = true;
-    configurePhase = ''
-      runHook preConfigure
-      node ${./npm-registry.mjs} ${registry} >"$TMPDIR/port" &
-      server=$!
-      until [ -s "$TMPDIR/port" ]; do
-        kill -0 $server
-        sleep 0.1
-      done
-      # Checking the lockfile against the release-age policy reads package metadata this registry
-      # doesn't serve. The fetches already checked every tarball against the lockfile's integrity.
-      export pnpm_config_trust_lockfile=true
-      pnpm install --frozen-lockfile --ignore-scripts --reporter=append-only \
-        --registry="http://127.0.0.1:$(cat "$TMPDIR/port")/" \
-        --store-dir="$TMPDIR/store"
-      kill $server
-      patchShebangs node_modules/{*,.*}
-      runHook postConfigure
-    '';
     installPhase = ''
-      # pnpm's own bookkeeping holds the install time and a temporary store path, and only a later
-      # pnpm install reads it.
-      rm node_modules/.modules.yaml node_modules/.pnpm-workspace-state-v1.json
       for dir in . ${toString packageDirs}; do
         if [ -d "$dir/node_modules" ]; then
           mkdir -p "$out/$dir"
@@ -180,7 +161,7 @@ let
       src = sourceFor dir;
       nativeBuildInputs = [
         nodejs
-        pnpm
+        bun
       ];
       # Fixup would point shebangs at this system's Node, and the bundle must reference nothing.
       dontFixup = true;
@@ -193,15 +174,13 @@ let
             chmod u+w "$dir/node_modules"
           fi
         done
-        # The source holds only this package's part of the workspace, which pnpm would take for an
-        # outdated install.
-        export HOME=$TMPDIR pnpm_config_pm_on_fail=ignore pnpm_config_verify_deps_before_run=false
+        export HOME=$TMPDIR
         runHook postConfigure
       '';
       buildPhase = ''
         runHook preBuild
         cd ${dir}
-        pnpm run ${script}
+        bun run ${script}
         runHook postBuild
       '';
       installPhase = ''
