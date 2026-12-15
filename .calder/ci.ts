@@ -283,6 +283,29 @@ const tests = [
     before: postgres18,
     vitest: ["vp", "test"],
   }),
+  // The tests that serve through HttpServerTesting, again on Bun, the release's runtime: its HTTP
+  // adapter hands a route another request than Node's. The other server tests don't meet an adapter.
+  Vitest.files({
+    name: "test-server-bun",
+    shell,
+    setup: install,
+    dir: "apps/server",
+    tests: [
+      "src/account/Deletion.test.ts",
+      "src/account/InactiveAccounts.test.ts",
+      "src/auth/Auth.test.ts",
+      "src/demo/PersonaSignIn.test.ts",
+      "src/infra/telemetry/Telemetry.test.ts",
+      "src/infra/webuntis/LiveWebUntis.test.ts",
+      "src/main.test.ts",
+      "src/routes/WebBuilds.test.ts",
+      "src/routes/WellKnown.test.ts",
+      "src/updates/Updates.test.ts",
+    ],
+    inputs: Files.of("apps/server/vite.config.ts", postgresSetup),
+    before: postgres18,
+    vitest: ["bun", "--bun", "vp", "test"],
+  }),
   Vitest.files({
     name: "test-sync",
     shell,
