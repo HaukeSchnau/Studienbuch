@@ -85,7 +85,7 @@ const quickChecks = Task.make("quick-checks", {
     // checkout is shallow, so the history comes from Gitea, commits only (about 1 MB). A commit Gitea
     // lacks compares with main's head.
     "main_fingerprints() {",
-    "  local history main head base how tree store",
+    "  local history main head base how tree store install",
     "  history=$(mktemp -d) head=$(git rev-parse HEAD)",
     `  git clone -q --bare --filter=tree:0 --single-branch --branch main --no-tags ${gitea}.git "$history" || return`,
     '  main=$(git -C "$history" rev-parse main)',
@@ -96,7 +96,9 @@ const quickChecks = Task.make("quick-checks", {
     "  else",
     "    tree=$(mktemp -d)",
     `    node --input-type=module -e 'import { Readable } from "node:stream"; const response = await fetch(process.argv[1]); if (!response.ok) { console.error("Gitea answered " + response.status); process.exit(1) } Readable.fromWeb(response.body).pipe(process.stdout)' "${gitea}/archive/$base.tar.gz" | tar -xz -C "$tree" --strip-components=1 || return`,
-    '    (cd "$tree" && bun install --frozen-lockfile --ignore-scripts) || return',
+    // A base from before the move to Bun has no bun.lock and installs with the pnpm it pins.
+    '    if [ -f "$tree/bun.lock" ]; then install=(bun install); else install=(bun x "$(node -p \'require(process.argv[1]).packageManager\' "$tree/package.json")" install); fi',
+    '    (cd "$tree" && "${install[@]}" --frozen-lockfile --ignore-scripts) || return',
     '    runtime ios "$tree" base && runtime android "$tree" base || return',
     "  fi",
     '  echo "$base $how" >"$fingerprints/base"',
