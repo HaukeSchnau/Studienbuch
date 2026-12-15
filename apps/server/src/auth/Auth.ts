@@ -1412,7 +1412,9 @@ export const route = HttpRouter.add("*", `${Accounts.path}/*`, (request) =>
       },
     });
 
-    const web = yield* HttpServerRequest.toWeb(request.modify({ headers }));
+    // A new Request, because on Bun `toWeb` hands back the request `Bun.serve` made, whose headers
+    // `modify` doesn't change.
+    const web = new Request(yield* HttpServerRequest.toWeb(request), { headers });
     const answer = yield* auth.handler(web);
     const token = answer.headers.get("set-auth-token");
 
