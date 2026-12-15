@@ -300,11 +300,11 @@ const tests = [
 ];
 
 // The bundle is architecture-independent JS, so it builds once on an x86_64 builder (the tower),
-// while srv-2 runs it on Node for its own system, aarch64 (hosting.md section 2).
+// while srv-2 runs it on Bun for its own system, aarch64 (hosting.md section 2).
 const bundle = Nix.build(Flake.attr("packages.x86_64-linux.bundle"), { name: "bundle" });
-const node = Nix.build(Flake.attr("packages.aarch64-linux.node"), { name: "node" });
+const bun = Nix.build(Flake.attr("packages.aarch64-linux.bun"), { name: "bun" });
 
-// The checks run on srv-2's system, with srv-2's Node and the bundle that ships, so serverSmoke is the
+// The checks run on srv-2's system, with srv-2's Bun and the bundle that ships, so serverSmoke is the
 // pairing a deploy runs. closureGuard reads only the bundle's files, so one system's run covers both.
 const serverSmoke = Nix.build(Flake.attr("checks.aarch64-linux.serverSmoke"), {
   name: "serverSmoke",
@@ -635,7 +635,7 @@ const reconcilePreviews = Task.make("reconcile-previews", {
 export default Environments.project({
   stack,
   checks,
-  artifacts: { CALDER_BUNDLE: bundle, CALDER_NODE: node },
+  artifacts: { CALDER_BUNDLE: bundle, CALDER_BUN: bun },
   readiness: (outputs) => outputs.readiness,
   // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
   // stack exits with the skip code (`noPreviewCode` in deploy/alchemy.run.ts) when six previews run

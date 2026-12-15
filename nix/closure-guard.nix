@@ -1,5 +1,5 @@
 # Fails when the bundle stops being architecture-independent or grows past its budget (ADR 0005).
-# CI builds it on x86_64, and srv-2 runs it on aarch64 with its own Node.
+# CI builds it on x86_64, and srv-2 runs it on aarch64 with its own Bun.
 {
   pkgs,
   sdk,
@@ -10,8 +10,8 @@ let
   closure = pkgs.closureInfo { rootPaths = [ bundle ]; };
   budget = 100 * 1000 * 1000;
 
-  # A release runs `node server/main.mjs` without node_modules, so the server may import only Node's
-  # builtins, and ws's optional native helpers, which it loads in a try block.
+  # A release runs `bun server/main.mjs` without node_modules, so the server may import only Node's
+  # builtins, which Bun provides, and ws's optional native helpers, which it loads in a try block.
   bareImports = pkgs.writeText "bare-imports.js" ''
     const NodeFS = require("node:fs");
     const { builtinModules } = require("node:module");
@@ -58,7 +58,7 @@ pkgs.runCommand "studienbuch-closure-guard"
     # grep, but no match is a result, not an error.
     matching() { grep "$@" || [ $? -eq 1 ]; }
 
-    # A reference would pull a store path built for one architecture, such as Node, into the release.
+    # A reference would pull a store path built for one architecture, such as Bun, into the release.
     references=$(matching -v -x ${bundle} ${closure}/store-paths)
     [ -z "$references" ] || fail "the bundle references other store paths:"$'\n'"$references"
 
