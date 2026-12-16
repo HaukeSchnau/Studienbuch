@@ -1,4 +1,4 @@
-import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { HttpServerTesting } from "../http/HttpServerTesting.ts";
 import { expect, layer } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -53,7 +53,7 @@ const collector = HttpRouter.serve(
   ),
   { disableLogger: true, disableListenLog: true },
 ).pipe(
-  Layer.provideMerge(NodeHttpServer.layerTest),
+  Layer.provideMerge(HttpServerTesting.layer),
   Layer.provideMerge(Layer.sync(Received)(() => [])),
 );
 

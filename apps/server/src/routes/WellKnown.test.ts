@@ -1,4 +1,4 @@
-import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { HttpServerTesting } from "../infra/http/HttpServerTesting.ts";
 import { assert, it, layer } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -11,7 +11,7 @@ import { WellKnown } from "./WellKnown.ts";
 const server = HttpRouter.serve(WellKnown.layer, {
   disableLogger: true,
   disableListenLog: true,
-}).pipe(Layer.provideMerge(NodeHttpServer.layerTest));
+}).pipe(Layer.provideMerge(HttpServerTesting.layer));
 
 const securityTxt = Effect.gen(function* () {
   const response = yield* (yield* HttpClient.HttpClient).get("/.well-known/security.txt");

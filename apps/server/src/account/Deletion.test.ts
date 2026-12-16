@@ -1,4 +1,4 @@
-import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { HttpServerTesting } from "../infra/http/HttpServerTesting.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, layer } from "@effect/vitest";
 import { Api } from "@stu/api";
@@ -106,7 +106,7 @@ const serving = (env: Readonly<Record<string, string>>) =>
     disableLogger: true,
     disableListenLog: true,
   }).pipe(
-    Layer.provideMerge(NodeHttpServer.layerTest),
+    Layer.provideMerge(HttpServerTesting.layer),
     Layer.provideMerge(Auth.layer({ password: AuthTesting.password, keys: KeyStore.authSteps })),
     Layer.provideMerge(watchedMail),
     Layer.provideMerge(Database.layer),

@@ -123,7 +123,7 @@ let
     src = depsSource;
     os = "*";
     cpu = "*";
-    hash = "sha256-A8COcyLlrHAG7s1AZH+NvDevf2yx7xfxV3IKpELnUaQ=";
+    hash = "sha256-HuK83hlCFfqWmq+Q4gQ351fNzpsXmQlsk1IJm6iUS2w=";
   };
 
   # Every workspace package's node_modules, installed by Bun from `bunDeps`.
@@ -220,7 +220,7 @@ let
     install = "cp -r dist $out";
   };
 
-  # What a host runs with its own Node 26: `node server/main.mjs`, with `migrations/`, `web/` and
+  # What a host runs with its own Bun: `bun server/main.mjs`, with `migrations/`, `web/` and
   # `app/` beside `server/`, where main.ts looks for them.
   bundle = pkgs.runCommand "studienbuch-bundle" { } ''
     mkdir $out

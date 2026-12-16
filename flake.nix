@@ -19,7 +19,7 @@
       sdk = projects-sdk;
       toolchain = pkgs: import ./nix/toolchain.nix { inherit pkgs sdk; };
       # The release is JavaScript without native code (ADR 0005). It is built once, on x86_64, and
-      # every host runs that bundle with its own Node, so each system's checks test that pairing.
+      # every host runs that bundle with its own Bun, so each system's checks test that pairing.
       release = import ./nix/bundle.nix {
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
         inherit sdk;
@@ -28,11 +28,11 @@
       sqliteWasm = import ./nix/sqlite-wasm.nix { pkgs = nixpkgs.legacyPackages.x86_64-linux; };
     in
     {
-      # `node` is what a host runs the bundle with.
+      # `bun` is what a host runs the bundle with.
       packages = forEach linux (
         pkgs:
         {
-          node = (toolchain pkgs).nodejs;
+          bun = (toolchain pkgs).bun;
         }
         // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") (
           release // { sqliteWasm = sqliteWasm.build; }

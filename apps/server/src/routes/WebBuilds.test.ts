@@ -1,5 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { HttpServerTesting } from "../infra/http/HttpServerTesting.ts";
 import { assert, layer } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -45,7 +45,7 @@ const server = Layer.unwrap(
     HttpRouter.serve(WebBuilds.layer(roots), { disableLogger: true, disableListenLog: true }),
   ),
 ).pipe(
-  Layer.provideMerge(NodeHttpServer.layerTest),
+  Layer.provideMerge(HttpServerTesting.layer),
   Layer.provide([
     NodeCrypto.layer,
     Layer.succeed(Deployment.Current)({ revision: "0123abc", environment: "development" }),

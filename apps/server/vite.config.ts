@@ -7,7 +7,7 @@ const optionalPackages = new Set(["pg-native", "@opentelemetry/api"]);
 const missingPackage = "\0missing-package:";
 
 export default defineConfig({
-  // The release runs `dist/` on the host's own Node 26 without node_modules, so every dependency is
+  // The release runs `dist/` on the host's own Bun without node_modules, so every dependency is
   // bundled. None of them may be a native addon (ADR 0005).
   pack: {
     entry: { main: "src/main.ts" },

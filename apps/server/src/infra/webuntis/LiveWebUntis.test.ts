@@ -1,4 +1,4 @@
-import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { HttpServerTesting } from "../http/HttpServerTesting.ts";
 import { describe, expect, it, layer } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
@@ -45,7 +45,7 @@ const server = Layer.unwrap(
       { disableLogger: true, disableListenLog: true },
     ).pipe(Layer.merge(Layer.succeed(Received)(received)));
   }),
-).pipe(Layer.provideMerge(NodeHttpServer.layerTest));
+).pipe(Layer.provideMerge(HttpServerTesting.layer));
 
 const request = (method: "GET" | "POST", path: string) =>
   HttpServer.addressFormattedWith((origin) =>

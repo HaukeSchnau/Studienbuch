@@ -285,6 +285,29 @@ const tests = [
     before: postgres18,
     vitest: ["vp", "test"],
   }),
+  // The tests that serve through HttpServerTesting, again on Bun, the release's runtime: its HTTP
+  // adapter hands a route another request than Node's. The other server tests don't meet an adapter.
+  Vitest.files({
+    name: "test-server-bun",
+    shell,
+    setup: install,
+    dir: "apps/server",
+    tests: [
+      "src/account/Deletion.test.ts",
+      "src/account/InactiveAccounts.test.ts",
+      "src/auth/Auth.test.ts",
+      "src/demo/PersonaSignIn.test.ts",
+      "src/infra/telemetry/Telemetry.test.ts",
+      "src/infra/webuntis/LiveWebUntis.test.ts",
+      "src/main.test.ts",
+      "src/routes/WebBuilds.test.ts",
+      "src/routes/WellKnown.test.ts",
+      "src/updates/Updates.test.ts",
+    ],
+    inputs: Files.of("apps/server/vite.config.ts", postgresSetup),
+    before: postgres18,
+    vitest: ["bun", "--bun", "vp", "test"],
+  }),
   Vitest.files({
     name: "test-sync",
     shell,
@@ -302,11 +325,11 @@ const tests = [
 ];
 
 // The bundle is architecture-independent JS, so it builds once on an x86_64 builder (the tower),
-// while srv-2 runs it on Node for its own system, aarch64 (hosting.md section 2).
+// while srv-2 runs it on Bun for its own system, aarch64 (hosting.md section 2).
 const bundle = Nix.build(Flake.attr("packages.x86_64-linux.bundle"), { name: "bundle" });
-const node = Nix.build(Flake.attr("packages.aarch64-linux.node"), { name: "node" });
+const bun = Nix.build(Flake.attr("packages.aarch64-linux.bun"), { name: "bun" });
 
-// The checks run on srv-2's system, with srv-2's Node and the bundle that ships, so serverSmoke is the
+// The checks run on srv-2's system, with srv-2's Bun and the bundle that ships, so serverSmoke is the
 // pairing a deploy runs. closureGuard reads only the bundle's files, so one system's run covers both.
 const serverSmoke = Nix.build(Flake.attr("checks.aarch64-linux.serverSmoke"), {
   name: "serverSmoke",
@@ -637,7 +660,7 @@ const reconcilePreviews = Task.make("reconcile-previews", {
 export default Environments.project({
   stack,
   checks,
-  artifacts: { CALDER_BUNDLE: bundle, CALDER_NODE: node },
+  artifacts: { CALDER_BUNDLE: bundle, CALDER_BUN: bun },
   readiness: (outputs) => outputs.readiness,
   // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
   // stack exits with the skip code (`noPreviewCode` in deploy/alchemy.run.ts) when six previews run

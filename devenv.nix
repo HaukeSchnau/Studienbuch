@@ -133,7 +133,7 @@ in
   };
 
   tasks."studienbuch:prepare" = {
-    exec = "node ${root}/apps/server/src/main.ts prepare";
+    exec = "bun ${root}/apps/server/src/main.ts prepare";
     after = [ "devenv:processes:postgres" ];
     before = [ "devenv:processes:server" ];
   };
@@ -142,7 +142,7 @@ in
     ports.http.allocate = block;
     cwd = "${root}/apps/server";
     # Restarts when a file the server imports changes.
-    exec = "exec node --watch src/main.ts serve";
+    exec = "exec bun --watch src/main.ts serve";
     env = {
       HOST = "127.0.0.1";
       PORT = port "server";
@@ -184,7 +184,7 @@ in
 
   scripts.studienbuch-console = {
     description = "The operator CLI against this worktree's database";
-    exec = ''exec node "$DEVENV_ROOT/apps/server/src/main.ts" console "$@"'';
+    exec = ''exec bun "$DEVENV_ROOT/apps/server/src/main.ts" console "$@"'';
   };
 
   scripts.dev-url = {

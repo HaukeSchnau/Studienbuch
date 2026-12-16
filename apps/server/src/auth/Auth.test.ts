@@ -1,4 +1,4 @@
-import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { HttpServerTesting } from "../infra/http/HttpServerTesting.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, layer } from "@effect/vitest";
 import { Access } from "@stu/api/Access";
@@ -184,7 +184,7 @@ const server = (
       };
 
       return HttpRouter.serve(Auth.route, { disableLogger: true, disableListenLog: true }).pipe(
-        Layer.provideMerge(NodeHttpServer.layerTest),
+        Layer.provideMerge(HttpServerTesting.layer),
         Layer.provideMerge(Auth.layer({ ...hashing, keys: KeyStore.authSteps })),
         Layer.provideMerge(watchedMail(afterSend)),
         Layer.provideMerge(Database.layer),
