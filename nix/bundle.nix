@@ -116,14 +116,14 @@ let
         '') ([ "." ] ++ packageDirs)}
       '';
 
-  # Every platform's packages, so the x86_64 bundle and the aarch64 checks share one cache.
+  # Every platform's packages, so the hash is the same on every system that evaluates it.
   bunDeps = (pkgs.callPackage "${sdk}/lib/fetch-bun-deps.nix" { }) {
     pname = "studienbuch";
     version = "0.0.0";
     src = depsSource;
     os = "*";
     cpu = "*";
-    hash = "sha256-15FVeLBSkxRDqrk6GqqWagPX/mCF3SwE4kaunlNnQ3I=";
+    hash = "sha256-A8COcyLlrHAG7s1AZH+NvDevf2yx7xfxV3IKpELnUaQ=";
   };
 
   # Every workspace package's node_modules, installed by Bun from `bunDeps`.
