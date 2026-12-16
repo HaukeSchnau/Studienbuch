@@ -100,7 +100,7 @@ The most common defect is a change that works where you tested it and is missing
 
 devenv on localhost is the dev environment, one instance per worktree ([ADR 0006](docs/adr/0006-fleet-service-instead-of-the-project-sdk.md)).
 
-- `devenv shell` (or direnv) provides Node, pnpm and PostgreSQL 18 from `nix/toolchain.nix`, and on Linux the Playwright browsers CI's shell has, from `nix/shell-env.nix`. `pnpm install` installs.
+- `devenv shell` (or direnv) provides Bun, Node and PostgreSQL 18 from `nix/toolchain.nix`, and on Linux the Playwright browsers CI's shell has, from `nix/shell-env.nix`. Bun installs the dependencies when the shell starts (`bun install` by hand); Node runs the code.
 - `devenv up` starts the dev instance: PostgreSQL 18 on a socket, Garage with its bucket and key, and the server as the one origin. The server proxies `/` and `/console` to Vite and `/app` to Metro, hot reload included, and serves `/api` itself. Metro holds about 1 GB, so it starts only on request: `devenv processes start app && devenv processes wait` before you open `/app` or run E2E against the instance, and `devenv processes stop app` after. Before the server starts, a task generates the auth secret and runs `prepare`. The server gets the release variables, with `MAIL_URL=capture:`.
 - Each worktree has its own ports, derived from its path, and keeps them across restarts. If one is taken, `devenv up` fails and names the process holding it. `devenv processes list` shows them. The server restarts when a file it imports changes.
 - Before you point a browser, a forward or a test at your instance, take its URL from `dev-url`. The dev server names its worktree in every answer (`X-Studienbuch-Worktree`), and `dev-url` fails when the server on your port serves another worktree.
@@ -142,7 +142,7 @@ Agents work through pull requests ([ADR 0008](docs/adr/0008-agents-work-through-
 - A PR that changes what a user sees links its preview and shows before and after screenshots. At most six previews run. When they are all taken, `preview` passes as skipped with the PRs that hold them, and the PR can merge without one; to get one, rerun `preview` once one of them closes (`calder rerun`). A PR that changes no file the bundle or the stack in `deploy/` reads, such as docs, tests or agent files only, gets no preview.
 - A new or redesigned screen starts from its counterpart in the legacy Flutter app or the old web (`legacy-2026-10`), and its PR shows the two side by side. Departing from the legacy look needs Hauke's OK on that comparison first.
 - The orchestrator merges once checks pass and the preview looks right. Hauke can open any preview and never has to review code.
-- The catalog in `pnpm-workspace.yaml` is append-only while packages run in parallel: add entries only for dependencies you introduce. Regenerate `pnpm-lock.yaml` with `pnpm install` after a rebase, never merge it by hand.
+- The catalog in `package.json` (`workspaces.catalog`) is append-only while packages run in parallel: add entries only for dependencies you introduce, and their reasons in [docs/internals/dependencies.md](docs/internals/dependencies.md). Regenerate `bun.lock` with `bun install` after a rebase, never merge it by hand.
 - Reviewer agents follow [docs/internals/review.md](docs/internals/review.md): what to check per area, and what not to report.
 
 ## Documentation

@@ -92,7 +92,7 @@ in
         exit 1
       fi
     done
-    if ! grep -qxF '  "@journeyapps/wa-sqlite": ${version}' ${../pnpm-workspace.yaml}; then
+    if ! grep -qxF '      "@journeyapps/wa-sqlite": "${version}",' ${../package.json}; then
       echo "The catalog's @journeyapps/wa-sqlite is not ${version}, the release nix/sqlite-wasm.nix builds." >&2
       echo "Move \`version\` and the source hash there, then run \`vp run update\` in packages/sqlite-wasm." >&2
       exit 1

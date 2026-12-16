@@ -28,12 +28,11 @@ project is navigable.
 
 ## Getting a checkout running
 
-Use devenv. `devenv.nix` and `nix/toolchain.nix` pin Node and pnpm, and the flake provides the
+Use devenv. `devenv.nix` and `nix/toolchain.nix` pin Bun and Node, and the flake provides the
 smaller shell CI uses.
 
 ```sh
-devenv shell     # or `direnv allow` if you use direnv
-pnpm install
+devenv shell     # or `direnv allow` if you use direnv; it runs `bun install`
 vp check         # format, lint and type check
 ```
 

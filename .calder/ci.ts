@@ -11,16 +11,16 @@ import {
   Task,
   cmd,
 } from "@calder-ci/core";
-import { Environments, Expo, Pnpm, Vitest } from "@calder-ci/std";
+import { Bun, Environments, Expo, Vitest } from "@calder-ci/std";
 import { Effect, Option, Schema } from "effect";
 import { flake } from "./flake.ts";
 
 const shell = flake.devShells.ci;
 /** Every check on main, and the reconcile of previews, run nightly. */
 const nightly = "0 3 * * *";
-const install = Pnpm.install({ shell });
+const install = Bun.install({ shell });
 /** The dependencies for tasks on an x86_64 Linux agent, such as the tower or dev-hauke. */
-const x86Install = Pnpm.install({ shell, platform: "x86_64-linux", name: "install-x86_64" });
+const x86Install = Bun.install({ shell, platform: "x86_64-linux", name: "install-x86_64" });
 
 /**
  * What every step of the native app evaluates its config with, the same for each (std's Expo). Store
@@ -85,7 +85,7 @@ const quickChecks = Task.make("quick-checks", {
     // checkout is shallow, so the history comes from Gitea, commits only (about 1 MB). A commit Gitea
     // lacks compares with main's head.
     "main_fingerprints() {",
-    "  local history main head base how tree store",
+    "  local history main head base how tree store install",
     "  history=$(mktemp -d) head=$(git rev-parse HEAD)",
     `  git clone -q --bare --filter=tree:0 --single-branch --branch main --no-tags ${gitea}.git "$history" || return`,
     '  main=$(git -C "$history" rev-parse main)',
@@ -94,9 +94,11 @@ const quickChecks = Task.make("quick-checks", {
     '  if [ "$base" = "$head" ]; then',
     '    cp "$fingerprints/head-ios.json" "$fingerprints/base-ios.json" && cp "$fingerprints/head-android.json" "$fingerprints/base-android.json" || return',
     "  else",
-    "    store=$(pnpm store path) tree=$(mktemp -d)",
+    "    tree=$(mktemp -d)",
     `    node --input-type=module -e 'import { Readable } from "node:stream"; const response = await fetch(process.argv[1]); if (!response.ok) { console.error("Gitea answered " + response.status); process.exit(1) } Readable.fromWeb(response.body).pipe(process.stdout)' "${gitea}/archive/$base.tar.gz" | tar -xz -C "$tree" --strip-components=1 || return`,
-    '    (cd "$tree" && pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --store-dir "$store") || return',
+    // A base from before the move to Bun has no bun.lock and installs with the pnpm it pins.
+    '    if [ -f "$tree/bun.lock" ]; then install=(bun install); else install=(bun x "$(node -p \'require(process.argv[1]).packageManager\' "$tree/package.json")" install); fi',
+    '    (cd "$tree" && "${install[@]}" --frozen-lockfile --ignore-scripts) || return',
     '    runtime ios "$tree" base && runtime android "$tree" base || return',
     "  fi",
     '  echo "$base $how" >"$fingerprints/base"',
@@ -245,7 +247,7 @@ const tests = [
         "apps/app/vite.config.ts",
         "apps/app/licenses/native.json",
         "apps/app/public/sw.js",
-        "pnpm-lock.yaml",
+        "bun.lock",
       ),
       Files.imports("apps/app/app.config.ts"),
       Files.glob("apps/app/src/app/**"),
@@ -317,7 +319,7 @@ const flakeChecks = [
 ];
 
 // The Alchemy stack in deploy/, with a lockfile of its own.
-const deployInstall = Pnpm.install({ shell, dir: "deploy", name: "deploy-install" });
+const deployInstall = Bun.install({ shell, dir: "deploy", name: "deploy-install" });
 const deployChecks = [
   Task.make("typecheck-deploy", {
     shell,
@@ -527,6 +529,7 @@ const appStoreConnect = {
 /** The store builds wait until beta runs this commit, so a tester's build never meets an older server. */
 const storeBuilds = (ready: Step.Any) => [
   Expo.testflight({
+    packageManager: "bun",
     ...store,
     runtime: runtimeIos,
     appId: "6751515035",
@@ -536,6 +539,7 @@ const storeBuilds = (ready: Step.Any) => [
   // On dev-hauke, whose agent takes it as too large for the tower's (Calder #234, fleet #331); both
   // hosts' default-branch jobs have the Android SDK, a JDK and gplay.
   Expo.playInternal({
+    packageManager: "bun",
     ...store,
     runtime: runtimeAndroid,
     keystore: "play-upload-keystore",
