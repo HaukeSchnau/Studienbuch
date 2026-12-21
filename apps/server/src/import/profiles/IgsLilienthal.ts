@@ -64,7 +64,7 @@ export const weekLabel = (week: string) =>
  */
 const qualifying = /^(?<code>[A-Za-z]{2})[0-9]{1,2}$/u;
 
-/** The pinned corpus pseudonymizes `de` and `bi`, whose long names are Deutsch and Biologie. */
+/** Corpus v1 pseudonymized `de` and `bi`, whose long names are Deutsch and Biologie. */
 const kinds = new Map<string, Subject.Kind>([
   ["de", "German"],
   ["en", "English"],

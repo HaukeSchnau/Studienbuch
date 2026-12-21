@@ -78,7 +78,6 @@ describe("Platform.spec", () => {
       DEMO_PASSWORD: { sops: "projects/studienbuch/beta/demo-password" },
       WEBUNTIS_USERNAME: { sops: "projects/studienbuch/beta/webuntis-username" },
       WEBUNTIS_PASSWORD: { sops: "projects/studienbuch/beta/webuntis-password" },
-      CORPUS_PUSH_TOKEN: { sops: "projects/studienbuch/beta/corpus-push-token" },
     });
     assert.deepStrictEqual(
       [spec.env.WEBUNTIS_SCHOOL_LOGIN_NAME, spec.env.WEBUNTIS_SERVER_URL],
@@ -134,13 +133,13 @@ describe("Platform.spec", () => {
     );
   });
 
-  it("gives production neither the WebUntis account, the school nor the corpus token", () => {
+  it("gives production neither the WebUntis account nor the school", () => {
     const prod = environment("prod");
     const spec = Platform.spec(prod, release, Platform.sopsSecrets(prod));
     const names = [...Object.keys(spec.secrets), ...Object.keys(spec.env)];
 
     assert.deepStrictEqual(
-      names.filter((name) => name.startsWith("WEBUNTIS_") || name.startsWith("CORPUS_")),
+      names.filter((name) => name.startsWith("WEBUNTIS_")),
       [],
     );
   });
