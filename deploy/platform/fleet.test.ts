@@ -61,7 +61,7 @@ describe("Platform.spec", () => {
     });
   });
 
-  it("keeps beta's database and reads its mail, demo password, WebUntis account, corpus token and keys from SOPS", () => {
+  it("keeps beta's database and reads its mail, demo password, WebUntis account and keys from SOPS", () => {
     const beta = environment("beta");
     const spec = Platform.spec(beta, release, Platform.sopsSecrets(beta));
 
