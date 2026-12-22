@@ -8,8 +8,8 @@
         "@alchemy.run/cloudflare": "2.0.0-beta.88",
         "@effect/platform-node": "4.2.1",
         "@effect/vitest": "4.2.1",
-        "@schnau/fleet": "0.3.0",
-        "@schnau/tsconfig": "^0.1.0",
+        "@schnau/fleet": "0.4.0",
+        "@schnau/tsconfig": "^0.1.3",
         "@types/node": "26.6.12",
         "alchemy": "2.0.0-beta.88",
         "effect": "4.2.1",
@@ -178,9 +178,9 @@
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.1.0", "", {}, "sha512-K+NU2HDCEem4sClgHH4ZZXwdJeNFkJo+hRk479DIwdIviAPN2hFJH1KHHwg8CxHQXvi0M5XY4deTXINfIiSG6w=="],
 
-    "@schnau/fleet": ["@schnau/fleet@0.3.0", "https://git.schnau.dev/api/packages/schnau/npm/%40schnau%2Ffleet/-/0.3.0/fleet-0.3.0.tgz", { "peerDependencies": { "alchemy": ">=2.0.0-beta.83", "effect": "^4.0.5" } }, "sha512-FfONFJvXxzq4Q219UVP6wKiYKjub8xB9wsbiT+d1eJvoCVeFYgzH7tQ/IcWtIqeTy75EZpqGXp1lOSCY2y/fSw=="],
+    "@schnau/fleet": ["@schnau/fleet@0.4.0", "", { "peerDependencies": { "alchemy": ">=2.0.0-beta.83", "effect": "^4.0.5" } }, "sha512-gccU2yUvgL/sLNMZr2704mF9OqMwhqZEQ+Lci7pIOcLzmU2dwm5thDBxx6pWlkYzSvVBUl0LA322xY3cB69p3A=="],
 
-    "@schnau/tsconfig": ["@schnau/tsconfig@0.1.0", "https://git.schnau.dev/api/packages/schnau/npm/@schnau/tsconfig/-/tsconfig-0.1.0.tgz", {}, "sha512-QI6sDA5xufEGbvOf/m5AzFqzOOu9W4AgmihH8cFIrtYsoTuGOmMlRd5+xu+QdcwWEUNNvnEayWFkpg/b9kf+Rg=="],
+    "@schnau/tsconfig": ["@schnau/tsconfig@0.1.3", "", {}, "sha512-uumBbJbJ5vdTjJ2aaMdij/9gNTFXvBpy/BRkJHcqgggG0OS3t6sOamffQEi1RRZJ6yzOOPLoE6xnh0jETR0wlg=="],
 
     "@tsrs/darwin-arm64": ["@tsrs/darwin-arm64@7.1.0-rc.5", "", { "os": "darwin", "cpu": "arm64" }, "sha512-aQ3DaVQvjWqUvCOdnGQyn5bQyu5PqWWHp5jQUEpyy6u1CtZE5omlc9a9V+1HKTdA6B/mAyAKsMMFAT3LOvdWOA=="],
 
