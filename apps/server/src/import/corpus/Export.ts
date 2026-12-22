@@ -43,8 +43,8 @@ export const repository: Gitea.Repository = {
 export const days = 7;
 
 /**
- * A token of the one Gitea user who may write the corpus repository. Exports run where it is set,
- * which only beta is.
+ * A token of the one Gitea user who may write the corpus repository. Exports run only where it is
+ * set, which since the pre-AVV corpus was deleted (21.12.2026) is nowhere.
  */
 export const pushToken = Config.option(Config.Redacted("CORPUS_PUSH_TOKEN"));
 
