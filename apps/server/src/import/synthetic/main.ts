@@ -1,7 +1,7 @@
 // `vp run synthetic:calibrate` and `synthetic:generate` (M2.11): measure a corpus into the
 // committed calibration file, and write a synthetic school's corpus directory from it.
-import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
-import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as BunRuntime from "@effect/platform-bun/BunRuntime";
+import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 import * as Console from "effect/Console";
@@ -62,4 +62,4 @@ const generate = Command.make(
 
 Command.run(Command.make("synthetic").pipe(Command.withSubcommands([calibrate, generate])), {
   version: "0",
-}).pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain);
+}).pipe(Effect.provide(BunServices.layer), BunRuntime.runMain);

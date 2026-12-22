@@ -1,8 +1,8 @@
 // `vp run corpus:capture`, `corpus:check` and `corpus:fetch`: the import corpus's tools
 // (m2-import-corpus.md, sections 4, 5 and 7). The capture reads WebUntis credentials and the
 // pseudonym key from the environment: `sops exec-env secrets/import-capture.env '…'`.
-import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
-import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as BunRuntime from "@effect/platform-bun/BunRuntime";
+import * as BunServices from "@effect/platform-bun/BunServices";
 import { WebUntisClient, WebUntisConnection, webUntisLayer } from "@schnau/webuntis-api";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
@@ -389,7 +389,4 @@ const command = Command.make("corpus").pipe(
   Command.withSubcommands([capture, check, fetch]),
 );
 
-Command.run(command, { version: "0" }).pipe(
-  Effect.provide(NodeServices.layer),
-  NodeRuntime.runMain,
-);
+Command.run(command, { version: "0" }).pipe(Effect.provide(BunServices.layer), BunRuntime.runMain);
