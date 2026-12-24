@@ -82,11 +82,15 @@ export const range = (start: number, end: number) => `${time(start)}–${time(en
 export const medium = (date: CivilTime.PlainDate) =>
   `${shortWeekday(date)}, ${String(date.day)}. ${month(date)}`;
 
-/** "16.–20. November", or "30. November – 4. Dezember" across months. */
+// Duden's, which leaves the short names whole.
+const shortMonth = (date: CivilTime.PlainDate) =>
+  month(date).replace(/^(Jan|Feb|Aug|Sept|Okt|Nov|Dez).*$/u, "$1.");
+
+/** "16. bis 20. November", or "30. Nov. bis 4. Dez." across months. */
 export const span = (first: CivilTime.PlainDate, last: CivilTime.PlainDate) =>
   first.month === last.month && first.year === last.year
-    ? `${String(first.day)}.–${String(last.day)}. ${month(last)}`
-    : `${String(first.day)}. ${month(first)} – ${String(last.day)}. ${month(last)}`;
+    ? `${String(first.day)}. bis ${String(last.day)}. ${month(last)}`
+    : `${String(first.day)}. ${shortMonth(first)} bis ${String(last.day)}. ${shortMonth(last)}`;
 
 /** "3. Dezember 2025", as a notice dates a day. */
 export const formal = (date: CivilTime.PlainDate) =>

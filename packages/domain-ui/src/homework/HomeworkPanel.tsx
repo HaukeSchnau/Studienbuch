@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { Button } from "@stu/ui/Button";
 import { Icon } from "@stu/ui/Icon";
 import { PanelWave } from "@stu/ui/PanelWave";
@@ -13,7 +14,6 @@ import * as Arr from "effect/Array";
 import type { ReactNode } from "react";
 import {
   FlatList,
-  Pressable,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -182,7 +182,7 @@ function PanelAction({
   readonly onPress: () => void;
 }) {
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
@@ -195,7 +195,7 @@ function PanelAction({
       ) : (
         <Icon name={icon} color={onPanel} size={28} />
       )}
-    </Pressable>
+    </Press>
   );
 }
 

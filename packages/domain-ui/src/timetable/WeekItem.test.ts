@@ -71,7 +71,7 @@ describe("WeekItem.week", () => {
         closures: [ferien("Brückentag", "2026-11-17", "2026-11-17")],
         coveredUntil: date("2026-11-18"),
       }),
-      spans: ["closure 1-1 Brückentag bis Di, 17. November", "unpublished 3-4"],
+      spans: ["closure 1-1 Brückentag bis 17. November", "unpublished 3-4"],
     },
     {
       name: "joins neighbouring days the server no longer keeps",
@@ -88,8 +88,8 @@ describe("WeekItem.week", () => {
         ],
       }),
       spans: [
-        "closure 2-2 Studientag bis Mi, 18. November",
-        "closure 3-4 Weihnachtsferien bis Sa, 9. Januar",
+        "closure 2-2 Studientag bis 18. November",
+        "closure 3-4 Weihnachtsferien bis 9. Januar",
       ],
     },
   ])("$name", ({ plan, spans, today = "2026-11-16" }) => {
@@ -107,6 +107,27 @@ describe("WeekItem.week", () => {
           : `${span.kind} ${String(span.from)}-${String(span.to)}`,
       ),
     ).toEqual(spans);
+  });
+
+  it.each([
+    { week: "2026-12-21", name: "Weihnachtsferien", art: "snowman" },
+    { week: "2026-12-28", name: "Weihnachtsferien", art: "rocket" },
+    { week: "2027-01-04", name: "Weihnachtsferien", art: "sled" },
+    // Some schools call every holiday this.
+    { week: "2026-12-21", name: "Ferien", art: "snowman" },
+    { week: "2027-03-22", name: "Osterferien", art: "sun" },
+  ])("draws the $name in the week from $week with a $art", ({ week, name, art }) => {
+    const until = week < "2027-02" ? "2027-01-09" : "2027-04-03";
+    const closed = plan({ closures: [ferien(name, week, until)], coveredUntil: date(until) });
+
+    const shown = WeekItem.week(
+      Timetable.week(closed, date(week), date("2026-12-14")),
+      names,
+      moment("2026-12-14", "10:00"),
+      [],
+    );
+
+    expect(shown.spans.map((span) => span.kind === "closure" && span.art)).toEqual([art]);
   });
 
   it.each([
@@ -172,18 +193,18 @@ describe("WeekItem.week", () => {
 
 describe("WeekItem words", () => {
   it.each([
-    { label: "A", chips: ["KW 47", "A-Woche"] },
-    { label: "Woche 2", chips: ["KW 47", "Woche 2"] },
-    { label: undefined, chips: ["KW 47"] },
-  ])("chips for the label $label", ({ label, chips }) => {
-    expect(WeekItem.chips(monday, label)).toEqual(chips);
+    { label: "A", name: "KW 47, A-Woche" },
+    { label: "Woche 2", name: "KW 47, Woche 2" },
+    { label: undefined, name: "KW 47" },
+  ])("names the week with the label $label", ({ label, name }) => {
+    expect(WeekItem.name(monday, label)).toBe(name);
   });
 
   it.each([
-    { monday: "2026-11-16", days: 5, heading: "16.–20. November" },
-    { monday: "2026-11-16", days: 6, heading: "16.–21. November" },
-    { monday: "2026-11-30", days: 5, heading: "30. November – 4. Dezember" },
-    { monday: "2026-12-28", days: 5, heading: "28. Dezember – 1. Januar" },
+    { monday: "2026-11-16", days: 5, heading: "16. bis 20. November" },
+    { monday: "2026-11-16", days: 6, heading: "16. bis 21. November" },
+    { monday: "2026-11-30", days: 5, heading: "30. Nov. bis 4. Dez." },
+    { monday: "2026-12-28", days: 5, heading: "28. Dez. bis 1. Jan." },
   ])("heads the week from $monday as $heading", ({ monday: first, days, heading }) => {
     expect(WeekItem.heading(date(first), days)).toBe(heading);
   });

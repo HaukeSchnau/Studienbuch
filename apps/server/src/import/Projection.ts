@@ -23,6 +23,7 @@ import type { Sync } from "@stu/sync";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { Schools } from "../school/Schools.ts";
+import { ClosureName } from "./ClosureName.ts";
 import { ImportIds } from "./ImportIds.ts";
 import { SchoolProfile } from "./profiles/SchoolProfile.ts";
 import { Retention } from "./Retention.ts";
@@ -449,7 +450,13 @@ export const project = (input: Input): Projection => {
     ),
     closures: tableOf(
       Closure.Row,
-      state.closures.map(({ id, name, start, end }) => [id, { name, dates: [{ start, end }] }]),
+      state.closures.map((closure) => [
+        closure.id,
+        {
+          name: ClosureName.readable(closure, profile.school.state),
+          dates: [{ start: closure.start, end: closure.end }],
+        },
+      ]),
       rejected,
     ),
     weekLabels: tableOf(

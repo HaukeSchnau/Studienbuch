@@ -57,7 +57,7 @@ RunSchool.test(
     await context.setOffline(true);
 
     for (const [tab, heading] of [
-      ["Meine Woche", "Meine Woche"],
+      ["Meine Woche", /^\d+\. ?/],
       ["Noten", "Noten"],
       ["Profil", "Deine Angaben"],
     ] as const) {

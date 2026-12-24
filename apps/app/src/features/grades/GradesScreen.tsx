@@ -34,7 +34,7 @@ import { GradesState } from "./GradesState.ts";
  */
 export function GradesScreen() {
   return Option.match(KeysState.useAccountId(), {
-    onNone: () => <HeroScreen title="Noten" underline />,
+    onNone: () => <HeroScreen title="Noten" />,
     onSome: (accountId) => (
       <FirstScreen.Tab>
         <AccountGrades accountId={accountId} />
@@ -111,7 +111,6 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
   return (
     <HeroScreen
       title="Noten"
-      underline
       subtitle={shown.pipe(
         Option.map((each) => each.name),
         Option.getOrUndefined,

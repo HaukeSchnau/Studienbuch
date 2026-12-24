@@ -116,14 +116,14 @@ let
         '') ([ "." ] ++ packageDirs)}
       '';
 
-  # Every platform's packages, so the hash is the same on every system that evaluates it.
+  # The bundle builds on x86_64 Linux alone, so these are that platform's packages, not every one's.
   bunDeps = (pkgs.callPackage "${sdk}/lib/fetch-bun-deps.nix" { }) {
     pname = "studienbuch";
     version = "0.0.0";
     src = depsSource;
-    os = "*";
-    cpu = "*";
-    hash = "sha256-HuK83hlCFfqWmq+Q4gQ351fNzpsXmQlsk1IJm6iUS2w=";
+    os = "linux";
+    cpu = "x64";
+    hash = "sha256-flD9d5JYrNHw396O2TJr75szK5wBCjIxOhFn+WXN5C4=";
   };
 
   # Every workspace package's node_modules, installed by Bun from `bunDeps`.

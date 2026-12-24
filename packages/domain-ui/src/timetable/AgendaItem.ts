@@ -62,8 +62,11 @@ export interface Notice {
 
 /** What the Übersicht shows of the timetable. */
 export interface Agenda {
-  /** The hero's line under the greeting: "Das steht heute an:" */
-  readonly heading: string;
+  /**
+   * The hero's line under the greeting: "Das steht heute an:". `undefined` in a closure, which the
+   * card names.
+   */
+  readonly heading: string | undefined;
   /** `undefined` hides the card, as at a school without a timetable. */
   readonly card: { readonly items: ReadonlyArray<Item>; readonly notice?: Notice } | undefined;
 }
@@ -90,9 +93,21 @@ const notes: Readonly<Record<Timetable.NoteKind, string>> = {
   Other: "Geändert",
 };
 
+const offs = { Cancelled: "Entfall", Released: "Freisetzung" };
+
+const shorts = new Map([
+  [notes.Added, "Zusatz"],
+  [notes.Substitution, "Vertr."],
+  [notes.Supervised, "Aufsicht"],
+  [offs.Released, "Frei"],
+]);
+
+/** A change's word for the narrow columns of a phone's week. */
+export const shortChange = (word: string) => shorts.get(word) ?? word;
+
 /** What a change is called on the lesson, as the note or beside the struck name. */
 export const changeText = Timetable.Change.$match({
-  Off: ({ kind }) => (kind === "Cancelled" ? "Entfall" : "Freisetzung"),
+  Off: ({ kind }) => offs[kind],
   Note: ({ kind, text }) => text ?? notes[kind],
 });
 
@@ -273,8 +288,6 @@ export const unpublished = (day: string): Notice => ({
   lines: [`Für ${day} ist noch nichts veröffentlicht.`],
 });
 
-const holidays = /ferien$/iu;
-
 /** What the Übersicht shows of what `Timetable.shown` picked, at `now`, with `lesson`'s homework. */
 export const agenda = (
   shown: Timetable.Shown<Source>,
@@ -292,12 +305,8 @@ export const agenda = (
       card: { items: [], notice: unpublished(dayWord(date, now.date)) },
     }),
     Closed: ({ name, until, resumes, first }) => {
-      const ferien = holidays.test(name);
-
       const title =
-        CivilTime.order(until, now.date) > 0
-          ? `${ferien ? "Ferien" : "Frei"} bis ${DateText.long(until)}`
-          : undefined;
+        CivilTime.order(until, now.date) > 0 ? `${name} bis ${DateText.long(until)}` : name;
 
       const back =
         PlainDateFns.diffDays(now.date, resumes) === 1 ? "morgen" : `am ${DateText.long(resumes)}`;
@@ -310,7 +319,7 @@ export const agenda = (
       });
 
       return {
-        heading: ferien ? `Schöne ${name}!` : `Heute frei: ${name}`,
+        heading: undefined,
         card: {
           items: [],
           notice: { title, lines: [`Weiter geht's ${back}.`, ...Option.toArray(firstLesson)] },

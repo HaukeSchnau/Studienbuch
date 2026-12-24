@@ -2,6 +2,7 @@
 import { openURL } from "expo-linking";
 import * as ExpoLinking from "expo-linking";
 import type { openURL as OpenURL } from "expo-linking";
+// oxlint-disable-next-line studienbuch/import-boundaries -- fixture: a namespace import reaches Pressable too
 import * as ReactNative from "react-native";
 import { Linking } from "react-native";
 

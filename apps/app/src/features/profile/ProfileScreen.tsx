@@ -58,7 +58,6 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
   return (
     <HeroScreen
       title={Option.getOrElse(facts.name, () => "Profil")}
-      underline={Option.isSome(facts.name)}
       subtitle={Option.getOrUndefined(Profile.placement(facts))}
       leading={<Avatar name={facts.name} />}
     >

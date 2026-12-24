@@ -268,8 +268,15 @@ export function Datenschutz() {
         genutzt. Die Verarbeitung erfolgt nicht auf Grundlage einer Einwilligung der Nutzenden,
         sondern für den von der Schule bereitgestellten Zugang und in ihrem Auftrag. Die Schule gibt
         ausschließlich unpersönliche Zugangscodes aus; die nutzende Person entscheidet selbst,
-        welche zulässigen Konto- und Schuldaten sie verwendet. Unterschriften, die die Kenntnisnahme
-        der Eltern belegen, bildet die App als solche ab.
+        welche zulässigen Konto- und Schuldaten sie verwendet.
+      </p>
+      <p>
+        <strong>Unterschriften.</strong> Eltern und Lehrkräfte können auf Ihrem Gerät
+        unterschreiben, etwa zu einer Fehlzeit. Die App speichert die gezeichnete Linie und den Tag,
+        verschlüsselt wie Ihre übrigen Einträge. Sie prüft nicht, wer unterschrieben hat, und wertet
+        die Unterschrift nicht aus. Wir können sie nicht lesen, und die Schule erhält sie nicht von
+        uns. Ob sie als Entschuldigung genügt, entscheidet die Schule. In der App lässt sie sich
+        wieder entfernen.
       </p>
 
       <h2>4. Empfänger und Auftragsverarbeiter</h2>

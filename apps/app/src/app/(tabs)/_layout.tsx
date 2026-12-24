@@ -5,8 +5,11 @@ import { AccountNotice } from "../../features/keys/AccountNotice.tsx";
 import { OnboardingGate } from "../../features/onboarding/OnboardingGate.tsx";
 import { ApplyUpdates } from "../../infra/updates/ApplyUpdates.tsx";
 import { AppTabs } from "../../ui/navigation/AppTabs.tsx";
+import { useTabTick } from "../../ui/navigation/useTabTick.ts";
 
 export default function TabsLayout() {
+  useTabTick();
+
   return (
     <SignedIn>
       <DeviceNaming />

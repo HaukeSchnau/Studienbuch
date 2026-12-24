@@ -12,6 +12,7 @@
     "expo-file-system",
     "expo-font",
     "expo-glass-effect",
+    "expo-haptics",
     "expo-json-utils",
     "expo-keep-awake",
     "expo-linking",
