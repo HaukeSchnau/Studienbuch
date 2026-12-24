@@ -15,6 +15,10 @@ const ownTypeScript = /^\.{1,2}\/.*\.tsx?$/u;
 const webAlias = { "react-native": "react-native-web" };
 const webExtensions = [".web.ts", ".web.tsx", ".web.js", ".ts", ".tsx", ".mjs", ".js", ".json"];
 
+/** `reduceMotion` in src/infra/testing asks for it: only Playwright can set a page's media features. */
+const emulateReducedMotion: BrowserCommand<[reduce: boolean]> = ({ page }, reduce) =>
+  page.emulateMedia({ reducedMotion: reduce ? "reduce" : "no-preference" });
+
 const metroForTheWeb: Plugin = {
   name: "studienbuch:metro-for-the-web",
   enforce: "pre",
@@ -48,10 +52,6 @@ const metroForTheWeb: Plugin = {
     };
   },
 };
-
-/** `reduceMotion` in src/infra/testing asks for it: only Playwright can set a page's media features. */
-const emulateReducedMotion: BrowserCommand<[reduce: boolean]> = ({ page }, reduce) =>
-  page.emulateMedia({ reducedMotion: reduce ? "reduce" : "no-preference" });
 
 export default defineConfig({
   test: {
@@ -113,6 +113,7 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
+            commands: { emulateReducedMotion },
             provider: playwright(),
             // CI (Calder sets `CI=true`) runs them in Chromium and Firefox, other machines in Chromium
             // only: each browser adds workers, and agents share a host. `CI=true` adds Firefox locally.
@@ -121,7 +122,6 @@ export default defineConfig({
                 ? [{ browser: "chromium" }, { browser: "firefox" }]
                 : [{ browser: "chromium" }],
             screenshotFailures: false,
-            commands: { emulateReducedMotion },
           },
         },
       },
