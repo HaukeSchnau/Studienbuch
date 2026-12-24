@@ -56,6 +56,7 @@ AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/im
 ## Encryption and secrets
 
 - Grades, absences, homework, signatures, photos and the display name exist in plaintext only on devices. Check every new log line, span attribute, error message, refusal, command log entry and blob: they carry ids, tags and ciphertext. An error that keeps a decoded row as its cause leaks it.
+- A row's photos are named in its content and listed in its envelope. Only the list decides who downloads a photo and when its file goes, so a path that deletes rows or spaces without `Blobs.leave`, or writes an envelope without its list, keeps a file past the 35 days the privacy notice gives, or loses one.
 - The server checks an encrypted write's membership, key epoch, base version and signatures without reading it, and never runs its mutator. The write is a compare-and-swap on the row version.
 - The envelope has a version byte and every box a suite id. A new algorithm is a new suite id, not a migration, and fields inside the ciphertext change additively, like row JSON. A format change ships with test vectors.
 - Demo accounts are the only accounts whose root key the server can derive, and no user-facing call can mark an account as demo.

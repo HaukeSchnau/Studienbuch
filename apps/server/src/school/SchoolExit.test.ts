@@ -6,7 +6,7 @@ import { CivilTime, Enrollment, School, SchoolEnd, Studienbuch, Term } from "@st
 import { CryptoSuite } from "@stu/e2ee";
 import { Command as SyncCommand } from "@stu/sync";
 import { Listener, Ports, Pull, Push, SyncServer } from "@stu/sync/server";
-import { Postgres18 } from "@stu/sync/testing";
+import { MemoryBucket, Postgres18 } from "@stu/sync/testing";
 import * as Command from "effect/cli/Command";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -728,6 +728,7 @@ const engine = SyncServer.layer(Studienbuch.schema).pipe(
       ),
       Sync.accountKeys,
       Deletion.accounts,
+      MemoryBucket.layer,
       Deletion.ended,
     ),
   ),

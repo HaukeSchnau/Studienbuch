@@ -29,6 +29,7 @@ describe("Jobs.enabled", () => {
         "compaction",
         "inactive-accounts",
         "admissions",
+        "blobs",
       ]);
       assert.deepStrictEqual(yield* enabled({ STUDIENBUCH_JOBS: "none" }), []);
       assert.deepStrictEqual(yield* enabled({ STUDIENBUCH_JOBS: "heartbeat" }), ["heartbeat"]);
@@ -72,6 +73,7 @@ describe.skipIf(Postgres18.socket === null)("Jobs.layer", () => {
             compaction: Layer.empty,
             "inactive-accounts": Layer.empty,
             admissions: Layer.empty,
+            blobs: Layer.empty,
           }).pipe(
             Layer.provide(DatabaseTesting.serving),
             Layer.provide(

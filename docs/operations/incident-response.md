@@ -192,6 +192,17 @@ the first time shows that its key doesn't match, they then reinstall the app the
 site's data) and unlock with the Notfallkarte or a passkey. Entries that device hadn't sent are
 lost.
 
+**Photos after a restore** need no step of their own ([ADR
+0053](../adr/0053-photos-sync-as-encrypted-blobs.md)). The bucket isn't restored, and the server
+keeps a removed photo's file for 32 days, longer than any backup lives. Devices send what they changed
+in the last 7 days again, removals with their original date, and the daily cleanup collects files the
+restored database doesn't know. Two cases to know:
+
+- A photo removed more than 7 days before the restore, by a backup from before that, is back in its
+  entry, like any other change that old. Its file goes only once the student removes it again.
+- An account or a school deleted again after a restore starts its photos' 32 days over. If the first
+  deletion was more than two days ago, their files outlast the notice's 35 days: tell the legal thread.
+
 Studienbuch's logs carry ids, tags and counts, never content (AGENTS.md, "Leaking plaintext").
 A log line with a name, an address or a row's content in it is itself a breach: record it.
 

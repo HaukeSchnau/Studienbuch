@@ -1,12 +1,12 @@
 /**
  * "Konto löschen" on the server (Art. 17 DSGVO), and a school's part of an account (`atSchool`).
  * The account, its ways in, keys, notebooks, school access and devices' sync state go in one
- * transaction, and its sessions end. What stays: ids in logs until they rotate out, and backups
- * until they expire, whose ciphertext no key opens once the key records are gone.
+ * transaction, and its sessions end. What stays: ids in logs until they rotate out, and ciphertext no
+ * key opens: photos without their account until `BlobJob` deletes them, and backups.
  */
 import { AccountDeletion } from "@stu/api/AccountDeletion";
 import type { School } from "@stu/core";
-import { Pokes, Ports } from "@stu/sync/server";
+import { Blobs, Pokes, Ports } from "@stu/sync/server";
 import * as CliError from "effect/cli/CliError";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
@@ -136,8 +136,11 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
   yield* sql`delete from sync_reset where account_id = ${account}`;
   // Its memberships, the course spaces its enrollments granted among them.
   yield* sql`delete from space_member where account_id = ${account}`;
-  // Access names the notebook, which goes with its rows and key boxes.
+  // Access names the notebook, which goes with its rows and key boxes. Its photos lose their account
+  // now, and the bucket's copies go within the 35 days of the notice (`Blobs.collect`).
   yield* sql`delete from school_access where account_id = ${account}`;
+  yield* Blobs.leave(notebooks.map((row) => row.id));
+  yield* Blobs.forget(account);
   yield* sql`delete from space where id = any(${notebooks.map((row) => row.id)})`;
   // The code's use stays spent, and names the account no more.
   yield* sql`
@@ -293,7 +296,8 @@ const leave = Effect.fn("Deletion.leave")(function* (account: string, school: Sc
     returning notebook_id as notebook
   `;
 
-  // Its rows, key boxes and resets cascade.
+  // Its rows, key boxes and resets cascade. Its photos lose their account now.
+  yield* Blobs.leave(access.map(({ notebook }) => notebook));
   yield* sql`delete from space where id = any(${access.map(({ notebook }) => notebook)})`;
   yield* Pokes.notify({ spaces: [], accounts: [account] });
 });

@@ -45,7 +45,7 @@ export const layer = (
     Layer.Services<typeof WebSocketTransport.layer>
   > = WebSocketTransport.layer,
 ) =>
-  engine.pipe(
+  engine(publicComputer).pipe(
     Layer.provideMerge(transport),
     Layer.provideMerge(SessionStore.session(accountId)),
     Layer.provideMerge(Layers.account(accountId, publicComputer)),
@@ -53,25 +53,32 @@ export const layer = (
 
 /**
  * The engine, which asks for the device's own seal (`Keys.ownSeal`) when the account renewed its
- * root key elsewhere. No answer counts as no seal, and the engine asks again on its next round.
+ * root key elsewhere. No answer counts as no seal, and the engine asks again on its next round. A
+ * public computer keeps files in memory, so it fetches only those a screen opens.
  */
-const engine = Layer.unwrap(
-  Effect.gen(function* () {
-    const keys = yield* RpcClient.make(Keys.Rpcs);
+const engine = (publicComputer: boolean) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const keys = yield* RpcClient.make(Keys.Rpcs);
 
-    const ownSeal = keys["Keys.ownSeal"]().pipe(
-      Deadline.within(() => "late" as const),
-      Effect.map(Option.fromNullishOr),
-      Effect.orElseSucceed(() => Option.none<Keys.OwnSeal>()),
-    );
+      const ownSeal = keys["Keys.ownSeal"]().pipe(
+        Deadline.within(() => "late" as const),
+        Effect.map(Option.fromNullishOr),
+        Effect.orElseSucceed(() => Option.none<Keys.OwnSeal>()),
+      );
 
-    return SyncClient.layer(Studienbuch.schema, { ownSeal });
-  }),
-).pipe(
-  Layer.provide(
-    Layer.unwrap(Effect.map(Ports.Session, (session) => ApiProtocol.authenticated(session.token))),
-  ),
-);
+      return SyncClient.layer(Studienbuch.schema, {
+        ownSeal,
+        downloads: publicComputer ? "opened" : "all",
+      });
+    }),
+  ).pipe(
+    Layer.provide(
+      Layer.unwrap(
+        Effect.map(Ports.Session, (session) => ApiProtocol.authenticated(session.token)),
+      ),
+    ),
+  );
 
 const forApp = (accountId: string, publicComputer: boolean) =>
   layer(accountId, publicComputer).pipe(

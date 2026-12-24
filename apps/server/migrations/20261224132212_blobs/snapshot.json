@@ -1,0 +1,264 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "8ff597a8-f906-4982-8952-ff3b2c6b9232",
+  "prevIds": ["4acf78f0-580c-404b-82cd-3b84fe0480d4"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "blob"],
+      "writes": [
+        "s|tbl|public.blob",
+        "n|tbl|public.blob",
+        "e|tbl|public.blob",
+        "n|rel|public.blob",
+        "n|type|public.blob"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "blob", "blob_hash_account"],
+      "writes": [
+        "s|idx|public.blob_hash_account",
+        "n|idx|public.blob_hash_account",
+        "e|idx|public.blob_hash_account",
+        "n|rel|public.blob_hash_account"
+      ],
+      "reads": [
+        "n|tbl|public.blob",
+        "n|sch|public",
+        "n|col|public.blob.hash",
+        "n|col|public.blob.account_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "blob", "blob_account"],
+      "writes": [
+        "s|idx|public.blob_account",
+        "n|idx|public.blob_account",
+        "e|idx|public.blob_account",
+        "n|rel|public.blob_account"
+      ],
+      "reads": ["n|tbl|public.blob", "n|sch|public", "n|col|public.blob.account_id"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "blob", "blob_unreferenced_since"],
+      "writes": [
+        "s|idx|public.blob_unreferenced_since",
+        "n|idx|public.blob_unreferenced_since",
+        "e|idx|public.blob_unreferenced_since",
+        "n|rel|public.blob_unreferenced_since"
+      ],
+      "reads": ["n|tbl|public.blob", "n|sch|public", "n|col|public.blob.unreferenced_since"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "sync_row", "sync_row_blobs"],
+      "writes": [
+        "s|idx|public.sync_row_blobs",
+        "n|idx|public.sync_row_blobs",
+        "e|idx|public.sync_row_blobs",
+        "n|rel|public.sync_row_blobs"
+      ],
+      "reads": ["n|tbl|public.sync_row", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "blob",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "blob",
+        "name": "hash",
+        "type": "text collate \"C\"",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "blob",
+        "name": "account_id",
+        "type": "text collate \"C\"",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "blob",
+        "name": "bytes",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "blob",
+        "name": "uploaded_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "blob",
+        "name": "unreferenced_since",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "blob",
+        "name": "blob_hash_account",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "hash",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "account_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "blob",
+        "name": "blob_account",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "account_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "blob",
+        "name": "blob_unreferenced_since",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "unreferenced_since",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "unreferenced_since is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sync_row",
+        "name": "sync_row_blobs",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "(envelope -> 'blobs') jsonb_path_ops",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "envelope -> 'blobs' <> '[]'::jsonb",
+        "with": "",
+        "method": "gin",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

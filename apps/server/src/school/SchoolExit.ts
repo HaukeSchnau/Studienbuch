@@ -5,7 +5,7 @@
  * deletions on its instruction (`InstructedDeletion`) (docs/operations/school-exit.md).
  */
 import { CivilTime, Course, DateText, Notebook, School, SchoolEnd } from "@stu/core";
-import { Compaction, SyncWriter } from "@stu/sync/server";
+import { Blobs, Compaction, SyncWriter } from "@stu/sync/server";
 import * as CliError from "effect/cli/CliError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -632,6 +632,7 @@ const eraseSchool = Effect.fn("SchoolExit.eraseSchool")(function* (school: Schoo
       `).map(({ id }) => id);
 
       // Rows, memberships and resets cascade, the notebooks' sealed rows and key boxes among them.
+      yield* Blobs.leave(spaces);
       yield* sql`delete from space where parent_id = ${school}`;
       yield* sql`delete from space where id = ${school}`;
 

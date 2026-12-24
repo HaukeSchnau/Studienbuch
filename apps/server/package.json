@@ -19,6 +19,7 @@
   "dependencies": {
     "@better-auth/core": "catalog:",
     "@better-auth/passkey": "catalog:",
+    "@distilled.cloud/aws4signer": "catalog:",
     "@effect/platform-bun": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/sql-pg": "catalog:",

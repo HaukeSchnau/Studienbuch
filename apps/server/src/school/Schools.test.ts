@@ -14,7 +14,7 @@ import {
 import { CryptoSuite } from "@stu/e2ee";
 import { Command } from "@stu/sync";
 import { Listener, Ports, Push, Spaces, SyncServer, SyncWriter } from "@stu/sync/server";
-import { Postgres18 } from "@stu/sync/testing";
+import { MemoryBucket, Postgres18 } from "@stu/sync/testing";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -43,7 +43,13 @@ const noSessions = Layer.succeed(
 const engine = SyncServer.layer(Studienbuch.schema).pipe(
   Layer.provideMerge(Listener.layer(PgClient.PgClient, (notification) => notification.payload)),
   Layer.provideMerge(
-    Layer.mergeAll(noSessions, Sync.accountKeys, Deletion.accounts, Deletion.ended),
+    Layer.mergeAll(
+      noSessions,
+      Sync.accountKeys,
+      Deletion.accounts,
+      Deletion.ended,
+      MemoryBucket.layer,
+    ),
   ),
   Layer.provideMerge(CryptoSuite.layer),
   Layer.provideMerge(DatabaseTesting.prepared),

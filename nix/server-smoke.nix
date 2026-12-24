@@ -1,21 +1,23 @@
-# Runs the bundle the way a host does, with environment variables only, against PostgreSQL 18:
-# `prepare`, `verify`, `serve` until readiness reports the revision, the pages, the API's caching
-# headers, then a clean SIGTERM.
+# Runs the bundle the way a host does, with environment variables only, against PostgreSQL 18 and
+# Garage: `prepare`, `verify`, `serve` until readiness reports the revision, the pages, the API's
+# caching headers, a blob there and back, then a clean SIGTERM.
 {
   pkgs,
   sdk,
   bundle,
 }:
 let
-  inherit (import ./toolchain.nix { inherit pkgs sdk; }) bun postgresql;
+  inherit (import ./toolchain.nix { inherit pkgs sdk; }) bun garage postgresql;
 in
 pkgs.runCommand "studienbuch-server-smoke"
   {
     nativeBuildInputs = [
       bun
+      garage
       postgresql
       pkgs.curl
       pkgs.jq
+      pkgs.openssl
     ];
   }
   ''
@@ -30,15 +32,42 @@ pkgs.runCommand "studienbuch-server-smoke"
     trap 'pg_ctl --mode=immediate stop >/dev/null' EXIT
     createdb studienbuch
 
+    port() { bun -e 'const s = require("net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close() })'; }
+
+    export \
+      S3_ENDPOINT=http://127.0.0.1:$(port) \
+      S3_REGION=garage \
+      S3_BUCKET=smoke \
+      S3_PREFIX=pr-1/ \
+      S3_ACCESS_KEY_ID=GK31c2f218a2e44f485b94239e \
+      S3_SECRET_ACCESS_KEY=b892c0665f0ada8a4755dae98baa3b133590e11dae3bcc1f9d769d67f16c3835
+    cat > garage.toml <<GARAGE
+    metadata_dir = "$TMPDIR/garage/meta"
+    data_dir = "$TMPDIR/garage/data"
+    db_engine = "sqlite"
+    replication_factor = 1
+    rpc_bind_addr = "127.0.0.1:$(port)"
+    rpc_secret = "$(openssl rand -hex 32)"
+    [s3_api]
+    s3_region = "garage"
+    api_bind_addr = "''${S3_ENDPOINT#http://}"
+    GARAGE
+    GARAGE_DEFAULT_ACCESS_KEY=$S3_ACCESS_KEY_ID GARAGE_DEFAULT_SECRET_KEY=$S3_SECRET_ACCESS_KEY \
+      GARAGE_DEFAULT_BUCKET=$S3_BUCKET \
+      garage -c garage.toml server --single-node --default-bucket 2>garage.log &
+    bucket=$!
+    trap 'kill -9 $bucket; pg_ctl --mode=immediate stop >/dev/null' EXIT
+
     export \
       HOST=127.0.0.1 \
-      PORT=$(bun -e 'const s = require("net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close() })') \
+      PORT=$(port) \
       DATABASE_URL="postgresql:///studienbuch?host=$PGHOST&user=postgres" \
       STUDIENBUCH_ENVIRONMENT=preview \
       STUDIENBUCH_REVISION=smoke-revision
     # Throwaway values for what `serve` refuses to start without. The secret comes from a file, as a
     # host hands it over.
-    printf '%s' serverSmoke-throwaway-auth-secret-of-at-least-32-bytes > $TMPDIR/auth-secret
+    secret=serverSmoke-throwaway-auth-secret-of-at-least-32-bytes
+    printf '%s' $secret > $TMPDIR/auth-secret
     export \
       PUBLIC_URL="http://localhost:$PORT" \
       PASSKEY_RP_ID=localhost \
@@ -106,6 +135,28 @@ pkgs.runCommand "studienbuch-server-smoke"
     GET /api/missing
     POST /API/auth/sign-in/email
     API
+
+    # A blob of a student with a notebook: 64 KiB and the 28 bytes of its nonce and tag. The bearer is
+    # the session's token with its signature, as Better Auth hands it out.
+    head -c 65564 /dev/urandom > blob
+    hash=$(sha256sum blob | cut -d' ' -f1)
+    psql -q -v ON_ERROR_STOP=1 studienbuch <<SQL
+    insert into auth_user (id, name, email, "emailVerified")
+      values ('ada', 'Ada', 'ada@example.test', true);
+    insert into auth_session (id, "userId", token, "expiresAt")
+      values ('session', 'ada', 'smoke-token', now() + interval '1 day');
+    insert into space (id, kind) values ('notebook', 'notebook');
+    insert into space_member (space_id, account_id, role) values ('notebook', 'ada', 'owner');
+    insert into sync_row (space_id, tbl, id, version, envelope, ct)
+      values ('notebook', 'sealed', 'entry', 1, '{"blobs":["$hash"]}', 'x');
+    SQL
+    signature=$(printf smoke-token | openssl dgst -sha256 -hmac $secret -binary | base64)
+    bearer="authorization: Bearer smoke-token.$signature"
+    transfer() { get -w '%{http_code}' "$@" "$origin/api/blobs/$hash"; }
+    [ "$(transfer -o /dev/null -T blob)" = 401 ] || fail "a blob went up without a session"
+    [ "$(transfer -o /dev/null -T blob -H "$bearer")" = 204 ] || fail "PUT of a blob failed: $(tail -5 garage.log)"
+    [ "$(transfer -o back -H "$bearer")" = 200 ] || fail "GET of a blob failed"
+    cmp -s blob back || fail "a blob came back changed"
 
     # serve drains for up to 10 s.
     kill -TERM $pid
