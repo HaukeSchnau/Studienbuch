@@ -24,6 +24,7 @@
     "./homework/HomeworkItem": "./src/homework/HomeworkItem.ts",
     "./homework/HomeworkLine": "./src/homework/HomeworkLine.tsx",
     "./homework/HomeworkPanel": "./src/homework/HomeworkPanel.tsx",
+    "./homework/HomeworkTitle": "./src/homework/HomeworkTitle.tsx",
     "./homework/useHomeworkList": "./src/homework/useHomeworkList.tsx",
     "./refusal/RefusalCard": "./src/refusal/RefusalCard.tsx",
     "./refusal/RefusalText": "./src/refusal/RefusalText.ts",

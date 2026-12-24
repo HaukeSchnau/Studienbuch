@@ -70,7 +70,7 @@ export function TickRow({ source, today, group, headed, onTick, onPass, onOpen }
           )}
         </Hop>
       </View>
-      <View style={large ? null : styles.text}>
+      <View style={large ? styles.wide : styles.text}>
         <StruckText
           struck={item.done}
           pen={white}
@@ -120,7 +120,7 @@ export function TickRow({ source, today, group, headed, onTick, onPass, onOpen }
             onChange={tick}
             label={`${item.subject}: ${item.title}`}
             color={white}
-            size={34}
+            size={box}
             kept={control}
           />
         </View>
@@ -147,6 +147,8 @@ const white = "#FFFFFF";
 const dot = 9;
 
 const art = 40;
+
+const box = 34;
 
 const styles = StyleSheet.create({
   band: { flex: 1, justifyContent: "center", paddingLeft: Tokens.layout.margin },
@@ -175,6 +177,8 @@ const styles = StyleSheet.create({
   // At large text the words take the whole width below the sticker.
   stacked: { flexDirection: "column", alignItems: "stretch", paddingVertical: 0 },
   text: { flex: 1, minWidth: 0 },
+  // Back to the margin, from beside the box above.
+  wide: { marginLeft: -(box + Tokens.space.md) },
   white: { color: white },
   due: {
     flexDirection: "row",

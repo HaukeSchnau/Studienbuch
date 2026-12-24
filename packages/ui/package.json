@@ -92,6 +92,7 @@
       "react-native": "./src/useRefocus.ts",
       "default": "./src/useRefocus.web.ts"
     },
+    "./useRowsInSteps": "./src/useRowsInSteps.ts",
     "./useSpring": "./src/useSpring.ts",
     "./useStableCallback": "./src/useStableCallback.ts",
     "./memo-by-value": "./src/memo-by-value.ts",

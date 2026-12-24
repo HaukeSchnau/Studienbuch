@@ -37,7 +37,8 @@ export const HomeworkLine = memoByValue(function HomeworkLine({
   return (
     <Fold
       open={motion !== "leaves"}
-      arrives={motion === "arrives"}
+      // The sun pops up by itself, at once: its place is empty by then.
+      arrives={motion === "arrives" && line._tag !== "AllDone"}
       closesAfter={stays(lineKey, motion)}
     >
       {Lines.Line.$match(line, {

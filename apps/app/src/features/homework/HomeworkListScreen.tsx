@@ -2,17 +2,17 @@ import { useAtomValue } from "@effect/atom-react";
 import { BlueNote } from "@stu/domain-ui/homework/BlueNote";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { HomeworkLine } from "@stu/domain-ui/homework/HomeworkLine";
+import { HomeworkTitle } from "@stu/domain-ui/homework/HomeworkTitle";
 import { useHomeworkList } from "@stu/domain-ui/homework/useHomeworkList";
 import { Icon, type IconName } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
-import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useKeptRows } from "@stu/ui/useKeptFocus";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
 import { useIsFocused, useRouter } from "expo-router";
-import { FlatList, StyleSheet, View } from "react-native";
+import { FlatList, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
@@ -61,6 +61,7 @@ function Page({
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const onFeel = useHaptics();
   const visible = useIsFocused();
   const onToggle = useToggle(accountId);
@@ -101,9 +102,13 @@ function Page({
                 />
               ) : null}
             </View>
-            <Text variant="screen" accessibilityRole="header" style={styles.title}>
-              Hausaufgaben
-            </Text>
+            <HomeworkTitle
+              variant="screen"
+              size={32}
+              room={width - 2 * Tokens.layout.margin}
+              accessibilityRole="header"
+              style={styles.title}
+            />
             <View style={styles.notes}>
               <OfflineChip offline={offline} />
               {Option.match(reading, {
@@ -191,6 +196,6 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radius.pill,
     cursor: "pointer",
   },
-  title: { color: white, paddingHorizontal: Tokens.layout.margin },
+  title: { paddingHorizontal: Tokens.layout.margin },
   notes: { gap: Tokens.space.lg, paddingHorizontal: Tokens.layout.margin },
 });
