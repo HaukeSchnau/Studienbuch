@@ -77,11 +77,13 @@ export const endSessions = Effect.fn("Deletion.endSessions")(function* (
 /**
  * Deletes the account's rows in the caller's transaction once `guard` passed, and answers the ids
  * of the sessions that ended. Each session leaves a `deleted_session` row, so its device wipes
- * itself when it comes back. An account that is gone already deletes nothing.
+ * itself when it comes back. An account that is gone already deletes nothing. Its photos' time runs
+ * from `on` (`Blobs.leave`).
  */
 const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
   account: string,
   guard: Effect.Effect<void, E, R>,
+  on: DateTime.Utc,
 ) {
   const sql = yield* SqlClient.SqlClient;
   // It locks the account's spaces, the school's among them, which a publish holds for its run.
@@ -139,7 +141,10 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
   // Access names the notebook, which goes with its rows and key boxes. Its photos lose their account
   // now, and the bucket's copies go within the 35 days of the notice (`Blobs.collect`).
   yield* sql`delete from school_access where account_id = ${account}`;
-  yield* Blobs.leave(notebooks.map((row) => row.id));
+  yield* Blobs.leave(
+    notebooks.map((row) => row.id),
+    on,
+  );
   yield* Blobs.forget(account);
   yield* sql`delete from space where id = any(${notebooks.map((row) => row.id)})`;
   // The code's use stays spent, and names the account no more.
@@ -169,7 +174,8 @@ export const run = Effect.fn("Deletion.run")(function* <E = never, R = never>(
   guard: Effect.Effect<void, E, R> = Effect.void,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const sessions = yield* sql.withTransaction(deleteRows(account, guard));
+  const now = yield* DateTime.now;
+  const sessions = yield* sql.withTransaction(deleteRows(account, guard, now));
 
   yield* Effect.flatMap(Ended, (pubsub) => PubSub.publishAll(pubsub, sessions));
 });
@@ -234,7 +240,11 @@ export const keepsArguments = (sql: SqlClient.SqlClient, school: School.Id) => s
  * memberships there, its access, and its notebook with the notebook's rows and key boxes. Its
  * devices drop them at their next pull, which the poke brings on at once for those connected.
  */
-const leave = Effect.fn("Deletion.leave")(function* (account: string, school: School.Id) {
+const leave = Effect.fn("Deletion.leave")(function* (
+  account: string,
+  school: School.Id,
+  on: DateTime.Utc,
+) {
   const sql = yield* SqlClient.SqlClient;
 
   const ofSchool = sql`code_id in (select id from access_code where school_id = ${school})`;
@@ -296,24 +306,30 @@ const leave = Effect.fn("Deletion.leave")(function* (account: string, school: Sc
     returning notebook_id as notebook
   `;
 
-  // Its rows, key boxes and resets cascade. Its photos lose their account now.
-  yield* Blobs.leave(access.map(({ notebook }) => notebook));
+  // Its rows, key boxes and resets cascade. Its photos lose their account now, with the ones the
+  // student removed before.
+  yield* Blobs.leave(
+    access.map(({ notebook }) => notebook),
+    on,
+  );
+  yield* Blobs.forgetUnnamed(account);
   yield* sql`delete from space where id = any(${access.map(({ notebook }) => notebook)})`;
   yield* Pokes.notify({ spaces: [], accounts: [account] });
 });
 
 /**
- * The account's part at the school, in one transaction under its lock, as the school's exit and its
- * instruction delete it (the Urbs legal thread, 12.12.): with no other school, the whole account as
- * `run` deletes it, ending its sessions; else its part there ({@link leave}). `also` runs in that
- * transaction once the account is found at the school. Answers which, or none once it's gone.
+ * The account's part at the school, in one transaction under its lock, as an exit or an instruction
+ * deletes it (legal, 12.12.): with no other school, the whole account (`run`); else {@link leave}.
+ * `also` runs in it once the account is found there, and its photos' time runs from `on`, or now.
+ * Answers which, or none once it's gone.
  */
 export const atSchool = Effect.fn("Deletion.atSchool")(function* <E = never, R = never>(
   account: string,
   school: School.Id,
-  also: Effect.Effect<void, E, R> = Effect.void,
+  options: { readonly also?: Effect.Effect<void, E, R>; readonly on?: DateTime.Utc } = {},
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const on = options.on ?? (yield* DateTime.now);
 
   const outcome = yield* sql.withTransaction(
     Effect.gen(function* () {
@@ -330,13 +346,16 @@ export const atSchool = Effect.fn("Deletion.atSchool")(function* <E = never, R =
         return yield* NotAtSchool.make({ account, school });
       }
 
-      yield* also;
+      if (options.also !== undefined) yield* options.also;
 
       if (schools.length === 1) {
-        return Option.some({ deleted: true, sessions: yield* deleteRows(account, Effect.void) });
+        return Option.some({
+          deleted: true,
+          sessions: yield* deleteRows(account, Effect.void, on),
+        });
       }
 
-      yield* leave(account, school);
+      yield* leave(account, school, on);
 
       return Option.some({ deleted: false, sessions: [] });
     }),

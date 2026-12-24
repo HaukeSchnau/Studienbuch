@@ -196,12 +196,15 @@ lost.
 0053](../adr/0053-photos-sync-as-encrypted-blobs.md)). The bucket isn't restored, and the server
 keeps a removed photo's file for 32 days, longer than any backup lives. Devices send what they changed
 in the last 7 days again, removals with their original date, and the daily cleanup collects files the
-restored database doesn't know. Two cases to know:
+restored database doesn't know. A school deleted again with its original day keeps its photos' time.
+In two cases a file can outlast the 35 days of the privacy notice. Tell the legal thread when either
+happens:
 
-- A photo removed more than 7 days before the restore, by a backup from before that, is back in its
-  entry, like any other change that old. Its file goes only once the student removes it again.
-- An account or a school deleted again after a restore starts its photos' 32 days over. If the first
-  deletion was more than two days ago, their files outlast the notice's 35 days: tell the legal thread.
+- The backup is more than 7 days old. A photo removed after it and more than 7 days before the
+  restore is back in its entry, like any other change that old. Its file goes only once the student
+  removes it again.
+- An account deleted more than two days before the restore is deleted again. Its photos' 32 days
+  start over.
 
 Studienbuch's logs carry ids, tags and counts, never content (AGENTS.md, "Leaking plaintext").
 A log line with a name, an address or a row's content in it is itself a breach: record it.

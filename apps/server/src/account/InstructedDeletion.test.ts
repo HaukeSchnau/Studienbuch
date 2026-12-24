@@ -112,7 +112,9 @@ const tiesTo = (account: string, school: School.Id) =>
           where c.account_id = ${account} and l.detail -> 'args' is not null
             and l.space_ids && array(select id from spaces))::int as arguments,
         (select count(*) from blob
-          where account_id = ${account} and hash = ${`photo at ${school}`})::int as photos
+          where account_id = ${account} and hash = ${`photo at ${school}`})::int as photos,
+        (select count(*) from blob
+          where account_id = ${account} and hash = ${`removed at ${school}`})::int as removed
     `,
   ).pipe(
     Effect.map(([counts]) =>
@@ -123,7 +125,7 @@ const tiesTo = (account: string, school: School.Id) =>
 /**
  * Ties of the account to the school beside its access and memberships: a spent use of the school's
  * code with a sign-up, a reset its laptop pages through in the School space, a Kurswahl its phone
- * sent for its notebook there, and a photo in it.
+ * sent for its notebook there, a photo in it, and one the student removed.
  */
 const tied = (account: string, school: School.Id, notebook: string, mutationId: number) =>
   Effect.gen(function* () {
@@ -169,6 +171,11 @@ const tied = (account: string, school: School.Id, notebook: string, mutationId: 
     yield* sql`
       insert into blob (hash, account_id, bytes, uploaded_at)
       values (${photo}, ${account}, 65564, now())
+    `;
+
+    yield* sql`
+      insert into blob (hash, account_id, bytes, uploaded_at, unreferenced_since)
+      values (${`removed at ${school}`}, ${account}, 65564, now(), now())
     `;
 
     yield* sql`

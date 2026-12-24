@@ -489,7 +489,10 @@ const onlySignedUp = (account: string, school: School.Id) =>
  * part there, the whole account when the school is its only one (`Deletion.atSchool`), then every
  * account at no school that the school's codes made or signed up ({@link signedUpOnly}).
  */
-const eraseAccounts = Effect.fn("SchoolExit.eraseAccounts")(function* (school: School.Id) {
+const eraseAccounts = Effect.fn("SchoolExit.eraseAccounts")(function* (
+  school: School.Id,
+  on: DateTime.Utc,
+) {
   const sql = yield* SqlClient.SqlClient;
 
   const first = (accounts: Statement.Statement<{ readonly account: string }>) =>
@@ -509,7 +512,7 @@ const eraseAccounts = Effect.fn("SchoolExit.eraseAccounts")(function* (school: S
 
   for (let account = yield* admitted; account !== undefined; account = yield* admitted) {
     // One that left the school meanwhile isn't listed again.
-    const outcome = yield* Deletion.atSchool(account, school).pipe(
+    const outcome = yield* Deletion.atSchool(account, school, { on }).pipe(
       Effect.catchTags({ "Deletion.NotAtSchool": () => Effect.succeedNone }),
     );
 
@@ -589,7 +592,11 @@ const leftOver = Effect.fn("SchoolExit.leftOver")(function* (
  * `access_code`, `processing_agreement` and `space.parent_id` don't cascade, so a row step 2 left
  * fails a delete, and the check fails on anything else that still names the school.
  */
-const eraseSchool = Effect.fn("SchoolExit.eraseSchool")(function* (school: School.Id, by: string) {
+const eraseSchool = Effect.fn("SchoolExit.eraseSchool")(function* (
+  school: School.Id,
+  by: string,
+  on: DateTime.Utc,
+) {
   const sql = yield* SqlClient.SqlClient;
   const now = DateTime.toDateUtc(yield* DateTime.now);
 
@@ -632,7 +639,7 @@ const eraseSchool = Effect.fn("SchoolExit.eraseSchool")(function* (school: Schoo
       `).map(({ id }) => id);
 
       // Rows, memberships and resets cascade, the notebooks' sealed rows and key boxes among them.
-      yield* Blobs.leave(spaces);
+      yield* Blobs.leave(spaces, on);
       yield* sql`delete from space where parent_id = ${school}`;
       yield* sql`delete from space where id = ${school}`;
 
@@ -664,8 +671,10 @@ export const erase = Effect.fn("SchoolExit.erase")(function* (school: School.Id,
   if (started.deletedAt !== null) return started;
 
   yield* stopImport(school);
-  yield* eraseAccounts(school);
-  const deletedAt = yield* eraseSchool(school, by);
+  // The day itself and not the run, so a deletion repeated after a restore keeps the photos' time.
+  const on = yield* Effect.orDie(Effect.fromOption(DateTime.make(started.endsOn)));
+  yield* eraseAccounts(school, on);
+  const deletedAt = yield* eraseSchool(school, by, on);
 
   return { ...started, deletedAt, deletedBy: by } satisfies Exit;
 });

@@ -468,6 +468,12 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
   const awaiting = yield* awaitingSnapshot;
 
   for (const command of yield* Outbox.pending) {
+    // The server never takes the blob its rows name, whichever build wrote them.
+    if (command.refused !== null) {
+      yield* Outbox.materialize(command.mutationId, [], command.refused);
+      continue;
+    }
+
     const mutator = definition.byName.mutators[command.mode].get(command.name);
 
     // A newer build wrote it, and this one runs after it, as after a rollback. It waits with the
@@ -496,12 +502,6 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
     }
 
     if (Outbox.sentEmpty(command)) continue;
-
-    // Its rows would run fine, but the server never takes the blob they name.
-    if (command.refused !== null) {
-      yield* Outbox.materialize(command.mutationId, [], command.refused);
-      continue;
-    }
 
     // Binding the arguments can fail or die like the run, so its exit counts as the run's.
     const invoked = yield* Effect.exit(Sync.invoke(mutator, command.version, command.args));

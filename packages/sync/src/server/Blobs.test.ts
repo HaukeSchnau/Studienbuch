@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import { Command } from "../protocol/Command.ts";
 import type { Protocol } from "../protocol/Protocol.ts";
 import { Fixture } from "../testing/Fixture.ts";
@@ -29,7 +30,22 @@ type School = Effect.Success<ReturnType<typeof Fixture.school>>;
 const device = Effect.fnUntraced(function* (student: School["lena"], clientId: string) {
   const service = yield* Push.Service;
   let next = 1;
+  let sent: Command.Seal | undefined;
   const written = new Map<string, number>();
+
+  const push = (command: Command.Seal) => {
+    sent = command;
+
+    return Effect.map(
+      service.push(student.account, {
+        clientId,
+        syncEpoch: null,
+        contract,
+        commands: [command],
+      }),
+      ({ outcomes }) => outcomes[0],
+    );
+  };
 
   /** Sends the next command, and moves on only when the server took it. */
   const send = Effect.fnUntraced(function* (
@@ -59,14 +75,7 @@ const device = Effect.fnUntraced(function* (student: School["lena"], clientId: s
       links: [],
     });
 
-    const { outcomes } = yield* service.push(student.account, {
-      clientId,
-      syncEpoch: null,
-      contract,
-      commands: [command],
-    });
-
-    const outcome = outcomes[0];
+    const outcome = yield* push(command);
 
     if (outcome?._tag === "Applied") {
       written.set(row, next);
@@ -78,19 +87,25 @@ const device = Effect.fnUntraced(function* (student: School["lena"], clientId: s
 
   const box = yield* Fixture.keyBox(student.notebook, student.account);
 
-  yield* service.push(student.account, {
-    clientId,
-    syncEpoch: null,
-    contract,
-    commands: [
-      Command.Seal.make({ mutationId: next++, at: day(0), writes: [], boxes: [box], links: [] }),
-    ],
-  });
+  yield* push(
+    Command.Seal.make({ mutationId: next++, at: day(0), writes: [], boxes: [box], links: [] }),
+  );
 
   return {
     write: (row: string, blobs?: ReadonlyArray<string>, at?: DateTime.Utc) =>
       send(row, "row", blobs, at),
     remove: (row: string, at?: DateTime.Utc) => send(row, "nothing", undefined, at),
+    /** Sends the last command once more, its row listing `blobs`. */
+    again: (blobs?: ReadonlyArray<string>) =>
+      sent === undefined
+        ? Effect.undefined
+        : push({
+            ...sent,
+            writes: sent.writes.map((write) => ({
+              ...write,
+              envelope: Fixture.envelope(student.account, 0, undefined, undefined, blobs),
+            })),
+          }),
   };
 });
 
@@ -260,21 +275,31 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
       }),
     );
 
-    it.effect.each([
-      { removedOn: 0, sentOn: 0, name: "at once" },
-      { removedOn: 0, sentOn: 20, name: "by a phone that was offline for 20 days" },
-      // A device clock that runs ahead can't keep a photo longer.
-      { removedOn: 90, sentOn: 0, name: "by a device whose clock runs 90 days ahead" },
-    ])("a removal sent $name deletes the photo 32 days after it", ({ removedOn, sentOn, name }) =>
+    it.effect("a command sent again matches the one a release from before blobs took", () =>
       Effect.gen(function* () {
-        const { lena } = yield* Fixture.school(`time-${removedOn}-${sentOn}`);
+        const { lena } = yield* Fixture.school("again-listed");
+        const phone = yield* device(lena, "again-listed");
+        const { hash, ct } = yield* photo("board");
+        yield* Blobs.put(lena.account, hash, ct);
+        // That release drops the list, and logs the command without it.
+        yield* phone.write("a");
+
+        expect(tagOf(yield* phone.again([hash]))).toEqual(["Applied"]);
+      }),
+    );
+
+    it.effect.each([
+      { removedOn: 0, name: "at once" },
+      // A device clock that runs ahead can't keep a photo longer.
+      { removedOn: 90, name: "by a device whose clock runs 90 days ahead" },
+    ])("a removal sent $name deletes the photo 32 days after it", ({ removedOn, name }) =>
+      Effect.gen(function* () {
+        const { lena } = yield* Fixture.school(`time-${removedOn}`);
         const sql = yield* SqlClient.SqlClient;
-        const phone = yield* device(lena, `time-${removedOn}-${sentOn}`);
+        const phone = yield* device(lena, `time-${removedOn}`);
         const { hash, ct } = yield* photo(name);
         yield* Blobs.put(lena.account, hash, ct);
         yield* phone.write("a", [hash]);
-        // The test clock stands still, so an upload long ago is one whose mark is.
-        yield* Blobs.collect(day(sentOn));
         yield* phone.write("a", [], day(removedOn));
 
         expect(yield* downloads(lena.account, hash)).toBe(false);
@@ -448,9 +473,11 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         `;
         yield* Blobs.named([there.hash]);
 
+        // Later than its day, as when a restore brought the notebook back.
+        yield* TestClock.adjust("1 hour");
         yield* sql.withTransaction(
           Effect.andThen(
-            Blobs.leave([lena.notebook]),
+            Blobs.leave([lena.notebook], day(0)),
             sql`delete from sync_row where space_id = ${lena.notebook}`,
           ),
         );

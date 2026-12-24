@@ -173,10 +173,26 @@ interface Fingerprint {
 }
 
 /**
+ * The command without its rows' blobs. A release from before blobs drops the lists, so a command it
+ * took and one it sees again must read the same. The ciphertexts still tell two commands apart.
+ */
+const unlisted = (command: Command.Any): Command.Any =>
+  command._tag === "Mutate"
+    ? command
+    : {
+        ...command,
+        writes: command.writes.map((write) => ({
+          ...write,
+          envelope: SealedRow.Envelope.make(Struct.omit(write.envelope, ["blobs"])),
+        })),
+      };
+
+/**
  * A command's size and SHA-256 as JSON, keys sorted where it can be stored, so a command sent again
  * matches however the device ordered its keys.
  */
-const fingerprint = Effect.fn("Push.fingerprint")(function* (command: Command.Any) {
+const fingerprint = Effect.fn("Push.fingerprint")(function* (sent: Command.Any) {
+  const command = unlisted(sent);
   const canonical = CanonicalJson.encode(yield* encodeCommandJson(command));
   const text = Result.isSuccess(canonical) ? canonical.success : yield* encodeCommand(command);
   const bytes = utf8.encode(text);

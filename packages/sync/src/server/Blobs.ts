@@ -191,6 +191,12 @@ export const missing = Effect.fn("Blobs.missing")(function* (
   );
 });
 
+/** A time an operator or a device gave, as Postgres takes it: never later than now, nor before 1970. */
+const past = (at: DateTime.Utc) =>
+  Effect.map(DateTime.now, (now) =>
+    DateTime.toDateUtc(DateTime.max(DateTime.makeUnsafe(0), DateTime.min(at, now))),
+  );
+
 /** Notes that a row names the blobs now. The caller holds their locks. */
 export const named = Effect.fn("Blobs.named")(function* (hashes: ReadonlyArray<string>) {
   const sql = yield* SqlClient.SqlClient;
@@ -215,11 +221,9 @@ export const dropped = Effect.fn("Blobs.dropped")(function* (
   const sql = yield* SqlClient.SqlClient;
 
   if (hashes.length === 0) return;
-  const now = yield* DateTime.now;
-  const since = DateTime.max(DateTime.makeUnsafe(0), DateTime.min(at, now));
 
   yield* sql`
-    update blob b set unreferenced_since = ${DateTime.toDateUtc(since)}
+    update blob b set unreferenced_since = ${yield* past(at)}
     where b.hash = any(${hashes}::text[])
       and not exists (select 1 from sync_row r where ${names(sql, sql`b.hash`)})
   `;
@@ -227,14 +231,16 @@ export const dropped = Effect.fn("Blobs.dropped")(function* (
 
 /**
  * Before the caller deletes `spaces`, in its transaction: the blobs only their rows name lose the
- * account that uploaded them at once, and go `keptDays` from now.
+ * account that uploaded them at once, and go `keptDays` after `at`, the day the spaces end.
  */
-export const leave = Effect.fn("Blobs.leave")(function* (spaces: ReadonlyArray<string>) {
+export const leave = Effect.fn("Blobs.leave")(function* (
+  spaces: ReadonlyArray<string>,
+  at: DateTime.Utc,
+) {
   const sql = yield* SqlClient.SqlClient;
-  const now = DateTime.toDateUtc(yield* DateTime.now);
 
   yield* sql`
-    update blob b set unreferenced_since = ${now}, account_id = null
+    update blob b set unreferenced_since = ${yield* past(at)}, account_id = null
     where b.hash in (
         select jsonb_array_elements_text(r.envelope -> 'blobs') from sync_row r
         where r.space_id = any(${spaces}::text[]) and r.ct is not null
@@ -252,6 +258,20 @@ export const forget = Effect.fn("Blobs.forget")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`update blob set account_id = null where account_id = ${account}`;
+});
+
+/**
+ * Clears the account from the blobs no row names, in the transaction that ends its part at a school:
+ * nothing says any more which space a removed photo was in. A command that still waits for such an
+ * upload has its device upload it again.
+ */
+export const forgetUnnamed = Effect.fn("Blobs.forgetUnnamed")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`
+    update blob set account_id = null
+    where account_id = ${account} and unreferenced_since is not null
+  `;
 });
 
 /**

@@ -60,7 +60,7 @@ export const run = Effect.fn("InstructedDeletion.run")(function* (
     values (${instruction.reference}, ${school}, ${instruction.by})
   `;
 
-  const deleted = yield* Deletion.atSchool(account, school, record);
+  const deleted = yield* Deletion.atSchool(account, school, { also: record });
 
   if (Option.isNone(deleted)) {
     return yield* AccountLookup.UnknownAccount.make({ account: Option.some(account) });

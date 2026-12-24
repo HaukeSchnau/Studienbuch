@@ -179,13 +179,23 @@ describe("Transfers", () => {
       yield* transfers.ask(shown.hash);
       yield* TestClock.adjust(0);
       assert.deepStrictEqual([yield* holds(shown.hash), yield* holds(other.hash)], [true, false]);
+
+      // A command that keeps the photo has nothing to upload.
+      const sql = yield* SqlClient.SqlClient;
+      const data = `{"attachments":${named(shown.hash)}}`;
+
+      yield* sql`
+        insert into sync_outbox (mutation_id, name, version, args, at, mode, writes)
+        values (1, 'note.rename', 1, '{}', 0, 'Seal', json_array(json_object('data', ${data})))
+      `;
+      assert.isTrue(Option.isNone(yield* BlobCache.nextUpload));
     }).pipe(Effect.scoped, Effect.provide(provided)),
   );
 
   it.effect.each(Devices.drivers)("keeps a photo's bytes in %s as they came", (driver) =>
     Effect.gen(function* () {
       const { hash, key, ct } = yield* photo("board");
-      yield* BlobCache.store(hash, ct);
+      yield* BlobCache.keep({ hash, ct }, "downloaded");
       const kept = yield* Effect.flatMap(BlobCache.read(hash), Effect.fromOption);
 
       assert.deepStrictEqual(yield* SealedBlob.open(key, kept), new TextEncoder().encode("board"));

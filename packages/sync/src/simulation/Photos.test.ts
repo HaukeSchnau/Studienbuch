@@ -4,13 +4,13 @@
  */
 import { PgliteClient } from "@effect/sql-pglite";
 import { describe, expect, layer } from "@effect/vitest";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { SyncClient } from "../client/SyncClient.ts";
+import type { Attachments } from "../definition/Attachments.ts";
 import { Blobs } from "../server/Blobs.ts";
 import { Listener } from "../server/Listener.ts";
 import { MemoryBucket } from "../testing/MemoryBucket.ts";
@@ -35,22 +35,14 @@ const phones = Effect.gen(function* () {
 
   if (a === undefined || b === undefined) return yield* Effect.die("Lena has two phones");
 
-  /** Lets time pass once the server answered, until `done` holds or 40 seconds went by. */
-  const until = Effect.fnUntraced(function* (done: Effect.Effect<boolean>) {
-    for (let tick = 0; tick < 400; tick++) {
+  /** Lets time pass once the server answered until `read` is `expected`, for up to 90 seconds. */
+  const settles = Effect.fnUntraced(function* <A>(read: Effect.Effect<A>, expected: A) {
+    for (let tick = 0; tick < 900 && !Equal.equals(yield* read, expected); tick++) {
       yield* world.quiet;
       yield* TestClock.adjust("100 millis");
-
-      if (yield* done) return;
     }
-  });
 
-  /** Lets both phones work until they have nothing left to do. */
-  const work = Effect.gen(function* () {
-    // A write waits 100 ms and a poke up to 2 s before their round starts.
-    for (let tick = 0; tick < 30; tick++) yield* until(Effect.succeed(true));
-
-    yield* until(Effect.zipWith(a.idle, b.idle, (one, other) => one && other));
+    expect(yield* read).toEqual(expected);
   });
 
   const on = <A, E>(
@@ -72,18 +64,42 @@ const phones = Effect.gen(function* () {
       ),
     );
 
+  /** Both phones' notes, once nothing waits to be sent or loaded. */
+  const both = Effect.all([note(a), note(b), a.idle, b.idle], { concurrency: 1 }).pipe(
+    Effect.map(([one, other, ...idle]) => (idle.every(Boolean) ? [...one, ...other] : ["busy"])),
+  );
+
   const refused = (phone: World.Device) => Effect.orDie(phone.sql(SyncClient.refusals.run()));
 
-  yield* work;
+  const file = (phone: World.Device, ref: Attachments.Ref) =>
+    Effect.map(
+      on(phone, (sync) => sync.file(ref)),
+      ({ _tag }) => _tag,
+    );
+
+  // The course the notes are for comes with the first pull.
+  yield* settles(
+    a.sql(
+      Effect.flatMap(SqlClient.SqlClient, (sql) =>
+        Effect.map(
+          Effect.orDie(sql`
+            select 1 from sync_row_view where tbl = ${Planner.Offer.name} and id = 'course-de'
+          `),
+          (rows) => rows.length,
+        ),
+      ),
+    ),
+    1,
+  );
   yield* on(a, (sync) =>
     sync.mutate(Planner.choose, { notebook, school: World.school, courses: ["course-de"] }),
   );
   yield* on(a, (sync) =>
     sync.mutate(Planner.add, { notebook, id, course: "course-de", title: "one" }),
   );
-  yield* work;
+  yield* settles(both, ["one 0", "one 0"]);
 
-  return { world, a, b, work, until, on, note, refused };
+  return { world, a, b, settles, on, note, both, refused, file };
 });
 
 const later = Layer.fresh(TestClock.layer());
@@ -94,7 +110,7 @@ describe("Photos", () => {
       "a full quota refuses the photo alone, and a new try goes through once there is room",
       () =>
         Effect.gen(function* () {
-          const { world, a, b, work, on, note, refused } = yield* phones;
+          const { world, a, b, settles, on, note, both, refused } = yield* phones;
 
           const quota = (bytes: number) =>
             world.server(
@@ -115,7 +131,7 @@ describe("Photos", () => {
           );
           yield* on(a, (sync) => sync.mutate(Planner.rename, { notebook, id, title: "two" }));
           expect(yield* note(a)).toEqual(["two 1"]);
-          yield* work;
+          yield* settles(both, ["two 0", "two 0"]);
 
           const [refusal, ...others] = yield* refused(a);
 
@@ -124,19 +140,13 @@ describe("Photos", () => {
             "SyncClient.BlobQuotaFull",
             0,
           ]);
-          expect([yield* note(a), yield* note(b)]).toEqual([["two 0"], ["two 0"]]);
 
           yield* quota(0);
 
           if (refusal === undefined) return;
           yield* on(a, (sync) => sync.redo(refusal));
-          yield* work;
-
-          expect([yield* note(a), yield* note(b), yield* refused(a)]).toEqual([
-            ["two 1"],
-            ["two 1"],
-            [],
-          ]);
+          yield* settles(both, ["two 1", "two 1"]);
+          expect(yield* refused(a)).toEqual([]);
           expect(yield* on(b, (sync) => sync.file(ref))).toEqual(
             SyncClient.File.Here({ bytes: new TextEncoder().encode("the board") }),
           );
@@ -145,7 +155,7 @@ describe("Photos", () => {
 
     it.effect("a photo shows from its command on, and the other phone says it is coming", () =>
       Effect.gen(function* () {
-        const { world, a, b, work, until, on } = yield* phones;
+        const { world, a, b, settles, on, both, file } = yield* phones;
         const bucket = yield* world.server(MemoryBucket.Service);
         yield* a.faults.setOffline(true);
         const { sealed, ref } = yield* world.photograph("worksheet");
@@ -154,12 +164,11 @@ describe("Photos", () => {
           sync.mutate(Planner.attach, { notebook, id, photo: ref }, { blobs: [sealed] }),
         );
         yield* a.crash;
-        expect((yield* on(a, (sync) => sync.file(ref)))._tag).toBe("Here");
-        expect((yield* on(b, (sync) => sync.file(ref)))._tag).toBe("Coming");
+        expect([yield* file(a, ref), yield* file(b, ref)]).toEqual(["Here", "Coming"]);
 
         yield* a.faults.setOffline(false);
-        yield* work;
-        expect((yield* on(b, (sync) => sync.file(ref)))._tag).toBe("Here");
+        yield* settles(both, ["one 1", "one 1"]);
+        expect(yield* file(b, ref)).toBe("Here");
 
         // A photo whose object the bucket lost: b has it no more, and says so.
         yield* b.sql(
@@ -167,14 +176,8 @@ describe("Photos", () => {
         );
         bucket.objects.delete(sealed.hash);
 
-        const state = Effect.map(
-          on(b, (sync) => sync.file(ref)),
-          ({ _tag }) => _tag,
-        );
-
-        expect(yield* state).toBe("Coming");
-        yield* until(Effect.map(state, (tag) => tag !== "Coming"));
-        expect(yield* state).toBe("Missing");
+        expect(yield* file(b, ref)).toBe("Coming");
+        yield* settles(file(b, ref), "Missing");
       }).pipe(Effect.scoped, Effect.provide(later)),
     );
 
@@ -182,7 +185,7 @@ describe("Photos", () => {
       "a command whose photo no device holds any more is refused, and nothing waits behind it",
       () =>
         Effect.gen(function* () {
-          const { world, a, b, work, on, note, refused } = yield* phones;
+          const { world, a, settles, on, both, refused } = yield* phones;
           yield* a.faults.setOffline(true);
           const { sealed, ref } = yield* world.photograph("lost");
 
@@ -194,12 +197,11 @@ describe("Photos", () => {
             Effect.flatMap(SqlClient.SqlClient, (sql) => Effect.orDie(sql`delete from sync_blob`)),
           );
           yield* a.faults.setOffline(false);
-          yield* work;
+          yield* settles(both, ["two 0", "two 0"]);
 
           expect((yield* refused(a)).map(({ reason }) => reason._tag)).toEqual([
             "SyncClient.BlobLost",
           ]);
-          expect([yield* note(a), yield* note(b)]).toEqual([["two 0"], ["two 0"]]);
         }).pipe(Effect.scoped, Effect.provide(later)),
     );
 
@@ -217,34 +219,6 @@ describe("Photos", () => {
         expect([exit._tag, yield* note(a)]).toEqual(["Failure", ["one 0"]]);
         expect((yield* on(a, (sync) => sync.status.get)).waiting).toBe(0);
       }).pipe(Effect.scoped, Effect.provide(later)),
-    );
-
-    it.effect(
-      "a photo removed by a phone that was offline for a month leaves the bucket next day",
-      () =>
-        Effect.gen(function* () {
-          const { world, a, work, on } = yield* phones;
-          const bucket = yield* world.server(MemoryBucket.Service);
-          const { sealed, ref } = yield* world.photograph("private");
-
-          yield* on(a, (sync) =>
-            sync.mutate(Planner.attach, { notebook, id, photo: ref }, { blobs: [sealed] }),
-          );
-          yield* work;
-          yield* a.faults.setOffline(true);
-          yield* on(a, (sync) => sync.mutate(Planner.detach, { notebook, id, blob: ref.blob }));
-          const removed = yield* DateTime.now;
-          yield* a.faults.setOffline(false);
-          yield* work;
-
-          const day = (days: number) =>
-            world.server(Blobs.collect(DateTime.add(removed, { days }))).pipe(Effect.orDie);
-
-          yield* day(31);
-          expect(bucket.objects.has(ref.blob)).toBe(true);
-          expect(yield* day(32)).toEqual(Option.some({ adopted: 0, deleted: 1 }));
-          expect(bucket.objects.has(ref.blob)).toBe(false);
-        }).pipe(Effect.scoped, Effect.provide(later)),
     );
   });
 });

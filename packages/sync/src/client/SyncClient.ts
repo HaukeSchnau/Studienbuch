@@ -631,7 +631,7 @@ export const make = Effect.fnUntraced(function* (
     const ran = yield* Effect.forEach(commands, run, { concurrency: 1 });
 
     if (blobs.length > 0) {
-      yield* BlobCache.keep(blobs);
+      for (const blob of blobs) yield* BlobCache.keep(blob, "made");
       tables.add(keys.blobs);
     }
 

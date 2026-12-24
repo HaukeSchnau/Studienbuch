@@ -31,24 +31,15 @@ const waiting = (sql: SqlClient.SqlClient) => sql`
   from sync_outbox as outbox, json_each(outbox.writes) as draft, ${files(sql, "draft")}
 `;
 
-/** Keeps blobs the device made, which it still has to upload. */
-export const keep = Effect.fnUntraced(function* (blobs: ReadonlyArray<SealedBlob.Sealed>) {
-  const sql = yield* SqlClient.SqlClient;
-
-  for (const { hash, ct } of blobs) {
-    yield* sql`
-      insert into sync_blob (hash, ct, uploaded) values (${hash}, ${ct}, 0)
-      on conflict (hash) do nothing
-    `;
-  }
-});
-
-/** Keeps a download. */
-export const store = Effect.fnUntraced(function* (hash: string, ct: Uint8Array) {
+/** Keeps a blob: one the device made, which it still has to upload, or one it downloaded. */
+export const keep = Effect.fnUntraced(function* (
+  { hash, ct }: Pick<SealedBlob.Sealed, "hash" | "ct">,
+  from: "made" | "downloaded",
+) {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`
-    insert into sync_blob (hash, ct, uploaded) values (${hash}, ${ct}, 1)
+    insert into sync_blob (hash, ct, uploaded) values (${hash}, ${ct}, ${from === "made" ? 0 : 1})
     on conflict (hash) do nothing
   `;
 });

@@ -70,7 +70,7 @@ export const make = Effect.fnUntraced(function* (device: Device) {
 
     // Bytes that aren't the blob would never open, so they count as none.
     if (Option.isSome(ct) && (yield* SealedBlob.hashOf(ct.value)) === hash) {
-      yield* BlobCache.store(hash, ct.value);
+      yield* BlobCache.keep({ hash, ct: ct.value }, "downloaded");
     } else {
       yield* Effect.logWarning("The server has no blob a row names");
       missing.add(hash);
