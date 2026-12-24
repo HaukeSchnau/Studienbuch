@@ -43,8 +43,6 @@ export interface State {
   readonly shown: ReadonlyArray<Shown & { readonly key: string }>;
   /** The homework whose box was tapped on this list. */
   readonly mine: ReadonlySet<string>;
-  /** The row that follows the tapped one that left last, where a screen reader goes on. */
-  readonly next: string | undefined;
   readonly homework: ReadonlyArray<HomeworkItem.Source> | undefined;
   readonly today: CivilTime.PlainDate | undefined;
 }
@@ -53,28 +51,28 @@ export const initial = (scope: Scope): State => ({
   scope,
   shown: [],
   mine: new Set(),
-  next: undefined,
   homework: undefined,
   today: undefined,
 });
 
 /**
  * The homework as it is now, for the first time or after a change. `undefined` forgets all of it, as
- * when the notebook locks.
+ * when the notebook locks. Behind another screen, not `visible`, new lines are there without arriving,
+ * so nothing celebrates there.
  */
 export const read = (
   state: State,
   homework: ReadonlyArray<HomeworkItem.Source> | undefined,
   today: CivilTime.PlainDate,
+  visible = true,
 ): State =>
   homework === undefined
     ? initial(state.scope)
-    : lay({ ...state, homework, today }, state.homework === undefined);
+    : lay({ ...state, homework, today }, visible && state.homework !== undefined);
 
 /** The line of `key` has finished arriving or leaving. */
-export const settled = (state: State, key: string): State => {
-  const at = state.shown.findIndex((each) => each.key === key);
-  const line = state.shown[at];
+export const settled = (state: State, key: string, visible = true): State => {
+  const line = state.shown.find((each) => each.key === key);
 
   if (line === undefined) return state;
 
@@ -84,25 +82,22 @@ export const settled = (state: State, key: string): State => {
         ...state,
         shown: state.shown.map((each) => (each === line ? { ...each, motion: "none" } : each)),
       },
-      false,
+      visible,
     );
   }
 
-  const isRow = (each: Shown) => each.line._tag === "Row" && each.motion !== "leaves";
-  const above = state.shown.slice(0, at);
-  const below = state.shown.slice(at + 1);
-  const tapped = line.line._tag === "Row" && state.mine.has(line.line.source.id);
-
-  return lay(
-    {
-      ...state,
-      shown: [...above, ...below],
-      next: tapped ? (below.find(isRow) ?? above.findLast(isRow))?.key : state.next,
-    },
-    false,
-    key,
-  );
+  return lay({ ...state, shown: state.shown.filter((each) => each !== line) }, visible, key);
 };
+
+/**
+ * The lines with a screen reader on. A ticked row keeps its place, and the reader stays on its box,
+ * where a second tap takes the tick back. The rows leave with the last open homework, or once the
+ * student leaves the screen.
+ */
+export const held = ({ shown, homework }: State): State["shown"] =>
+  homework?.some(({ doneOn }) => doneOn === undefined) === true
+    ? shown.map((each) => (each.motion === "leaves" ? { ...each, motion: "none" as const } : each))
+    : shown;
 
 /** The student taps the box of `id` on this list. */
 export const tapped = (state: State, id: string): State => ({
@@ -112,9 +107,10 @@ export const tapped = (state: State, id: string): State => ({
 
 /**
  * Lays the lines out again. A row whose homework changed sides since it was shown leaves from its old
- * place, and its new one waits until it has left. `left` is the line that just did.
+ * place, and its new one waits until it has left. `left` is the line that just did. A new line only
+ * `arrives` in a list that the student sees and that was there before.
  */
-const lay = (state: State, first: boolean, left?: string): State => {
+const lay = (state: State, arrives: boolean, left?: string): State => {
   const { homework, today, scope, shown } = state;
 
   if (homework === undefined || today === undefined) return state;
@@ -159,10 +155,11 @@ const lay = (state: State, first: boolean, left?: string): State => {
     return {
       key,
       line,
-      motion: first
-        ? ("none" as const)
-        : known === undefined
-          ? ("arrives" as const)
+      motion:
+        known === undefined
+          ? arrives
+            ? ("arrives" as const)
+            : ("none" as const)
           : known.motion === "leaves"
             ? ("none" as const)
             : known.motion,

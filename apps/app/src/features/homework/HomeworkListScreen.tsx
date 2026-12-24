@@ -15,6 +15,7 @@ import { useIsFocused, useRouter } from "expo-router";
 import { FlatList, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { heroTop } from "../../ui/HeroScreen.tsx";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
@@ -65,16 +66,18 @@ function Page({
   const { width } = useWindowDimensions();
   const onFeel = useHaptics();
   const visible = useIsFocused();
+  const reader = useAtomValue(screenReaderOn);
   const evening = useAtomValue(HomeworkState.evening(accountId));
   const onToggle = useToggle(accountId);
 
-  const { lines, next, layer, onTick, onPass } = useHomeworkList({
+  const { lines, layer, onTick, onPass } = useHomeworkList({
     homework: HomeworkState.known(screen),
     today,
     scope: "all",
     onToggle,
     onFeel,
     visible,
+    reader,
   });
 
   const kept = useKeptRows(lines, ({ line }, key) => line._tag === "Row" && line.source.id === key);
@@ -143,7 +146,6 @@ function Page({
               today={today}
               headed
               evening={evening}
-              next={key === next}
               onTick={onTick}
               onPass={onPass}
               onOpen={onOpen}

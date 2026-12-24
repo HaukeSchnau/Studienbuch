@@ -93,7 +93,6 @@
     "./useLargeText": "./src/useLargeText.ts",
     "./useLayout": "./src/useLayout.ts",
     "./useLingeringOrder": "./src/useLingeringOrder.ts",
-    "./useReaderFocus": "./src/useReaderFocus.ts",
     "./useReducedMotion": {
       "react-native": "./src/useReducedMotion.ts",
       "default": "./src/useReducedMotion.web.ts"

@@ -25,15 +25,18 @@ export function HomeworkUndo({ accountId }: { readonly accountId: string }) {
   const undoable = useAtomValue(HomeworkState.undoable(accountId));
   const toggle = useAtomSet(HomeworkState.setDone(accountId));
 
-  // A locked notebook takes no change.
-  const readable = Option.exists(
-    useAtomValue(HomeworkState.screen(accountId)),
-    (screen) => screen.readable,
+  // A locked notebook takes no change, and another device may have deleted or opened it meanwhile.
+  const homework = Option.getOrUndefined(
+    Option.map(useAtomValue(HomeworkState.screen(accountId)), HomeworkState.known),
   );
 
   // The Übersicht stays mounted under homework's page, and both offer it.
   const focused = useIsFocused();
-  const shown = focused && readable ? undoable : Option.none();
+
+  const shown = Option.filter(
+    undoable,
+    ({ id }) => focused && homework?.find((each) => each.id === id)?.doneOn !== undefined,
+  );
 
   // iOS knows no live region.
   useAnnounceStatus(Option.isSome(shown) ? "Rückgängig" : undefined);

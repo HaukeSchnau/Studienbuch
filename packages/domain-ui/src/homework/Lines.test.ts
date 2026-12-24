@@ -82,18 +82,27 @@ describe("Lines", () => {
     expect(shown(read(locked, math))).toEqual(["open math"]);
   });
 
-  it("sends a screen reader on to the row after the one that left, or before it at the end", () => {
-    const tick = (state: Lines.State, id: string, ...sources: ReadonlyArray<HomeworkItem.Source>) =>
-      Lines.settled(read(Lines.tapped(state, id), ...sources), `open ${id}`);
+  it("keeps a ticked row in place for a screen reader until the last open one is done", () => {
+    const held = (state: Lines.State) => shown({ ...state, shown: Lines.held(state) });
+    const ticked = read(list("all", bio, math), done(bio), math);
 
-    const first = tick(list("open", bio, math, german), "bio", done(bio), math, german);
-    const last = tick(first, "german", done(bio), math, done(german));
+    expect(held(ticked)).toEqual(["Heute", "open bio", "Diese Woche", "open math"]);
+    expect(held(read(ticked, done(bio), done(math)))).toEqual([
+      "-Heute",
+      "-open bio",
+      "-Diese Woche",
+      "-open math",
+    ]);
+  });
 
-    expect([first.next, last.next]).toEqual(["open math", "open math"]);
-    // Another device ticked it, so nobody stood there.
-    expect(Lines.settled(read(list("open", bio, math), done(bio), math), "open bio").next).toBe(
-      undefined,
-    );
+  it("lets nothing arrive behind another screen", () => {
+    const ticked = read(list("open", bio), done(bio));
+
+    expect(shown(Lines.settled(ticked, "open bio", false))).toEqual(["AllDone"]);
+    expect(shown(Lines.read(list("open", bio), [bio, math], today, false))).toEqual([
+      "open bio",
+      "open math",
+    ]);
   });
 
   it("drops a deleted homework at once", () => {

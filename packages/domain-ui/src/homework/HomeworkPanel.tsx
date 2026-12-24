@@ -37,6 +37,8 @@ export interface HomeworkPanelProps {
   readonly onFeel: Feel;
   /** Whether the panel's screen is the one in front (`useHomeworkList`). */
   readonly visible: boolean;
+  /** Whether a screen reader is on (`useHomeworkList`). */
+  readonly reader: boolean;
   /** Opens a homework's page. */
   readonly onOpen: (id: string) => void;
   /** The title: homework's own page. */
@@ -59,6 +61,7 @@ export function HomeworkPanel({
   onToggle,
   onFeel,
   visible,
+  reader,
   onOpen,
   onAll,
   onAdd,
@@ -69,13 +72,14 @@ export function HomeworkPanel({
   // Beside another part, as on a wide screen, the panel is narrower than the window.
   const { layout, onLayout } = useLayout();
 
-  const { lines, next, layer, onTick, onPass } = useHomeworkList({
+  const { lines, layer, onTick, onPass } = useHomeworkList({
     homework: locked ? undefined : homework,
     today,
     scope: "open",
     onToggle,
     onFeel,
     visible,
+    reader,
   });
 
   // A late Abitur year holds over a hundred open homework.
@@ -130,7 +134,6 @@ export function HomeworkPanel({
                 today={today}
                 headed={false}
                 evening={evening}
-                next={key === next}
                 onTick={onTick}
                 onPass={onPass}
                 onOpen={onOpen}

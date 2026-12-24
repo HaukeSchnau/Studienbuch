@@ -9,7 +9,6 @@ import { TickBox } from "@stu/ui/TickBox";
 import { Tokens } from "@stu/ui/Tokens";
 import { useChanged } from "@stu/ui/useChanged";
 import { useKeptFocus } from "@stu/ui/useKeptFocus";
-import { useReaderFocus } from "@stu/ui/useReaderFocus";
 import type { CivilTime } from "@stu/core";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
@@ -27,8 +26,6 @@ export interface TickRowProps {
   readonly group: HomeworkItem.Group;
   /** Whether that heading stands above it, as on homework's own page. */
   readonly headed: boolean;
-  /** A screen reader goes on at its box, since the row it stood on has left. */
-  readonly next: boolean;
   /** Its box was tapped, or the row swiped, with the box to throw confetti from. */
   readonly onTick: (item: HomeworkItem.Item, from: From) => void;
   /** A swipe passed the point that counts, or went back before it. */
@@ -42,19 +39,9 @@ export interface TickRowProps {
  * to the right marks it done: the tick and the line draw themselves and the sticker hops. A tap on
  * the rest opens the homework. The box of a done one opens it again.
  */
-export function TickRow({
-  source,
-  today,
-  group,
-  headed,
-  next,
-  onTick,
-  onPass,
-  onOpen,
-}: TickRowProps) {
+export function TickRow({ source, today, group, headed, onTick, onPass, onOpen }: TickRowProps) {
   const { color } = Theme.useTheme();
   const { control, item: row } = useKeptFocus(source.id);
-  useReaderFocus(control.ref, next);
 
   const { fontScale } = useWindowDimensions();
   // By the text alone, as a narrow screen still has room beside the sticker.
@@ -132,13 +119,14 @@ export function TickRow({
       style={{ backgroundColor: color.panel }}
     >
       <View ref={row} style={[styles.row, large ? styles.lines : null]}>
-        <View style={styles.lead}>
+        <View style={large ? styles.lead : styles.tall}>
           <TickBox
             checked={item.done}
             onChange={tick}
             label={`${item.subject}: ${item.title}`}
             color={white}
             size={box}
+            fills={!large}
             kept={control}
           />
           {large ? sticker : null}
@@ -189,6 +177,8 @@ const styles = StyleSheet.create({
     gap: Tokens.space.xs,
     paddingVertical: Tokens.space.md,
   },
+  // VoiceOver reads by where things start, so the box starts no lower than a title of two lines.
+  tall: { flexDirection: "row", alignSelf: "stretch" },
   lead: { flexDirection: "row", alignItems: "center", gap: Tokens.space.md, height: art },
   open: {
     flex: 1,

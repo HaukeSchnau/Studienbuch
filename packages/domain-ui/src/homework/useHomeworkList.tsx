@@ -21,8 +21,10 @@ export interface HomeworkListInput {
   /** Marks a homework done, or opens it again. */
   readonly onToggle: (id: string, done: boolean) => void;
   readonly onFeel: Feel;
-  /** Whether the list's screen is the one in front, so nothing celebrates behind another. */
+  /** Whether the list's screen is the one in front (`Lines.read`). */
   readonly visible?: boolean;
+  /** Whether a screen reader is on (`Lines.held`). */
+  readonly reader?: boolean;
 }
 
 /** The view a moment is thrown from. */
@@ -42,21 +44,28 @@ export function useHomeworkList({
   onToggle,
   onFeel,
   visible = true,
+  reader = false,
 }: HomeworkListInput) {
   const [state, setState] = useState(() => Lines.initial(scope));
   const { burst, layer } = useConfetti();
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
   if (state.homework !== homework || (homework !== undefined && state.today !== today)) {
-    setState(Lines.read(state, homework, today));
+    setState(Lines.read(state, homework, today, visible));
   }
+
+  const lines = reader && visible ? Lines.held(state) : state.shown;
+
+  const settle = useStableCallback((key: string) =>
+    setState((now) => Lines.settled(now, key, visible)),
+  );
 
   // One timer per line that moves. A line that turns back, as after an undo, loses its own.
   useEffect(() => {
     const running = timers.current;
 
     const moving = new Map<string, { readonly key: string; readonly takes: number }>(
-      state.shown.flatMap(({ key, motion }) =>
+      lines.flatMap(({ key, motion }) =>
         motion === "none"
           ? []
           : [[`${motion} ${key}`, { key, takes: foldTime + stays(key, motion) }]],
@@ -77,11 +86,11 @@ export function useHomeworkList({
         name,
         setTimeout(() => {
           running.delete(name);
-          setState((now) => Lines.settled(now, key));
+          settle(key);
         }, takes),
       );
     }
-  }, [state.shown]);
+  }, [lines, settle]);
 
   useEffect(() => {
     const running = timers.current;
@@ -107,8 +116,6 @@ export function useHomeworkList({
   });
 
   const celebrate = useStableCallback(() => {
-    if (!visible) return;
-
     onFeel("firm");
     burst(undefined, {
       colors: [...paper, Sticker.color.blueLight, Sticker.color.coral],
@@ -117,7 +124,7 @@ export function useHomeworkList({
     });
   });
 
-  const allDone = state.shown.some(
+  const allDone = lines.some(
     ({ line, motion }) => line._tag === "AllDone" && line.mine && motion === "arrives",
   );
 
@@ -127,7 +134,7 @@ export function useHomeworkList({
 
   const onPass = useStableCallback((past: boolean) => onFeel(past ? "firm" : "tick"));
 
-  return { lines: state.shown, next: state.next, layer, onTick, onPass };
+  return { lines, layer, onTick, onPass };
 }
 
 /** Milliseconds a line takes to close or open. */
