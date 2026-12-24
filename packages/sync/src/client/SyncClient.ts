@@ -84,7 +84,6 @@ export type MutateError<E> =
 
 /** One command of a `mutateAll`, made by {@link call}. */
 export interface Call<out E extends { readonly _tag: string }> {
-  readonly mutator: Sync.AnyMutator;
   readonly bind: Effect.Effect<Bound<E>, Refusal.InvalidArgs>;
 }
 
@@ -109,7 +108,6 @@ export const call = <
   mutator: Sync.Mutator<string, Args, E, Writes>,
   args: Args,
 ): Call<E> => ({
-  mutator,
   bind: Schema.encodeEffect(mutator.args)(args).pipe(
     // Replays and the server run the command on its stored arguments, so this first run does too.
     Effect.flatMap((encoded) =>
@@ -944,10 +942,12 @@ export const make = Effect.fnUntraced(function* (
     );
 
   /** A call's command, whose mutator must be the definition's. */
-  const bound = <E extends { readonly _tag: string }>({ mutator, bind }: Call<E>) =>
-    definition.byName.mutators[mutator.mode].get(mutator.name) === mutator
-      ? bind
-      : Effect.die(`${mutator.name} isn't a mutator of the engine's definition`);
+  const bound = <E extends { readonly _tag: string }>({ bind }: Call<E>) =>
+    Effect.tap(bind, ({ mutator }) =>
+      definition.byName.mutators[mutator.mode].get(mutator.name) === mutator
+        ? Effect.void
+        : Effect.die(`${mutator.name} isn't a mutator of the engine's definition`),
+    );
 
   const mutate = Effect.fn("SyncClient.mutate")(function* <
     Args,
