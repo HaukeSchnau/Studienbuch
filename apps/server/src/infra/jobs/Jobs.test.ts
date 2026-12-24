@@ -45,7 +45,7 @@ describe("Jobs.enabled", () => {
 
 describe.skipIf(Postgres18.socket === null)("Jobs.layer", () => {
   layer(Layer.merge(Postgres18.database(Postgres18.socket ?? ""), BunCrypto.layer))((it) => {
-    it.effect("starts each slot once, also when the database stalls during a run", () =>
+    it.effect("starts each slot once, also when the database stalls or cannot record a run", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const starts: Array<string> = [];
@@ -59,6 +59,8 @@ describe.skipIf(Postgres18.socket === null)("Jobs.layer", () => {
             starts.push(DateTime.formatIso(yield* ClusterCron.CurrentScheduledTime));
             yield* Deferred.succeed(running, undefined);
             yield* Deferred.await(finish);
+            // This database has no `job_run` table, so no run can be recorded.
+            yield* Jobs.recordRun("expiry");
           }),
         });
 
