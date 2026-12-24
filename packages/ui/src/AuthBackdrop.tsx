@@ -4,6 +4,7 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { Blobs } from "./Blobs.ts";
 import { Drift } from "./Drift.tsx";
 import { Theme } from "./Theme.ts";
+import { Tokens } from "./Tokens.ts";
 import { Vector } from "./Vector.tsx";
 
 // Where the old web's AuthShell put them, below and from its `sm` breakpoint.
@@ -65,7 +66,7 @@ function Blob({
 const styles = StyleSheet.create({
   canvas: { flex: 1 },
   blobs: { ...StyleSheet.absoluteFill, overflow: "hidden", pointerEvents: "none" },
-  blob: { position: "absolute", opacity: 0.45, pointerEvents: "none" },
+  blob: { position: "absolute", opacity: Tokens.blobOpacity, pointerEvents: "none" },
   fill: { flex: 1 },
   green: { left: -96, top: "10%", width: 240, height: 384 },
   greenWide: { left: -112, width: 352, height: 544 },

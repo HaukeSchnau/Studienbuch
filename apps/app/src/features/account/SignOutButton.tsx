@@ -104,7 +104,7 @@ function SignOut({
     <>
       {corner ? (
         <>
-          <Link variant="subhead" {...button} />
+          <Link variant="subhead" tone="ink" {...button} />
           {problem}
         </>
       ) : (

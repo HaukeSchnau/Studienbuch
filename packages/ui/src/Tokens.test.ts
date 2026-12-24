@@ -41,6 +41,10 @@ const over = (color: string, background: string) => {
   return `#${mix(r, 1)}${mix(g, 3)}${mix(b, 5)}`;
 };
 
+// `#RRGGBB` at an opacity, as `over` takes it.
+const faded = (hex: string, opacity: number) =>
+  `rgba(${[1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16)).join(", ")}, ${opacity})`;
+
 // Body text needs 4.5:1. Text of at least 24 px, or 19 px bold, needs 3:1, and so does the edge
 // that shows where a control is (WCAG 1.4.11).
 const body = 4.5;
@@ -53,6 +57,16 @@ const pairs = (palette: Tokens.Palette, scheme: Tokens.Scheme) =>
   [
     ["ink on canvas", palette.ink, palette.canvas, body],
     ["ink on surface", palette.ink, palette.surface, body],
+    // "Abmelden" in the first start's corner, which a blob drifts behind.
+    ...(["blobGreen", "blobBlue"] as const).map(
+      (blob) =>
+        [
+          `ink on ${blob}`,
+          palette.ink,
+          over(faded(palette[blob], Tokens.blobOpacity), palette.accentTint),
+          body,
+        ] as const,
+    ),
     ["inkSoft on canvas", palette.inkSoft, palette.canvas, body],
     ["inkSoft on surface", palette.inkSoft, palette.surface, body],
     ["accent on surface", palette.accent, palette.surface, body],

@@ -51,7 +51,7 @@ const light = {
   // Navy, the homework panel's colour on a card: the "Hausaufgabe offen" pill on a lesson.
   homework: "#203755",
   onHomework: "#FFFFFF",
-  // The decorative blobs, drawn at 45 % opacity. Landing page, onboarding and empty states only.
+  // The decorative blobs, drawn at `blobOpacity`. Landing page, onboarding and empty states only.
   blobGreen: "#6DB868",
   blobBlue: "#76A6E5",
   // The old web's grey pill field on a white card, and its error ring.
@@ -110,6 +110,8 @@ const dark = {
 } as const satisfies Palette;
 
 export const color = { light, dark } as const;
+
+export const blobOpacity = 0.45;
 
 export type Scheme = keyof typeof color;
 

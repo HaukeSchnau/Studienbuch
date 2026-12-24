@@ -16,8 +16,11 @@ declare module "react-native" {
 
 export interface LinkProps extends Omit<PressableProps, "children" | "style"> {
   readonly label: string;
-  /** "action" in the link blue leads somewhere; "danger" in red removes something, as "Abmelden". */
-  readonly tone?: "action" | "danger";
+  /**
+   * "action" in the link blue leads somewhere; "danger" in red removes something, as "Halbjahr
+   * entfernen"; "ink" stays readable on `AuthBackdrop`, whose blobs drift behind it.
+   */
+  readonly tone?: "action" | "danger" | "ink";
   /** A glyph before the label. */
   readonly icon?: IconName;
   /** While its action runs, such as sending a code again. */
@@ -41,7 +44,7 @@ export function Link({
   ...pressable
 }: LinkProps) {
   const { color } = Theme.useTheme();
-  const foreground = tone === "danger" ? color.danger : color.action;
+  const foreground = color[tone];
 
   return (
     <Pressable
