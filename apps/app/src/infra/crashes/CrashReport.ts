@@ -10,7 +10,7 @@ import { bundleFile } from "./bundle-file.ts";
 
 // What a report says of an error: its class and where it was thrown, and nothing the error was given
 // at run time. A message, a cause, a code, a function's name or a name set on the error can quote a
-// decrypted row (ADR 0052).
+// decrypted row (ADR 0053).
 
 export * as CrashReport from "./CrashReport.ts";
 

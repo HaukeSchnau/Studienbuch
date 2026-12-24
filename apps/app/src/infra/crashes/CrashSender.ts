@@ -14,7 +14,7 @@ import { Deadline } from "../api/Deadline.ts";
 import { AppLifecycle } from "../lifecycle/AppLifecycle.ts";
 import { CrashReports } from "./CrashReports.ts";
 
-// Sends the waiting reports to the server, without the account's token (ADR 0052). `index.ts`
+// Sends the waiting reports to the server, without the account's token (ADR 0053). `index.ts`
 // starts it beside React, so it also sends for an app that shows nothing.
 
 export * as CrashSender from "./CrashSender.ts";

@@ -1,6 +1,6 @@
 # Crash reports
 
-The app reports its own JavaScript crashes ([ADR 0052](../adr/0052-crash-reports-hold-no-text-and-name-no-account.md)). Each report is one `Crash.reported` span of beta's or a preview's server, and srv-1 keeps it for 7 days. `service.version` is the revision of the server that took the report.
+The app reports its own JavaScript crashes ([ADR 0053](../adr/0053-crash-reports-hold-no-text-and-name-no-account.md)). Each report is one `Crash.reported` span of beta's or a preview's server, and srv-1 keeps it for 7 days. `service.version` is the revision of the server that took the report.
 
 The crashes of the last day, most frequent first:
 

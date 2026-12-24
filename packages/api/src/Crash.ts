@@ -2,7 +2,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
 
-// What the app says about its own crashes (ADR 0052). Every field is one value of a list or matches
+// What the app says about its own crashes (ADR 0053). Every field is one value of a list or matches
 // a pattern, so no field can hold a sentence: no error message, content, id or address has a place
 // here. The device builds reports to this schema, and the server refuses a payload that breaks it.
 

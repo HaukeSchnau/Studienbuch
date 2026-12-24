@@ -1,5 +1,5 @@
 /**
- * The `Crash` RPC group: the app's crash reports, each written as one span (ADR 0052). They leave
+ * The `Crash` RPC group: the app's crash reports, each written as one span (ADR 0053). They leave
  * through `Telemetry` like every other span and go after 7 days with them. Anyone may send one, as
  * a crash can come before a sign-in and a report must not name its account, so a client address
  * has a ceiling, and the payload's schema leaves no field that text fits in.

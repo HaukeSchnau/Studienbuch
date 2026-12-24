@@ -9,7 +9,7 @@ import { crashStorage, holdsAtStart } from "./crash-storage.ts";
 import { CrashQueue } from "./CrashQueue.ts";
 import { CrashReport } from "./CrashReport.ts";
 
-// This device's crash reports (ADR 0052), from the catcher to the send. It works without the
+// This device's crash reports (ADR 0053), from the catcher to the send. It works without the
 // account, its database and React, any of which may be what crashed, and it is synchronous,
 // because React Native ends the app right after a fatal error.
 
