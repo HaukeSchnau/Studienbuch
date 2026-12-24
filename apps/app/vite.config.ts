@@ -77,6 +77,8 @@ export default defineConfig({
         extends: true,
         test: {
           name: "node",
+          // As the root's vite.config.ts, for a busy build machine.
+          testTimeout: process.env.CI === "true" ? 20_000 : 5_000,
           include: [
             "src/**/*.test.ts",
             "modules/**/*.test.ts",
