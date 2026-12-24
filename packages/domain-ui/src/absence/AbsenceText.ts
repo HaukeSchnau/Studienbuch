@@ -15,3 +15,11 @@ export const lessons = (count: number) => `${String(count)} ${count === 1 ? "Stu
 
 /** "an 1 Tag", "an 3 Tagen". */
 export const onDays = (count: number) => `an ${String(count)} ${count === 1 ? "Tag" : "Tagen"}`;
+
+/** Whether signatures are missing, for the Übersicht's card. */
+export const open = (count: number) =>
+  count === 0
+    ? "Alle Fehlzeiten sind entschuldigt."
+    : count === 1
+      ? "1 Fehlzeit ist noch nicht entschuldigt."
+      : `${String(count)} Fehlzeiten sind noch nicht entschuldigt.`;

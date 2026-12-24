@@ -35,6 +35,7 @@ const books = AbsenceBook.terms({
     ["ku-1", "Kunst"],
     ["bi-1", "Biologie"],
   ]),
+  ofAge: false,
   absences: [
     {
       id: "a",

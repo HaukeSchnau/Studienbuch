@@ -1,5 +1,5 @@
 import { Absence, CivilTime, type Term } from "@stu/core";
-import type { AbsenceLine } from "@stu/domain-ui/absence/AbsenceList";
+import type { AbsenceLine } from "@stu/domain-ui/absence/AbsenceFacts";
 import type { Counted } from "@stu/domain-ui/absence/AbsenceSummary";
 import type { Tx } from "@stu/sync";
 import * as Arr from "effect/Array";
@@ -26,6 +26,8 @@ export interface Source {
   /** The school's courses' names by id, such as "Mathematik". */
   readonly courses: ReadonlyMap<string, string>;
   readonly absences: ReadonlyArray<Stored>;
+  /** Volljährig, as the student states it: then no parent signs (`Absence.signers`). */
+  readonly ofAge: boolean;
 }
 
 /** One term the student chose courses for, with its absences. */
@@ -76,6 +78,7 @@ export const terms = (source: Source): ReadonlyArray<TermAbsences> =>
                 absences: absences.length,
                 days: Absence.days(absences),
                 lessons: absences.reduce((sum, absence) => sum + Absence.lessons(absence), 0),
+                open: absences.filter((absence) => !Absence.excused(absence, source.ofAge)).length,
               },
             },
           ];
@@ -83,7 +86,10 @@ export const terms = (source: Source): ReadonlyArray<TermAbsences> =>
     .sort((a, b) => CivilTime.order(a.dates.start, b.dates.start));
 
 /** An absence as the list shows it, its courses by name in the order of the alphabet. */
-export const line = (absence: Stored, courses: ReadonlyMap<string, string>): AbsenceLine => ({
+export const line = (
+  absence: Stored,
+  { courses, ofAge }: Pick<Source, "courses" | "ofAge">,
+): AbsenceLine => ({
   id: absence.id,
   days: absence.days,
   reason: absence.reason,
@@ -91,5 +97,11 @@ export const line = (absence: Stored, courses: ReadonlyMap<string, string>): Abs
   courses: absence.courses
     .map(({ courseId }) => courses.get(courseId) ?? "Ein früherer Kurs")
     .sort((a, b) => a.localeCompare(b, "de")),
+  signers: Absence.signers(absence, ofAge),
+  excused: Absence.excused(absence, ofAge),
   waiting: absence.waiting,
 });
+
+/** Whether anyone has signed it, also with a signature that no longer counts. */
+export const signed = (absence: Pick<Stored, "parentSignature" | "teacherSignature">): boolean =>
+  absence.parentSignature !== undefined || absence.teacherSignature !== undefined;

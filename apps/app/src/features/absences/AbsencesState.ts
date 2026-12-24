@@ -6,6 +6,8 @@ import {
   CourseHistory,
   Enrollment,
   Notebook,
+  NotebookProfile,
+  type Signature,
   Studienbuch,
   Subject,
   Term,
@@ -55,6 +57,7 @@ export interface Reading extends AbsenceBook.Source {
 
 const decode = {
   notebook: DeviceSchema.decodeView(Notebook.Row),
+  profile: DeviceSchema.decodeView(NotebookProfile.Row),
   course: DeviceSchema.decodeView(Course.Row),
   subject: DeviceSchema.decodeView(Subject.Row),
   term: DeviceSchema.decodeView(Term.Row),
@@ -114,6 +117,8 @@ const read = Effect.gen(function* () {
     .filter((row) => row.space === notebook.id)
     .flatMap((row) => row.enrollments);
 
+  const profiles = yield* Effect.flatMap(db.select().from(Device.NotebookProfile), decode.profile);
+
   const refusals = (yield* SyncClient.refusals.run()).filter(Studienbuch.shownIn("absences"));
 
   return Option.some<Reading>({
@@ -122,6 +127,8 @@ const read = Effect.gen(function* () {
     enrollments,
     kept,
     absences,
+    // A minor until the student says otherwise, as the onboarding's answer starts.
+    ofAge: profiles.find((row) => row.space === notebook.id)?.adult ?? false,
     refusals,
     courses: new Map(
       courses.map((course) => [
@@ -145,6 +152,7 @@ const query = SyncQuery.read({
     Term.Row,
     Enrollment.Row,
     CourseHistory.Row,
+    NotebookProfile.Row,
     Absence.Row,
   ],
   queries: [SyncClient.refusals],
@@ -262,7 +270,7 @@ export const useLessons = (
 };
 
 /**
- * This device refused a save or a delete itself, as when another device noted the same day a
+ * This device refused a save, a signature or a delete itself, as when another device noted the same day a
  * moment before. `reason` is the refusal's tag.
  */
 export class Unsaved extends Schema.TaggedError<Unsaved, { readonly brand: unique symbol }>()(
@@ -315,6 +323,21 @@ export const save = Atom.family((accountId: string) =>
 /** "Abbrechen": drops the term's draft. */
 export const discard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()((termId, get) => dropDraft(accountId, termId, get)),
+);
+
+/** Sets or removes a signer's signature on this device at once; the engine sends it later. */
+export const sign = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{
+    readonly notebook: Notebook.Id;
+    readonly id: string;
+    readonly signer: Signature.Signer;
+    /** `null` removes it. */
+    readonly signature: Signature.Drawn | null;
+  }>()(({ id, ...args }) =>
+    Effect.flatMap(SyncClient.Service, (sync) =>
+      sync.mutate(Absence.sign, { ...args, id: Absence.Id.make(id) }),
+    ).pipe(Effect.mapError(unsaved)),
+  ),
 );
 
 /** Deletes an absence on this device at once; the engine sends it later. */

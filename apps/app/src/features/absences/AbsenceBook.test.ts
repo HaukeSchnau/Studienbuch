@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Absence, CivilTime, Course, SchoolYear, Term } from "@stu/core";
+import { Absence, CivilTime, Course, SchoolYear, Signature, Term } from "@stu/core";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 
@@ -34,6 +34,12 @@ const absence = (
   waiting: false,
 });
 
+const signature = (digit: number) => ({
+  id: Signature.Id.make(`5c0d9f3e-1b2a-4c4d-8e5f-60718293a4b${String(digit)}`),
+  strokes: Signature.Strokes.make("M120 210l3 -2"),
+  signedOn: date("2026-09-08"),
+});
+
 describe("AbsenceBook.terms", () => {
   it("lists each term with a course choice in order, its absences newest first, counted", () => {
     const books = AbsenceBook.terms({
@@ -46,8 +52,13 @@ describe("AbsenceBook.terms", () => {
         { termId: "2026-2", courseIds: ["ma-1"] },
       ],
       courses: new Map(),
+      ofAge: false,
       absences: [
-        absence("a", "2026-1", "2026-09-07", "2026-09-07", ["2026-09-07", "2026-09-07"]),
+        {
+          ...absence("a", "2026-1", "2026-09-07", "2026-09-07", ["2026-09-07", "2026-09-07"]),
+          parentSignature: signature(1),
+          teacherSignature: { ...signature(2), follows: signature(1).id },
+        },
         absence("b", "2026-1", "2026-11-16", "2026-11-20", [
           "2026-11-16",
           "2026-11-17",
@@ -64,8 +75,12 @@ describe("AbsenceBook.terms", () => {
         counted: book.counted,
       })),
     ).toEqual([
-      { id: "2026-1", absences: ["b", "a"], counted: { absences: 2, days: 4, lessons: 5 } },
-      { id: "2026-2", absences: ["c"], counted: { absences: 1, days: 1, lessons: 1 } },
+      {
+        id: "2026-1",
+        absences: ["b", "a"],
+        counted: { absences: 2, days: 4, lessons: 5, open: 1 },
+      },
+      { id: "2026-2", absences: ["c"], counted: { absences: 1, days: 1, lessons: 1, open: 1 } },
     ]);
   });
 
@@ -80,6 +95,7 @@ describe("AbsenceBook.terms", () => {
         { termId: "2025-2", courseIds: [] },
       ],
       courses: new Map(),
+      ofAge: false,
       absences: [absence("a", "2025-2", "2026-03-02", "2026-03-02", ["2026-03-02"])],
     });
 

@@ -10,3 +10,9 @@ export const add = (termId?: string) => ({
   pathname: "/fehlzeiten/neu" as const,
   params: termId === undefined ? {} : { halbjahr: termId },
 });
+
+/** An absence's signatures. */
+export const signatures = (id: string) => `/fehlzeiten/${id}/unterschriften` as const;
+
+/** The page the next signer signs on, over the whole screen. */
+export const sign = (id: string) => `/fehlzeiten/${id}/unterschreiben` as const;

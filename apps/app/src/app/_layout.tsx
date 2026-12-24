@@ -20,7 +20,10 @@ export default function RootLayout() {
           <PublicComputerGuard />
           <AppLockGate>
             <KeyUpkeep />
-            <Stack screenOptions={{ headerShown: false }} />
+            <Stack screenOptions={{ headerShown: false }}>
+              {/* Not swiped away: a stroke across the field would be a swipe back on iOS. */}
+              <Stack.Screen name="(sign)" options={{ presentation: "fullScreenModal" }} />
+            </Stack>
           </AppLockGate>
         </DeviceGate>
       </Suspense>

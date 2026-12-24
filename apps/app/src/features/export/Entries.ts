@@ -1,13 +1,16 @@
 import {
+  Absence,
   CivilTime,
   CourseHistory,
   DateText,
   type GradeRules,
   type Lesson,
   type School,
+  Signature,
 } from "@stu/core";
 import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
+import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
@@ -243,6 +246,16 @@ const homework = (source: Source): ReadonlyArray<Pdf.Block> => {
   ];
 };
 
+const signature = (signer: Signature.Signer, drawn: Signature.Drawn | undefined) =>
+  drawn === undefined
+    ? []
+    : [
+        {
+          ...block("note", `${SignatureText.of(signer)} vom ${date(drawn.signedOn)}`, 1),
+          drawing: { ...Signature.box, strokes: Signature.points(drawn.strokes) },
+        },
+      ];
+
 const absences = (source: Source): ReadonlyArray<Pdf.Block> => {
   const held = source.absences;
 
@@ -254,6 +267,9 @@ const absences = (source: Source): ReadonlyArray<Pdf.Block> => {
   return [
     block("heading", "Fehlzeiten"),
     ...(terms.length === 0 ? [block("note", "Keine Fehlzeiten eingetragen")] : []),
+    ...(terms.some((term) => term.absences.some(AbsenceBook.signed))
+      ? [block("note", SignatureText.unverified)]
+      : []),
     ...terms.flatMap((term) => [
       block(
         "subheading",
@@ -265,7 +281,7 @@ const absences = (source: Source): ReadonlyArray<Pdf.Block> => {
             CivilTime.order(absence.days.start, absence.days.end) === 0
               ? date(absence.days.start)
               : `${date(absence.days.start)} bis ${date(absence.days.end)}`
-          } · ${absence.reason}`,
+          } · ${absence.reason}${Absence.excused(absence, held.ofAge) ? " · entschuldigt" : ""}`,
         ),
         block(
           "note",
@@ -277,6 +293,8 @@ const absences = (source: Source): ReadonlyArray<Pdf.Block> => {
             .join(", "),
           1,
         ),
+        ...signature("parent", absence.parentSignature),
+        ...signature("teacher", absence.teacherSignature),
       ]),
     ]),
   ];
