@@ -19,6 +19,10 @@
     "./Card": "./src/Card.tsx",
     "./Checkable": "./src/Checkable.tsx",
     "./Checkbox": "./src/Checkbox.tsx",
+    "./Dial": {
+      "react-native": "./src/Dial.tsx",
+      "default": "./src/Dial.web.tsx"
+    },
     "./Drawing": {
       "react-native": "./src/Drawing.tsx",
       "default": "./src/Drawing.web.tsx"
@@ -129,6 +133,10 @@
     "./useSpring": "./src/useSpring.ts",
     "./useSettled": "./src/useSettled.ts",
     "./useStableCallback": "./src/useStableCallback.ts",
+    "./Wipe": {
+      "react-native": "./src/Wipe.tsx",
+      "default": "./src/Wipe.web.tsx"
+    },
     "./WritingField": "./src/WritingField.tsx",
     "./memo-by-value": "./src/memo-by-value.ts",
     "./Veil": "./src/Veil.tsx",

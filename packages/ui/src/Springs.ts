@@ -34,6 +34,8 @@ export const springs = {
   rowBack: { stiffness: 380, damping: 26 },
   /** Grade stickers move to a new Halbjahr. */
   grade: { stiffness: 190, damping: 15 },
+  /** A dial runs out to the value it rests on. */
+  dial: { stiffness: 240, damping: 26 },
   /** What was pressed springs back. */
   release: { stiffness: 420, damping: 19 },
 } as const satisfies Record<string, Spring>;

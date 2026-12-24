@@ -14,6 +14,8 @@ export interface WritingFieldProps extends Omit<
   readonly label: string;
   /** The sheet's main line, in large type. */
   readonly large?: boolean;
+  /** Starts one line tall, for a few words such as a grade's topic. */
+  readonly short?: boolean;
   /** "100 von 500" in its corner: how much of a limit the text uses. */
   readonly counter?: { readonly count: number; readonly limit: number } | undefined;
   readonly ref?: Ref<ComponentRef<typeof TextInput>>;
@@ -23,7 +25,14 @@ export interface WritingFieldProps extends Omit<
  * A field to write in on a sheet: filled, without an edge, and named by the question in it. It grows
  * with its text on the phones. A blue ring shows where the keyboard types.
  */
-export function WritingField({ label, large = false, counter, ref, ...input }: WritingFieldProps) {
+export function WritingField({
+  label,
+  large = false,
+  short = false,
+  counter,
+  ref,
+  ...input
+}: WritingFieldProps) {
   const { color } = Theme.useTheme();
   const focus = useFocused(input);
 
@@ -53,6 +62,7 @@ export function WritingField({ label, large = false, counter, ref, ...input }: W
         style={[
           styles.field,
           large ? styles.large : styles.body,
+          short ? styles.short : null,
           counter === undefined ? null : styles.counted,
           { color: color.ink },
         ]}
@@ -81,6 +91,7 @@ const styles = StyleSheet.create({
   // Two lines.
   large: { minHeight: 78, fontSize: 20, lineHeight: 26, fontWeight: "800" },
   body: { minHeight: 112, fontSize: 16, lineHeight: 22, fontWeight: "700" },
+  short: { minHeight: 48 },
   // Room for the count below the text.
   counted: { paddingBottom: Tokens.space.xxl },
   counter: {

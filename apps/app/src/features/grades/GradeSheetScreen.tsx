@@ -1,22 +1,31 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { Term } from "@stu/core";
+import { CivilTime, Term } from "@stu/core";
 import { GradeForm } from "@stu/domain-ui/grade/GradeForm";
+import type { Graded } from "@stu/domain-ui/grade/GradeOverview";
+import { useGradeForm } from "@stu/domain-ui/grade/useGradeForm";
+import { FormProblem } from "@stu/domain-ui/refusal/FormProblem";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
 import { Button } from "@stu/ui/Button";
+import { Tokens } from "@stu/ui/Tokens";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
 
+import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
-import { DraftBase } from "../../ui/DraftBase.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
+import { useKept } from "../../ui/useKept.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
+import { useEntered } from "../../ui/useEntered.ts";
 import { useWhen } from "../../ui/useWhen.ts";
-import { locked, Notice } from "../../ui/Notice.tsx";
+import { locked } from "../../ui/Notice.tsx";
+import { SheetNotice } from "../../ui/SheetNotice.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { Gradebook } from "./Gradebook.ts";
 import { GradeInput } from "./GradeInput.ts";
@@ -55,18 +64,14 @@ function AccountSheet({
   readonly termId: string | undefined;
 }) {
   const router = useRouter();
-  const navigation = useNavigation();
   const key = GradeInput.draftKey(id, courseId, termId ?? "");
   const status = useAtomValue(GradesState.screen(accountId));
   const [draft, setDraft] = useAtom(GradesState.draft({ accountId, key }));
-  const [saved, reset] = useAtom(GradesState.save(accountId));
-  // The form still shows what was typed, but closing it would lose it.
-  const unkept = useAtomValue(GradesState.draft({ accountId, key }).unkept);
+  const reset = useAtomSet(GradesState.save(accountId));
   const running = useRunning(GradesState.save(accountId));
-  const save = useAtomSet(GradesState.save(accountId), { mode: "promiseExit" });
-  const discard = useAtomSet(GradesState.discard(accountId), { mode: "promise" });
-  const [removed, remove] = useAtom(GradesState.remove(accountId), { mode: "promiseExit" });
-  const confirm = useConfirm(Option.exists(status, (current) => current.readable));
+  const resetRemoved = useAtomSet(GradesState.remove(accountId));
+  const removing = useRunning(GradesState.remove(accountId));
+  const discard = useAtomSet(GradesState.discard(accountId));
 
   const reading = Option.flatMap(status, (current) =>
     current.readable ? current.reading : Option.none(),
@@ -79,116 +84,205 @@ function AccountSheet({
   // Gone, as when another device deleted it. Its edit draft would never be read again.
   const gone = id !== undefined && Option.isSome(reading) && Option.isNone(stored);
 
-  useWhen(gone, () => void discard(key));
+  useWhen(gone, () => discard(key));
 
   const sheetTerm = Option.match(stored, { onNone: () => termId, onSome: (each) => each.termId });
+
+  const opened = useKept(
+    Option.flatMap(status, ({ today }) =>
+      Option.flatMap(reading, (held) => open(held, today, { courseId, id, termId: sheetTerm })),
+    ),
+  );
 
   // The sheet ends on the course's page, also when it was opened by its address.
   const close = () => {
     // A refusal is cleared for the next sheet. A reset while the save runs would let a second press on
     // the closing sheet save again.
     if (!running()) reset(Atom.Reset);
-    Navigate.back(router, GradesRoutes.course(courseId, sheetTerm));
+
+    if (!removing()) resetRemoved(Atom.Reset);
+    Navigate.back(
+      router,
+      // The term of a grade this sheet just deleted is only in what it kept.
+      GradesRoutes.course(courseId, sheetTerm ?? Option.getOrUndefined(opened.value)?.term.id),
+    );
   };
 
   const heading = id === undefined ? "Note eintragen" : "Note bearbeiten";
 
+  const wayOut = (content: ReactNode) => (
+    <Sheet
+      label={heading}
+      onClose={close}
+      footer={<Button block large label="Schließen" onPress={close} />}
+    >
+      {content}
+    </Sheet>
+  );
+
   if (Option.exists(status, (current) => current.locked)) {
-    return (
-      <Sheet label={heading} onClose={close}>
-        <Notice {...locked("Deine Noten")} action={<Close onPress={close} />} />
-      </Sheet>
-    );
+    return wayOut(<SheetNotice {...locked("Deine Noten")} />);
   }
+
+  // Nothing for the moment until the draft is read, so the sheet opens at its full height.
+  if (Option.isSome(reading) && AsyncResult.isInitial(draft)) return null;
 
   // Until the notebook is read, a way out only: an empty sheet would trap the focus on nothing.
   if (Option.isNone(status) || Option.isNone(reading) || !AsyncResult.isSuccess(draft)) {
+    return wayOut(null);
+  }
+
+  if (Option.isSome(opened.value)) {
     return (
-      <Sheet label={heading} onClose={close}>
-        <Close onPress={close} />
-      </Sheet>
+      <Entry
+        {...opened.value.value}
+        accountId={accountId}
+        draftKey={key}
+        label={heading}
+        today={status.value.today}
+        draft={draft.value}
+        setDraft={setDraft}
+        opened={opened}
+        onClosed={close}
+      />
     );
   }
 
-  if (gone) {
-    return (
-      <Sheet label={heading} onClose={close}>
-        <Notice
-          title="Diese Note gibt es nicht mehr"
-          text="Vielleicht wurde sie auf einem anderen Gerät gelöscht."
-          action={<Close onPress={close} />}
-        />
-      </Sheet>
-    );
-  }
-
-  const { today } = status.value;
-  const term = Term.shown(Gradebook.terms(reading.value), today, sheetTerm);
-
-  const course = Option.flatMap(term, (each) =>
-    Option.fromNullishOr(each.courses.find((one) => one.id === courseId)),
-  );
-
-  // A grade on another scale than the term's is corrected on its own.
-  const scale = Option.firstSomeOf([
-    Option.flatMapNullishOr(
-      course,
-      (each) => each.entries.find((one) => one.id === id)?.otherScale,
+  return wayOut(
+    gone ? (
+      <SheetNotice
+        title="Diese Note gibt es nicht mehr"
+        text="Vielleicht wurde sie auf einem anderen Gerät gelöscht."
+      />
+    ) : (
+      <SheetNotice
+        title="Hier lässt sich keine Note eintragen"
+        text="Der Kurs ist in diesem Halbjahr nicht in deiner Kurswahl, oder das Halbjahr hat keine Noten."
+      />
     ),
-    Option.flatMap(term, Gradebook.scale),
-  ]);
+  );
+}
 
-  // A new grade needs the course in the term's choice; a dropped course's grades stay editable.
-  const enterable = Option.exists(course, (each) => id !== undefined || each.chosen);
+/** What the form needs of the notebook. */
+interface Opened {
+  readonly notebook: GradesState.Reading["notebook"];
+  readonly term: Gradebook.TermBook;
+  readonly course: Gradebook.CourseBook;
+  readonly scale: Graded;
+  /** The grade to correct, or none for a new one. */
+  readonly current: Gradebook.Stored | undefined;
+}
 
-  if (Option.isNone(term) || Option.isNone(course) || Option.isNone(scale) || !enterable) {
-    return (
-      <Sheet label={heading} onClose={close}>
-        <Notice
-          title="Hier lässt sich keine Note eintragen"
-          text="Der Kurs ist in diesem Halbjahr nicht in deiner Kurswahl, oder das Halbjahr hat keine Noten."
-          action={<Close onPress={close} />}
-        />
-      </Sheet>
+/**
+ * The course in its term, and with an `id` the grade to correct. None for a grade that is gone, and
+ * for a new one where the course isn't in the term's choice or the term has no grades.
+ */
+const open = (
+  reading: GradesState.Reading,
+  today: CivilTime.PlainDate,
+  {
+    courseId,
+    id,
+    termId,
+  }: {
+    readonly courseId: string;
+    readonly id: string | undefined;
+    readonly termId: string | undefined;
+  },
+): Option.Option<Opened> =>
+  Option.gen(function* () {
+    const term = yield* Term.shown(Gradebook.terms(reading), today, termId);
+    const course = yield* Option.fromNullishOr(term.courses.find((each) => each.id === courseId));
+    const current = course.entries.find((each) => each.id === id);
+
+    // A dropped course's grades stay editable.
+    if (id === undefined ? !course.chosen : current === undefined) return yield* Option.none();
+
+    // A grade on another scale than the term's is corrected on its own.
+    const scale = yield* Option.orElse(Option.fromNullishOr(current?.otherScale), () =>
+      Gradebook.scale(term),
     );
-  }
 
-  const { notebook } = reading.value;
-  const current: GradeInput.Current | undefined = Option.getOrUndefined(stored);
-  const touched = draft.value;
-  const texts = GradeInput.texts(current);
-  const values = GradeInput.values(current, touched, Gradebook.firstDay(term.value, today));
-  const days = Gradebook.days(term.value, today, current?.date);
-  const valid = GradeInput.decode(values, scale.value, days);
+    return { notebook: reading.notebook, term, course, scale, current };
+  });
+
+/** The sheet's form, once the notebook, the course and the scale are there. */
+function Entry({
+  notebook,
+  term,
+  course,
+  scale,
+  current,
+  accountId,
+  draftKey,
+  label,
+  today,
+  draft,
+  setDraft,
+  opened,
+  onClosed,
+}: Opened & {
+  readonly accountId: string;
+  readonly draftKey: string;
+  readonly label: string;
+  readonly today: CivilTime.PlainDate;
+  readonly draft: GradeInput.Draft;
+  readonly setDraft: (draft: GradeInput.Draft) => void;
+  /** Kept while this sheet deletes its own grade. */
+  readonly opened: Pick<ReturnType<typeof useKept>, "keep" | "release">;
+  readonly onClosed: () => void;
+}) {
+  const navigation = useNavigation();
+  const haptic = useHaptics();
+  const [saved, reset] = useAtom(GradesState.save(accountId));
+  const saving = useRunning(GradesState.save(accountId));
+  const removing = useRunning(GradesState.remove(accountId));
+  // One write at a time, or a save could bring back what is being deleted.
+  const busy = () => saving() || removing();
+  const save = useAtomSet(GradesState.save(accountId), { mode: "promiseExit" });
+  const discard = useAtomSet(GradesState.discard(accountId));
+  const [removed, remove] = useAtom(GradesState.remove(accountId), { mode: "promiseExit" });
+  const resetRemoved = useAtomSet(GradesState.remove(accountId));
+  const confirm = useConfirm(true);
+  const { touched, closing, send, close } = useEntered(draft);
+  const isNew = current === undefined;
+  const days = Gradebook.days(term, today, current?.date);
+
+  const values = GradeInput.values(current, touched, {
+    scale,
+    days,
+    firstDay: Gradebook.firstDay(term, today),
+  });
 
   // Gone while a save or delete runs, so one that fails again shows and reads its problem anew.
   const problem = AsyncResult.error(saved).pipe(
     Option.orElse(() => AsyncResult.error(removed)),
     Option.filter(() => !saved.waiting && !removed.waiting),
     Option.filter(Schema.is(GradesState.Unsaved)),
-    Option.map((unsaved) => unsaved.reason),
-    Option.orElse(() => unkept),
-    Option.map((reason) => RefusalText.sentence({ _tag: reason })),
+    Option.map((unsaved) => RefusalText.sentence({ _tag: unsaved.reason })),
   );
 
-  const submit = async (ready: GradeInput.Valid) => {
+  const submit = async (valid: GradeInput.Valid) => {
+    send(touched);
+
     const exit = await save({
-      draft: key,
-      save:
-        current === undefined || id === undefined
-          ? GradesState.Save.Create({
-              notebook,
-              id: crypto.randomUUID(),
-              courseId,
-              termId: term.value.id,
-              valid: ready,
-              touched,
-            })
-          : GradesState.Save.Update({ notebook, id, valid: ready, current, touched }),
+      draft: draftKey,
+      save: isNew
+        ? GradesState.Save.Create({
+            notebook,
+            id: crypto.randomUUID(),
+            courseId: course.id,
+            termId: term.id,
+            valid,
+            touched,
+          })
+        : GradesState.Save.Update({ notebook, id: current.id, valid, current, touched }),
     });
 
     // A save that ends after the sheet was swiped or clicked away mustn't navigate a second time.
     if (!Exit.isSuccess(exit) || !navigation.isFocused()) return;
+
+    haptic("success");
 
     GradesState.Saved.$match(exit.value, {
       Done: close,
@@ -197,41 +291,91 @@ function AccountSheet({
     });
   };
 
-  const askToDelete = async (gradeId: string) => {
-    if ((await confirm.ask(deleteQuestion)) !== "proceed") return;
+  const { form, missing, press } = useGradeForm({
+    values,
+    scale,
+    onFeel: haptic,
+    // A second press while the first save runs would save the grade again under a new id. The button
+    // stays enabled: a disabled one loses the focus.
+    onSave: () => {
+      if (!busy() && !closing) {
+        Option.map(GradeInput.decode(values, scale, days), (valid) => void submit(valid));
+      }
+    },
+  });
 
-    const exit = await remove({ notebook, id: gradeId });
+  const askToDelete = async (id: string) => {
+    if ((await confirm.ask(deleteQuestion)) !== "proceed" || busy() || closing) return;
 
-    if (Exit.isSuccess(exit) && navigation.isFocused()) close();
+    // Until it has gone, the sheet shows the grade as it is now, with what was touched over it.
+    send(touched);
+    opened.keep();
+
+    const exit = await remove({ notebook, id });
+
+    if (!Exit.isSuccess(exit)) opened.release();
+    else if (navigation.isFocused()) close();
   };
 
+  const drop = () => {
+    haptic("light");
+    send(touched);
+    discard(draftKey);
+    close();
+  };
+
+  const said = Option.getOrElse(problem, () => missing);
+
   return (
-    <Sheet label={heading} onClose={close}>
+    <Sheet
+      label={label}
+      onClose={onClosed}
+      closing={closing}
+      footer={
+        <View style={styles.foot}>
+          {said === undefined ? null : <FormProblem problem={said} />}
+          <Button block large label={isNew ? "Eintragen" : "Speichern"} onPress={press} />
+        </View>
+      }
+    >
       <GradeForm
-        heading={heading}
-        about={`${course.value.subject}, ${term.value.name}`}
-        scale={scale.value}
+        heading={isNew ? `Note in ${course.subject}` : "Note bearbeiten"}
+        about={CivilTime.contains(term.dates, today) ? undefined : term.name}
+        leave={
+          !isNew
+            ? { label: "Abbrechen", onPress: drop }
+            : Object.keys(touched).length > 0
+              ? { label: "Verwerfen", onPress: drop }
+              : undefined
+        }
+        scale={scale}
         values={values}
-        onChange={(changes) => setDraft(DraftBase.touch(touched, changes, texts))}
-        newer={DraftBase.newer(touched, texts)}
-        onTake={(field) => setDraft(DraftBase.take(touched, field))}
-        onKeep={(field) => setDraft(DraftBase.keep(touched, field, texts))}
+        onChange={(changes) => {
+          if (closing) return;
+
+          if (AsyncResult.isFailure(saved)) reset(Atom.Reset);
+
+          if (AsyncResult.isFailure(removed)) resetRemoved(Atom.Reset);
+
+          // The dial ticks by itself.
+          if (changes.note === undefined && changes.value === undefined) haptic("tick");
+
+          const next = { ...touched, ...changes };
+
+          setDraft(changes.value === undefined ? next : { ...next, scale });
+        }}
+        onTick={() => haptic("tick")}
         days={days}
         today={today}
-        canSave={Option.isSome(valid)}
-        problem={Option.getOrUndefined(problem)}
-        // A second press while the first save runs would save the grade again under a new id. Not
-        // `canSave`: a disabled button loses the focus.
-        onSave={() => {
-          if (!running()) Option.map(valid, (ready) => void submit(ready));
-        }}
-        onCancel={() => void discard(key).then(close)}
-        onDelete={id === undefined ? undefined : () => void askToDelete(id)}
+        form={form}
+        onDelete={isNew ? undefined : () => void askToDelete(current.id)}
       />
       {confirm.dialog}
     </Sheet>
   );
 }
+
+const styles = StyleSheet.create({ foot: { gap: Tokens.space.md } });
 
 // It names no grade: the phones' system alert, which the app can't close, would otherwise keep it
 // on screen after the notebook locks.
@@ -240,7 +384,3 @@ const deleteQuestion: Question = {
   paragraphs: ["Sie verschwindet auf allen deinen Geräten und zählt nicht mehr im Schnitt."],
   proceed: "Löschen",
 };
-
-function Close({ onPress }: { readonly onPress: () => void }) {
-  return <Button small kind="secondary" label="Schließen" onPress={onPress} />;
-}

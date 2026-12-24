@@ -1,22 +1,27 @@
-import { type CivilTime, Grade, GradeRules } from "@stu/core";
-import { Button } from "@stu/ui/Button";
+import { CivilTime, Grade, GradeRules } from "@stu/core";
 import { Checkable } from "@stu/ui/Checkable";
 import { Checkbox } from "@stu/ui/Checkbox";
-import { Field } from "@stu/ui/Field";
-import { PillChoice } from "@stu/ui/PillChoice";
+import { Drawing } from "@stu/ui/Drawing";
+import { Link } from "@stu/ui/Link";
+import { Press } from "@stu/ui/Press";
+import { Shake } from "@stu/ui/Shake";
+import { StandOut } from "@stu/ui/StandOut";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import * as Option from "effect/Option";
+import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
+import { useLargeFont } from "@stu/ui/useLargeText";
+import { WritingField } from "@stu/ui/WritingField";
 import { StyleSheet, View } from "react-native";
 
-import { DateChoice } from "../calendar/DateChoice.tsx";
-import type { Pickable } from "../calendar/Pickable.ts";
-import { FormProblem } from "../refusal/FormProblem.tsx";
-import { NewerText } from "../refusal/NewerText.tsx";
+import { DateChips, useDateCalendar } from "../calendar/DateChips.tsx";
+import { MonthPicker } from "../calendar/MonthPicker.tsx";
+import { Pickable } from "../calendar/Pickable.ts";
+import { GradeArt } from "./GradeArt.ts";
 import type { Graded } from "./GradeOverview.tsx";
-import { GradeSteps } from "./GradeSteps.tsx";
+import { GradeDial } from "./GradeDial.tsx";
 import { GradeText } from "./GradeText.ts";
+import type { useGradeForm } from "./useGradeForm.ts";
 
 /** What the student has picked and typed so far. */
 export interface Values {
@@ -37,63 +42,48 @@ export type Change = Partial<{
   readonly endOfTerm: boolean;
 }>;
 
-type TextField = "note";
-
 export interface GradeFormProps {
-  /** "Note eintragen" or "Note bearbeiten". */
+  /** "Note in Mathematik" or "Note bearbeiten". */
   readonly heading: string;
-  /** The course and the term, such as "Mathematik, 1. Halbjahr 2026/27". */
-  readonly about: string;
+  /** The Halbjahr the grade goes into, where it isn't the one running now. */
+  readonly about: string | undefined;
+  /** The word beside the heading that drops what was entered, once there is something to drop. */
+  readonly leave: { readonly label: string; readonly onPress: () => void } | undefined;
   readonly scale: Graded;
   readonly values: Values;
   readonly onChange: (changes: Change) => void;
+  /** On the phones, for each number the dial passes, and for a half (`GradeDial`). */
+  readonly onTick: () => void;
   /** The dates the calendar offers. */
   readonly days: Pickable.Days;
   readonly today: CivilTime.PlainDate;
-  /** "Speichern" stays disabled until the values decode. */
-  readonly canSave: boolean;
-  /** Texts another device changed since the student began typing, by field (`NewerText`). */
-  readonly newer?: { readonly [field in TextField]?: string } | undefined;
-  readonly onTake?: ((field: TextField) => void) | undefined;
-  readonly onKeep?: ((field: TextField) => void) | undefined;
-  /** Why this device refused the last save, as a sentence. */
-  readonly problem?: string | undefined;
-  readonly onSave: () => void;
-  readonly onCancel: () => void;
+  /** `useGradeForm`'s, whose button stands below the form. */
+  readonly form: ReturnType<typeof useGradeForm>["form"];
   /** "Löschen", in an edit. */
   readonly onDelete?: (() => void) | undefined;
 }
 
-const kinds = GradeRules.Kind.literals.map((kind) => ({
-  value: kind,
-  label: GradeText.kindShort[kind],
-}));
-
 /**
- * The sheet that enters or corrects a grade: its kind, its date, its value on the term's scale and
- * a note. The value is one press on the scale (`GradeSteps`), and a half where D84 allows one: for
- * the Mitarbeit and the Zwischenstand, not for the Zeugnisnote.
+ * Entering or correcting a grade (D147): its kind as a sticker, its value as one large number that a
+ * dial turns, a topic and the day. A half goes where D84 allows one: for the Mitarbeit and the
+ * Zwischenstand, not for the Zeugnisnote.
  */
 export function GradeForm({
   heading,
   about,
+  leave,
   scale,
   values,
   onChange,
+  onTick,
   days,
   today,
-  canSave,
-  newer = {},
-  onTake,
-  onKeep,
-  problem,
-  onSave,
-  onCancel,
+  form,
   onDelete,
 }: GradeFormProps) {
   const { color } = Theme.useTheme();
+  const title = useFocusOnMount();
   const whole = values.value === null ? null : Math.floor(values.value);
-  const half = values.value !== null && values.value !== whole;
   const endOfTerm = values.kind === "Overall" && values.endOfTerm;
 
   // A half the new kind or mark doesn't take goes, so the value stays one the sheet can save.
@@ -105,129 +95,209 @@ export function GradeForm({
   const pickKind = (kind: GradeRules.Kind) =>
     onChange({ ...keepOnScale(kind, kind === "Overall" && values.endOfTerm), kind });
 
-  const halves = values.kind !== null && GradeRules.accepts(scale, values.kind, 0.5, endOfTerm);
-
-  const takesHalf = halves && whole !== null && GradeRules.accepts(scale, "Oral", whole + 0.5);
-
-  const newerText = (field: TextField) =>
-    newer[field] === undefined ? null : (
-      <NewerText
-        text={newer[field]}
-        onTake={() => onTake?.(field)}
-        onKeep={() => onKeep?.(field)}
-      />
-    );
-
   return (
-    <View style={styles.form}>
+    <View>
       <View style={styles.head}>
-        <Text variant="title2" accessibilityRole="header" style={{ color: color.accent }}>
-          {heading}
-        </Text>
-        <Text variant="callout" style={{ color: color.inkSoft }}>
-          {about}
-        </Text>
-      </View>
-      <PillChoice
-        label="Art der Note"
-        options={kinds}
-        value={Option.fromNullishOr(values.kind)}
-        onChange={pickKind}
-      />
-      <View style={styles.part} accessibilityRole="radiogroup" aria-labelledby="grade-value">
-        <Text variant="subhead" weight="bold" nativeID="grade-value">
-          {scale === "Points" ? "Punkte" : "Note"}
-        </Text>
-        <GradeSteps
-          scale={scale}
-          picked={whole}
-          onPick={(step) => onChange({ value: half && step < 15 ? step + 0.5 : step })}
-        />
-        {halves || half ? (
-          <Checkable
-            kind="checkbox"
-            checked={half}
-            disabled={!half && !takesHalf}
-            label="Ein halber Punkt mehr"
-            onPress={() => {
-              if (whole !== null) onChange({ value: half ? whole : whole + 0.5 });
-            }}
-            style={({ pressed }) => [
-              styles.half,
-              { backgroundColor: half ? color.accent : color.fieldFill },
-              !half && !takesHalf ? styles.off : null,
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <Text
-              variant="callout"
-              weight="bold"
-              style={{ color: half ? color.onAccent : color.ink }}
-            >
-              {whole === null ? "+ ½" : `${String(whole)} + ½ = ${GradeText.value(whole + 0.5)}`}
+        {/* It takes the first focus, which would otherwise be on the word that drops a kept draft. */}
+        <View ref={title} tabIndex={-1} style={styles.heading}>
+          <Text variant="dates" accessibilityRole="header">
+            {heading}
+          </Text>
+          {about === undefined ? null : (
+            <Text variant="subhead" weight="bold" style={{ color: color.inkSoft }}>
+              {about}
             </Text>
-          </Checkable>
-        ) : null}
+          )}
+        </View>
+        {leave === undefined ? null : (
+          <Press accessibilityRole="button" onPress={leave.onPress} style={styles.leave}>
+            <Text variant="subhead" weight="heavy" style={{ color: color.inkSoft }}>
+              {leave.label}
+            </Text>
+          </Press>
+        )}
       </View>
+      <Shake times={form.shakes.kind}>
+        <Kinds value={values.kind} onPick={pickKind} />
+      </Shake>
       {values.kind === "Overall" ? (
         <Checkbox
           label="Zeugnisnote"
-          description="Die Note am Ende des Halbjahres, in ganzen Punkten"
+          description={`Die Note am Ende des Halbjahres${scale === "Points" ? ", in ganzen Punkten" : ""}`}
           checked={endOfTerm}
           onChange={(mark) => onChange({ ...keepOnScale("Overall", mark), endOfTerm: mark })}
         />
       ) : null}
-      <DateChoice
-        label={values.kind === "Written" ? "Geschrieben am" : "Bekommen am"}
-        value={values.date}
-        onChange={(date) => onChange({ date })}
-        days={days}
-        today={today}
-      />
-      {newerText("note")}
-      <Field
-        pill
-        label="Notiz"
-        hint="Zum Beispiel das Thema der Klausur"
-        value={values.note}
-        onChangeText={(note) => onChange({ note })}
-        maxLength={Grade.noteMaxLength}
-      />
-      {problem === undefined ? null : <FormProblem problem={problem} />}
-      <View style={styles.actions}>
+      <Shake times={form.shakes.value}>
+        <GradeDial
+          scale={scale}
+          value={values.value}
+          halves={values.kind !== null && GradeRules.accepts(scale, values.kind, 0.5, endOfTerm)}
+          onChange={(value) => onChange({ value })}
+          onTick={onTick}
+        />
+      </Shake>
+      <View style={styles.rest}>
+        <WritingField
+          short
+          label="Thema, wenn du magst"
+          value={values.note}
+          // One line of text that wraps. The return key closes the keyboard.
+          onChangeText={(note) => onChange({ note: note.replaceAll(/\s*\n\s*/gu, " ") })}
+          maxLength={Grade.noteMaxLength}
+          submitBehavior="blurAndSubmit"
+          returnKeyType="done"
+        />
+        <GradeDay
+          label={values.kind === "Written" ? "Geschrieben am" : "Bekommen am"}
+          value={values.date}
+          onChange={(date) => onChange({ date })}
+          days={days}
+          today={today}
+        />
         {onDelete === undefined ? null : (
           <View style={styles.delete}>
-            <Button small kind="danger" label="Löschen" onPress={onDelete} />
+            <Link tone="danger" icon="delete" label="Note löschen" onPress={onDelete} />
           </View>
         )}
-        <Button small kind="secondary" label="Abbrechen" onPress={onCancel} />
-        <Button small kind="action" label="Speichern" disabled={!canSave} onPress={onSave} />
       </View>
     </View>
   );
 }
 
+/** The day a grade was written or received: today, or one from the calendar that "Datum" unfolds. */
+function GradeDay({
+  label,
+  value,
+  onChange,
+  days,
+  today,
+}: Pick<GradeFormProps, "days" | "today"> & {
+  readonly label: string;
+  readonly value: CivilTime.PlainDate | null;
+  readonly onChange: (date: CivilTime.PlainDate) => void;
+}) {
+  const { color } = Theme.useTheme();
+  const calendar = useDateCalendar();
+  const isToday = value !== null && CivilTime.order(value, today) === 0;
+
+  return (
+    <View style={styles.day}>
+      <Text variant="subhead" weight="bold" style={{ color: color.inkSoft }}>
+        {label}
+      </Text>
+      <DateChips
+        label={label}
+        // An ended Halbjahr has no today.
+        choices={
+          Pickable.contains(days, today)
+            ? [{ label: "Heute", chosen: isToday, onPress: () => onChange(today) }]
+            : []
+        }
+        picked={value === null || isToday ? undefined : value}
+        calendar={calendar}
+      />
+      {calendar.open ? (
+        <MonthPicker
+          value={value}
+          onChange={(date) => {
+            onChange(date);
+            // The picked day unmounts with the calendar, and its focus would fall to the page.
+            calendar.refocus();
+            calendar.close();
+          }}
+          days={days}
+          today={today}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function Kinds({
+  value,
+  onPick,
+}: {
+  readonly value: GradeRules.Kind | null;
+  readonly onPick: (kind: GradeRules.Kind) => void;
+}) {
+  const { color } = Theme.useTheme();
+  // At large text each word needs a line of its own, beside its sticker.
+  const large = useLargeFont();
+
+  return (
+    <View
+      accessibilityRole="radiogroup"
+      aria-label="Art der Note"
+      style={large ? null : styles.kinds}
+    >
+      {GradeRules.Kind.literals.map((kind) => {
+        const out = kind === value;
+
+        return (
+          <Checkable
+            key={kind}
+            kind="radio"
+            checked={out}
+            onPress={() => onPick(kind)}
+            style={() => (large ? styles.kindRow : styles.kind)}
+          >
+            <View style={styles.art}>
+              <StandOut out={out}>
+                <Drawing xml={GradeArt.drawings[kind]} size={58} />
+              </StandOut>
+            </View>
+            <Text
+              variant="footnote"
+              weight={out ? "black" : "bold"}
+              style={[
+                large ? styles.word : styles.name,
+                { color: out ? color.ink : color.inkSoft },
+              ]}
+            >
+              {GradeText.kindShort[kind]}
+            </Text>
+          </Checkable>
+        );
+      })}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  form: { gap: Tokens.space.lg },
-  head: { gap: Tokens.space.xxs },
-  part: { gap: Tokens.space.sm },
-  half: {
-    alignSelf: "flex-start",
-    minHeight: 40,
-    borderRadius: Tokens.radius.pill,
-    paddingHorizontal: Tokens.space.lg,
+  // As tall with the word beside it as without, so nothing moves with the first pick.
+  head: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Tokens.space.md,
+    minHeight: Tokens.layout.minTarget,
+  },
+  heading: { flexShrink: 1, borderRadius: Tokens.radius.cell },
+  // Its text stands on the margin, its target reaches past it.
+  leave: {
+    minWidth: Tokens.layout.minTarget,
+    minHeight: Tokens.layout.minTarget,
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: Tokens.space.md,
+    marginRight: -Tokens.space.md,
+    borderRadius: Tokens.radius.pill,
     cursor: "pointer",
   },
-  off: { opacity: 0.5 },
-  pressed: { opacity: 0.7 },
-  actions: {
+  kinds: { flexDirection: "row", justifyContent: "center", gap: Tokens.space.sm },
+  // Three share the narrowest phone.
+  kind: { flex: 1, maxWidth: 96, alignItems: "center", borderRadius: Tokens.radius.cell },
+  art: { height: 62, alignItems: "center", justifyContent: "center" },
+  name: { textAlign: "center" },
+  kindRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "flex-end",
-    gap: Tokens.space.sm,
-    marginTop: Tokens.space.xs,
+    alignItems: "center",
+    gap: Tokens.space.md,
+    borderRadius: Tokens.radius.cell,
   },
-  delete: { flexGrow: 1, alignItems: "flex-start" },
+  word: { flexShrink: 1 },
+  rest: { gap: Tokens.space.md, marginTop: Tokens.space.lg, marginBottom: Tokens.space.lg },
+  day: { gap: Tokens.space.sm },
+  delete: { alignItems: "flex-start" },
 });

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import type { TextInput } from "react-native";
 
-import { useDueCalendar } from "./DueChoice.tsx";
+import { useDateCalendar } from "../calendar/DateChips.tsx";
 import type { Values } from "./HomeworkForm.tsx";
 import type { Feel } from "./useHomeworkList.tsx";
 
@@ -33,7 +33,7 @@ export function useHomeworkForm({
   const [asked, setAsked] = useState<Missing>();
   // Once it shows it stays, so nothing closes under a student who clears it.
   const [description, setDescription] = useState<"folded" | "wanted" | "there">("folded");
-  const calendar = useDueCalendar();
+  const calendar = useDateCalendar();
   const part = firstMissing(values);
 
   if (description === "folded" && values.description !== "") setDescription("there");

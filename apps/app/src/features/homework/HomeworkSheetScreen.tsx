@@ -10,9 +10,6 @@ import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { useHomeworkForm } from "@stu/domain-ui/homework/useHomeworkForm";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
 import { Button } from "@stu/ui/Button";
-import { Text } from "@stu/ui/Text";
-import { Theme } from "@stu/ui/Theme";
-import { Tokens } from "@stu/ui/Tokens";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -20,7 +17,6 @@ import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
@@ -34,7 +30,8 @@ import { HomeworkInput } from "./HomeworkInput.ts";
 import { HomeworkRoutes } from "./HomeworkRoutes.ts";
 import { HomeworkSheetState } from "./HomeworkSheetState.ts";
 import { HomeworkState } from "./HomeworkState.ts";
-import { useEntered } from "./useEntered.ts";
+import { SheetNotice } from "../../ui/SheetNotice.tsx";
+import { useEntered } from "../../ui/useEntered.ts";
 
 /**
  * The add sheet, and with an id the same sheet to edit (D69). What the student writes stays in a draft
@@ -108,7 +105,9 @@ function AccountSheet({
 
   // Opened by its address on a device without the notebook's key, as after a reload.
   if (Option.exists(status, (current) => current.locked)) {
-    return wayOut(<Notice title={HomeworkItem.locked.title} text={HomeworkItem.locked.text} />);
+    return wayOut(
+      <SheetNotice title={HomeworkItem.locked.title} text={HomeworkItem.locked.text} />,
+    );
   }
 
   // Nothing for the moment until the draft is read, so the sheet opens at its full height.
@@ -131,7 +130,7 @@ function AccountSheet({
 
   if (id !== undefined && stored === undefined) {
     return wayOut(
-      <Notice
+      <SheetNotice
         title="Diese Hausaufgabe gibt es nicht mehr"
         text="Vielleicht wurde sie auf einem anderen Gerät gelöscht."
       />,
@@ -354,20 +353,3 @@ function Entry({
     </Sheet>
   );
 }
-
-function Notice({ title, text }: { readonly title: string; readonly text: string }) {
-  const { color } = Theme.useTheme();
-
-  return (
-    <View accessibilityLiveRegion="polite" style={styles.notice}>
-      <Text variant="dates">{title}</Text>
-      <Text variant="callout" weight="bold" style={{ color: color.inkSoft }}>
-        {text}
-      </Text>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  notice: { gap: Tokens.space.md, paddingTop: Tokens.space.sm },
-});

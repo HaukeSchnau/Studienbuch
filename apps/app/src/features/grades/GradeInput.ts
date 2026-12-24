@@ -20,6 +20,8 @@ export * as GradeInput from "./GradeInput.ts";
 export const Draft = Schema.Struct({
   kind: Schema.optionalKey(GradeRules.Kind),
   value: Schema.optionalKey(Schema.Finite),
+  /** The scale `value` was picked on. 5 points aren't the mark 5 once the Jahrgang is corrected. */
+  scale: Schema.optionalKey(GradeRules.Graded),
   date: Schema.optionalKey(CivilTime.PlainDate),
   note: Schema.optionalKey(Schema.String),
   endOfTerm: Schema.optionalKey(Schema.Boolean),
@@ -52,19 +54,60 @@ export interface Current {
 }
 
 /**
+ * The value where the scale takes it for the kind. A half the kind doesn't take becomes whole, and a
+ * value from another scale is none, so the student picks it again.
+ */
+const fitted = (
+  scale: Graded,
+  { kind, value, endOfTerm }: Pick<Values, "kind" | "value" | "endOfTerm">,
+): number | null => {
+  // Until a kind is picked, any the scale knows for one that takes halves.
+  const takes = (each: number) =>
+    GradeRules.accepts(scale, kind ?? "Oral", each, kind === "Overall" && endOfTerm);
+
+  if (value === null) return null;
+
+  const whole = Math.floor(value);
+
+  return takes(value) ? value : takes(whole) ? whole : null;
+};
+
+/**
  * The sheet's values: the grade as it is now, or a new one dated `firstDay`, with what the student
- * touched over it. A new grade's kind stays unpicked, so a Mitarbeit isn't saved as a Klausur.
+ * touched over it, as far as that still fits: a draft can be older than a corrected Jahrgang or
+ * another device's change. A new grade's kind stays unpicked, so a Mitarbeit isn't saved as a Klausur.
  */
 export const values = (
   current: Current | undefined,
-  touched: Draft,
-  firstDay: CivilTime.PlainDate,
-): Values => ({
-  ...(current === undefined
-    ? { kind: null, value: null, date: firstDay, note: "", endOfTerm: false }
-    : { ...current, note: current.note ?? "" }),
-  ...Struct.omit(touched, ["base"]),
-});
+  { scale: picked, value, ...touched }: Draft,
+  {
+    scale,
+    days,
+    firstDay,
+  }: {
+    readonly scale: Graded;
+    readonly days: Pickable.Days;
+    readonly firstDay: CivilTime.PlainDate;
+  },
+): Values => {
+  const held: Values = {
+    ...(current === undefined
+      ? { kind: null, value: null, date: firstDay, note: "", endOfTerm: false }
+      : { ...current, note: current.note ?? "" }),
+    ...touched,
+  };
+
+  const picks = value !== undefined && (picked === undefined || picked === scale);
+
+  return {
+    ...held,
+    value: fitted(scale, picks ? { ...held, value } : held),
+    date:
+      held.date !== null && Pickable.contains(days, held.date)
+        ? held.date
+        : (current?.date ?? firstDay),
+  };
+};
 
 /** The grade's text, which another device may have changed since the draft began. */
 export const texts = (current: Current | undefined): DraftBase.Texts | undefined =>
@@ -119,7 +162,8 @@ export const changes = (valid: Valid, current: Current, touched: Draft) => {
 
   if (touched.kind !== undefined && valid.kind !== current.kind) changed.kind = valid.kind;
 
-  if (touched.value !== undefined && valid.value !== current.value) changed.value = valid.value;
+  // Also without a touch: a kind that takes no half makes the grade's own value whole (`values`).
+  if (valid.value !== current.value) changed.value = valid.value;
 
   if (touched.date !== undefined && CivilTime.order(valid.date, current.date) !== 0) {
     changed.date = valid.date;

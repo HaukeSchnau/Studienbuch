@@ -67,8 +67,8 @@ RunSchool.test("a past Halbjahr's courses go in, take grades and come out", asyn
   await courseRow(page, "Mathematik").click();
   await page.getByRole("button", { name: "Note eintragen" }).click();
   await pick(page, "Art der Note", "Klausur");
-  await page.getByRole("radio", { name: "Note 2" }).click();
-  await page.getByRole("button", { name: "Speichern" }).click();
+  await page.getByRole("slider", { name: "Note" }).press("2");
+  await page.getByRole("button", { name: "Eintragen", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Klausur: 2,/ })).toBeVisible();
   await page.getByRole("button", { name: "Zurück" }).click();
 
@@ -87,8 +87,11 @@ RunSchool.test("a past Halbjahr's courses go in, take grades and come out", asyn
 
   await courseRow(page, "Mathematik").click();
   await page.getByRole("button", { name: /^Klausur: 2,/ }).click();
-  await page.getByRole("button", { name: "Löschen" }).click();
-  await page.getByRole("button", { name: "Löschen" }).last().click();
+  await page.getByRole("button", { name: "Note löschen" }).click();
+  await page.getByRole("button", { name: "Löschen", exact: true }).click();
+  // The sheet goes with its grade, and doesn't stay to say that the grade is missing.
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByText("Diese Note gibt es nicht mehr")).toBeHidden();
   await expect(page.getByRole("button", { name: /^Klausur: 2,/ })).toBeHidden();
   await page.getByRole("button", { name: "Zurück" }).click();
 
