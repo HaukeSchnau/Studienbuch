@@ -14,23 +14,15 @@ export interface HeroProps {
   /** Draws the old web's hand-drawn line under the title's last line, as under "Moin, Lena!". */
   readonly underline?: boolean;
   readonly subtitle?: string | undefined;
-  /** Short facts in white pills under the title, such as "KW 44". */
-  readonly chips?: ReadonlyArray<string>;
   /**
-   * Under the subtitle and chips, such as the sync status. Its width doesn't move the swoosh, so a
+   * Under the subtitle, such as the sync status. Its width doesn't move the swoosh, so a
    * status wider than the title and subtitle crosses the curve, as `aside` may.
    */
   readonly status?: ReactNode;
-  /** Art at the right of the title, such as a subject's tile. It may overlap the swoosh. */
+  /** At the right of the title, such as the way to Profil. It may overlap the swoosh. */
   readonly aside?: ReactNode;
-  /** Art at the left of the title, such as the student's initials on Profil. */
-  readonly leading?: ReactNode;
-  /** Our own toolbar row above the title on the web. Native toolbars float over `top` instead. */
-  readonly toolbar?: { readonly start?: ReactNode; readonly end?: ReactNode };
-  /** The space above the title: the status bar and the native toolbar row. */
+  /** The space above the title: the status bar. */
   readonly top: number;
-  /** The content column's widest, `Tokens.layout.contentMaxWidth` unless a screen needs more. */
-  readonly maxWidth?: number;
   /**
    * Reports how far down the colour reaches at the right edge, where the swoosh starts, so a screen
    * can tell when the status bar has left the colour.
@@ -44,21 +36,18 @@ export interface HeroProps {
 }
 
 /**
- * The green header with legacy's swoosh. The colour is one area, and the swoosh is painted over its
- * bottom in the canvas colour, so no seam can open between header and band at any width. That
- * needs the hero on `color.canvas`. Text and content sit in the content column.
+ * The Übersicht's green header with legacy's swoosh; every other screen has `PageHeader`. The colour
+ * is one area, and the swoosh is painted over its bottom in the canvas colour, so no seam can open
+ * between header and band at any width. That needs the hero on `color.canvas`. Text and content sit
+ * in the content column.
  */
 export function Hero({
   title,
   underline = false,
   subtitle,
-  chips = [],
   status,
   aside,
-  leading,
-  toolbar,
   top,
-  maxWidth = Tokens.layout.contentMaxWidth,
   onColourEnd,
   children,
 }: HeroProps) {
@@ -83,14 +72,7 @@ export function Hero({
         }}
       >
         <Swoosh band={swoosh.band} line={color.heroEdge} canvas={color.canvas} />
-        {toolbar === undefined ? null : (
-          <View style={[styles.column, { maxWidth }, styles.toolbar]}>
-            <View style={styles.toolbarGroup}>{toolbar.start}</View>
-            <View style={styles.toolbarGroup}>{toolbar.end}</View>
-          </View>
-        )}
-        <View style={[styles.column, { maxWidth }, styles.heading]} onLayout={swoosh.onHeading}>
-          {leading}
+        <View style={[styles.column, styles.heading]} onLayout={swoosh.onHeading}>
           <View style={styles.block} onLayout={swoosh.onText}>
             <View style={[styles.text, styles.reach]} onLayout={swoosh.onReach}>
               <View {...words.container}>
@@ -117,20 +99,6 @@ export function Hero({
                   {subtitle}
                 </Text>
               )}
-              {chips.length === 0 ? null : (
-                <View style={styles.chips}>
-                  {chips.map((chip) => (
-                    <Text
-                      key={chip}
-                      variant="subhead"
-                      weight="semibold"
-                      style={[styles.chip, { backgroundColor: color.surface, color: color.accent }]}
-                    >
-                      {chip}
-                    </Text>
-                  ))}
-                </View>
-              )}
             </View>
             {status}
           </View>
@@ -140,7 +108,6 @@ export function Hero({
       <View
         style={[
           styles.column,
-          { maxWidth },
           styles.content,
           { marginTop: heroGap - below, minHeight: below - heroGap },
         ]}
@@ -272,16 +239,7 @@ function Swoosh({
 const styles = StyleSheet.create({
   area: { position: "relative" },
   swoosh: { position: "absolute", left: 0, right: 0, bottom: -1 },
-  column: { width: "100%", alignSelf: "center" },
-  toolbar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: Tokens.space.sm,
-    paddingHorizontal: Tokens.layout.gutter,
-    marginBottom: Tokens.space.sm,
-  },
-  toolbarGroup: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm },
+  column: { width: "100%", maxWidth: Tokens.layout.contentMaxWidth, alignSelf: "center" },
   heading: {
     flexDirection: "row",
     alignItems: "center",
@@ -289,23 +247,11 @@ const styles = StyleSheet.create({
     gap: Tokens.space.lg,
     paddingHorizontal: Tokens.layout.gutter,
   },
-  // Grows, so `leading` and the text stay together at the left and `aside` stays at the right.
+  // Grows, so `aside` stays at the right.
   block: { flexGrow: 1, flexShrink: 1 },
   text: { flexGrow: 1, flexShrink: 1, gap: Tokens.space.xs },
   // As wide as its own text, where the column would stretch it to the status.
   reach: { alignSelf: "flex-start" },
   onHero: { color: "#FFFFFF" },
-  chips: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: Tokens.space.sm,
-    marginTop: Tokens.space.sm,
-  },
-  chip: {
-    overflow: "hidden",
-    borderRadius: Tokens.radius.pill,
-    paddingHorizontal: Tokens.space.md,
-    paddingVertical: Tokens.space.xs,
-  },
   content: { paddingHorizontal: Tokens.layout.gutter, gap: Tokens.space.lg },
 });
