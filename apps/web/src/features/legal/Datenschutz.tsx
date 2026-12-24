@@ -245,6 +245,22 @@ export function Datenschutz() {
         höchstens 10&nbsp;Tagen.
       </p>
 
+      <h3>Absturzberichte</h3>
+      <p>
+        Stürzt die App ab oder tritt ein unerwarteter Fehler auf, sendet sie später, meist beim
+        nächsten Start, einen kurzen Bericht an unseren Server: die Art des Fehlers, die Stelle im
+        Programmcode, die Version der App, das Betriebssystem mit seiner Hauptversion, die geöffnete
+        Ansicht ohne ihre Inhalte, außerdem, wie oft der Fehler auftrat und an welchem Tag und in
+        welcher Stunde zum ersten Mal. Der Bericht enthält keine Fehlertexte, keine Inhalte Ihrer
+        Einträge und keine Kennung Ihres Kontos oder Geräts. Ihre IP-Adresse speichern wir dabei
+        nicht. Bis zum Senden liegen die Berichte höchstens 7&nbsp;Tage auf Ihrem Gerät, im Modus
+        „Öffentlicher Computer“ nur im Arbeitsspeicher; unter Profil → Diagnose sehen Sie sie und
+        können das Senden abschalten. Auf unserem Server löschen wir sie nach höchstens
+        10&nbsp;Tagen. Die Berichte dienen allein dazu, Fehler der App zu beheben; das Speichern auf
+        dem Gerät ist dafür unbedingt erforderlich (§&nbsp;25 Absatz&nbsp;2 Nummer&nbsp;2 TDDDG).
+        Wir verarbeiten sie im Auftrag Ihrer Schule.
+      </p>
+
       <h3>Minderjährige</h3>
       <p>
         Die App richtet sich an Schülerinnen und Schüler und wird überwiegend von Minderjährigen
@@ -326,9 +342,9 @@ export function Datenschutz() {
         Sitzungen mit Bezug zum Konto bis zu 90&nbsp;Tage, nach einer Löschung ohne Bezug zum Konto
         bis zu 13&nbsp;Monate. Auf anderen Geräten bleiben Ihre Einträge, bis Sie dort die App oder
         die Websitedaten löschen. Datensicherungen bewahren wir bis zu 35&nbsp;Tage auf,
-        Server-Protokolle bis zu 10&nbsp;Tage. Mit einem Konto löschen wir auch die Sicherungen
-        seiner Schlüssel. In den Datensicherungen bleiben sie, solange wir diese aufbewahren (bis zu
-        35&nbsp;Tage).
+        Server-Protokolle und Absturzberichte bis zu 10&nbsp;Tage. Mit einem Konto löschen wir auch
+        die Sicherungen seiner Schlüssel. In den Datensicherungen bleiben sie, solange wir diese
+        aufbewahren (bis zu 35&nbsp;Tage).
       </p>
 
       <h2>6. Ihre Rechte</h2>

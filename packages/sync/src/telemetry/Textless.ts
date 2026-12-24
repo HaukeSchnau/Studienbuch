@@ -32,7 +32,7 @@ const frame = /^\s+at /u;
  * one included, so the frames start after it; without the message in the stack there are none.
  */
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- a cause holds failures of any type, and this is where they are read.
-const framesOf = (failure: unknown): ReadonlyArray<string> => {
+export const framesOf = (failure: unknown): ReadonlyArray<string> => {
   if (!Predicate.hasProperty(failure, "stack") || !Predicate.isString(failure.stack)) return [];
 
   const message =

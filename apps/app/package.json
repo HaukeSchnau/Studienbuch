@@ -31,6 +31,7 @@
     "effect": "catalog:",
     "expo": "catalog:",
     "expo-constants": "catalog:",
+    "expo-file-system": "catalog:",
     "expo-font": "catalog:",
     "expo-linking": "catalog:",
     "expo-local-authentication": "catalog:",
