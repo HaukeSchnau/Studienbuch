@@ -59,8 +59,9 @@ export function Datenschutz() {
       <p>
         Rechtsgrundlage ist Artikel&nbsp;6 Absatz&nbsp;1 Buchstabe&nbsp;f DSGVO. Unser berechtigtes
         Interesse liegt im sicheren und stabilen Betrieb der Website sowie in der Abwehr von
-        Angriffen. Die Protokolle löschen wir nach höchstens 10&nbsp;Tagen. Eine Zusammenführung mit
-        anderen Daten findet nicht statt.
+        Angriffen. Die Protokolle löschen wir nach höchstens 10&nbsp;Tagen. Nur Auszüge, die wir zur
+        Aufklärung eines konkreten Sicherheitsvorfalls brauchen, bewahren wir länger auf, bis der
+        Vorfall abgeschlossen ist. Eine Zusammenführung mit anderen Daten findet nicht statt.
       </p>
 
       <h3>Keine Cookies auf den informativen Seiten</h3>
@@ -243,7 +244,8 @@ export function Datenschutz() {
         Damit wir Fehler und Leistungsprobleme erkennen, protokolliert unser Server technische
         Abläufe. Diese Protokolle enthalten Kennungen und Zeitpunkte, aber keine Inhalte Ihrer
         Einträge: Diese erreichen den Server nur verschlüsselt. Wir löschen die Protokolle nach
-        höchstens 10&nbsp;Tagen.
+        höchstens 10&nbsp;Tagen. Nur Auszüge, die wir zur Aufklärung eines konkreten
+        Sicherheitsvorfalls brauchen, bewahren wir länger auf, bis der Vorfall abgeschlossen ist.
       </p>
 
       <h3>Absturzberichte</h3>
@@ -334,14 +336,16 @@ export function Datenschutz() {
         wir seine Kennung für den Abgleich und alle Angaben, die noch für es bereitliegen. Von
         gelöschten Einträgen behalten wir 180&nbsp;Tage lang nur einen Vermerk ohne Inhalt: wo der
         Eintrag lag, seine Kennung und den Tag der Löschung. So löschen ihn auch Geräte, die so
-        lange nicht abgeglichen haben. Ihr Konto können Sie jederzeit in der App löschen. Ein Konto,
-        mit dem sich 13&nbsp;Monate lang kein Gerät angemeldet oder abgeglichen hat, löschen wir mit
-        seinen Daten auf unseren Servern; vorher weist die App auf den Geräten des Kontos darauf
-        hin, und Konten mit bestätigter E-Mail-Adresse erhalten eine E-Mail, sofern es die Adresse
-        noch gibt. Solange ein Konto bei uns vollständig gesperrt ist, löschen wir es nicht wegen
-        Inaktivität. Heben wir die Sperre ganz oder teilweise auf, bleiben mindestens 30&nbsp;Tage,
-        bevor wir es deswegen löschen. Dafür speichern wir, wann wir die Sperre zuletzt aufgehoben
-        haben, bis sich wieder ein Gerät mit dem Konto anmeldet oder abgleicht. Für die Frist von
+        lange nicht abgeglichen haben. Löschen Sie etwas ohne Internetverbindung, erreicht uns die
+        Löschung erst, wenn sich Ihr Gerät wieder verbindet. Erst dann beginnen diese Fristen. Ihr
+        Konto können Sie jederzeit in der App löschen. Ein Konto, mit dem sich 13&nbsp;Monate lang
+        kein Gerät angemeldet oder abgeglichen hat, löschen wir mit seinen Daten auf unseren
+        Servern; vorher weist die App auf den Geräten des Kontos darauf hin, und Konten mit
+        bestätigter E-Mail-Adresse erhalten eine E-Mail, sofern es die Adresse noch gibt. Solange
+        ein Konto bei uns vollständig gesperrt ist, löschen wir es nicht wegen Inaktivität. Heben
+        wir die Sperre ganz oder teilweise auf, bleiben mindestens 30&nbsp;Tage, bevor wir es
+        deswegen löschen. Dafür speichern wir, wann wir die Sperre zuletzt aufgehoben haben, bis
+        sich wieder ein Gerät mit dem Konto anmeldet oder abgleicht. Für die Frist von
         13&nbsp;Monaten speichern wir zu jedem Konto den Tag, an dem sich zuletzt eines seiner
         Geräte gemeldet hat, solange das Konto besteht. Geräte, die bei der Löschung noch angemeldet
         sind, löschen ihre Kopie, wenn sie sich innerhalb von 13&nbsp;Monaten wieder verbinden.
@@ -377,8 +381,9 @@ export function Datenschutz() {
       </ul>
       <p>
         Datensicherungen bewahren wir bis zu 35&nbsp;Tage auf, Server-Protokolle und Absturzberichte
-        bis zu 10&nbsp;Tage. Mit einem Konto löschen wir auch die Sicherungen seiner Schlüssel. In
-        den Datensicherungen bleiben sie, solange wir diese aufbewahren (bis zu 35&nbsp;Tage).
+        bis zu 10&nbsp;Tage, Auszüge zu einem Sicherheitsvorfall bis zu dessen Abschluss. Mit einem
+        Konto löschen wir auch die Sicherungen seiner Schlüssel. In den Datensicherungen bleiben
+        sie, solange wir diese aufbewahren (bis zu 35&nbsp;Tage).
       </p>
 
       <h2>6. Ihre Rechte</h2>
