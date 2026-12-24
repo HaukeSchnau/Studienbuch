@@ -24,11 +24,24 @@
       "default": "./src/Drawing.web.tsx"
     },
     "./Field": "./src/Field.tsx",
+    "./fold-time": "./src/fold-time.ts",
+    "./Fold": {
+      "react-native": "./src/Fold.tsx",
+      "default": "./src/Fold.web.tsx"
+    },
     "./Glide": {
       "react-native": "./src/Glide.tsx",
       "default": "./src/Glide.web.tsx"
     },
+    "./HeadingPress": {
+      "react-native": "./src/HeadingPress.tsx",
+      "default": "./src/HeadingPress.web.tsx"
+    },
     "./Hero": "./src/Hero.tsx",
+    "./Hop": {
+      "react-native": "./src/Hop.tsx",
+      "default": "./src/Hop.web.tsx"
+    },
     "./Icon": "./src/Icon.tsx",
     "./Link": "./src/Link.tsx",
     "./MarkerBlob": "./src/MarkerBlob.tsx",
@@ -37,9 +50,12 @@
       "react-native": "./src/Pager.tsx",
       "default": "./src/Pager.web.tsx"
     },
-    "./PanelWave": "./src/PanelWave.tsx",
     "./Pill": "./src/Pill.tsx",
     "./PillChoice": "./src/PillChoice.tsx",
+    "./Pop": {
+      "react-native": "./src/Pop.tsx",
+      "default": "./src/Pop.web.tsx"
+    },
     "./Press": {
       "react-native": "./src/Press.tsx",
       "default": "./src/Press.web.tsx"
@@ -48,13 +64,20 @@
     "./Springs": "./src/Springs.ts",
     "./StackingRow": "./src/StackingRow.tsx",
     "./Sticker": "./src/Sticker.ts",
+    "./StruckText": "./src/StruckText.tsx",
     "./SubjectBlob": "./src/SubjectBlob.tsx",
     "./SuccessTick": "./src/SuccessTick.tsx",
+    "./SwipeRow": {
+      "react-native": "./src/SwipeRow.tsx",
+      "default": "./src/SwipeRow.web.tsx"
+    },
     "./Text": "./src/Text.tsx",
     "./Theme": "./src/Theme.ts",
     "./TickBox": "./src/TickBox.tsx",
     "./Tokens": "./src/Tokens.ts",
     "./useAnnounce": "./src/useAnnounce.ts",
+    "./useChanged": "./src/useChanged.ts",
+    "./useConfetti": "./src/useConfetti.tsx",
     "./useFocusOnMount": {
       "react-native": "./src/useFocusOnMount.ts",
       "default": "./src/useFocusOnMount.web.ts"

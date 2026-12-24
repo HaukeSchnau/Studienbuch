@@ -133,7 +133,8 @@ function Offline({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch
       </div>
       <div className="feature-offline-preview">
         <HomeworkCard
-          items={demo.homework}
+          homework={demo.homework}
+          today={Demo.date}
           onToggle={toggle}
           status={
             <span className="signal" data-signal={demo.signal}>

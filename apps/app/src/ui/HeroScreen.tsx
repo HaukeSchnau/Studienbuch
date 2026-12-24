@@ -205,15 +205,18 @@ export function useHeroCover(statusBar: number) {
   };
 }
 
-// iOS insets the scroll view below the status bar itself.
-const heroTop = (statusBar: number) =>
+/** The space above a screen's title. iOS insets the scroll view below the status bar itself. */
+export const heroTop = (statusBar: number) =>
   Platform.select({
     android: statusBar + Tokens.space.lg,
     default: Tokens.space.lg,
   });
 
-// Only iOS draws its tab bar over the screen: 49 points above the home indicator's inset.
-const floatingBottom = (homeIndicator: number) =>
+/**
+ * How far a button that floats over the content stands from the screen's bottom. Only iOS draws its
+ * tab bar over the screen: 49 points above the home indicator's inset.
+ */
+export const floatingBottom = (homeIndicator: number) =>
   Platform.select({
     ios: homeIndicator + 49 + Tokens.space.md,
     default: Tokens.space.lg,

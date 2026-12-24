@@ -1,0 +1,83 @@
+/// <reference lib="dom" />
+import { type ComponentRef, useRef } from "react";
+import type { View } from "react-native";
+
+import { Springs } from "./Springs.ts";
+import type { SwipeRowProps } from "./SwipeRow.tsx";
+import { passed, pull } from "./swiping.ts";
+import { useReducedMotion } from "./useReducedMotion.ts";
+import { useSideDrag } from "./useSideDrag.web.ts";
+
+declare module "react-native" {
+  interface ViewStyle {
+    readonly touchAction?: "pan-y";
+    readonly visibility?: "hidden" | "visible";
+  }
+}
+
+const elementOf = (view: ComponentRef<typeof View> | null) =>
+  view instanceof HTMLElement ? view : undefined;
+
+const back = Springs.css("rowBack");
+
+/**
+ * useSwipeRow.ts on the web: the refs of the row and of the band below it, and the handlers for the
+ * view around both. It writes the transform itself, so a drag draws no row again.
+ */
+export function useSwipeRow({
+  onPass,
+  onSwipe,
+  disabled = false,
+}: Pick<SwipeRowProps, "onPass" | "onSwipe" | "disabled">) {
+  const row = useRef<ComponentRef<typeof View>>(null);
+  const band = useRef<ComponentRef<typeof View>>(null);
+  const past = useRef(false);
+  const still = useReducedMotion();
+
+  const place = (x: number, transition: string) => {
+    Object.assign(elementOf(row.current)?.style ?? {}, {
+      transition,
+      transform: x === 0 ? "" : `translateX(${String(x)}px)`,
+    });
+  };
+
+  const handlers = useSideDrag({
+    onTake: () => {
+      past.current = false;
+
+      const element = disabled ? undefined : elementOf(row.current);
+
+      if (element !== undefined)
+        elementOf(band.current)?.style.setProperty("visibility", "visible");
+
+      return element;
+    },
+    onMove: (dx) => {
+      place(pull(dx), "none");
+
+      const now = passed(dx);
+
+      if (now === past.current) return;
+
+      past.current = now;
+      onPass(now);
+    },
+    onRelease: ({ cancelled }) => {
+      const element = elementOf(row.current);
+
+      place(
+        0,
+        still ? "none" : `transform ${back.transitionDuration} ${back.transitionTimingFunction}`,
+      );
+
+      const hide = () => elementOf(band.current)?.style.setProperty("visibility", "hidden");
+
+      if (still) hide();
+      else element?.addEventListener("transitionend", hide, { once: true });
+
+      if (!cancelled && past.current) onSwipe();
+    },
+  });
+
+  return { row, band, handlers };
+}

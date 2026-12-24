@@ -1,5 +1,4 @@
-import { CivilTime, type HomeworkDates, type Notebook, type School, Timetable } from "@stu/core";
-import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
+import { CivilTime, type HomeworkDates, type School, Timetable } from "@stu/core";
 import { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -19,22 +18,10 @@ export * as OverviewState from "./OverviewState.ts";
 export interface Overview extends HomeworkState.Screen {
   /** The first name from the encrypted profile, which a locked device can't read. */
   readonly name: Option.Option<string>;
-  /** `None` until the device has read the notebook, or when the account has none. */
-  readonly panel: Option.Option<Panel>;
   /** The lessons of the day the card shows. `None` when the device couldn't read them. */
   readonly agenda: Option.Option<Agenda>;
   /** The school's end once it has given notice, for the banner that asks to save the entries. */
   readonly ending: Option.Option<NotebookSchool.Ending>;
-}
-
-/** The notebook's homework as the panel shows it. */
-export interface Panel {
-  readonly notebook: Notebook.Id;
-  /**
-   * `undefined` until the device holds the notebook's key. Without it the homework rows stay
-   * sealed, and an empty list would say there is no homework.
-   */
-  readonly items: ReadonlyArray<HomeworkItem.Item> | undefined;
 }
 
 /** The hero's line and the card, with the Stand in its foot once it is old. */
@@ -78,7 +65,7 @@ export const overview = Atom.family((accountId: string) =>
       return Option.none();
     }
 
-    const { today, readable, reading, disconnected } = current.value;
+    const { today, reading, disconnected } = current.value;
     // The week's lessons decide its free periods, so the read starts on its Monday.
     const monday = CivilTime.addDays(today, 1 - CivilTime.dayOfWeek(today));
     const timetable = get(TimetableState.reading({ accountId, from: CivilTime.format(monday) }));
@@ -89,10 +76,6 @@ export const overview = Atom.family((accountId: string) =>
       ...current.value,
       name: name.value,
       ending: NotebookSchool.ending(get(DeviceStatus.endsOn(accountId)), today),
-      panel: Option.map(reading, (value) => ({
-        notebook: value.notebook,
-        items: readable ? HomeworkItem.panel(value.homework, today) : undefined,
-      })),
       agenda: timetable.pipe(
         AsyncResult.value,
         Option.flatten,

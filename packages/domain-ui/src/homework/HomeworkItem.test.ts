@@ -46,33 +46,48 @@ describe("HomeworkItem", () => {
     ]);
   });
 
-  it("lists every open homework by due date, then every done one by when it was ticked, the latest first", () => {
-    const { open, done } = HomeworkItem.list([
-      homework("done-in-september", "2026-09-10", "2026-09-09"),
-      homework("next-week", "2026-11-04"),
-      homework("done-yesterday", "2026-10-30", "2026-10-27"),
-      homework("forgotten", "2026-10-01"),
-      homework("b-same-day", "2026-10-29"),
-      homework("a-same-day", "2026-10-29"),
-      homework("done-last-week", "2026-10-21", "2026-10-21"),
-      // Ticked today though long overdue, and ticked last week though due next month.
-      homework("late-done-today", "2026-10-01", "2026-10-28"),
-      homework("early-done-last-week", "2026-11-20", "2026-10-21"),
-    ]);
+  it("groups open homework by when it is due, then lists every done one by when it was ticked, the latest first", () => {
+    const groups = HomeworkItem.groups(
+      [
+        homework("done-in-september", "2026-09-10", "2026-09-09"),
+        homework("next-monday", "2026-11-02"),
+        homework("done-yesterday", "2026-10-30", "2026-10-27"),
+        homework("forgotten", "2026-10-01"),
+        homework("sunday", "2026-11-01"),
+        homework("b-same-day", "2026-10-29"),
+        homework("a-same-day", "2026-10-29"),
+        homework("today", "2026-10-28"),
+        homework("yesterday", "2026-10-27"),
+        homework("done-last-week", "2026-10-21", "2026-10-21"),
+        // Ticked today though long overdue, and ticked last week though due next month.
+        homework("late-done-today", "2026-10-01", "2026-10-28"),
+        homework("early-done-last-week", "2026-11-20", "2026-10-21"),
+      ],
+      today,
+    );
 
-    expect(open.map((item) => item.id)).toEqual([
-      "forgotten",
-      "a-same-day",
-      "b-same-day",
-      "next-week",
+    expect(groups.map(({ group, homework }) => [group, homework.map((each) => each.id)])).toEqual([
+      ["Überfällig", ["forgotten", "yesterday"]],
+      ["Heute", ["today"]],
+      ["Diese Woche", ["a-same-day", "b-same-day", "sunday"]],
+      ["Später", ["next-monday"]],
+      [
+        "Erledigt",
+        [
+          "late-done-today",
+          "done-yesterday",
+          "early-done-last-week",
+          "done-last-week",
+          "done-in-september",
+        ],
+      ],
     ]);
-    expect(done.map((item) => item.id)).toEqual([
-      "late-done-today",
-      "done-yesterday",
-      "early-done-last-week",
-      "done-last-week",
-      "done-in-september",
-    ]);
+  });
+
+  it("leaves out empty groups", () => {
+    const groups = HomeworkItem.groups([homework("next-week", "2026-11-04")], today);
+
+    expect(groups.map(({ group }) => group)).toEqual(["Später"]);
   });
 
   it.each([

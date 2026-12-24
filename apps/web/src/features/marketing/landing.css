@@ -841,20 +841,15 @@
   }
 }
 
-/* The sync status line inside the homework card, in the card's own colours. */
+/* The sync status line on homework's blue, which only white reads on. */
 .signal {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--color-warning);
+  color: #ffffff;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 20px;
-  transition: color 300ms ease;
-}
-
-.signal[data-signal="synced"] {
-  color: var(--color-accent);
 }
 
 .signal-icon {

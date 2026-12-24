@@ -1,26 +1,11 @@
 /// <reference lib="dom" />
 import { type ComponentRef, useLayoutEffect, useRef } from "react";
-import type { PointerEvent, View } from "react-native";
+import type { View } from "react-native";
 
 import { type Ends, follow, turn } from "./paging.ts";
 import { Springs } from "./Springs.ts";
 import { useReducedMotion } from "./useReducedMotion.ts";
-
-/** The finger goes this far sideways before it takes the pages, so a click or a scroll never does. */
-const grip = 8;
-
-/** A finger that rests this long before it lifts has no speed left, in ms. */
-const rests = 80;
-
-interface Drag {
-  readonly pointer: number;
-  readonly x: number;
-  readonly y: number;
-  /** Which page stood in the window, with fractions, once the finger took them. */
-  from: number | undefined;
-  last: { readonly x: number; readonly time: number };
-  speed: number;
-}
+import { useSideDrag } from "./useSideDrag.web.ts";
 
 const elementOf = (view: ComponentRef<typeof View> | null) =>
   view instanceof HTMLElement ? view : undefined;
@@ -34,7 +19,8 @@ const offset = (element: HTMLElement) => new DOMMatrix(getComputedStyle(element)
  */
 export function usePaging(page: number, ends: Ends, onTurn: (page: number) => void) {
   const track = useRef<ComponentRef<typeof View>>(null);
-  const drag = useRef<Drag>(undefined);
+  // Which page stood in the window, with fractions, once the finger took them.
+  const from = useRef(page);
   const shown = useRef<number>(undefined);
   const still = useReducedMotion();
 
@@ -76,90 +62,36 @@ export function usePaging(page: number, ends: Ends, onTurn: (page: number) => vo
     else settle(element, page, 0);
   });
 
-  const release = ({ nativeEvent, timeStamp }: PointerEvent, cancelled: boolean) => {
-    const held = drag.current;
-    const element = elementOf(track.current);
+  const drag = useSideDrag({
+    onTake: () => {
+      const element = elementOf(track.current);
 
-    if (held === undefined || held.pointer !== nativeEvent.pointerId) return;
+      if (element !== undefined) from.current = -offset(element) / element.offsetWidth;
 
-    drag.current = undefined;
-
-    if (held.from === undefined || element === undefined) return;
-
-    const speed = cancelled || timeStamp - held.last.time > rests ? 0 : held.speed;
-    const going = shown.current ?? page;
-
-    // Until the screen has drawn the page of the last turn, a swipe turns no further.
-    const to =
-      cancelled || going !== page
-        ? going
-        : page + turn(held.last.x - held.x, speed, element.offsetWidth, ends);
-
-    settle(element, to, speed);
-
-    if (to !== going) onTurn(to);
-  };
-
-  return {
-    track,
-    window: {
-      onPointerDown: ({ nativeEvent: event, timeStamp }: PointerEvent) => {
-        if (event.button !== 0 || drag.current?.from !== undefined) return;
-
-        drag.current = {
-          pointer: event.pointerId,
-          x: event.clientX,
-          y: event.clientY,
-          from: undefined,
-          last: { x: event.clientX, time: timeStamp },
-          speed: 0,
-        };
-      },
-      onPointerMove: (moved: PointerEvent) => {
-        const { nativeEvent: event, timeStamp } = moved;
-        const held = drag.current;
-        const element = elementOf(track.current);
-
-        if (held === undefined || held.pointer !== event.pointerId || element === undefined) return;
-
-        // The mouse let go where the window didn't hear it.
-        if (event.buttons === 0) {
-          release(moved, true);
-
-          return;
-        }
-
-        const dx = event.clientX - held.x;
-
-        if (held.from === undefined) {
-          const dy = event.clientY - held.y;
-
-          if (Math.hypot(dx, dy) < grip) return;
-
-          if (Math.abs(dy) > Math.abs(dx)) {
-            drag.current = undefined;
-
-            return;
-          }
-
-          held.from = -offset(element) / element.offsetWidth;
-          // The browser then sends the click to the pages, and none to what lies under the finger.
-          element.setPointerCapture(event.pointerId);
-        }
-
-        const passed = Math.max(1, timeStamp - held.last.time) / 1000;
-
-        // Smoothed, because one late event would read as a flick.
-        held.speed = 0.6 * held.speed + (0.4 * (event.clientX - held.last.x)) / passed;
-        held.last = { x: event.clientX, time: timeStamp };
-
-        Object.assign(element.style, {
-          transition: "none",
-          transform: `translateX(calc(${String(-held.from * 100)}% + ${String(follow(dx, ends))}px))`,
-        });
-      },
-      onPointerUp: (event: PointerEvent) => release(event, false),
-      onPointerCancel: (event: PointerEvent) => release(event, true),
+      return element;
     },
-  };
+    onMove: (dx) => {
+      Object.assign(elementOf(track.current)?.style ?? {}, {
+        transition: "none",
+        transform: `translateX(calc(${String(-from.current * 100)}% + ${String(follow(dx, ends))}px))`,
+      });
+    },
+    onRelease: ({ dx, speed, cancelled }) => {
+      const element = elementOf(track.current);
+
+      if (element === undefined) return;
+
+      const going = shown.current ?? page;
+
+      // Until the screen has drawn the page of the last turn, a swipe turns no further.
+      const to =
+        cancelled || going !== page ? going : page + turn(dx, speed, element.offsetWidth, ends);
+
+      settle(element, to, speed);
+
+      if (to !== going) onTurn(to);
+    },
+  });
+
+  return { track, window: drag };
 }

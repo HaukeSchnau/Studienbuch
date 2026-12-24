@@ -3,22 +3,6 @@ import { StyleSheet, View } from "react-native";
 import type { ArriveProps } from "./Arrive.tsx";
 import { useReducedMotion } from "./useReducedMotion.ts";
 
-declare module "react-native" {
-  // React Native for the web's CSS animation props, which the `.web.tsx` motion
-  // pieces use. Keyframes take CSS values, transforms as strings.
-  interface ViewStyle {
-    readonly animationKeyframes?: ReadonlyArray<
-      Readonly<Record<string, Readonly<Record<string, string | number>>>>
-    >;
-    readonly animationDuration?: string;
-    readonly animationDelay?: string;
-    readonly animationTimingFunction?: string;
-    readonly animationFillMode?: "none" | "forwards" | "backwards" | "both";
-    readonly animationIterationCount?: number | "infinite";
-    readonly animationDirection?: "normal" | "reverse" | "alternate" | "alternate-reverse";
-  }
-}
-
 /**
  * Arrive.tsx on the web, as a CSS animation through React Native for the web, so the web loads no
  * Reanimated. React Native for the web compiles keyframes only from a style sheet.

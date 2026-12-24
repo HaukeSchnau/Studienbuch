@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { Checkable } from "./Checkable.tsx";
 import { Tokens } from "./Tokens.ts";
 import type { KeptFocus } from "./useKeptFocus.ts";
+import { useChanged } from "./useChanged.ts";
 import { Vector } from "./Vector.tsx";
 import { Wipe } from "./Wipe.tsx";
 
@@ -11,7 +12,7 @@ export interface TickBoxProps {
   readonly onChange: (checked: boolean) => void;
   /** What a screen reader says for the box, such as the homework's title. */
   readonly label: string;
-  /** The pen's colour, white on the homework panel's navy cards. */
+  /** The pen's colour, white on the homework panel's blue. */
   readonly color: string;
   readonly size?: number;
   /**
@@ -26,6 +27,9 @@ export interface TickBoxProps {
  * you"). The touch area is the larger platform minimum around it, without taking more room.
  */
 export function TickBox({ checked, onChange, label, color, size = 30, kept }: TickBoxProps) {
+  // A box that scrolls into view ticked was not ticked just now.
+  const drawn = useChanged(checked);
+
   return (
     <Checkable
       kind="checkbox"
@@ -40,7 +44,7 @@ export function TickBox({ checked, onChange, label, color, size = 30, kept }: Ti
         <Vector width={size} height={size} viewBox="0 0 32 32" paths={[box(color)]} />
         {checked ? (
           <View style={StyleSheet.absoluteFill}>
-            <Wipe width={size} height={size} delay={0} duration={350}>
+            <Wipe width={size} height={size} delay={0} duration={drawn ? 350 : 0}>
               <Vector width={size} height={size} viewBox="0 0 32 32" paths={[tick(color)]} />
             </Wipe>
           </View>

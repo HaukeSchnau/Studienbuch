@@ -1,0 +1,51 @@
+import { StyleSheet, View } from "react-native";
+
+import { Text, type TextProps } from "./Text.tsx";
+import { useChanged } from "./useChanged.ts";
+import { useTextLines } from "./useTextLines.ts";
+import { Wipe } from "./Wipe.tsx";
+
+export interface StruckTextProps extends Omit<TextProps, "onTextLayout"> {
+  readonly struck: boolean;
+  /** The pen's colour. */
+  readonly pen: string;
+}
+
+/**
+ * Text that a pen strikes through line by line when it is done. Struck before it came into view, it
+ * simply is. The line is a drawing: whoever shows it says the state in a control's words too.
+ */
+export function StruckText({ struck, pen, ...props }: StruckTextProps) {
+  const { lines = [], container, text } = useTextLines();
+  const drawn = useChanged(struck);
+
+  return (
+    <View {...container}>
+      <Text {...props} {...text} />
+      {struck
+        ? lines.map(({ x, y, width, height }, index) => (
+            <Wipe
+              key={y}
+              width={width}
+              height={thickness}
+              delay={drawn ? 80 + index * perLine : 0}
+              duration={drawn ? perLine : 0}
+              style={[styles.line, { left: x, top: y + height * 0.52 }]}
+            >
+              <View style={[styles.stroke, { backgroundColor: pen }]} />
+            </Wipe>
+          ))
+        : null}
+    </View>
+  );
+}
+
+const thickness = 2.5;
+
+/** Milliseconds the pen takes for one line. */
+const perLine = 280;
+
+const styles = StyleSheet.create({
+  line: { position: "absolute", transform: [{ rotate: "-0.6deg" }] },
+  stroke: { height: thickness, borderRadius: thickness / 2 },
+});

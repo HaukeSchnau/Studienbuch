@@ -238,15 +238,87 @@ export class NotToggled extends Schema.TaggedError<NotToggled, { readonly brand:
 ) {}
 
 /**
+ * The homework last marked done, for as long as "Rückgängig" offers to open it again: a few seconds,
+ * and until the next change. The undo is `setDone` without a day.
+ */
+export const undoable = Atom.family((accountId: string) =>
+  Atom.make((get) => {
+    const last = get(lastDone(accountId));
+
+    if (Option.isSome(last)) {
+      const timer = setTimeout(() => get.set(lastDone(accountId), Option.none()), undoStays);
+
+      get.addFinalizer(() => clearTimeout(timer));
+    }
+
+    return last;
+  }),
+);
+
+/** The last change to a homework's box, if it marked it done. */
+const lastDone = Atom.family((_accountId: string) => Atom.make(Option.none<Toggle>()));
+
+/** Milliseconds "Rückgängig" stays. A homework's box under "Erledigt" opens it again at any time. */
+const undoStays = 3600;
+
+/** A change to a homework's box that the student asked for, and the homework as it was then. */
+interface Asked {
+  readonly toggle: Toggle;
+  readonly before: Stored | undefined;
+}
+
+const asked = Atom.family((_accountId: string) => Atom.make<ReadonlyMap<string, Asked>>(new Map()));
+
+/**
+ * The homework with what was asked of it, so a tick shows under the finger and not only once it is
+ * written and read again. `stored` makes a new object of a row that changed, so from the first read
+ * that holds the write on, the device's own row counts.
+ */
+export const withAsked = (
+  homework: ReadonlyArray<Stored>,
+  changes: ReadonlyMap<string, Asked>,
+): ReadonlyArray<Stored> =>
+  changes.size === 0
+    ? homework
+    : homework.map((each) => {
+        const change = changes.get(each.id);
+
+        return change?.before === each ? { ...each, doneOn: change.toggle.doneOn } : each;
+      });
+
+/**
  * Ticks a homework done or opens it again, on this device at once; the engine sends it later. The
  * card actions below run in the engine's scope, so a second tap or a screen that closes doesn't cut
  * the first one short.
  */
 export const setDone = Atom.family((accountId: string) =>
-  runtime(accountId).fn<Toggle>()((toggle) => tick(toggle)),
+  runtime(accountId).fn<Toggle>()((toggle, { registry }) => {
+    const changes = asked(accountId);
+    const last = lastDone(accountId);
+    const held = registry.get(reading(accountId)).pipe(AsyncResult.value, Option.flatten);
+
+    const change: Asked = {
+      toggle,
+      before: Option.getOrUndefined(held)?.homework.find((each) => each.id === toggle.id),
+    };
+
+    registry.update(changes, (all) => new Map([...all, [toggle.id, change]]));
+    registry.set(last, toggle.doneOn === undefined ? Option.none() : Option.some(toggle));
+
+    // The device refused it, so the box shows what it holds again, unless it was tapped since.
+    const takeBack = Effect.sync(() => {
+      registry.update(changes, (all) => new Map([...all].filter(([, each]) => each !== change)));
+      registry.update(
+        last,
+        Option.filter((each) => each !== toggle),
+      );
+    });
+
+    return tick(toggle, takeBack);
+  }),
 );
 
-const tick = (toggle: Toggle) =>
+const tick = (toggle: Toggle, whenRefused: Effect.Effect<void> = Effect.void) =>
   Effect.flatMap(SyncClient.Service, (sync) =>
     sync.mutate(Homework.setDone, {
       notebook: toggle.notebook,
@@ -258,6 +330,7 @@ const tick = (toggle: Toggle) =>
       NotToggled.make({ id: toggle.id, done: toggle.doneOn !== undefined, reason: refused._tag }),
     ),
     holdRefusal("HomeworkState.NotToggled", toggle.id),
+    Effect.tapError(() => whenRefused),
     AccountEngine.inEngineScope,
   );
 
@@ -652,11 +725,14 @@ export const screen = Atom.family((accountId: string) =>
     if (Option.isNone(today)) return Option.none();
 
     const device = get(DeviceStatus.status(accountId));
+    const changes = get(asked(accountId));
 
     return Option.some({
       ...device,
       today: today.value,
-      reading: Option.map(held, (value) => shown(value, device)),
+      reading: Option.map(held, (value) =>
+        shown({ ...value, homework: withAsked(value.homework, changes) }, device),
+      ),
     });
   }).pipe(Atom.withEquality(Equal.equals)),
 );

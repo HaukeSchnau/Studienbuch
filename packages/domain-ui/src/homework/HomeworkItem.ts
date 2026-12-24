@@ -4,7 +4,7 @@
  * the same.
  */
 import { CivilTime, DateText, HomeworkDates, type Subject } from "@stu/core";
-import type * as Option from "effect/Option";
+import * as Option from "effect/Option";
 
 import { SubjectMark } from "../subject/SubjectMark.ts";
 import { Due } from "./Due.ts";
@@ -15,6 +15,8 @@ export interface Item {
   readonly id: string;
   /** The subject's name, such as "Mathematik", or the course's where the school named no subject. */
   readonly subject: string;
+  /** The subject as a week's cell names it, such as "Mathe". */
+  readonly short: string;
   readonly mark: SubjectMark.Mark;
   readonly title: string;
   /** "Bis morgen", "Überfällig seit Montag", "Erledigt am Dienstag" */
@@ -42,6 +44,7 @@ export const locked = {
 /** A homework row with its id and what the device knows of its course. */
 export interface Source extends HomeworkDates.Listed {
   readonly title: string;
+  readonly description?: string | undefined;
   readonly course: string;
   readonly subject: Option.Option<Pick<Subject.Row, "name" | "shortName">>;
   readonly waiting: boolean;
@@ -50,6 +53,7 @@ export interface Source extends HomeworkDates.Listed {
 export const make = (source: Source, today: CivilTime.PlainDate): Item => ({
   id: source.id,
   ...SubjectMark.named(source.course, source.subject),
+  short: Option.match(source.subject, { onNone: () => source.course, onSome: SubjectMark.short }),
   title: source.title,
   due: Due.label(source, today),
   overdue: HomeworkDates.isOverdue(source, today),
@@ -59,7 +63,7 @@ export const make = (source: Source, today: CivilTime.PlainDate): Item => ({
 });
 
 /**
- * What the Übersicht's panel shows, in list order: all open homework, however late, and done
+ * What a lesson's sheet shows of its course, in list order: all open homework, however late, and done
  * homework while it is in reach (`HomeworkDates.isInReach`).
  */
 export const panel = (
@@ -70,32 +74,56 @@ export const panel = (
     make(each, today),
   );
 
-/**
- * The full list's two parts, each in the order it shows. A list renders only the rows near the
- * screen, so it makes each row's `Item` as it shows it.
- */
-export interface Listing {
-  readonly open: ReadonlyArray<Source>;
-  readonly done: ReadonlyArray<Source>;
+/** The parts of homework's page, in their order. */
+export type Group = "Überfällig" | "Heute" | "Diese Woche" | "Später" | "Erledigt";
+
+export interface Grouped {
+  readonly group: Group;
+  readonly homework: ReadonlyArray<Source>;
 }
 
 /**
- * The full list ("Alle"): every open homework by due date, then every done one by the day it was
- * ticked, the latest first, so what was just finished is on top however late it was. Ties go by
- * due date, then id, so every device shows the same order.
+ * Homework by when it is due, without empty groups: every open one by due date, then every done one
+ * by the day it was ticked, the latest first, so what was just finished is on top however late it
+ * was. "Diese Woche" ends on Sunday. Ties go by due date, then id, so every device shows the same.
  */
-export const list = (homework: ReadonlyArray<Source>): Listing => ({
-  open: sortedBy(
+export const groups = (
+  homework: ReadonlyArray<Source>,
+  today: CivilTime.PlainDate,
+): ReadonlyArray<Grouped> => {
+  const sunday = CivilTime.addDays(today, 7 - CivilTime.dayOfWeek(today));
+
+  const groupOf = ({ dueOn }: Source): Group =>
+    CivilTime.order(dueOn, today) < 0
+      ? "Überfällig"
+      : CivilTime.order(dueOn, today) === 0
+        ? "Heute"
+        : CivilTime.order(dueOn, sunday) <= 0
+          ? "Diese Woche"
+          : "Später";
+
+  const open = sortedBy(
     homework.filter((each) => each.doneOn === undefined),
     HomeworkDates.orderKey,
-  ),
-  done: sortedBy(
+  );
+
+  const done = sortedBy(
     homework.flatMap((each) => (each.doneOn === undefined ? [] : [{ each, doneOn: each.doneOn }])),
     ({ each, doneOn }) => `${CivilTime.format(doneOn)}${CivilTime.format(each.dueOn)}${each.id}`,
   )
     .map(({ each }) => each)
-    .reverse(),
-});
+    .reverse();
+
+  const parts = Map.groupBy(open, groupOf).set("Erledigt", done);
+
+  return order.flatMap((group) => {
+    const part = parts.get(group) ?? [];
+
+    return part.length === 0 ? [] : [{ group, homework: part }];
+  });
+};
+
+const order: ReadonlyArray<Group> = ["Überfällig", "Heute", "Diese Woche", "Später", "Erledigt"];
 
 // Sorts by a key worked out once per homework, not twice in every comparison (`orderKey`).
 const sortedBy = <A>(items: ReadonlyArray<A>, key: (item: A) => string): Array<A> =>
@@ -113,10 +141,7 @@ export interface Detail extends Item {
   readonly state: string;
 }
 
-export const detail = (
-  source: Source & { readonly description: string | undefined },
-  today: CivilTime.PlainDate,
-): Detail => {
+export const detail = (source: Source, today: CivilTime.PlainDate): Detail => {
   const item = make(source, today);
 
   return {

@@ -1,13 +1,14 @@
-import { DateText } from "@stu/core";
+import { CivilTime, DateText, School } from "@stu/core";
+import type { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import type { SubjectArt } from "@stu/domain-ui/subject/SubjectArt";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import type { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import type { WeekItem } from "@stu/domain-ui/timetable/WeekItem";
 import type { Tokens } from "@stu/ui/Tokens";
+import * as Option from "effect/Option";
 import { useReducer } from "react";
 
 import type { Exam } from "#/domain-ui/app/GradesCard.tsx";
-import type { Homework } from "#/domain-ui/app/HomeworkCard.tsx";
 import type { AbsenceEntry } from "#/domain-ui/app/AbsenceCard.tsx";
 
 // The landing page's demo data: Wednesday 28 October 2026 at 10:31, KW 44, as in the design mocks.
@@ -16,6 +17,8 @@ export * as Demo from "./Demo.ts";
 
 export const student = "Lena";
 export const clock = "10:31";
+
+export const date = School.now(undefined, Date.UTC(2026, 9, 28, 9, 31)).date;
 
 export type CourseId = "ma" | "de" | "en" | "bi";
 
@@ -165,36 +168,27 @@ export const today: ReadonlyArray<AgendaItem.Item> = [
 
 export const isCourse = (id: string): id is CourseId => id in courses;
 
-const exercises: Homework = {
-  id: "hw-ma",
-  subject: "Mathe",
-  slot: "blue",
-  title: "S. 84, Nr. 3 bis 7",
-  due: "bis morgen",
-  done: true,
-  pending: false,
-};
+const exercises = { subject: "Mathe", title: "S. 84, Nr. 3 bis 7" } as const;
 
-export const homework: ReadonlyArray<Homework> = [
-  exercises,
-  {
-    id: "hw-en",
-    subject: "Englisch",
-    slot: "violet",
-    title: "Vokabeln Unit 6",
-    due: "bis Freitag",
-    done: false,
-    pending: false,
-  },
-  {
-    id: "hw-de",
-    subject: "Deutsch",
-    slot: "rust",
-    title: "Erörterung überarbeiten",
-    due: "bis Montag",
-    done: false,
-    pending: false,
-  },
+const task = (
+  id: string,
+  [name, shortName]: readonly [string, string],
+  title: string,
+  days: number,
+): HomeworkItem.Source => ({
+  id,
+  title,
+  course: shortName,
+  subject: Option.some({ name, shortName }),
+  dueOn: CivilTime.addDays(date, days),
+  doneOn: undefined,
+  waiting: false,
+});
+
+export const homework: ReadonlyArray<HomeworkItem.Source> = [
+  task("hw-ma", ["Mathematik", "MA"], exercises.title, 1),
+  task("hw-en", ["Englisch", "EN"], "Vokabeln Unit 6", 2),
+  task("hw-de", ["Deutsch", "DE"], "Erörterung überarbeiten", 5),
 ];
 
 const sick = {
@@ -414,7 +408,7 @@ export interface State {
   /** Exams the visitor had signed, per place. Signing adds the parents' signature. */
   readonly signed: Readonly<Record<Signing, ReadonlySet<string>>>;
   /** The offline card's homework. Its phone sits in a dead spot until a tick has waited a moment. */
-  readonly homework: ReadonlyArray<Homework>;
+  readonly homework: ReadonlyArray<HomeworkItem.Source>;
   /** One homework id per tick still waiting for the network, as a device's outbox holds commands. */
   readonly outbox: ReadonlyArray<string>;
   /** Ticks whose "abgeglichen" moment hasn't ended yet. */
@@ -467,7 +461,9 @@ export const reduce = (state: State, action: Action): State => {
         outbox: [...state.outbox, action.homework],
         unsettled: state.unsettled + 1,
         homework: state.homework.map((item) =>
-          item.id === action.homework ? { ...item, done: !item.done, pending: true } : item,
+          item.id === action.homework
+            ? { ...item, doneOn: item.doneOn === undefined ? date : undefined, waiting: true }
+            : item,
         ),
       };
 
@@ -479,7 +475,7 @@ export const reduce = (state: State, action: Action): State => {
         ...state,
         signal: outbox.length === 0 ? "synced" : "waiting",
         outbox,
-        homework: state.homework.map((item) => ({ ...item, pending: outbox.includes(item.id) })),
+        homework: state.homework.map((item) => ({ ...item, waiting: outbox.includes(item.id) })),
       };
     }
 

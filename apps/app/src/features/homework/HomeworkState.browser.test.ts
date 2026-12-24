@@ -77,6 +77,23 @@ it("a locked notebook shows no homework title, and its refusals return with the 
   assert.deepStrictEqual(unlocked.homework, held.homework);
 });
 
+it("a tick shows until the device has read a row of its own, whatever that row says", () => {
+  const [before] = held.homework;
+  assert.isDefined(before);
+
+  const changes = new Map([
+    [before.id, { toggle: { notebook, id: before.id, doneOn: dueOn }, before }],
+  ]);
+
+  const doneOn = (...homework: ReadonlyArray<HomeworkState.Stored>) =>
+    HomeworkState.withAsked(homework, changes).map((each) => each.doneOn);
+
+  assert.deepStrictEqual(doneOn(before), [dueOn]);
+  // Read back with the write, or already with the undo that followed it.
+  assert.deepStrictEqual(doneOn({ ...before, doneOn: dueOn }), [dueOn]);
+  assert.deepStrictEqual(doneOn({ ...before }), [undefined]);
+});
+
 /** A store in memory whose writes to the new homework's draft fail, as a full disk would. */
 const fullForCreated = Layer.effect(
   KeyValueStore.KeyValueStore,
@@ -184,6 +201,7 @@ const isNotToggled = Schema.is(HomeworkState.NotToggled);
 
 const homeworkA = "6f9619ff-8b86-4011-b42d-00c04fc964ff";
 const homeworkB = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
+const deletedElsewhere = "0b5c1f5e-52f0-4d3b-9a55-7c1d0f7f3c11";
 
 // A week offline ends with several changes refused at once; each keeps its card.
 it.effect("refusals that arrive together all stay, and cards dismissed together all go", () =>
@@ -222,6 +240,47 @@ it.effect("refusals that arrive together all stay, and cards dismissed together 
     assert.isTrue(Option.isSome(left));
     leave();
   }),
+);
+
+it.effect(
+  "a homework marked done can be undone until the next change, and a refused tick can't",
+  () =>
+    Effect.gen(function* () {
+      const accountId = "undo";
+      const { registry, result } = yield* notebookAccount(accountId);
+      const undoable = HomeworkState.undoable(accountId);
+      const setDone = HomeworkState.setDone(accountId);
+      const save = HomeworkState.save(accountId);
+
+      registry.mount(undoable);
+
+      for (const id of [homeworkA, homeworkB]) {
+        registry.set(save, {
+          draft: id,
+          save: HomeworkState.Save.Create({ notebook, id, valid, touched: {} }),
+        });
+        yield* result(save);
+      }
+
+      const offered = () => Option.getOrUndefined(registry.get(undoable))?.id;
+
+      const toggle = Effect.fnUntraced(function* (id: string, done: boolean) {
+        registry.set(setDone, { notebook, id, doneOn: done ? dueOn : undefined });
+        yield* Effect.exit(result(setDone));
+
+        return offered();
+      });
+
+      assert.deepStrictEqual(
+        [
+          yield* toggle(homeworkA, true),
+          yield* toggle(homeworkB, true),
+          yield* toggle(homeworkB, false),
+          yield* toggle(deletedElsewhere, true),
+        ],
+        [homeworkA, homeworkB, undefined, undefined],
+      );
+    }),
 );
 
 // Sign-out stops the account's engine and deletes its database; a public computer's account lives

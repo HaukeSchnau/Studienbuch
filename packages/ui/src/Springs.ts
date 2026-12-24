@@ -28,6 +28,8 @@ export const springs = {
   marker: { stiffness: 120, damping: 17 },
   /** A row closes, such as a homework that is done. */
   rowClose: { stiffness: 260, damping: 28 },
+  /** A row that was swiped springs back. */
+  rowBack: { stiffness: 380, damping: 26 },
   /** Grade stickers move to a new Halbjahr. */
   grade: { stiffness: 190, damping: 15 },
   /** What was pressed springs back. */

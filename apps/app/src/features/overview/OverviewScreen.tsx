@@ -1,13 +1,11 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { DateText } from "@stu/core";
-import { HomeworkPanel } from "@stu/domain-ui/homework/HomeworkPanel";
 import { AgendaCard } from "@stu/domain-ui/timetable/AgendaCard";
 import { Arrive } from "@stu/ui/Arrive";
 import { Link } from "@stu/ui/Link";
 import { Pill } from "@stu/ui/Pill";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
 import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
@@ -16,9 +14,9 @@ import { Banner } from "../../ui/Banner.tsx";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
 import { AbsenceOverview } from "../absences/AbsenceOverview.tsx";
+import { HomeworkOverview } from "../homework/HomeworkOverview.tsx";
 import { HomeworkRefusals } from "../homework/HomeworkRefusals.tsx";
-import { HomeworkRoutes } from "../homework/HomeworkRoutes.ts";
-import { HomeworkState } from "../homework/HomeworkState.ts";
+import { HomeworkUndo } from "../homework/HomeworkUndo.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import type { NotebookSchool } from "../device-status/NotebookSchool.ts";
@@ -45,23 +43,13 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
   const refresh = DeviceStatus.useRefresh(accountId);
   const { color } = Theme.useTheme();
   const overview = useAtomValue(OverviewState.overview(accountId));
-  const toggle = useAtomSet(HomeworkState.setDone(accountId));
-
-  // One identity, so a card renders again only when its homework changed.
-  const setDone = useStableCallback((id: string, done: boolean) => {
-    if (Option.isNone(overview)) return;
-
-    const { panel, today } = overview.value;
-
-    Option.map(panel, ({ notebook }) => toggle({ notebook, id, doneOn: done ? today : undefined }));
-  });
 
   // Until the notebook is read, the canvas alone: a greeting without the name would flash first.
   if (Option.isNone(overview)) {
     return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
   }
 
-  const { name, today, locked, readable, offline, reading, panel, agenda, ending } = overview.value;
+  const { name, today, readable, offline, reading, agenda, ending } = overview.value;
   const card = Option.getOrUndefined(agenda)?.card;
 
   const notice = Option.map(ending, (end) => ({
@@ -85,18 +73,10 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
           <Pill label="Profil" icon="person" iconOnly onPress={() => router.navigate("/profil")} />
         }
         footer={{
-          color: color.panelFold,
+          color: color.panel,
           children: (
             <Arrive delay={220} style={styles.grow}>
-              <HomeworkPanel
-                items={Option.getOrUndefined(panel)?.items}
-                locked={locked}
-                onToggle={setDone}
-                onOpen={(id) => router.push(HomeworkRoutes.detail(id))}
-                onAll={() => router.push(HomeworkRoutes.list)}
-                onAdd={readable ? () => router.push(HomeworkRoutes.add) : undefined}
-                style={styles.grow}
-              />
+              <HomeworkOverview accountId={accountId} style={styles.grow} />
             </Arrive>
           ),
         }}
@@ -124,6 +104,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
           <AbsenceOverview accountId={accountId} />
         </Arrive>
       </HeroScreen>
+      <HomeworkUndo accountId={accountId} />
     </Banner>
   );
 }

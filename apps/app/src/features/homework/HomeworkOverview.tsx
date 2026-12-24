@@ -1,0 +1,46 @@
+import { useAtomValue } from "@effect/atom-react";
+import { HomeworkPanel } from "@stu/domain-ui/homework/HomeworkPanel";
+import * as Option from "effect/Option";
+import { useRouter } from "expo-router";
+import type { StyleProp, ViewStyle } from "react-native";
+
+import { useHaptics } from "../../infra/haptics/useHaptics.ts";
+import { HomeworkRoutes } from "./HomeworkRoutes.ts";
+import { HomeworkState } from "./HomeworkState.ts";
+import { useToggle } from "./useToggle.ts";
+
+/** Homework on the Übersicht: the blue panel with what is open. `HomeworkUndo` belongs beside it. */
+export function HomeworkOverview({
+  accountId,
+  style,
+}: {
+  readonly accountId: string;
+  readonly style?: StyleProp<ViewStyle>;
+}) {
+  const router = useRouter();
+  const haptic = useHaptics();
+  const status = useAtomValue(HomeworkState.screen(accountId));
+  const onToggle = useToggle(accountId);
+
+  if (Option.isNone(status)) return null;
+
+  const { today, locked, readable, reading } = status.value;
+
+  return (
+    <HomeworkPanel
+      homework={
+        readable
+          ? Option.getOrUndefined(Option.map(reading, ({ homework }) => homework))
+          : undefined
+      }
+      today={today}
+      locked={locked}
+      onToggle={onToggle}
+      onFeel={haptic}
+      onOpen={(id) => router.push(HomeworkRoutes.detail(id))}
+      onAll={() => router.push(HomeworkRoutes.list)}
+      onAdd={readable ? () => router.push(HomeworkRoutes.add) : undefined}
+      style={style}
+    />
+  );
+}
