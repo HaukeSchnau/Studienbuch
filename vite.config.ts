@@ -64,11 +64,13 @@ export default defineConfig({
             "apps/app/**",
             // These run in their own projects below, with the throwaway PostgreSQL 18 they need.
             "apps/server/**",
+            "apps/e2e/**",
             "packages/sync/**",
           ],
         },
       },
       "apps/server",
+      "apps/e2e",
       "packages/sync",
     ],
   },

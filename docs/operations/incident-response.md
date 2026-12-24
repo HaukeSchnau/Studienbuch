@@ -178,21 +178,46 @@ the Geschäftsführer: a dump copied anywhere else is a copy the privacy notice 
 
 **To restore a backup,** follow [restore.md](restore.md).
 
-**Before reopening after a restore** (valid until roadmap item M5.35 ships): a restore takes back
-every key renewal and device removal made after the backup. A device the student removed since
-then is signed in again, and can read, add and delete entries until it is removed again. The device
-that removed it shows that its key doesn't match, holds back what it writes, and can't open entries
-a new notebook key protects. Before reopening, list the affected accounts if the database from
-before the restore still exists:
+**Before reopening after a restore:** a restore takes back key renewals and device removals made
+after the backup until a device that saw them reconnects and sends them again (ADR 0046). Until
+then the removed device is signed in again and can read, add and delete entries. Tell students who
+removed a device since the backup to open the app on a device they kept.
 
-- accounts whose newest `account_key.generation` is higher there
-- accounts with a restored `auth_session` whose token's SHA-256 is in `deleted_session` there with
-  the reason `deviceRemoved`, since a removal can come before its key renewal
+For 35 days no key renewal happens on its own. When one is due, the app holds the student's new
+entries on the device and asks them to confirm their devices under "Geräte und Schlüssel". Signing
+out makes none due. Removing a device renews at once, and a changed password or a new Notfallkarte
+waits for that confirmation. A failover or a move to another PostgreSQL cluster changes the restore
+epoch too, and starts the same 35 days.
 
-Tell those students to remove the device again from another device. If the device that removed it
-the first time shows that its key doesn't match, they then reinstall the app there (web: clear the
-site's data) and unlock with the Notfallkarte or a passkey. Entries that device hadn't sent are
-lost.
+No device can bring back the rest. If the database from before the restore still exists, list
+the affected accounts before reopening:
+
+- after a restore to a backup older than 35 days: accounts whose newest `account_key.generation` is
+  higher there
+- after any restore: accounts with a restored `auth_session` whose token's SHA-256 is in
+  `deleted_session` there with the reason `deviceRemoved`, since a removal can come before its key
+  renewal, and then no device can send it again
+
+Tell those students to remove the device again from another device. A device the restore left on
+another key chain says that its notebook doesn't match the account. The student then reinstalls the
+app there (web: clear the site's data) and unlocks with the Notfallkarte or a passkey. Entries that
+device hadn't sent are lost.
+
+**A student writes that only another device could confirm, and they no longer have it.** After a
+known restore, such a mail is no suspected incident. The other device wrote something after the
+restore and holds the only key to it, so no device of the account can renew the key any more, and
+new entries stay on the device that wrote them.
+
+1. Ask whether the other device still starts. Opening Studienbuch there once, online, and confirming
+   the devices is enough, and everything arrives.
+2. If it's gone, tell the student to save their entries first: Profil, "Einträge sichern". The PDF
+   holds everything the device shows, the waiting entries included.
+3. Never suggest signing out or reinstalling. Both delete the waiting entries, and the notebook stays
+   as stuck on the new install.
+
+The operator can't repair such a notebook: no console command makes or replaces a notebook key, and
+removing the lost device doesn't bring its key back. What is left is a new account, with the entries
+typed in from the PDF.
 
 Studienbuch's logs carry ids, tags and counts, never content (AGENTS.md, "Leaking plaintext").
 A log line with a name, an address or a row's content in it is itself a breach: record it.
@@ -354,7 +379,9 @@ Each lever writes to production and needs the Geschäftsführer's go.
   because every bearer token carries its signature: each device signs in again, and codes already
   mailed stop working. The old secret keeps two jobs for 90 days: it still tells a device whose
   account was deleted, or that a student removed, to wipe itself when it comes back, and the server
-  still accepts the receipts it signed for key renewals with it (ADR 0046). Rotate in this order, so
+  still accepts the receipts it signed for key renewals with it (ADR 0046). A second rotation within
+  those 90 days ends the first secret's receipts, since the server knows one previous secret. Rotate
+  in this order, so
   that no deploy runs the new secret without the old one, and none names a SOPS key that doesn't
   exist yet:
   1. In fleet's SOPS under `projects/studienbuch/<stage>/`, add `auth-secret-previous` with the

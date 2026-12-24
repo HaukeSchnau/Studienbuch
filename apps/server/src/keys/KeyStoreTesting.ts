@@ -7,6 +7,7 @@ import { Keys } from "@stu/api/Keys";
 import { AccountKey, SpaceKey, Wrapper } from "@stu/e2ee";
 import { SyncEpoch } from "@stu/sync/server";
 import * as ConfigProvider from "effect/ConfigProvider";
+import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
@@ -45,10 +46,21 @@ export const backup = Effect.gen(function* () {
 });
 
 /**
- * Puts the last `backup` back in place of every table, the restore epoch's id with them, as
- * `pg_restore` does, and starts the server on it, as `prepare` does.
+ * Makes the server one no backup was restored on, whatever earlier tests on this database did, so
+ * it takes automatic renewals (`KeyStore.quarantined`).
  */
-export const restore = Effect.gen(function* () {
+export const neverRestored = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`delete from restore_start where epoch <> ${yield* SyncEpoch.current}`;
+});
+
+/**
+ * Puts the last `backup` back in place of every table, the restore epoch's id with them, as
+ * `pg_restore` does, and starts the server on it, as `prepare` does. `heartbeat` is the last one
+ * the backup holds.
+ */
+export const restoreUntil = Effect.fnUntraced(function* (heartbeat: Option.Option<DateTime.Utc>) {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* publicTables;
 
@@ -64,8 +76,11 @@ export const restore = Effect.gen(function* () {
       }
     }),
   );
-  yield* SyncEpoch.start(Option.none());
+  yield* SyncEpoch.start(heartbeat);
 });
+
+/** `restoreUntil` with a backup that holds no heartbeat. */
+export const restore = restoreUntil(Option.none());
 
 /** The server's receipts under a fixed `AUTH_SECRET`, as every test of the key store needs. */
 export const receipts = Receipts.layer.pipe(

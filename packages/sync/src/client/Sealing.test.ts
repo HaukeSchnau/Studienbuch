@@ -290,7 +290,7 @@ const renewedAccount = Effect.gen(function* () {
   const kept = yield* Wrapper.reendorse(statement, record1, keys2);
   const renewal = yield* Wrapper.seal(kept, keys2);
 
-  return { keys2, record2, own: { seal: renewal, records: [record1, record2] } };
+  return { keys2, record2, own: { seal: renewal, records: [record1, record2], kept: [] } };
 });
 
 /** Device A at generation 1, with its wrapper's seed, and its own seal as `served` returns it. */
@@ -1193,7 +1193,11 @@ describe("Seal", () => {
                 driver,
               ).toHaveLength(1);
 
-              served = Option.some({ seal: renewal, records: [record1, record2] });
+              served = Option.some({
+                seal: renewal,
+                records: [record1, record2],
+                kept: [{ generation: 2, operation: { renewal: "to generation 2" } }],
+              });
 
               yield* replicate(
                 Scripted.scripted({ pull: [Scripted.page({ spaces: notebook(1, 1) })] }).remote,
@@ -1203,6 +1207,33 @@ describe("Seal", () => {
                 { space: "nb-lena", id: "n1", title: "Erneuert", done: null },
               ]);
               expect(yield* behind, driver).toBe(false);
+
+              // The renewal came with the seal. The next one the server hands out is asked for once,
+              // and again after a start the server didn't answer.
+              const sync = yield* SyncClient.Service;
+              const picked = yield* sync.toResend(1);
+
+              const serve = (generation: number) =>
+                Effect.sync(() => {
+                  served = Option.map(served, (own) => ({
+                    ...own,
+                    kept: [{ generation, operation: { renewal: `to generation ${generation}` } }],
+                  }));
+                });
+
+              const answer = served;
+              served = Option.none();
+              yield* sync.keepServed;
+              served = answer;
+              yield* serve(3);
+              yield* sync.keepServed;
+              yield* serve(4);
+              yield* sync.keepServed;
+
+              expect(
+                [picked, yield* sync.toResend(1)].map((all) => all.map((each) => each.generation)),
+                driver,
+              ).toEqual([[2], [2, 3]]);
             }),
             a,
           );
@@ -1642,12 +1673,13 @@ describe("Seal", () => {
             yield* replicate(server.remote);
 
             // As `NotebookKeys.renew` does once the server took the renewal.
-            const boxes = yield* sync.rekey(keys1, record1);
+            const renewal = yield* sync.renewal(keys1, record1);
 
-            if (Option.isNone(boxes)) return yield* Effect.die("No boxes");
-            yield* sync.opened(boxes.value, keys1, record1);
+            if (Option.isNone(renewal)) return yield* Effect.die("No boxes");
+            const { boxes } = renewal.value;
+            yield* sync.opened(boxes, keys1, record1);
             yield* sync.unlock(keys1, [record0, record1]);
-            const [box1] = boxes.value;
+            const [box1] = boxes;
 
             if (box1 === undefined) return yield* Effect.die("No box");
             renewed = Option.some(box1);

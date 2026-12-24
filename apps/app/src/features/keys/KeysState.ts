@@ -8,12 +8,14 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import { ApiProtocol } from "../../infra/api/ApiProtocol.ts";
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
+import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
 import { PasswordManager } from "../../infra/password-manager/PasswordManager.ts";
 import { Logging } from "../../infra/telemetry/Logging.ts";
 import { PdfFile } from "../../infra/pdf/PdfFile.ts";
@@ -62,16 +64,11 @@ export const useAccountId = (): Option.Option<string> =>
   );
 
 /**
- * The device holds a root key that the account's key chain on the server doesn't derive, so what it
- * seals now would be refused. Only support can sort that out in M1.
+ * How the last `reconciled` found the device's key (`NotebookKeys.Reconciled`). What a `mismatch`
+ * seals would be refused, and only support can sort that out. While `unreviewed`, the device's
+ * encrypted changes wait for the student's review ("Kurz bestätigen").
  */
-export const mismatch = AccountState.memory(false);
-
-/**
- * The device holds an older generation of the account's root key, and its own seal didn't bring
- * the newest, as when its wrapper's session ended before a renewal: unlocking again brings it.
- */
-const behind = AccountState.memory(false);
+export const stands = AccountState.memory<NotebookKeys.Reconciled>("current");
 
 /**
  * Why the passkey or the card of the last sign-in couldn't open the notebook, for "Notizbuch
@@ -182,10 +179,9 @@ export const reconciled = Atom.family((accountId: string) =>
       if (!online || !Option.contains(get(holdsKey(accountId)), true)) return;
 
       // What a try sent, such as this device's own wrapper, shows on "Geräte und Schlüssel".
-      const flag = (stands: NotebookKeys.Reconciled) =>
+      const flag = (found: NotebookKeys.Reconciled) =>
         Effect.sync(() => {
-          get.set(mismatch, stands === "mismatch");
-          get.set(behind, stands === "behind");
+          get.set(stands, found);
           get.registry.refresh(summary(accountId));
         });
 
@@ -193,16 +189,20 @@ export const reconciled = Atom.family((accountId: string) =>
       // between the server's commit and the device keeping the new key. A try the server didn't
       // answer goes again, since an engine that stays online runs this atom for nothing else.
       const once = NotebookKeys.untilAnswered(
-        AccountEngine.inEngineScope(NotebookKeys.reconcile.pipe(Effect.flatMap(flag))),
-      ).pipe(Effect.ignore);
+        AccountEngine.inEngineScope(
+          NotebookKeys.reconcile.pipe(Effect.tap(flag), Effect.tap(NotebookKeys.keepServed)),
+        ),
+      ).pipe(Effect.option);
+
+      const holds = get(retrying(accountId));
 
       // Until the server takes the held entries: the hold ending runs this atom again, which
-      // stops the repeat.
-      if (get(retrying(accountId))) {
-        return yield* Effect.repeat(once, { schedule: NotebookKeys.again });
-      }
-
-      yield* once;
+      // stops the repeat. The student's review may happen on another device, which nothing tells.
+      yield* Effect.repeat(once, {
+        schedule: NotebookKeys.again,
+        while: (found) =>
+          holds || Option.exists(found, (each) => each === "unreviewed" || each === "keys-missing"),
+      });
     }),
   ),
 );
@@ -216,6 +216,55 @@ export const held = Atom.family((accountId: string) =>
   runtime(accountId).atom(
     Stream.unwrap(Effect.map(SyncClient.Service, (sync) => sync.status.changes)).pipe(
       Stream.map((status) => status.held),
+      Stream.changes,
+    ),
+  ),
+);
+
+/** Whether the app is on screen, or its tab visible. */
+const awake = Atom.map(AppLifecycle.state, (state) =>
+  Option.exists(AsyncResult.value(state), (now) => now.foreground),
+);
+
+/** Runs `reconciled` again if another device left it work (`NotebookKeys.unsettled`). */
+const recheck = (accountId: string, get: Atom.AtomContext) =>
+  NotebookKeys.unsettled.pipe(
+    Effect.orElseSucceed(() => false),
+    Effect.flatMap((found) =>
+      found ? Effect.sync(() => get.registry.refresh(reconciled(accountId))) : Effect.void,
+    ),
+  );
+
+/**
+ * Asks whenever the app comes back on screen, and every few minutes while it stays there, whether
+ * `reconciled` has work: the device the student is sent to for "Kurz bestätigen" may be open
+ * already, and nothing tells it that a renewal is due. `KeyUpkeep` mounts it.
+ */
+export const watched = Atom.family((accountId: string) =>
+  runtime(accountId).atom((get) =>
+    get(awake) && Option.contains(AsyncResult.value(get(connected(accountId))), true)
+      ? Effect.repeat(recheck(accountId, get), { schedule: Schedule.spaced("5 minutes") })
+      : Effect.void,
+  ),
+);
+
+/** The same question once, each time "Geräte und Schlüssel" opens. */
+export const checkedHere = Atom.family((accountId: string) =>
+  runtime(accountId).atom((get) => recheck(accountId, get)),
+);
+
+/** `NotebookKeys.restoredTo`, asked only while the notice that names the day may show. */
+export const restoredTo = Atom.family((accountId: string) =>
+  runtime(accountId).atom((get) =>
+    get(stands) === "keys-missing" ? NotebookKeys.restoredTo : Effect.succeedNone,
+  ),
+);
+
+/** Whether changes of this device wait for the server. */
+export const waits = Atom.family((accountId: string) =>
+  runtime(accountId).atom(
+    Stream.unwrap(Effect.map(SyncClient.Service, (sync) => sync.status.changes)).pipe(
+      Stream.map((status) => status.waiting > 0),
       Stream.changes,
     ),
   ),
@@ -261,7 +310,7 @@ export const republish = Atom.family((accountId: string) =>
 export const useHeld = (accountId: string) => {
   const engine = useAtomValue(held(accountId)).pipe(AsyncResult.value, Option.flatten);
 
-  const reconciledBehind = useAtomValue(behind);
+  const reconciledBehind = useAtomValue(stands) === "behind";
   const engine2 = useAtomValue(engineBehind(accountId));
   const renewedElsewhere = reconciledBehind || Option.contains(AsyncResult.value(engine2), true);
 

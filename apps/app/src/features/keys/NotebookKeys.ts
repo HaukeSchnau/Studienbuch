@@ -26,6 +26,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
+import { KeptRenewals } from "../../infra/runtime/KeptRenewals.ts";
 import { KeyServer } from "./KeyServer.ts";
 
 // The notebook's root key on this device (recovery.md, sections 1 and 2). A recovered key counts
@@ -34,6 +35,8 @@ import { KeyServer } from "./KeyServer.ts";
 // as a persona (ADR 0027), so the server can't plant a key on any other.
 
 export * as NotebookKeys from "./NotebookKeys.ts";
+
+type Basis = ReadonlyArray<Keys.Basis>;
 
 /** Where a root key goes once the device trusts it: the engine's keyring, which then opens what waited. */
 export class Keyring extends Context.Service<
@@ -59,12 +62,23 @@ export class Keyring extends Context.Service<
     readonly renewTo: (generation: number) => Effect.Effect<boolean>;
     /**
      * After a round with the server, the key boxes that open the next key epoch of every sealed
-     * space for a renewal to `keys` (`SyncClient.rekey`), or `None` while older keys are missing.
+     * space for a renewal to `keys`, and the box each history came from (`SyncClient.renewal`), or
+     * `None` while older keys are missing. Fails `offline` when the round broke off and the keys
+     * may only be on their way.
      */
     readonly rekey: (
       keys: AccountKey.Keys,
       record: AccountKey.Record,
-    ) => Effect.Effect<Option.Option<ReadonlyArray<SpaceKey.KeyBox>>>;
+    ) => Effect.Effect<
+      Option.Option<Pick<Keys.Rotation, "boxes"> & { readonly basis: Basis }>,
+      Problem
+    >;
+    /** Keeps a renewal the server took, to send again once a restore took it back (`SyncClient.keep`). */
+    readonly keep: (renewal: Keys.Kept) => Effect.Effect<void>;
+    /** Keeps the renewals the server still has (`SyncClient.keepServed`). */
+    readonly keepServed: Effect.Effect<void>;
+    /** The kept renewals past `newest`, the server's newest generation, oldest first. */
+    readonly toResend: (newest: number) => Effect.Effect<ReadonlyArray<Keys.Kept>>;
     /** Keeps the notebook keys a renewal the server took opened (`SyncClient.opened`). */
     readonly opened: (
       boxes: ReadonlyArray<SpaceKey.KeyBox>,
@@ -83,9 +97,31 @@ export const keyring = Layer.effect(Keyring)(
       renewTo: (generation) =>
         sync.renewTo(generation).pipe(Effect.catchTags({ SqlError: Effect.die })),
       rekey: (keys, record) =>
-        Effect.andThen(sync.refresh, sync.rekey(keys, record)).pipe(
+        Effect.andThen(sync.refresh, sync.renewal(keys, record)).pipe(
+          Effect.tap((made) =>
+            Option.isSome(made)
+              ? Effect.void
+              : Effect.flatMap(sync.arrived, (all) =>
+                  all ? Effect.void : Effect.fail(problem("offline")),
+                ),
+          ),
+          Effect.map(
+            Option.map(({ boxes, basis }) => ({
+              boxes,
+              basis: basis.map((each) => Keys.Basis.make(each)),
+            })),
+          ),
           Effect.catchTags({ SqlError: Effect.die }),
         ),
+      keep: (renewal) =>
+        Effect.flatMap(KeptRenewals.toOperation(renewal), (operation) =>
+          sync.keep([operation]),
+        ).pipe(Effect.catchTags({ SqlError: Effect.die })),
+      keepServed: sync.keepServed.pipe(Effect.catchTags({ SqlError: Effect.die })),
+      toResend: (newest) =>
+        Effect.flatMap(sync.toResend(newest), (operations) =>
+          Effect.forEach(operations, KeptRenewals.fromOperation, { concurrency: 1 }),
+        ).pipe(Effect.catchTags({ SqlError: Effect.die })),
       opened: (boxes, keys, record) =>
         sync.opened(boxes, keys, record).pipe(Effect.catchTags({ SqlError: Effect.die })),
     }),
@@ -133,6 +169,7 @@ export const Reason = Schema.Literals([
   "offline",
   "not-fresh",
   "stale",
+  "renewal-due",
   "locked",
   "signed-out",
   "not-this-card",
@@ -164,6 +201,8 @@ export const sentence: Record<Reason, string> = {
   offline: "Dafür brauchst du einmal Internet.",
   "not-fresh": "Melde dich kurz neu an, dann geht es weiter.",
   stale: "Der Schlüssel auf diesem Gerät ist nicht mehr aktuell.",
+  "renewal-due":
+    "Dein Notizbuch bekommt gerade einen neuen Schlüssel. Versuch es gleich noch einmal.",
   locked: "Entsperre zuerst dein Notizbuch.",
   "signed-out": "Deine Anmeldung ist abgelaufen. Melde dich neu an.",
   "not-this-card":
@@ -399,8 +438,8 @@ const ownWrapper = Effect.fn("NotebookKeys.ownWrapper")(function* (
 /**
  * The next generation of `keys`, sealed to every wrapper and staged card `state` lists that the
  * newest generation endorses, except the `dropped` wrappers, with a box for each sealed space's
- * next key epoch (`SyncClient.rekey`). None when no way in would keep it, or while the notebook's
- * older keys haven't arrived.
+ * next key epoch (`SyncClient.renewal`). Fails `no-way-in` when no way in would keep it, and
+ * `keys-missing` while the notebook's keys aren't all here.
  */
 const nextKey = Effect.fn("NotebookKeys.nextKey")(function* (
   keys: AccountKey.Keys,
@@ -442,39 +481,39 @@ const nextKey = Effect.fn("NotebookKeys.nextKey")(function* (
     state.wrappers.map(({ statement }) => statement).filter(({ id }) => !dropped.has(id)),
   );
 
-  if (wrappers.length === 0) {
-    yield* Effect.logWarning("No way in would keep a renewed key");
-
-    return Option.none();
-  }
+  if (wrappers.length === 0) return yield* problem("no-way-in");
 
   const staged = yield* sealTo(state.staged);
-  const boxes = yield* (yield* Keyring).rekey(next, record);
+  const rekeyed = yield* (yield* Keyring).rekey(next, record);
 
-  if (Option.isNone(boxes)) {
-    yield* Effect.logWarning("The notebook's older keys are missing");
+  if (Option.isNone(rekeyed)) return yield* problem("keys-missing");
 
-    return Option.none();
-  }
-
-  return Option.some({
+  return {
     next,
     records: [...state.records, record],
-    rotation: Keys.Rotation.make({ record, wrappers, boxes: boxes.value, staged }),
-  });
+    rotation: Keys.Rotation.make({ record, wrappers, staged, ...rekeyed.value }),
+  };
 });
 
-/** Keeps the key `nextKey` built, once the server took its rotation. */
-const install = Effect.fn("NotebookKeys.install")(function* ({
-  next,
-  records,
-  rotation,
-}: {
-  readonly next: AccountKey.Keys;
-  readonly records: ReadonlyArray<AccountKey.Record>;
-  readonly rotation: Keys.Rotation;
-}) {
+/**
+ * Keeps the key `nextKey` built, once the server took its rotation and answered it as `kept`. The
+ * renewal first: a device that stops in between picks up the key from its own seal, and one that
+ * had the key but not the renewal could never send it again.
+ */
+const install = Effect.fn("NotebookKeys.install")(function* (
+  {
+    next,
+    records,
+    rotation,
+  }: {
+    readonly next: AccountKey.Keys;
+    readonly records: ReadonlyArray<AccountKey.Record>;
+    readonly rotation: Keys.Rotation;
+  },
+  kept: Keys.Kept,
+) {
   const keyring = yield* Keyring;
+  yield* keyring.keep(kept);
   yield* keyring.opened(rotation.boxes, next, rotation.record);
 
   yield* keyring
@@ -484,29 +523,73 @@ const install = Effect.fn("NotebookKeys.install")(function* ({
 
 /**
  * Renews the account's root key once a removal made that due (recovery.md, "Renewing R after a
- * lost phone"). It seals to every listed wrapper and staged card `keys` endorses, so no way in has
- * to be present, and a card typed back later opens the new key. Another device renewing first, or
- * older notebook keys that haven't arrived, leave it to that device or the next start.
+ * lost phone"), sealed to every listed wrapper and staged card `keys` endorses. Another device that
+ * renewed first, or older notebook keys that haven't arrived, leave it to that device or the next
+ * start. Answers the new keys, if any, and fails `not-fresh` while the student's review is due.
  */
 const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) {
   const server = yield* KeyServer.Service;
   const state = yield* server.state.pipe(Effect.catchTags({ ...fromServer }));
   const newest = state.records.at(-1);
 
-  if (!state.renewal || newest === undefined || !AccountKey.matches(keys, newest)) return;
+  if (!state.renewal || newest === undefined || !AccountKey.matches(keys, newest)) {
+    return Option.none<AccountKey.Keys>();
+  }
+
   const built = yield* nextKey(keys, state, new Set());
 
-  if (Option.isNone(built)) return;
-
-  yield* server.rotate(built.value.rotation).pipe(
+  const kept = yield* server.rotate(built.rotation).pipe(
     Effect.catchTags({
       ...fromServer,
       "Keys.Stale": () => Effect.fail(problem("stale")),
+      "Keys.NotFresh": () => Effect.fail(problem("not-fresh")),
       "Keys.Invalid": Effect.die,
     }),
   );
 
-  yield* install(built.value);
+  yield* install(built, kept);
+
+  return Option.some(built.next);
+});
+
+/**
+ * Sends the renewals again that a restore of the server took back (ADR 0046), and answers whether
+ * the server's chain may have changed. It signs nothing new and moves no key of this device. The
+ * server takes them up to the first that doesn't fit: one another device sent already counts as
+ * `applied`, and after a `fork` the device's key matches the account no more (`mismatch`).
+ */
+const resend = Effect.fn("NotebookKeys.resend")(function* (state: Keys.State) {
+  const newest = state.records.at(-1);
+
+  if (newest === undefined) return false;
+  const takenBack = yield* (yield* Keyring).toResend(newest.generation);
+
+  if (takenBack.length === 0) return false;
+
+  const { outcomes } = yield* (yield* KeyServer.Service)
+    .resend(takenBack)
+    .pipe(Effect.catchTags({ ...fromServer }));
+
+  if (outcomes.some((outcome) => outcome !== "applied")) {
+    yield* Effect.logWarning("The server didn't take a renewal again", { outcomes });
+  }
+
+  return true;
+});
+
+/** How many renewals one step makes: a server that always has one due can't hold the step. */
+const renewalsAtOnce = 10;
+
+/**
+ * Renews until none is due. After a restore, one renewal can leave the next one due: each brings a
+ * notebook one key epoch closer to the newest one its devices hold.
+ */
+const renewUntilDone = Effect.fn("NotebookKeys.renewUntilDone")(function* (keys: AccountKey.Keys) {
+  let held = Option.some(keys);
+
+  for (let made = 0; made < renewalsAtOnce && Option.isSome(held); made += 1) {
+    held = yield* renew(held.value);
+  }
 });
 
 /**
@@ -524,13 +607,13 @@ export const ownWrapperNow = guarded(
 
 /**
  * Removes ways in through `send`, which carries the renewal of this device's key built from
- * `state` without the `dropped` wrappers (`WaysIn.remove`), and keeps the new key once that went
+ * `state` without the `dropped` wrappers (`WaysIn.removeKept`), and keeps the new key once that went
  * through. After a lost answer, `reconcile` picks the new key up from this device's own seal.
  */
 export const removeRenewing = <E, R>(
   state: Keys.State,
   dropped: ReadonlySet<string>,
-  send: (rotation: Keys.Rotation) => Effect.Effect<void, E, R>,
+  send: (rotation: Keys.Rotation) => Effect.Effect<Keys.Kept, E, R>,
 ) =>
   guarded(
     Effect.gen(function* () {
@@ -548,25 +631,53 @@ export const removeRenewing = <E, R>(
 
       const built = yield* nextKey(keys.value, state, dropped);
 
-      if (Option.isNone(built)) return yield* problem("keys-missing");
-
-      yield* send(built.value.rotation);
-      yield* install(built.value);
+      yield* install(built, yield* send(built.rotation));
     }),
   );
 
 /**
- * How the device's root key stands with the account's chain: its newest generation (`current`), an
- * older one the device couldn't renew from its own seal (`behind`; unlocking again brings the
- * newest), or none of it (`mismatch`).
+ * Renews until none is due, through `send`, which names no way in to remove: what a review renewed
+ * once can leave the next renewal due (`renewUntilDone`). Only the wrappers in `reviewed`, the ones
+ * the student kept, get a key.
  */
-export type Reconciled = "current" | "behind" | "mismatch";
+export const renewReviewed = Effect.fn("NotebookKeys.renewReviewed")(function* <E, R>(
+  reviewed: ReadonlySet<string>,
+  send: (rotation: Keys.Rotation) => Effect.Effect<Keys.Kept, E, R>,
+) {
+  const server = yield* KeyServer.Service;
+
+  for (let made = 0; made < renewalsAtOnce; made += 1) {
+    const state = yield* server.state.pipe(Effect.catchTags({ ...fromServer }));
+
+    if (!state.renewal) return;
+    const listed = state.wrappers.map(({ statement }) => statement.id);
+
+    yield* removeRenewing(state, new Set(listed.filter((id) => !reviewed.has(id))), send);
+  }
+});
+
+/**
+ * How the device's root key stands with the account's chain (`reconcile`). Every one but the last two
+ * holds its newest generation.
+ */
+export type Reconciled =
+  | "current"
+  /** A due renewal waits for the student's review of the ways in. */
+  | "unreviewed"
+  /** A due renewal waits for another device, which holds a notebook key this one lacks. */
+  | "keys-missing"
+  /** A renewal sent again dropped the Notfallkarte, and the student makes a new one. */
+  | "card-dropped"
+  /** The device's own seal didn't bring the newest generation; unlocking again does. */
+  | "behind"
+  /** None of the chain's generations is the device's key. */
+  | "mismatch";
 
 /**
  * Makes sure the server holds this device's generation 0, and its device wrapper under the session
- * it holds now, whose seal alone reaches it, after a lost answer, a restore or a new session. Renews
- * the root key when a removal made that due. Publishes only the device's own record and never
- * adopts another chain.
+ * it holds now, whose seal alone reaches it, after a lost answer, a restore or a new session. Sends
+ * the renewals a restore took back again before it judges the chain, then renews the root key until
+ * none is due. Publishes only the device's own record and never adopts another chain.
  */
 export const reconcile = guarded(
   Effect.gen(function* () {
@@ -574,7 +685,9 @@ export const reconcile = guarded(
     const seed = yield* heldSeed;
 
     if (Option.isNone(rootKey)) return "current" satisfies Reconciled;
-    const state = yield* (yield* KeyServer.Service).state.pipe(Effect.catchTags({ ...fromServer }));
+    const ask = (yield* KeyServer.Service).state.pipe(Effect.catchTags({ ...fromServer }));
+    const found = yield* ask;
+    const state = (yield* resend(found)) ? yield* ask : found;
 
     if (state.records.length === 0) {
       if (Option.isNone(seed)) return "current" satisfies Reconciled;
@@ -603,18 +716,65 @@ export const reconcile = guarded(
 
     if (Option.isSome(seed)) yield* ownWrapper(keys.value, seed.value, state);
 
-    if (state.renewal && !(yield* demoSignIn)) {
-      yield* renew(keys.value).pipe(
-        Effect.catchTags({
-          "NotebookKeys.Problem": ({ reason }) =>
-            Effect.logWarning("The account's key wasn't renewed", { reason }),
-        }),
-      );
-    }
+    const stands =
+      state.renewal && !(yield* demoSignIn)
+        ? yield* renewUntilDone(keys.value).pipe(
+            Effect.as("current" as const),
+            Effect.catchTags({
+              // Without an answer the device stands as it did before, and tries again (`untilAnswered`).
+              "NotebookKeys.Problem": (refused) =>
+                refused.reason === "offline"
+                  ? Effect.fail(refused)
+                  : Effect.as(
+                      Effect.logWarning("The account's key wasn't renewed", {
+                        reason: refused.reason,
+                      }),
+                      refused.reason === "not-fresh"
+                        ? ("unreviewed" as const)
+                        : refused.reason === "keys-missing"
+                          ? ("keys-missing" as const)
+                          : ("current" as const),
+                    ),
+            }),
+          )
+        : "current";
 
-    return "current" satisfies Reconciled;
+    // A passkey that signed in while a renewal was due links itself again now.
+    yield* settlePasskey(Status.Unlocked());
+
+    return stands === "current" && state.droppedCard
+      ? "card-dropped"
+      : (stands satisfies Reconciled);
   }),
 );
+
+/** The last moment the server's backup holds after a recent restore (`Keys.State.restoredTo`). */
+export const restoredTo = Effect.flatMap(KeyServer.Service, (server) => server.state).pipe(
+  Effect.map((state) => Option.fromNullOr(state.restoredTo)),
+);
+
+/**
+ * Whether `reconcile` has work it doesn't know of: a renewal is due, or the account's key moved on,
+ * as when another device sent a renewal again. It only reads the server's state.
+ */
+export const unsettled = Effect.gen(function* () {
+  const state = yield* (yield* KeyServer.Service).state.pipe(Effect.catchTags({ ...fromServer }));
+  const newest = state.records.at(-1);
+
+  if (newest === undefined) return false;
+
+  return state.renewal || Option.isNone(yield* (yield* Keyring).held(newest.generation));
+});
+
+/**
+ * Keeps the renewals the server still has, for a device `reconcile` found on the server's chain:
+ * the server's would replace those of another chain. It takes no `Guard`, so no other key step
+ * waits for it.
+ */
+export const keepServed = (stands: Reconciled) =>
+  stands === "mismatch" || stands === "behind"
+    ? Effect.void
+    : Effect.flatMap(Keyring, (keyring) => keyring.keepServed);
 
 /** How often a key step goes again: while the server holds entries, or after it gave no answer. */
 export const again = Schedule.min([
@@ -917,13 +1077,16 @@ export const unlockWithCode = Effect.fn("NotebookKeys.unlockWithCode")(function*
   );
 });
 
-/** Sends a passkey's wrapper. Our own wrappers don't fail the server's checks, so a refusal dies. */
+/**
+ * Sends a passkey's wrapper. Our own wrappers don't fail the server's checks, so a refusal dies.
+ * `stale` here means a renewal came or became due since the device read the state.
+ */
 const add = (wrapper: Keys.Sealed) =>
   Effect.flatMap(KeyServer.Service, (server) => server.addWrapper(wrapper, Option.none())).pipe(
     Effect.catchTags({
       ...fromServer,
       "Keys.NotFresh": () => Effect.fail(problem("not-fresh")),
-      "Keys.Stale": () => Effect.fail(problem("stale")),
+      "Keys.Stale": () => Effect.fail(problem("renewal-due")),
       "Keys.Invalid": Effect.die,
     }),
   );
@@ -960,6 +1123,10 @@ const passkeyWrapper = Effect.fn("NotebookKeys.passkeyWrapper")(function* (
   const known = ofPasskey.some(({ statement }) =>
     sameBytes(statement.publicKey, derived.publicKey),
   );
+
+  // The server takes no way in before the renewal, which may also drop a link it lists now: a
+  // review ends the session that made it. So the output waits for the renewal (`settlePasskey`).
+  if (state.renewal) return yield* problem("renewal-due");
 
   if (known || ofPasskey.length >= Keys.wrappersPerPasskey) return;
 
