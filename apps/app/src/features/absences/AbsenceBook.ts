@@ -1,6 +1,7 @@
 import { Absence, CivilTime, type Term } from "@stu/core";
-import type { AbsenceLine } from "@stu/domain-ui/absence/AbsenceList";
+import type { AbsenceLine, SignerLine } from "@stu/domain-ui/absence/AbsenceFacts";
 import type { Counted } from "@stu/domain-ui/absence/AbsenceSummary";
+import type { SignatureText } from "@stu/domain-ui/signature/SignatureText";
 import type { Tx } from "@stu/sync";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
@@ -25,7 +26,11 @@ export interface Source {
   }>;
   /** The school's courses' names by id, such as "Mathematik". */
   readonly courses: ReadonlyMap<string, string>;
+  /** The timetable's names by id, such as "MA-E", for courses that share a subject. */
+  readonly codes: ReadonlyMap<string, string>;
   readonly absences: ReadonlyArray<Stored>;
+  /** Volljährig, as the student states it: then no parent signs (`Absence.signers`). */
+  readonly ofAge: boolean;
 }
 
 /** One term the student chose courses for, with its absences. */
@@ -76,20 +81,66 @@ export const terms = (source: Source): ReadonlyArray<TermAbsences> =>
                 absences: absences.length,
                 days: Absence.days(absences),
                 lessons: absences.reduce((sum, absence) => sum + Absence.lessons(absence), 0),
+                open: absences.filter((absence) => !Absence.excused(absence, source.ofAge)).length,
               },
             },
           ];
     })
     .sort((a, b) => CivilTime.order(a.dates.start, b.dates.start));
 
+type Names = Pick<Source, "courses" | "codes">;
+
+type Missed = ReadonlyArray<Pick<Absence.Missed, "courseId">>;
+
+const courseName = ({ courses }: Names, id: string) => courses.get(id) ?? "Ein früherer Kurs";
+
+/** The name of one of an absence's courses, with its code when two of them share a subject. */
+const nameIn = (missed: Missed, names: Names) => (id: string) => {
+  const name = courseName(names, id);
+  const code = names.codes.get(id);
+
+  const shared = missed.some(
+    (other) => other.courseId !== id && courseName(names, other.courseId) === name,
+  );
+
+  return shared && code !== undefined ? `${name} (${code})` : name;
+};
+
+/** Who a signer of an absence is, with a teacher's course by name. */
+export const whose = (signer: Absence.Signer, missed: Missed, names: Names): SignatureText.Whose =>
+  signer._tag === "Parent" ? "parent" : { course: nameIn(missed, names)(signer.courseId) };
+
+/** The parent, then the teachers by their course's name. */
+const signerLines = (
+  absence: Stored,
+  source: Names & Pick<Source, "ofAge">,
+): ReadonlyArray<SignerLine> => {
+  const all = Absence.signers(absence, source.ofAge);
+  const name = ({ whose: of }: SignerLine) => (of === "parent" ? "" : of.course);
+
+  return all
+    .map((signing) => ({
+      ...signing,
+      whose: whose(signing.signer, absence.courses, source),
+      due: Absence.due(signing, all),
+    }))
+    .sort((a, b) => name(a).localeCompare(name(b), "de"));
+};
+
 /** An absence as the list shows it, its courses by name in the order of the alphabet. */
-export const line = (absence: Stored, courses: ReadonlyMap<string, string>): AbsenceLine => ({
+export const line = (absence: Stored, source: Names & Pick<Source, "ofAge">): AbsenceLine => ({
   id: absence.id,
   days: absence.days,
   reason: absence.reason,
   lessons: Absence.lessons(absence),
   courses: absence.courses
-    .map(({ courseId }) => courses.get(courseId) ?? "Ein früherer Kurs")
+    .map(({ courseId }) => nameIn(absence.courses, source)(courseId))
     .sort((a, b) => a.localeCompare(b, "de")),
+  signers: signerLines(absence, source),
+  excused: Absence.excused(absence, source.ofAge),
   waiting: absence.waiting,
 });
+
+/** Whether anyone has signed it, also with a signature that no longer counts. */
+export const signed = (absence: Pick<Stored, "parentSignature" | "teacherSignatures">): boolean =>
+  absence.parentSignature !== undefined || absence.teacherSignatures !== undefined;

@@ -6,6 +6,7 @@ import { steadyPress } from "./steady-press.ts";
 import { Text } from "./Text.tsx";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
+import { useFocusPastDisabled } from "./useFocusPastDisabled.ts";
 
 export interface ButtonProps {
   readonly label: string;
@@ -40,6 +41,7 @@ export function Button({
   small = false,
 }: ButtonProps) {
   const { color, elevation } = Theme.useTheme();
+  const ref = useFocusPastDisabled(busy);
 
   // The old web dimmed its blue button rather than greying it, so "Weiter" keeps its colour.
   const dimmed = disabled && kind === "action";
@@ -93,6 +95,7 @@ export function Button({
 
   return (
     <Press
+      ref={ref}
       accessibilityRole="button"
       aria-busy={busy}
       disabled={busy || disabled}

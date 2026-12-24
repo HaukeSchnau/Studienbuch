@@ -10,6 +10,7 @@ import { DeviceGate } from "../infra/device/DeviceGate.tsx";
 import { CheckForUpdates } from "../infra/updates/ApplyUpdates.tsx";
 import { AppTheme } from "../ui/AppTheme.tsx";
 import { GestureRoot } from "../ui/GestureRoot.tsx";
+import { AppStack } from "../ui/navigation/AppStack.tsx";
 
 export default function RootLayout() {
   return (
@@ -22,7 +23,10 @@ export default function RootLayout() {
             <PublicComputerGuard />
             <AppLockGate>
               <KeyUpkeep />
-              <Stack screenOptions={{ headerShown: false }} />
+              <AppStack screenOptions={{ headerShown: false }}>
+                {/* Not swiped away: a stroke across the field would be a swipe back on iOS. */}
+                <Stack.Screen name="(sign)" options={{ presentation: "fullScreenModal" }} />
+              </AppStack>
             </AppLockGate>
           </DeviceGate>
         </Suspense>

@@ -58,6 +58,13 @@
   gap: 28px 24px;
 }
 
+/* At 400 % zoom the title doesn't fit beside the icon. */
+@media (max-width: 359px) {
+  .hero-heading {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .hero-title {
   color: var(--color-accent);
   font-size: clamp(2.25rem, 1.3rem + 3.6vw, 4.25rem);

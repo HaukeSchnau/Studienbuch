@@ -408,6 +408,7 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
             absences: [lena, tom, mia].map(
               (rows) => rows.filter((row) => row.startsWith("Absence")).length,
             ),
+            lenasSigned: lena.filter((row) => row.includes('"follows"')).length,
             histories: [lena, tom].map((rows) =>
               rows.filter((row) => row.startsWith("CourseHistory")),
             ),
@@ -451,6 +452,8 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
               'Absence {"courses":[{"courseId":"de-1","lessons":["1969-12-24"]},{"courseId":"ma-1","lessons":["1969-12-24"]}],"days":{"end":"1969-12-24","start":"1969-12-24"},"reason":"Arzttermin","termId":"1969-1"}',
             ],
             absences: [2, 1, 0],
+            // A parent signed Lena's earlier absence, and its courses' teachers after them.
+            lenasSigned: 1,
             // Last school year, Lena was in 10a and Tom in Jahrgang 11.
             histories: [
               [

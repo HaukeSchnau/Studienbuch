@@ -1,39 +1,27 @@
 import type { CivilTime } from "@stu/core";
 import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
+import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { Pressable, StyleSheet, View } from "react-native";
 
+import { AbsenceFacts, type AbsenceLine } from "./AbsenceFacts.tsx";
 import { AbsenceText } from "./AbsenceText.ts";
-
-/** One absence as the list shows it. */
-export interface AbsenceLine {
-  readonly id: string;
-  readonly days: CivilTime.DateRange;
-  readonly reason: string;
-  /** Over all its courses. */
-  readonly lessons: number;
-  /** The names of the courses it missed, such as "Mathematik". */
-  readonly courses: ReadonlyArray<string>;
-  /** This device hasn't sent it yet. */
-  readonly waiting: boolean;
-}
 
 export interface AbsenceListProps {
   /** Newest first. */
   readonly absences: ReadonlyArray<AbsenceLine>;
   readonly today: CivilTime.PlainDate;
+  /** "Entschuldigen", or "Unterschriften ansehen" once everyone has signed. */
+  readonly onSignatures: (id: string) => void;
   /** "Löschen", which asks first. Absent while the notebook can't be written. */
   readonly onDelete?: ((id: string) => void) | undefined;
 }
 
-/**
- * A term's absences, each with its days, its lessons, its reason and its courses, as legacy's
- * Fehlzeiten cards showed them, and its way to delete it.
- */
-export function AbsenceList({ absences, today, onDelete }: AbsenceListProps) {
+/** A term's absences, each with the way to its signatures and its way to delete it. */
+export function AbsenceList({ absences, today, onSignatures, onDelete }: AbsenceListProps) {
   const { color } = Theme.useTheme();
 
   return (
@@ -45,6 +33,7 @@ export function AbsenceList({ absences, today, onDelete }: AbsenceListProps) {
       ) : (
         absences.map((absence, index) => {
           const days = AbsenceText.days(absence.days, today);
+          const signatures = absence.excused ? "Unterschriften ansehen" : "Entschuldigen";
 
           return (
             <View
@@ -56,25 +45,15 @@ export function AbsenceList({ absences, today, onDelete }: AbsenceListProps) {
               ]}
             >
               <View style={styles.text}>
-                <View style={styles.when}>
-                  <Text variant="footnote" weight="medium" style={{ color: color.inkSoft }}>
-                    {days}
-                  </Text>
-                  {absence.waiting ? (
-                    <Text variant="footnote" weight="semibold" style={{ color: color.inkSoft }}>
-                      · wartet auf Verbindung
-                    </Text>
-                  ) : null}
+                <AbsenceFacts absence={absence} today={today} />
+                <View style={styles.signatures}>
+                  <Link
+                    label={signatures}
+                    variant="subhead"
+                    aria-label={`${signatures}: Fehlzeit ${days}`}
+                    onPress={() => onSignatures(absence.id)}
+                  />
                 </View>
-                <Text variant="headline">
-                  {AbsenceText.lessons(absence.lessons)}
-                  <Text variant="headline" weight="regular" style={{ color: color.inkSoft }}>
-                    , {absence.reason}
-                  </Text>
-                </Text>
-                <Text variant="subhead" style={{ color: color.inkSoft }}>
-                  {absence.courses.join(", ")}
-                </Text>
               </View>
               {onDelete === undefined ? null : (
                 <Pressable
@@ -100,12 +79,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: Tokens.space.md,
-    paddingVertical: Tokens.space.md,
+    paddingTop: Tokens.space.md,
     paddingLeft: Tokens.layout.cardPadding,
     paddingRight: Tokens.space.sm,
   },
-  text: { flex: 1, gap: Tokens.space.xxs },
-  when: { flexDirection: "row", flexWrap: "wrap", gap: Tokens.space.xs },
+  text: { flex: 1 },
+  signatures: { flexDirection: "row" },
   delete: {
     minWidth: Tokens.layout.minTarget,
     minHeight: Tokens.layout.minTarget,
