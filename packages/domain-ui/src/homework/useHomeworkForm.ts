@@ -5,14 +5,18 @@ import type { Values } from "./HomeworkForm.tsx";
 import type { Feel } from "./useHomeworkList.tsx";
 
 /** What a homework still needs before it can be saved, in the sheet's order. */
-export type Missing = "course" | "title" | "due";
+type Missing = "course" | "title" | "due";
 
-const missing = ({ courseId, title, dueOn }: Values): Missing | undefined =>
+const firstMissing = ({ courseId, title, dueOn }: Values): Missing | undefined =>
   courseId === null ? "course" : title.trim() === "" ? "title" : dueOn === null ? "due" : undefined;
 
+/** Said above the button. The empty line needs no words: it takes the keyboard. */
+const words = { course: "Wähl noch ein Fach.", title: undefined, due: "Wähl noch ein Datum." };
+
 /**
- * The sheet's button, which stands below the form: `press` saves, or shows what is missing. That part
- * shakes its head, and an empty line takes the keyboard. Pass `form` to `HomeworkForm`.
+ * What the sheet keeps while it is open, for `HomeworkForm`, and its button, which stands below the
+ * form: `press` saves, or shows what is missing. That part shakes its head, and `missing` says it
+ * until it is there.
  */
 export function useHomeworkForm({
   values,
@@ -25,14 +29,21 @@ export function useHomeworkForm({
 }) {
   const title = useRef<ComponentRef<typeof TextInput>>(null);
   const [shakes, setShakes] = useState({ course: 0, title: 0, due: 0 });
+  const [asked, setAsked] = useState<Missing>();
+  // Once it shows it stays, so nothing closes under a student who clears it.
+  const [description, setDescription] = useState<"folded" | "wanted" | "there">("folded");
+  const part = firstMissing(values);
+
+  if (description === "folded" && values.description !== "") setDescription("there");
 
   // The sheet opens, from wherever it was asked for.
   useEffect(() => onFeel("light"), [onFeel]);
 
   return {
-    form: { title, shakes },
+    form: { title, shakes, description, onDescribe: () => setDescription("wanted") },
+    missing: part !== undefined && part === asked ? words[part] : undefined,
     press: () => {
-      const part = missing(values);
+      setAsked(part);
 
       if (part === undefined) {
         onSave();

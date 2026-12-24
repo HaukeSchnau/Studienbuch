@@ -12,9 +12,8 @@ import { StyleSheet, View } from "react-native";
 import type { Pickable } from "../calendar/Pickable.ts";
 import { FormProblem } from "../refusal/FormProblem.tsx";
 import type { SubjectMark } from "../subject/SubjectMark.ts";
-import { DueChoice } from "./DueChoice.tsx";
+import { DueChoice, type DueChoiceProps } from "./DueChoice.tsx";
 import { SubjectRail } from "./SubjectRail.tsx";
-import { useDescriptionOpen } from "./useDescriptionOpen.ts";
 import type { useHomeworkForm } from "./useHomeworkForm.ts";
 import type { Feel } from "./useHomeworkList.tsx";
 
@@ -52,8 +51,8 @@ export interface HomeworkFormProps {
   /** The fields the student just changed. */
   readonly onChange: (changes: Change) => void;
   readonly choices: ReadonlyArray<CourseChoice>;
-  /** The chosen course's next lesson, `undefined` where the school has published none. */
-  readonly next: CivilTime.PlainDate | undefined;
+  /** The chosen course's next lesson, `"any"` before one is chosen (`DueChoice`). */
+  readonly next: DueChoiceProps["next"];
   /** "Nächste Stunde" was picked. */
   readonly onNext: () => void;
   /** The due dates the calendar offers. */
@@ -86,7 +85,6 @@ export function HomeworkForm({
 }: HomeworkFormProps) {
   const { color } = Theme.useTheme();
   const title = useFocusOnMount();
-  const description = useDescriptionOpen(values.description);
 
   const pick = (change: () => void) => () => {
     onFeel("tick");
@@ -132,13 +130,13 @@ export function HomeworkForm({
           />
         </Shake>
       </View>
-      {description.open ? (
+      {form.description !== "folded" ? (
         <View style={styles.description}>
           <WritingField
             label="Mehr dazu"
             value={values.description}
             onChangeText={(text) => onChange({ description: text })}
-            autoFocus={description.opened}
+            autoFocus={form.description === "wanted"}
             // A longer text from another device still opens whole; the form counts to legacy's 500.
             maxLength={Math.max(descriptionLimit, values.description.length)}
             counter={{ count: values.description.length, limit: descriptionLimit }}
@@ -150,7 +148,7 @@ export function HomeworkForm({
           <Press
             accessibilityRole="button"
             aria-expanded={false}
-            onPress={description.show}
+            onPress={form.onDescribe}
             style={styles.moreButton}
           >
             <Icon name="lines" color={color.inkSoft} size={20} />
@@ -163,7 +161,7 @@ export function HomeworkForm({
       <Shake times={form.shakes.due}>
         <DueChoice
           value={values.dueOn}
-          next={values.courseId === null ? "any" : next}
+          next={next}
           onNext={pick(onNext)}
           onChange={(dueOn) => pick(() => onChange({ dueOn }))()}
           days={days}
@@ -237,7 +235,7 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radius.pill,
     cursor: "pointer",
   },
-  line: { marginTop: Tokens.space.sm },
+  line: { marginTop: Tokens.space.xs },
   more: { flexDirection: "row", gap: Tokens.space.lg, marginVertical: Tokens.space.xxs },
   moreButton: {
     flexDirection: "row",

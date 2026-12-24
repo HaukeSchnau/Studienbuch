@@ -178,10 +178,19 @@ export const touch = (touched: Draft, changes: Change, shown: Values, isNew: boo
 /** The draft once "Nächste Stunde" is picked: a new homework follows it, an edit takes its day. */
 export const dueNext = (
   touched: Draft,
-  next: CivilTime.PlainDate | undefined,
+  next: ReturnType<typeof nextLesson>,
   isNew: boolean,
 ): Draft =>
-  isNew || next === undefined ? Struct.omit(touched, ["dueOn"]) : { ...touched, dueOn: next };
+  isNew || next === undefined || next === "any"
+    ? Struct.omit(touched, ["dueOn"])
+    : { ...touched, dueOn: next };
+
+/**
+ * When the chosen course has its next lesson. `"any"` before one is chosen, which will then decide it,
+ * as long as the school has published a lesson at all.
+ */
+export const nextLesson = (offer: Offer, { courseId }: Pick<Values, "courseId">) =>
+  courseId !== null ? offer.next.get(courseId) : offer.next.size > 0 ? "any" : undefined;
 
 /** Whether the student wrote something, so that the draft is worth keeping and dropping. */
 export const isWritten = ({ title = "", description = "" }: Draft): boolean =>

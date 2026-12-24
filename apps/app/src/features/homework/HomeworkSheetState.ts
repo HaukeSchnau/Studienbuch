@@ -1,3 +1,4 @@
+import { CivilTime } from "@stu/core";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -21,11 +22,11 @@ export interface Key {
 }
 
 /**
- * The time of day the sheet opened, for as long as it is open. A lesson that begins meanwhile would
+ * The moment the sheet opened, for as long as it is open. A lesson that begins meanwhile would
  * otherwise change the order of the courses under the student's finger.
  */
 const openedAt = Atom.family((accountId: string) =>
-  Atom.make((get) => Option.map(get.once(DeviceStatus.now(accountId)), ({ time }) => time)),
+  Atom.make((get) => get.once(DeviceStatus.now(accountId))),
 );
 
 /** What the sheet offers. `None` until the device has read the notebook and the timetable. */
@@ -43,11 +44,17 @@ export const offer = Atom.family(({ accountId, id, ...params }: Key) =>
     const current = reading.value.homework.find((each) => each.id === id);
     const held = timetable.pipe(AsyncResult.value, Option.flatten);
 
+    // A sheet left open past midnight stands before the new day's lessons.
+    const opened = Option.filter(
+      get(openedAt(accountId)),
+      ({ date }) => CivilTime.order(date, today) === 0,
+    );
+
     return Option.some(
       HomeworkInput.offer(
         HomeworkState.choices(reading.value, today, current?.courseId),
         Option.getOrUndefined(Option.map(held, ({ plan }) => plan)),
-        { date: today, time: Option.getOrElse(get(openedAt(accountId)), () => 0) },
+        Option.getOrElse(opened, () => ({ date: today, time: 0 })),
         params,
         current,
       ),

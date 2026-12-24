@@ -3,78 +3,70 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useArrived } from "@stu/ui/useArrived";
 import { useReducedMotion } from "@stu/ui/useReducedMotion";
-import type { ReactNode } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { Modal, StyleSheet, useWindowDimensions, View } from "react-native";
 
+import type { SheetProps } from "./Sheet.tsx";
 import { Grabber, SheetBody } from "./SheetBody.tsx";
 import { useKeyboardHeight } from "./useKeyboardHeight.ts";
 import { useSheetMotion } from "./useSheetMotion.web.ts";
 
 /**
- * The new look's sheet on the web, inside `Sheet`'s dialog: it springs up from the window's bottom, and
+ * The new look's sheet on the web (`Sheet` with a `footer`): it springs up from the window's bottom, and
  * the finger pulls it down by its top. A wide window shows it in the middle, where it fades.
  */
-export function FittedSheet({
-  footer,
-  leaving,
-  onClose,
-  children,
-}: {
-  readonly footer: ReactNode;
-  readonly leaving: boolean;
-  readonly onClose: () => void;
-  readonly children: ReactNode;
-}) {
+export function FittedSheet({ label, onClose, footer, closing = false, children }: SheetProps) {
   const { color, elevation } = Theme.useTheme();
   const wide = useWindowDimensions().width >= Tokens.layout.wideBreakpoint;
   const keyboard = useKeyboardHeight();
   const still = useReducedMotion();
-  const { sheet, dim, follow, grab } = useSheetMotion(onClose);
-  const up = useArrived(true) && !leaving;
+  const up = useArrived(true);
+  const { sheet, dim, follow, grab, leave } = useSheetMotion({ closing, dialog: wide, onClose });
 
   return (
-    <View
-      style={[
-        styles.window,
-        wide ? styles.centred : styles.bottom,
-        keyboard > 0 ? { paddingBottom: keyboard } : null,
-      ]}
-    >
-      {/* A click beside the sheet closes it. A plain View, as in useConfirm.web.tsx: the
-          modal's focus trap moves to anything with a tabindex, which every Pressable gets. */}
+    <Modal transparent visible animationType="none" onRequestClose={leave} aria-label={label}>
       <View
-        ref={dim}
-        aria-hidden
-        onStartShouldSetResponder={() => true}
-        onResponderRelease={onClose}
         style={[
-          StyleSheet.absoluteFill,
-          styles.dim,
-          still ? null : styles.fades,
-          up ? null : styles.faded,
-        ]}
-      />
-      <View
-        ref={sheet}
-        {...follow}
-        style={[
-          wide ? styles.dialog : styles.sheet,
-          { backgroundColor: color.sheet, boxShadow: elevation.float },
-          still ? null : wide ? styles.fades : leaving ? styles.sinks : styles.rises,
-          up ? null : wide ? styles.faded : styles.sunk,
+          styles.window,
+          wide ? styles.centred : styles.bottom,
+          keyboard > 0 ? { paddingBottom: keyboard } : null,
         ]}
       >
-        {wide ? null : (
-          <>
-            <Grabber />
-            <View {...grab} style={styles.handle} />
-          </>
-        )}
-        <SheetBody footer={footer} below={keyboard > 0 ? Tokens.space.md : Tokens.layout.margin}>
-          {children}
-        </SheetBody>
+        {/* A click beside the sheet closes it. A plain View, as in useConfirm.web.tsx: the
+            modal's focus trap moves to anything with a tabindex, which every Pressable gets. */}
+        <View
+          ref={dim}
+          aria-hidden
+          onStartShouldSetResponder={() => true}
+          onResponderRelease={leave}
+          style={[
+            StyleSheet.absoluteFill,
+            styles.dim,
+            still ? null : styles.fades,
+            up ? null : styles.faded,
+          ]}
+        />
+        <View
+          ref={sheet}
+          {...follow}
+          style={[
+            wide ? styles.dialog : styles.sheet,
+            { backgroundColor: color.sheet, boxShadow: elevation.float },
+            still ? null : wide ? styles.fades : styles.rises,
+            up ? null : wide ? styles.faded : styles.sunk,
+          ]}
+        >
+          {wide ? null : (
+            <>
+              <Grabber />
+              <View {...grab} style={styles.handle} />
+            </>
+          )}
+          <SheetBody footer={footer} below={keyboard > 0 ? Tokens.space.md : Tokens.layout.margin}>
+            {children}
+          </SheetBody>
+        </View>
       </View>
-    </View>
+    </Modal>
   );
 }
 
@@ -110,7 +102,6 @@ const styles = StyleSheet.create({
     cursor: "pointer",
   },
   rises: { transitionProperty: "transform", ...Springs.css("sheetOpen") },
-  sinks: { transitionProperty: "transform", ...Springs.css("sheetClose") },
   sunk: { transform: [{ translateY: "110%" }] },
   fades: { transitionProperty: "opacity", transitionDuration: "200ms" },
   faded: { opacity: 0 },

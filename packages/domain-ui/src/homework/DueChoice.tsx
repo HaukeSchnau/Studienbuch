@@ -13,7 +13,10 @@ import type { Pickable } from "../calendar/Pickable.ts";
 
 export interface DueChoiceProps {
   readonly value: CivilTime.PlainDate | null;
-  /** The chosen subject's next lesson. `"any"` before a subject is chosen, which then decides it. */
+  /**
+   * The chosen subject's next lesson, `undefined` where the school has published none. `"any"` before a
+   * subject is chosen, which then decides it.
+   */
   readonly next: CivilTime.PlainDate | "any" | undefined;
   readonly onNext: () => void;
   readonly onChange: (date: CivilTime.PlainDate) => void;

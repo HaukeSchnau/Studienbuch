@@ -118,7 +118,8 @@ const cellWidth = (width: number, fontScale: number) => {
 const styles = StyleSheet.create({
   // Past the sheet's margin on both sides, so the stickers leave at the screen's edge.
   bleed: { marginHorizontal: -Tokens.layout.margin, flexGrow: 0 },
-  row: { paddingHorizontal: edge },
+  // Room for the focus ring, which the scroll view would cut.
+  row: { paddingHorizontal: edge, paddingVertical: Tokens.space.xs },
   group: { flexDirection: "row" },
   wrapped: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: edge },
   cell: { alignItems: "center", paddingBottom: Tokens.space.xs, borderRadius: Tokens.radius.cell },

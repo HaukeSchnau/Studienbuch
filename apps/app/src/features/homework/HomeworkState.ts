@@ -24,7 +24,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Atom from "effect/reactivity/Atom";
 import * as Reactivity from "effect/reactivity/Reactivity";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
@@ -488,7 +488,7 @@ export class Unsaved extends Schema.TaggedError<Unsaved, { readonly brand: uniqu
 ) {}
 
 /**
- * What the sheet does after a save: empty its draft, whose stored copy is gone, and close (`Done`), stay open with what the student typed after
+ * What the sheet does after a save: close (`Done`), stay open with what the student typed after
  * the press (`Kept`), or open the new homework's edit with it (`Moved`), since saving the add sheet
  * again would add the homework twice. The draft keeps only that (`HomeworkInput.typedSince`).
  */
@@ -498,14 +498,15 @@ export const Saved = Data.taggedEnum<Saved>();
 
 /**
  * Saves the sheet on this device at once; the engine sends it later. The draft goes only if it still
- * holds what was submitted, as the fields stay editable meanwhile.
+ * holds what was submitted, as the fields stay editable meanwhile. It runs in the engine's scope, so a
+ * sheet that closes right after the press neither loses the homework nor leaves its draft behind.
  */
 export const save = Atom.family((accountId: string) =>
   runtime(accountId).fn<{ readonly save: Save; readonly draft: string }>()(
-    ({ save, draft: key }, get) =>
+    ({ save, draft: key }, { registry }) =>
       Effect.gen(function* () {
         // "Rückgängig" stands for the last change, and this is a newer one.
-        get.set(lastDone(accountId), Option.none());
+        registry.set(lastDone(accountId), Option.none());
 
         const sync = yield* SyncClient.Service;
 
@@ -524,8 +525,6 @@ export const save = Atom.family((accountId: string) =>
           (refused) => Unsaved.make({ reason: refused._tag }),
         );
 
-        const registry = yield* AtomRegistry.AtomRegistry;
-
         const typed = AsyncResult.value(registry.get(draft({ accountId, key }))).pipe(
           Option.map((now) => HomeworkInput.typedSince(save.touched, now)),
           Option.filter((fields) => Object.keys(fields).length > 0),
@@ -535,40 +534,37 @@ export const save = Atom.family((accountId: string) =>
           if (save._tag === "Update") {
             // Through the atom, as the sheet stays open: a store write would land after keys typed
             // meanwhile.
-            get.set(draft({ accountId, key }), typed.value);
+            registry.set(draft({ accountId, key }), typed.value);
 
             return Saved.Kept();
           }
 
-          yield* moveDraft(accountId, key, save.id, typed.value, get);
+          yield* moveDraft(accountId, key, save.id, typed.value, registry);
 
           return Saved.Moved({ id: save.id });
         }
 
-        yield* forgetStored(key);
+        yield* dropDraft(accountId, key, registry);
 
         return Saved.Done();
-      }),
+      }).pipe(AccountEngine.inEngineScope),
   ),
 );
 
-/** "Abbrechen": drops the sheet's draft. */
+/** "Verwerfen", and an edit's "Abbrechen": drops the sheet's draft. */
 export const discard = Atom.family((accountId: string) =>
-  runtime(accountId).fn<string>()((key, get) => dropDraft(accountId, key, get)),
+  runtime(accountId).fn<string>()((key, { registry }) =>
+    AccountEngine.inEngineScope(dropDraft(accountId, key, registry)),
+  ),
 );
-
-const dropDraft = (accountId: string, key: string, get: Atom.FnContext) =>
-  Effect.andThen(
-    forgetStored(key),
-    Effect.sync(() => get.set(draft({ accountId, key }), {})),
-  );
 
 // From the store itself, not through the draft atom, which writes through an atom of its own that
 // the sheet closing right after would interrupt. The homework is saved by then, so a store that
 // fails here leaves a stale draft rather than a save that looks refused.
-const forgetStored = (key: string) =>
-  Effect.ignore(
-    Effect.flatMap(KeyValueStore.KeyValueStore, (store) => store.remove(draftKey(key))),
+const dropDraft = (accountId: string, key: string, registry: AtomRegistry.AtomRegistry) =>
+  Effect.flatMap(KeyValueStore.KeyValueStore, (store) => store.remove(draftKey(key))).pipe(
+    Effect.ignore,
+    Effect.andThen(Effect.sync(() => registry.set(draft({ accountId, key }), {}))),
   );
 
 // Through the store as well, for the same reason.
@@ -577,10 +573,10 @@ const moveDraft = (
   from: string,
   to: string,
   value: HomeworkInput.Draft,
-  get: Atom.FnContext,
+  registry: AtomRegistry.AtomRegistry,
 ) =>
   moveStored(from, to, value).pipe(
-    Effect.andThen(Effect.sync(() => get.set(draft({ accountId, key: from }), {}))),
+    Effect.andThen(Effect.sync(() => registry.set(draft({ accountId, key: from }), {}))),
     Effect.ignore,
   );
 

@@ -12,24 +12,14 @@ import type { SheetProps } from "./Sheet.tsx";
  * rail included. react-native-web's Modal makes it a dialog named by `label`, keeps the focus
  * inside and closes on Escape; a click beside it closes it too.
  */
-export function Sheet({ label, onClose, footer, leaving = false, children }: SheetProps) {
-  const fitted = footer !== undefined;
+export function Sheet(sheet: SheetProps) {
+  if (sheet.footer !== undefined) return <FittedSheet {...sheet} />;
+
+  const { label, onClose, children } = sheet;
 
   return (
-    <Modal
-      transparent
-      visible
-      animationType={fitted ? "none" : "fade"}
-      onRequestClose={onClose}
-      aria-label={label}
-    >
-      {fitted ? (
-        <FittedSheet footer={footer} leaving={leaving} onClose={onClose}>
-          {children}
-        </FittedSheet>
-      ) : (
-        <Full onClose={onClose}>{children}</Full>
-      )}
+    <Modal transparent visible animationType="fade" onRequestClose={onClose} aria-label={label}>
+      <Full onClose={onClose}>{children}</Full>
     </Modal>
   );
 }

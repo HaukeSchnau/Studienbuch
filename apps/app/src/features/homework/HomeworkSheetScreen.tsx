@@ -14,19 +14,19 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { useDropWhenGone } from "../../ui/useDropWhenGone.ts";
-import { useFinal } from "../../ui/useFinal.ts";
-import { useSheetLeave } from "../../ui/useSheetLeave.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { HomeworkInput } from "./HomeworkInput.ts";
 import { HomeworkRoutes } from "./HomeworkRoutes.ts";
 import { HomeworkSheetState } from "./HomeworkSheetState.ts";
 import { HomeworkState } from "./HomeworkState.ts";
+import { useEntered } from "./useEntered.ts";
 
 /**
  * The add sheet, and with an id the same sheet to edit (D69). What the student writes stays in a draft
@@ -83,17 +83,22 @@ function AccountSheet({
   useDropWhenGone(gone, () => void discard(key));
 
   const label = id === undefined ? "Hausaufgabe hinzufügen" : "Hausaufgabe bearbeiten";
+  const heading = id === undefined ? "Hausaufgabe" : "Bearbeiten";
+
+  const wayOut = (content: ReactNode) => (
+    <Sheet
+      label={label}
+      onClose={close}
+      footer={<Button block large label="Schließen" onPress={close} />}
+    >
+      {content}
+    </Sheet>
+  );
 
   // Opened by its address on a device without the notebook's key, as after a reload.
   if (Option.exists(status, (current) => current.locked)) {
-    return (
-      <Sheet label={label} onClose={close}>
-        <Notice title={HomeworkItem.locked.title} text={HomeworkItem.locked.text} onClose={close} />
-      </Sheet>
-    );
+    return wayOut(<Notice title={HomeworkItem.locked.title} text={HomeworkItem.locked.text} />);
   }
-
-  const heading = id === undefined ? "Hausaufgabe" : "Bearbeiten";
 
   if (Option.isSome(reading) && (Option.isNone(offered) || AsyncResult.isInitial(draft))) {
     return (
@@ -110,11 +115,7 @@ function AccountSheet({
     Option.isNone(offered) ||
     !AsyncResult.isSuccess(draft)
   ) {
-    return (
-      <Sheet label={label} onClose={close}>
-        <Button small kind="secondary" label="Schließen" onPress={close} />
-      </Sheet>
-    );
+    return wayOut(null);
   }
 
   const { today } = status.value;
@@ -122,14 +123,11 @@ function AccountSheet({
   const stored = reading.value.homework.find((each) => each.id === id);
 
   if (id !== undefined && stored === undefined) {
-    return (
-      <Sheet label={label} onClose={close}>
-        <Notice
-          title="Diese Hausaufgabe gibt es nicht mehr"
-          text="Vielleicht wurde sie auf einem anderen Gerät gelöscht."
-          onClose={close}
-        />
-      </Sheet>
+    return wayOut(
+      <Notice
+        title="Diese Hausaufgabe gibt es nicht mehr"
+        text="Vielleicht wurde sie auf einem anderen Gerät gelöscht."
+      />,
     );
   }
 
@@ -146,7 +144,7 @@ function AccountSheet({
       offer={offered.value}
       draft={draft.value}
       setTouched={setDraft}
-      close={close}
+      onClosed={close}
     />
   );
 }
@@ -164,7 +162,7 @@ function Entry({
   offer,
   draft,
   setTouched,
-  close,
+  onClosed,
 }: {
   readonly accountId: string;
   readonly label: string;
@@ -179,20 +177,20 @@ function Entry({
   /** What the student touched. */
   readonly draft: HomeworkInput.Draft;
   readonly setTouched: (draft: HomeworkInput.Draft) => void;
-  readonly close: () => void;
+  /** It has gone. */
+  readonly onClosed: () => void;
 }) {
   const router = useRouter();
   const navigation = useNavigation();
   const haptic = useHaptics();
   const [saved, reset] = useAtom(HomeworkState.save(accountId));
   const save = useAtomSet(HomeworkState.save(accountId), { mode: "promiseExit" });
-  const { leaving, leave } = useSheetLeave(close);
-  const discard = useAtomSet(HomeworkState.discard(accountId), { mode: "promise" });
-  const { shown: touched, over, finish } = useFinal(draft);
+  const discard = useAtomSet(HomeworkState.discard(accountId));
+  const { touched, closing, send, close } = useEntered(draft);
   const isNew = current === undefined;
   const values = HomeworkInput.values(current, touched, offer);
   const context = { today, offered: offer.courses.map((choice) => choice.id), current };
-  const next = values.courseId === null ? undefined : offer.next.get(values.courseId);
+  const next = HomeworkInput.nextLesson(offer, values);
   const stale = HomeworkInput.problem(values, context);
 
   // Gone while a save runs, so a save that fails again shows and reads its problem anew.
@@ -205,13 +203,15 @@ function Entry({
 
   // What the last save was refused for may no longer hold after a change.
   const change = (next: HomeworkInput.Draft) => {
-    if (over) return;
+    if (closing) return;
 
     if (AsyncResult.isFailure(saved)) reset(Atom.Reset);
     setTouched(next);
   };
 
   const submit = async (valid: HomeworkInput.Valid) => {
+    send(touched);
+
     const exit = await save({
       draft: draftKey,
       save:
@@ -220,33 +220,26 @@ function Entry({
           : HomeworkState.Save.Update({ notebook, id, valid, current, touched }),
     });
 
-    if (!Exit.isSuccess(exit)) return;
+    // A save that ends after the sheet was swiped or clicked away mustn't navigate a second time.
+    if (!Exit.isSuccess(exit) || !navigation.isFocused()) return;
 
     haptic("success");
 
-    if (exit.value._tag === "Done") {
-      finish(touched);
-      setTouched({});
-    }
-
-    // A save that ends after the sheet was swiped or clicked away mustn't navigate a second time.
-    if (!navigation.isFocused()) return;
-
     HomeworkState.Saved.$match(exit.value, {
-      Done: leave,
+      Done: close,
       // What was typed after the press stays here, over the saved homework.
       Kept: () => undefined,
       Moved: ({ id: created }) => router.replace(HomeworkRoutes.edit(created)),
     });
   };
 
-  const { form, press } = useHomeworkForm({
+  const { form, missing, press } = useHomeworkForm({
     values,
     onFeel: haptic,
     // A second press while the first save runs would interrupt it, and once that one had written, save
     // the homework again under a new id. The button stays enabled: a disabled one loses the focus.
     onSave: () => {
-      if (!saved.waiting && !over) {
+      if (!saved.waiting && !closing) {
         Option.map(HomeworkInput.decode(values, context), (valid) => void submit(valid));
       }
     },
@@ -254,23 +247,23 @@ function Entry({
 
   const drop = () => {
     haptic("light");
-    finish(touched);
-    void discard(draftKey).then(leave);
+    send(touched);
+    discard(draftKey);
+    close();
   };
 
   if (offer.courses.length === 0) {
     return (
       <Sheet
         label={label}
-        onClose={leave}
-        leaving={leaving}
+        onClose={onClosed}
         footer={
           <Button
             block
             large
             label="Kurse wählen"
             onPress={() => {
-              close();
+              onClosed();
               router.push(HomeworkRoutes.chooseCourses);
             }}
           />
@@ -284,8 +277,8 @@ function Entry({
   return (
     <Sheet
       label={label}
-      onClose={leave}
-      leaving={leaving}
+      onClose={onClosed}
+      closing={closing}
       footer={
         <Button
           block
@@ -312,7 +305,7 @@ function Entry({
         onNext={() => change(HomeworkInput.dueNext(touched, next, isNew))}
         days={HomeworkInput.dueDays(today, current)}
         today={today}
-        problem={Option.getOrUndefined(problem)}
+        problem={Option.getOrElse(problem, () => missing)}
         form={form}
         onFeel={haptic}
       />
@@ -320,28 +313,15 @@ function Entry({
   );
 }
 
-function Notice({
-  title,
-  text,
-  onClose,
-}: {
-  readonly title: string;
-  readonly text: string;
-  readonly onClose: () => void;
-}) {
+function Notice({ title, text }: { readonly title: string; readonly text: string }) {
   const { color } = Theme.useTheme();
 
   return (
     <View accessibilityLiveRegion="polite" style={styles.notice}>
-      <Text variant="headline" weight="bold">
-        {title}
-      </Text>
-      <Text variant="callout" style={{ color: color.inkSoft }}>
+      <Text variant="dates">{title}</Text>
+      <Text variant="callout" weight="bold" style={{ color: color.inkSoft }}>
         {text}
       </Text>
-      <View style={styles.close}>
-        <Button small kind="secondary" label="Schließen" onPress={onClose} />
-      </View>
     </View>
   );
 }
@@ -349,6 +329,5 @@ function Notice({
 const styles = StyleSheet.create({
   // As tall as `Button`'s `large`, which takes its place.
   button: { height: 54 },
-  notice: { gap: Tokens.space.sm },
-  close: { alignItems: "flex-end", marginTop: Tokens.space.sm },
+  notice: { gap: Tokens.space.md, paddingTop: Tokens.space.sm },
 });
