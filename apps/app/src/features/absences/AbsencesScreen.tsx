@@ -25,10 +25,10 @@ import { AbsencesRoutes } from "./AbsencesRoutes.ts";
 import { AbsencesState } from "./AbsencesState.ts";
 
 /**
- * Fehlzeiten, legacy's "Meine Fehlzeiten": one term's absences, newest first, each with how many
- * lessons it missed, and the way to note another or delete one. The Halbjahr switch shows once the
- * student has chosen courses for more than one term. A term whose days the device no longer or not
- * yet holds lessons of says so instead of offering the sheet.
+ * Fehlzeiten, legacy's "Meine Fehlzeiten": one term's absences, newest first, and the way to note,
+ * sign or delete one. The Halbjahr switch shows once the student has chosen courses for more than
+ * one term. A term whose days the device no longer or not yet holds lessons of says so instead of
+ * offering the sheet.
  */
 export function AbsencesScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -60,8 +60,12 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
   const { today, offline, reading, readable } = status.value;
   const term = Term.shown(books, today, halbjahr);
 
-  const askToDelete = async (notebook: AbsencesState.Reading["notebook"], id: string) => {
-    if ((await confirm.ask(deleteQuestion)) === "proceed") await remove({ notebook, id });
+  const askToDelete = async (
+    notebook: AbsencesState.Reading["notebook"],
+    id: string,
+    signed: boolean,
+  ) => {
+    if ((await confirm.ask(deleteQuestion(signed))) === "proceed") await remove({ notebook, id });
   };
 
   return (
@@ -97,11 +101,16 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
             </Card>
           ) : null}
           <AbsenceList
-            absences={term.value.absences.map((each) =>
-              AbsenceBook.line(each, reading.value.courses),
-            )}
+            absences={term.value.absences.map((each) => AbsenceBook.line(each, reading.value))}
             today={today}
-            onDelete={(id) => void askToDelete(reading.value.notebook, id)}
+            onSignatures={(id) => router.push(AbsencesRoutes.signatures(id))}
+            onDelete={(id) =>
+              void askToDelete(
+                reading.value.notebook,
+                id,
+                term.value.absences.some((each) => each.id === id && AbsenceBook.signed(each)),
+              )
+            }
           />
           {Option.match(lessons, {
             // Nothing until the lessons are read, so the button doesn't flash a reason away.
@@ -132,11 +141,13 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
 
 // It names no day: the phones' system alert, which the app can't close, would otherwise keep it
 // on screen after the notebook locks.
-const deleteQuestion: Question = {
+const deleteQuestion = (signed: boolean): Question => ({
   title: "Fehlzeit löschen?",
-  paragraphs: ["Sie verschwindet auf allen deinen Geräten."],
+  paragraphs: [
+    `Sie verschwindet auf allen deinen Geräten${signed ? ", mit den Unterschriften" : ""}.`,
+  ],
   proceed: "Löschen",
-};
+});
 
 const styles = StyleSheet.create({
   blank: { flex: 1 },
