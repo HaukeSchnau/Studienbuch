@@ -44,8 +44,8 @@ export const backup = Effect.gen(function* () {
 });
 
 /**
- * Puts the last `backup` back in place of every table under a new restore epoch, and starts the
- * server on it, as the restore procedure and `prepare` do (ADR 0021).
+ * Puts the last `backup` back in place of every table, the restore epoch's id with them, as
+ * `pg_restore` does, and starts the server on it, as `prepare` does.
  */
 export const restore = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -61,8 +61,6 @@ export const restore = Effect.gen(function* () {
           `insert into public.${table} overriding system value select * from ${backupSchema}.${table}`,
         );
       }
-
-      yield* sql`update sync_epoch set id = gen_random_uuid()`;
     }),
   );
   yield* KeyStore.restoreStarted;

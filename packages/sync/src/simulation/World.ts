@@ -291,13 +291,12 @@ const backupServer = Effect.gen(function* () {
 }).pipe(Effect.orDie);
 
 /**
- * Puts the last backup back in place of every table and writes a new restore epoch id, as the
- * restore procedure does (ADR 0021). The copy came from one snapshot, so its foreign keys hold.
+ * Puts the last backup back in place of every table, the restore epoch's id with them, as
+ * `pg_restore` does. The copy came from one snapshot, so its foreign keys hold.
  */
 const restoreServer = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* serverTables;
-  const id = yield* uuid;
 
   yield* sql
     .withTransaction(
@@ -308,8 +307,6 @@ const restoreServer = Effect.gen(function* () {
         for (const table of tables) {
           yield* sql.unsafe(`insert into public.${table} select * from ${backupSchema}.${table}`);
         }
-
-        yield* sql`update sync_epoch set id = ${id}`;
       }),
     )
     .pipe(
