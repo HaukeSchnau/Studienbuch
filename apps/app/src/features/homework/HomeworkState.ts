@@ -1,5 +1,5 @@
 import {
-  type CivilTime,
+  CivilTime,
   Course,
   Enrollment,
   Homework,
@@ -7,6 +7,7 @@ import {
   Studienbuch,
   Subject,
   Term,
+  Timetable,
 } from "@stu/core";
 import type { CourseChoice } from "@stu/domain-ui/homework/HomeworkForm";
 import type { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
@@ -31,6 +32,7 @@ import * as Struct from "effect/Struct";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { TimetableState } from "../school-timetable/TimetableState.ts";
 import { HomeworkInput } from "./HomeworkInput.ts";
 
 // The notebook's homework as atoms for the screens, on the account's engine: the rows with their
@@ -200,6 +202,10 @@ const read = Effect.gen(function* () {
             course.name,
             Option.fromNullishOr(subjects.get(course.subjectId ?? "")),
           ),
+          short: Option.match(Option.fromNullishOr(subjects.get(course.subjectId ?? "")), {
+            onNone: () => course.name,
+            onSome: SubjectMark.short,
+          }),
         },
       ]),
     ),
@@ -482,7 +488,7 @@ export class Unsaved extends Schema.TaggedError<Unsaved, { readonly brand: uniqu
 ) {}
 
 /**
- * What the sheet does after a save: close (`Done`), stay open with what the student typed after
+ * What the sheet does after a save: empty its draft, whose stored copy is gone, and close (`Done`), stay open with what the student typed after
  * the press (`Kept`), or open the new homework's edit with it (`Moved`), since saving the add sheet
  * again would add the homework twice. The draft keeps only that (`HomeworkInput.typedSince`).
  */
@@ -539,7 +545,7 @@ export const save = Atom.family((accountId: string) =>
           return Saved.Moved({ id: save.id });
         }
 
-        yield* dropDraft(accountId, key, get);
+        yield* forgetStored(key);
 
         return Saved.Done();
       }),
@@ -551,13 +557,18 @@ export const discard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()((key, get) => dropDraft(accountId, key, get)),
 );
 
+const dropDraft = (accountId: string, key: string, get: Atom.FnContext) =>
+  Effect.andThen(
+    forgetStored(key),
+    Effect.sync(() => get.set(draft({ accountId, key }), {})),
+  );
+
 // From the store itself, not through the draft atom, which writes through an atom of its own that
 // the sheet closing right after would interrupt. The homework is saved by then, so a store that
 // fails here leaves a stale draft rather than a save that looks refused.
-const dropDraft = (accountId: string, key: string, get: Atom.FnContext) =>
-  Effect.flatMap(KeyValueStore.KeyValueStore, (store) => store.remove(draftKey(key))).pipe(
-    Effect.ignore,
-    Effect.andThen(Effect.sync(() => get.set(draft({ accountId, key }), {}))),
+const forgetStored = (key: string) =>
+  Effect.ignore(
+    Effect.flatMap(KeyValueStore.KeyValueStore, (store) => store.remove(draftKey(key))),
   );
 
 // Through the store as well, for the same reason.
@@ -747,9 +758,29 @@ export const shown = (
       }
     : { ...held, homework: [], refusals: [] };
 
+/** The homework with the time of the lesson it is due in, for what is due today ("heute, 11:40"). */
+export const withTimes = (
+  homework: ReadonlyArray<Stored>,
+  plan: Timetable.Plan<Timetable.Timed>,
+  today: CivilTime.PlainDate,
+): ReadonlyArray<Stored> => {
+  const lessons = Timetable.takingPlace(plan, { start: today, end: today });
+
+  return homework.map((each) => {
+    if (CivilTime.order(each.dueOn, today) !== 0) return each;
+
+    const starts = lessons.flatMap(({ courseId, start }) =>
+      courseId === each.courseId ? [start] : [],
+    );
+
+    return starts.length === 0 ? each : { ...each, dueAt: Math.min(...starts) };
+  });
+};
+
 /**
  * The device's status, today at the school (`DeviceStatus.today`) and what the screens show of the
- * notebook (`shown`). `None` until today is known. Compared by value, so the server confirming a
+ * notebook (`shown`), with the lesson's time where the timetable knows it. `None` until today is
+ * known. Compared by value, so the server confirming a
  * save, which only ends its wait, draws nothing again online.
  */
 export const screen = Atom.family((accountId: string) =>
@@ -763,11 +794,22 @@ export const screen = Atom.family((accountId: string) =>
     const device = get(DeviceStatus.status(accountId));
     const changes = get(asked(accountId));
 
+    const timetable = get(TimetableState.thisWeek(accountId, today.value)).pipe(
+      AsyncResult.value,
+      Option.flatten,
+    );
+
+    const timed = (homework: ReadonlyArray<Stored>) =>
+      Option.match(timetable, {
+        onNone: () => homework,
+        onSome: ({ plan }) => withTimes(homework, plan, today.value),
+      });
+
     return Option.some({
       ...device,
       today: today.value,
       reading: Option.map(held, (value) =>
-        shown({ ...value, homework: withAsked(value.homework, changes) }, device),
+        shown({ ...value, homework: timed(withAsked(value.homework, changes)) }, device),
       ),
     });
   }).pipe(Atom.withEquality(Equal.equals)),

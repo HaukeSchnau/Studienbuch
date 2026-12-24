@@ -1,5 +1,6 @@
 import { assert, describe, expect, it } from "@effect/vitest";
-import { CivilTime } from "@stu/core";
+import { CivilTime, Course, type Lesson, type Timetable } from "@stu/core";
+import type { CourseChoice } from "@stu/domain-ui/homework/HomeworkForm";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -46,7 +47,7 @@ describe("HomeworkInput.decode", () => {
     ["no due date", { ...filled, dueOn: null }],
     ["yesterday", { ...filled, dueOn: date("2026-11-15") }],
     ["a year and a day ahead", { ...filled, dueOn: date("2027-11-17") }],
-  ])("keeps Speichern disabled for %s", (_, values) => {
+  ])("saves nothing with %s", (_, values) => {
     assert.isTrue(Option.isNone(HomeworkInput.decode(values, context)));
   });
 
@@ -71,58 +72,155 @@ describe("HomeworkInput.decode", () => {
   });
 });
 
-describe("HomeworkInput.prefilled", () => {
-  const opened = (params: HomeworkInput.Params, touched: HomeworkInput.Draft = {}) =>
-    HomeworkInput.values(undefined, touched, HomeworkInput.prefilled(params, context));
+const choice = (id: string): CourseChoice => ({
+  id: `course-${id}`,
+  subject: id,
+  short: id,
+  mark: { slot: "blue", art: undefined, letters: id, seed: 1 },
+});
 
-  it("opens the add sheet with the lesson's course and its next lesson's date, ready to save once titled", () => {
-    const values = opened({ courseId: "course-ma", dueOn: "2026-11-18" });
+const lesson = (id: string, day: string, hour: number, status: Lesson.Status = "Regular") => ({
+  id: `${id}-${day}-${String(hour)}`,
+  courseId: Course.Id.make(`course-${id}`),
+  date: date(day),
+  start: hour * 3_600_000,
+  end: (hour + 1) * 3_600_000,
+  teacherIds: [],
+  roomIds: [],
+  status,
+});
 
-    expect(values).toEqual({ ...filled, title: "" });
-    assert.isTrue(Option.isSome(HomeworkInput.decode({ ...values, title: "S. 112" }, context)));
-  });
+// Monday's lessons are German, a cancelled Art, Mathematics and Biology.
+const plan: Timetable.Plan<Timetable.Timed> = {
+  lessons: [
+    lesson("bi", "2026-11-16", 13),
+    lesson("de", "2026-11-16", 8),
+    lesson("ku", "2026-11-16", 9, "Cancelled"),
+    lesson("ma", "2026-11-16", 10),
+    lesson("de", "2026-11-18", 8),
+    lesson("ma", "2026-11-20", 10),
+    lesson("ma", "2026-12-02", 10),
+  ],
+  closures: [],
+  coveredUntil: undefined,
+};
 
-  it("lets what the student picked win over the params", () => {
-    expect(
-      opened({ courseId: "course-ma", dueOn: "2026-11-18" }, { courseId: "course-de" }).courseId,
-    ).toBe("course-de");
-  });
+const choices = ["bi", "de", "en", "ku", "ma"].map(choice);
 
+const offer = (
+  time: number,
+  params: HomeworkInput.Params = {},
+  held: Timetable.Plan<Timetable.Timed> | undefined = plan,
+  edited?: HomeworkInput.Current,
+) => {
+  const moment = { date: today, time: time * 3_600_000 };
+
+  return HomeworkInput.offer(choices, held, moment, params, edited);
+};
+
+describe("HomeworkInput.offer", () => {
   it.each([
-    ["a course not chosen this term", { courseId: "course-ph" }, { courseId: null, dueOn: null }],
-    ["a date that isn't one", { dueOn: "2026-13-40" }, { courseId: null, dueOn: null }],
-    ["a date already past", { dueOn: "2026-11-15" }, { courseId: null, dueOn: null }],
+    ["the lesson that runs, then today's before and after it", offer(10.5), "ma de bi en ku"],
+    ["the lesson that ended last", offer(12), "ma de bi en ku"],
+    ["today's first lesson before school", offer(7), "de ma bi en ku"],
+    ["a lesson's own course", offer(12, { courseId: "course-en" }), "en ma de bi ku"],
     [
-      "one param twice",
-      { courseId: ["course-ma", "course-de"], dueOn: "2026-11-18" },
-      { courseId: null, dueOn: date("2026-11-18") },
+      "an edited homework's course",
+      offer(12, {}, plan, { ...filled, courseId: "course-ku" }),
+      "ku ma de bi en",
     ],
-  ])("leaves unpicked %s", (_, params, picked) => {
-    expect(HomeworkInput.prefilled(params, context)).toEqual(picked);
+  ])("starts with %s", (_, { courses, course }, order) => {
+    expect(courses.map(({ subject }) => subject).join(" ")).toBe(order);
+    expect(course).toBe(courses[0]?.id);
   });
 
-  it("keeps a lesson's draft apart from another lesson's, the plain add sheet's and each edit's", () => {
+  it("chooses no course without a lesson today or a timetable, or for one that isn't offered", () => {
+    const weekend = { ...plan, lessons: plan.lessons.slice(4) };
+
     expect([
-      HomeworkInput.draftKey(undefined, {}),
-      HomeworkInput.draftKey(undefined, { courseId: "course-ma", dueOn: "2026-11-18" }),
-      HomeworkInput.draftKey(undefined, { courseId: "course-ma", dueOn: "2026-11-20" }),
-      HomeworkInput.draftKey(undefined, { courseId: "course-ma" }),
-      HomeworkInput.draftKey("8f6a1c2e-4b1d-4c3e-9a7b-2d5e6f708192", { courseId: "course-ma" }),
-    ]).toEqual([
-      "new",
-      "new-course-ma-2026-11-18",
-      "new-course-ma-2026-11-20",
-      "new-course-ma",
-      "8f6a1c2e-4b1d-4c3e-9a7b-2d5e6f708192",
+      offer(10, {}, weekend).course,
+      HomeworkInput.offer(choices, undefined, { date: today, time: 0 }, {}, undefined).course,
+      offer(10, { courseId: "course-ph" }, weekend).course,
+    ]).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("knows each course's next lesson, after the lesson the homework was given in", () => {
+    expect(offer(10).next).toEqual(
+      new Map([
+        ["course-de", date("2026-11-18")],
+        ["course-ma", date("2026-11-20")],
+      ]),
+    );
+    expect(offer(10, { givenOn: "2026-11-20" }).next.get("course-ma")).toEqual(date("2026-12-02"));
+    // A param that isn't a date counts as today.
+    expect(offer(10, { givenOn: "2026-13-40" }).next.get("course-ma")).toEqual(date("2026-11-20"));
+  });
+});
+
+describe("HomeworkInput.values", () => {
+  const held = offer(12);
+
+  it("is ready to save once titled, due in the subject's next lesson", () => {
+    const values = HomeworkInput.values(undefined, { title: "S. 112" }, held);
+
+    expect([values.courseId, values.dueOn]).toEqual(["course-ma", date("2026-11-20")]);
+    assert.isTrue(Option.isSome(HomeworkInput.decode(values, context)));
+  });
+
+  it("moves the date with the subject until a day is picked, and again after Nächste Stunde", () => {
+    const touch = (draft: HomeworkInput.Draft, changes: HomeworkInput.Draft) =>
+      HomeworkInput.touch(draft, changes, HomeworkInput.values(undefined, draft, held), true);
+
+    const german = touch({}, { courseId: "course-de" });
+    const picked = touch(german, { dueOn: date("2026-11-17") });
+    const maths = touch(picked, { courseId: "course-ma" });
+    const next = HomeworkInput.dueNext(maths, held.next.get("course-ma"), true);
+    const due = (draft: HomeworkInput.Draft) => HomeworkInput.values(undefined, draft, held).dueOn;
+
+    expect([german, picked, maths, next].map(due)).toEqual([
+      date("2026-11-18"),
+      date("2026-11-17"),
+      date("2026-11-17"),
+      date("2026-11-20"),
     ]);
   });
+
+  it("keeps the subject a text was written for when the next lesson begins", () => {
+    const shown = HomeworkInput.values(undefined, {}, held);
+    const draft = HomeworkInput.touch({}, { title: "S. 112" }, shown, true);
+
+    expect(HomeworkInput.values(undefined, draft, offer(13.5)).courseId).toBe("course-ma");
+  });
+
+  it("touches nothing but the input in an edit, whose Nächste Stunde takes the lesson's day", () => {
+    const shown = HomeworkInput.values(current, {}, held);
+
+    expect(HomeworkInput.touch({}, { title: "Neu" }, shown, false)).toEqual({ title: "Neu" });
+    expect(HomeworkInput.dueNext({}, date("2026-11-20"), false)).toEqual({
+      dueOn: date("2026-11-20"),
+    });
+  });
+});
+
+it("HomeworkInput.draftKey keeps a lesson's draft apart from every other one", () => {
+  expect([
+    HomeworkInput.draftKey(undefined, {}),
+    HomeworkInput.draftKey(undefined, { courseId: "course-ma", givenOn: "2026-11-18" }),
+    HomeworkInput.draftKey(undefined, { courseId: "course-ma", givenOn: "2026-11-20" }),
+    HomeworkInput.draftKey("8f6a1c2e-4b1d-4c3e-9a7b-2d5e6f708192", { courseId: "course-ma" }),
+  ]).toEqual([
+    "new",
+    "new-course-ma-2026-11-18",
+    "new-course-ma-2026-11-20",
+    "8f6a1c2e-4b1d-4c3e-9a7b-2d5e6f708192",
+  ]);
 });
 
 describe("HomeworkInput.changes", () => {
   it("sends only the fields an edit changed, and null to remove the description", () => {
     const touched = { title: "Versuchsprotokoll, sauber", description: " " };
 
-    const edited = HomeworkInput.decode(HomeworkInput.values(current, touched), {
+    const edited = HomeworkInput.decode(HomeworkInput.values(current, touched, offer(12)), {
       ...context,
       current,
     });
@@ -138,7 +236,7 @@ describe("HomeworkInput.changes", () => {
     const live = { ...current, dueOn: date("2026-11-25") };
     const touched = { title: "Versuchsprotokoll, sauber" };
 
-    expect(HomeworkInput.values(live, touched).dueOn).toEqual(live.dueOn);
+    expect(HomeworkInput.values(live, touched, offer(12)).dueOn).toEqual(live.dueOn);
 
     // Even values that still hold the old date send none: only touched fields go out.
     const stale = HomeworkInput.decode(
@@ -200,7 +298,7 @@ describe("HomeworkInput.problem", () => {
       { ...filled, dueOn: date("2026-11-15") },
       "Diesen Abgabetermin kannst du nicht mehr wählen. Wähl einen neuen.",
     ],
-  ])("says why Speichern stays disabled for %s", (_, values, problem) => {
+  ])("says why it can't save %s", (_, values, problem) => {
     assert.strictEqual(HomeworkInput.problem(values, context), problem);
   });
 

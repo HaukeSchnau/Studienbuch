@@ -56,8 +56,16 @@
       "default": "./src/Press.web.tsx"
     },
     "./RevisionCard": "./src/RevisionCard.tsx",
+    "./Shake": {
+      "react-native": "./src/Shake.tsx",
+      "default": "./src/Shake.web.tsx"
+    },
     "./Springs": "./src/Springs.ts",
     "./StackingRow": "./src/StackingRow.tsx",
+    "./StandOut": {
+      "react-native": "./src/StandOut.tsx",
+      "default": "./src/StandOut.web.tsx"
+    },
     "./Sticker": "./src/Sticker.ts",
     "./StruckText": "./src/StruckText.tsx",
     "./SubjectBlob": "./src/SubjectBlob.tsx",
@@ -73,6 +81,8 @@
     "./useAnnounce": "./src/useAnnounce.ts",
     "./useChanged": "./src/useChanged.ts",
     "./useConfetti": "./src/useConfetti.tsx",
+    "./useArrived": "./src/useArrived.web.ts",
+    "./useDrag": "./src/useDrag.web.ts",
     "./useFocusOnMount": {
       "react-native": "./src/useFocusOnMount.ts",
       "default": "./src/useFocusOnMount.web.ts"
@@ -92,8 +102,13 @@
       "react-native": "./src/useRefocus.ts",
       "default": "./src/useRefocus.web.ts"
     },
+    "./useReducedMotion": {
+      "react-native": "./src/useReducedMotion.ts",
+      "default": "./src/useReducedMotion.web.ts"
+    },
     "./useSpring": "./src/useSpring.ts",
     "./useStableCallback": "./src/useStableCallback.ts",
+    "./WritingField": "./src/WritingField.tsx",
     "./memo-by-value": "./src/memo-by-value.ts",
     "./Vector": {
       "react-native": "./src/Vector.tsx",

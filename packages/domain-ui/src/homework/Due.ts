@@ -7,6 +7,12 @@ import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
 export * as Due from "./Due.ts";
 
+/** When a homework is due: its day, and today the start of its lesson (`CivilTime.TimeOfDay`). */
+interface Dated {
+  readonly dueOn: CivilTime.PlainDate;
+  readonly dueAt?: number | undefined;
+}
+
 const done = (doneOn: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
   const ago = PlainDateFns.diffDays(doneOn, today);
 
@@ -18,24 +24,27 @@ const done = (doneOn: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
 };
 
 /**
- * When an open homework is due, in its row: "heute", "Freitag", "11. Januar", "seit Montag
+ * When an open homework is due, in its row: "heute, 11:40", "Freitag", "11. Januar", "seit Montag
  * überfällig". Under a heading that says "Heute" or "Überfällig" the row doesn't say it again.
  */
 export const brief = (
-  dueOn: CivilTime.PlainDate,
+  { dueOn, dueAt }: Dated,
   today: CivilTime.PlainDate,
   headed: boolean,
 ): string | undefined => {
   const words = near(dueOn, today) ?? dayWithin(dueOn, today);
   const days = PlainDateFns.diffDays(today, dueOn);
 
-  return days > 0
-    ? words
-    : days < 0
-      ? `seit ${words}${headed ? "" : " überfällig"}`
-      : headed
-        ? undefined
-        : words;
+  if (days > 0) return words;
+
+  if (days < 0) return `seit ${words}${headed ? "" : " überfällig"}`;
+
+  const parts = [
+    ...(headed ? [] : [words]),
+    ...(dueAt === undefined ? [] : [DateText.time(dueAt)]),
+  ];
+
+  return parts.length === 0 ? undefined : parts.join(", ");
 };
 
 /** The day a homework was done, in its row under "Erledigt": "heute", "am Dienstag". */
@@ -62,7 +71,10 @@ const dayWithin = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
 };
 
 /** The due date as a lesson's sheet and a screen reader say it. */
-export const label = (homework: HomeworkDates.Listed, today: CivilTime.PlainDate): string => {
+export const label = (
+  homework: HomeworkDates.Listed & Dated,
+  today: CivilTime.PlainDate,
+): string => {
   if (homework.doneOn !== undefined) return done(homework.doneOn, today);
 
   const days = PlainDateFns.diffDays(today, homework.dueOn);
@@ -74,7 +86,7 @@ export const label = (homework: HomeworkDates.Listed, today: CivilTime.PlainDate
   }
 
   return days === 0
-    ? "Heute fällig"
+    ? `Heute fällig${homework.dueAt === undefined ? "" : `, ${DateText.time(homework.dueAt)}`}`
     : days === 1
       ? "Bis morgen"
       : `Bis ${days < 7 ? DateText.weekday(homework.dueOn) : DateText.short(homework.dueOn, today)}`;

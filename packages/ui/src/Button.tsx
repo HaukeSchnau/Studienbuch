@@ -26,6 +26,8 @@ export interface ButtonProps {
   readonly block?: boolean;
   /** A shorter pill, for an action inside a card or panel. Its touch target stays 48 points. */
   readonly small?: boolean;
+  /** The one step of a sheet, such as "Eintragen": taller, and pale rather than grey while disabled. */
+  readonly large?: boolean;
 }
 
 /** A pill button. Its label stays bold, a step above the headline token, so it reads as an action. */
@@ -38,11 +40,12 @@ export function Button({
   disabled = false,
   block = false,
   small = false,
+  large = false,
 }: ButtonProps) {
   const { color, elevation } = Theme.useTheme();
 
   // The old web dimmed its blue button rather than greying it, so "Weiter" keeps its colour.
-  const dimmed = disabled && kind === "action";
+  const dimmed = disabled && (kind === "action" || large);
 
   const look =
     disabled && !dimmed
@@ -102,7 +105,7 @@ export function Button({
       {...steadyPress(onPress, busy || disabled)}
       style={[
         styles.button,
-        small ? styles.small : null,
+        small ? styles.small : large ? styles.large : null,
         kind === "secondary" ? styles.secondary : null,
         block ? styles.block : null,
         disabled ? null : styles.pressable,
@@ -121,7 +124,7 @@ export function Button({
       )}
       <Text
         variant={small ? "subhead" : kind === "action" ? "callout" : "headline"}
-        weight={kind === "action" || kind === "secondary" ? "medium" : "bold"}
+        weight={large ? "heavy" : kind === "action" || kind === "secondary" ? "medium" : "bold"}
         style={[kind === "secondary" ? styles.secondaryLabel : null, { color: look.foreground }]}
       >
         {label}
@@ -144,6 +147,7 @@ const styles = StyleSheet.create({
     gap: Tokens.space.sm,
   },
   small: { minHeight: smallHeight, paddingHorizontal: Tokens.space.lg, gap: Tokens.space.xs },
+  large: { minHeight: 54 },
   dimmed: { opacity: 0.5 },
   // The old web's `lg` size: 40 high, 24 to each side, text-sm. The touch target stays 48.
   secondary: { minHeight: smallHeight, borderWidth: 1, paddingHorizontal: Tokens.space.xl },

@@ -18,8 +18,8 @@ export * as LessonState from "./LessonState.ts";
 /** What "Hausaufgabe eintragen" opens the add sheet with. */
 export interface Add {
   readonly courseId: string;
-  /** The course's next lesson (`Timetable.nextLesson`), `None` while the school hasn't published one. */
-  readonly dueOn: Option.Option<CivilTime.PlainDate>;
+  /** The lesson's day. The homework is due in the course's next lesson after it. */
+  readonly givenOn: CivilTime.PlainDate;
 }
 
 export type Sheet = Data.TaggedEnum<{
@@ -75,7 +75,7 @@ export const sheet = Atom.family(
         ),
         notebook: Option.getOrUndefined(Option.map(notebook, (value) => value.notebook)),
         add: Option.isSome(notebook)
-          ? { courseId: lesson.courseId, dueOn: Option.map(next, (each) => each.date) }
+          ? { courseId: lesson.courseId, givenOn: lesson.date }
           : undefined,
         report: LessonReport.mail(
           lesson,

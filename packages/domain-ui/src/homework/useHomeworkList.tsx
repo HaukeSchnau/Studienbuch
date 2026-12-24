@@ -21,7 +21,7 @@ export interface HomeworkListInput {
   /** Marks a homework done, or opens it again. */
   readonly onToggle: (id: string, done: boolean) => void;
   readonly onFeel: Feel;
-  /** Whether the list's screen is the one in front, so nothing celebrates behind another. */
+  /** Whether the list's screen is the one in front, so nothing moves or celebrates behind another. */
   readonly visible?: boolean;
 }
 
@@ -47,7 +47,11 @@ export function useHomeworkList({
   const { burst, layer } = useConfetti();
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
-  if (state.homework !== homework || (homework !== undefined && state.today !== today)) {
+  const changed = state.homework !== homework || (homework !== undefined && state.today !== today);
+
+  // Behind another screen, such as the sheet a new homework comes from, the lines wait, so the
+  // student sees them move. The first ones don't, nor do those of a notebook that locks.
+  if (changed && (visible || homework === undefined || state.homework === undefined)) {
     setState(Lines.read(state, homework, today));
   }
 

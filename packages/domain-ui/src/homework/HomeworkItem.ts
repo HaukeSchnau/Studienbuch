@@ -48,6 +48,11 @@ export interface Source extends HomeworkDates.Listed {
   readonly course: string;
   readonly subject: Option.Option<Pick<Subject.Row, "name" | "shortName">>;
   readonly waiting: boolean;
+  /**
+   * When the lesson it is due in starts (`CivilTime.TimeOfDay`), for homework due today whose lesson
+   * the device knows.
+   */
+  readonly dueAt?: number | undefined;
 }
 
 export const make = (source: Source, today: CivilTime.PlainDate): Item => ({

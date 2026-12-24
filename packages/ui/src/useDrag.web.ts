@@ -2,43 +2,49 @@
 import { useRef } from "react";
 import type { PointerEvent } from "react-native";
 
-/** The finger goes this far sideways before it takes hold, so a click or a scroll never does. */
+/** The finger goes this far along the axis before it takes hold, so a click or a scroll never does. */
 const grip = 8;
 
 /** A finger that rests this long before it lifts has no speed left, in ms. */
 const rests = 80;
 
-interface Drag {
+interface Held {
   readonly pointer: number;
   readonly x: number;
   readonly y: number;
   held: boolean;
-  last: { readonly x: number; readonly time: number };
+  last: { readonly at: number; readonly time: number };
   speed: number;
 }
 
-export interface SideDrag {
+export interface Drag {
+  /** Which way it goes: sideways, or up and down. */
+  readonly axis: "x" | "y";
   /**
-   * The finger went `dx` sideways, far enough to take hold. Answers the element that then gets its
-   * events and the click after, or nothing to leave this drag alone.
+   * The finger went `by` points along the axis, far enough to take hold. Answers the element that then
+   * gets its events and the click after, or nothing to leave this drag alone.
    */
-  readonly onTake: (dx: number) => HTMLElement | undefined;
-  /** It moved `dx` points from where it went down. */
-  readonly onMove: (dx: number) => void;
-  /** It let go after `dx`, at `speed` points per second. */
+  readonly onTake: (by: number) => HTMLElement | undefined;
+  /** It moved `by` points from where it went down. */
+  readonly onMove: (by: number) => void;
+  /** It let go after `by`, at `speed` points per second. */
   readonly onRelease: (end: {
-    readonly dx: number;
+    readonly by: number;
     readonly speed: number;
     readonly cancelled: boolean;
   }) => void;
 }
 
 /**
- * A drag sideways on the web, for what follows the finger, such as a pager's pages: the handlers for
- * the view it starts on. Up and down stay with the browser, so give that view `touchAction: "pan-y"`.
+ * A drag on the web, for what follows the finger, such as a pager's pages or a sheet: the handlers for
+ * the view it starts on. The other direction stays with the browser, so give that view the
+ * `touchAction` for it, such as "pan-y" for a drag sideways.
  */
-export function useSideDrag({ onTake, onMove, onRelease }: SideDrag) {
-  const drag = useRef<Drag>(undefined);
+export function useDrag({ axis, onTake, onMove, onRelease }: Drag) {
+  const drag = useRef<Held>(undefined);
+
+  const along = (event: { readonly clientX: number; readonly clientY: number }) =>
+    axis === "x" ? event.clientX : event.clientY;
 
   const release = ({ nativeEvent, timeStamp }: PointerEvent, cancelled: boolean) => {
     const held = drag.current;
@@ -50,7 +56,7 @@ export function useSideDrag({ onTake, onMove, onRelease }: SideDrag) {
     if (!held.held) return;
 
     onRelease({
-      dx: held.last.x - held.x,
+      by: held.last.at - (axis === "x" ? held.x : held.y),
       speed: cancelled || timeStamp - held.last.time > rests ? 0 : held.speed,
       cancelled,
     });
@@ -65,7 +71,7 @@ export function useSideDrag({ onTake, onMove, onRelease }: SideDrag) {
         x: event.clientX,
         y: event.clientY,
         held: false,
-        last: { x: event.clientX, time: timeStamp },
+        last: { at: along(event), time: timeStamp },
         speed: 0,
       };
     },
@@ -82,14 +88,13 @@ export function useSideDrag({ onTake, onMove, onRelease }: SideDrag) {
         return;
       }
 
-      const dx = event.clientX - held.x;
+      const [dx, dy] = [event.clientX - held.x, event.clientY - held.y];
+      const [by, across] = axis === "x" ? [dx, dy] : [dy, dx];
 
       if (!held.held) {
-        const dy = event.clientY - held.y;
-
         if (Math.hypot(dx, dy) < grip) return;
 
-        const element = Math.abs(dy) > Math.abs(dx) ? undefined : onTake(dx);
+        const element = Math.abs(across) > Math.abs(by) ? undefined : onTake(by);
 
         if (element === undefined) {
           drag.current = undefined;
@@ -105,9 +110,9 @@ export function useSideDrag({ onTake, onMove, onRelease }: SideDrag) {
       const passed = Math.max(1, timeStamp - held.last.time) / 1000;
 
       // Smoothed, because one late event would read as a flick.
-      held.speed = 0.6 * held.speed + (0.4 * (event.clientX - held.last.x)) / passed;
-      held.last = { x: event.clientX, time: timeStamp };
-      onMove(dx);
+      held.speed = 0.6 * held.speed + (0.4 * (along(event) - held.last.at)) / passed;
+      held.last = { at: along(event), time: timeStamp };
+      onMove(by);
     },
     onPointerUp: (event: PointerEvent) => release(event, false),
     onPointerCancel: (event: PointerEvent) => release(event, true),

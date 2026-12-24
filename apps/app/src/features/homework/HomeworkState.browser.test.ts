@@ -1,5 +1,5 @@
 import { assert, it, vi } from "@effect/vitest";
-import { CivilTime, Course, Homework, Notebook } from "@stu/core";
+import { CivilTime, Course, Homework, type Lesson, Notebook, type Timetable } from "@stu/core";
 import { Refusal } from "@stu/sync";
 import { type Outbox, SyncClient } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
@@ -106,6 +106,37 @@ it("a box shows what was last asked of it until that is written and read again",
     [undefined, undefined],
   );
   assert.deepStrictEqual(shows(written, { ...ticked }), dueOn);
+});
+
+it("homework due today has the time of its first lesson that takes place", () => {
+  const [row] = held.homework;
+  assert.isDefined(row);
+
+  const lesson = (hour: number, status: Lesson.Status, date = dueOn): Timetable.Timed => ({
+    courseId: Course.Id.make("c-1"),
+    date,
+    start: hour * 3_600_000,
+    end: (hour + 1) * 3_600_000,
+    teacherIds: [],
+    roomIds: [],
+    status,
+  });
+
+  const times = (today: CivilTime.PlainDate, ...lessons: ReadonlyArray<Timetable.Timed>) =>
+    HomeworkState.withTimes([row], { lessons, closures: [], coveredUntil: undefined }, today).map(
+      (each) => each.dueAt,
+    )[0];
+
+  assert.deepStrictEqual(
+    [
+      times(dueOn, lesson(13, "Regular"), lesson(8, "Cancelled"), lesson(10, "Changed")),
+      times(dueOn, lesson(8, "Cancelled")),
+      times(dueOn, lesson(8, "Regular", CivilTime.addDays(dueOn, 1))),
+      // Only today's: the row names another day by its weekday alone.
+      times(CivilTime.addDays(dueOn, -1), lesson(8, "Regular")),
+    ],
+    [10 * 3_600_000, undefined, undefined, undefined],
+  );
 });
 
 /** A store in memory whose writes to the new homework's draft fail, as a full disk would. */

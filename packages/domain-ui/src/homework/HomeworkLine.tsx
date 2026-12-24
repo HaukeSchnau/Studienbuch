@@ -59,6 +59,7 @@ export const HomeworkLine = memoByValue(function HomeworkLine({
             source={source}
             group={group}
             headed={headed}
+            lands={motion === "arrives"}
             today={today}
             onTick={onTick}
             onPass={onPass}
