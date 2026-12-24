@@ -171,6 +171,8 @@ describe.skipIf(Postgres18.socket === null)("The sync routes on PostgreSQL 18", 
 
           const { hash, ct } = yield* SealedBlob.seal(Uint8Array.of(1, 2, 3)).pipe(Effect.orDie);
           const path = Connection.blobPath.replace(":hash", hash);
+          const from = (space: string) => `?space=${space}&at=2026-12-24T07:45:00.000Z`;
+          const own = from(world.lena.notebook);
           const client = yield* HttpClient.HttpClient;
 
           const send = (request: HttpClientRequest.HttpClientRequest, token: string | null) =>
@@ -178,7 +180,11 @@ describe.skipIf(Postgres18.socket === null)("The sync routes on PostgreSQL 18", 
               token === null ? request : HttpClientRequest.bearerToken(request, token),
             );
 
-          const put = (bytes: Uint8Array, token: string | null = session.sessionId, to = path) =>
+          const put = (
+            bytes: Uint8Array,
+            token: string | null = session.sessionId,
+            to = path + own,
+          ) =>
             Effect.map(
               send(HttpClientRequest.bodyUint8Array(HttpClientRequest.put(to), bytes), token),
               ({ status }) => status,
@@ -191,20 +197,22 @@ describe.skipIf(Postgres18.socket === null)("The sync routes on PostgreSQL 18", 
 
           // A body without a length, which only counting its bytes can stop.
           const streamed = HttpClientRequest.bodyStream(
-            HttpClientRequest.put(path),
+            HttpClientRequest.put(path + own),
             Stream.fromIterable(Array.from({ length: 65 }, () => new Uint8Array(65_536))),
           );
 
           expect([
             yield* put(ct, null),
             yield* put(ct.subarray(1)),
-            yield* put(ct, session.sessionId, path.toUpperCase()),
+            yield* put(ct, session.sessionId, path.toUpperCase() + own),
+            yield* put(ct, session.sessionId, path),
+            yield* put(ct, session.sessionId, path + from(world.tom.notebook)),
             yield* put(large),
             (yield* send(streamed, session.sessionId)).status,
             bucket.objects.has(hash),
             yield* put(ct),
             yield* get(),
-          ]).toEqual([401, 400, 400, 413, 413, false, 204, 404]);
+          ]).toEqual([401, 400, 400, 400, 403, 413, 413, false, 204, 404]);
 
           yield* sql`
           insert into sync_row (space_id, tbl, id, version, envelope, ct)

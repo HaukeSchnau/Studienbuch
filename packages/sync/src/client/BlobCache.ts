@@ -5,6 +5,7 @@
  * connection, inside its transaction where it has one.
  */
 import type { SealedBlob } from "@stu/e2ee";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -25,9 +26,9 @@ const files = (sql: SqlClient.SqlClient, json: "data" | "draft") =>
 const named = (sql: SqlClient.SqlClient) =>
   sql`case when file.type = 'object' then file.value ->> '$.blob' end`;
 
-/** The waiting commands and the blobs the rows of their last run name. */
+/** The waiting commands and the blobs the rows of their last run name, each with the row's space. */
 const waiting = (sql: SqlClient.SqlClient) => sql`
-  select outbox.mutation_id, ${named(sql)} as hash
+  select outbox.mutation_id, outbox.at, draft.value ->> '$.space' as space, ${named(sql)} as hash
   from sync_outbox as outbox, json_each(outbox.writes) as draft, ${files(sql, "draft")}
 `;
 
@@ -67,20 +68,26 @@ export const uploading = Effect.gen(function* () {
   return new Set(rows.map((row) => row.mutation_id));
 });
 
-/** The blob to upload next: the one the oldest waiting command needs. */
+/** The blob to upload next: the one the oldest waiting command needs, with where and when it was made. */
 export const nextUpload = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
-  const [row] = yield* sql<{ readonly hash: string; readonly ct: Uint8Array }>`
-    select blob.hash, blob.ct from (${waiting(sql)}) as named
+  const [row] = yield* sql<{
+    readonly hash: string;
+    readonly ct: Uint8Array;
+    readonly space: string;
+    readonly at: number;
+  }>`
+    select blob.hash, blob.ct, named.space, named.at from (${waiting(sql)}) as named
     join sync_blob as blob on blob.hash = named.hash
     where blob.uploaded = 0
     order by named.mutation_id limit 1
   `;
 
-  return Option.map(Option.fromNullishOr(row), ({ hash, ct }) => ({
+  return Option.map(Option.fromNullishOr(row), ({ hash, ct, space, at }) => ({
     hash,
     ct: new Uint8Array(ct),
+    from: { space, at: DateTime.makeUnsafe(at) },
   }));
 });
 

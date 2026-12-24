@@ -12,6 +12,7 @@ import type * as RpcClient from "effect/rpc/RpcClient";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
+import type { Connection } from "../protocol/Connection.ts";
 
 export * as Ports from "./Ports.ts";
 
@@ -122,7 +123,11 @@ export class TransferFailed extends Schema.TaggedError<
 
 /** Blobs as they travel, by hash, beside the connection rather than on it. */
 export interface BlobRemote {
-  readonly upload: (hash: string, ct: Uint8Array) => Effect.Effect<void, TransferFailed>;
+  readonly upload: (
+    hash: string,
+    ct: Uint8Array,
+    from: Connection.Upload,
+  ) => Effect.Effect<void, TransferFailed>;
   /** `None` when no row the account reads names the blob, or the server has it no more. */
   readonly download: (hash: string) => Effect.Effect<Option.Option<Uint8Array>, TransferFailed>;
 }

@@ -883,9 +883,9 @@ export const make = Effect.gen(function* () {
     const unreachable = () => ClientPorts.TransferFailed.make({ reason: "unreachable" });
 
     return {
-      upload: (hash, ct) =>
+      upload: (hash, ct, from) =>
         see({ device: id, direction: "up", data: ct }).pipe(
-          Effect.andThen(Blobs.put(session.accountId, hash, ct)),
+          Effect.andThen(Blobs.put(session.accountId, hash, ct, from)),
           Effect.mapError((error) =>
             isQuotaFull(error)
               ? ClientPorts.TransferFailed.make({ reason: "quota-full" })

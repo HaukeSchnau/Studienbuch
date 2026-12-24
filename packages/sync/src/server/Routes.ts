@@ -70,6 +70,14 @@ const bodyOf = Effect.fnUntraced(function* (request: HttpServerRequest.HttpServe
 
 const decodeHash = Schema.decodeUnknownOption(SealedBlob.Hash);
 
+const decodeUpload = Schema.decodeUnknownOption(Connection.Upload);
+
+/** What the request's query says of its blob. */
+const uploadOf = (request: HttpServerRequest.HttpServerRequest) =>
+  Option.flatMap(HttpServerRequest.toURL(request), ({ searchParams }) =>
+    decodeUpload({ space: searchParams.get("space"), at: searchParams.get("at") }),
+  );
+
 const hashOf = Effect.map(HttpRouter.params, ({ hash }) => decodeHash(hash));
 
 export const layer = Layer.unwrap(
@@ -92,19 +100,23 @@ export const layer = Layer.unwrap(
 
       if (Option.isNone(session)) return unauthorized;
       const hash = yield* hashOf;
+      const from = uploadOf(request);
 
-      if (Option.isNone(hash)) return status(400);
+      if (Option.isNone(hash) || Option.isNone(from)) return status(400);
       const body = yield* Effect.timeoutOption(bodyOf(request), uploadTimeout);
 
       if (Option.isNone(body)) return status(408);
 
-      yield* uploads.withPermit(Blobs.put(session.value.accountId, hash.value, body.value));
+      yield* uploads.withPermit(
+        Blobs.put(session.value.accountId, hash.value, body.value, from.value),
+      );
 
       return status(204);
     }).pipe(
       Effect.catchTags({
         "Routes.BodyTooLarge": () => Effect.succeed(status(413)),
         "Blobs.NotTheBlob": () => Effect.succeed(status(400)),
+        "Blobs.NotMember": () => Effect.succeed(status(403)),
         "Blobs.QuotaFull": () => Effect.succeed(status(507)),
         "Blobs.AccountGone": () => Effect.succeed(unauthorized),
         "BlobStore.BucketUnavailable": unavailable,

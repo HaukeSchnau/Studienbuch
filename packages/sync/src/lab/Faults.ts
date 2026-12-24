@@ -414,7 +414,7 @@ export const make = Effect.gen(function* () {
         protocol,
         closed: Effect.raceFirst(connected.closed, Deferred.await(closedBy)),
         blobs: {
-          upload: (hash, ct) => transferred(connected.blobs.upload(hash, ct)),
+          upload: (...blob) => transferred(connected.blobs.upload(...blob)),
           download: (hash) => transferred(connected.blobs.download(hash)),
         },
       } satisfies Ports.Connected;

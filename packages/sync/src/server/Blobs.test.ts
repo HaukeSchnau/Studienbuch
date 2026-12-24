@@ -26,6 +26,13 @@ const photo = (text: string) => SealedBlob.seal(new TextEncoder().encode(text)).
 
 type School = Effect.Success<ReturnType<typeof Fixture.school>>;
 
+/** An upload for a command the student made in their notebook `at` a time. */
+const uploadFor = (
+  student: School["lena"],
+  { hash, ct }: Pick<SealedBlob.Sealed, "hash" | "ct">,
+  at = day(0),
+) => Blobs.put(student.account, hash, ct, { space: student.notebook, at });
+
 /** A device of one student: each `write` is its next command, on the row as the last one left it. */
 const device = Effect.fnUntraced(function* (student: School["lena"], clientId: string) {
   const service = yield* Push.Service;
@@ -131,7 +138,7 @@ const downloads = (account: string, hash: string) =>
 describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
   layer(Fixture.server)((it) => {
     it.effect(
-      "an upload is refused for another hash, a length no device makes and a full quota",
+      "an upload is refused for another hash, a length no device makes, a foreign notebook and a full quota",
       () =>
         Effect.gen(function* () {
           const { lena, tom } = yield* Fixture.school("upload");
@@ -140,17 +147,19 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
           const other = yield* photo("worksheet");
           const short = ct.subarray(0, ct.length - 1);
 
-          const put = (account: string, name: string, bytes: Uint8Array) =>
-            Blobs.put(account, name, bytes).pipe(
+          const put = (from: School["lena"], name: string, bytes: Uint8Array) =>
+            uploadFor(from, { hash: name, ct: bytes }).pipe(
               Effect.as("stored"),
               Effect.catch(({ _tag }) => Effect.succeed(_tag)),
             );
 
           expect([
-            yield* put(lena.account, other.hash, ct),
-            yield* put(lena.account, yield* SealedBlob.hashOf(short), short),
+            yield* put(lena, other.hash, ct),
+            yield* put(lena, yield* SealedBlob.hashOf(short), short),
+            // As from a phone that doesn't know yet that its school left.
+            yield* put({ ...tom, notebook: lena.notebook }, hash, ct),
             yield* stored(hash),
-          ]).toEqual(["Blobs.NotTheBlob", "Blobs.NotTheBlob", false]);
+          ]).toEqual(["Blobs.NotTheBlob", "Blobs.NotTheBlob", "Blobs.NotMember", false]);
 
           // One blob of the whole quota, but for this one.
           yield* sql`
@@ -159,12 +168,12 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         `;
 
           expect([
-            yield* put(lena.account, hash, ct),
+            yield* put(lena, hash, ct),
             // Sent again, it counts once.
-            yield* put(lena.account, hash, ct),
-            yield* put(lena.account, other.hash, other.ct),
+            yield* put(lena, hash, ct),
+            yield* put(lena, other.hash, other.ct),
             yield* stored(other.hash),
-            yield* put(tom.account, other.hash, other.ct),
+            yield* put(tom, other.hash, other.ct),
           ]).toEqual(["stored", "stored", "Blobs.QuotaFull", false, "stored"]);
         }),
     );
@@ -179,7 +188,7 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         const missing = ["BlobsMissing", hash];
 
         expect(tagOf(yield* phone.write("a", [hash]))).toEqual(missing);
-        yield* Blobs.put(lena.account, hash, ct);
+        yield* uploadFor(lena, { hash, ct });
 
         // Knowing the hash grants Tom nothing, neither a download nor a row that would.
         expect(tagOf(yield* toms.write("t", [hash]))).toEqual(missing);
@@ -201,7 +210,7 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         expect(tagOf(yield* phone.write("b", [hash]))).toEqual(missing);
         // The row that names it already changes without a look at the bucket.
         expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["Applied"]);
-        yield* Blobs.put(lena.account, hash, ct);
+        yield* uploadFor(lena, { hash, ct });
         expect(object?.ct).toEqual(ct);
         expect(tagOf(yield* phone.write("b", [hash]))).toEqual(["Applied"]);
       }),
@@ -213,7 +222,7 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         const phone = yield* device(lena, "share-lena");
         const toms = yield* device(tom, "share-tom");
         const { hash, ct } = yield* photo("board");
-        yield* Blobs.put(lena.account, hash, ct);
+        yield* uploadFor(lena, { hash, ct });
         yield* phone.write("a", [hash]);
         expect(tagOf(yield* toms.write("t", [hash]))).toEqual(["BlobsMissing", hash]);
 
@@ -236,7 +245,7 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         const phone = yield* device(lena, "list-lena");
         const [first, second] = [yield* photo("one"), yield* photo("two")];
 
-        for (const { hash, ct } of [first, second]) yield* Blobs.put(lena.account, hash, ct);
+        for (const { hash, ct } of [first, second]) yield* uploadFor(lena, { hash, ct });
 
         const seen = Effect.all(
           [downloads(lena.account, first.hash), downloads(lena.account, second.hash)],
@@ -264,7 +273,7 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         const sql = yield* SqlClient.SqlClient;
         const phone = yield* device(lena, "log-lena");
         const { hash, ct } = yield* photo("board");
-        yield* Blobs.put(lena.account, hash, ct);
+        yield* uploadFor(lena, { hash, ct });
         yield* phone.write("a", [hash]);
 
         const logged = yield* sql<{ readonly detail: string }>`
@@ -280,7 +289,7 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         const { lena } = yield* Fixture.school("again-listed");
         const phone = yield* device(lena, "again-listed");
         const { hash, ct } = yield* photo("board");
-        yield* Blobs.put(lena.account, hash, ct);
+        yield* uploadFor(lena, { hash, ct });
         // That release drops the list, and logs the command without it.
         yield* phone.write("a");
 
@@ -298,7 +307,7 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         const sql = yield* SqlClient.SqlClient;
         const phone = yield* device(lena, `time-${removedOn}`);
         const { hash, ct } = yield* photo(name);
-        yield* Blobs.put(lena.account, hash, ct);
+        yield* uploadFor(lena, { hash, ct });
         yield* phone.write("a", [hash]);
         yield* phone.write("a", [], day(removedOn));
 
@@ -311,7 +320,7 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
 
         // A saved command that names it again needs a new upload, and then goes through.
         expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["BlobsMissing", hash]);
-        yield* Blobs.put(lena.account, hash, ct);
+        yield* uploadFor(lena, { hash, ct });
         expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["Applied"]);
       }),
     );
@@ -322,7 +331,7 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         const phone = yield* device(lena, "again-lena");
         const [kept, forgotten] = [yield* photo("kept"), yield* photo("forgotten")];
 
-        for (const { hash, ct } of [kept, forgotten]) yield* Blobs.put(lena.account, hash, ct);
+        for (const { hash, ct } of [kept, forgotten]) yield* uploadFor(lena, { hash, ct });
         yield* phone.write("a", [kept.hash]);
         yield* phone.write("a", []);
         yield* phone.write("b", [kept.hash]);
@@ -341,7 +350,7 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
           const phone = yield* device(lena, "marks-lena");
           const [named, unmarked] = [yield* photo("named"), yield* photo("unmarked")];
 
-          for (const { hash, ct } of [named, unmarked]) yield* Blobs.put(lena.account, hash, ct);
+          for (const { hash, ct } of [named, unmarked]) yield* uploadFor(lena, { hash, ct });
           yield* phone.write("a", [named.hash]);
 
           yield* sql`
@@ -366,7 +375,7 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
           const { lena } = yield* Fixture.school("adopt");
           const sql = yield* SqlClient.SqlClient;
           const { hash, ct } = yield* photo("lost");
-          yield* Blobs.put(lena.account, hash, ct);
+          yield* uploadFor(lena, { hash, ct });
           yield* sql`delete from blob where hash = ${hash}`;
 
           yield* Blobs.collect(day(5));
@@ -383,7 +392,7 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         const { lena } = yield* Fixture.school("empty");
         const sql = yield* SqlClient.SqlClient;
         const { hash, ct } = yield* photo("old");
-        yield* Blobs.put(lena.account, hash, ct);
+        yield* uploadFor(lena, { hash, ct });
         yield* sql`delete from blob where hash = ${hash}`;
 
         yield* Blobs.collect(day(300));
@@ -400,7 +409,7 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         const bucket = yield* MemoryBucket.Service;
         const [stubborn, other] = [yield* photo("stubborn"), yield* photo("other")];
 
-        for (const { hash, ct } of [stubborn, other]) yield* Blobs.put(lena.account, hash, ct);
+        for (const { hash, ct } of [stubborn, other]) yield* uploadFor(lena, { hash, ct });
 
         bucket.beforeRemove = (hash) =>
           hash === stubborn.hash ? Effect.fail(Ports.BucketUnavailable.make()) : Effect.void;
@@ -422,7 +431,7 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         const sql = yield* SqlClient.SqlClient;
         const bucket = yield* MemoryBucket.Service;
         const { hash, ct } = yield* photo("race");
-        yield* Blobs.put(lena.account, hash, ct);
+        yield* uploadFor(lena, { hash, ct });
 
         const [deleting, go] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
 
@@ -431,7 +440,7 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
 
         const collecting = yield* Effect.forkChild(Blobs.collect(day(40)));
         yield* Deferred.await(deleting);
-        const uploading = yield* Effect.forkChild(Blobs.put(lena.account, hash, ct));
+        const uploading = yield* Effect.forkChild(uploadFor(lena, { hash, ct }));
 
         const waits = sql`
           select 1 from pg_locks where locktype = 'advisory' and not granted
@@ -454,6 +463,21 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
       }),
     );
 
+    it.effect("an upload nobody names goes 32 days after its command, however late it came", () =>
+      Effect.gen(function* () {
+        const { lena } = yield* Fixture.school("late");
+        const late = yield* photo("removed again before the phone was back online");
+        // The tests share one clock, so those that move it come last.
+        yield* TestClock.adjust("1 hour");
+        yield* uploadFor(lena, late, day(0));
+
+        yield* Blobs.collect(day(31.9));
+        expect(yield* stored(late.hash)).toBe(true);
+        yield* Blobs.collect(day(32));
+        expect(yield* stored(late.hash)).toBe(false);
+      }),
+    );
+
     it.effect("a deleted notebook and account leave their blobs without an account at once", () =>
       Effect.gen(function* () {
         const { lena, tom, school } = yield* Fixture.school("leave");
@@ -462,7 +486,7 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         yield* device(tom, "leave-tom");
         const [here, there] = [yield* photo("here"), yield* photo("there")];
 
-        for (const { hash, ct } of [here, there]) yield* Blobs.put(lena.account, hash, ct);
+        for (const { hash, ct } of [here, there]) yield* uploadFor(lena, { hash, ct });
         yield* phone.write("a", [here.hash]);
 
         // A notebook at another school, whose rows a school's exit leaves alone.

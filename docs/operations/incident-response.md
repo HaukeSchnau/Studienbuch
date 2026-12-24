@@ -197,8 +197,9 @@ lost.
 keeps a removed photo's file for 32 days, longer than any backup lives. Devices send what they changed
 in the last 7 days again, removals with their original date, and the daily cleanup collects files the
 restored database doesn't know. A school deleted again with its original day keeps its photos' time.
-In two cases a file can outlast the 35 days of the privacy notice. Tell the legal thread when either
-happens:
+In two cases a file can outlast the 35 days of the privacy notice. When the backup is more than 7 days
+old, or either case is known to apply, tell the legal thread which days are lost, if possible before
+the server reopens and devices connect again:
 
 - A photo removed after the backup is back in its entry, when that was more than 7 days before the
   restore or the phone that removed it never comes back. Any other change is lost the same way. The

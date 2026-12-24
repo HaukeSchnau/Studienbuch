@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -251,11 +252,11 @@ describe("The blob routes", () => {
   const answering = (status: number, body: Uint8Array | null = null) => {
     const seen: Array<string> = [];
 
-    const http = HttpClient.make((request) =>
+    const http = HttpClient.make((request, url) =>
       Effect.sync(() => {
         const sent = request.body._tag === "Uint8Array" ? request.body.body.length : 0;
         const bearer = request.headers["authorization"] ?? "";
-        seen.push(`${request.method} ${request.url} ${bearer} ${sent}`);
+        seen.push(`${request.method} ${url.href} ${bearer} ${sent}`);
 
         return HttpClientResponse.fromWeb(
           request,
@@ -269,15 +270,19 @@ describe("The blob routes", () => {
     return { seen, blobs: WebSocketTransport.blobs(http, origin, Redacted.make("token")) };
   };
 
+  const from = { space: "nb-lena", at: DateTime.makeUnsafe("2026-12-24T07:45:00Z") };
+
   const reason = <A>(transfer: Effect.Effect<A, Ports.TransferFailed>) =>
     Effect.match(transfer, { onSuccess: () => "done", onFailure: (error) => error.reason });
 
   it.effect("send the bytes and the token to the hash's own path", () =>
     Effect.gen(function* () {
       const { seen, blobs } = answering(204);
-      yield* blobs.upload("ab12", new Uint8Array(7));
+      yield* blobs.upload("ab12", new Uint8Array(7), from);
 
-      expect(seen).toEqual(["PUT https://beta.example.test/api/blobs/ab12 Bearer token 7"]);
+      expect(seen).toEqual([
+        "PUT https://beta.example.test/api/blobs/ab12?space=nb-lena&at=2026-12-24T07%3A45%3A00.000Z Bearer token 7",
+      ]);
     }),
   );
 
@@ -285,12 +290,12 @@ describe("The blob routes", () => {
   it.effect("tell a full quota from every other failure", () =>
     Effect.gen(function* () {
       const uploads = yield* Effect.forEach(
-        [204, 507, 200, 400, 401, 404, 408, 413, 500, 503],
-        (status) => reason(answering(status).blobs.upload("ab12", new Uint8Array(1))),
+        [204, 507, 200, 400, 401, 403, 404, 408, 413, 500, 503],
+        (status) => reason(answering(status).blobs.upload("ab12", new Uint8Array(1), from)),
         { concurrency: 1 },
       );
 
-      expect(uploads).toEqual(["done", "quota-full", ...Array(8).fill("unreachable")]);
+      expect(uploads).toEqual(["done", "quota-full", ...Array(9).fill("unreachable")]);
     }),
   );
 

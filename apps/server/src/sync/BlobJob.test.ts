@@ -97,7 +97,9 @@ const student = Effect.fnUntraced(function* (name: string) {
 
 const photograph = Effect.fnUntraced(function* (name: string) {
   const { hash, ct } = yield* SealedBlob.seal(new TextEncoder().encode(name)).pipe(Effect.orDie);
-  yield* Effect.orDie(Blobs.put(name, hash, ct)).pipe(ImportTesting.at(start));
+  yield* Effect.orDie(Blobs.put(name, hash, ct, { space: `${name}-notebook`, at: start })).pipe(
+    ImportTesting.at(start),
+  );
 
   return { hash, ct };
 });

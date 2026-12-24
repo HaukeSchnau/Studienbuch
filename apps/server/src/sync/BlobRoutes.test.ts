@@ -80,7 +80,11 @@ describe.skipIf(Postgres18.socket === null)("The blob routes", () => {
         const content = Uint8Array.from({ length: 900_000 }, (_, index) => index & 0xff);
         const { hash, key, ct } = yield* SealedBlob.seal(content).pipe(Effect.orDie);
         const path = Connection.blobPath.replace(":hash", hash);
-        const put = HttpClientRequest.bodyUint8Array(HttpClientRequest.put(path), ct);
+
+        const put = HttpClientRequest.bodyUint8Array(
+          HttpClientRequest.put(`${path}?space=ada-notebook&at=2026-12-24T07:45:00.000Z`),
+          ct,
+        );
 
         expect((yield* send(put)).status).toBe(204);
         yield* sql`
@@ -96,13 +100,15 @@ describe.skipIf(Postgres18.socket === null)("The blob routes", () => {
 
         yield* telemetry.served;
         expect(telemetry.lines.length).toBeGreaterThan(0);
-        expect(telemetry.lines.filter((line) => line.includes(hash))).toEqual([]);
+        expect(
+          telemetry.lines.filter((line) => line.includes(hash) || line.includes("07:45")),
+        ).toEqual([]);
       }),
     );
 
     it.effect("stop a body past the largest blob, whether or not it says its length", () =>
       Effect.gen(function* () {
-        const path = Connection.blobPath.replace(":hash", "0".repeat(64));
+        const path = `${Connection.blobPath.replace(":hash", "0".repeat(64))}?space=ada-notebook&at=2026-12-24T07:45:00.000Z`;
 
         const endless = HttpClientRequest.bodyStream(
           HttpClientRequest.put(path),

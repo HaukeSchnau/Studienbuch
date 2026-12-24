@@ -1,8 +1,7 @@
 /**
  * Moves blobs between the device and the server while a connection lasts, one at a time beside its
  * rounds: first the uploads the outbox waits for, then every blob a row names that the device lacks.
- * It begins once a first round ended, and no download starts while a round runs, so photos never
- * hold back the rows a screen needs.
+ * No download starts while a round runs, so photos never hold back the rows a screen needs.
  */
 import * as Cause from "effect/Cause";
 import * as Data from "effect/Data";
@@ -13,6 +12,7 @@ import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import { SealedBlob, type CryptoSuite } from "@stu/e2ee";
+import type { Connection } from "../protocol/Connection.ts";
 import { BlobCache } from "./BlobCache.ts";
 import { Ports } from "./Ports.ts";
 import { Supervisor } from "./Supervisor.ts";
@@ -33,8 +33,14 @@ export interface Device {
   readonly arrived: Effect.Effect<void>;
 }
 
+interface Upload {
+  readonly hash: string;
+  readonly ct: Uint8Array;
+  readonly from: Connection.Upload;
+}
+
 type Next = Data.TaggedEnum<{
-  Upload: { readonly hash: string; readonly ct: Uint8Array };
+  Upload: Upload;
   Download: { readonly hash: string };
   Nothing: {};
 }>;
@@ -82,14 +88,14 @@ export const make = Effect.fnUntraced(function* (device: Device) {
 
   const upload = Effect.fnUntraced(function* (
     remote: Ports.BlobRemote,
-    { hash, ct }: { readonly hash: string; readonly ct: Uint8Array },
+    { hash, ct, from }: Upload,
   ) {
     const before = sent.get(hash) ?? 0;
 
     if (before > 0) yield* Effect.flatMap(Supervisor.backoff(before), Effect.sleep);
     sent.set(hash, before + 1);
 
-    yield* remote.upload(hash, ct).pipe(
+    yield* remote.upload(hash, ct, from).pipe(
       Effect.flatMap(() => device.uploaded(hash)),
       Effect.catchTags({
         "Transport.TransferFailed": (error) =>

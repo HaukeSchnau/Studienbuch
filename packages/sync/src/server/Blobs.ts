@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
+import type { Connection } from "../protocol/Connection.ts";
 import { Ports } from "./Ports.ts";
 
 export * as Blobs from "./Blobs.ts";
@@ -43,6 +44,12 @@ export class NotTheBlob extends Schema.TaggedError<NotTheBlob, { readonly brand:
 /** The account's blobs would pass `quotaBytes`. */
 export class QuotaFull extends Schema.TaggedError<QuotaFull, { readonly brand: unique symbol }>()(
   "Blobs.QuotaFull",
+  {},
+) {}
+
+/** The account isn't in the space it uploads for, as after a school left. */
+export class NotMember extends Schema.TaggedError<NotMember, { readonly brand: unique symbol }>()(
+  "Blobs.NotMember",
   {},
 ) {}
 
@@ -86,15 +93,22 @@ const tryLock = Effect.fnUntraced(function* (hash: string) {
   return row?.locked === true;
 });
 
+/** A time a device or an operator gave, as Postgres takes it: never later than now, nor before 1970. */
+const past = (at: DateTime.Utc) =>
+  Effect.map(DateTime.now, (now) =>
+    DateTime.toDateUtc(DateTime.max(DateTime.makeUnsafe(0), DateTime.min(at, now))),
+  );
+
 /**
  * Stores an upload for the account. It writes the object every time: the bytes are the same, and a
- * write keeps an object that a deletion was about to take. Until a row names the blob, its time
- * runs from now, so an upload whose command never comes goes too.
+ * write keeps an object that a deletion was about to take. Until a row names the blob, its time runs
+ * from its command's, so a photo removed again before the server heard of either goes in time too.
  */
 export const put = Effect.fn("Blobs.put")(function* (
   account: string,
   hash: string,
   ct: Uint8Array,
+  from: Connection.Upload,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const store = yield* Ports.BlobStore;
@@ -109,6 +123,12 @@ export const put = Effect.fn("Blobs.put")(function* (
   yield* sql.withTransaction(
     Effect.gen(function* () {
       if (!(yield* accounts.hold(account))) return yield* AccountGone.make();
+
+      const member = yield* sql`
+        select 1 from space_member where space_id = ${from.space} and account_id = ${account}
+      `;
+
+      if (member.length === 0) return yield* NotMember.make();
       yield* lock([hash]);
 
       const [stored] = yield* sql<{ readonly bytes: number }>`
@@ -126,7 +146,7 @@ export const put = Effect.fn("Blobs.put")(function* (
         on conflict (hash, account_id) do update set uploaded_at = excluded.uploaded_at
       `;
       yield* sql`
-        update blob b set unreferenced_since = ${now}
+        update blob b set unreferenced_since = ${yield* past(from.at)}
         where b.hash = ${hash}
           and not exists (select 1 from sync_row r where ${names(sql, sql`b.hash`)})
       `;
@@ -190,12 +210,6 @@ export const missing = Effect.fn("Blobs.missing")(function* (
     { concurrency: 4 },
   );
 });
-
-/** A time an operator or a device gave, as Postgres takes it: never later than now, nor before 1970. */
-const past = (at: DateTime.Utc) =>
-  Effect.map(DateTime.now, (now) =>
-    DateTime.toDateUtc(DateTime.max(DateTime.makeUnsafe(0), DateTime.min(at, now))),
-  );
 
 /** Notes that a row names the blobs now. The caller holds their locks. */
 export const named = Effect.fn("Blobs.named")(function* (hashes: ReadonlyArray<string>) {

@@ -99,9 +99,9 @@ export const blobs = (
     );
 
   return {
-    upload: Effect.fnUntraced(function* (hash, ct) {
+    upload: Effect.fnUntraced(function* (hash, ct, from) {
       const { status } = yield* http.execute(
-        HttpClientRequest.put(Connection.blobUrl(origin, hash)).pipe(
+        HttpClientRequest.put(Connection.uploadUrl(origin, hash, from)).pipe(
           HttpClientRequest.bearerToken(token),
           HttpClientRequest.bodyUint8Array(ct, "application/octet-stream"),
         ),

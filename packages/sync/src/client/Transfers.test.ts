@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { SealedBlob } from "@stu/e2ee";
 import { NobleCrypto } from "@stu/e2ee/testing";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -187,9 +188,15 @@ describe("Transfers", () => {
 
       yield* sql`
         insert into sync_outbox (mutation_id, name, version, args, at, mode, writes)
-        values (1, 'note.rename', 1, '{}', 0, 'Seal', json_array(json_object('data', ${data})))
+        values (1, 'note.rename', 1, '{}', 7, 'Seal',
+          json_array(json_object('space', 'nb-lena', 'data', ${data})))
       `;
       assert.isTrue(Option.isNone(yield* BlobCache.nextUpload));
+
+      // Once the server lost it, it goes up again for the command's space, as of the command's time.
+      yield* BlobCache.missing([shown.hash]);
+      const again = yield* Effect.flatMap(BlobCache.nextUpload, Effect.fromOption);
+      assert.deepStrictEqual(again.from, { space: "nb-lena", at: DateTime.makeUnsafe(7) });
     }).pipe(Effect.scoped, Effect.provide(provided)),
   );
 

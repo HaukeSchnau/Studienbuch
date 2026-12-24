@@ -152,7 +152,7 @@ pkgs.runCommand "studienbuch-server-smoke"
     SQL
     signature=$(printf smoke-token | openssl dgst -sha256 -hmac $secret -binary | base64)
     bearer="authorization: Bearer smoke-token.$signature"
-    transfer() { get -w '%{http_code}' "$@" "$origin/api/blobs/$hash"; }
+    transfer() { get -w '%{http_code}' "$@" "$origin/api/blobs/$hash?space=notebook&at=2026-12-24T07:45:00.000Z"; }
     [ "$(transfer -o /dev/null -T blob)" = 401 ] || fail "a blob went up without a session"
     [ "$(transfer -o /dev/null -T blob -H "$bearer")" = 204 ] || fail "PUT of a blob failed: $(tail -5 garage.log)"
     [ "$(transfer -o back -H "$bearer")" = 200 ] || fail "GET of a blob failed"
