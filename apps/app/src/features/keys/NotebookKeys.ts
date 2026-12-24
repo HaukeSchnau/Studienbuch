@@ -139,6 +139,7 @@ export const Reason = Schema.Literals([
   "not-stored",
   "not-staged",
   "keys-missing",
+  "no-way-in",
 ]);
 
 export type Reason = typeof Reason.Type;
@@ -173,6 +174,7 @@ export const sentence: Record<Reason, string> = {
     "Diese Notfallkarte gilt noch nicht. Erstell sie noch einmal, deine alte gilt so lange weiter.",
   "keys-missing":
     "Dein Notizbuch kann hier gerade keinen neuen Schlüssel bekommen, weil ältere Schlüssel noch nicht angekommen sind. Versuch es gleich noch einmal.",
+  "no-way-in": "Danach käme kein Weg mehr in dein Notizbuch. Erstell zuerst eine Notfallkarte.",
 };
 
 const problem = (reason: Reason) => Problem.make({ reason });
@@ -535,6 +537,12 @@ export const removeRenewing = <E, R>(
       const keys = yield* ownKeys(rootKey.value, state.records);
 
       if (Option.isNone(keys)) return yield* problem("stale");
+
+      // As on a public computer, which has no wrapper, opened with the lost phone's passkey.
+      if (state.wrappers.every(({ statement }) => dropped.has(statement.id))) {
+        return yield* problem("no-way-in");
+      }
+
       const built = yield* nextKey(keys.value, state, dropped);
 
       if (Option.isNone(built)) return yield* problem("keys-missing");
@@ -1175,7 +1183,7 @@ const makeCard = <R>(
   );
 
 /**
- * "Notfallkarte erstellen" on "Notizbuch-Schlüssel". An email account's card counts at once (D60).
+ * "Notfallkarte erstellen" on "Geräte und Schlüssel". An email account's card counts at once (D60).
  * An account without an address signs in with its card, so the server only stages the new one, and
  * the old card works everywhere until the student typed the new one back (`confirmCard`).
  */
@@ -1547,7 +1555,7 @@ export const afterSaved = (card: PendingCard, publicComputer: boolean) =>
       ? ("read-back" as const)
       : ("passkey" as const);
 
-/** One way back into the notebook, as "Notizbuch-Schlüssel" lists it. */
+/** One way back into the notebook, as "Geräte und Schlüssel" counts it. */
 export interface Method {
   readonly kind: Wrapper.Kind;
   readonly thisDevice: boolean;

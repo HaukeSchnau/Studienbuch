@@ -1,5 +1,6 @@
 import { useAtom, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { StatusSticker } from "@stu/domain-ui/status/StatusSticker";
+import { Alert } from "@stu/ui/Alert";
 import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
 import { Link } from "@stu/ui/Link";
@@ -50,6 +51,8 @@ interface Done {
 
 const why =
   "Bevor du ein Gerät entfernst, meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät deine anderen Wege in dein Notizbuch entfernen.";
+
+const linkedText = "Passkey verbunden. Er öffnet dein Notizbuch wieder.";
 
 const capitalized = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
@@ -281,16 +284,24 @@ function Step({
       </Card>
       {Option.match(state.refusal, {
         onNone: () => null,
-        onSome: ({ refusal, at: shownAt }) => (
-          <View style={[styles.notice, { backgroundColor: color.warningTint }]}>
-            <Text variant="subhead" style={{ color: color.warning }}>
-              {/* A newer read that still lists the device is all the step knows of a lost answer. */}
-              {refusal._tag === "Lost" && DateTime.isGreaterThan(at, shownAt)
-                ? `${capitalized(WaysIn.theDevice(lost.title))} ist noch angemeldet. Versuch es noch einmal.`
-                : refusal.text}
-            </Text>
-          </View>
-        ),
+        onSome: ({ refusal, at: shownAt }) => {
+          // A newer read that still lists the device is all the step knows of a lost answer.
+          const text =
+            refusal._tag === "Lost" && DateTime.isGreaterThan(at, shownAt)
+              ? `${capitalized(WaysIn.theDevice(lost.title))} ist noch angemeldet. Versuch es noch einmal.`
+              : refusal.text;
+
+          return (
+            <Alert
+              announcement={text}
+              style={[styles.notice, { backgroundColor: color.warningTint }]}
+            >
+              <Text variant="subhead" style={{ color: color.warning }}>
+                {text}
+              </Text>
+            </Alert>
+          );
+        },
       })}
       {step.marked.length === 0 ? null : (
         <View style={[styles.marked, { backgroundColor: color.warningTint }]}>
@@ -343,6 +354,13 @@ function DoneView({ accountId, done }: { readonly accountId: string; readonly do
   const router = useRouter();
   const { color } = Theme.useTheme();
   const [linking, link] = useAtom(KeysState.withPasskey(accountId), { mode: "promiseExit" });
+  const now = AsyncResult.value(useAtomValue(WaysInState.shown(accountId)));
+
+  // The list says which passkey the student used; the prompt alone doesn't.
+  const unlinked = done.reconnecting.filter(
+    (row) => !Option.exists(now, ({ rows }) => WaysIn.linkedAgain(row, rows)),
+  );
+
   const back = () => router.replace("/notizbuch-schluessel");
 
   return (
@@ -373,7 +391,19 @@ function DoneView({ accountId, done }: { readonly accountId: string; readonly do
           </View>
         ) : null}
       </Card>
-      {done.reconnecting.length === 0 ? null : (
+      {unlinked.length < done.reconnecting.length ? (
+        <Card padded>
+          <Alert announcement={linkedText} style={styles.status}>
+            <StatusSticker status="confirmed" size={32} />
+            <View style={styles.grow}>
+              <Text variant="subhead" style={{ color: color.inkSoft }}>
+                {linkedText}
+              </Text>
+            </View>
+          </Alert>
+        </Card>
+      ) : null}
+      {unlinked.length === 0 ? null : (
         <View style={[styles.marked, { backgroundColor: color.warningTint }]}>
           <Text variant="title2" style={{ color: color.warning }} accessibilityRole="header">
             Passkey neu verbinden
@@ -382,7 +412,7 @@ function DoneView({ accountId, done }: { readonly accountId: string; readonly do
             {`Dein Passkey ${WaysIn.fromDevice(done.name)} meldet dich weiter an. Dein Notizbuch öffnet er wieder, sobald du ihn hier einmal benutzt.`}
           </Text>
           <View>
-            {done.reconnecting.map((row) => (
+            {unlinked.map((row) => (
               <WayRow key={row.key} row={row} detail={row.facts} />
             ))}
           </View>

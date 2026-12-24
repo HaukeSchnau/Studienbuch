@@ -802,7 +802,7 @@ describe("NotebookKeys", () => {
   );
 
   it.effect(
-    "Notizbuch-Schlüssel counts only what the server holds and the newest generation endorses",
+    "Geräte und Schlüssel counts only what the server holds and the newest generation endorses",
     () =>
       Effect.gen(function* () {
         const server = yield* fakeServer;
@@ -1350,6 +1350,11 @@ describe("NotebookKeys", () => {
             yield* server.server.rotate(rotation);
           });
 
+        // Dropping every way in reaches no server and says what to do first.
+        const refused = yield* reasonOf(
+          phone.run(NotebookKeys.removeRenewing(state, new Set(listed), () => Effect.die("sent"))),
+        );
+
         yield* phone.run(NotebookKeys.removeRenewing(state, dropped, send));
 
         const newest = (yield* Ref.get(server.stored)).records.at(-1);
@@ -1358,11 +1363,17 @@ describe("NotebookKeys", () => {
         assert.deepStrictEqual(
           {
             listed: listed.length,
+            refused,
             sent: yield* Ref.get(sent),
             holdsNew:
               held !== undefined && newest !== undefined && AccountKey.matches(held, newest),
           },
-          { listed: 3, sent: listed.slice(0, 1), holdsNew: true },
+          {
+            listed: 3,
+            refused: "no-way-in",
+            sent: listed.slice(0, 1),
+            holdsNew: true,
+          },
         );
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );

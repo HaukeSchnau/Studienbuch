@@ -296,6 +296,17 @@ export const reconnecting = (all: Rows, choice: Chosen, drops: ReadonlySet<strin
       row.wrappers.every((wrapper) => drops.has(wrapper)),
   );
 
+/**
+ * Whether `lost`, a passkey a removal left without a link, holds a new one in `now`, as after
+ * "Passkey jetzt verbinden". A list read before the removal still shows the old links.
+ */
+export const linkedAgain = (lost: Passkey, now: Rows) =>
+  now.passkeys.some(
+    (row) =>
+      row.passkey === lost.passkey &&
+      row.wrappers.some((wrapper) => !lost.wrappers.includes(wrapper)),
+  );
+
 /** "iPhone entfernen", or "iPhone und 2 weitere entfernen". */
 export const removeLabel = (name: string, others: number) =>
   others === 0 ? `${name} entfernen` : `${name} und ${others} weitere entfernen`;

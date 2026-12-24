@@ -1,4 +1,5 @@
 import { useAtom, useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { Alert } from "@stu/ui/Alert";
 import { Card } from "@stu/ui/Card";
 import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
@@ -157,9 +158,11 @@ export function WaysInSections({ accountId }: { readonly accountId: string }) {
       {Option.match(state.said, {
         onNone: () => null,
         onSome: (text) => (
-          <Text variant="subhead" style={{ color: color.danger }}>
-            {text}
-          </Text>
+          <Alert announcement={text}>
+            <Text variant="subhead" style={{ color: color.danger }}>
+              {text}
+            </Text>
+          </Alert>
         ),
       })}
       {confirm.dialog}

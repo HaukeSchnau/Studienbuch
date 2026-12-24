@@ -164,6 +164,23 @@ describe("WaysIn", () => {
     });
   });
 
+  it("counts a passkey as linked again only by a link the removal didn't list", () => {
+    const relinked = (wrapper: string) => ({
+      ...rows,
+      passkeys: rows.passkeys.map((row) => ({ ...row, wrappers: [wrapper] })),
+    });
+
+    const lost = rows.passkeys.filter((row) => row.passkey === "pk-1pw");
+
+    assert.deepStrictEqual(
+      // The list from before the removal, the one after it, and the one after its next use.
+      [rows, { ...rows, passkeys: [] }, relinked("new")].map((now) =>
+        lost.map((row) => WaysIn.linkedAgain(row, now)),
+      ),
+      [[false], [false], [true]],
+    );
+  });
+
   it("says heute and gestern by Germany's calendar day, across the clock changes", () => {
     const lastUse = (renewed: string, now: string) =>
       WaysIn.rows(
