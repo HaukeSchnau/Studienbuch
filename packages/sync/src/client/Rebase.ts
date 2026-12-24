@@ -460,9 +460,8 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
   }>`select space, tbl, id, data from pending_row`;
 
   const before = yield* overlay;
-  /** The command of this replay that last wrote each sealed row, by space and id. */
-  const writers = new Map<string, number>();
-  const rowKey = (space: string, id: string) => JSON.stringify([space, id]);
+  /** The commands this replay ran so far. */
+  const writers = Outbox.noWriters();
 
   yield* sql`delete from pending_row`;
 
@@ -482,15 +481,17 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
         version: command.version,
       });
 
-      for (const draft of command.failure === null ? (command.writes ?? []) : []) {
+      const drafts = command.failure === null ? (command.writes ?? []) : [];
+
+      for (const draft of drafts) {
         yield* sql`
           insert into pending_row (space, tbl, id, data)
           values (${draft.space}, ${draft.table}, ${draft.id}, ${draft.data})
           on conflict (space, tbl, id) do update set data = excluded.data
         `;
-        writers.set(rowKey(draft.space, draft.id), command.mutationId);
       }
 
+      writers.wrote(command.mutationId, drafts);
       continue;
     }
 
@@ -520,11 +521,7 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
               const rows = written();
 
               const drafts =
-                command.mode === "Seal"
-                  ? yield* Sealing.drafts(definition, rows, (space, id) =>
-                      Effect.succeed(Option.fromNullishOr(writers.get(rowKey(space, id)))),
-                    )
-                  : [];
+                command.mode === "Seal" ? yield* Sealing.drafts(definition, rows, writers) : [];
 
               return { rows, drafts };
             }),
@@ -538,15 +535,12 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
       : Option.none<Refusal.Reason>();
 
     if (sent) {
-      for (const draft of command.writes ?? []) {
-        writers.set(rowKey(draft.space, draft.id), command.mutationId);
-      }
+      writers.wrote(command.mutationId, command.writes ?? []);
     } else if (Exit.isSuccess(exit)) {
       if (command.mode === "Seal") {
         const { drafts } = exit.value;
         yield* Outbox.materialize(command.mutationId, drafts, null);
-
-        for (const draft of drafts) writers.set(rowKey(draft.space, draft.id), command.mutationId);
+        writers.wrote(command.mutationId, drafts);
       }
     } else if (Option.isSome(refused)) {
       yield* Effect.logWarning("A waiting command fails on the newer rows", {

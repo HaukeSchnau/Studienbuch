@@ -23,6 +23,17 @@ export interface Values {
 /** What one input changes. */
 export type Change = Partial<Values>;
 
+/** A Klausur in one of a course's lessons on the days. */
+export interface OfferedExam {
+  readonly id: string;
+  /** What the school calls it, such as "Klausur". */
+  readonly name: string;
+  /** Its day, "Do, 10. Dezember", when the absence has several. */
+  readonly day: string | undefined;
+  /** The student was to write it. */
+  readonly picked: boolean;
+}
+
 /** A course with lessons on the days. */
 export interface Offered {
   readonly id: string;
@@ -31,6 +42,7 @@ export interface Offered {
   /** Another absence already holds the course on one of the days. */
   readonly recorded: boolean;
   readonly picked: boolean;
+  readonly exams: ReadonlyArray<OfferedExam>;
 }
 
 export interface AbsenceFormProps {
@@ -46,6 +58,8 @@ export interface AbsenceFormProps {
   readonly today: CivilTime.PlainDate;
   readonly courses: ReadonlyArray<Offered>;
   readonly onPick: (id: string, picked: boolean) => void;
+  /** Whether the student was to write the exam. */
+  readonly onPickExam: (id: string, picked: boolean) => void;
   /** "Speichern" stays disabled until the values decode. */
   readonly canSave: boolean;
   /** Why this device refused the last save, as a sentence. */
@@ -68,6 +82,7 @@ export function AbsenceForm({
   today,
   courses,
   onPick,
+  onPickExam,
   canSave,
   problem,
   onSave,
@@ -116,16 +131,33 @@ export function AbsenceForm({
           </Text>
         ) : (
           courses.map((course) => (
-            <Checkbox
-              key={course.id}
-              label={course.subject}
-              description={
-                course.recorded ? "Schon eingetragen" : AbsenceText.lessons(course.lessons)
-              }
-              checked={course.picked}
-              disabled={course.recorded}
-              onChange={(picked) => onPick(course.id, picked)}
-            />
+            <View key={course.id} style={styles.course}>
+              <Checkbox
+                label={course.subject}
+                description={
+                  course.recorded ? "Schon eingetragen" : AbsenceText.lessons(course.lessons)
+                }
+                checked={course.picked}
+                disabled={course.recorded}
+                onChange={(picked) => onPick(course.id, picked)}
+              />
+              {course.picked
+                ? course.exams.map((exam) => (
+                    <View key={exam.id} style={styles.exam}>
+                      <Checkbox
+                        label={
+                          exam.day === undefined
+                            ? AbsenceText.examMissed(exam.name)
+                            : `${AbsenceText.examMissed(exam.name)}, ${exam.day}`
+                        }
+                        description="Nimm den Haken weg, wenn du sie nicht schreiben musstest."
+                        checked={exam.picked}
+                        onChange={(picked) => onPickExam(exam.id, picked)}
+                      />
+                    </View>
+                  ))
+                : null}
+            </View>
           ))
         )}
       </View>
@@ -150,6 +182,9 @@ const styles = StyleSheet.create({
   form: { gap: Tokens.space.lg },
   head: { gap: Tokens.space.xxs },
   part: { gap: Tokens.space.md, borderTopWidth: 1, paddingTop: Tokens.space.md },
+  course: { gap: Tokens.space.sm },
+  // Under its course's words, past the box.
+  exam: { marginLeft: Tokens.space.xxl + Tokens.space.xxs },
   actions: {
     flexDirection: "row",
     justifyContent: "flex-end",

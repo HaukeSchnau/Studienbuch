@@ -1,6 +1,7 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { DateText } from "@stu/core";
 import { Link } from "@stu/ui/Link";
+import type * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
@@ -8,6 +9,7 @@ import type { ReactNode } from "react";
 
 import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { Banner } from "../../ui/Banner.tsx";
+import { Dates } from "../../ui/Dates.ts";
 import { Links } from "../../ui/Links.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { InactivityNotice } from "../device-status/InactivityNotice.ts";
@@ -16,6 +18,22 @@ import { NotebookKeys } from "./NotebookKeys.ts";
 import { OwnDeviceScreen } from "./OwnDeviceScreen.tsx";
 
 const support = Links.mail("Mein Notizbuch passt nicht zu meinem Konto");
+
+/**
+ * Only another device can confirm. With the day of the backup where the server knows it. Words
+ * approved by the legal thread on 25.12.2026.
+ */
+const onTheOtherDevice = (restoredTo: Option.Option<DateTime.Utc>) => {
+  const { state, used } = Option.match(restoredTo, {
+    onNone: () => ({ state: "einen älteren Stand", used: "zuletzt" }),
+    onSome: (at) => ({
+      state: `den Stand vom ${DateText.formal(Dates.date(at))}`,
+      used: "seitdem",
+    }),
+  });
+
+  return `Wir mussten unseren Server auf ${state} zurücksetzen. Deine neuen Einträge warten auf diesem Gerät. Öffne Studienbuch auf dem anderen Gerät, das du ${used} benutzt hast, und bestätige dort kurz, welche Geräte dir gehören. Hast du es nicht mehr? Dann hol dir Hilfe.`;
+};
 
 /**
  * Wraps the signed-in tabs, starts the account's engine and notebook key, and says above them what
@@ -37,7 +55,8 @@ export function AccountNotice({ children }: { readonly children: ReactNode }) {
 
 /**
  * A deletion for inactivity or an ended session leads to "Anmelden", a notebook without its key
- * here to "Notizbuch entsperren", a key the account doesn't know or an older one to support.
+ * here to "Notizbuch entsperren", a renewal that waits for the student's review to the list (before
+ * the older notebook key it leaves), a key the account doesn't know or an older one to support.
  */
 function Notice({
   accountId,
@@ -65,7 +84,17 @@ function Notice({
   );
 
   const held = Option.getOrUndefined(KeysState.useHeld(accountId));
-  const mismatch = useAtomValue(KeysState.mismatch);
+  const stands = useAtomValue(KeysState.stands);
+
+  const restoredTo = Option.flatten(
+    AsyncResult.value(useAtomValue(KeysState.restoredTo(accountId))),
+  );
+
+  const entryWaits = Option.contains(
+    AsyncResult.value(useAtomValue(KeysState.entryWaits(accountId))),
+    true,
+  );
+
   // `KeyUpkeep` mounts it, so a refresh runs it again.
   const republish = useAtomRefresh(KeysState.republish(accountId));
 
@@ -96,28 +125,57 @@ function Notice({
                 <Link label="Entsperren" onPress={() => router.push("/notizbuch-entsperren")} />
               ),
             }
-          : mismatch || held === "old-epoch"
+          : stands === "unreviewed"
             ? {
-                text: "Dein Notizbuch passt nicht zu deinem Konto. Deine neuen Einträge bleiben auf diesem Gerät. Schreib uns, dann helfen wir dir.",
-                action: <Link label="Hilfe holen" {...Links.press(support)} />,
+                text: "Wir mussten unseren Server auf einen älteren Stand zurücksetzen. Deine neuen Einträge warten auf diesem Gerät, bis du kurz bestätigst, welche Geräte dir gehören.",
+                action: (
+                  <Link
+                    label="Kurz bestätigen"
+                    onPress={() => router.push("/notizbuch-schluessel")}
+                  />
+                ),
               }
-            : held === "keys-behind"
+            : entryWaits
               ? {
-                  text: "Dein Notizbuch hat auf einem anderen Gerät einen neuen Schlüssel bekommen. Bis du es hier noch einmal entsperrst, bleiben deine neuen Einträge auf diesem Gerät.",
-                  action: (
-                    <Link label="Entsperren" onPress={() => router.push("/notizbuch-entsperren")} />
-                  ),
+                  text: onTheOtherDevice(restoredTo),
+                  action: <Link label="Hilfe holen" {...Links.press(support)} />,
                 }
-              : held === "no-key-record"
+              : stands === "mismatch" || held === "old-epoch"
                 ? {
-                    text: "Deine neuen Einträge warten, bis der Server deinen Schlüssel wieder hat. Dieses Gerät schickt ihn gerade.",
-                    action: <Link label="Erneut senden" onPress={republish} />,
+                    text: "Dein Notizbuch passt nicht zu deinem Konto. Deine neuen Einträge bleiben auf diesem Gerät. Schreib uns, dann helfen wir dir.",
+                    action: <Link label="Hilfe holen" {...Links.press(support)} />,
                   }
-                : privateWindow
+                : held === "keys-behind"
                   ? {
-                      text: "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.",
+                      text: "Dein Notizbuch hat auf einem anderen Gerät einen neuen Schlüssel bekommen. Bis du es hier noch einmal entsperrst, bleiben deine neuen Einträge auf diesem Gerät.",
+                      action: (
+                        <Link
+                          label="Entsperren"
+                          onPress={() => router.push("/notizbuch-entsperren")}
+                        />
+                      ),
                     }
-                  : undefined;
+                  : held === "no-key-record"
+                    ? {
+                        text: "Deine neuen Einträge warten, bis der Server deinen Schlüssel wieder hat. Dieses Gerät schickt ihn gerade.",
+                        action: <Link label="Erneut senden" onPress={republish} />,
+                      }
+                    : stands === "card-dropped"
+                      ? {
+                          // Words approved by the legal thread on 25.12.2026.
+                          text: "Wir mussten unseren Server auf einen älteren Stand zurücksetzen. Deine letzte Notfallkarte gilt deshalb nicht mehr, und eine ältere, die du ersetzt hattest, kann wieder gelten. Erstell dir jetzt eine neue. Danach gilt nur noch die.",
+                          action: (
+                            <Link
+                              label="Neue Notfallkarte"
+                              onPress={() => router.push("/notizbuch-schluessel")}
+                            />
+                          ),
+                        }
+                      : privateWindow
+                        ? {
+                            text: "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.",
+                          }
+                        : undefined;
 
   return <Banner notice={notice}>{children}</Banner>;
 }

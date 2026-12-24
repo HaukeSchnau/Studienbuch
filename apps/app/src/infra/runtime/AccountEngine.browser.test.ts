@@ -266,6 +266,54 @@ it.effect("a deletion leaves without the question and discards the changes that 
   }).pipe(Effect.provide(engines("engines-deleted"))),
 );
 
+// Someone who can't unlock the app confirmed "Abmelden" on its lock screen while the answer that the
+// account went with its school was being kept. The sign-out gets its turn after it, and would delete
+// the last copy.
+it.effect("a sign-out that waited behind the school's end leaves the last copy", () =>
+  Effect.gen(function* () {
+    const sessions = yield* SessionStore.Service;
+    const engines = yield* AccountEngine.Engines;
+    const answer = yield* Deferred.make<void>();
+    yield* lenasEngine;
+
+    const holding = yield* Effect.forkChild(
+      engines.keep(Effect.andThen(Deferred.await(answer), sessions.holdAtSchoolEnd("lena"))),
+      { startImmediately: true },
+    );
+
+    const leaving = yield* Effect.forkChild(
+      Effect.flip(engines.forget("lena", Option.none(), erase("lena"))),
+      { startImmediately: true },
+    );
+
+    yield* Deferred.succeed(answer, undefined);
+    yield* Fiber.join(holding);
+    const refused = yield* Fiber.join(leaving);
+    const held = yield* sessions.current;
+
+    const spaces = yield* Context.get(yield* engines.context("lena"), SqlClient.SqlClient)`
+      select id from sync_space
+    `;
+
+    yield* AccountEngine.forgetIfHeld("lena", Effect.void);
+
+    assert.deepStrictEqual(
+      {
+        refused: refused._tag,
+        held: Option.map(held, (signed) => signed.schoolEnded),
+        spaces: spaces.length > 0,
+        left: Option.isNone(yield* sessions.current),
+      },
+      {
+        refused: "AccountEngine.LastCopy",
+        held: Option.some(true),
+        spaces: true,
+        left: true,
+      },
+    );
+  }).pipe(Effect.provide(engines("engines-last-copy"))),
+);
+
 // Lena signed out and Tom signed in before the answer about Lena's deletion arrived. The answer
 // concerns Lena, who left with everything she had, so Tom's session and data stay.
 it.effect("a late deletion of an account the device no longer holds leaves the one it holds", () =>
@@ -480,14 +528,21 @@ it.effect("fails a write that reaches the engine after sign-out stopped it", () 
 
     yield* engines.forget("lena", Option.some(yield* shown), erase("lena"));
 
-    const late = yield* Effect.exit(nameLena(sync));
+    const profile = { notebook, displayName: lena, adult: false };
 
-    assert.isTrue(
-      Exit.findDefect(late).pipe(
-        Result.map(isSignedOut),
-        Result.getOrElse(() => false),
-      ),
-    );
+    for (const write of [
+      Effect.asVoid(nameLena(sync)),
+      Effect.asVoid(sync.mutateAll([SyncClient.call(NotebookProfile.set, profile)])),
+    ]) {
+      const late = yield* Effect.exit(write);
+
+      assert.isTrue(
+        Exit.findDefect(late).pipe(
+          Result.map(isSignedOut),
+          Result.getOrElse(() => false),
+        ),
+      );
+    }
   }).pipe(Effect.provide(engines("engines-late-write"))),
 );
 

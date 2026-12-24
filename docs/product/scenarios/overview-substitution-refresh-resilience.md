@@ -24,7 +24,7 @@ And "Stand: heute, 07:40" shows with "Neuere Vertretungen siehst du, sobald du w
 | Outcome                                | Executable evidence                                                                   |
 | -------------------------------------- | ------------------------------------------------------------------------------------- |
 | The local schedule stays               | Today's lessons show with their times, subjects and changes                           |
-| An old Stand is named                  | The agenda's foot reads "Stand: heute, 07:40"                                         |
+| An old Stand is named                  | The line under the day reads "Stand: heute, 07:40"                                    |
 | Offline, the hint says when it updates | "Neuere Vertretungen siehst du, sobald du wieder online bist." and the "Offline" chip |
 | Online, the hint says what may be off  | Online with the same Stand: "Neuere Vertretungen fehlen vielleicht."                  |
 | A fresh Stand stays quiet              | With a read under an hour old, or at night, no Stand shows                            |

@@ -1,19 +1,20 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { Term } from "@stu/core";
-import { AbsenceList } from "@stu/domain-ui/absence/AbsenceList";
-import { Button } from "@stu/ui/Button";
-import { Card } from "@stu/ui/Card";
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
+import { type CivilTime, Term } from "@stu/core";
+import { AbsenceBoard } from "@stu/domain-ui/absence/AbsenceBoard";
 import { PillChoice } from "@stu/ui/PillChoice";
+import { Segments } from "@stu/ui/Segments";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLargeFont } from "@stu/ui/useLargeText";
 import * as Option from "effect/Option";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
+import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
+import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { locked, Notice } from "../../ui/Notice.tsx";
-import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
@@ -23,16 +24,16 @@ import { AbsenceInput } from "./AbsenceInput.ts";
 import { AbsenceRefusals } from "./AbsenceRefusals.tsx";
 import { AbsencesRoutes } from "./AbsencesRoutes.ts";
 import { AbsencesState } from "./AbsencesState.ts";
+import { AbsenceTermView } from "./AbsenceTermView.tsx";
 
 /**
- * Fehlzeiten, legacy's "Meine Fehlzeiten": one term's absences, newest first, each with how many
- * lessons it missed, and the way to note another or delete one. The Halbjahr switch shows once the
- * student has chosen courses for more than one term. A term whose days the device no longer or not
- * yet holds lessons of says so instead of offering the sheet.
+ * Fehlzeiten. It opens on "Offen": what the student still has to do, a missed Klausur to sort out and
+ * signatures to get, with what is done below. "Halbjahr" shows one term's days. The address keeps
+ * the view and the term, so back and a reload return to them.
  */
 export function AbsencesScreen() {
   return Option.match(KeysState.useAccountId(), {
-    onNone: () => <HeroScreen title="Fehlzeiten" underline back="/" />,
+    onNone: () => <HeroScreen title="Fehlzeiten" back="/" bar={{}} />,
     onSome: (accountId) => <AccountAbsences accountId={accountId} />,
   });
 }
@@ -40,11 +41,12 @@ export function AbsencesScreen() {
 function AccountAbsences({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
   const { color } = Theme.useTheme();
-  const { halbjahr } = useLocalSearchParams<{ halbjahr?: string }>();
+  const { halbjahr, ansicht } = useLocalSearchParams<{ halbjahr?: string; ansicht?: string }>();
   const status = useAtomValue(AbsencesState.screen(accountId));
   const refresh = DeviceStatus.useRefresh(accountId);
-  const remove = useAtomSet(AbsencesState.remove(accountId), { mode: "promiseExit" });
-  const confirm = useConfirm(Option.exists(status, (current) => current.readable));
+  const haptic = useHaptics();
+  // At large text "Halbjahr" doesn't fit half a phone's width.
+  const Views = useLargeFont() ? PillChoice : Segments;
 
   const books = Option.match(
     Option.flatMap(status, (current) => current.reading),
@@ -58,20 +60,37 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
   }
 
   const { today, offline, reading, readable } = status.value;
-  const term = Term.shown(books, today, halbjahr);
+  const inTerm = ansicht === AbsencesRoutes.termView;
+  // "Offen" adds to the term that holds today.
+  const term = Term.shown(books, today, inTerm ? halbjahr : undefined);
 
-  const askToDelete = async (notebook: AbsencesState.Reading["notebook"], id: string) => {
-    if ((await confirm.ask(deleteQuestion)) === "proceed") await remove({ notebook, id });
+  const reach = Option.all({ term, lessons }).pipe(
+    Option.filter(() => readable),
+    Option.map(({ term: shown, lessons: { days } }) => AbsenceInput.reach(shown, days)),
+  );
+
+  const view = inTerm ? AbsencesRoutes.termView : "offen";
+
+  const show = (next: string) => {
+    haptic("tick");
+    router.setParams({ ansicht: next === AbsencesRoutes.termView ? next : undefined });
   };
 
   return (
     <HeroScreen
       title="Fehlzeiten"
-      underline
-      subtitle={Option.getOrUndefined(Option.map(term, (each) => each.name))}
       status={<OfflineChip offline={offline} />}
       refresh={refresh}
       back="/"
+      bar={{
+        action: Option.exists(reach, ({ _tag }) => _tag === "Open")
+          ? {
+              label: "Fehlzeit eintragen",
+              icon: "plus",
+              onPress: () => router.push(AbsencesRoutes.add(Option.getOrUndefined(term)?.id)),
+            }
+          : undefined,
+      }}
     >
       {Option.match(reading, {
         onNone: () => null,
@@ -86,57 +105,77 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
         />
       ) : (
         <View style={styles.content}>
-          {books.length > 1 ? (
-            <Card padded>
-              <PillChoice
-                label="Halbjahr"
-                options={books.map((each) => ({ value: each.id, label: each.name }))}
-                value={Option.some(term.value.id)}
-                onChange={(id) => router.setParams({ halbjahr: id })}
-              />
-            </Card>
-          ) : null}
-          <AbsenceList
-            absences={term.value.absences.map((each) =>
-              AbsenceBook.line(each, reading.value.courses),
-            )}
-            today={today}
-            onDelete={(id) => void askToDelete(reading.value.notebook, id)}
-          />
-          {Option.match(lessons, {
-            // Nothing until the lessons are read, so the button doesn't flash a reason away.
+          <Views label="Ansicht" options={views} value={Option.some(view)} onChange={show} />
+          {inTerm ? (
+            <AbsenceTermView
+              accountId={accountId}
+              reading={reading.value}
+              books={books}
+              term={term.value}
+              plan={Option.flatMap(lessons, ({ plan }) => plan)}
+              today={today}
+            />
+          ) : (
+            <OpenAbsences accountId={accountId} reading={reading.value} today={today} />
+          )}
+          {Option.match(reach, {
+            // Nothing until the lessons are read, so no reason flashes by.
             onNone: () => null,
-            onSome: ({ days }) => {
-              const reach = AbsenceInput.reach(term.value, days);
-
-              return reach._tag === "Open" ? (
-                <Button
-                  kind="action"
-                  icon="plus"
-                  label="Fehlzeit eintragen"
-                  onPress={() => router.push(AbsencesRoutes.add(term.value.id))}
-                />
-              ) : (
+            onSome: ({ _tag }) =>
+              _tag === "Open" ? null : (
                 <Text variant="footnote" style={{ color: color.inkSoft }}>
-                  {AbsenceClosed.text[reach._tag]}
+                  {AbsenceClosed.text[_tag]}
                 </Text>
-              );
-            },
+              ),
           })}
         </View>
       )}
-      {confirm.dialog}
     </HeroScreen>
   );
 }
 
-// It names no day: the phones' system alert, which the app can't close, would otherwise keep it
-// on screen after the notebook locks.
-const deleteQuestion: Question = {
-  title: "Fehlzeit löschen?",
-  paragraphs: ["Sie verschwindet auf allen deinen Geräten."],
-  proceed: "Löschen",
-};
+const views = [
+  { value: "offen", label: "Offen" },
+  { value: AbsencesRoutes.termView, label: "Halbjahr" },
+];
+
+function OpenAbsences({
+  accountId,
+  reading,
+  today,
+}: {
+  readonly accountId: string;
+  readonly reading: AbsencesState.Reading;
+  readonly today: CivilTime.PlainDate;
+}) {
+  const router = useRouter();
+  const haptic = useHaptics();
+  const teachers = useAtomValue(AbsencesState.teachers(accountId));
+  const settle = useAtomSet(AbsencesState.settleExam(accountId));
+  const [landed, setLanded] = useAtom(AbsencesState.landed);
+
+  return (
+    <AbsenceBoard
+      board={AbsenceBook.board({ ...reading, teachers }, today)}
+      today={today}
+      visible={useIsFocused()}
+      reader={useAtomValue(screenReaderOn)}
+      landed={landed}
+      onStamp={() => {
+        haptic("success");
+        setLanded(landed + 1);
+      }}
+      onOpen={(id) => router.push(AbsencesRoutes.signatures(id))}
+      onSign={(id, signer) => router.push(AbsencesRoutes.sign(id, signer))}
+      onSettle={(exam, settled) => {
+        // The stamp has its own as it lands.
+        if (!settled) haptic("light");
+
+        settle({ notebook: reading.notebook, exam, settled });
+      }}
+    />
+  );
+}
 
 const styles = StyleSheet.create({
   blank: { flex: 1 },

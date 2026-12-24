@@ -52,6 +52,9 @@ export default defineConfig({
         extends: true,
         test: {
           name: "root",
+          // On a busy build machine a test of 0.15 s has run past Vitest's 5 s. Locally the default
+          // stays, so a hang shows quickly. The app's Node tests do the same (apps/app/vite.config.ts).
+          testTimeout: process.env.CI === "true" ? 20_000 : 5_000,
           exclude: [
             ...defaultExclude,
             // The lint fixtures include test files that exist to fail the lint, not to run.
@@ -64,11 +67,13 @@ export default defineConfig({
             "apps/app/**",
             // These run in their own projects below, with the throwaway PostgreSQL 18 they need.
             "apps/server/**",
+            "apps/e2e/**",
             "packages/sync/**",
           ],
         },
       },
       "apps/server",
+      "apps/e2e",
       "packages/sync",
     ],
   },

@@ -167,7 +167,7 @@ function Decline({
         <Button kind="action" label="Notfallkarte sichern" block onPress={onBack} />
         <Button kind="danger" label="Ich riskiere den Verlust" block onPress={onDecline} />
         <Text variant="subhead" style={[styles.centerText, { color: color.inkSoft }]}>
-          Eine Notfallkarte erstellst du auch später im Profil unter „Notizbuch-Schlüssel“.
+          Eine Notfallkarte erstellst du auch später im Profil unter „Geräte und Schlüssel“.
         </Text>
       </Form>
     </>

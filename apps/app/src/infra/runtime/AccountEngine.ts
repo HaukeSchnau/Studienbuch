@@ -1,4 +1,3 @@
-import { Keys } from "@stu/api/Keys";
 import { Studienbuch } from "@stu/core";
 import { CryptoSuite } from "@stu/e2ee";
 import { type Outbox, Ports, SyncClient, WebSocketTransport } from "@stu/sync/client";
@@ -9,7 +8,6 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Reactivity from "effect/reactivity/Reactivity";
-import * as RpcClient from "effect/rpc/RpcClient";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -18,11 +16,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
 import { ApiProtocol } from "../api/ApiProtocol.ts";
-import { Deadline } from "../api/Deadline.ts";
 import { AuthApi } from "../auth/AuthApi.ts";
 import { SessionStore } from "../auth/SessionStore.ts";
 import type { Keychain } from "../keychain/Keychain.ts";
 import { Forgetting } from "./Forgetting.ts";
+import { KeptRenewals } from "./KeptRenewals.ts";
 import { Layers } from "./Layers.ts";
 
 // The sync engine of the account signed in on a device, on that account's database, secrets and
@@ -56,17 +54,7 @@ export const layer = (
  * root key elsewhere. No answer counts as no seal, and the engine asks again on its next round.
  */
 const engine = Layer.unwrap(
-  Effect.gen(function* () {
-    const keys = yield* RpcClient.make(Keys.Rpcs);
-
-    const ownSeal = keys["Keys.ownSeal"]().pipe(
-      Deadline.within(() => "late" as const),
-      Effect.map(Option.fromNullishOr),
-      Effect.orElseSucceed(() => Option.none<Keys.OwnSeal>()),
-    );
-
-    return SyncClient.layer(Studienbuch.schema, { ownSeal });
-  }),
+  Effect.map(KeptRenewals.ownSeal, (ownSeal) => SyncClient.layer(Studienbuch.schema, { ownSeal })),
 ).pipe(
   Layer.provide(
     Layer.unwrap(Effect.map(Ports.Session, (session) => ApiProtocol.authenticated(session.token))),
@@ -88,12 +76,15 @@ export class EngineScope extends Context.Service<EngineScope, Scope.Scope>()(
 
 /**
  * Runs `effect` in the engine's scope and waits for it. A screen that unmounts meanwhile stops
- * waiting but not the effect, and sign-out, which closes the engine, still ends it.
+ * waiting but not the effect, and sign-out, which closes the engine, still ends it. Every write a
+ * screen starts goes through here, or a sheet closed with its press loses it. The atom's context is
+ * gone by then too, so such a write sets other atoms through the registry.
  */
 export const inEngineScope = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.flatMap(EngineScope, (scope) => Effect.flatMap(Effect.forkIn(effect, scope), Fiber.join));
 
-type Running = Layer.Success<ReturnType<typeof forApp>> | EngineScope;
+/** What an account's running engine offers: its rows, its secrets and its connection. */
+export type Running = Layer.Success<ReturnType<typeof forApp>> | EngineScope;
 
 type Failure = Layer.Error<ReturnType<typeof forApp>>;
 
@@ -107,6 +98,15 @@ export class SignedOut extends Schema.TaggedError<SignedOut, { readonly brand: u
 export class MoreUnsent extends Schema.TaggedError<MoreUnsent, { readonly brand: unique symbol }>()(
   "AccountEngine.MoreUnsent",
   { newest: Schema.Int },
+) {}
+
+/**
+ * The device holds the last copy of an account whose school ended (`SessionStore.holdAtSchoolEnd`).
+ * `Engines.forget` deletes it only with `lastCopy`, so a sign-out never does.
+ */
+export class LastCopy extends Schema.TaggedError<LastCopy, { readonly brand: unique symbol }>()(
+  "AccountEngine.LastCopy",
+  {},
 ) {}
 
 /**
@@ -132,7 +132,12 @@ export class Engines extends Context.Service<
       accountId: string,
       unsent: Option.Option<Unsent>,
       erase: Effect.Effect<void, E, R>,
-    ) => Effect.Effect<void, E | MoreUnsent | SqlError.SqlError | Keychain.Unavailable, R>;
+      lastCopy?: boolean,
+    ) => Effect.Effect<
+      void,
+      E | MoreUnsent | LastCopy | SqlError.SqlError | Keychain.Unavailable,
+      R
+    >;
     /**
      * Keeps a new session (`Forgetting.Service`): `session` runs in a turn of its own, after the
      * sign-outs the device left unfinished, so no sign-out deletes what it stores. Then the engine
@@ -272,6 +277,7 @@ export const engines = Layer.effect(Engines)(
                 SyncClient.Service.of({
                   ...sync,
                   mutate: (mutator, args) => gated(sync.mutate(mutator, args)),
+                  mutateAll: (calls) => gated(sync.mutateAll(calls)),
                   redo: (rejected) => gated(sync.redo(rejected)),
                   unlock: (keys, records) => gated(sync.unlock(keys, records)),
                 }),
@@ -292,15 +298,22 @@ export const engines = Layer.effect(Engines)(
             return context;
           }),
         ),
-      forget: (accountId, unsent, erase) =>
+      forget: (accountId, unsent, erase, lastCopy = false) =>
         turns.withPermit(
           Effect.gen(function* () {
             const known = running.get(accountId);
 
-            const kept = Option.exists(
+            const held = Option.filter(
               yield* sessions.current,
-              (signed) => signed.accountId === accountId && !signed.publicComputer,
+              (signed) => signed.accountId === accountId,
             );
+
+            // In the turn, as the end may have come while the sign-out waited for it.
+            if (!lastCopy && Option.exists(held, (signed) => signed.schoolEnded)) {
+              return yield* LastCopy.make();
+            }
+
+            const kept = Option.exists(held, (signed) => !signed.publicComputer);
 
             const leave = Effect.gen(function* () {
               if (known !== undefined && Option.isSome(unsent)) {
@@ -369,13 +382,14 @@ export const forget = <E, R>(
   accountId: string,
   unsent: Option.Option<Unsent>,
   erase: Effect.Effect<void, E, R>,
-) => Effect.flatMap(Engines, (each) => each.forget(accountId, unsent, erase));
+  lastCopy?: boolean,
+) => Effect.flatMap(Engines, (each) => each.forget(accountId, unsent, erase, lastCopy));
 
 /**
  * Forgets `accountId` without asking about its unsent commands, but only if the device still holds
  * it when the turn comes (`Engines.forget`): a late answer about an account never touches the one
  * that holds the device by then, and one the device no longer holds left with everything it had.
- * `forgotten` runs before the session goes.
+ * It deletes a last copy too. `forgotten` runs before the session goes.
  */
 export const forgetIfHeld = <E, R>(accountId: string, forgotten: Effect.Effect<void, E, R>) =>
   forget(
@@ -393,4 +407,5 @@ export const forgetIfHeld = <E, R>(accountId: string, forgotten: Effect.Effect<v
 
       yield* Layers.endSignOut(accountId, signedOut);
     }),
+    true,
   );

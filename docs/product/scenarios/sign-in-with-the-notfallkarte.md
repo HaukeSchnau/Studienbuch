@@ -37,7 +37,7 @@ a's sign-in has ended
 | Other devices are signed out   | Device a shows "Deine Anmeldung ist abgelaufen" and keeps its entries                        |
 | A public computer works        | With "Öffentlicher Computer", the card signs in and opens the notebook                       |
 | The card confirms a sign-in    | An hour after sign-in, "Notfallkarte erstellen" asks "Kurz bestätigen" and the card confirms |
-| The device's key arrives       | Its first sends lost, a start straight on "Notizbuch-Schlüssel" lists "Dieses Gerät"         |
+| The device's key arrives       | Its first sends lost, a start straight on "Geräte und Schlüssel" says this device opens it   |
 
 ## State
 

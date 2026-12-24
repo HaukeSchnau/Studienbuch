@@ -1,4 +1,4 @@
-import { foreignKey, index, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, foreignKey, index, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import { AuthTables } from "../auth/AuthTables.ts";
 
 export * as DeletionTables from "./DeletionTables.ts";
@@ -14,6 +14,11 @@ export const deletedSession = pgTable("deleted_session", {
   tokenHash: text("token_hash").primaryKey(),
   /** `AccountDeletion.Ending`. */
   reason: text("reason").notNull().default("accountDeleted"),
+  /**
+   * Whether the account went with its school's exit (`AccountDeletion.WhyEnded`), null where a release
+   * that didn't note it wrote the row. Not a `reason`, which that release would fail to read.
+   */
+  schoolEnded: boolean("school_ended"),
   /** When the deletion or removal wrote the row, also for one it moved from `endedSession`. */
   deletedAt: timestamp("deleted_at", { withTimezone: true }).notNull().defaultNow(),
 });

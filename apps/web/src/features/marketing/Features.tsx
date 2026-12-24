@@ -39,7 +39,7 @@ function Feature({
  * full width, so no card stretches beside a taller one.
  */
 export function Features({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch }) {
-  const exams = Demo.signedExams("de", demo.signed.features);
+  const { exams, oral, slot } = Demo.courses.de;
 
   return (
     <section className="section section-canvas features" id={Site.sections.features}>
@@ -73,18 +73,12 @@ export function Features({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.
           <Feature
             area="grades"
             preview={
-              <GradesCard
-                average={Demo.confirmedAverage(exams)}
-                exams={exams}
-                oral={Demo.courses.de.oral}
-                slot={Demo.courses.de.slot}
-                onSign={(exam) => dispatch({ kind: "sign", place: "features", exam })}
-              />
+              <GradesCard average={Demo.average(exams)} exams={exams} oral={oral} slot={slot} />
             }
             title="Noten"
           >
-            Mündlich und schriftlich getrennt, in Punkten, mit Stand und Schnitt. Lehrkraft und
-            Eltern unterschreiben direkt auf dem Handy, und erst dann zählt eine Klausur.
+            Klausuren und mündliche Noten getrennt, mit deinem Stand in jedem Kurs und dem Schnitt
+            über alle.
           </Feature>
 
           <Feature
@@ -133,7 +127,8 @@ function Offline({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch
       </div>
       <div className="feature-offline-preview">
         <HomeworkCard
-          items={demo.homework}
+          homework={demo.homework}
+          today={Demo.date}
           onToggle={toggle}
           status={
             <span className="signal" data-signal={demo.signal}>

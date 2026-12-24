@@ -1,67 +1,41 @@
-import { Icon, type IconName } from "@stu/ui/Icon";
-import { PanelWave } from "@stu/ui/PanelWave";
+import { Press } from "@stu/ui/Press";
+import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { useKeptRows } from "@stu/ui/useKeptFocus";
-import type { ReactElement, ReactNode } from "react";
-import { FlatList, Platform, Pressable, StyleSheet, View } from "react-native";
+import type { ReactNode } from "react";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useHeroCover } from "./HeroScreen.tsx";
 import { TopStatusBar } from "./TopStatusBar.tsx";
 
-export interface PanelScreenProps<A> {
+export interface PanelScreenProps {
   readonly title: string;
   /** The arrow before the title. */
   readonly onBack: () => void;
-  /** A white glyph at the title's right, such as "+" for a new homework. */
-  readonly action?: {
-    readonly label: string;
-    readonly icon: IconName;
-    readonly onPress: () => void;
-  };
   /** Under the title, such as the sync status. */
   readonly status?: ReactNode;
   /** On the white sheet. */
   readonly children?: ReactNode;
-  /** A long list below `children`, of which only the rows near the screen render. */
-  readonly rows?: PanelRows<A>;
-}
-
-export interface PanelRows<A> {
-  readonly data: ReadonlyArray<A>;
-  readonly keyOf: (row: A) => string;
-  readonly render: (row: A) => ReactElement;
 }
 
 /**
- * Homework's own pages as the Flutter app drew them: a short blue header with legacy's darker wave,
- * the way back and the title in white, and a white sheet with round top corners over its bottom.
- * The header draws its own arrow on every platform, as Flutter did; the phones' back gestures work
- * as everywhere else.
+ * One homework's page as the Flutter app drew it, until its new look is drawn: a short blue header,
+ * the way back and the title in white, and a white sheet with round top corners over its bottom. The
+ * header draws its own arrow on every platform; the phones' back gestures work as everywhere else.
  */
-export function PanelScreen<A>({
-  title,
-  onBack,
-  action,
-  status,
-  children,
-  rows,
-}: PanelScreenProps<A>) {
+export function PanelScreen({ title, onBack, status, children }: PanelScreenProps) {
   const { color } = Theme.useTheme();
   const insets = useSafeAreaInsets();
   const { overCanvas, onHeroEnd, onScroll } = useHeroCover(insets.top);
-  const kept = useKeptRows(rows?.data ?? [], (row, key) => rows?.keyOf(row) === key);
 
   return (
     <View style={[styles.screen, { backgroundColor: color.surface }]}>
       <TopStatusBar style={overCanvas ? "auto" : "light"} />
       {/* Overscroll above the header shows its blue. */}
       <View style={[styles.overscroll, { backgroundColor: color.panel }]} />
-      <FlatList
-        ref={kept.ref}
-        onScrollToIndexFailed={kept.onScrollToIndexFailed}
+      <ScrollView
         style={styles.screen}
         contentContainerStyle={[styles.grow, { backgroundColor: color.surface }]}
         // On iOS the content then ends above the tab bar, and starts below the status bar.
@@ -70,72 +44,46 @@ export function PanelScreen<A>({
         keyboardShouldPersistTaps="handled"
         onScroll={onScroll}
         scrollEventThrottle={16}
-        // The header's blue reaches below the sheet's top, which covers it only once it holds more.
-        ListHeaderComponentStyle={styles.clip}
-        ListHeaderComponent={
-          <>
-            <View
-              style={[styles.header, { backgroundColor: color.panel, paddingTop: top(insets.top) }]}
-              onLayout={(event) => {
-                const { y, height } = event.nativeEvent.layout;
+      >
+        {/* The header's blue reaches below the sheet's top, which covers it only once it holds more. */}
+        <View style={styles.clip}>
+          <View
+            style={[styles.header, { backgroundColor: color.panel, paddingTop: top(insets.top) }]}
+            onLayout={(event) => {
+              const { y, height } = event.nativeEvent.layout;
 
-                onHeroEnd(y + height - Tokens.radius.panel);
-              }}
-            >
-              <PanelWave color={color.panelFold} />
-              <View style={[styles.column, styles.row]}>
-                <Glyph label="Zurück" icon="arrowBack" onPress={onBack} />
-                <Text variant="title2" accessibilityRole="header" style={styles.title}>
-                  {title}
-                </Text>
-                {action === undefined ? null : (
-                  <Glyph label={action.label} icon={action.icon} onPress={action.onPress} />
-                )}
-              </View>
-              {status === undefined ? null : (
-                <View style={[styles.column, styles.status]}>{status}</View>
-              )}
+              onHeroEnd(y + height - Tokens.radius.panel);
+            }}
+          >
+            <View style={[styles.column, styles.row]}>
+              <Press
+                accessibilityRole="button"
+                accessibilityLabel="Zurück"
+                onPress={onBack}
+                style={({ pressed }) => [styles.glyph, pressed ? styles.pressed : null]}
+              >
+                <Icon name="arrowBack" color={onPanel} size={28} />
+              </Press>
+              <Text variant="title2" accessibilityRole="header" style={styles.title}>
+                {title}
+              </Text>
             </View>
-            <View style={[styles.sheet, { backgroundColor: color.surface }]}>
-              <View style={styles.column}>{children}</View>
-            </View>
-          </>
-        }
-        data={rows?.data ?? []}
-        keyExtractor={rows?.keyOf}
-        renderItem={({ item }) => <View style={styles.line}>{rows?.render(item)}</View>}
-        // About five screens of rows: enough to scroll without blank space, few enough that a year
-        // of homework stays a few thousand elements on the web.
-        windowSize={5}
-        ListFooterComponent={<View style={styles.end} />}
-      />
+            {status === undefined ? null : (
+              <View style={[styles.column, styles.status]}>{status}</View>
+            )}
+          </View>
+          <View style={[styles.sheet, { backgroundColor: color.surface }]}>
+            <View style={styles.column}>{children}</View>
+          </View>
+        </View>
+        <View style={styles.end} />
+      </ScrollView>
       {overCanvas && Platform.OS !== "web" ? (
         <View
           style={[styles.statusStrip, { height: insets.top, backgroundColor: color.surface }]}
         />
       ) : null}
     </View>
-  );
-}
-
-function Glyph({
-  label,
-  icon,
-  onPress,
-}: {
-  readonly label: string;
-  readonly icon: IconName;
-  readonly onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={({ pressed }) => [styles.glyph, pressed ? styles.pressed : null]}
-    >
-      <Icon name={icon} color={onPanel} size={28} />
-    </Pressable>
   );
 }
 
@@ -181,13 +129,6 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: Tokens.radius.panel,
     borderTopRightRadius: Tokens.radius.panel,
     paddingTop: Tokens.space.xl,
-    paddingHorizontal: inset,
-  },
-  // The sheet's column, for one of `rows`.
-  line: {
-    width: "100%",
-    maxWidth: Tokens.layout.contentMaxWidth + 2 * inset,
-    alignSelf: "center",
     paddingHorizontal: inset,
   },
   clip: { overflow: "hidden" },

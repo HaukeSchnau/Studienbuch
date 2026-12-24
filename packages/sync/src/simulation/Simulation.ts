@@ -19,6 +19,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
@@ -98,6 +99,25 @@ export const CrashDuringChoose = Schema.TaggedStruct("CrashDuringChoose", {
 export const CrashBeforeQueue = Schema.TaggedStruct("CrashBeforeQueue", {
   device: Device,
   courses: Schema.Array(Course).check(Schema.isMaxLength(3)),
+});
+
+/** What a `WriteAll` writes: the courses it chooses, and how many notes it adds to the first. */
+const Written = {
+  device: Device,
+  courses: Schema.NonEmptyArray(Course).check(Schema.isMaxLength(2)),
+  notes: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 })),
+};
+
+/**
+ * One `mutateAll` with a readable command and sealed ones that build on it: the device chooses
+ * courses, adds notes to the first and pins it. When one of them fails, none is queued.
+ */
+export const WriteAll = Schema.TaggedStruct("WriteAll", Written);
+
+/** The engine crashes before its `statement`th SQL statement after it started a `WriteAll`. */
+export const CrashDuringWriteAll = Schema.TaggedStruct("CrashDuringWriteAll", {
+  ...Written,
+  statement: Statement(40),
 });
 
 export const Offline = Schema.TaggedStruct("Offline", { device: Device, offline: Schema.Boolean });
@@ -244,6 +264,13 @@ export const Misplace = Schema.TaggedStruct("Misplace", { device: Device });
 export const Renew = Schema.TaggedStruct("Renew", { device: Device });
 
 /**
+ * The device renews while another device's push is under way: the server took that push, wrote its
+ * rows and hasn't committed. Random workloads leave it out; fixed cases use it. PGlite has one
+ * connection, which the renewal would wait for, so there it is a plain `Renew`.
+ */
+export const RenewDuringPush = Schema.TaggedStruct("RenewDuringPush", { device: Device });
+
+/**
  * The app reconciles the device's keys with the server's: it sends again the renewals the device
  * kept that a restore of the server took back, and while a renewal is due, picks up the newest key
  * and renews it (M5.35).
@@ -309,6 +336,8 @@ const readableSteps = [
   Crash,
   CrashDuringChoose,
   CrashBeforeQueue,
+  WriteAll,
+  CrashDuringWriteAll,
   Offline,
   Fault,
   Latency,
@@ -332,7 +361,13 @@ const readableSteps = [
 const serverSteps = [Forget, ServerBackup, ServerRestore, LoseListen] as const;
 
 /** One thing that happens. */
-export const Step = Schema.Union([...noteSteps, ...readableSteps, ...serverSteps, RestoreEarlier]);
+export const Step = Schema.Union([
+  ...noteSteps,
+  ...readableSteps,
+  ...serverSteps,
+  RestoreEarlier,
+  RenewDuringPush,
+]);
 
 export type Step = typeof Step.Type;
 
@@ -597,7 +632,8 @@ const describe = <A, E extends { readonly _tag: string }>(
     },
   });
 
-const queued = (mutation: SyncClient.Mutation) => `queued #${mutation.mutationId}`;
+const queued = (...mutations: ReadonlyArray<SyncClient.Mutation>) =>
+  `queued ${mutations.map((mutation) => `#${mutation.mutationId}`).join(", ")}`;
 
 interface Client {
   readonly id: string;
@@ -627,6 +663,8 @@ export const run = (workload: Workload) =>
     const trace: Array<string> = [];
     const violations: Array<Violation> = [];
     const hung: Array<Invariants.Violation> = [];
+    /** Calls of several commands that queued only some of them. */
+    const partial: Array<Invariants.Violation> = [];
 
     /** The refusals each device's user dismissed, by client id and mutation id. */
     const dismissed = new Map<World.DeviceId, ReadonlySet<string>>(
@@ -978,28 +1016,80 @@ export const run = (workload: Workload) =>
       return { command, key };
     });
 
-    /** Runs a command on `on`, and keeps its key once its handle counts it as applied. */
+    /** Keeps the key of a command `on` queued once its handle counts it as applied. */
+    const follow = Effect.fnUntraced(function* (
+      on: World.Device,
+      { mutationId, confirmed: handle }: SyncClient.Mutation,
+    ) {
+      const { key } = yield* noteMade(on, mutationId);
+
+      yield* Effect.forkScoped(
+        Effect.andThen(handle, () =>
+          Effect.map(Clock.currentTimeMillis, (now) => {
+            confirmed.set(on.id, [...(confirmed.get(on.id) ?? []), key]);
+            confirmedAt.set(`${on.id} ${key}`, now);
+          }),
+        ).pipe(Effect.ignore),
+      );
+    });
+
+    /** Runs a command on `on`, and follows it. */
     const mutate = Effect.fnUntraced(function* <E extends { readonly _tag: string }>(
       on: World.Device,
       run: (sync: SyncClient.Interface) => Effect.Effect<SyncClient.Mutation, E>,
     ) {
       const exit = yield* on.engine(Effect.flatMap(SyncClient.Service, run));
 
-      if (Exit.isSuccess(exit)) {
-        const { mutationId, confirmed: handle } = exit.value;
-        const { key } = yield* noteMade(on, mutationId);
-
-        yield* Effect.forkScoped(
-          Effect.andThen(handle, () =>
-            Effect.map(Clock.currentTimeMillis, (now) => {
-              confirmed.set(on.id, [...(confirmed.get(on.id) ?? []), key]);
-              confirmedAt.set(`${on.id} ${key}`, now);
-            }),
-          ).pipe(Effect.ignore),
-        );
-      }
+      if (Exit.isSuccess(exit)) yield* follow(on, exit.value);
 
       return describe(exit, queued);
+    });
+
+    const lastMutationId = (on: World.Device) =>
+      on.sql(Effect.map(Outbox.meta, (meta) => meta.lastMutationId)).pipe(Effect.orDie);
+
+    /** The commands of a `WriteAll`. */
+    const several = Effect.fnUntraced(function* (
+      on: World.Device,
+      { courses, notes }: Pick<typeof WriteAll.Type, "courses" | "notes">,
+    ) {
+      const notebook = on.notebook;
+      const [course] = courses;
+      const ids = yield* Effect.replicateEffect(noteId, notes);
+
+      return [
+        SyncClient.call(Planner.choose, { notebook, school: World.school, courses }),
+        ...ids.map((id) => SyncClient.call(Planner.add, { notebook, id, course, title: marker() })),
+        SyncClient.call(Planner.pin, { notebook, course, label: marker() }),
+      ];
+    });
+
+    /** Runs the calls in one `mutateAll` on `on`, and follows each command. */
+    const mutateAll = Effect.fnUntraced(function* (
+      on: World.Device,
+      calls: Effect.Success<ReturnType<typeof several>>,
+    ) {
+      const before = yield* lastMutationId(on);
+
+      const exit = yield* on.engine(
+        Effect.flatMap(SyncClient.Service, (sync) => sync.mutateAll(calls)),
+      );
+
+      if (Exit.isSuccess(exit)) {
+        for (const mutation of exit.value) yield* follow(on, mutation);
+      }
+
+      const made = (yield* lastMutationId(on)) - before;
+
+      if (made !== 0 && made !== calls.length) {
+        partial.push({
+          invariant: "all-or-none",
+          place: `device ${on.id}`,
+          detail: `a call of ${calls.length} commands queued ${made}`,
+        });
+      }
+
+      return describe(exit, (mutations) => queued(...mutations));
     });
 
     /**
@@ -1094,26 +1184,22 @@ export const run = (workload: Workload) =>
     const syncing = (on: World.Device, limit: Duration.Duration = syncFor) =>
       Effect.map(until(stillIdle(on.idle), limit), (idle) => (idle ? "idle" : "busy"));
 
-    /** Writes `courses` on `on` and crashes it before the statement `at` names. */
-    const crashWhileChoosing = Effect.fnUntraced(function* (
+    /** Runs `write` on `on` and crashes it before the statement `at` names. */
+    const crashWhileWriting = Effect.fnUntraced(function* (
       on: World.Device,
-      courses: ReadonlyArray<string>,
+      write: Effect.Effect<string, never, Scope.Scope>,
       at: number | RegExp,
       named: string,
     ) {
-      const last = on
-        .sql(Effect.map(Outbox.meta, (meta) => meta.lastMutationId))
-        .pipe(Effect.orDie);
-
-      const before = yield* last;
+      const before = yield* lastMutationId(on);
       const stopped = yield* on.stopBefore(at);
-      const work = yield* Effect.forkChild(choose(on, courses));
+      const work = yield* Effect.forkChild(write);
 
       yield* Effect.raceFirst(Deferred.await(stopped), Fiber.await(work));
       const reached = yield* Deferred.poll(stopped);
       yield* on.crash;
       const outcome = yield* Fiber.join(work);
-      const after = yield* last;
+      const after = yield* lastMutationId(on);
 
       // A write that committed past a named statement without meeting it means its SQL changed.
       if (after > before && Option.isNone(reached) && at instanceof RegExp) {
@@ -1121,7 +1207,7 @@ export const run = (workload: Workload) =>
       }
 
       if (after > before) {
-        yield* noteMade(on, after);
+        for (let id = before + 1; id <= after; id++) yield* noteMade(on, id);
 
         return `committed #${after}, then crashed`;
       }
@@ -1229,6 +1315,67 @@ export const run = (workload: Workload) =>
           return yield* renewOn(on, false);
         }
 
+        case "RenewDuringPush": {
+          const on = yield* device(step.device);
+
+          if (!world.concurrent) {
+            return `${yield* renewOn(on, false)} with no push alongside, on one connection`;
+          }
+
+          const holding = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+
+          // A command goes into the log last, so a push that waits for it has written its rows.
+          const blocking = yield* Effect.forkChild(
+            world
+              .server(
+                Effect.flatMap(SqlClient.SqlClient, (sql) =>
+                  sql.withTransaction(
+                    Effect.gen(function* () {
+                      yield* sql`lock table command_log in share mode`;
+                      yield* Deferred.succeed(holding, undefined);
+                      yield* Deferred.await(release);
+                    }),
+                  ),
+                ),
+              )
+              .pipe(Effect.orDie),
+          );
+
+          yield* Deferred.await(holding);
+
+          for (const each of devices) yield* each.resume;
+
+          let pushing = false;
+
+          for (let ticks = 0; ticks < 600 && !pushing; ticks++) {
+            yield* TestClock.adjust(tick);
+            pushing = yield* world.server(Invariants.waitingFor("command_log"));
+          }
+
+          // A case that raced nothing would pass without having tested anything.
+          if (!pushing) return yield* Effect.die("No push was under way to renew during");
+
+          const renewing = yield* Effect.forkChild(renewOn(on, false));
+
+          // The renewal ends, or waits for a lock the push holds.
+          const waits = Effect.repeat(world.server(Invariants.waitingForTransaction), {
+            until: (waiting) => waiting,
+          });
+
+          const order = yield* Effect.raceFirst(
+            Effect.as(waits, "after"),
+            Effect.as(Fiber.await(renewing), "before"),
+          );
+
+          yield* Deferred.succeed(release, undefined);
+          yield* Fiber.join(blocking);
+          const renewed = yield* Fiber.join(renewing);
+          yield* world.quiet;
+
+          return `${renewed}, ${order} the push`;
+        }
+
         case "Reconcile":
           return yield* reconcile(yield* device(step.device));
 
@@ -1321,21 +1468,44 @@ export const run = (workload: Workload) =>
           return `crashed before statement ${at.statement}${at.inTransaction ? " in a transaction" : ""}${inRound ? " of a round" : ", between rounds"}`;
         }
 
-        case "CrashDuringChoose":
-          return yield* crashWhileChoosing(
-            yield* device(step.device),
-            step.courses,
+        case "CrashDuringChoose": {
+          const on = yield* device(step.device);
+
+          return yield* crashWhileWriting(
+            on,
+            choose(on, step.courses),
             step.statement,
             `statement ${step.statement}`,
           );
+        }
 
-        case "CrashBeforeQueue":
-          return yield* crashWhileChoosing(
-            yield* device(step.device),
-            step.courses,
+        case "CrashBeforeQueue": {
+          const on = yield* device(step.device);
+
+          return yield* crashWhileWriting(
+            on,
+            choose(on, step.courses),
             /^\s*insert into sync_outbox/iu,
             "the outbox insert",
           );
+        }
+
+        case "WriteAll": {
+          const on = yield* device(step.device);
+
+          return yield* mutateAll(on, yield* several(on, step));
+        }
+
+        case "CrashDuringWriteAll": {
+          const on = yield* device(step.device);
+
+          return yield* crashWhileWriting(
+            on,
+            mutateAll(on, yield* several(on, step)),
+            step.statement,
+            `statement ${step.statement}`,
+          );
+        }
 
         case "Crash": {
           yield* (yield* device(step.device)).crash;
@@ -1449,7 +1619,7 @@ export const run = (workload: Workload) =>
 
           for (let ticks = 0; ticks < 600 && !waited; ticks++) {
             yield* TestClock.adjust(tick);
-            waited = yield* world.server(Invariants.waitingForRows);
+            waited = yield* world.server(Invariants.waitingFor("sync_row"));
           }
 
           yield* Deferred.succeed(release, undefined);
@@ -1616,6 +1786,13 @@ export const run = (workload: Workload) =>
           for (const each of devices) {
             yield* dropLost(each, "server");
             underRestore.add(each.id);
+
+            // What the restored log lists was sealed before the backup, though `Forget` may have
+            // deleted it since.
+            sealedBefore.set(
+              each.id,
+              yield* world.server(Invariants.sealedBy(clientIds.get(each.id) ?? new Set())),
+            );
           }
 
           return "restored the server's backup";
@@ -1796,7 +1973,7 @@ export const run = (workload: Workload) =>
         deviceLinesChecked.set(each.id, logged.length);
       }
 
-      found.push(...hung.splice(0));
+      found.push(...hung.splice(0), ...partial.splice(0));
 
       return found;
     });

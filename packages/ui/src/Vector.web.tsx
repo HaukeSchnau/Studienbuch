@@ -7,14 +7,14 @@ import type { VectorProps } from "./Vector.tsx";
  * gzip to the landing page for the same paths. Colours may be CSS variables, which browsers resolve
  * in SVG's presentation attributes.
  */
-export function Vector({ width, height, viewBox, stretch = false, paths, style }: VectorProps) {
+export function Vector({ width, height, viewBox, preserveAspectRatio, paths, style }: VectorProps) {
   return (
     <View aria-hidden pointerEvents="none" style={[{ width, height }, style]}>
       <svg
         width="100%"
         height="100%"
         viewBox={viewBox}
-        preserveAspectRatio={stretch ? "none" : undefined}
+        preserveAspectRatio={preserveAspectRatio}
         style={{ display: "block" }}
       >
         {paths.map((path) => (

@@ -3,6 +3,7 @@ import { getAuthTables } from "better-auth/db";
 import { is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import * as Redacted from "effect/Redacted";
+import { AccountAddress } from "./AccountAddress.ts";
 import { Auth } from "./Auth.ts";
 import { AuthTables } from "./AuthTables.ts";
 
@@ -36,6 +37,7 @@ const options = Auth.options(
     proven: () => Promise.resolve("proven"),
     sessionDeleted: () => {},
     sessionCreated: () => Promise.resolve(),
+    signingOut: () => Promise.resolve(),
     passwordChanged: () => Promise.resolve(),
     isDemo: () => Promise.resolve(false),
     isDemoAddress: () => Promise.resolve(false),
@@ -45,6 +47,12 @@ const options = Auth.options(
       run: () => Promise.race([]),
       session: () => Promise.resolve(null),
     },
+    accountAddress: AccountAddress.make({
+      run: () => Promise.race([]),
+      session: () => Promise.resolve(null),
+      codeMails: { take: () => false, giveBack: () => {} },
+      impressum: "http://localhost:3000/impressum",
+    }),
   },
 );
 

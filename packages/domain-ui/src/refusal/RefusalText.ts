@@ -26,6 +26,7 @@ const sentences = {
     "Dieser Kurs ist in diesem Halbjahr nicht in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
   "Absence.AlreadyRecorded":
     "Für diesen Kurs hast du an einem dieser Tage schon gefehlt. Vielleicht hast du die Fehlzeit auf einem anderen Gerät eingetragen.",
+  "Absence.NotFound": "Diese Fehlzeit wurde auf einem anderen Gerät gelöscht.",
   "ExamSubjects.NotExamSubject":
     "Dieses Fach ist nicht mehr eins deiner Prüfungsfächer. Vielleicht hast du es auf einem anderen Gerät geändert.",
   "ExamSubjects.OffScale": "Ein Prüfungsergebnis hat ganze Punkte von 0 bis 15.",

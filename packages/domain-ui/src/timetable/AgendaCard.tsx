@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
 import { StackingRow } from "@stu/ui/StackingRow";
@@ -5,7 +6,7 @@ import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLargeText } from "@stu/ui/useLargeText";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { SubjectMarker } from "../subject/SubjectMarker.tsx";
 import type { AgendaItem } from "./AgendaItem.ts";
@@ -186,7 +187,7 @@ function Lesson({
       {content}
     </View>
   ) : (
-    <Pressable
+    <Press
       accessibilityLabel={Spoken.lesson(lesson)}
       accessibilityRole="button"
       onPress={() => onOpen(lesson.id)}
@@ -198,7 +199,7 @@ function Lesson({
       ]}
     >
       {content}
-    </Pressable>
+    </Press>
   );
 }
 

@@ -6,6 +6,7 @@ import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
 import type { AgendaItem } from "./AgendaItem.ts";
 import { WeekItem } from "./WeekItem.ts";
+import { WeekLayout } from "./WeekLayout.ts";
 
 const date = (iso: string) => PlainDateFns.fromString(iso, Calendar.getISO);
 
@@ -71,7 +72,7 @@ describe("WeekItem.week", () => {
         closures: [ferien("Brückentag", "2026-11-17", "2026-11-17")],
         coveredUntil: date("2026-11-18"),
       }),
-      spans: ["closure 1-1 Brückentag bis Di, 17. November", "unpublished 3-4"],
+      spans: ["closure 1-1 Brückentag bis 17. November", "unpublished 3-4"],
     },
     {
       name: "joins neighbouring days the server no longer keeps",
@@ -88,8 +89,8 @@ describe("WeekItem.week", () => {
         ],
       }),
       spans: [
-        "closure 2-2 Studientag bis Mi, 18. November",
-        "closure 3-4 Weihnachtsferien bis Sa, 9. Januar",
+        "closure 2-2 Studientag bis 18. November",
+        "closure 3-4 Weihnachtsferien bis 9. Januar",
       ],
     },
   ])("$name", ({ plan, spans, today = "2026-11-16" }) => {
@@ -107,6 +108,27 @@ describe("WeekItem.week", () => {
           : `${span.kind} ${String(span.from)}-${String(span.to)}`,
       ),
     ).toEqual(spans);
+  });
+
+  it.each([
+    { week: "2026-12-21", name: "Weihnachtsferien", art: "snowman" },
+    { week: "2026-12-28", name: "Weihnachtsferien", art: "rocket" },
+    { week: "2027-01-04", name: "Weihnachtsferien", art: "sled" },
+    // Some schools call every holiday this.
+    { week: "2026-12-21", name: "Ferien", art: "snowman" },
+    { week: "2027-03-22", name: "Osterferien", art: "sun" },
+  ])("draws the $name in the week from $week with a $art", ({ week, name, art }) => {
+    const until = week < "2027-02" ? "2027-01-09" : "2027-04-03";
+    const closed = plan({ closures: [ferien(name, week, until)], coveredUntil: date(until) });
+
+    const shown = WeekItem.week(
+      Timetable.week(closed, date(week), date("2026-12-14")),
+      names,
+      moment("2026-12-14", "10:00"),
+      [],
+    );
+
+    expect(shown.spans.map((span) => span.kind === "closure" && span.art)).toEqual([art]);
   });
 
   it.each([
@@ -129,6 +151,52 @@ describe("WeekItem.week", () => {
       WeekItem.week(Timetable.week(given ?? plan(), monday, now.date), names, now, []).now,
     ).toEqual(line);
   });
+
+  it.each([
+    { time: "09:49", shades: ["off later", "new later", "art later", "alone later"] },
+    { time: "09:50", shades: ["off later", "new 27 of 27", "art 27 of 27", "alone later"] },
+    { time: "11:19", shades: ["off later", "new 27 of 27", "art 27 of 27", "alone later"] },
+    { time: "11:20", shades: ["off past", "new past", "art past", "alone later"] },
+    { time: "12:00", shades: ["off past", "new past", "art past", "alone 20 of 87 to now"] },
+  ])(
+    "shades lessons at one time whole while they run, and one alone up to now, at $time",
+    (row) => {
+      const now = moment("2026-11-18", row.time);
+      const times = "2026-11-18 09:50-11:20";
+
+      const lessons = [
+        lesson(times, { id: "off", status: "Cancelled" }),
+        lesson(times, { id: "new" }),
+        lesson(times, { id: "art" }),
+        lesson("2026-11-18 11:40-13:10", { id: "alone" }),
+      ];
+
+      const { cells, hours } = WeekItem.week(
+        Timetable.week(plan({ lessons }), monday, now.date),
+        names,
+        now,
+        [],
+      );
+
+      // A point a minute, on a day wide enough for all three.
+      const { y, slots } = WeekLayout.of({ hours: hours ?? WeekLayout.span([]), cells }, 1).place(
+        300,
+        () => true,
+      );
+
+      expect(
+        slots.map((slot) => {
+          if (slot.kind === "more") return "more";
+
+          const shade = WeekLayout.shade(slot, y(now.time));
+
+          return shade === undefined
+            ? `${slot.cell.id} ${slot.cell.phase}`
+            : `${slot.cell.id} ${shade.height.toFixed(0)} of ${slot.height.toFixed(0)}${shade.toNow ? " to now" : ""}`;
+        }),
+      ).toEqual(row.shades);
+    },
+  );
 
   it("writes a cell's subject short, or the course's name without a subject", () => {
     const shown = WeekItem.week(
@@ -172,18 +240,18 @@ describe("WeekItem.week", () => {
 
 describe("WeekItem words", () => {
   it.each([
-    { label: "A", chips: ["KW 47", "A-Woche"] },
-    { label: "Woche 2", chips: ["KW 47", "Woche 2"] },
-    { label: undefined, chips: ["KW 47"] },
-  ])("chips for the label $label", ({ label, chips }) => {
-    expect(WeekItem.chips(monday, label)).toEqual(chips);
+    { label: "A", name: "KW 47, A-\u2060Woche" },
+    { label: "Woche 2", name: "KW 47, Woche 2" },
+    { label: undefined, name: "KW 47" },
+  ])("names the week with the label $label", ({ label, name }) => {
+    expect(WeekItem.name(monday, label)).toBe(name);
   });
 
   it.each([
-    { monday: "2026-11-16", days: 5, heading: "16.–20. November" },
-    { monday: "2026-11-16", days: 6, heading: "16.–21. November" },
-    { monday: "2026-11-30", days: 5, heading: "30. November – 4. Dezember" },
-    { monday: "2026-12-28", days: 5, heading: "28. Dezember – 1. Januar" },
+    { monday: "2026-11-16", days: 5, heading: "16. bis 20. November" },
+    { monday: "2026-11-16", days: 6, heading: "16. bis 21. November" },
+    { monday: "2026-11-30", days: 5, heading: "30. Nov. bis 4. Dez." },
+    { monday: "2026-12-28", days: 5, heading: "28. Dez. bis 1. Jan." },
   ])("heads the week from $monday as $heading", ({ monday: first, days, heading }) => {
     expect(WeekItem.heading(date(first), days)).toBe(heading);
   });

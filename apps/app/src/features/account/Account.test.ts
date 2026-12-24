@@ -27,11 +27,11 @@ import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
 import { AuthServerTesting } from "../../infra/auth/AuthServerTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
-import { layer as signUpStore } from "../../infra/auth/sign-up-store.ts";
 import { Device } from "../../infra/device/Device.ts";
 import { Names } from "../../infra/device/Names.ts";
 import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
 import { PendingSignUp } from "../../infra/auth/PendingSignUp.ts";
+import { PendingSignUpTesting } from "../../infra/auth/PendingSignUpTesting.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { KeychainTesting } from "../../infra/keychain/KeychainTesting.ts";
 import { MemoryKeychain } from "../../infra/keychain/MemoryKeychain.ts";
@@ -71,10 +71,13 @@ const oneTurnAtATime = Layer.effect(Forgetting.Service)(
 
 const store = storeOn(MemoryKeychain.layer());
 
-/** One run of the app on a device whose keychain is `keychain`, so a test can restart it. */
-const confirmations = (keychain: Layer.Layer<Keychain.Store> = MemoryKeychain.layer()) =>
+/** One run of the app on a device with these stores, so a test can restart it. */
+const confirmations = (
+  keychain: Layer.Layer<Keychain.Store> = MemoryKeychain.layer(),
+  signUps = PendingSignUpTesting.layer,
+) =>
   Account.confirmations.pipe(
-    Layer.provideMerge(signUpStore),
+    Layer.provideMerge(signUps),
     Layer.provideMerge(Layer.mergeAll(keychain, phone, server)),
   );
 
@@ -91,14 +94,19 @@ const soon = reservation("1970-01-01T02:00:00Z");
 const later = reservation("1970-01-01T04:00:00Z");
 
 /**
- * Runs of the app on one device: each starts with empty memory and the same keychain, which
- * refuses what `refuse` names.
+ * Runs of the app on one device: each starts with empty memory, the same waiting sign-up and the
+ * same keychain, which refuses what `refuse` names.
  */
-const device = Effect.map(KeychainTesting.make, ({ keychain, refuse }) => ({
-  refuse,
-  run: <A, E, R>(effect: Effect.Effect<A, E, R>, api: Layer.Layer<AuthApi.Service>) =>
-    effect.pipe(Effect.provide([storeOn(keychain), api, confirmations(keychain)])),
-}));
+const device = Effect.gen(function* () {
+  const { keychain, refuse } = yield* KeychainTesting.make;
+  const signUps = Layer.succeedContext(yield* Layer.build(PendingSignUpTesting.layer));
+
+  return {
+    refuse,
+    run: <A, E, R>(effect: Effect.Effect<A, E, R>, api: Layer.Layer<AuthApi.Service>) =>
+      effect.pipe(Effect.provide([storeOn(keychain), api, confirmations(keychain, signUps)])),
+  };
+});
 
 const restarts = Effect.map(device, ({ run }) => run);
 
@@ -253,6 +261,13 @@ describe("Account", () => {
         assert.isTrue(
           Option.isSome(Option.flatMap(yield* sessions.current, (signed) => signed.token)),
         );
+
+        // Her school's end came while this sign-in waited for its answer: it opens the app no more.
+        yield* sessions.holdAtSchoolEnd("lena");
+        const late = yield* Effect.flip(Account.signIn("lena@example.org", "geheim-genug", false));
+
+        assert.strictEqual(late.reason, "other-account");
+        assert.isTrue(Option.exists(yield* sessions.current, (signed) => signed.schoolEnded));
       }).pipe(
         Effect.provide(
           Layer.merge(
@@ -1801,6 +1816,7 @@ describe("Account", () => {
           token: Option.map(token, Redacted.make),
           demo: false,
           publicComputer: false,
+          schoolEnded: false,
         }),
       );
 
@@ -1822,7 +1838,13 @@ describe("Account", () => {
   it("keeps nothing as the held account chose, else as the tab chose", () => {
     const held = (publicComputer: boolean) =>
       AsyncResult.success(
-        Option.some({ accountId: "lena", token: Option.none(), demo: false, publicComputer }),
+        Option.some({
+          accountId: "lena",
+          token: Option.none(),
+          demo: false,
+          publicComputer,
+          schoolEnded: false,
+        }),
       );
 
     assert.deepStrictEqual(

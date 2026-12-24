@@ -375,8 +375,8 @@ export const recordOf: (
   },
 );
 
-/** The whole engine over {@link database}, with test sessions and key records. */
-export const serverWith = (options?: SyncServer.Options) =>
+/** The whole engine with test sessions and key records, over the database it is provided. */
+export const engineWith = (options?: SyncServer.Options) =>
   SyncServer.layer(definition, options).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
@@ -388,8 +388,11 @@ export const serverWith = (options?: SyncServer.Options) =>
         Listener.layer(PgClient.PgClient, (notification) => notification.payload),
       ),
     ),
-    Layer.provideMerge(database),
   );
+
+/** `engineWith` over {@link database}. */
+export const serverWith = (options?: SyncServer.Options) =>
+  engineWith(options).pipe(Layer.provideMerge(database));
 
 export const server = serverWith();
 

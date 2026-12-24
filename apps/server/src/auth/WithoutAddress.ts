@@ -28,7 +28,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { AccessCodes } from "../school/AccessCodes.ts";
 import { CardLogins } from "./CardLogins.ts";
-import { FreshSignIn } from "./FreshSignIn.ts";
+import { Requests } from "./Requests.ts";
 
 export * as WithoutAddress from "./WithoutAddress.ts";
 
@@ -38,45 +38,26 @@ export type Needs = SqlClient.SqlClient | Crypto.Crypto | Spaces.Service | SyncW
 export interface Callbacks {
   /** Runs an effect with the server's services. A failure rejects with the error it failed with. */
   readonly run: <A, E>(effect: Effect.Effect<A, E, Needs>) => Promise<A>;
-  /** The session a request's headers carry, as every route resolves it, bearer token included. */
-  readonly session: (headers: Headers) => Promise<{
-    readonly session: { readonly id: string; readonly userId: string };
-    readonly user: { readonly email: string };
-  } | null>;
+  readonly session: Requests.Session;
 }
 
-type Status = "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN";
-
-/** Better Auth answers a request that fails with an APIError as that error. */
-const refused = (status: Status, error: { readonly code: string; readonly message: string }) =>
-  Effect.fail(APIError.from(status, error));
-
 // The passkey plugin's own callbacks run outside Effect, where rejecting refuses the request.
-const rejected = (status: Status, error: { readonly code: string; readonly message: string }) =>
+const signedOut = () =>
   // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth refuses a request by rejecting with APIError.
-  Promise.reject(APIError.from(status, error));
-
-const reservationRefused = {
-  code: Access.reservationRefused,
-  message: "A sign-up needs a school's access code",
-};
-
-// What Better Auth's own `freshSessionMiddleware` answers, which the app one release back knows.
-const signedOut = { code: "UNAUTHORIZED", message: "Unauthorized" };
-
-const notFresh = { code: "SESSION_NOT_FRESH", message: "Session is not fresh" };
+  Promise.reject(APIError.from("UNAUTHORIZED", Requests.signedOut));
 
 const unknownCard = { code: Accounts.unknownCard, message: "No account has this card" };
 
-const invalidEmail = { code: "INVALID_EMAIL", message: "Invalid email" };
+/** The address of an account without one: a random id that isn't the account's, so it says nothing. */
+export const placeholder = () =>
+  createPlaceholderEmail({
+    identifier: generateRandomString(24, "a-z", "0-9"),
+    namespace: "konto",
+  });
 
 /** Better Auth's account for a new account without an address. Its name lives in the notebook. */
 const newUser = () => ({
-  // A random id that isn't the account's, so the address says nothing.
-  email: createPlaceholderEmail({
-    identifier: generateRandomString(24, "a-z", "0-9"),
-    namespace: "konto",
-  }),
+  email: placeholder(),
   name: "",
   emailVerified: false,
 });
@@ -186,14 +167,14 @@ export const registration = (run: Callbacks["run"]): PasskeyOptions["registratio
   resolveUser: ({ ctx }) =>
     signingUp(ctx)
       ? Promise.resolve({ id: "sign-up", name: ctx.query?.name ?? passkeyName })
-      : rejected("UNAUTHORIZED", signedOut),
+      : signedOut(),
   // Runs in the transaction that stores the passkey and makes the session. Better Auth's own, so
   // the admission can't join it: the reservation claims the new account before it commits.
   afterVerification: ({ ctx }) =>
     getSessionFromCtx(ctx).then((session) =>
       session !== null
         ? signingUp(ctx)
-          ? rejected("UNAUTHORIZED", signedOut)
+          ? signedOut()
           : undefined
         : signingUp(ctx) && ctx.body?.createSession === true
           ? ctx.context.internalAdapter.createUser(newUser(), { method: "passkey" }).then((user) =>
@@ -204,7 +185,7 @@ export const registration = (run: Callbacks["run"]): PasskeyOptions["registratio
                 ),
               ).then(() => ({ userId: user.id })),
             )
-          : rejected("UNAUTHORIZED", signedOut),
+          : signedOut(),
     ),
 });
 
@@ -221,7 +202,7 @@ export const plugin = (callbacks: Callbacks) => {
     const adapter = ctx.context.internalAdapter;
     const user = yield* Effect.promise(() => adapter.findUserById(account));
 
-    if (user === null) return yield* refused("UNAUTHORIZED", unknownCard);
+    if (user === null) return yield* Requests.refused("UNAUTHORIZED", unknownCard);
 
     const session = yield* Effect.promise(() => adapter.createSession(account));
 
@@ -261,7 +242,8 @@ export const plugin = (callbacks: Callbacks) => {
           const { login } = ctx.body;
           const reservation = Option.getOrNull(reservationOf(ctx));
 
-          if (reservation === null) return yield* refused("BAD_REQUEST", reservationRefused);
+          if (reservation === null)
+            return yield* Requests.refused("BAD_REQUEST", Requests.reservationRefused);
 
           const accountId = yield* CardLogins.digest(login);
 
@@ -276,7 +258,9 @@ export const plugin = (callbacks: Callbacks) => {
               // found on a shared device with whoever's reservation comes next.
               const known = yield* CardLogins.signingIn(login, (account) =>
                 Effect.flatMap(AccessCodes.madeWith(reservation, account), (made) =>
-                  made ? signIn(ctx, account) : refused("BAD_REQUEST", reservationRefused),
+                  made
+                    ? signIn(ctx, account)
+                    : Requests.refused("BAD_REQUEST", Requests.reservationRefused),
                 ),
               );
 
@@ -285,7 +269,7 @@ export const plugin = (callbacks: Callbacks) => {
               yield* AccessCodes.awaitPublish(reservation);
 
               if (!(yield* AccessCodes.takeUse(reservation))) {
-                return yield* refused("BAD_REQUEST", reservationRefused);
+                return yield* Requests.refused("BAD_REQUEST", Requests.reservationRefused);
               }
 
               const made = yield* create(ctx, accountId);
@@ -313,7 +297,7 @@ export const plugin = (callbacks: Callbacks) => {
         Effect.flatMap(
           CardLogins.signingIn(ctx.body.login, (account) => signIn(ctx, account)),
           Option.match({
-            onNone: () => refused("UNAUTHORIZED", unknownCard),
+            onNone: () => Requests.refused("UNAUTHORIZED", unknownCard),
             onSome: Effect.succeed,
           }),
         ),
@@ -330,7 +314,7 @@ export const plugin = (callbacks: Callbacks) => {
           yield* AccessCodes.releaseSignUp(reservation.value);
         }
 
-        return yield* refused("BAD_REQUEST", invalidEmail);
+        return yield* Requests.refused("BAD_REQUEST", Requests.invalidEmail);
       }),
     ),
   );
@@ -347,7 +331,7 @@ export const plugin = (callbacks: Callbacks) => {
             ? yield* AccessCodes.takeUse(reservation)
             : yield* AccessCodes.usable(reservation);
 
-          if (!allowed) return yield* refused("BAD_REQUEST", reservationRefused);
+          if (!allowed) return yield* Requests.refused("BAD_REQUEST", Requests.reservationRefused);
 
           // The new account's first session, made with the passkey in one transaction.
           return verifying
@@ -355,22 +339,18 @@ export const plugin = (callbacks: Callbacks) => {
             : undefined;
         }
 
-        const headers = ctx.headers;
+        const { account, session, address } = yield* Requests.caller(
+          callbacks.session,
+          ctx.headers,
+        );
 
-        const found =
-          headers === undefined ? null : yield* Effect.promise(() => callbacks.session(headers));
-
-        if (found === null) return yield* refused("UNAUTHORIZED", signedOut);
-
-        if (!(yield* FreshSignIn.isFresh(found.session.userId, found.session.id))) {
-          return yield* refused("FORBIDDEN", notFresh);
-        }
+        yield* Requests.fresh(account, session);
 
         // A new passkey signs nobody in, so a fresh sign-in can't be stretched by registering
         // again. The passkey's name and display name (the passkey patch) are never a placeholder.
         return verifying
           ? { context: { body: { ...ctx.body, createSession: false } } }
-          : Accounts.isPlaceholder(found.user.email)
+          : Accounts.isPlaceholder(address)
             ? { context: { query: { ...ctx.query, name: ctx.query?.name ?? passkeyName } } }
             : undefined;
       }),

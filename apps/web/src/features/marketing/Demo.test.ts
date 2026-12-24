@@ -5,8 +5,8 @@ import { Demo } from "./Demo.ts";
 const run = (state: Demo.State, actions: ReadonlyArray<Demo.Action>) =>
   actions.reduce(Demo.reduce, state);
 
-const pending = (state: Demo.State) =>
-  state.homework.filter((item) => item.pending).map((item) => item.id);
+const waiting = (state: Demo.State) =>
+  state.homework.filter((item) => item.waiting).map((item) => item.id);
 
 describe("Demo", () => {
   it("sends each tick when its own wait is over", () => {
@@ -18,16 +18,16 @@ describe("Demo", () => {
 
     const first = run(ticked, [{ kind: "synced", homework: "hw-en" }]);
 
-    expect(pending(first)).toEqual(["hw-de"]);
+    expect(waiting(first)).toEqual(["hw-de"]);
     expect(first.signal).toBe("waiting");
 
     const second = run(first, [{ kind: "synced", homework: "hw-de" }]);
 
-    expect(pending(second)).toEqual(["hw-de"]);
+    expect(waiting(second)).toEqual(["hw-de"]);
 
     const last = run(second, [{ kind: "synced", homework: "hw-de" }]);
 
-    expect(pending(last)).toEqual([]);
+    expect(waiting(last)).toEqual([]);
     expect(last.signal).toBe("synced");
   });
 

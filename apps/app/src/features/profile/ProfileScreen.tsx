@@ -11,6 +11,7 @@ import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { Links } from "../../ui/Links.ts";
+import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
 import { useShownOnce } from "../../ui/navigation/useShownOnce.ts";
 import { SettingsGroup, SettingsRow, type SettingsRowProps } from "../../ui/SettingsRow.tsx";
 import { Account } from "../account/Account.ts";
@@ -34,7 +35,11 @@ import { Profile } from "./Profile.ts";
 export function ProfileScreen() {
   return Option.match(KeysState.useAccountId(), {
     onNone: () => <HeroScreen title="Profil" />,
-    onSome: (accountId) => <AccountProfile accountId={accountId} />,
+    onSome: (accountId) => (
+      <FirstScreen.Tab>
+        <AccountProfile accountId={accountId} />
+      </FirstScreen.Tab>
+    ),
   });
 }
 
@@ -53,7 +58,6 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
   return (
     <HeroScreen
       title={Option.getOrElse(facts.name, () => "Profil")}
-      underline={Option.isSome(facts.name)}
       subtitle={Option.getOrUndefined(Profile.placement(facts))}
       leading={<Avatar name={facts.name} />}
     >
@@ -65,14 +69,6 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
       ) : null}
       <SettingsGroup title="Notizbuch">
         <NotebookKeyRow accountId={accountId} />
-        <SettingsRow
-          icon="phone"
-          tint="teal"
-          seed={4}
-          title="Geräte"
-          detail="Wo du angemeldet bist, und ein verlorenes Gerät entfernen"
-          onPress={() => router.push("/geraete")}
-        />
         <EntriesRow accountId={accountId} />
       </SettingsGroup>
       <SettingsGroup title="App">
@@ -206,9 +202,9 @@ function DiagnosticsRow({ accountId }: { readonly accountId: string }) {
 }
 
 /**
- * Whether the notebook opens without this device, with the way to Notizbuch-Schlüssel. The check
- * derives the account's keys, so it starts once Profil has been in front rather than beside the
- * first screen, and then keeps its result as the other tabs come and go.
+ * Whether the notebook opens without this device, with the way to "Geräte und Schlüssel". The
+ * check derives the account's keys, so it starts once Profil has been in front rather than beside
+ * the first screen, and then keeps its result as the other tabs come and go.
  */
 function NotebookKeyRow({ accountId }: { readonly accountId: string }) {
   const shown = useShownOnce();
@@ -250,7 +246,7 @@ function KeyRowOf({
 type KeyRow = Pick<SettingsRowProps, "title" | "detail" | "attention" | "pending">;
 
 function keyRow(summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>): KeyRow {
-  const title = "Notizbuch-Schlüssel";
+  const title = "Geräte und Schlüssel";
 
   return AsyncResult.match(summary, {
     onInitial: () => ({ title, detail: "Wird geprüft …", pending: true }),

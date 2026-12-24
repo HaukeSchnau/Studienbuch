@@ -4,9 +4,11 @@
  * A notebook without an epoch gets epoch 0, a key the device makes and boxes to its own account.
  */
 import { CryptoSuite, SealedRow, SpaceKey } from "@stu/e2ee";
+import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { Sync } from "../definition/Sync.ts";
 import { Command } from "../protocol/Command.ts";
@@ -19,6 +21,13 @@ export * as Sealing from "./Sealing.ts";
 
 const encoder = new TextEncoder();
 
+const encodeWritten = Schema.encodeEffect(
+  Schema.Struct({ space: Schema.String, table: Schema.String, id: Schema.String }).pipe(
+    Schema.Array,
+    Schema.fromJsonString,
+  ),
+);
+
 /** Whether the draft's ciphertext would exceed what the server stores (`Sync.TooLarge`). */
 export const tooLarge = (draft: Outbox.Draft) =>
   draft.data !== null &&
@@ -28,65 +37,67 @@ export const tooLarge = (draft: Outbox.Draft) =>
     ) >
     Command.maxSealedBytes;
 
+/** `draft` based on the last of `writers` to write its row, unless a later command is its base. */
+export const after = (draft: Outbox.Draft, writers: Outbox.Writers): Outbox.Draft =>
+  draft.base._tag === "AfterMutation"
+    ? draft
+    : Option.match(writers.last(draft.space, draft.id), {
+        onNone: () => draft,
+        onSome: (mutationId) => ({ ...draft, base: Command.AfterMutation.make({ mutationId }) }),
+      });
+
 /**
- * The rows a run wrote, as drafts. `writer` names the waiting command that last wrote a row, so a
- * batch can write one row twice before the server confirmed the first. A row the device can't
- * read refuses the command as `Refusal.Unreadable`, and one whose id a live row of another
- * encrypted table holds in the device's view as `Refusal.IdTaken`.
+ * The rows a run wrote, as drafts. `writers` holds the waiting commands before it, so a batch can
+ * write one row twice before the server confirmed the first. A row the device can't read refuses
+ * the command as `Refusal.Unreadable`, and one whose id a live row of another encrypted table holds
+ * in the device's view as `Refusal.IdTaken`.
  */
-export const drafts = Effect.fnUntraced(function* <E, R>(
+export const drafts = Effect.fnUntraced(function* (
   definition: Sync.Definition,
   written: ReadonlyArray<Tx.Written>,
-  writer: (space: string, id: string) => Effect.Effect<Option.Option<number>, E, R>,
+  writers: Outbox.Writers,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const result: Array<Outbox.Draft> = [];
+
+  if (written.length === 0) return [];
 
   const sealedTables = definition.tables.flatMap((table) =>
     table.class === "encrypted" ? [table.name] : [],
   );
 
-  for (const row of written) {
-    const [pending] = yield* sql<{ readonly data: string | null }>`
-      select data from pending_row where space = ${row.space} and tbl = ${row.table} and id = ${row.id}
-    `;
+  // One statement for all rows, since on the web each is a message to SQLite's worker. Only
+  // encrypted tables share the server's ids, and naming them makes `heldBy` a key lookup each. The
+  // table the last pull opened here counts too, as a newer app's table this build lacks.
+  const found = yield* sql<{
+    readonly data: string | null;
+    readonly version: number | null;
+    readonly tbl: string | null;
+    readonly heldBy: string | null;
+  }>`
+    select pending.data, sealed.version, sealed.tbl, (
+      select other.tbl from sync_row_view as other
+      where other.space = row.value ->> '$.space' and other.id = row.value ->> '$.id'
+        and other.tbl in (${sql.csv(sealedTables.map((table) => sql`${table}`))}, sealed.tbl)
+        and other.tbl <> row.value ->> '$.table'
+      limit 1
+    ) as "heldBy"
+    from json_each(${yield* Effect.orDie(encodeWritten(written))}) as row
+    left join pending_row as pending on pending.space = row.value ->> '$.space'
+      and pending.tbl = row.value ->> '$.table' and pending.id = row.value ->> '$.id'
+    left join sync_sealed_row as sealed on sealed.space = row.value ->> '$.space'
+      and sealed.id = row.value ->> '$.id'
+    order by row.key
+  `;
 
-    const [stored] = yield* sql<{ readonly version: number; readonly tbl: string | null }>`
-      select version, tbl from sync_sealed_row where space = ${row.space} and id = ${row.id}
-    `;
+  const result: Array<Outbox.Draft> = [];
 
-    if (stored !== undefined && stored.tbl === null) {
-      return yield* Refusal.Unreadable.make({ space: row.space, id: row.id });
-    }
+  for (const [{ space, table, id }, { data, version, tbl, heldBy }] of Arr.zip(written, found)) {
+    if (version !== null && tbl === null) return yield* Refusal.Unreadable.make({ space, id });
 
-    // Only encrypted tables share the server's ids, and naming them makes this a key lookup each.
-    // The table the last pull opened here counts too, as a newer app's table this build lacks.
-    const others = sealedTables.concat(stored?.tbl ?? []).filter((table) => table !== row.table);
+    if (heldBy !== null) return yield* Refusal.IdTaken.make({ space, id, table, heldBy });
 
-    const [taken] =
-      others.length === 0
-        ? []
-        : yield* sql<{ readonly tbl: string }>`
-            select tbl from sync_row_view
-            where space = ${row.space} and ${sql.in("tbl", others)} and id = ${row.id}
-            limit 1
-          `;
-
-    if (taken !== undefined) {
-      const { space, table, id } = row;
-
-      return yield* Refusal.IdTaken.make({ space, id, table, heldBy: taken.tbl });
-    }
-
-    const earlier = yield* writer(row.space, row.id);
-
-    const base = Option.isSome(earlier)
-      ? Command.AfterMutation.make({ mutationId: earlier.value })
-      : stored === undefined
-        ? Command.Absent.make({})
-        : Command.AtVersion.make({ version: stored.version });
-
-    result.push({ ...row, data: pending?.data ?? null, base });
+    const base = version === null ? Command.Absent.make({}) : Command.AtVersion.make({ version });
+    result.push(after({ space, table, id, data, base }, writers));
   }
 
   return result;
@@ -126,18 +137,13 @@ export const seal = Effect.fnUntraced(function* (
       select key_epoch from sync_space where id = ${draft.space}
     `;
 
-    const [held] = yield* sql<{ readonly newest: number | null }>`
-      select max(key_epoch) as newest from sync_space_key
-      where space = ${draft.space} and made_here = 0
-    `;
-
     const epoch = space?.key_epoch ?? 0;
     const opened = space !== undefined && space.key_epoch !== null;
 
     // A renewal opened a newer epoch than the server lists. Whoever holds an older one, as a lost
     // phone does, could read what goes out under it, so nothing does until it lists the newest.
     // Every delivered key counts, current or not: a server can't lower the floor by hiding a box.
-    if ((held?.newest ?? 0) > epoch) return "old-epoch" satisfies Blocked;
+    if ((yield* Keyring.takenBack).has(draft.space)) return "old-epoch" satisfies Blocked;
 
     const stored = opened
       ? yield* Keyring.currentKey(draft.space, epoch)

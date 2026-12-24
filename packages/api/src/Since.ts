@@ -86,6 +86,11 @@ export const errors = {
     "Dev.SignedOut": { pr: 420, oldClients: "Never sent: they don't call `Dev.deleteSchool`." },
     "Dev.UnknownSchool": { pr: 420, oldClients: "Never sent: they don't call `Dev.deleteSchool`." },
   },
+  "Dev.lastMail": {
+    "Dev.Unavailable": { pr: 465, oldClients: "Never sent: they don't call `Dev.lastMail`." },
+    "Dev.SignedOut": { pr: 465, oldClients: "Never sent: they don't call `Dev.lastMail`." },
+    "Dev.NoMail": { pr: 465, oldClients: "Never sent: they don't call `Dev.lastMail`." },
+  },
   "Demo.signIn": {
     "Demo.Unavailable": "audited",
     "Demo.NotSeeded": "audited",
@@ -137,6 +142,9 @@ export const errors = {
   },
   "Keys.ownSeal": { "Keys.SignedOut": "audited" },
   "Access.redeem": { "Access.CodeUnavailable": "audited", "Access.RateLimited": "audited" },
+  "Crash.report": {
+    "Crash.RateLimited": { pr: 475, oldClients: "Never sent: they don't call `Crash.report`." },
+  },
   "AccountDeletion.delete": {
     "AccountDeletion.SignedOut": "audited",
     "AccountDeletion.NotFresh": "audited",
@@ -144,6 +152,8 @@ export const errors = {
   },
   "AccountDeletion.deleted": { "AccountDeletion.Unavailable": "audited" },
   "AccountDeletion.endedBy": { "AccountDeletion.Unavailable": "audited" },
+  // No app before this question asks it.
+  "AccountDeletion.whyEnded": { "AccountDeletion.Unavailable": "audited" },
   "Devices.list": { "Devices.SignedOut": "audited" },
   "Devices.remove": {
     "Devices.SignedOut": "audited",
@@ -269,6 +279,7 @@ export const answers = {
   },
   "Access.redeem.kind": { student: "audited" },
   "AccountDeletion.endedBy": { accountDeleted: "audited", deviceRemoved: "audited" },
+  "AccountDeletion.whyEnded.ending": { accountDeleted: "audited", deviceRemoved: "audited" },
 } as const satisfies {
   readonly [Key in AnswerPositions["key"]]: {
     readonly [Name in Extract<AnswerPositions, { readonly key: Key }>["members"]]: Member;

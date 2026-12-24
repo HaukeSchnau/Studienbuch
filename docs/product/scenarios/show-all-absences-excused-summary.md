@@ -1,7 +1,7 @@
 # Celebrate a fully excused absence history
 
 Status: accepted
-Platforms: Android, iOS
+Platforms: Android, iOS, Web
 Confidence: established
 
 ## Rule
@@ -18,11 +18,11 @@ And the complete absence history remains available
 
 ## Evidence contract
 
-| Outcome                            | Executable evidence                                                      |
-| ---------------------------------- | ------------------------------------------------------------------------ |
-| Fully excused history is explicit  | `absence-summary` shows `Super! All deine Fehlzeiten sind entschuldigt!` |
-| No outstanding warning is shown    | `outstanding-absence-warning` is hidden                                  |
-| Existing history remains reachable | `view-all-absences-button` is visible and enabled                        |
+| Outcome                            | Executable evidence                                        |
+| ---------------------------------- | ---------------------------------------------------------- |
+| Fully excused history is explicit  | The dashboard says `Alles entschuldigt`                    |
+| Nothing counts as open             | The title reads `Fehlzeiten` without a number              |
+| Existing history remains reachable | The title opens the absences, which stand under `Erledigt` |
 
 ## State
 

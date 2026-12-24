@@ -26,8 +26,8 @@ const summer = term("2026-2", "2027-02-01", "2027-07-31", "2. Halbjahr 2026/27")
 const books = AbsenceBook.terms({
   terms: [summer, winter],
   enrollments: [
-    { termId: winter.id, courseIds: ["ma-1", "de-1", "ku-1"] },
-    { termId: summer.id, courseIds: ["ma-1"] },
+    { termId: winter.id, courseIds: ["ma-1", "de-1", "ku-1"], gradeLevel: 12 },
+    { termId: summer.id, courseIds: ["ma-1"], gradeLevel: 12 },
   ],
   courses: new Map([
     ["ma-1", "Mathematik"],
@@ -35,6 +35,9 @@ const books = AbsenceBook.terms({
     ["ku-1", "Kunst"],
     ["bi-1", "Biologie"],
   ]),
+  ofAge: false,
+  codes: new Map(),
+  school: {},
   absences: [
     {
       id: "a",
@@ -59,7 +62,15 @@ const lesson = (day: string, course: string): Timetable.Timed => ({
   status: "Regular",
 });
 
-/** Monday's and Tuesday's lessons, with Biologie, which Lena didn't choose. */
+const klausur: Timetable.Written = {
+  courseId: Course.Id.make("ma-1"),
+  date: date("2026-11-17"),
+  start: 0,
+  end: 1,
+  kind: "Klausur Sek2",
+};
+
+/** Monday's and Tuesday's lessons, with Biologie, which Lena didn't choose, and Tuesday's Klausur. */
 const plan: Timetable.Plan<Timetable.Timed> = {
   lessons: [
     lesson("2026-11-16", "ma-1"),
@@ -67,7 +78,7 @@ const plan: Timetable.Plan<Timetable.Timed> = {
     lesson("2026-11-16", "de-1"),
     lesson("2026-11-16", "bi-1"),
     lesson("2026-11-17", "ku-1"),
-    lesson("2026-11-17", "ma-1"),
+    { ...lesson("2026-11-17", "ma-1"), exam: klausur },
   ],
   closures: [],
   coveredUntil: date("2026-11-20"),
@@ -188,7 +199,20 @@ describe("AbsenceInput.offered and decode", () => {
     const term = book(winter.id);
     const courses = AbsenceInput.offered(plan, term, values, touched, names);
 
+    const exam = ({ courseId, date: on }: Absence.MissedExam) =>
+      `${courseId} ${CivilTime.format(on)}`;
+
     return {
+      exams: courses.flatMap((course) =>
+        course.exams.map(
+          (each) =>
+            `${each.name}${each.day === undefined ? "" : `, ${each.day}`} ${String(each.picked)}`,
+        ),
+      ),
+      notes: Option.map(AbsenceInput.decode(values, days, term, courses), (valid) => ({
+        exams: valid.exams.map(exam),
+        partDays: valid.partDays.map(CivilTime.format),
+      })),
       courses: courses.map(
         (course) =>
           `${course.subject} ${String(course.lessons)}${course.recorded ? " recorded" : ""}${course.picked ? " picked" : ""}`,
@@ -203,7 +227,7 @@ describe("AbsenceInput.offered and decode", () => {
   };
 
   it("offers the chosen courses with lessons on the days, all picked, by name", () => {
-    expect(sheet("2026-11-17", { reason: "krank" })).toEqual({
+    expect(sheet("2026-11-17", { reason: "krank" })).toMatchObject({
       courses: ["Kunst 1 picked", "Mathematik 1 picked"],
       valid: Option.some({ termId: "2026-1", courses: ["ku-1 2026-11-17", "ma-1 2026-11-17"] }),
     });
@@ -234,6 +258,31 @@ describe("AbsenceInput.offered and decode", () => {
     );
     expect(sheet("2026-11-16", { reason: "krank" }).valid).toEqual(
       Option.some({ termId: "2026-1", courses: ["de-1 2026-11-16"] }),
+    );
+  });
+
+  it("counts a missed course's exam as the student's until they say otherwise", () => {
+    const note = { reason: "krank" };
+
+    expect(sheet("2026-11-17", note)).toMatchObject({
+      exams: ["Klausur true"],
+      notes: Option.some({ exams: ["ma-1 2026-11-17"], partDays: [] }),
+    });
+    // Several days say which one it was on.
+    expect(sheet("2026-11-16 2026-11-17", note).exams).toEqual(["Klausur, Di, 17. November true"]);
+    expect(sheet("2026-11-17", { ...note, notWritten: ["ma-1 2026-11-17"] })).toMatchObject({
+      exams: ["Klausur false"],
+      notes: Option.some({ exams: [], partDays: [] }),
+    });
+  });
+
+  it("notes the days on which the student was at another lesson, and no exam of a course they were in", () => {
+    expect(sheet("2026-11-17", { reason: "krank", skipped: ["ma-1"] }).notes).toEqual(
+      Option.some({ exams: [], partDays: ["2026-11-17"] }),
+    );
+    // Monday's Mathematik is in another absence, so with Deutsch the whole day is missed.
+    expect(sheet("2026-11-16 2026-11-17", { reason: "krank", skipped: ["ku-1"] }).notes).toEqual(
+      Option.some({ exams: ["ma-1 2026-11-17"], partDays: ["2026-11-17"] }),
     );
   });
 });

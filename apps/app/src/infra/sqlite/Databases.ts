@@ -37,6 +37,11 @@ export type Open = (
   Keychain.Store
 >;
 
+/** Whether this device keeps a database at `location`, without making one: its key is there. */
+export type Holds = (
+  location: Location,
+) => Effect.Effect<boolean, Keychain.Unavailable, Keychain.Store>;
+
 /** The platform refused to delete a database's files. */
 export class RemoveFailed extends Schema.TaggedError<
   RemoveFailed,

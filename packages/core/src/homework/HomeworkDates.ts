@@ -43,8 +43,8 @@ export const isDimmed = (homework: Listed, today: CivilTime.PlainDate): boolean 
   homework.doneOn !== undefined || CivilDate.order(CivilDate.addDays(homework.dueOn, 7), today) < 0;
 
 /**
- * Open, or done until 7 days after the later of its due date and the day it was ticked, so a card
- * ticked by mistake stays in reach to undo, however late it was ticked (D72).
+ * Open, or done until 7 days after the later of its due date and the day it was ticked, so a
+ * homework ticked by mistake stays in reach on its lesson's sheet, however late it was ticked.
  */
 export const isInReach = (homework: Listed, today: CivilTime.PlainDate): boolean =>
   inReachOn(today)(homework);

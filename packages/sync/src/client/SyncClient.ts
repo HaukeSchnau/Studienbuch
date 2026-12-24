@@ -11,6 +11,7 @@
  */
 import type { E2ee, SpaceKey } from "@stu/e2ee";
 import { AccountKey, CryptoSuite, SealedRow } from "@stu/e2ee";
+import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -81,6 +82,49 @@ export type MutateError<E> =
   | Refusal.Unreadable
   | Refusal.IdTaken;
 
+/** One command of a `mutateAll`, made by {@link call}. */
+export interface Call<out E extends { readonly _tag: string }> {
+  readonly bind: Effect.Effect<Bound<E>, Refusal.InvalidArgs>;
+}
+
+/** What a call's mutator refuses with. Over a union, as a list of several mutators', every one's. */
+export type CallError<C> = C extends Call<infer E> ? E : never;
+
+/** A command bound to its arguments, which are here as the outbox stores them. */
+interface Bound<out E> {
+  readonly mutator: Sync.AnyMutator;
+  readonly version: number;
+  readonly args: Schema.Json;
+  readonly spaces: ReadonlyArray<string>;
+  readonly run: Effect.Effect<void, E | Tx.Error, Tx.Service>;
+}
+
+/** A command for `mutateAll`: `mutator` with its arguments, as `mutate` takes them. */
+export const call = <
+  Args,
+  E extends { readonly _tag: string },
+  Writes extends ReadonlyArray<Sync.Any>,
+>(
+  mutator: Sync.Mutator<string, Args, E, Writes>,
+  args: Args,
+): Call<E> => ({
+  bind: Schema.encodeEffect(mutator.args)(args).pipe(
+    // Replays and the server run the command on its stored arguments, so this first run does too.
+    Effect.flatMap((encoded) =>
+      Effect.map(Schema.decodeEffect(mutator.args)(encoded), (decoded) => ({
+        mutator,
+        version: mutator.version,
+        args: encoded,
+        spaces: mutator.spaces(decoded),
+        run: mutator.run(decoded),
+      })),
+    ),
+    Effect.mapError(() =>
+      Refusal.InvalidArgs.make({ mutator: mutator.name, version: mutator.version }),
+    ),
+  ),
+});
+
 export interface Status {
   /** Whether the engine has a connection to the server. */
   readonly connection: "offline" | "connecting" | "online";
@@ -117,6 +161,14 @@ export interface Interface {
     mutator: Sync.Mutator<string, Args, E, Writes>,
     args: Args,
   ) => Effect.Effect<Mutation, MutateError<E>>;
+  /**
+   * Queues several commands in one local transaction, in order: all of them, or none when one fails
+   * or the app stops first. The screens read again once. From then on each command settles or is
+   * refused on its own. Every other read and write of the database waits until the call committed.
+   */
+  readonly mutateAll: <C extends Call<{ readonly _tag: string }>>(
+    calls: ReadonlyArray<C>,
+  ) => Effect.Effect<ReadonlyArray<Mutation>, MutateError<CallError<C>>>;
   /**
    * Runs a refused command again from its stored arguments and drops the refusal, in one
    * transaction. `None` when the refusal is gone already, as after a second tap. When the run
@@ -176,11 +228,13 @@ export interface Interface {
     keys: AccountKey.Keys,
     record: AccountKey.Record,
   ) => Effect.Effect<Option.Option<Keyring.Renewal>, SqlError.SqlError>;
-  /** `renewal`'s boxes, for an app that doesn't send the basis yet. */
-  readonly rekey: (
-    keys: AccountKey.Keys,
-    record: AccountKey.Record,
-  ) => Effect.Effect<Option.Option<ReadonlyArray<SpaceKey.KeyBox>>, SqlError.SqlError>;
+  /**
+   * Whether every space arrived whole. After a restore of the server, one waits for its snapshot,
+   * and its keys don't count until then.
+   */
+  readonly arrived: Effect.Effect<boolean, SqlError.SqlError>;
+  /** Whether a row arrived that the device can't open, for lack of the space's current key. */
+  readonly unopened: Effect.Effect<boolean, SqlError.SqlError>;
   /**
    * After the server took a renewal to `keys`, keeps the epoch keys of its `boxes`, so nothing new
    * seals under an older epoch before the boxes come back in a pull (`Keyring.opened`).
@@ -197,6 +251,12 @@ export interface Interface {
   readonly keep: (
     operations: ReadonlyArray<Keyring.KeptOperation>,
   ) => Effect.Effect<void, SqlError.SqlError>;
+  /**
+   * Keeps the renewals the server hands out with the device's own seal, once per generation and
+   * engine: a device that unlocked after a renewal, or renewed on an older build, has none yet. No
+   * answer changes nothing, and the next call asks again.
+   */
+  readonly keepServed: Effect.Effect<void, SqlError.SqlError>;
   /** The kept renewals that made generations above `newest`, the server's newest, oldest first. */
   readonly toResend: (
     newest: number,
@@ -445,64 +505,64 @@ export const make = Effect.fnUntraced(function* (
   const waiterKey = (clientId: string, mutationId: number) => `${mutationId} ${clientId}`;
 
   /**
-   * Runs one command on the device's rows and queues it, inside the caller's transaction. The
-   * declared spaces must be valid ids the device knows, the mutator must succeed, and the
-   * account's role must allow each row it wrote (`Sync.mayWrite`), as the server checks.
+   * Runs the commands in order on the device's rows and queues them, inside the caller's
+   * transaction. Each one's declared spaces must be valid ids the device knows, its mutator must
+   * succeed, and the account's role must allow each row it wrote (`Sync.mayWrite`), as the server
+   * checks. What they share is read once, so the time per command doesn't grow with their number.
    */
-  const queue = Effect.fnUntraced(function* <E>(
-    mutator: Sync.AnyMutator,
-    version: number,
-    args: Schema.Json,
-    invocation: {
-      readonly spaces: ReadonlyArray<string>;
-      readonly run: Effect.Effect<void, E | Tx.Error, Tx.Service>;
-    },
-  ) {
-    if (!invocation.spaces.every(isId)) {
-      return yield* Refusal.InvalidArgs.make({ mutator: mutator.name, version });
-    }
-
+  const queue = Effect.fnUntraced(function* <E>(commands: Arr.NonEmptyReadonlyArray<Bound<E>>) {
     const at = yield* Clock.currentTimeMillis;
-    const entry = { name: mutator.name, version, args, at, mode: mutator.mode };
-    const next = (yield* Outbox.meta).lastMutationId + 1;
+    const { lastMutationId } = yield* Outbox.meta;
+    const spaces = yield* knownSpaces([...new Set(commands.flatMap((each) => each.spaces))]);
+    /** The commands of this call that ran so far. */
+    const writers = Outbox.noWriters();
+    const tables = new Set<string>([keys.outbox]);
 
-    // The server checks a command's bounds before anything else. A readable command's bounds
-    // cover its arguments. A sealed command's cover the rows its run writes, so they wait for it.
-    if (entry.mode === "Mutate") {
-      yield* withinBounds(Outbox.asMutate({ ...entry, mutationId: next }));
-    }
+    const run = Effect.fnUntraced(function* (command: Bound<E>, index: number) {
+      const { mutator, version, args } = command;
 
-    const spaces = yield* knownSpaces(invocation.spaces);
-
-    for (const space of invocation.spaces) {
-      if (!spaces.has(space)) return yield* Refusal.NotMember.make({ space });
-    }
-
-    const { tx, written } = yield* SqliteTx.tracked({ actor, writes: mutator.writes });
-    yield* Effect.provideService(invocation.run, Tx.Service, tx);
-    const rows = written();
-
-    for (const row of rows) {
-      const space = spaces.get(row.space);
-
-      if (space === undefined) {
-        return yield* Effect.die(`${mutator.name} wrote ${row.space}, which it doesn't declare`);
+      if (!command.spaces.every(isId)) {
+        return yield* Refusal.InvalidArgs.make({ mutator: mutator.name, version });
       }
 
-      if (!Sync.mayWrite(definition, space.role, space.kind, row.table)) {
-        return yield* Refusal.NotAllowed.make({ space: row.space });
+      const mutationId = lastMutationId + index + 1;
+      const entry = { name: mutator.name, version, args, at, mode: mutator.mode };
+
+      // The server checks a command's bounds before anything else. A readable command's bounds
+      // cover its arguments. A sealed command's cover the rows its run writes, so they wait for it.
+      if (entry.mode === "Mutate") yield* withinBounds(Outbox.asMutate({ ...entry, mutationId }));
+
+      for (const space of command.spaces) {
+        if (!spaces.has(space)) return yield* Refusal.NotMember.make({ space });
       }
-    }
 
-    // A sealed command keeps its rows as drafts for the push, which seals them. The server checks
-    // the bounds on their number and ids first and the size of each sealed row later.
-    const writes =
-      entry.mode === "Seal" ? yield* Sealing.drafts(definition, rows, Outbox.lastWriter) : null;
+      const { tx, written } = yield* SqliteTx.tracked({ actor, writes: mutator.writes });
+      yield* Effect.provideService(command.run, Tx.Service, tx);
+      const rows = written();
 
-    if (writes !== null) {
+      for (const row of rows) {
+        const space = command.spaces.includes(row.space) ? spaces.get(row.space) : undefined;
+
+        if (space === undefined) {
+          return yield* Effect.die(`${mutator.name} wrote ${row.space}, which it doesn't declare`);
+        }
+
+        if (!Sync.mayWrite(definition, space.role, space.kind, row.table)) {
+          return yield* Refusal.NotAllowed.make({ space: row.space });
+        }
+
+        tables.add(row.table);
+      }
+
+      if (entry.mode === "Mutate") return { ...entry, writes: null };
+
+      // A sealed command keeps its rows as drafts for the push, which seals them. The server checks
+      // the bounds on their number and ids first and the size of each sealed row later.
+      const writes = yield* Sealing.drafts(definition, rows, writers);
+
       yield* withinBounds(
         Command.Seal.make({
-          mutationId: next,
+          mutationId,
           at: DateTime.makeUnsafe(at),
           writes: writes.map(({ space, id, base }) => ({ space, id, base, envelope, ct: null })),
           boxes: [],
@@ -515,22 +575,36 @@ export const make = Effect.fnUntraced(function* (
       if (large !== undefined) {
         return yield* Refusal.TooLarge.make({ space: large.space, id: large.id });
       }
-    }
 
-    const { clientId, mutationId } = yield* Outbox.append({
-      ...entry,
-      writes,
-      failure: null,
-      sealed: null,
+      writers.wrote(mutationId, writes);
+
+      return { ...entry, writes };
     });
 
-    const deferred = yield* Deferred.make<void, Rejected>();
-    waiters.set(waiterKey(clientId, mutationId), { mutationId, deferred });
+    const ran = yield* Effect.forEach(commands, run, { concurrency: 1 });
 
-    return {
-      mutation: { mutationId, confirmed: Deferred.await(deferred) } satisfies Mutation,
-      tables: [...new Set(rows.map((row) => row.table)), keys.outbox],
-    };
+    // A row the call wrote first may follow an earlier command that still waits. One search of the
+    // outbox finds those for the whole call, before the call's own commands are in it.
+    const earlier = yield* Outbox.writers(ran.flatMap((each) => each.writes ?? []));
+
+    const entries = ran.map((each) => ({
+      ...each,
+      writes: each.writes?.map((draft) => Sealing.after(draft, earlier)) ?? null,
+      failure: null,
+      sealed: null,
+    }));
+
+    const { clientId, first } = yield* Outbox.append(entries);
+
+    const mutations = Arr.map(commands, (_, index): Mutation => {
+      const mutationId = first + index;
+      const deferred = Deferred.makeUnsafe<void, Rejected>();
+      waiters.set(waiterKey(clientId, mutationId), { mutationId, deferred });
+
+      return { mutationId, confirmed: Deferred.await(deferred) };
+    });
+
+    return { mutations, tables };
   });
 
   /**
@@ -748,6 +822,10 @@ export const make = Effect.fnUntraced(function* (
       const keys = yield* withSuite(keyring.renewed(fetched.value));
 
       if (Option.isNone(keys) || keys.value.generation < generation) return false;
+
+      // Before the key: a device that stops in between asks for its seal again only while it is
+      // behind.
+      yield* Keyring.keep(fetched.value.kept, yield* Clock.currentTimeMillis);
       yield* unlock(keys.value, fetched.value.records);
 
       return true;
@@ -760,6 +838,30 @@ export const make = Effect.fnUntraced(function* (
       "E2ee.Untrusted": () =>
         Effect.as(Effect.logWarning("The renewed root key doesn't chain from the pin"), false),
     }),
+  );
+
+  // The newest generation whose renewals this engine got from the server.
+  let servedTo = 0;
+
+  const keepServed = Effect.gen(function* () {
+    const own = yield* keyring.generation;
+
+    if (Option.isNone(own) || own.value <= servedTo || options.ownSeal === undefined) return;
+    const fetched = yield* options.ownSeal;
+    const held = yield* withSuite(keyring.account);
+
+    if (Option.isNone(fetched) || Option.isNone(held)) return;
+
+    // The server may have been restored and renewed by another device since the caller looked.
+    const { keys } = held.value;
+    const served = fetched.value.records.find((record) => record.generation === keys.generation);
+
+    if (served === undefined || !AccountKey.matches(keys, served)) return;
+    yield* Keyring.keep(fetched.value.kept, yield* Clock.currentTimeMillis);
+    servedTo = own.value;
+  }).pipe(
+    Effect.withSpan("SyncClient.keepServed"),
+    Effect.provideService(SqlClient.SqlClient, sql),
   );
 
   /**
@@ -862,6 +964,7 @@ export const make = Effect.fnUntraced(function* (
   }
 
   yield* retryBoxes;
+  yield* Keyring.forgetExpired(yield* Clock.currentTimeMillis);
 
   const rounds = yield* Semaphore.make(1);
 
@@ -875,32 +978,38 @@ export const make = Effect.fnUntraced(function* (
         ),
     );
 
+  /** A call's command, whose mutator must be the definition's. */
+  const bound = <E extends { readonly _tag: string }>({ bind }: Call<E>) =>
+    Effect.tap(bind, ({ mutator }) =>
+      definition.byName.mutators[mutator.mode].get(mutator.name) === mutator
+        ? Effect.void
+        : Effect.die(`${mutator.name} isn't a mutator of the engine's definition`),
+    );
+
   const mutate = Effect.fn("SyncClient.mutate")(function* <
     Args,
     E extends { readonly _tag: string },
     Writes extends ReadonlyArray<Sync.Any>,
   >(mutator: Sync.Mutator<string, Args, E, Writes>, args: Args) {
-    if (definition.byName.mutators[mutator.mode].get(mutator.name) !== mutator) {
-      return yield* Effect.die(`${mutator.name} isn't a mutator of the engine's definition`);
-    }
-
-    const invalid = () =>
-      Refusal.InvalidArgs.make({ mutator: mutator.name, version: mutator.version });
-
-    const encoded = yield* Effect.mapError(Schema.encodeEffect(mutator.args)(args), invalid);
-    // Replays and the server run the command on its stored arguments, so this first run does too.
-    const decoded = yield* Effect.mapError(Schema.decodeEffect(mutator.args)(encoded), invalid);
-
-    const { mutation } = yield* commit(
-      queue(mutator, mutator.version, encoded, {
-        spaces: mutator.spaces(decoded),
-        run: mutator.run(decoded),
-      }),
-    );
-
+    const { mutations } = yield* commit(queue([yield* bound(call(mutator, args))]));
     yield* PubSub.publish(writes, undefined);
 
-    return mutation;
+    return Arr.headNonEmpty(mutations);
+  });
+
+  const mutateAll = Effect.fn("SyncClient.mutateAll")(function* <
+    C extends Call<{ readonly _tag: string }>,
+  >(calls: ReadonlyArray<C>) {
+    // A call is a `Call` of its own error, which TypeScript doesn't follow through `infer`.
+    // oxlint-disable-next-line anti-slop/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- see above
+    const typed = calls as unknown as ReadonlyArray<Call<CallError<C>>>;
+    const commands = yield* Effect.forEach(typed, bound, { concurrency: 1 });
+
+    if (!Arr.isReadonlyArrayNonEmpty(commands)) return [];
+    const { mutations } = yield* commit(queue(commands));
+    yield* PubSub.publish(writes, undefined);
+
+    return mutations;
   });
 
   const redo: Interface["redo"] = (rejected) =>
@@ -918,10 +1027,10 @@ export const make = Effect.fnUntraced(function* (
           Refusal.InvalidArgs.make({ mutator: name, version }),
         );
 
-        const queued = yield* queue(mutator, version, args, invocation);
+        const queued = yield* queue([{ mutator, version, args, ...invocation }]);
 
         return {
-          mutation: Option.some(queued.mutation),
+          mutation: Option.some(Arr.headNonEmpty(queued.mutations)),
           tables: [...queued.tables, keys.refusals],
         };
       }),
@@ -962,6 +1071,7 @@ export const make = Effect.fnUntraced(function* (
 
   return Service.of({
     mutate,
+    mutateAll,
     redo,
     dismiss,
     replicate,
@@ -969,11 +1079,11 @@ export const make = Effect.fnUntraced(function* (
     accountKeys,
     renewTo,
     renewal,
-    rekey: (keys, record) =>
-      Effect.map(
-        renewal(keys, record),
-        Option.map((each) => each.boxes),
-      ),
+    arrived: Effect.map(
+      Effect.provideService(Rebase.awaitingSnapshot, SqlClient.SqlClient, sql),
+      (waiting) => waiting.size === 0,
+    ),
+    unopened: Effect.provideService(Keyring.unopened, SqlClient.SqlClient, sql),
     opened: (boxes, keys, record) =>
       commit(
         Keyring.opened(boxes, { keys, record }).pipe(
@@ -985,8 +1095,13 @@ export const make = Effect.fnUntraced(function* (
       Effect.flatMap(Clock.currentTimeMillis, (now) => Keyring.keep(operations, now)).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       ),
+    keepServed,
     toResend: (newest) =>
-      Keyring.toResend(newest).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      Clock.currentTimeMillis.pipe(
+        Effect.flatMap(Keyring.forgetExpired),
+        Effect.andThen(Keyring.toResend(newest)),
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ),
     reviewed: (record) =>
       commit(Rejoin.name(record).pipe(Effect.as({ tables: [DeviceSchema.keys.rejoin] }))).pipe(
         Effect.asVoid,

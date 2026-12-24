@@ -6,11 +6,15 @@ import {
   CourseHistory,
   Enrollment,
   Notebook,
+  NotebookProfile,
+  School,
+  type Signature,
   Studienbuch,
   Subject,
   Term,
-  type Timetable,
+  Timetable,
 } from "@stu/core";
+import type { MissedExam } from "@stu/domain-ui/absence/MissedExamSheet";
 import type { Pickable } from "@stu/domain-ui/calendar/Pickable";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import { DeviceDatabase, DeviceSchema, type Outbox, SyncClient, SyncQuery } from "@stu/sync/client";
@@ -21,7 +25,7 @@ import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
@@ -30,7 +34,7 @@ import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { TimetableState } from "../timetable/TimetableState.ts";
-import type { AbsenceBook } from "./AbsenceBook.ts";
+import { AbsenceBook } from "./AbsenceBook.ts";
 import { AbsenceInput } from "./AbsenceInput.ts";
 
 // The notebook's absences as atoms for the Fehlzeiten screens and the Übersicht's card, on the
@@ -51,10 +55,13 @@ export interface Reading extends AbsenceBook.Source {
   readonly refusals: ReadonlyArray<Outbox.Rejected>;
   /** The notebook's copies of its Kurswahlen, which `shown` falls back to. */
   readonly kept: ReadonlyArray<CourseHistory.Kept>;
+  readonly looks: AbsenceBook.Desk["looks"];
 }
 
 const decode = {
   notebook: DeviceSchema.decodeView(Notebook.Row),
+  profile: DeviceSchema.decodeView(NotebookProfile.Row),
+  school: DeviceSchema.decodeView(School.Row),
   course: DeviceSchema.decodeView(Course.Row),
   subject: DeviceSchema.decodeView(Subject.Row),
   term: DeviceSchema.decodeView(Term.Row),
@@ -114,6 +121,10 @@ const read = Effect.gen(function* () {
     .filter((row) => row.space === notebook.id)
     .flatMap((row) => row.enrollments);
 
+  const profiles = yield* Effect.flatMap(db.select().from(Device.NotebookProfile), decode.profile);
+
+  const [school] = inSchool(yield* Effect.flatMap(db.select().from(Device.School), decode.school));
+
   const refusals = (yield* SyncClient.refusals.run()).filter(Studienbuch.shownIn("absences"));
 
   return Option.some<Reading>({
@@ -122,6 +133,9 @@ const read = Effect.gen(function* () {
     enrollments,
     kept,
     absences,
+    // A minor until the student says otherwise, as the onboarding's answer starts.
+    ofAge: profiles.find((row) => row.space === notebook.id)?.adult ?? false,
+    school: school ?? {},
     refusals,
     courses: new Map(
       courses.map((course) => [
@@ -129,6 +143,23 @@ const read = Effect.gen(function* () {
         SubjectMark.named(course.name, Option.fromNullishOr(subjects.get(course.subjectId ?? "")))
           .subject,
       ]),
+    ),
+    codes: new Map(courses.map((course) => [course.id, course.name])),
+    looks: new Map(
+      courses.map((course) => {
+        const subject = Option.fromNullishOr(subjects.get(course.subjectId ?? ""));
+
+        return [
+          course.id,
+          {
+            mark: SubjectMark.named(course.name, subject).mark,
+            brief: Option.match(subject, {
+              onNone: () => course.name,
+              onSome: SubjectMark.short,
+            }),
+          },
+        ];
+      }),
     ),
   });
 });
@@ -140,11 +171,13 @@ const read = Effect.gen(function* () {
 const query = SyncQuery.read({
   tables: [
     Notebook.Row,
+    School.Row,
     Course.Row,
     Subject.Row,
     Term.Row,
     Enrollment.Row,
     CourseHistory.Row,
+    NotebookProfile.Row,
     Absence.Row,
   ],
   queries: [SyncClient.refusals],
@@ -159,7 +192,7 @@ export const reading = Atom.family((accountId: string) =>
 /** What every Fehlzeiten screen shows: the device's status, today and the notebook's absences. */
 export interface Screen extends DeviceStatus.Status {
   readonly today: CivilTime.PlainDate;
-  /** `None` until the device has read the notebook, or when the account has none. */
+  /** `None` when the account has no notebook. */
   readonly reading: Option.Option<Reading>;
 }
 
@@ -184,37 +217,82 @@ const shown = (
     : { ...held, absences: [], refusals: [] };
 
 /**
- * The device's status, today at the school and what the screens show of the notebook. Compared by
+ * The device's status, today at the school and what the screens show of the notebook. `None` until all
+ * of it is read, or a screen would say for a moment that nothing is open. Compared by
  * value, so the server confirming a save, which only ends its wait, draws nothing again online.
  */
 export const screen = Atom.family((accountId: string) =>
   Atom.make((get): Option.Option<Screen> => {
-    const held = get(reading(accountId)).pipe(AsyncResult.value, Option.flatten);
+    const held = AsyncResult.value(get(reading(accountId)));
     const today = get(DeviceStatus.today(accountId));
 
-    if (Option.isNone(today)) return Option.none();
+    if (Option.isNone(today) || Option.isNone(held)) return Option.none();
 
     const device = get(DeviceStatus.status(accountId));
 
     return Option.some({
       ...device,
       today: today.value,
-      reading: Option.map(held, (value) => shown(value, device)),
+      reading: Option.map(held.value, (value) => shown(value, device)),
     });
   }).pipe(Atom.withEquality(Equal.equals)),
 );
 
+const teachersSince = (get: Atom.AtomContext, accountId: string, from: CivilTime.PlainDate) =>
+  AsyncResult.value(get(TimetableState.reading({ accountId, from: CivilTime.format(from) }))).pipe(
+    Option.flatten,
+    Option.match({
+      onNone: (): AbsenceBook.Desk["teachers"] => new Map(),
+      onSome: ({ plan, names }) =>
+        new Map(
+          [...Timetable.teachers(plan.lessons)].flatMap(([courseId, id]) => {
+            const name = names.teachers.get(id);
+
+            return name === undefined ? [] : [[courseId, name] as const];
+          }),
+        ),
+    }),
+  );
+
+/**
+ * Each course's teacher by name. This week's lessons, which the Übersicht reads anyway, name most. In
+ * the holidays and after a Halbjahr they don't, so the older ones the device holds do then.
+ */
+export const teachers = Atom.family((accountId: string) =>
+  Atom.make((get): AbsenceBook.Desk["teachers"] => {
+    const held = Option.flatten(AsyncResult.value(get(reading(accountId))));
+    const today = get(DeviceStatus.today(accountId));
+
+    if (Option.isNone(held) || Option.isNone(today)) return new Map();
+
+    const open = AbsenceBook.openCourses(held.value);
+    const monday = CivilTime.addDays(today.value, 1 - CivilTime.dayOfWeek(today.value));
+    const now = teachersSince(get, accountId, monday);
+
+    return [...open].every((courseId) => now.has(courseId))
+      ? now
+      : new Map([...teachersSince(get, accountId, Timetable.oldestKept(today.value)), ...now]);
+  }).pipe(Atom.withEquality(Equal.equals)),
+);
+
+/** How many stamps landed since the app started, on any screen (`useStamped`). */
+export const landed = Atom.make(0).pipe(Atom.keepAlive);
+
 /** "Nochmal versuchen": runs a refused change again from its stored arguments. */
 export const redo = Atom.family((accountId: string) =>
   runtime(accountId).fn<Outbox.Rejected>()((rejected) =>
-    Effect.flatMap(SyncClient.Service, (sync) => sync.redo(rejected)),
+    Effect.flatMap(SyncClient.Service, (sync) => sync.redo(rejected)).pipe(
+      AccountEngine.inEngineScope,
+    ),
   ),
 );
 
 /** "Verwerfen": lets a refused change go. */
 export const dismiss = Atom.family((accountId: string) =>
   runtime(accountId).fn<Outbox.Rejected>()((rejected) =>
-    Effect.flatMap(SyncClient.Service, (sync) => sync.dismiss(rejected)),
+    Effect.flatMap(SyncClient.Service, (sync) => sync.dismiss(rejected)).pipe(
+      AccountEngine.inEngineScope,
+    ),
   ),
 );
 
@@ -262,7 +340,7 @@ export const useLessons = (
 };
 
 /**
- * This device refused a save or a delete itself, as when another device noted the same day a
+ * This device refused a save, a signature or a delete itself, as when another device noted the same day a
  * moment before. `reason` is the refusal's tag.
  */
 export class Unsaved extends Schema.TaggedError<Unsaved, { readonly brand: unique symbol }>()(
@@ -274,17 +352,19 @@ const unsaved = (refused: { readonly _tag: string }) => Unsaved.make({ reason: r
 
 // From the store itself, not through the draft atom, which writes through an atom of its own that
 // the sheet closing right after would interrupt (as homework's sheet does).
-const dropDraft = (accountId: string, termId: string, get: Atom.FnContext) =>
+const dropDraft = (accountId: string, termId: string, registry: AtomRegistry.AtomRegistry) =>
   Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
     store.remove(AbsenceInput.draftKey(termId)),
   ).pipe(
     Effect.ignore,
-    Effect.andThen(Effect.sync(() => get.set(draft({ accountId, termId }), {}))),
+    Effect.andThen(Effect.sync(() => registry.set(draft({ accountId, termId }), {}))),
   );
 
 /**
  * Notes the absence on this device at once; the engine sends it later. The draft goes only if
- * nothing changed since the press, so a change made meanwhile stays for the next sheet.
+ * nothing changed since the press, so a change made meanwhile stays for the next sheet. It runs in
+ * the engine's scope like every write here, so a sheet that closes right after the press neither
+ * loses the absence nor leaves its draft behind.
  */
 export const save = Atom.family((accountId: string) =>
   runtime(accountId).fn<{
@@ -294,27 +374,83 @@ export const save = Atom.family((accountId: string) =>
     readonly valid: AbsenceInput.Valid;
     /** The draft as it was at the press. */
     readonly touched: AbsenceInput.Draft;
-  }>()(({ notebook, id, valid, touched }, get) =>
+  }>()(({ notebook, id, valid, touched }, { registry }) =>
     Effect.gen(function* () {
       const sync = yield* SyncClient.Service;
 
       yield* sync
-        .mutate(Absence.record, { notebook, id: Absence.Id.make(id), ...valid })
+        .mutate(Absence.enter, { notebook, id: Absence.Id.make(id), ...valid })
         .pipe(Effect.mapError(unsaved));
 
-      const registry = yield* AtomRegistry.AtomRegistry;
       const now = AsyncResult.value(registry.get(draft({ accountId, termId: valid.termId })));
 
       if (!Option.exists(now, (each) => !AbsenceInput.unchangedSince(touched, each))) {
-        yield* dropDraft(accountId, valid.termId, get);
+        yield* dropDraft(accountId, valid.termId, registry);
       }
-    }),
+    }).pipe(AccountEngine.inEngineScope),
   ),
 );
 
 /** "Abbrechen": drops the term's draft. */
 export const discard = Atom.family((accountId: string) =>
-  runtime(accountId).fn<string>()((termId, get) => dropDraft(accountId, termId, get)),
+  runtime(accountId).fn<string>()((termId, { registry }) =>
+    AccountEngine.inEngineScope(dropDraft(accountId, termId, registry)),
+  ),
+);
+
+/** Adds a signer's signature on this device at once; the engine sends it later. */
+export const sign = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{
+    readonly notebook: Notebook.Id;
+    readonly id: string;
+    readonly signer: Absence.Signer;
+    readonly signature: Signature.Drawn;
+  }>()(({ notebook, id, signer, signature }) =>
+    Effect.flatMap(SyncClient.Service, (sync) => {
+      const args = { notebook, id: Absence.Id.make(id), signature };
+
+      return signer._tag === "ClassTeacher"
+        ? sync.mutate(Absence.classTeacherSign, args)
+        : sync.mutate(Absence.sign, { ...args, signer });
+    }).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
+  ),
+);
+
+/** Removes a signature on this device at once; the engine sends it later. */
+export const unsign = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{
+    readonly notebook: Notebook.Id;
+    readonly id: string;
+    readonly signer: Absence.Signer;
+    readonly signature: Signature.Id;
+  }>()(({ notebook, id, signer, signature }) =>
+    Effect.flatMap(SyncClient.Service, (sync) => {
+      const args = { notebook, id: Absence.Id.make(id), signature };
+
+      return signer._tag === "ClassTeacher"
+        ? sync.mutate(Absence.classTeacherUnsign, args)
+        : sync.mutate(Absence.unsign, { ...args, signer });
+    }).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
+  ),
+);
+
+/** Marks a missed exam as sorted out, or as open again, on this device at once. */
+export const settleExam = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{
+    readonly notebook: Notebook.Id;
+    readonly exam: Pick<MissedExam, "absence" | "courseId" | "date">;
+    readonly settled: boolean;
+  }>()(({ notebook, exam: { absence, courseId, date }, settled }) =>
+    Effect.flatMap(SyncClient.Service, (sync) =>
+      sync.mutate(Absence.settleExam, {
+        notebook,
+        id: Absence.Id.make(absence),
+        courseId,
+        date,
+        settled,
+      }),
+    ).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
+  ),
 );
 
 /** Deletes an absence on this device at once; the engine sends it later. */
@@ -323,6 +459,6 @@ export const remove = Atom.family((accountId: string) =>
     ({ notebook, id }) =>
       Effect.flatMap(SyncClient.Service, (sync) =>
         sync.mutate(Absence.delete, { notebook, id: Absence.Id.make(id) }),
-      ).pipe(Effect.mapError(unsaved)),
+      ).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
   ),
 );

@@ -1,7 +1,9 @@
+import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Course, Lesson, Notebook, Subject, Teacher } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import { DeviceDatabase, DeviceSchema, SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Arr from "effect/Array";
+import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -21,8 +23,8 @@ import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { Profile } from "../profile/Profile.ts";
 import { Entries } from "./Entries.ts";
 
-// "Einträge sichern" as atoms for Profil's row: what the PDF needs, read while the row shows, and
-// the press that writes the file and hands it over.
+// "Einträge sichern" as atoms for Profil's row and for the last step at the school's end: what the
+// PDF needs, read while the button shows, and the press that writes the file and hands it over.
 
 export * as EntriesState from "./EntriesState.ts";
 
@@ -154,3 +156,31 @@ export const save = Atom.family((accountId: string) =>
     ),
   ),
 );
+
+/** What a press on "Einträge sichern" does now. */
+export type Press = Data.TaggedEnum<{
+  Loading: {};
+  /** The writer didn't load, as in a browser without the offline copy, and a press loads it. */
+  Reload: { readonly run: () => void };
+  /** Hands the file over at once, because a browser may refuse a download that comes later. */
+  Save: { readonly run: () => void };
+}>;
+
+const Press = Data.taggedEnum<Press>();
+
+/** `Press` for what the device holds of `accountId`, whose reads and writer load while it shows. */
+export const usePress = (accountId: string): Press => {
+  const run = useAtomSet(save(accountId));
+  const held = useAtomValue(source(accountId));
+  const writer = useAtomValue(PdfFile.writer);
+  const reload = useAtomRefresh(PdfFile.writer);
+
+  if (AsyncResult.isFailure(writer)) return Press.Reload({ run: reload });
+
+  return AsyncResult.isSuccess(writer) && AsyncResult.isSuccess(held) && Option.isSome(held.value)
+    ? Press.Save({ run: () => run() })
+    : Press.Loading();
+};
+
+/** Under "Einträge sichern" while a press only loads the writer again (`Press`). */
+export const reloads = "Lädt erst mit Verbindung. Tippe, um es nochmal zu versuchen";

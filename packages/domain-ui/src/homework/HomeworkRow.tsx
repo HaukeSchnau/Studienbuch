@@ -1,10 +1,11 @@
+import { Press } from "@stu/ui/Press";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { TickBox } from "@stu/ui/TickBox";
 import { Tokens } from "@stu/ui/Tokens";
 import { useKeptFocus } from "@stu/ui/useKeptFocus";
 import { useLargeText } from "@stu/ui/useLargeText";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { StatusSticker } from "../status/StatusSticker.tsx";
 import { SubjectMarker } from "../subject/SubjectMarker.tsx";
@@ -19,7 +20,7 @@ export interface HomeworkRowProps {
 }
 
 /**
- * One homework in the full list: the subject's blob and name in its colour, the title, and when it
+ * One homework on a lesson's sheet: the subject's blob and name in its colour, the title, and when it
  * is due. The box at the right ticks it done; the rest of the row opens the homework.
  */
 export function HomeworkRow({ item, onToggle, onOpen, divided }: HomeworkRowProps) {
@@ -32,7 +33,7 @@ export function HomeworkRow({ item, onToggle, onOpen, divided }: HomeworkRowProp
       ref={row}
       style={[styles.row, divided ? { borderTopWidth: 1, borderColor: color.hairline } : null]}
     >
-      <Pressable
+      <Press
         accessibilityRole="button"
         accessibilityLabel={`${item.subject}: ${item.title}, ${item.due}`}
         onPress={() => onOpen(item.id)}
@@ -81,7 +82,7 @@ export function HomeworkRow({ item, onToggle, onOpen, divided }: HomeworkRowProp
             ) : null}
           </View>
         </View>
-      </Pressable>
+      </Press>
       <View style={[styles.tick, large ? styles.corner : null]}>
         <TickBox
           checked={item.done}

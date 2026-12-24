@@ -28,6 +28,16 @@ const drop = () => {
   kept = undefined;
 };
 
+/** `keepFocusFor` of useKeptFocus.ts on the web. A press of the mouse keeps nothing. */
+export const keepFocusFor = (key: string): void => {
+  const control = document.activeElement;
+
+  if (!(control instanceof HTMLElement) || !control.matches(":focus-visible")) return;
+
+  kept = { key, until: Date.now() + keepFor, control };
+  document.addEventListener("pointerdown", drop, { capture: true, once: true });
+};
+
 /**
  * useKeptFocus.ts on the web. A list moves an item by moving or re-creating its element, which
  * drops the focus to the page, or by moving the elements around it, which can leave it out of view.

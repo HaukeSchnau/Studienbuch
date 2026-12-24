@@ -6,9 +6,9 @@ how to keep evidence without copying anything a student wrote.
 
 Urbs UG runs Studienbuch for each school as its processor. The school is the controller and notifies
 its supervisory authority without undue delay and, where feasible, within 72 hours, unless the
-breach is unlikely to result in a risk (GDPR Art. 33(1)). Urbs must tell the
-school first, without undue delay (Art. 33(2)), and the AVV sets that to at most 24 hours after
-Urbs learns of the breach (AVV template § 7(1)). As the app's manufacturer, Urbs also reports
+breach is unlikely to result in a risk (GDPR Art. 33(1)). Urbs must tell the school without undue
+delay (Art. 33(2), AVV Ziffer 6). The AVV sets no number of hours. Urbs aims for 24 hours after it
+learns of the breach. As the app's manufacturer, Urbs also reports
 actively exploited vulnerabilities and severe incidents under the Cyber Resilience Act, whose
 Art. 14 applies since 11 September 2026 (CRA Art. 71(2)). Studienbuch is not on the market while
 only testers use it. Treat it as in scope from the first access code a pupil uses, which makes it
@@ -17,34 +17,34 @@ available in the course of a commercial activity, paid or free (CRA Art. 3(22)).
 
 The examples name beta, which holds a school's data today. Production uses its own service name.
 The legacy app has [its own section](#the-legacy-app). Urbs UG's internal incident runbook, which
-is private, holds the contacts and the message templates this page refers to. Decisions still
-pending are [at the end](#pending-decisions).
+is private, holds the contacts and the message templates this page refers to.
 
 ## The first hour
 
 1. **Write down the time** you learned of it, how, and from whom or which alert. Every deadline
    below counts from that time. Put it in your message to the Geschäftsführer
-   (step 2), and open the [incident record](#the-incident-record) with it once you may.
-2. **Tell the Geschäftsführer of Urbs UG**, who decides. Urbs has no deputy. Send a message in a T3
-   thread, which pushes to their phone, and post in the fleet's Telegram alert chat. If there is no
-   answer, keep trying and note each attempt. The clocks still run, and a late notice still goes,
-   with its reasons (as Art. 33(1) asks of a late notification). Every other write in this page
+   (step 2), and open the [incident record](#the-incident-record) with it.
+2. **Tell the Geschäftsführer of Urbs UG**, who decides. Urbs has no deputy. No notice goes to a
+   school without the Geschäftsführer, however long it takes (decided on 24 December 2026). Nobody
+   can approve one in their place. Send a message in a T3 thread, which pushes to their phone, and
+   post in the fleet's Telegram alert chat. If there is no answer, keep trying and note each attempt. The clocks still run, and a late notice still goes
+   once they approve it, with its reasons (as Art. 33(1) asks of a late notification). Every write in this page
    needs the Geschäftsführer's go, as every change to srv-2 does (AGENTS.md, "The four ways to
-   hurt yourself"). Until [pending decision 4](#pending-decisions) is made, so does creating the incident
-   folder and writing the record and the evidence into it.
+   hurt yourself"). The incident's folder is the one exception: create it and write the record and
+   the evidence into it without a go.
 3. **Tell the Urbs legal thread the incident id**, so it mirrors the record into Urbs UG's
-   internal incident log without personal data (GDPR Art. 33(5), AVV § 7(2)).
+   internal incident log without personal data (GDPR Art. 33(5)).
 4. **Decide which kind it is** ([What counts](#what-counts-as-an-incident)). One event can be all
-   three. When unsure, treat it as a breach, and check the CRA too: both the school and the CRA's
-   early warning have 24-hour clocks.
+   three. When unsure, treat it as a breach, and check the CRA too: the CRA's early warning has a
+   24-hour clock, and Urbs aims for the same with the school.
 5. **Look before you act** ([What to check first](#what-to-check-first)). Read only. Note the
    revision beta runs and when it deployed.
 6. **Contain it** with the Geschäftsführer's go ([Containing it](#containing-it)). The AVV asks for
-   containment at once (§ 7(2)).
+   containment at once (Anlage 1 Nr. 11).
 7. **Preserve evidence** before a retention clock deletes it
    ([Evidence](#evidence-without-plaintext)). The journal keeps 10 days, its copies 8.
 8. **Start the reports** ([Who is told](#who-is-told-by-when)). Send what you know; the rest can
-   follow (AVV § 7(1), CRA Art. 14(2) and 14(4)).
+   follow (AVV Ziffer 6, CRA Art. 14(2) and 14(4)).
 
 ### The incident record
 
@@ -56,8 +56,8 @@ ssh srv-2 sudo -n install -d -m 0700 /root/incidents/<incident id>
 ```
 
 The Geschäftsführer of Urbs UG reads the record there. Its entries are times,
-facts, effects and actions taken, the documentation Art. 33(5) asks of the controller and § 7(2)
-of Urbs. Keep a record even when nobody is notified.
+facts, effects and actions taken, the documentation GDPR Art. 33(5) asks for. Keep a record even
+when nobody is notified.
 
 ## What counts as an incident
 
@@ -108,17 +108,20 @@ be told (Art. 34(3)(a) exempts data rendered unintelligible, such as by encrypti
 | Who                                                                                                                  | When                                                                                                                                                                                    | What                                                                                                                                  | Channel                                                                                                                                            | Source                                                     |
 | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | The Geschäftsführer of Urbs UG                                                                                       | At once                                                                                                                                                                                 | Everything you know                                                                                                                   | A T3 thread message and the fleet's Telegram alert chat                                                                                            | This page                                                  |
-| Each school whose data is affected: the contact and the data protection officer in its AVV's Anlage 3                | Without undue delay, at most 24 hours after Urbs learned of the breach                                                                                                                  | What Art. 33(3) lists, as far as known; the rest as it becomes known                                                                  | Email to both, which records the time, and a call to the contact at the same moment. A call alone isn't enough. Template B of the internal runbook | Art. 33(2), AVV § 7(1)                                     |
+| Each school whose data is affected: the contact and the data protection officer in its AVV's Anlage 3                | Without undue delay. Urbs aims for 24 hours after it learned of the breach.                                                                                                             | What Art. 33(3) lists, as far as known; the rest as it becomes known                                                                  | Email to both, which records the time, and a call to the contact at the same moment. A call alone isn't enough. Template B of the internal runbook | Art. 33(2), AVV Ziffer 6                                   |
 | CERT-Bund at the BSI, Germany's CSIRT designated as coordinator (Urbs's main establishment is in Hamburg), and ENISA | Early warning within 24 hours; notification within 72 hours; final report 14 days after a fix or mitigation is available (vulnerability) or one month after the notification (incident) | Art. 14(2) or 14(4), points (a) to (c). Template D of the internal runbook                                                            | ENISA's single reporting platform, <https://portal.cra-srp.enisa.europa.eu/>, with an EU Login. If it is down: certbund@bsi.bund.de                | CRA Art. 14(1) to (4), 14(7); BSIG § 5(3) sentence 2 no. 6 |
 | The users affected                                                                                                   | In a timely manner, after the school has been told, unless waiting raises the risk to users                                                                                             | The vulnerability or incident, and what users can do about it. Not whose data it touched: that is the school's decision under Art. 34 | In the app: a banner and the release notes                                                                                                         | CRA Art. 14(8)                                             |
 | The HmbBfDI, for data Urbs controls itself (the website)                                                             | Without undue delay and, where feasible, within 72 hours, with reasons if later; not if the breach is unlikely to result in a risk                                                      | What Art. 33(3) lists. If the risk is high, Urbs also tells the people affected                                                       | Its form at <https://datenschutz-hamburg.de/service-information/datenpanne-melden>. The form's PDF summary is the receipt                          | Art. 33(1), 34(1)                                          |
+
+Anlage 3 also holds the Geschäftsführer's mobile number, for the school only. It never goes into a
+repository or a thread.
 
 The supervisory authority and the students hear about school data from the school, which is the
 controller (Art. 33(1), Art. 34). Urbs helps the school with both (GDPR Art. 28(3)(f)) and doesn't
 contact them for it, except for the in-app notice CRA Art. 14(8) requires.
 
 Urbs's message to the school carries what the school's own notification needs, as far as known
-(AVV § 7(1), Art. 33(3)):
+(AVV Ziffer 6, Art. 33(3)):
 
 - what happened, and the categories and approximate number of people (students, teachers) and records concerned;
 - the likely consequences;
@@ -173,21 +176,48 @@ must list a snapshot from today. This writes on srv-2, so it needs the Geschäft
 time (AGENTS.md, "The four ways to hurt yourself", rule 4). If the backup fails again, stop and ask
 the Geschäftsführer: a dump copied anywhere else is a copy the privacy notice doesn't name.
 
-**Before reopening after a restore** (valid until roadmap item M5.35 ships): a restore takes back
-every key renewal and device removal made after the backup. A device the student removed since
-then is signed in again, and can read, add and delete entries until it is removed again. The device
-that removed it shows that its key doesn't match, holds back what it writes, and can't open entries
-a new notebook key protects. Before reopening, list the affected accounts if the database from
-before the restore still exists:
+**To restore a backup,** follow [restore.md](restore.md).
 
-- accounts whose newest `account_key.generation` is higher there
-- accounts with a restored `auth_session` whose token's SHA-256 is in `deleted_session` there with
-  the reason `deviceRemoved`, since a removal can come before its key renewal
+**Before reopening after a restore:** a restore takes back key renewals and device removals made
+after the backup until a device that saw them reconnects and sends them again (ADR 0046). Until
+then the removed device is signed in again and can read, add and delete entries. Tell students who
+removed a device since the backup to open the app on a device they kept.
 
-Tell those students to remove the device again from another device. If the device that removed it
-the first time shows that its key doesn't match, they then reinstall the app there (web: clear the
-site's data) and unlock with the Notfallkarte or a passkey. Entries that device hadn't sent are
-lost.
+For 35 days no key renewal happens on its own. When one is due, the app holds the student's new
+entries on the device and asks them to confirm their devices under "Geräte und Schlüssel". Signing
+out makes none due. Removing a device renews at once, and a changed password or a new Notfallkarte
+waits for that confirmation. A failover or a move to another PostgreSQL cluster changes the restore
+epoch too, and starts the same 35 days.
+
+No device can bring back the rest. If the database from before the restore still exists, list
+the affected accounts before reopening:
+
+- after a restore to a backup older than 35 days: accounts whose newest `account_key.generation` is
+  higher there
+- after any restore: accounts with a restored `auth_session` whose token's SHA-256 is in
+  `deleted_session` there with the reason `deviceRemoved`, since a removal can come before its key
+  renewal, and then no device can send it again
+
+Tell those students to remove the device again from another device. A device the restore left on
+another key chain says that its notebook doesn't match the account. The student then reinstalls the
+app there (web: clear the site's data) and unlocks with the Notfallkarte or a passkey. Entries that
+device hadn't sent are lost.
+
+**A student writes that only another device could confirm, and they no longer have it.** After a
+known restore, such a mail is no suspected incident. The other device wrote something after the
+restore and holds the only key to it, so no device of the account can renew the key any more, and
+new entries stay on the device that wrote them.
+
+1. Ask whether the other device still starts. Opening Studienbuch there once, online, and confirming
+   the devices is enough, and everything arrives.
+2. If it's gone, tell the student to save their entries first: Profil, "Einträge sichern". The PDF
+   holds everything the device shows, the waiting entries included.
+3. Never suggest signing out or reinstalling. Both delete the waiting entries, and the notebook stays
+   as stuck on the new install.
+
+The operator can't repair such a notebook: no console command makes or replaces a notebook key, and
+removing the lost device doesn't bring its key back. What is left is a new account, with the entries
+typed in from the PDF.
 
 Studienbuch's logs carry ids, tags and counts, never content (AGENTS.md, "Leaking plaintext").
 A log line with a name, an address or a row's content in it is itself a breach: record it.
@@ -215,12 +245,29 @@ Each lever writes to production and needs the Geschäftsführer's go.
   run `just sync-secrets`, merge the fleet pull request, and redeploy beta. srv-2 reads a SOPS
   change only once that pull request is merged. A leaked WebUntis password is the school's to
   change.
+- **Before `accounts remove`, `accounts lock` and `sessions end --account`, count the students without
+  a Notfallkarte.** Each of the three can close such a student's notebook for good: the key renewal
+  that follows cuts off every passkey that an ended session linked to it, the student's own included
+  (ADR 0047).
+  - **Count first.** Run `accounts show --account <id>` for each account you mean to contain, count
+    those that print "card none", and give the Geschäftsführer that number with the request for their
+    go. No command counts them across accounts yet.
+  - **What such a student has left.** After a lock or `sessions end --account`, the first device that
+    signs in again and holds the key renews it and still opens the notebook. Another device that
+    kept its copy shows its own entries, and what the student writes there waits on it. With no
+    device left, the passkey opens one new device, and none after it. After `accounts remove`, the
+    device that stays signed in opens the notebook, and a new one doesn't. Once the last device that
+    opens it is lost, nobody can open the notebook, Studienbuch included.
+  - **What saves the notebook.** Ask each of them, via the school, to make a Notfallkarte on the device
+    that opens it, or to use their passkey there once more, which links it again. Until then they
+    must not sign out there. After that, the card or the passkey opens the others too.
+  - `sessions end --school` and `--all` renew no key and cut off no passkey.
 - **Contain one account** whose phone was stolen, or whose password, passkey or Notfallkarte someone
   else may hold. The student reports it through the school. Only the student can tell their ways
   in from the thief's, and only a device with the key can renew it, so the console holds the
   account shut to everyone but the student until the student's device has renewed. In this order:
   1. `accounts show --account <id>`: go through its sessions, passkeys and card with the student,
-     via the school.
+     via the school. "card none" needs the count above first.
   2. If the student names the lost device, remove it (below). After step 3 nothing is left to name.
   3. Lock the account (below). Every session ends, and the key renewal is due.
   4. For a leaked password, the student resets it by email code now. For a synced passkey, they
@@ -247,7 +294,7 @@ Each lever writes to production and needs the Geschäftsführer's go.
   - A lock or `sessions end --account` ends every session, and an ended device can't be removed
     remotely. So remove first, then lock.
 - **End sessions:** `sessions end --account <id>`, `--school <id>` or `--all`, exactly one of them
-  (AVV § 7(2), GDPR Art. 32). Without `--confirm` it only counts and ends nothing; run it again with
+  (AVV Anlage 1 Nr. 11, GDPR Art. 32). Without `--confirm` it only counts and ends nothing; run it again with
   `--confirm` to end them. It prints ids and counts only, and it also counts accounts that can sign
   in again only with their Notfallkarte.
   - Open sync connections close within seconds, or within 6 minutes while the server reconnects
@@ -261,10 +308,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
     the key. Until the renewal the account's encrypted changes wait. Afterwards each other device
     unlocks once with the Notfallkarte, or with a passkey once it linked again. `accounts show`
     prints "renewal due (drops ended links)" until it ran.
-  - An account without a Notfallkarte (`accounts show`: "card none") then has only the renewing
-    device as its way back. Ask the student, via the school, to make a Notfallkarte on that device.
-    If the app asks "Kurz bestätigen" first, confirming with a passkey links that passkey again.
-    Until then they must not sign out there.
+  - An account without a Notfallkarte then has only the renewing device as its way back. The warning
+    above says how to count these accounts first, and what saves the notebook.
   - `--school` and `--all` leave keys alone: a leaked token carries no key.
   - It ends nothing else: accounts, passkeys and passwords stay, so a leaked password signs in
     again, and whoever signs in first with the key renews it. When credentials leaked, lock the
@@ -349,7 +394,9 @@ Each lever writes to production and needs the Geschäftsführer's go.
   because every bearer token carries its signature: each device signs in again, and codes already
   mailed stop working. The old secret keeps two jobs for 90 days: it still tells a device whose
   account was deleted, or that a student removed, to wipe itself when it comes back, and the server
-  still accepts the receipts it signed for key renewals with it (ADR 0046). Rotate in this order, so
+  still accepts the receipts it signed for key renewals with it (ADR 0046). A second rotation within
+  those 90 days ends the first secret's receipts, since the server knows one previous secret. Rotate
+  in this order, so
   that no deploy runs the new secret without the old one, and none names a SOPS key that doesn't
   exist yet:
   1. In fleet's SOPS under `projects/studienbuch/<stage>/`, add `auth-secret-previous` with the
@@ -421,7 +468,7 @@ who asks, in person (Art. 12(6)), and instructs Urbs, which helps it answer with
 
 Logs expire on their own: srv-2's journal after at most 10 days, VictoriaLogs and vitals' copies
 of it after 8, backups after 35. The AVV lets Urbs keep logs longer to
-investigate a concrete incident (§ 8(2)). So export what the incident needs before then:
+investigate a concrete incident (Anlage 1). So export what the incident needs before then:
 
 ```sh
 ssh srv-2 "sudo -n fleet logs studienbuch-beta --since '<time>' --until '<time>' -o json \
@@ -441,13 +488,17 @@ Also copy into the record the output of the checks you ran: `fleet status`, `cal
   email addresses, and only with the Geschäftsführer's go.
 - Never stop or delay the retention timers. Export first, so the clocks can keep running for
   everyone else's data.
-- When the incident closes, delete the exported logs and write the date into the record.
+- The folder goes when [the incident closes](#closing-an-incident).
 
 ## Closing an incident
 
 An incident closes when the cause is fixed on beta, the reports above are sent, and the record
 holds the timeline, the facts, the effects and the actions taken (Art. 33(5)). Write what would
 have caught it sooner as a follow-up, and fix the cause where the code allows.
+
+Then delete the incident's folder on srv-2, the exported logs included. First the Urbs legal thread
+confirms that it holds the record and the receipts, because GDPR Art. 33(5) asks for the
+documentation. Tell it the date of the deletion.
 
 ## The legacy app
 
@@ -482,24 +533,3 @@ If the incident reaches today, the entries since midnight UTC are in the file wi
 `access-studienbuch-app.schnau.dev.log`, and in today's `…-<today>T*-size*` files. Copy those too.
 `cp` names a pattern that matches no file, such as a day without a size roll, and still copies
 the rest.
-
-## Pending decisions
-
-Each waits on the Geschäftsführer of Urbs UG. Items 1 to 3 come with Urbs UG's recommendation, and
-item 4 with none. Each says what the operator does until it is made.
-
-1. **A first notice without the Geschäftsführer.** If the Geschäftsführer hasn't answered 20
-   hours after the time in step 1, the Urbs legal thread sends a facts-only first notice to the
-   school's Anlage 3 contact from template B. Urbs recommends yes: missing the AVV's 24 hours
-   breaches the contract. Until it is decided, no notice goes without the Geschäftsführer: keep
-   trying under step 2, and the notice goes late, with its reasons.
-2. **A mobile number in Anlage 3**, for the school only. Urbs recommends yes. Until it is decided,
-   the school reaches Urbs through the contact Anlage 3 names.
-3. **An EU Login with MFA for ENISA's reporting platform**, made now rather than during an
-   incident. The BSI asks for no registration in advance. Urbs recommends making it now. Until it
-   exists, make one during the incident, or report to certbund@bsi.bund.de.
-4. **Writing the incident folder without waiting for a go.** Creating `/root/incidents/<incident
-   id>/` and writing the record and the log export there is an exception to AGENTS.md's rule that
-   every write on srv-2 needs a go at the time. Legally it is fine (AVV § 8(2)). Until it is
-   decided, wait for the Geschäftsführer's go (step 2), and keep the time and notes in your
-   message to them.

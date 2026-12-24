@@ -5,7 +5,7 @@ import * as Socket from "effect/socket/Socket";
 import { ApiProtocol } from "../api/ApiProtocol.ts";
 import { ServerOrigin } from "../api/ServerOrigin.ts";
 import { Device } from "../device/Device.ts";
-import { clearUrlCache } from "../device/files.ts";
+import { clearPrintCopies, clearUrlCache } from "../device/files.ts";
 import { VirtualDevice } from "../device/VirtualDevice.ts";
 import { DeviceSessions } from "../keychain/DeviceSessions.ts";
 import { Keychain } from "../keychain/Keychain.ts";
@@ -21,16 +21,20 @@ import { Forgetting } from "./Forgetting.ts";
 
 export * as Layers from "./Layers.ts";
 
-// A sign-out deletes the account's database, and empties the URL cache of anything an older server
-// let it keep.
+// Copies outside the account's database: what an older server let the URL cache keep, and the PDFs a
+// print sheet left when the app ended with it open.
+const clearCopies = Effect.andThen(clearUrlCache, clearPrintCopies);
+
+// A sign-out deletes the account's database and those copies.
 const remove = (accountId: string) =>
-  Effect.andThen(AccountDatabase.remove(accountId), clearUrlCache);
+  Effect.andThen(AccountDatabase.remove(accountId), clearCopies);
 
 // Before anyone signs in: finish the sign-outs an earlier run left, drop a sign-up's card an older
-// build staged, delete what M0 builds kept, and empty the URL cache. Every screen shares the
-// device's one build, so a step that fails leaves its work to a later start instead of failing it.
+// build staged, delete what M0 builds kept, and the copies a print sheet or the URL cache left.
+// Every screen shares the device's one build, so a step that fails leaves its work to a later start
+// instead of failing it.
 const start = Effect.all(
-  [Forgetting.resume(remove), DeviceSessions.tidy, removeLeftovers, clearUrlCache],
+  [Forgetting.resume(remove), DeviceSessions.tidy, removeLeftovers, clearCopies],
   { concurrency: 1 },
 );
 

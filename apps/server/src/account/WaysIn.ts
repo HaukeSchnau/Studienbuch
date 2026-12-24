@@ -4,6 +4,7 @@
  * renews deletes a passkey or the card, so a sign-in without the key can't strip the account of
  * its ways back to the notebook, and the renewal seals to exactly the list the student confirmed.
  */
+import { getAuthenticatorName } from "@better-auth/passkey";
 import { Devices } from "@stu/api/Devices";
 import { Keys } from "@stu/api/Keys";
 import { WaysIn as Api } from "@stu/api/WaysIn";
@@ -15,6 +16,7 @@ import type * as Headers from "effect/http/Headers";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import { AccountAddress } from "../auth/AccountAddress.ts";
 import { Auth } from "../auth/Auth.ts";
 import { CardLogins } from "../auth/CardLogins.ts";
 import { FreshSignIn } from "../auth/FreshSignIn.ts";
@@ -87,6 +89,7 @@ const passkeys = Effect.fn("WaysIn.passkeys")(function* (account: string) {
       id: row.id,
       credentialId: row.credentialId,
       aaguid: row.aaguid,
+      provider: getAuthenticatorName(row.aaguid) ?? null,
       deviceType: row.deviceType,
       backedUp: row.backedUp,
       // Better Auth joins them with commas.
@@ -151,6 +154,11 @@ export const list = Effect.fn("WaysIn.list")(function* (
           .filter(({ id }) => listed.has(id))
           .map(({ id, session }) => Api.Added.make({ wrapperId: id, session })),
         keys,
+        // The console lists without a session, which no removal can follow.
+        fresh: yield* Option.match(current, {
+          onNone: () => Effect.succeed(false),
+          onSome: (session) => FreshSignIn.isFresh(account, session),
+        }),
       });
     }),
   );
@@ -166,9 +174,9 @@ export interface Removal {
 }
 
 /**
- * Whether an account without an address would keep neither a passkey nor its card's login once
- * the removal deleted `passkeys` and, when `card`, the card. Counted under the account's lock, so
- * two removals count one after the other.
+ * Whether the account would keep no way to sign in, neither its address with a password nor a
+ * passkey nor its card's login, once the removal deleted `passkeys` and, when `card`, the card.
+ * Counted under the account's lock, so two removals count one after the other.
  */
 const isLastWayIn = Effect.fn("WaysIn.isLastWayIn")(function* (
   account: string,
@@ -179,7 +187,7 @@ const isLastWayIn = Effect.fn("WaysIn.isLastWayIn")(function* (
 
   if (passkeys.length === 0 && !card) return false;
 
-  if (yield* CardLogins.hasAddress(account)) return false;
+  if (yield* AccountAddress.signsIn(account)) return false;
 
   const [left = { count: 0 }] = yield* sql<{ readonly count: number }>`
     select count(*)::int as count from auth_passkey

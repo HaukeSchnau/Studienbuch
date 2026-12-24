@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { Absence, CivilTime, Course, Notebook, Signature, Term } from "@stu/core";
 import { SyncClient } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -7,11 +8,13 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Reactivity from "effect/reactivity/Reactivity";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
 import { AbsencesState } from "./AbsencesState.ts";
 
 const accountId = "absences-confirmed-lena";
@@ -64,6 +67,16 @@ it.effect("a confirmed absence keeps its place in what the device reads", () =>
       { suspendOnWaiting: true },
     );
 
+    // The first screen that shows after a start already holds the notebook. One drawn while it is
+    // still being read would tell her that nothing is open.
+    const first = yield* AtomRegistry.toStream(registry, AbsencesState.screen(accountId)).pipe(
+      Stream.filter(Option.isSome),
+      Stream.runHead,
+      Effect.map(Option.flatten),
+    );
+
+    expect(Option.map(first, (shown) => Option.isSome(shown.reading))).toEqual(Option.some(true));
+
     const reading = AbsencesState.reading(accountId);
     registry.mount(reading);
 
@@ -102,5 +115,171 @@ it.effect("a confirmed absence keeps its place in what the device reads", () =>
 
     expect(saved).toEqual(Option.some(["a-a", "a-b", "a-c"]));
     expect(yield* ids(false)).toEqual(saved);
+  }).pipe(Effect.scoped),
+);
+
+const notebook = Notebook.Id.make("nb-lena");
+const day = Schema.decodeSync(CivilTime.PlainDate)("2026-11-05");
+const missedOn = Schema.decodeSync(CivilTime.PlainDate)("2026-09-10");
+const stored = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
+
+const signature: Signature.Drawn = {
+  id: Signature.Id.make("9b2f1c1e-6c0b-4b51-9c0e-3f1f5d9b7a10"),
+  strokes: Schema.decodeSync(Signature.Strokes)("M120 210l3 -2"),
+  signedOn: day,
+};
+
+/** Lena took Mathe in the term and holds one absence, signed by a parent. */
+const pulled: ReadonlyArray<AccountEngineTesting.Pulled> = [
+  [
+    notebook,
+    "Enrollment",
+    "2026-1",
+    { termId: "2026-1", gradeLevel: 9, classId: null, courseIds: ["ma"] },
+  ],
+  [
+    notebook,
+    "Absence",
+    stored,
+    {
+      termId: "2026-1",
+      days: { start: "2026-09-10", end: "2026-09-10" },
+      reason: "Krank",
+      courses: [{ courseId: "ma", lessons: ["2026-09-10"] }],
+      exams: [{ courseId: "ma", date: "2026-09-10", settled: false }],
+      parentSignature: { ...signature, signedOn: "2026-11-05" },
+      classTeacherSignature: { ...signature, signedOn: "2026-11-05" },
+    },
+  ],
+];
+
+const teacher = Absence.Teacher.make({ courseId: Course.Id.make("ma") });
+const reason = Schema.decodeSync(Absence.Reason)("Arzttermin");
+
+const closing: ReadonlyArray<
+  readonly [
+    change: string,
+    press: (accountId: string, engine: AccountEngineTesting.Offline) => void,
+  ]
+> = [
+  [
+    Absence.enter.name,
+    (accountId, { pressAndClose }) =>
+      pressAndClose(AbsencesState.save(accountId), {
+        notebook,
+        id: "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+        valid: {
+          termId: Term.Id.make("2026-1"),
+          days: { start: day, end: day },
+          reason,
+          courses: [{ courseId: Course.Id.make("ma"), lessons: [day] }],
+          exams: [{ courseId: Course.Id.make("ma"), date: day, kind: "Klausur" }],
+          partDays: [],
+        },
+        touched: { reason: "Arzttermin" },
+      }),
+  ],
+  [
+    Absence.sign.name,
+    (accountId, { pressAndClose }) =>
+      pressAndClose(AbsencesState.sign(accountId), {
+        notebook,
+        id: stored,
+        signer: teacher,
+        signature: { ...signature, follows: signature.id },
+      }),
+  ],
+  [
+    Absence.unsign.name,
+    (accountId, { pressAndClose }) =>
+      pressAndClose(AbsencesState.unsign(accountId), {
+        notebook,
+        id: stored,
+        signer: Absence.Parent.make({}),
+        signature: signature.id,
+      }),
+  ],
+  [
+    Absence.classTeacherSign.name,
+    (accountId, { pressAndClose }) =>
+      pressAndClose(AbsencesState.sign(accountId), {
+        notebook,
+        id: stored,
+        signer: Absence.ClassTeacher.make({}),
+        signature,
+      }),
+  ],
+  [
+    Absence.classTeacherUnsign.name,
+    (accountId, { pressAndClose }) =>
+      pressAndClose(AbsencesState.unsign(accountId), {
+        notebook,
+        id: stored,
+        signer: Absence.ClassTeacher.make({}),
+        signature: signature.id,
+      }),
+  ],
+  [
+    Absence.settleExam.name,
+    (accountId, { pressAndClose }) =>
+      pressAndClose(AbsencesState.settleExam(accountId), {
+        notebook,
+        exam: {
+          absence: stored,
+          courseId: Course.Id.make("ma"),
+          date: missedOn,
+        },
+        settled: true,
+      }),
+  ],
+  [
+    Absence.delete.name,
+    (accountId, { pressAndClose }) =>
+      pressAndClose(AbsencesState.remove(accountId), { notebook, id: stored }),
+  ],
+];
+
+// Closing a sheet resets its action, and the student believes the press was saved.
+it.effect.each(closing)("%s is kept when its screen closes with the press", ([change, press]) =>
+  Effect.gen(function* () {
+    const accountId = `absences-closed-${change}`;
+    const engine = yield* AccountEngineTesting.offline(accountId, pulled);
+
+    // The screen under the sheet has read the notebook. It keeps reading, so its
+    // first value is enough.
+    engine.registry.mount(AbsencesState.reading(accountId));
+    yield* AtomRegistry.getResult(engine.registry, AbsencesState.reading(accountId));
+
+    press(accountId, engine);
+
+    expect(yield* engine.waiting).toEqual([change]);
+  }).pipe(Effect.scoped),
+);
+
+// The trash of one absence and then of the next, faster than the first is written.
+it.effect("a second delete doesn't stop the first", () =>
+  Effect.gen(function* () {
+    const accountId = "absences-two-deletes";
+    const other = "6f9619ff-8b86-4011-b42d-00c04fc964ff";
+
+    const engine = yield* AccountEngineTesting.offline(
+      accountId,
+      pulled.flatMap((row) => {
+        const [space, table, id, data] = row;
+
+        return id === stored ? [row, [space, table, other, data] as const] : [row];
+      }),
+    );
+
+    engine.registry.mount(AbsencesState.reading(accountId));
+    yield* AtomRegistry.getResult(engine.registry, AbsencesState.reading(accountId));
+
+    const remove = AbsencesState.remove(accountId);
+    engine.registry.mount(remove);
+    engine.registry.set(remove, { notebook, id: stored });
+    engine.registry.set(remove, { notebook, id: other });
+    yield* engine.result(remove);
+
+    expect(yield* engine.waiting).toEqual([Absence.delete.name, Absence.delete.name]);
   }).pipe(Effect.scoped),
 );

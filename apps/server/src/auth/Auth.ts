@@ -45,8 +45,11 @@ import { Mail } from "../infra/mail/Mail.ts";
 import { Limits } from "../limits/Limits.ts";
 import { ContentSecurityPolicy } from "../routes/ContentSecurityPolicy.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
+import { AccountAddress } from "./AccountAddress.ts";
+import { EmailCodes } from "./EmailCodes.ts";
 import { Lockouts } from "./Lockouts.ts";
 import { NativeApps } from "./NativeApps.ts";
+import { Requests } from "./Requests.ts";
 import { Sessions } from "./Sessions.ts";
 import { WithoutAddress } from "./WithoutAddress.ts";
 
@@ -93,6 +96,11 @@ export interface KeySteps {
   readonly removed: EndedStep;
   /** Every passkey of the account went, so its passkey links go too, in the caller's transaction. */
   readonly passkeysDeleted: KeyStep;
+  /** A device replaced its session `from` with `to`, both live, and keeps the links it made. */
+  readonly sessionReplaced: (
+    account: string,
+    sessions: { readonly from: string; readonly to: string },
+  ) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
 }
 
 export interface Callbacks {
@@ -139,6 +147,8 @@ export interface Callbacks {
     session: { readonly userId: string; readonly token: string },
     way: Lockouts.Way,
   ) => Promise<void>;
+  /** A sign-out names the token of the session that replaces its own (`Accounts.SignOut`). */
+  readonly signingOut: (headers: Headers | undefined, replacedBy: string) => Promise<void>;
   /** A new password ended the account's other sessions (`KeySteps.removed`). */
   readonly passwordChanged: (account: string) => Promise<void>;
   /** Whether the request's session belongs to a demo account. */
@@ -146,6 +156,7 @@ export interface Callbacks {
   readonly isDemoAddress: (email: string) => Promise<boolean>;
   readonly log: (level: "debug" | "info" | "success" | "warn" | "error") => void;
   readonly withoutAddress: WithoutAddress.Callbacks;
+  readonly accountAddress: AccountAddress.AccountAddress;
 }
 
 // Routes `limited` limits instead of Better Auth, each with a ceiling per client address. A code
@@ -159,6 +170,7 @@ const limitedRoutes = new Set([
   "/email-otp/request-password-reset",
   "/email-otp/reset-password",
   ...WithoutAddress.limitedRoutes,
+  ...AccountAddress.limitedRoutes,
 ]);
 
 // A sign-up or confirmation that did its work for a reservation of a code gives its client's count
@@ -171,10 +183,10 @@ const reservedRoutes = new Set([
 
 const passwordRoutes = new Set(["/sign-in/email", "/change-password"]);
 
-// Routes the `before` hook refuses by the declared route, which `disabledPaths` can't name: it
-// compares the request's path, which may be spelled another way. The first two only ever end on
-// Better Auth's `/error` page. Passkeys and other devices' sessions go only through `WaysIn.remove`,
-// which counts the last way in under the account's lock and renews the root key (ADR 0043).
+// Routes the `before` hook refuses by the declared route, as `disabledPaths` compares the request's
+// spelling. The first two only end on Better Auth's `/error` page. A login, a passkey or another
+// device's session goes only through `WaysIn.remove` and `AccountAddress`, which count the last way
+// in under the account's lock, and renew the root key where the way in opened it (ADR 0043).
 const closedRoutes = new Set([
   "/callback/:id",
   "/reset-password/:token",
@@ -182,6 +194,7 @@ const closedRoutes = new Set([
   "/revoke-session",
   "/revoke-sessions",
   "/revoke-other-sessions",
+  "/unlink-account",
 ]);
 
 const decodeAssertion = Schema.decodeUnknownOption(
@@ -269,24 +282,26 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       sendOnSignIn: true,
       // The code signs the device in, so it may only ever confirm an address once.
       autoSignInAfterVerification: true,
-      // Runs once the code is checked, and confirms the address with the proven password and the
-      // admission in one transaction, so a password set before the proof never survives it and a
-      // failure leaves the address unconfirmed. The confirming device names its own reservation,
-      // so a later sign-up of the address by someone else can't choose the school.
+      // Runs once the code is checked, and confirms the address, its password and the admission in
+      // one transaction, so no password set before the proof survives it. The confirming device
+      // names its own reservation, so a later sign-up of the address by someone else can't choose
+      // the school. An address added to an account confirms here too, and ends nothing it has.
       beforeEmailVerification: (user, request) =>
-        user.emailVerified
-          ? // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
-            Promise.reject(APIError.from("BAD_REQUEST", alreadyConfirmed))
-          : callbacks.proven(user.id, request).then((outcome) =>
-              outcome === "proven"
-                ? undefined
-                : // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
-                  Promise.reject(
-                    outcome === "gone"
-                      ? APIError.from("BAD_REQUEST", accountGone)
-                      : APIError.from("UNAUTHORIZED", otherPassword),
-                  ),
-            ),
+        Option.getOrElse(callbacks.accountAddress.confirm(user.id, request), () =>
+          user.emailVerified
+            ? // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+              Promise.reject(APIError.from("BAD_REQUEST", alreadyConfirmed))
+            : callbacks.proven(user.id, request).then((outcome) =>
+                outcome === "proven"
+                  ? undefined
+                  : // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
+                    Promise.reject(
+                      outcome === "gone"
+                        ? APIError.from("BAD_REQUEST", accountGone)
+                        : APIError.from("UNAUTHORIZED", otherPassword),
+                    ),
+              ),
+        ),
     },
     hooks: {
       // A new password ends the session on every other device, whatever the request asks for. A
@@ -298,13 +313,24 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
           return Promise.reject(new APIError("NOT_FOUND"));
         }
 
+        // Before Better Auth deletes the session, whose links the replacing one takes over.
+        if (context.path === "/sign-out") {
+          const { replacedBy } = Option.getOrElse(decodeSignOut(context.body), () => ({
+            replacedBy: undefined,
+          }));
+
+          return replacedBy === undefined
+            ? Promise.resolve()
+            : callbacks.signingOut(context.headers, replacedBy);
+        }
+
         // Every tester and App Review share a demo account, so none of them may change its
         // password (D98).
         if (context.path === "/change-password") {
           return callbacks.isDemo(context.headers).then((demo) =>
             demo
               ? // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
-                Promise.reject(APIError.from("FORBIDDEN", demoRefused))
+                Promise.reject(APIError.from("FORBIDDEN", Requests.demoRefused))
               : { context: { body: { ...context.body, revokeOtherSessions: true } } },
           );
         }
@@ -313,13 +339,15 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
         // and only after the password's length, which Better Auth checks alike for every address.
         if (
           context.path === "/email-otp/reset-password" &&
-          lengthProblem(textOf(context.body?.password), context.context.password.config) ===
-            undefined
+          Requests.lengthProblem(
+            Requests.textOf(context.body?.password),
+            context.context.password.config,
+          ) === undefined
         ) {
           return callbacks.isDemoAddress(emailIn(context.body)).then((demo) =>
             demo
               ? // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
-                Promise.reject(APIError.from("BAD_REQUEST", wrongCode))
+                Promise.reject(APIError.from("BAD_REQUEST", Requests.wrongCode))
               : undefined,
           );
         }
@@ -332,16 +360,16 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
           ).then((allowed) => {
             if (!allowed) {
               // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
-              return Promise.reject(APIError.from("BAD_REQUEST", reservationRefused));
+              return Promise.reject(APIError.from("BAD_REQUEST", Requests.reservationRefused));
             }
 
             // Anyone may sign up any address, so the password a sign-up names counts only once the
             // address's code confirms it. Until then the account holds one nobody knows. A
             // password Better Auth would refuse stays, so it answers with its own error.
-            const password = textOf(context.body?.password);
+            const password = Requests.textOf(context.body?.password);
 
             return Option.isSome(password) &&
-              lengthProblem(password, context.context.password.config) === undefined
+              Requests.lengthProblem(password, context.context.password.config) === undefined
               ? callbacks.signUpPassword(context.request, password.value).then((throwaway) => ({
                   context: { body: { ...context.body, password: throwaway } },
                 }))
@@ -350,13 +378,15 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
         }
 
         if (context.path === "/email-otp/verify-email") {
-          const password = textOf(context.body?.password);
-          const problem = lengthProblem(password, context.context.password.config);
+          const password = Requests.textOf(context.body?.password);
+          const problem = Requests.lengthProblem(password, context.context.password.config);
           const request = context.request;
 
           if (problem !== undefined || Option.isNone(password) || request === undefined) {
             // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
-            return Promise.reject(APIError.from("BAD_REQUEST", problem ?? passwordRequired));
+            return Promise.reject(
+              APIError.from("BAD_REQUEST", problem ?? Requests.passwordRequired),
+            );
           }
 
           return callbacks
@@ -407,6 +437,11 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       user: {
         // The display name lives in the encrypted notebook only (architecture.md, C9).
         create: { before: () => Promise.resolve({ data: { name: "", image: null } }) },
+        // `AccountAddress` wrote the address already, under the account's lock. Better Auth's own
+        // write comes after that lock, and could undo another device's change in between.
+        update: {
+          before: (_, context) => Promise.resolve(context?.path !== Accounts.confirmAddressPath),
+        },
       },
       session: {
         // The privacy claim lists what the server sees, and a client's IP address isn't on it.
@@ -434,8 +469,6 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       "/email-otp/check-verification-otp",
       "/sign-in/email-otp",
       "/forget-password/email-otp",
-      "/email-otp/request-email-change",
-      "/email-otp/change-email",
       // There is no OAuth provider, and reset links are codes, so nothing redirects to `/error`.
       "/sign-in/social",
       "/link-social",
@@ -450,11 +483,19 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
         otpLength: 6,
         expiresIn: Accounts.codeMinutes * 60,
         allowedAttempts: 5,
+        // `AccountAddress` decides who may, and an account without an address has no inbox to ask.
+        changeEmail: { enabled: true, verifyCurrentEmail: false },
+        generateOTP: ({ email, type }, context) =>
+          type === "change-email" ? callbacks.accountAddress.code(email, context) : undefined,
         // Keyed, because six digits hash back in milliseconds from a plain SHA-256.
         storeOTP: { hash: (otp) => keyedHash(settings.secret, `studienbuch.otp.v1:${otp}`) },
         // Reset codes go out from `requestReset`, which never calls Better Auth's reset request.
         sendVerificationOTP: ({ email, otp, type }) =>
-          type === "email-verification" ? callbacks.sendCode(email, otp) : Promise.resolve(),
+          type === "email-verification"
+            ? callbacks.sendCode(email, otp)
+            : type === "change-email"
+              ? callbacks.accountAddress.sendCode(email, otp)
+              : Promise.resolve(),
       }),
       passkey({
         rpID: settings.rpId,
@@ -471,31 +512,15 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
         registration: WithoutAddress.registration(callbacks.withoutAddress.run),
       }),
       WithoutAddress.plugin(callbacks.withoutAddress),
+      callbacks.accountAddress.plugin,
     ],
   }) satisfies BetterAuthOptions;
 
 const alreadyConfirmed = { code: "EMAIL_ALREADY_VERIFIED", message: "Email already verified" };
 
-const wrongCode = { code: "INVALID_OTP", message: "Invalid OTP" };
-
-const demoRefused = {
-  code: "DEMO_ACCOUNT",
-  message: "Every tester shares this demo account, so it keeps its password and sessions",
-};
-
-const reservationRefused = {
-  code: Access.reservationRefused,
-  message: "A sign-up needs a school's access code",
-};
-
 const decodeSignedUp = Schema.decodeUnknownResult(
   Schema.Struct({ user: Schema.Struct({ email: Schema.String }) }),
 );
-
-const passwordRequired = {
-  code: "PASSWORD_REQUIRED",
-  message: "Confirming an address sets the account's password",
-};
 
 // What Better Auth answers a code for an address without an account, which reaches the device as
 // a wrong code (`sameAnswerForBadCodes`).
@@ -509,31 +534,9 @@ const otherPassword = {
   message: "No sign-up of this address chose this password",
 };
 
-const passwordTooShort = { code: "PASSWORD_TOO_SHORT", message: "Password too short" };
-
-const passwordTooLong = { code: "PASSWORD_TOO_LONG", message: "Password too long" };
-
-/** A request body's field, which Better Auth parses only after the hooks ran. */
-const textOf = Schema.decodeUnknownOption(Schema.String);
-
 /** A request body's `email` as sent, or nothing for Better Auth to refuse later. */
 const emailIn = (body: { readonly email?: unknown } | undefined) =>
-  Option.getOrElse(textOf(body?.email), () => "");
-
-/** Why Better Auth would refuse `password`, or none for a password it takes. */
-const lengthProblem = (
-  password: Option.Option<string>,
-  limits: { readonly minPasswordLength: number; readonly maxPasswordLength: number },
-) =>
-  Option.match(password, {
-    onNone: () => passwordRequired,
-    onSome: (value) =>
-      value.length < limits.minPasswordLength
-        ? passwordTooShort
-        : value.length > limits.maxPasswordLength
-          ? passwordTooLong
-          : undefined,
-  });
+  Option.getOrElse(Requests.textOf(body?.email), () => "");
 
 /** `AUTH_SECRET` is shorter than 32 bytes. Better Auth would fall back to a public default. */
 export class WeakSecret extends Schema.TaggedError<WeakSecret, { readonly brand: unique symbol }>()(
@@ -590,6 +593,7 @@ const codeMail = (to: string, code: string): Mail.Message => ({
 const Address = Schema.Struct({ email: Accounts.Address });
 
 const decodeAddress = Schema.decodeUnknownOption(Address);
+const decodeSignOut = Schema.decodeUnknownOption(Accounts.SignOut);
 
 const text = new TextEncoder();
 
@@ -606,20 +610,13 @@ const keyedHash = (secret: Redacted.Redacted, value: string) =>
     .then((key) => crypto.subtle.sign("HMAC", key, text.encode(value)))
     .then((signature) => Base64Url.encode(new Uint8Array(signature)));
 
-/** Code mails per address and hour, for confirmation codes and for reset codes. */
-const mailsPerHour = 5;
-
 /** What a confirmation request carries, from before its code is checked to after. */
 interface Proof {
   readonly reservation: Option.Option<string>;
   readonly password: Redacted.Redacted;
   readonly hash: string;
   /** The code row the request will use up, to give back if the password is wrong. */
-  readonly code: Option.Option<{
-    readonly identifier: string;
-    readonly value: string;
-    readonly expiresAt: Date;
-  }>;
+  readonly code: Option.Option<EmailCodes.Stored>;
 }
 
 /** Wrong passwords per address in `Limits.clientWindow`, after which its password checks wait. */
@@ -771,6 +768,7 @@ const invalidCode = JSON.stringify({ message: "Invalid OTP", code: "INVALID_OTP"
 const codePaths = new Set([
   `${Accounts.path}/email-otp/reset-password`,
   `${Accounts.path}/email-otp/verify-email`,
+  `${Accounts.path}${Accounts.confirmAddressPath}`,
 ]);
 
 export class Service extends Context.Service<
@@ -825,13 +823,19 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
   // Admitting an account writes its notebook through the sync engine.
   const writers = yield* Layer.build(SyncServer.writers(Studienbuch.schema));
 
-  type Needs = SqlClient.SqlClient | Crypto.Crypto | Spaces.Service | SyncWriter.Service;
+  type Needs =
+    | SqlClient.SqlClient
+    | Crypto.Crypto
+    | Spaces.Service
+    | SyncWriter.Service
+    | Mail.Service;
 
   const provided = <A, E>(effect: Effect.Effect<A, E, Needs>) =>
     effect.pipe(
       Effect.provide(writers),
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.provideService(Crypto.Crypto, crypto),
+      Effect.provideService(Mail.Service, mail),
     );
 
   const run = <A, E>(effect: Effect.Effect<A, E, Needs>) =>
@@ -859,7 +863,8 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
   // A request within the cooldown mails nothing, so the code already on its way stays the one
   // that works (D90).
   const mayMail = (key: string, now: number) =>
-    Option.isNone(cooldowns.take(key, 1, now)) && Option.isNone(mails.take(key, mailsPerHour, now));
+    Option.isNone(cooldowns.take(key, 1, now)) &&
+    Option.isNone(mails.take(key, EmailCodes.mailsPerHour, now));
 
   // Redeeming is free and a sign-up of a known address mails nothing, so a code gives each client
   // three counts back per use in a window: no client mails past the ceiling with it, and none can
@@ -1065,39 +1070,16 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
     const hash = yield* Effect.promise(() => context.password.hash(password));
     const identifier = `email-verification-otp-${address}`;
 
-    const code = yield* Effect.promise(() =>
-      context.internalAdapter.findVerificationValue(identifier),
-    );
-
     proofs.set(request, {
       reservation: Option.fromNullishOr(request.headers.get(Access.reservationHeader)),
       password: Redacted.make(password),
       hash,
-      code: Option.map(Option.fromNullishOr(code), ({ value, expiresAt }) => ({
-        identifier,
-        value,
-        expiresAt,
-      })),
+      code: yield* EmailCodes.find(context.internalAdapter, identifier),
     });
   });
 
-  // Puts back the code the confirmation used up, with `spent` more of its tries gone.
   const giveCodeBack = (proof: Proof, spent: number) =>
-    Option.match(proof.code, {
-      onNone: () => Effect.void,
-      onSome: ({ identifier, value, expiresAt }) => {
-        const at = value.lastIndexOf(":");
-        const tries = Number(value.slice(at + 1)) + spent;
-
-        return Effect.promise(() =>
-          context.internalAdapter.createVerificationValue({
-            identifier,
-            value: `${value.slice(0, at)}:${tries}`,
-            expiresAt,
-          }),
-        );
-      },
-    });
+    EmailCodes.giveBack(context.internalAdapter, proof.code, spent);
 
   // Runs after Better Auth used up the code, so only the code's holder learns that a password is
   // wrong. A wrong one gives the code back with one try less, as a wrong code would. Only the
@@ -1179,10 +1161,20 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
     ).pipe(Effect.orDie);
 
   // Typed by hand: it reads `auth`, which the callbacks that use it build, a circular inference.
-  const sessionOf: WithoutAddress.Callbacks["session"] = (headers) =>
-    auth.api.getSession({ headers });
+  const sessionOf: Requests.Session = (headers) => auth.api.getSession({ headers });
 
   // Reads the session without renewing it, which only the device's own requests may.
+  // Typed by hand: `signingOut` below reads it, which would make the type of `auth` circular.
+  /** The session of the bearer token in `headers`, while it lives. */
+  const liveSession = (
+    headers: Headers | undefined,
+  ): Promise<{ readonly id: string; readonly userId: string } | null> =>
+    headers === undefined
+      ? Promise.resolve(null)
+      : auth.api
+          .getSession({ headers, query: { disableRefresh: true } })
+          .then((found) => found?.session ?? null);
+
   const demoSession: Callbacks["isDemo"] = (headers) =>
     headers === undefined
       ? Promise.resolve(false)
@@ -1238,7 +1230,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
 
         if (proof === undefined) {
           // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
-          return Promise.reject(APIError.from("BAD_REQUEST", passwordRequired));
+          return Promise.reject(APIError.from("BAD_REQUEST", Requests.passwordRequired));
         }
 
         // Better Auth used up the code, which a failure gives back for the device's retry.
@@ -1257,10 +1249,40 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
                 Promise.reject(APIError.from("FORBIDDEN", accountLocked)),
               ),
         ),
+      signingOut: (headers, replacedBy) =>
+        Promise.all([
+          liveSession(headers),
+          liveSession(new globalThis.Headers({ authorization: `Bearer ${replacedBy}` })),
+        ]).then(([old, next]) =>
+          old === null || next === null || old.userId !== next.userId || old.id === next.id
+            ? undefined
+            : run(
+                keys
+                  .sessionReplaced(old.userId, { from: old.id, to: next.id })
+                  // The sign-out fails with it, so the old session lives on and keeps its links.
+                  .pipe(
+                    Effect.tapCause((cause) =>
+                      Effect.logWarning("A replaced session's links didn't move", cause),
+                    ),
+                  ),
+              ),
+        ),
       passwordChanged: (account) => run(keys.removed(account)),
       isDemo: demoSession,
       isDemoAddress: (email) => run(DemoAccounts.isDemoAddress(email).pipe(Effect.orDie)),
       withoutAddress: { run, session: sessionOf },
+      accountAddress: AccountAddress.make({
+        run,
+        session: sessionOf,
+        codeMails: {
+          take: (address, now) => mayMail(`${Accounts.requestAddressPath} ${address}`, now),
+          giveBack: (address, now) => {
+            cooldowns.giveBack(`${Accounts.requestAddressPath} ${address}`, now);
+            mails.giveBack(`${Accounts.requestAddressPath} ${address}`, now);
+          },
+        },
+        impressum: `${settings.publicUrl}/impressum`,
+      }),
       // Better Auth formats its messages itself, and they can quote a request's values, such as a
       // callback URL with an address in it. Only that it logged reaches the logs.
       log: (level) => {

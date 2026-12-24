@@ -94,7 +94,8 @@ export const sentence: Record<Reason, string> = {
   "server-error": "Beim Server ist gerade etwas schiefgelaufen. Versuch es gleich noch einmal.",
   "other-account":
     "Auf diesem Gerät ist noch ein anderes Konto angemeldet. Melde es zuerst ab, damit seine Daten nicht verloren gehen.",
-  "passkey-unknown": "Diesen Passkey kennt Studienbuch nicht. Melde dich mit deinem Passwort an.",
+  "passkey-unknown":
+    "Diesen Passkey kennt Studienbuch nicht mehr. Wenn du ihn entfernt hast, lösch ihn auch in deinem Passwort-Manager.",
   "passkey-unsupported": "Dieses Gerät kann hier keine Passkeys nutzen.",
   "passkey-registered": "Dieser Passkey gehört schon zu deinem Konto.",
   "passkey-none":
@@ -185,13 +186,14 @@ const passkeyProblem = (error: Passkeys.Failed) =>
 
 /**
  * Refuses a new session while the device still holds another account whose session ended: its
- * database may hold changes that never reached the server, so that account signs out first.
+ * database may hold changes that never reached the server, so that account signs out first. One
+ * held at its school's end takes no session at all, not even a late one of its own.
  */
 const refuseOther = (
   held: Option.Option<SessionStore.Signed>,
   signedIn: AuthApi.SignedIn,
 ): Effect.Effect<void, Problem> =>
-  Option.exists(held, (signed) => signed.accountId !== signedIn.accountId)
+  Option.exists(held, (signed) => signed.schoolEnded || signed.accountId !== signedIn.accountId)
     ? Effect.fail(Problem.make({ reason: "other-account" }))
     : Effect.void;
 
@@ -286,7 +288,9 @@ const keep = Effect.fn("Account.keep")(function* <R = never>(
     .pipe(Effect.catchTags({ "Forgetting.Unfinished": failed, "Keychain.Unavailable": failed }));
 
   // The device forgot its token, so a failed sign-out leaves the session to expire.
-  if (Option.isSome(replaced)) yield* Effect.ignore(api.signOut(replaced.value));
+  if (Option.isSome(replaced)) {
+    yield* Effect.ignore(api.signOut(replaced.value, signedIn.token));
+  }
 });
 
 export const signIn = Effect.fn("Account.signIn")(function* (

@@ -8,7 +8,7 @@ Confidence: established
 
 A student who starts using Studienbuch after a Halbjahr ended can still enter what they took then.
 Noten's "Halbjahr" switch lists every ended Halbjahr without courses in which the student's Jahrgang
-of that time had courses, as an outlined pill. Picked, it says "Noch keine Kurse in diesem
+of that time had courses, as an outlined part. Picked, it says "Noch keine Kurse in diesem
 Halbjahr" and offers "Kurse eintragen", which asks for the Jahrgang, the Klasse and the electives
 of that Halbjahr. Once saved, the Halbjahr shows its courses and takes grades like any other.
 "Kurse ändern" changes them, and "Halbjahr entfernen" takes them back without deleting a grade: the
@@ -27,11 +27,11 @@ missing again
 
 | Outcome                                     | Executable evidence                                                                        |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Ended Halbjahre without courses are offered | Last school year's two Halbjahre show as pills in the "Halbjahr" switch beside this one's  |
+| Ended Halbjahre without courses are offered | Last school year's two Halbjahre show in the "Halbjahr" switch beside this one's           |
 | A missing Halbjahr says what to do          | Picked, it shows "Noch keine Kurse in diesem Halbjahr" and "Kurse eintragen"               |
 | The steps start from the Jahrgang of then   | "Kurse eintragen" opens with Jahrgang 10 chosen; "Speichern" returns to Noten on that term |
 | A recorded Halbjahr shows its courses       | Its courses show under "Kurse", with "Kurse ändern"                                        |
-| It takes grades                             | A Klausur entered in one of its courses shows on the course's row                          |
+| It takes grades                             | A Klausur entered in one of its courses shows on the course's page                         |
 | Its courses can change                      | "Kurse ändern" with Musik instead of Kunst shows Musik and no longer Kunst                 |
 | Removing keeps the grades                   | After "Halbjahr entfernen", the course with the grade still shows                          |
 | An emptied Halbjahr is missing again        | Once its last grade is deleted, the Halbjahr shows "Noch keine Kurse in diesem Halbjahr"   |
