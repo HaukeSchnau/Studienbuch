@@ -507,6 +507,38 @@ const cases = {
     ],
     timed: true,
   },
+  // A restore to before the notebook's first entry takes back its key epochs as well as b's renewal.
+  // b holds epoch 1 and seals nothing below it, so its pin waits until the renewal b sends again
+  // opens that epoch in the notebook, which lists none.
+  "a renewal sent again opens a notebook the restore left without a key": {
+    seed: 1,
+    steps: [
+      Simulation.Pin.make({ device: "b", course: "course-bio" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Renew.make({ device: "b" }),
+      Simulation.ServerRestore.make({}),
+    ],
+    reaches: ["reconcile b sent 1 renewals again: taken", "settled b idle"],
+  },
+  // As above with two renewals, while a, which saw neither, opens the notebook again at epoch 0. Its
+  // renewal opens epoch 1 only, and b holds epoch 2, so a renews once more.
+  "a renewal stays due until the notebook reaches the epoch a device holds": {
+    seed: 1,
+    steps: [
+      Simulation.Pin.make({ device: "b", course: "course-bio" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Renew.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Renew.make({ device: "b" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Pin.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: [
+      "reconcile b sent 2 renewals again: taken, a renewal is due, taken, a renewal is due, keys missing, no renewal",
+      "settled b idle",
+    ],
+  },
   // b renews, and a restore of the server takes the renewal back. a renews on the restored chain,
   // which opens epoch 1 again with another key. b still holds its own epoch-1 key, whose box the
   // server no longer lists, and must not seal its pin under it: a could never open the pin.
