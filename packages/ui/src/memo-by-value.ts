@@ -8,4 +8,9 @@ import { type FunctionComponent, memo } from "react";
  */
 export const memoByValue = <P extends object>(component: FunctionComponent<P>) =>
   // oxlint-disable-next-line schnau/no-ad-hoc-state-or-effects -- the compiler compares by reference, see above.
-  memo(component, Equal.equals);
+  memo(component, sameProps);
+
+// Copies, because React's development build puts a `key` on the props that warns when read. It isn't
+// enumerable, so a copy leaves it out, while `Equal` reads every own property.
+const sameProps = <P extends object>(before: P, after: P) =>
+  Equal.equals({ ...before }, { ...after });
