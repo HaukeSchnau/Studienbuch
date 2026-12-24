@@ -2,7 +2,6 @@ CREATE TABLE "blob" (
 	"hash" text collate "C" NOT NULL,
 	"account_id" text collate "C",
 	"bytes" integer NOT NULL,
-	"uploaded_at" timestamp with time zone NOT NULL,
 	"unreferenced_since" timestamp with time zone
 );
 --> statement-breakpoint

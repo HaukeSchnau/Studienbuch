@@ -1,10 +1,10 @@
 /**
  * The daily cleanup of the photos no entry names any more (`Blobs.collect`): the first hourly slot of
  * a UTC date runs it, and a failed run stays due, so the next slot tries again. `job_run` and the
- * gauge below hold when it last succeeded, not when it last ran: legal's 35 days end with a photo
- * three days after the job stops, so an alert goes off after 36 hours without a success.
+ * gauge below hold when it last succeeded, not when it last ran, and before that when photos were
+ * switched on. The 35 days leave two to spare, so an alert goes off after 36 hours without a success.
  */
-import { Blobs } from "@stu/sync/server";
+import { Blobs, Ports } from "@stu/sync/server";
 import * as ClusterCron from "effect/cluster/ClusterCron";
 import * as Cron from "effect/Cron";
 import * as DateTime from "effect/DateTime";
@@ -17,28 +17,41 @@ import { Jobs } from "../infra/jobs/Jobs.ts";
 
 export * as BlobJob from "./BlobJob.ts";
 
-/** Seconds since 1970 of the last run that succeeded. A server without a bucket exports none. */
+/**
+ * Seconds since 1970 of the last run that succeeded. A server without a bucket exports none. The unit
+ * keeps VictoriaMetrics from adding `_ratio` to the name, which the alert in fleet reads.
+ */
 export const lastSuccess = Metric.gauge("studienbuch_blob_gc_last_success_timestamp_seconds", {
   description: "When the cleanup of unreferenced photos last succeeded.",
+  attributes: { unit: "s" },
 });
 
 const report = (at: DateTime.Utc) =>
   Metric.update(lastSuccess, Math.floor(DateTime.toEpochMillis(at) / 1000));
 
-/** Whether the job is due at `now`: it hasn't succeeded on this UTC date. */
-export const due = (now: DateTime.Utc, succeeded: Option.Option<DateTime.Utc>) =>
-  !Option.exists(
-    succeeded,
-    (at) => DateTime.formatIsoDateUtc(at) === DateTime.formatIsoDateUtc(now),
-  );
+/**
+ * Exports the last success, as after a restart, and answers it. The first time a server has a bucket,
+ * that is now: photos were switched on, and there is nothing to clean up yet.
+ */
+export const restate = Effect.gen(function* () {
+  if (Option.isNone(yield* Ports.BlobStore)) return Option.none();
+  const known = (yield* Jobs.lastRuns).get("blobs");
 
-const succeeded = Effect.map(Jobs.lastRuns, (runs) => Option.fromUndefinedOr(runs.get("blobs")));
+  if (known === undefined) yield* Jobs.recordRun("blobs");
+  const last = known ?? (yield* DateTime.now);
+  yield* report(last);
 
-/** Runs the cleanup when it's due. */
+  return Option.some(last);
+});
+
+/** Runs the cleanup unless it succeeded on this UTC date. */
 export const runDue = Effect.gen(function* () {
   const now = yield* DateTime.now;
+  const last = yield* restate;
 
-  if (!due(now, yield* succeeded)) return;
+  if (Option.isNone(last)) return;
+
+  if (DateTime.formatIsoDateUtc(last.value) === DateTime.formatIsoDateUtc(now)) return;
   const collected = yield* Blobs.collect(now);
 
   if (Option.isNone(collected)) return;
@@ -53,13 +66,6 @@ export const runDue = Effect.gen(function* () {
   ),
 );
 
-/** Exports the last success again after a restart, before the first slot. */
-const restated = Layer.effectDiscard(
-  Effect.flatMap(succeeded, Option.match({ onNone: () => Effect.void, onSome: report })).pipe(
-    Effect.ignore,
-  ),
-);
-
 /** The hourly slot that runs `runDue`, everywhere jobs run. */
 const slots = ClusterCron.make({
   name: "blobs",
@@ -67,6 +73,9 @@ const slots = ClusterCron.make({
   // One executor for every slot, so a slot replayed after a restart never overlaps a fresh one.
   calculateNextRunFromPrevious: true,
   execute: runDue,
-}).pipe(Layer.provide(S3Bucket.layer));
+});
 
-export const layer = Layer.merge(slots, restated);
+/** The first slot restates again, so a database that is down at the start stops nothing. */
+export const layer = Layer.merge(slots, Layer.effectDiscard(Effect.ignore(restate))).pipe(
+  Layer.provide(S3Bucket.layer),
+);

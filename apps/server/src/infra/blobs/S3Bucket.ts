@@ -24,17 +24,21 @@ export * as S3Bucket from "./S3Bucket.ts";
 /** `pr-12/`, so that previews share a bucket and each sees only its own objects. */
 const Prefix = Schema.String.check(Schema.isPattern(/^(?:[A-Za-z0-9._-]+\/)*$/u));
 
-/** Every variable but the prefix is needed once `S3_BUCKET` is set. */
+/** Without both, photos are off, because a host has the bucket's settings before its secrets. */
+const keys = Config.all({
+  accessKeyId: Config.String("S3_ACCESS_KEY_ID"),
+  secretAccessKey: Config.Redacted("S3_SECRET_ACCESS_KEY"),
+});
+
+/** With the keys, every variable but the prefix is needed. */
 const settings = Config.all({
   endpoint: Config.URL("S3_ENDPOINT"),
   region: Config.String("S3_REGION"),
   bucket: Config.String("S3_BUCKET"),
   prefix: Config.schema(Prefix, "S3_PREFIX").pipe(Config.withDefault("")),
-  accessKeyId: Config.String("S3_ACCESS_KEY_ID"),
-  secretAccessKey: Config.Redacted("S3_SECRET_ACCESS_KEY"),
 });
 
-export type Settings = Config.Success<typeof settings>;
+export type Settings = Config.Success<typeof settings> & Config.Success<typeof keys>;
 
 /**
  * Some calls run while a transaction holds locks, which PostgreSQL ends after 15 s without a
@@ -188,12 +192,18 @@ export const make = Effect.fn("S3Bucket.make")(function* (options: Settings, pag
   } satisfies Ports.Bucket;
 });
 
-/** The bucket `S3_*` names, or none without `S3_BUCKET`. */
+/** The bucket `S3_*` names, or none without its keys. */
 export const layer = Layer.effect(
   Ports.BlobStore,
   Effect.gen(function* () {
-    const named = yield* Config.String("S3_BUCKET").pipe(Config.option);
+    const held = yield* Config.option(keys);
 
-    return Option.isNone(named) ? Option.none() : Option.some(yield* make(yield* settings));
+    if (Option.isNone(held)) {
+      yield* Effect.logInfo("Photos are off, because the bucket's two keys aren't both set");
+
+      return Option.none();
+    }
+
+    return Option.some(yield* make({ ...(yield* settings), ...held.value }));
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));

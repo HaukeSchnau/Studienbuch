@@ -241,8 +241,8 @@ const lenaEverywhere = Effect.gen(function* () {
   `;
 
   yield* sql`
-    insert into blob (hash, account_id, bytes, uploaded_at)
-    values ('named', 'demo-lena', 65564, now()), ('waiting', 'demo-lena', 65564, now())
+    insert into blob (hash, account_id, bytes)
+    values ('named', 'demo-lena', 65564), ('waiting', 'demo-lena', 65564)
   `;
 
   yield* sql`

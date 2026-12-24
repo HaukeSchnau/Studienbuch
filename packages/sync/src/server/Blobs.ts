@@ -138,12 +138,10 @@ export const put = Effect.fn("Blobs.put")(function* (
 
       if ((stored?.bytes ?? 0) + ct.length > quotaBytes) return yield* QuotaFull.make();
       yield* store.value.put(hash, ct);
-      const now = DateTime.toDateUtc(yield* DateTime.now);
 
       yield* sql`
-        insert into blob (hash, account_id, bytes, uploaded_at)
-        values (${hash}, ${account}, ${ct.length}, ${now})
-        on conflict (hash, account_id) do update set uploaded_at = excluded.uploaded_at
+        insert into blob (hash, account_id, bytes) values (${hash}, ${account}, ${ct.length})
+        on conflict (hash, account_id) do nothing
       `;
       yield* sql`
         update blob b set unreferenced_since = ${yield* past(from.at)}
@@ -305,9 +303,8 @@ const adopt = Effect.fnUntraced(function* (bucket: Ports.Bucket, now: DateTime.U
         const since = DateTime.toDateUtc(DateTime.max(storedAt, earliest));
 
         const added = yield* sql`
-          insert into blob (hash, account_id, bytes, uploaded_at, unreferenced_since)
-          select ${hash}, null, ${bytes}, ${DateTime.toDateUtc(storedAt)}::timestamptz,
-            ${since}::timestamptz
+          insert into blob (hash, account_id, bytes, unreferenced_since)
+          select ${hash}, null, ${bytes}, ${since}::timestamptz
           where not exists (select 1 from blob where hash = ${hash})
           returning 1
         `;

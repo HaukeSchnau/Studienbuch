@@ -169,13 +169,13 @@ const tied = (account: string, school: School.Id, notebook: string, mutationId: 
     const photo = `photo at ${school}`;
 
     yield* sql`
-      insert into blob (hash, account_id, bytes, uploaded_at)
-      values (${photo}, ${account}, 65564, now())
+      insert into blob (hash, account_id, bytes)
+      values (${photo}, ${account}, 65564)
     `;
 
     yield* sql`
-      insert into blob (hash, account_id, bytes, uploaded_at, unreferenced_since)
-      values (${`removed at ${school}`}, ${account}, 65564, now(), now())
+      insert into blob (hash, account_id, bytes, unreferenced_since)
+      values (${`removed at ${school}`}, ${account}, 65564, now())
     `;
 
     yield* sql`

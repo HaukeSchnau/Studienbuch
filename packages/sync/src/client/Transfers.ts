@@ -98,8 +98,12 @@ export const make = Effect.fnUntraced(function* (device: Device) {
     yield* remote.upload(hash, ct, from).pipe(
       Effect.flatMap(() => device.uploaded(hash)),
       Effect.catchTags({
-        "Transport.TransferFailed": (error) =>
-          error.reason === "quota-full" ? device.quotaFull(hash) : Effect.fail(error),
+        "Transport.TransferFailed": (error) => {
+          if (error.reason === "quota-full") return device.quotaFull(hash);
+
+          // The command goes without its blob, and the server refuses it for its space.
+          return error.reason === "not-member" ? device.uploaded(hash) : Effect.fail(error);
+        },
       }),
     );
   });

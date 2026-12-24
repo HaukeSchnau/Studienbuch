@@ -199,6 +199,8 @@ const receiptOf = Effect.fnUntraced(function* (operation: typeof Operation.Type)
 
 const isQuotaFull = Schema.is(Blobs.QuotaFull);
 
+const isNotMember = Schema.is(Blobs.NotMember);
+
 /** How long the server keeps a renewal to hand out, and quarantines renewals after a restore. */
 const keepFor = Keyring.keepFor;
 
@@ -889,7 +891,9 @@ export const make = Effect.gen(function* () {
           Effect.mapError((error) =>
             isQuotaFull(error)
               ? ClientPorts.TransferFailed.make({ reason: "quota-full" })
-              : unreachable(),
+              : isNotMember(error)
+                ? ClientPorts.TransferFailed.make({ reason: "not-member" })
+                : unreachable(),
           ),
           Effect.provide(server),
         ),

@@ -116,8 +116,8 @@ describe("Photos", () => {
             world.server(
               Effect.flatMap(SqlClient.SqlClient, (sql) =>
                 Effect.orDie(sql`
-                insert into blob (hash, account_id, bytes, uploaded_at)
-                values ('full', 'lena', ${bytes}, now())
+                insert into blob (hash, account_id, bytes)
+                values ('full', 'lena', ${bytes})
                 on conflict (hash, account_id) do update set bytes = excluded.bytes
               `),
               ),

@@ -109,6 +109,8 @@ export const blobs = (
 
       if (status === 507) return yield* Ports.TransferFailed.make({ reason: "quota-full" });
 
+      if (status === 403) return yield* Ports.TransferFailed.make({ reason: "not-member" });
+
       if (status !== 204) return yield* unreachable();
     }, within),
     download: Effect.fnUntraced(function* (hash) {

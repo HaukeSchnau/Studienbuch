@@ -192,20 +192,23 @@ the first time shows that its key doesn't match, they then reinstall the app the
 site's data) and unlock with the Notfallkarte or a passkey. Entries that device hadn't sent are
 lost.
 
-**Photos after a restore** need no step of their own ([ADR
-0053](../adr/0053-photos-sync-as-encrypted-blobs.md)). The bucket isn't restored, and the server
-keeps a removed photo's file for 32 days, longer than any backup lives. Devices send what they changed
-in the last 7 days again, removals with their original date, and the daily cleanup collects files the
-restored database doesn't know. A school deleted again with its original day keeps its photos' time.
-In two cases a file can outlast the 35 days of the privacy notice. When the backup is more than 7 days
-old, or either case is known to apply, tell the legal thread which days are lost, if possible before
-the server reopens and devices connect again:
+**Deletions after a restore** (until the server repeats them itself): a restore also takes back what was
+deleted after the backup. Before reopening, in this order:
 
-- A photo removed after the backup is back in its entry, when that was more than 7 days before the
-  restore or the phone that removed it never comes back. Any other change is lost the same way. The
-  file goes only once the student removes the photo again.
-- An account deleted more than two days before the restore is deleted again. Its photos' 32 days
-  start over.
+1. If the database from before the restore still exists, list the accounts whose `auth_user.id` is
+   missing there, and delete each again: `accounts delete` for every school `accounts show` names, with
+   the incident's id as `--instruction`, which it records.
+2. Tell the legal thread which days are lost, when the backup is more than 7 days old or step 1 wasn't
+   possible.
+
+Devices send what they changed in the last 7 days again, removals with their original date. An older
+one, or one from a phone that never comes back, is lost: the entry or photo is back until the student
+removes it again.
+
+**Photos** need no step of their own ([ADR 0053](../adr/0053-photos-sync-as-encrypted-blobs.md)). The
+bucket isn't restored, the server keeps a removed photo's file for 32 days, longer than any backup lives,
+and the daily cleanup collects files the restored database doesn't know. A school deleted again with its
+original day keeps its photos' time. An account deleted again starts its photos' 32 days over.
 
 Studienbuch's logs carry ids, tags and counts, never content (AGENTS.md, "Leaking plaintext").
 A log line with a name, an address or a row's content in it is itself a breach: record it.

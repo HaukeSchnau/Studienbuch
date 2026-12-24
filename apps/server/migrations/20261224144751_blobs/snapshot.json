@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "8ff597a8-f906-4982-8952-ff3b2c6b9232",
+  "id": "adb905fc-e475-4462-a0c3-5996b5c5bc0b",
   "prevIds": ["4acf78f0-580c-404b-82cd-3b84fe0480d4"],
   "footprints": [
     {
@@ -116,22 +116,6 @@
         "table": "blob",
         "name": "bytes",
         "type": "integer",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "blob",
-        "name": "uploaded_at",
-        "type": "timestamp with time zone",
         "typeSchema": null,
         "notNull": true,
         "dimensions": 0,

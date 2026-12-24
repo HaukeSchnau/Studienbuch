@@ -286,16 +286,21 @@ describe("The blob routes", () => {
     }),
   );
 
-  // Only a full quota is final. Taking another answer for it would drop the student's photo.
-  it.effect("tell a full quota from every other failure", () =>
+  // Only these two are final. Taking another answer for them would drop the student's photo.
+  it.effect("tell a full quota and a space that ended from every other failure", () =>
     Effect.gen(function* () {
       const uploads = yield* Effect.forEach(
-        [204, 507, 200, 400, 401, 403, 404, 408, 413, 500, 503],
+        [204, 507, 403, 200, 400, 401, 404, 408, 413, 500, 503],
         (status) => reason(answering(status).blobs.upload("ab12", new Uint8Array(1), from)),
         { concurrency: 1 },
       );
 
-      expect(uploads).toEqual(["done", "quota-full", ...Array(9).fill("unreachable")]);
+      expect(uploads).toEqual([
+        "done",
+        "quota-full",
+        "not-member",
+        ...Array(8).fill("unreachable"),
+      ]);
     }),
   );
 

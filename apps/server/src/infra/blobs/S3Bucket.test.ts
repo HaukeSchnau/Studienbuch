@@ -153,16 +153,20 @@ describe("S3Bucket.layer", () => {
     S3_SECRET_ACCESS_KEY: "secret",
   };
 
-  it.effect("is no bucket without S3_BUCKET, and refuses a half set one", () =>
+  it.effect("is no bucket until both keys are there, and then refuses a half set one", () =>
     Effect.gen(function* () {
-      const { S3_ENDPOINT: _, ...incomplete } = complete;
+      const { S3_ENDPOINT: _endpoint, ...unplaced } = complete;
+      const { S3_ACCESS_KEY_ID: _id, ...halfKeyed } = complete;
+      const { S3_SECRET_ACCESS_KEY: _secret, ...keyless } = halfKeyed;
 
       expect([
         Option.isNone(yield* bucketWith({})),
+        Option.isNone(yield* bucketWith(keyless)),
+        Option.isNone(yield* bucketWith(halfKeyed)),
         Option.isSome(yield* bucketWith(complete)),
-        (yield* Effect.exit(bucketWith(incomplete)))._tag,
+        (yield* Effect.exit(bucketWith(unplaced)))._tag,
         (yield* Effect.exit(bucketWith({ ...complete, S3_PREFIX: "pr-1" })))._tag,
-      ]).toEqual([true, true, "Failure", "Failure"]);
+      ]).toEqual([true, true, true, true, "Failure", "Failure"]);
     }).pipe(Effect.scoped),
   );
 });

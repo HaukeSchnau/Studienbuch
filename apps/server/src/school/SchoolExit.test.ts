@@ -1096,8 +1096,8 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
           const { school, other, tom, notebook } = yield* leaving("refusals", false);
 
           yield* sql`
-            insert into blob (hash, account_id, bytes, uploaded_at)
-            values ('refusals-photo', ${tom}, 65564, now())
+            insert into blob (hash, account_id, bytes)
+            values ('refusals-photo', ${tom}, 65564)
           `;
 
           yield* sql`

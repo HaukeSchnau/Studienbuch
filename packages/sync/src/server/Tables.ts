@@ -256,7 +256,6 @@ export const blob = pgTable(
      */
     accountId: id("account_id"),
     bytes: integer("bytes").notNull(),
-    uploadedAt: timestamp("uploaded_at", { withTimezone: true, mode: "date" }).notNull(),
     /**
      * Since when no live row names the blob, by the clock of the device that removed it, `null`
      * while one does. `Blobs.collect` deletes the blob `Blobs.keptDays` later.

@@ -28,6 +28,18 @@ const row = Effect.fnUntraced(function* (id: string, files: string) {
 const named = (...hashes: ReadonlyArray<string>) =>
   `[${hashes.map((hash) => `{"blob":"${hash}"}`).join(",")}]`;
 
+/** A waiting command, made at 7, whose row names the blob. */
+const queued = Effect.fnUntraced(function* (hash: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const data = `{"attachments":${named(hash)}}`;
+
+  yield* sql`
+    insert into sync_outbox (mutation_id, name, version, args, at, mode, writes)
+    values (1, 'note.rename', 1, '{}', 7, 'Seal',
+      json_array(json_object('space', 'nb-lena', 'data', ${data})))
+  `;
+});
+
 /** A server that has `blobs`, logs each call and fails the ones `fail` says to. */
 const server = (blobs: ReadonlyMap<string, Uint8Array>, log: Array<string>) => {
   let failing = 0;
@@ -163,6 +175,27 @@ describe("Transfers", () => {
     }).pipe(Effect.scoped, Effect.provide(provided)),
   );
 
+  it.effect("an upload the server refuses for its space lets its command go, to be refused", () =>
+    Effect.gen(function* () {
+      const { hash, ct } = yield* photo("board");
+      yield* BlobCache.keep({ hash, ct }, "made");
+      yield* queued(hash);
+      const waits = Effect.map(BlobCache.nextUpload, Option.isSome);
+      assert.isTrue(yield* waits);
+
+      const transfers = yield* Transfers.make(device());
+      yield* start(
+        transfers.run({
+          upload: () => Effect.fail(Ports.TransferFailed.make({ reason: "not-member" })),
+          download: () => Effect.succeedNone,
+        }),
+      );
+      yield* transfers.wake;
+      yield* TestClock.adjust(0);
+      assert.isFalse(yield* waits);
+    }).pipe(Effect.scoped, Effect.provide(provided)),
+  );
+
   it.effect("on a public computer brings only the blobs a screen opens", () =>
     Effect.gen(function* () {
       const [shown, other] = [yield* photo("shown"), yield* photo("other")];
@@ -183,14 +216,7 @@ describe("Transfers", () => {
       assert.deepStrictEqual([yield* holds(shown.hash), yield* holds(other.hash)], [true, false]);
 
       // A command that keeps the photo has nothing to upload.
-      const sql = yield* SqlClient.SqlClient;
-      const data = `{"attachments":${named(shown.hash)}}`;
-
-      yield* sql`
-        insert into sync_outbox (mutation_id, name, version, args, at, mode, writes)
-        values (1, 'note.rename', 1, '{}', 7, 'Seal',
-          json_array(json_object('space', 'nb-lena', 'data', ${data})))
-      `;
+      yield* queued(shown.hash);
       assert.isTrue(Option.isNone(yield* BlobCache.nextUpload));
 
       // Once the server lost it, it goes up again for the command's space, as of the command's time.

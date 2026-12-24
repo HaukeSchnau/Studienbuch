@@ -9,6 +9,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Deletion } from "../account/Deletion.ts";
 import { ImportTesting } from "../import/ImportTesting.ts";
@@ -263,23 +264,29 @@ describe.skipIf(Postgres18.socket === null)("BlobJob on PostgreSQL 18", () => {
       }),
     );
 
-    it.effect("exports when it last succeeded, and nothing for a run that failed", () =>
+    it.effect("exports its last success, and before the first when photos were switched on", () =>
       Effect.gen(function* () {
         const bucket = yield* MemoryBucket.Service;
         yield* fresh;
-        const slot = (hours: number) => BlobJob.runDue.pipe(ImportTesting.at(after(hours)));
         const shown = Effect.map(Metric.value(BlobJob.lastSuccess), ({ value }) => value);
         const seconds = (hours: number) => DateTime.toEpochMillis(after(hours)) / 1000;
 
-        yield* slot(1);
-        expect(yield* shown).toBe(seconds(1));
+        const at = (hours: number, run: typeof BlobJob.runDue | typeof BlobJob.restate) =>
+          Effect.andThen(run.pipe(ImportTesting.at(after(hours))), shown);
+
+        // Without a bucket the clock doesn't start: the server later switches photos on at hour 1.
+        const before = yield* shown;
+        const off = Effect.provideService(BlobJob.runDue, Ports.BlobStore, Option.none());
+        expect(yield* at(0, off)).toBe(before);
+        expect(yield* at(1, BlobJob.restate)).toBe(seconds(1));
+
+        // It never succeeds, and a restart doesn't make it look younger.
         bucket.down = true;
-        yield* slot(25);
+        expect(yield* at(25, BlobJob.runDue)).toBe(seconds(1));
+        expect(yield* at(40, BlobJob.restate)).toBe(seconds(1));
         bucket.down = false;
-        expect(yield* shown).toBe(seconds(1));
-        yield* slot(26);
-        yield* slot(27);
-        expect(yield* shown).toBe(seconds(26));
+        expect(yield* at(41, BlobJob.runDue)).toBe(seconds(41));
+        expect(yield* at(42, BlobJob.runDue)).toBe(seconds(41));
       }),
     );
   });

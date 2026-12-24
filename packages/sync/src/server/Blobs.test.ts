@@ -163,8 +163,8 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
 
           // One blob of the whole quota, but for this one.
           yield* sql`
-          insert into blob (hash, account_id, bytes, uploaded_at)
-          values ('full', ${lena.account}, ${Blobs.quotaBytes - ct.length}, now())
+          insert into blob (hash, account_id, bytes)
+          values ('full', ${lena.account}, ${Blobs.quotaBytes - ct.length})
         `;
 
           expect([
