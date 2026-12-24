@@ -963,7 +963,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
     // renew to itself without a fresh sign-in, and b's newer renewal then removes P again.
     it.effect("a phone removed later can send an older renewal again, but renews nothing", () =>
       Effect.gen(function* () {
-        yield* KeyStore.restoreStarted;
         const uwe = yield* keyed("uwe", 30);
         const laptop = yield* signedIn("uwe", 1);
         const phone = yield* signedIn("uwe", 31);
@@ -1036,7 +1035,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
     // forks from it, and goes nowhere.
     it.effect("a renewal sent again after another one on the restored chain is a fork", () =>
       Effect.gen(function* () {
-        yield* KeyStore.restoreStarted;
         const vera = yield* keyed("vera", 40);
         const phone = yield* signedIn("vera", 1);
         yield* vera.add(phone, yield* device("vera-phone", 41, vera.keys));
@@ -1125,7 +1123,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
       // phone is signed in again with its passkey and card, until Lena's browser sends it again.
       it.effect("a removal a restore took back goes again, once, and only with its receipt", () =>
         Effect.gen(function* () {
-          yield* KeyStore.restoreStarted;
           const lena = yield* keyed("lena", 10);
           const phone = yield* signedIn("lena", 1);
           yield* passkeyRow("lena", "pk-thief", "cred-thief");
@@ -1217,7 +1214,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
       // client without a basis can't make. Before that, a renewal due waits for a fresh sign-in.
       it.effect("a re-send whose box the restored server doesn't list leaves a renewal due", () =>
         Effect.gen(function* () {
-          yield* KeyStore.restoreStarted;
           const ina = yield* keyed("ina", 20);
           const phone = yield* signedIn("ina", 1);
           const laptop = yield* signedIn("ina", 30);
@@ -1323,7 +1319,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
         ({ account, fill, meanwhile, between, epoch, renewals }) =>
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
-            yield* KeyStore.restoreStarted;
             const first = yield* keyed(account, fill);
             yield* KeyStoreTesting.backup;
 
@@ -1411,7 +1406,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
       it.effect("a renewal goes 35 days after the server took it, or took it again", () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* KeyStore.restoreStarted;
           const ada = yield* keyed("ada", 90);
           const { wrappers } = (yield* WaysIn.list("ada", Option.some(ada.browser))).keys;
           const first = yield* keeping(ada, wrappers, []);
@@ -1451,7 +1445,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
       // shows the student the ways in first (ADR 0046). A removal always does, a restore or not.
       it.effect("after a restore, a removal of nothing renews only for a fresh sign-in", () =>
         Effect.gen(function* () {
-          yield* KeyStore.restoreStarted;
           const jo = yield* keyed("jo", 50);
           const laptop = yield* signedIn("jo", 30);
           yield* jo.add(laptop, yield* device("jo-laptop", 51, jo.keys));

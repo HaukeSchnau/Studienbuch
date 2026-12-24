@@ -255,7 +255,6 @@ const resetServer = Effect.gen(function* () {
     yield* ServerDatabase.create;
   } else {
     yield* sql.unsafe(`truncate ${existing.join(", ")} cascade`);
-    yield* SyncEpoch.initialize;
   }
 
   yield* Model.install;
@@ -269,8 +268,10 @@ const resetServer = Effect.gen(function* () {
 
   yield* sql.unsafe(`truncate ${tables.map((table) => `${backupSchema}.${table}`).join(", ")}`);
 
-  // `gen_random_uuid` wrote the id. A seeded run needs its own, because pulls carry it.
-  yield* sql`update sync_epoch set id = ${yield* uuid}`;
+  // `gen_random_uuid` would write the id. A seeded run needs its own, because pulls carry it.
+  yield* sql`truncate sync_epoch, restore_start`;
+  yield* sql`insert into sync_epoch (id) values (${yield* uuid})`;
+  yield* SyncEpoch.start(Option.none());
 });
 
 /** Copies every table of the server into `backupSchema` in one snapshot, replacing the last copy. */
@@ -292,7 +293,8 @@ const backupServer = Effect.gen(function* () {
 
 /**
  * Puts the last backup back in place of every table, the restore epoch's id with them, as
- * `pg_restore` does. The copy came from one snapshot, so its foreign keys hold.
+ * `pg_restore` does, and starts the server on it, as `prepare` does. The copy came from one
+ * snapshot, so its foreign keys hold.
  */
 const restoreServer = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -314,6 +316,7 @@ const restoreServer = Effect.gen(function* () {
       // needs and then wait for one it took. PostgreSQL ends the restore then, which starts over.
       Effect.retry({ times: 3, while: (error) => error.reason._tag === "DeadlockError" }),
     );
+  yield* SyncEpoch.start(Option.none());
 }).pipe(Effect.orDie);
 
 /** The school, its courses, the two notebooks and their owners, as admission would leave them. */

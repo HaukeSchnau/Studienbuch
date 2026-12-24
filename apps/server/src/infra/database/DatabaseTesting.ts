@@ -133,6 +133,6 @@ export const prepared = Layer.effectDiscard(
     yield* Migrations.apply(
       yield* Migrations.read(path.join(import.meta.dirname, "../../../migrations")),
     );
-    yield* SyncEpoch.initialize;
+    yield* SyncEpoch.start(Option.none());
   }),
 ).pipe(Layer.provideMerge(Postgres18.database(Postgres18.socket ?? "")));

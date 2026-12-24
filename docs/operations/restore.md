@@ -1,0 +1,121 @@
+# Restoring a backup of beta's database
+
+Each step that writes needs the Geschäftsführer's go (AGENTS.md, "The four ways to hurt yourself",
+rule 4). Devices keep working offline the whole time, and send what the server lost once it is back.
+
+`prepare` notices the restore by itself, tells every device, and keeps the server closed until you
+open it ([ADR 0054](../adr/0054-prepare-notices-a-restore-and-the-server-stays-closed-until-an-operator-opens-it.md)). It can do that only if
+the server is stopped first and the whole database comes back, never single tables.
+
+## Steps
+
+1. **Hold every merge to `main`.** A push to `main` deploys beta even while it is stopped, and would
+   start it on a half-restored database. Calder's queue merges green pull requests by itself, so:
+   - `calder merge studienbuch` lists the queue. Cancel each running run in it with
+     `calder cancel <run>`. Close each pull request whose run already passed, and note its number.
+   - Wait until `calder runs studienbuch` shows no `push to main` planning or running.
+   - Tell everyone who queues pull requests.
+   - Note whether the import is paused:
+     `ssh srv-2 sudo -n fleet console studienbuch-beta import status`.
+
+   Don't start between 23:40 and 02:30. The nightly dump and the backup run then, and either could
+   save a half-restored database or block the rename in step 4.
+
+2. **Stop the server.** This also keeps the last heartbeat in the restored database the backup's own.
+
+   ```sh
+   ssh srv-2 sudo -n fleet stop studienbuch-beta
+   ```
+
+3. **Fetch the backup** into memory. In `/var/backup/fleet` the nightly dump would overwrite it. On
+   srv-2, as root:
+
+   ```sh
+   restic-studienbuch --no-lock snapshots
+   install -d -m 700 -o postgres /run/studienbuch-restore
+   restic-studienbuch --no-lock dump <snapshot> /var/backup/fleet/fleet-studienbuch-beta.dump \
+     > /run/studienbuch-restore/night.dump
+   chown postgres /run/studienbuch-restore/night.dump
+   ```
+
+4. **Restore into a new, empty database** and keep the old one under another name. With `--clean`
+   into the old one, tables from migrations newer than the backup would stay. A name that starts
+   with `fleet-` would send the old one into the nightly backups. As `postgres`:
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 -d postgres \
+     -c 'alter database "fleet-studienbuch-beta" rename to "before-restore-studienbuch-beta"' \
+     -c 'create database "fleet-studienbuch-beta" owner "fleet-studienbuch-beta"'
+   pg_restore --exit-on-error --single-transaction \
+     -d fleet-studienbuch-beta /run/studienbuch-restore/night.dump
+   ```
+
+   If something is still connected, the rename fails. Find out what it is.
+
+5. **Only for a backup from before ADR 0054 reached beta,** rewrite the restore epoch by hand.
+   `prepare` can't tell such a backup from an ordinary deploy, and logs "The database had no restore
+   mark yet". `calder runs studienbuch` says when it was deployed; 31 days later no such backup is
+   left, and this step can go.
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 -d fleet-studienbuch-beta \
+     -c 'update sync_epoch set id = gen_random_uuid() returning id'
+   ```
+
+6. **Deploy, which fails on purpose:** `calder rerun --force <the last run of main>`. `prepare`
+   notices the restore and stops the deploy, so beta stays closed, also when a push to `main` slips
+   through. Its log says "The database came back from a backup, and the server stays closed":
+
+   ```sh
+   ssh srv-2 sudo -n fleet console studienbuch-beta restore open
+   ```
+
+   prints the same and opens nothing: when the backup was made, whether changes are lost for good,
+   and how many accounts each school has. If it says that the server isn't closed, `prepare` didn't
+   notice the restore: go back to step 5.
+
+7. **Get the reopening and the notice to the school approved together** by the Geschäftsführer, with
+   the numbers of step 6. The notice goes out by email, with a call. If the Geschäftsführer can't be
+   reached, beta stays closed. Devices keep working offline.
+
+8. **Repeat what the restore took back,** as far as the console can while the server is closed:
+   removed devices and locked accounts ([incident-response.md](incident-response.md), "Before
+   reopening after a restore"), deletions a school instructed, and deleted schools
+   ([school-exit.md](school-exit.md), "A restore within 35 days"). If the import was paused in step 1,
+   pause it again with `import pause --by <you>`, or it logs in to WebUntis once the server starts.
+
+9. **Open and deploy,** once the notice is out:
+
+   ```sh
+   ssh srv-2 sudo -n fleet console studienbuch-beta restore open --confirm
+   calder rerun --force <the last run of main>
+   ```
+
+   `fleet status studienbuch-beta` then says `active (running)`. Devices hear of the restore when
+   they connect, and key renewals wait 35 days for a fresh sign-in.
+
+10. **Clean up.** Let merges go again: reopen what you closed and queue it with
+    `calder merge studienbuch <n>`. Delete `/run/studienbuch-restore`. Drop `before-restore-studienbuch-beta` once
+    nobody needs it, at the latest 35 days after the restore, since it holds what the backups no
+    longer may.
+
+## When the server doesn't start
+
+`fleet logs studienbuch-beta` or the deploy's error names one of two reasons:
+
+- `SyncEpoch.Closed`: the server waits for step 9.
+- `SyncEpoch.NotStarted`: the database came back and `prepare` hasn't run since, as when someone
+  started the unit by hand. Go on with step 6.
+
+## Moving the database to another PostgreSQL server
+
+`prepare` can't tell a planned move from a restore: the server closes, and every device fetches
+everything again. If nothing was lost, open it with step 9. The school needs no notice then.
+
+## What doesn't come back
+
+- Commands older than 7 days, and those of a device that never connects again.
+- Accounts and sign-ins made after the backup. Those devices ask to sign in again.
+
+An old copy of PostgreSQL's data files is the one restore `prepare` can't notice. Don't restore that
+way. If you must, run step 5 before step 6.

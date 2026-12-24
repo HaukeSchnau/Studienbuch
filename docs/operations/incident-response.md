@@ -176,6 +176,8 @@ must list a snapshot from today. This writes on srv-2, so it needs the Geschäft
 time (AGENTS.md, "The four ways to hurt yourself", rule 4). If the backup fails again, stop and ask
 the Geschäftsführer: a dump copied anywhere else is a copy the privacy notice doesn't name.
 
+**To restore a backup,** follow [restore.md](restore.md).
+
 **Before reopening after a restore** (valid until roadmap item M5.35 ships): a restore takes back
 every key renewal and device removal made after the backup. A device the student removed since
 then is signed in again, and can read, add and delete entries until it is removed again. The device

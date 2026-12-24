@@ -1154,15 +1154,6 @@ const endorsed = Effect.fn("KeyStore.endorsed")(function* (
   return kept;
 });
 
-/** Records the restore epoch the server starts on, the first time it does (`prepare`). */
-export const restoreStarted = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-
-  yield* sql`
-    insert into restore_start (epoch) values (${yield* SyncEpoch.current}) on conflict do nothing
-  `;
-});
-
 /**
  * Whether a device sent the account's renewals again since the server started on a restored
  * backup, as in `resend`. Then its renewal due needs a basis, which an old client doesn't send.

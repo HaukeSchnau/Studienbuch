@@ -5,15 +5,16 @@
  */
 import { Keys } from "@stu/api/Keys";
 import { AccountKey, SpaceKey, Wrapper } from "@stu/e2ee";
+import { SyncEpoch } from "@stu/sync/server";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { KeyStore } from "./KeyStore.ts";
 import { Receipts } from "./Receipts.ts";
 
 export * as KeyStoreTesting from "./KeyStoreTesting.ts";
@@ -63,7 +64,7 @@ export const restore = Effect.gen(function* () {
       }
     }),
   );
-  yield* KeyStore.restoreStarted;
+  yield* SyncEpoch.start(Option.none());
 });
 
 /** The server's receipts under a fixed `AUTH_SECRET`, as every test of the key store needs. */

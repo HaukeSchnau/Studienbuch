@@ -52,6 +52,21 @@ pkgs.runCommand "studienbuch-server-smoke"
     timeout 60 $server prepare || fail "prepare failed"
     timeout 60 $server verify || fail "verify failed"
 
+    # The host restarts `serve` without `prepare`. On a dump restored onto the same PostgreSQL
+    # server it must refuse until `prepare` ran and an operator opened it (ADR 0054), and then start
+    # as usual below. `prepare` fails until then, so the host doesn't cut over.
+    pg_dump --format=custom --file=$TMPDIR/night.dump studienbuch
+    pg_restore --clean --if-exists --single-transaction --dbname=studienbuch $TMPDIR/night.dump
+    refuses() {
+      ! timeout 60 $server $1 2>$TMPDIR/refused || fail "$1 passed on a restored database"
+      grep -q "$2" $TMPDIR/refused || fail "$1 stopped for another reason: $(cat $TMPDIR/refused)"
+    }
+    refuses serve SyncEpoch.NotStarted
+    refuses prepare SyncEpoch.Closed
+    refuses serve SyncEpoch.Closed
+    timeout 60 $server console restore open --confirm || fail "restore open failed"
+    timeout 60 $server prepare || fail "prepare failed on an opened database"
+
     $server serve &
     pid=$!
     for _ in $(seq 60); do

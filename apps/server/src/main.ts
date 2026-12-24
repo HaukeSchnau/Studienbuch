@@ -48,6 +48,7 @@ import { KeysCommand } from "./keys/KeysCommand.ts";
 import { Health } from "./routes/Health.ts";
 import { DevServers } from "./routes/DevServers.ts";
 import { Rpc } from "./routes/Rpc.ts";
+import { RestoreCommand } from "./restore/RestoreCommand.ts";
 import { AccessCodes } from "./school/AccessCodes.ts";
 import { AccessCommand } from "./school/AccessCommand.ts";
 import { SchoolCommand } from "./school/SchoolCommand.ts";
@@ -146,6 +147,7 @@ const expiry = ClusterCron.make({
 const serve = Effect.fn("Server.serve")(
   function* (updates: Option.Option<string>) {
     yield* Migrations.requireHead(yield* Migrations.Release);
+    yield* SyncEpoch.requireOpen;
 
     return yield* Layer.launch(
       Layer.mergeAll(
@@ -169,11 +171,11 @@ const serve = Effect.fn("Server.serve")(
 
 const prepare = Effect.gen(function* () {
   const applied = yield* Migrations.prepare(yield* Migrations.Release);
-  yield* SyncEpoch.initialize;
-  yield* KeyStore.restoreStarted;
+  yield* SyncEpoch.start(Option.fromNullishOr((yield* Jobs.lastRuns).get("heartbeat")));
   yield* Effect.logInfo(applied.length === 0 ? "The schema is at head" : "Applied migrations").pipe(
     Effect.annotateLogs({ applied }),
   );
+  yield* RestoreCommand.report;
   yield* Seed.whenEnabled.pipe(Effect.provide(DemoAccounts.seeding));
 }).pipe(Effect.provide(runtime));
 
@@ -240,6 +242,7 @@ const cli = Command.make("studienbuch-server", {}, () => serve(Option.none())).p
         AccountsCommand.command.pipe(Command.provide(runtime)),
         ImportCommand.command.pipe(Command.provide(runtime)),
         KeysCommand.command.pipe(Command.provide(runtime)),
+        RestoreCommand.command.pipe(Command.provide(runtime)),
         SchoolCommand.command.pipe(Command.provide(runtime)),
         SessionsCommand.command.pipe(Command.provide(runtime)),
         UpdatesCommand.command.pipe(Command.provide(runtime)),

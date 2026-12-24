@@ -948,7 +948,8 @@ const cases = {
     ],
     reaches: ['7 {"_tag":"Sync","device":"c"} idle'],
   },
-  // b, a tablet, had only read until the backup, so the restored server doesn't know its client id.
+  // b, a tablet, first wrote after the backup, as one that signed in since then, so the restored
+  // server doesn't know its client id.
   // a's entries, made offline, take the version numbers of b's before b comes back.
   "after a restore of the server, a tablet's first entries go again": {
     seed: 1,
