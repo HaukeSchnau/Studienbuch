@@ -35,6 +35,9 @@ export interface Item {
  */
 export const linger = 1200;
 
+/** From 18:00 on, in milliseconds since midnight, what is left of the day is its evening. */
+export const isEvening = (time: number): boolean => time >= 18 * 60 * 60_000;
+
 /** What the panel and the list say while the device has no key to the notebook. */
 export const locked = {
   title: "Dein Notizbuch ist gesperrt",

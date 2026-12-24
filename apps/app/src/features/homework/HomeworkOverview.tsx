@@ -22,6 +22,7 @@ export function HomeworkOverview({
   // It stays mounted under the screens it opens.
   const visible = useIsFocused();
   const status = useAtomValue(HomeworkState.screen(accountId));
+  const evening = useAtomValue(HomeworkState.evening(accountId));
   const onToggle = useToggle(accountId);
 
   if (Option.isNone(status)) return null;
@@ -36,6 +37,7 @@ export function HomeworkOverview({
           : undefined
       }
       today={today}
+      evening={evening}
       locked={locked}
       onToggle={onToggle}
       onFeel={haptic}

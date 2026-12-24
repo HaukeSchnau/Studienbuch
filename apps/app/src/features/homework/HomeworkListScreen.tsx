@@ -64,6 +64,7 @@ function Page({
   const { width } = useWindowDimensions();
   const onFeel = useHaptics();
   const visible = useIsFocused();
+  const evening = useAtomValue(HomeworkState.evening(accountId));
   const onToggle = useToggle(accountId);
 
   const { lines, layer, onTick, onPass } = useHomeworkList({
@@ -105,7 +106,7 @@ function Page({
             <HomeworkTitle
               variant="screen"
               size={32}
-              room={width - 2 * Tokens.layout.margin}
+              room={Math.min(width, Tokens.layout.contentMaxWidth) - 2 * Tokens.layout.margin}
               accessibilityRole="header"
               style={styles.title}
             />
@@ -139,6 +140,7 @@ function Page({
               motion={motion}
               today={today}
               headed
+              evening={evening}
               onTick={onTick}
               onPass={onPass}
               onOpen={onOpen}

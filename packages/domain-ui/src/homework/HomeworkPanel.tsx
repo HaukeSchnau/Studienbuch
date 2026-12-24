@@ -25,6 +25,8 @@ export interface HomeworkPanelProps {
   /** The notebook's homework, `undefined` while the device still reads it. */
   readonly homework: ReadonlyArray<HomeworkItem.Source> | undefined;
   readonly today: CivilTime.PlainDate;
+  /** Whether it is evening at the school (`HomeworkItem.isEvening`). */
+  readonly evening: boolean;
   /**
    * The device has no key to the notebook. The panel says so, and the app's notice above the
    * screen offers to unlock.
@@ -52,6 +54,7 @@ export interface HomeworkPanelProps {
 export function HomeworkPanel({
   homework,
   today,
+  evening,
   locked = false,
   onToggle,
   onFeel,
@@ -126,6 +129,7 @@ export function HomeworkPanel({
                 motion={motion}
                 today={today}
                 headed={false}
+                evening={evening}
                 onTick={onTick}
                 onPass={onPass}
                 onOpen={onOpen}

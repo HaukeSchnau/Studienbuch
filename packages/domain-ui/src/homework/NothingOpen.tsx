@@ -10,12 +10,12 @@ import { BlueNote } from "./BlueNote.tsx";
 import { HomeworkArt } from "./HomeworkArt.ts";
 
 /** What the blue says as the last open homework is done. */
-export function AllDone() {
+export function AllDone({ evening }: { readonly evening: boolean }) {
   return (
     <Arrive from="small" duration={460}>
       <SunLine>
         <Text variant="title3" weight="heavy" style={styles.white}>
-          {"Alles erledigt.\nDer Nachmittag gehört dir."}
+          {`Alles erledigt.\nDer ${evening ? "Abend" : "Nachmittag"} gehört dir.`}
         </Text>
       </SunLine>
     </Arrive>

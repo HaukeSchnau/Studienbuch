@@ -77,35 +77,31 @@ it("a locked notebook shows no homework title, and its refusals return with the 
   assert.deepStrictEqual(unlocked.homework, held.homework);
 });
 
-it("a box shows what was last asked of it until that is written and read again", () => {
-  const [row] = held.homework;
-  assert.isDefined(row);
+it("a box shows what was last asked of it until a read holds that change", () => {
+  const [open] = held.homework;
+  assert.isDefined(open);
 
-  // The device makes a new object of a row that changed.
-  const confirmed = { ...row, waiting: false };
-  const ticked = { ...row, doneOn: dueOn };
-  const reopened = { ...row };
+  const done = { ...open, doneOn: dueOn };
+  const toggle = (doneOn: CivilTime.PlainDate | undefined) => ({ notebook, id: open.id, doneOn });
 
-  const shows = (change: HomeworkState.Asked, read: HomeworkState.Stored) =>
-    HomeworkState.withAsked([read], new Map([[row.id, change]])).map((each) => each.doneOn)[0];
+  /** The day the box shows when a read that holds the device's changes up to `last` says `row`. */
+  const shows = (change: HomeworkState.Asked, row: HomeworkState.Stored, last: number) =>
+    HomeworkState.withAsked([row], new Map([[open.id, change]]), { clientId: "a", last }).map(
+      (each) => each.doneOn,
+    )[0];
 
-  const toggle = (doneOn: CivilTime.PlainDate | undefined) => ({ notebook, id: row.id, doneOn });
-  const tick = HomeworkState.Asked.Writing({ toggle: toggle(dueOn) });
-
-  // The server confirms an earlier change while the tick is being written.
-  assert.deepStrictEqual([shows(tick, row), shows(tick, confirmed)], [dueOn, dueOn]);
-
-  // "Rückgängig" before the tick was read: the tick's read doesn't bring it back.
   const undo = HomeworkState.Asked.Writing({ toggle: toggle(undefined) });
-  assert.deepStrictEqual([shows(undo, row), shows(undo, ticked)], [undefined, undefined]);
 
-  // Written, but not read since. From the next read on, the device's own row counts.
-  const written = HomeworkState.Asked.Written({ toggle: toggle(undefined), before: ticked });
-  assert.deepStrictEqual(
-    [shows(written, ticked), shows(written, reopened)],
-    [undefined, undefined],
-  );
-  assert.deepStrictEqual(shows(written, { ...ticked }), dueOn);
+  const undone = HomeworkState.Asked.Written({
+    toggle: toggle(undefined),
+    change: { clientId: "a", last: 8 },
+  });
+
+  // Change 7 ticked the box and change 8 is "Rückgängig". A read of 7 may land at any time.
+  assert.deepStrictEqual([shows(undo, open, 6), shows(undo, done, 7)], [undefined, undefined]);
+  assert.deepStrictEqual([shows(undone, open, 6), shows(undone, done, 7)], [undefined, undefined]);
+  // From the read that holds 8 on, the row itself counts, such as another device's tick after it.
+  assert.deepStrictEqual([shows(undone, open, 8), shows(undone, done, 8)], [undefined, dueOn]);
 });
 
 /** A store in memory whose writes to the new homework's draft fail, as a full disk would. */

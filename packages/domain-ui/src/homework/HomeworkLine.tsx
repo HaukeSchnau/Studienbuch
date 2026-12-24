@@ -17,6 +17,8 @@ export interface HomeworkLineProps extends Lines.Shown {
   readonly today: CivilTime.PlainDate;
   /** Whether the list shows its groups' headings. */
   readonly headed: boolean;
+  /** Whether it is evening, which the last homework of the day brings. */
+  readonly evening: boolean;
   readonly onTick: (item: HomeworkItem.Item, from: From) => void;
   readonly onPass: (past: boolean) => void;
   /** Opens a homework's page, if there is one. */
@@ -30,6 +32,7 @@ export const HomeworkLine = memoByValue(function HomeworkLine({
   lineKey,
   today,
   headed,
+  evening,
   onTick,
   onPass,
   onOpen,
@@ -66,7 +69,7 @@ export const HomeworkLine = memoByValue(function HomeworkLine({
             onOpen={onOpen}
           />
         ),
-        AllDone: () => <AllDone />,
+        AllDone: () => <AllDone evening={evening} />,
         NothingOpen: ({ ever }) => <NothingOpen ever={ever} />,
       })}
     </Fold>

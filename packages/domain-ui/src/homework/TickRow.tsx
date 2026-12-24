@@ -61,7 +61,7 @@ export function TickRow({ source, today, group, headed, onTick, onPass, onOpen }
 
   const words = (
     <>
-      <View style={item.done ? styles.dimmed : null}>
+      <View style={[item.done ? styles.dimmed : null, large ? styles.besideBox : null]}>
         <Hop hops={hops}>
           {item.mark.art === undefined ? (
             <SubjectMarker mark={item.mark} size={art} light />
@@ -70,7 +70,7 @@ export function TickRow({ source, today, group, headed, onTick, onPass, onOpen }
           )}
         </Hop>
       </View>
-      <View style={large ? styles.wide : styles.text}>
+      <View style={large ? null : styles.text}>
         <StruckText
           struck={item.done}
           pen={white}
@@ -114,7 +114,7 @@ export function TickRow({ source, today, group, headed, onTick, onPass, onOpen }
       style={{ backgroundColor: color.panel }}
     >
       <View ref={row} style={[styles.row, large ? styles.top : null]}>
-        <View style={styles.box}>
+        <View style={[styles.box, large ? styles.corner : null]}>
           <TickBox
             checked={item.done}
             onChange={tick}
@@ -150,6 +150,9 @@ const art = 40;
 
 const box = 34;
 
+/** The drawn box, not the square around it, stands on the margin. */
+const start = Tokens.layout.margin - Tokens.space.xs;
+
 const styles = StyleSheet.create({
   band: { flex: 1, justifyContent: "center", paddingLeft: Tokens.layout.margin },
   row: {
@@ -157,12 +160,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: Tokens.space.md,
     minHeight: 66,
-    // The drawn box, not the square around it, stands on the margin.
-    paddingLeft: Tokens.layout.margin - Tokens.space.xs,
+    paddingLeft: start,
     paddingRight: Tokens.layout.margin,
   },
   // As tall as the sticker, so both stand level where the row stacks.
   box: { height: art, justifyContent: "center" },
+  // The words' button then spans the row, below the box, so every word of it opens the homework.
+  corner: { position: "absolute", top: Tokens.space.md, left: start, zIndex: 1 },
+  besideBox: { marginLeft: box + Tokens.space.md },
   top: { alignItems: "flex-start", paddingVertical: Tokens.space.md },
   open: {
     flex: 1,
@@ -177,8 +182,6 @@ const styles = StyleSheet.create({
   // At large text the words take the whole width below the sticker.
   stacked: { flexDirection: "column", alignItems: "stretch", paddingVertical: 0 },
   text: { flex: 1, minWidth: 0 },
-  // Back to the margin, from beside the box above.
-  wide: { marginLeft: -(box + Tokens.space.md) },
   white: { color: white },
   due: {
     flexDirection: "row",
