@@ -174,7 +174,10 @@ export const sentence: Record<Reason, string> = {
     "Diese Notfallkarte gilt noch nicht. Erstell sie noch einmal, deine alte gilt so lange weiter.",
   "keys-missing":
     "Dein Notizbuch kann hier gerade keinen neuen Schlüssel bekommen, weil ältere Schlüssel noch nicht angekommen sind. Versuch es gleich noch einmal.",
-  "no-way-in": "Danach käme kein Weg mehr in dein Notizbuch. Erstell zuerst eine Notfallkarte.",
+  // Keeping the card comes first: replacing it ends the other sessions of an account without an
+  // address, and a lost phone whose session ended that way no longer wipes itself.
+  "no-way-in":
+    "Danach käme kein Weg mehr in dein Notizbuch. Behalte deine Notfallkarte, oder erstell zuerst eine, wenn du keine hast.",
 };
 
 const problem = (reason: Reason) => Problem.make({ reason });
