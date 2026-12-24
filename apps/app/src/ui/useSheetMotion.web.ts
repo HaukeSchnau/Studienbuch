@@ -66,16 +66,10 @@ export function useSheetMotion({
   const leave = (by = 0, speed = 0) => {
     if (leaving.current !== undefined) return;
 
-    if (still) {
-      onClose();
-
-      return;
-    }
-
     if (dialog) {
       for (const view of [sheet, dim]) {
         Object.assign(elementOf(view.current)?.style ?? {}, {
-          transition: "opacity 200ms",
+          transition: `opacity ${still ? "0ms" : "200ms"}`,
           opacity: "0",
         });
       }
@@ -85,7 +79,7 @@ export function useSheetMotion({
       place(height * 1.1, "sheetClose", speed / Math.max(1, height - by));
     }
 
-    leaving.current = setTimeout(onClose, gone);
+    leaving.current = setTimeout(onClose, still ? 0 : gone);
   };
 
   useWhen(closing, leave);

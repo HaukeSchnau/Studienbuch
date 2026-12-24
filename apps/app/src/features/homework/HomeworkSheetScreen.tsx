@@ -20,7 +20,7 @@ import { StyleSheet, View } from "react-native";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
-import { useDropWhenGone } from "../../ui/useDropWhenGone.ts";
+import { useWhen } from "../../ui/useWhen.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { HomeworkInput } from "./HomeworkInput.ts";
 import { HomeworkRoutes } from "./HomeworkRoutes.ts";
@@ -62,7 +62,7 @@ function AccountSheet({
   const offered = useAtomValue(HomeworkSheetState.offer(sheet));
   const [draft, setDraft] = useAtom(HomeworkSheetState.touched(sheet));
   const reset = useAtomSet(HomeworkState.save(accountId));
-  const discard = useAtomSet(HomeworkState.discard(accountId), { mode: "promise" });
+  const discard = useAtomSet(HomeworkState.discard(accountId));
 
   // An edit ends on the homework's page, also when the sheet was opened by its address.
   const close = () => {
@@ -80,7 +80,7 @@ function AccountSheet({
   const gone =
     id !== undefined && Option.exists(reading, (r) => !r.homework.some((each) => each.id === id));
 
-  useDropWhenGone(gone, () => void discard(key));
+  useWhen(gone, () => discard(key));
 
   const label = id === undefined ? "Hausaufgabe hinzufügen" : "Hausaufgabe bearbeiten";
   const heading = id === undefined ? "Hausaufgabe" : "Bearbeiten";
