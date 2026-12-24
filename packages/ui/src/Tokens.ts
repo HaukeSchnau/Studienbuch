@@ -119,24 +119,18 @@ export const highContrast = {
   dark: { accent: "#8BDE80", inkSoft: "#CBD3DD", action: "#A4C8FA" },
 } as const satisfies Record<Scheme, Partial<Palette>>;
 
-// Native chrome on Android (tab bar, FAB): a static scheme, never Material You (D48). Hand-picked
+// Android's tab bar: a static scheme, never Material You (D48). Hand-picked
 // approximations of an M3 static scheme from `accent`.
 export const androidChrome = {
   light: {
     container: "#EDF2EA",
     indicator: "#D5E8CD",
     onIndicator: "#102010",
-    ripple: "rgba(9, 125, 0, 0.16)",
-    fab: "#BDF0AE",
-    onFab: "#062B00",
   },
   dark: {
     container: "#18201A",
     indicator: "#3B4B37",
     onIndicator: "#D5E8CD",
-    ripple: "rgba(101, 197, 91, 0.2)",
-    fab: "#1F5316",
-    onFab: "#BDF0AE",
   },
 } as const;
 
@@ -303,21 +297,7 @@ export const elevation = {
   } satisfies Record<ElevationName, string>,
 } as const;
 
-// Reanimated 4 `withSpring({ duration, dampingRatio })`; the web uses the same durations in CSS.
+// How far a press gives way and how fast (Press.tsx). What moves on a spring is in Springs.ts.
 export const motion = {
-  press: { scale: 0.97, duration: 90 },
-  spring: {
-    standard: { duration: 350, dampingRatio: 0.9 },
-    lively: { duration: 500, dampingRatio: 0.6 },
-  },
-  fade: { duration: 160 },
-  stagger: 30,
-} as const;
-
-// The haptic each moment uses. The web has none.
-export const haptic = {
-  homeworkDone: "impactLight",
-  signatureSaved: "notificationSuccess",
-  commandRefused: "notificationWarning",
-  pickerStep: "selection",
+  press: { scale: { button: 0.96, cell: 0.94 }, duration: 90 },
 } as const;

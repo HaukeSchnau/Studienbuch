@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, type PressableProps } from "react-native";
+import { Press } from "./Press.tsx";
+import { StyleSheet, type PressableProps } from "react-native";
 
 import { Icon, type IconName } from "./Icon.tsx";
 import { Text, type Variant } from "./Text.tsx";
@@ -44,7 +45,7 @@ export function Link({
   const foreground = tone === "danger" ? color.danger : color.action;
 
   return (
-    <Pressable
+    <Press
       role={pressable.href === undefined ? "button" : "link"}
       aria-busy={busy}
       {...pressable}
@@ -61,7 +62,7 @@ export function Link({
       <Text variant={variant} weight="bold" style={{ color: foreground }}>
         {label}
       </Text>
-    </Pressable>
+    </Press>
   );
 }
 

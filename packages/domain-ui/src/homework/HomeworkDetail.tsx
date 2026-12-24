@@ -1,9 +1,10 @@
+import { Press } from "@stu/ui/Press";
 import { Button } from "@stu/ui/Button";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { StatusSticker } from "../status/StatusSticker.tsx";
 import { SubjectMarker } from "../subject/SubjectMarker.tsx";
@@ -37,14 +38,14 @@ export function HomeworkDetail({ detail, onToggle, onEdit, onDelete }: HomeworkD
             {detail.title}
           </Text>
           {/* Where the Flutter app had its bin. Deleting moved to the page's foot. */}
-          <Pressable
+          <Press
             accessibilityRole="button"
             accessibilityLabel="Bearbeiten"
             onPress={onEdit}
             style={({ pressed }) => [styles.edit, pressed ? styles.pressed : null]}
           >
             <Icon name="edit" color={color.ink} size={24} />
-          </Pressable>
+          </Press>
         </View>
         <View style={styles.line}>
           <SubjectMarker mark={detail.mark} size={28} />
@@ -88,7 +89,7 @@ export function HomeworkDetail({ detail, onToggle, onEdit, onDelete }: HomeworkD
           />
         </View>
       </View>
-      <Pressable
+      <Press
         accessibilityRole="button"
         onPress={onDelete}
         style={({ pressed }) => [styles.delete, pressed ? styles.pressed : null]}
@@ -97,7 +98,7 @@ export function HomeworkDetail({ detail, onToggle, onEdit, onDelete }: HomeworkD
         <Text variant="callout" weight="bold" style={{ color: color.danger }}>
           Hausaufgabe löschen
         </Text>
-      </Pressable>
+      </Press>
     </View>
   );
 }

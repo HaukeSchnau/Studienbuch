@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { type CivilTime, DateText } from "@stu/core";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
@@ -5,7 +6,7 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Arr from "effect/Array";
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
 import { Pickable } from "./Pickable.ts";
@@ -62,7 +63,7 @@ export function MonthPicker({ value, onChange, days, today }: MonthPickerProps) 
             const isToday = PlainDateFns.equals(day, today);
 
             return (
-              <Pressable
+              <Press
                 key={key}
                 accessibilityRole="button"
                 accessibilityLabel={DateText.full(day, today)}
@@ -96,7 +97,7 @@ export function MonthPicker({ value, onChange, days, today }: MonthPickerProps) 
                     {String(day.day)}
                   </Text>
                 </View>
-              </Pressable>
+              </Press>
             );
           })}
         </View>
@@ -154,7 +155,7 @@ function Step({
   const { color } = Theme.useTheme();
 
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={onPress === undefined}
@@ -165,7 +166,7 @@ function Step({
       ]}
     >
       <Icon name={icon} color={color.ink} size={22} />
-    </Pressable>
+    </Press>
   );
 }
 

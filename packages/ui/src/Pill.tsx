@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet } from "react-native";
+import { Press } from "./Press.tsx";
+import { StyleSheet } from "react-native";
 
 import { Icon, type IconName } from "./Icon.tsx";
 import { Text } from "./Text.tsx";
@@ -23,19 +24,18 @@ export function Pill({ label, onPress, icon, iconOnly = false, disabled = false 
   const { color, elevation } = Theme.useTheme();
 
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={disabled}
       hitSlop={4}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.pill,
         icon === undefined ? styles.text : styles.withIcon,
         iconOnly ? styles.round : null,
         { backgroundColor: color.surface, boxShadow: elevation.float },
         disabled ? styles.disabled : styles.pressable,
-        pressed ? styles.pressed : null,
       ]}
     >
       {icon === undefined ? null : (
@@ -46,7 +46,7 @@ export function Pill({ label, onPress, icon, iconOnly = false, disabled = false 
           {label}
         </Text>
       )}
-    </Pressable>
+    </Press>
   );
 }
 
@@ -63,5 +63,4 @@ const styles = StyleSheet.create({
   round: { width: 40, paddingLeft: 0, paddingRight: 0, justifyContent: "center" },
   pressable: { cursor: "pointer" },
   disabled: { opacity: 0.45 },
-  pressed: { transform: [{ scale: Tokens.motion.press.scale }] },
 });

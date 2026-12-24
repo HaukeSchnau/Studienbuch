@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { Hero } from "@stu/ui/Hero";
 import { Icon } from "@stu/ui/Icon";
 import { PageHeader } from "@stu/ui/PageHeader";
@@ -8,7 +9,6 @@ import { type Href, Stack, useNavigation, useRoute, useRouter } from "expo-route
 import { useState, type ReactNode } from "react";
 import {
   Platform,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -98,14 +98,14 @@ export function HeroScreen({
         <Stack.Screen
           options={{
             headerLeft: () => (
-              <Pressable
+              <Press
                 accessibilityRole="button"
                 accessibilityLabel="Zurück"
                 hitSlop={12}
                 onPress={() => Navigate.back(router, back)}
               >
                 <Icon name="back" color={color.accent} size={28} />
-              </Pressable>
+              </Press>
             ),
           }}
         />

@@ -14,9 +14,26 @@ export const app: ReadonlyArray<Boundary> = [
   {
     // The files `studienbuch/no-global-process-runtime` calls feature code in vite.config.ts.
     files: ["apps/*/src/{features,domain-ui}/**", "packages/{core,sync,e2ee,api,domain-ui}/**"],
-    forbidden: ["expo-secure-store{,/**}", "expo-sqlite{,/**}", "react-native-passkeys{,/**}"],
+    forbidden: [
+      "expo-haptics{,/**}",
+      "expo-secure-store{,/**}",
+      "expo-sqlite{,/**}",
+      "react-native-passkeys{,/**}",
+    ],
     reason:
-      "The app's infra/ adapters own the device's database, keychain and passkeys. Feature code gets them through a service.",
+      "The app's infra/ adapters own the device's database, keychain, passkeys and haptics. Feature code gets them through a service, haptics through `useHaptics`.",
+  },
+  {
+    // Still to come: the week grid and the absence list, which other open work changes.
+    files: [
+      "apps/{app,web}/src/{ui,domain-ui}/**",
+      "apps/app/src/features/!(sync-lab)/**",
+      "packages/domain-ui/src/!(absence|timetable)/**",
+    ],
+    forbidden: ["react-native"],
+    names: ["Pressable"],
+    reason:
+      "What can be pressed gives way under the finger and springs back. `Press` from @stu/ui/Press does, with the same props.",
   },
   {
     files: ["apps/{app,web}/src/infra/**"],

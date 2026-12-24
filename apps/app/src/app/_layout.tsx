@@ -9,21 +9,24 @@ import { KeyUpkeep } from "../features/keys/KeyUpkeep.tsx";
 import { DeviceGate } from "../infra/device/DeviceGate.tsx";
 import { CheckForUpdates } from "../infra/updates/ApplyUpdates.tsx";
 import { AppTheme } from "../ui/AppTheme.tsx";
+import { GestureRoot } from "../ui/GestureRoot.tsx";
 
 export default function RootLayout() {
   return (
-    <AppTheme>
-      <CheckForUpdates />
-      <Suspense fallback={null}>
-        <DeviceGate blocked={<StorageFailedScreen />}>
-          <ForgetWhenDeleted />
-          <PublicComputerGuard />
-          <AppLockGate>
-            <KeyUpkeep />
-            <Stack screenOptions={{ headerShown: false }} />
-          </AppLockGate>
-        </DeviceGate>
-      </Suspense>
-    </AppTheme>
+    <GestureRoot>
+      <AppTheme>
+        <CheckForUpdates />
+        <Suspense fallback={null}>
+          <DeviceGate blocked={<StorageFailedScreen />}>
+            <ForgetWhenDeleted />
+            <PublicComputerGuard />
+            <AppLockGate>
+              <KeyUpkeep />
+              <Stack screenOptions={{ headerShown: false }} />
+            </AppLockGate>
+          </DeviceGate>
+        </Suspense>
+      </AppTheme>
+    </GestureRoot>
   );
 }

@@ -27,16 +27,6 @@ const webFontStack = '"Nunito Variable", Nunito, system-ui, sans-serif';
 
 export const fontFamily = Platform.OS === "web" ? webFontStack : Tokens.fontFamily;
 
-/**
- * Nunito Black's own family on the phones, whose builds embed the weights up to 700. The app loads it
- * under this name as it starts (TitleFont.tsx), so it reaches them with an update.
- */
-export const blackFontFamily = "Nunito-Black";
-
-/** The family that holds a weight. The web's variable font holds them all. */
-export const familyOf = (weight: string) =>
-  weight === "900" && Platform.OS !== "web" ? blackFontFamily : fontFamily;
-
 /** A monospaced face for a code copied off paper, such as the school's access code. */
 export const codeFontFamily = Platform.select({
   ios: "Menlo",
