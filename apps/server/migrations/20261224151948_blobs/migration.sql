@@ -2,7 +2,8 @@ CREATE TABLE "blob" (
 	"hash" text collate "C" NOT NULL,
 	"account_id" text collate "C",
 	"bytes" integer NOT NULL,
-	"unreferenced_since" timestamp with time zone
+	"unreferenced_since" timestamp with time zone,
+	"remove_failed_at" timestamp with time zone
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX "blob_hash_account" ON "blob" ("hash","account_id");--> statement-breakpoint

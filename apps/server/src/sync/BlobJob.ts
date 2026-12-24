@@ -39,9 +39,9 @@ export const restate = Effect.gen(function* () {
   let last = (yield* Jobs.lastRuns).get("blobs");
 
   if (last === undefined) {
-    yield* Jobs.recordRun("blobs");
     const shown = (yield* Metric.value(lastSuccess)).value;
     last = shown > 0 ? DateTime.makeUnsafe(shown * 1000) : yield* DateTime.now;
+    yield* Jobs.recordRun("blobs", last);
   }
 
   yield* report(last);

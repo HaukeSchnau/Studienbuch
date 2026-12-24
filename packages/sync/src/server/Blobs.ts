@@ -5,8 +5,10 @@
  */
 import { SealedBlob } from "@stu/e2ee";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -31,6 +33,9 @@ export const adoptedDays = 2;
 
 /** How much one account may store: about 2,500 photos, to stop abuse and no student. */
 export const quotaBytes = 1024 * 1024 * 1024;
+
+/** How long a deletion the bucket didn't confirm may still take the object. */
+const removalSettles = Duration.minutes(10);
 
 /** Blobs per statement and per page, so that none takes long. */
 const pageSize = 1_000;
@@ -93,6 +98,22 @@ const tryLock = Effect.fnUntraced(function* (hash: string) {
   return row?.locked === true;
 });
 
+/**
+ * Fails while a deletion the bucket didn't confirm may still take one of the objects, even one written
+ * again since. The device tries again later. The caller holds the locks.
+ */
+const settled = Effect.fnUntraced(function* (hashes: ReadonlyArray<string>) {
+  const sql = yield* SqlClient.SqlClient;
+  const since = DateTime.subtractDuration(yield* DateTime.now, removalSettles);
+
+  const unsettled = yield* sql`
+    select 1 from blob
+    where hash = any(${hashes}::text[]) and remove_failed_at > ${DateTime.toDateUtc(since)} limit 1
+  `;
+
+  if (unsettled.length > 0) return yield* Ports.BucketUnavailable.make();
+});
+
 /** A time a device or an operator gave, as Postgres takes it: never later than now, nor before 1970. */
 const past = (at: DateTime.Utc) =>
   Effect.map(DateTime.now, (now) =>
@@ -130,6 +151,7 @@ export const put = Effect.fn("Blobs.put")(function* (
 
       if (member.length === 0) return yield* NotMember.make();
       yield* lock([hash]);
+      yield* settled([hash]);
 
       const [stored] = yield* sql<{ readonly bytes: number }>`
         select coalesce(sum(bytes), 0)::float8 as bytes from blob
@@ -191,6 +213,7 @@ export const missing = Effect.fn("Blobs.missing")(function* (
   const store = yield* Ports.BlobStore;
 
   if (Option.isNone(store) || hashes.length === 0) return hashes;
+  yield* settled(hashes);
 
   const uploaded = yield* sql<{ readonly hash: string }>`
     select hash from blob where account_id = ${account} and hash = any(${hashes}::text[])
@@ -338,7 +361,7 @@ const adopt = Effect.fnUntraced(function* (bucket: Ports.Bucket, now: DateTime.U
 /**
  * Deletes one blob whose time is over at `cutoff`, unless a row names it after all: a mark only says
  * when to look. The object goes first, because a row left without one is harmless, as a new name asks
- * the bucket. Answers whether it went.
+ * the bucket. Answers whether it went. The bucket's failure is a value, so that its note commits.
  */
 const removeDue = Effect.fnUntraced(function* (bucket: Ports.Bucket, hash: string, cutoff: Date) {
   const sql = yield* SqlClient.SqlClient;
@@ -354,14 +377,22 @@ const removeDue = Effect.fnUntraced(function* (bucket: Ports.Bucket, hash: strin
   if (state?.live === true) {
     yield* named([hash]);
 
-    return false;
+    return Result.succeed(false);
   }
 
-  if (state?.due !== true) return false;
-  yield* bucket.remove(hash);
+  if (state?.due !== true) return Result.succeed(false);
+  const removed = yield* Effect.result(bucket.remove(hash));
+
+  if (Result.isFailure(removed)) {
+    const now = DateTime.toDateUtc(yield* DateTime.now);
+    yield* sql`update blob set remove_failed_at = ${now} where hash = ${hash}`;
+
+    return Result.fail(removed.failure);
+  }
+
   yield* sql`delete from blob where hash = ${hash}`;
 
-  return true;
+  return Result.succeed(true);
 });
 
 /** Marks the blobs no live row names that no deletion marked. */
@@ -416,9 +447,10 @@ export const collect = Effect.fn("Blobs.collect")(function* (now: DateTime.Utc) 
   const [went, failed] = yield* Effect.partition(
     due,
     ({ hash }) =>
-      sql
-        .withTransaction(removeDue(store.value, hash, cutoff))
-        .pipe(Effect.tapError((error) => Effect.logWarning("A blob wasn't deleted", error))),
+      sql.withTransaction(removeDue(store.value, hash, cutoff)).pipe(
+        Effect.flatMap(Effect.fromResult),
+        Effect.tapError((error) => Effect.logWarning("A blob wasn't deleted", error)),
+      ),
     { concurrency: 4 },
   );
 

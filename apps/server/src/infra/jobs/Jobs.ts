@@ -56,9 +56,9 @@ export const failureTag = (cause: Cause.Cause<unknown>) =>
  * Notes that `name` ran now, for readiness. A failure is only logged, because Effect starts a failed
  * run's slot again, and the job's work is already done.
  */
-export const recordRun = Effect.fn("Jobs.recordRun")(function* (name: Name) {
+export const recordRun = Effect.fn("Jobs.recordRun")(function* (name: Name, at?: DateTime.Utc) {
   const db = yield* Database.Drizzle;
-  const lastRunAt = DateTime.toDateUtc(yield* DateTime.now);
+  const lastRunAt = DateTime.toDateUtc(at ?? (yield* DateTime.now));
 
   yield* db
     .insert(Tables.jobRun)

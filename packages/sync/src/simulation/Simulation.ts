@@ -631,7 +631,7 @@ const encrypted = Planner.schema.tables.flatMap((table) =>
 );
 
 /** The mutators that only delete, whose replay writes nothing once another device deleted the row. */
-const deletes = new Set([Planner.remove.name, Planner.unpin.name]);
+const deletes: ReadonlySet<string> = new Set([Planner.remove.name, Planner.unpin.name]);
 
 /** Where the membership rule reads a notebook's chosen courses. */
 const choice = { table: Planner.Choice.name, id: Planner.choiceId, kind: Planner.Course.name };
@@ -1008,6 +1008,11 @@ export const run = (workload: Workload) =>
 
     const noted = new Set<string>();
 
+    /** `Invariants.emptySeal` of each delete a device made, which may go out without rows. */
+    const emptyDeletes = new Map<World.DeviceId, Set<string>>(
+      World.deviceIds.map((id) => [id, new Set<string>()]),
+    );
+
     /** Lets the server apply one more command under `key` from `on`. */
     const allowOnce = (on: World.DeviceId, key: string) => {
       const counts = made.get(on) ?? new Map<string, number>();
@@ -1033,6 +1038,10 @@ export const run = (workload: Workload) =>
       if (!noted.has(once)) {
         noted.add(once);
         allowOnce(on.id, key);
+      }
+
+      if (deletes.has(command.name)) {
+        emptyDeletes.get(on.id)?.add(Invariants.emptySeal(command.at));
       }
 
       return { command, key };
@@ -2103,7 +2112,17 @@ export const run = (workload: Workload) =>
             : [],
         );
 
-        found.push(...Invariants.nothingLost(place, state, log, dismissedHere, deletes, keeps));
+        found.push(
+          ...Invariants.nothingLost(
+            place,
+            state,
+            log,
+            dismissedHere,
+            deletes,
+            emptyDeletes.get(each.id) ?? new Set(),
+            keeps,
+          ),
+        );
 
         const mine = clientIds.get(each.id) ?? new Set<string>();
 

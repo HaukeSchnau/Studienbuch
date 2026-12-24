@@ -261,6 +261,8 @@ export const blob = pgTable(
      * while one does. `Blobs.collect` deletes the blob `Blobs.keptDays` later.
      */
     unreferencedSince: timestamp("unreferenced_since", { withTimezone: true, mode: "date" }),
+    /** When the bucket last didn't confirm the object's deletion, which may still happen (`settled`). */
+    removeFailedAt: timestamp("remove_failed_at", { withTimezone: true, mode: "date" }),
   },
   (table) => [
     uniqueIndex("blob_hash_account").on(table.hash, table.accountId),

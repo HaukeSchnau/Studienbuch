@@ -664,7 +664,8 @@ const sealed = (at: number) => `a Seal ${madeAt(at)}`;
  * A `Seal` without rows or keys: a device's own refusal, or a replay that found nothing left to
  * write, such as a delete of a row another device deleted first.
  */
-const emptySeal = (at: number) => `an empty Seal ${madeAt(at)}`;
+/** What the server's log says of a command made `at` a time that went out without rows. */
+export const emptySeal = (at: number) => `an empty Seal ${madeAt(at)}`;
 
 /**
  * A device's state at quiescence: its counters, its waiting commands, its refusals' tags and
@@ -857,6 +858,8 @@ export const nothingLost = (
   log: ReadonlyArray<Processed>,
   dismissed: ReadonlySet<number>,
   deletes: ReadonlySet<string>,
+  /** `emptySeal` of each delete the device made. */
+  emptyDeletes: ReadonlySet<string>,
   /** Waiting commands the device keeps for good, as one that refuses the server's keys does. */
   keeps: ReadonlySet<number> = new Set(),
 ): ReadonlyArray<Violation> => {
@@ -927,13 +930,14 @@ export const nothingLost = (
     [...device.applied, ...device.refused].map(({ mutationId }) => mutationId),
   );
 
-  // The device keeps an applied command a week, which `Collect` and `Forget` skip past.
   for (const mutationId of ownVerdicts) {
-    if (
-      !accounted.has(mutationId) &&
-      !dismissed.has(mutationId) &&
-      byId.get(mutationId)?.aged !== true
-    ) {
+    const entry = byId.get(mutationId);
+
+    // The device keeps an applied delete a week, which `Collect` and `Forget` skip past. A refusal
+    // stays until the user dismisses it.
+    const droppedDelete = entry?.aged === true && emptyDeletes.has(entry.content);
+
+    if (!accounted.has(mutationId) && !dismissed.has(mutationId) && !droppedDelete) {
       violation(`#${mutationId} went out as an empty Seal, and the device shows no refusal of it`);
     }
   }

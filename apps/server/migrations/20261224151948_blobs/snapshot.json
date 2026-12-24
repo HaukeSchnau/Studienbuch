@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "adb905fc-e475-4462-a0c3-5996b5c5bc0b",
+  "id": "509db03f-b9c7-440b-b21c-722e63301301",
   "prevIds": ["4acf78f0-580c-404b-82cd-3b84fe0480d4"],
   "footprints": [
     {
@@ -131,6 +131,22 @@
         "schema": "public",
         "table": "blob",
         "name": "unreferenced_since",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "blob",
+        "name": "remove_failed_at",
         "type": "timestamp with time zone",
         "typeSchema": null,
         "notNull": false,

@@ -463,11 +463,39 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
       }),
     );
 
+    it.effect("a deletion that fails and still lands later takes no photo a row names", () =>
+      Effect.gen(function* () {
+        const { lena } = yield* Fixture.school("lands-late");
+        const bucket = yield* MemoryBucket.Service;
+        const phone = yield* device(lena, "lands-late");
+        const { hash, ct } = yield* photo("lands late");
+        yield* uploadFor(lena, { hash, ct });
+
+        bucket.beforeRemove = (each) =>
+          each === hash ? Effect.fail(Ports.BucketUnavailable.make()) : Effect.void;
+        yield* Effect.flip(Blobs.collect(day(40)));
+        bucket.beforeRemove = () => Effect.void;
+
+        // The object is still there, so nothing but the failure tells the phone to wait.
+        expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["Retry"]);
+        expect(yield* Effect.flip(uploadFor(lena, { hash, ct }))).toEqual(
+          Ports.BucketUnavailable.make(),
+        );
+        bucket.objects.delete(hash);
+
+        // The tests share one clock, so those that move it come last.
+        yield* TestClock.adjust("10 minutes");
+        expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["BlobsMissing", hash]);
+        yield* uploadFor(lena, { hash, ct });
+        expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["Applied"]);
+        expect(yield* stored(hash)).toBe(true);
+      }),
+    );
+
     it.effect("an upload nobody names goes 32 days after its command, however late it came", () =>
       Effect.gen(function* () {
         const { lena } = yield* Fixture.school("late");
         const late = yield* photo("removed again before the phone was back online");
-        // The tests share one clock, so those that move it come last.
         yield* TestClock.adjust("1 hour");
         yield* uploadFor(lena, late, day(0));
 

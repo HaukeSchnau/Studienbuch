@@ -282,16 +282,16 @@ describe.skipIf(Postgres18.socket === null)("BlobJob on PostgreSQL 18", () => {
         // Without a bucket the clock doesn't start: the server later switches photos on at hour 1.
         const off = Effect.provideService(BlobJob.runDue, Ports.BlobStore, Option.none());
         expect(yield* at(0, off)).toBe(0);
+
+        // It never succeeds, and neither a database that won't record the start, nor one that does
+        // again, nor a restart makes it look younger.
         bucket.down = true;
         yield* sql`alter table job_run add constraint broken check (name <> 'blobs')`;
         expect(yield* at(1, BlobJob.restate)).toBe(seconds(1));
         expect(yield* at(25, BlobJob.runDue)).toBe(seconds(1));
         yield* sql`alter table job_run drop constraint broken`;
-        yield* fresh;
-        expect(yield* at(1, BlobJob.restate)).toBe(seconds(1));
-
-        // It never succeeds, and a restart doesn't make it look younger.
-        expect(yield* at(25, BlobJob.runDue)).toBe(seconds(1));
+        expect(yield* at(26, BlobJob.runDue)).toBe(seconds(1));
+        yield* Metric.update(BlobJob.lastSuccess, 0);
         expect(yield* at(40, BlobJob.restate)).toBe(seconds(1));
         bucket.down = false;
         expect(yield* at(41, BlobJob.runDue)).toBe(seconds(41));
