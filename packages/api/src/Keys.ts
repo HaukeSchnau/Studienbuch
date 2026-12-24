@@ -236,7 +236,7 @@ export const Rpcs = RpcGroup.make(
   /**
    * A device that holds the root key adds a wrapper at the newest generation: its own device
    * wrapper after an unlock, or a passkey or Notfallkarte, which need a fresh sign-in and no renewal
-   * due. The card of an account without an address needs its `login` (`KeyStore.addWrapper`).
+   * due. A card that signs in needs its `login` (`KeyStore.addWrapper`).
    */
   Rpc.make("Keys.addWrapper", {
     payload: { wrapper: Sealed, login: Schema.optional(Accounts.Login) },
@@ -244,8 +244,8 @@ export const Rpcs = RpcGroup.make(
   }),
   /**
    * "Notfallkarte erstellen". An email account's new card is `added` at once, as by `addWrapper`.
-   * When an account without an address replaces its card, the new one is `staged`: it signs in
-   * nowhere and retires nothing until the student typed it back and `Keys.confirmCard` sent it.
+   * Where the card signs in, as for an account that signed up without an address, the new one is
+   * `staged`: it signs in nowhere and retires nothing until the student typed it back and `Keys.confirmCard` sent it.
    * Needs a fresh sign-in and no renewal due either way.
    */
   Rpc.make("Keys.newCard", {

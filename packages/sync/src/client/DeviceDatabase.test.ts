@@ -190,24 +190,26 @@ it.effect(
         `;
           // A command the newer build queued offline, with a field this build's decoder doesn't know.
           yield* Outbox.start("client-a");
-          yield* Outbox.append({
-            name: Notes.rename.name,
-            version: Notes.rename.version,
-            args: { notebook: "nb-lena", id: "n1", title: "Bio" },
-            at: 0,
-            mode: "Seal",
-            writes: [
-              {
-                space: "nb-lena",
-                table: "Note",
-                id: "n1",
-                data: `{"color":"rot","title":"Bio"}`,
-                base: Command.AtVersion.make({ version: 1 }),
-              },
-            ],
-            failure: null,
-            sealed: null,
-          });
+          yield* Outbox.append([
+            {
+              name: Notes.rename.name,
+              version: Notes.rename.version,
+              args: { notebook: "nb-lena", id: "n1", title: "Bio" },
+              at: 0,
+              mode: "Seal",
+              writes: [
+                {
+                  space: "nb-lena",
+                  table: "Note",
+                  id: "n1",
+                  data: `{"color":"rot","title":"Bio"}`,
+                  base: Command.AtVersion.make({ version: 1 }),
+                },
+              ],
+              failure: null,
+              sealed: null,
+            },
+          ]);
           yield* sql`
           update sync_outbox
           set origin = 'newer', writes = json_set(writes, '$[0].lens', 'newer')

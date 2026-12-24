@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { AccountAddress } from "../auth/AccountAddress.ts";
 import { Lockouts } from "../auth/Lockouts.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { KeyStore } from "../keys/KeyStore.ts";
@@ -160,18 +161,13 @@ export interface Report {
 export const of = Effect.fn("AccountReport.of")(function* (account: AccountLookup.Account) {
   const sql = yield* SqlClient.SqlClient;
 
-  // Better Auth keeps a password as the account's `credential` login.
-  const [password] = yield* sql`
-    select 1 from auth_account where "userId" = ${account.id} and "providerId" = 'credential'
-  `;
-
   const agents = yield* sql<{ readonly id: string; readonly userAgent: string | null }>`
     select id, "userAgent" from auth_session where "userId" = ${account.id}
   `;
 
   return {
     account,
-    password: password !== undefined,
+    password: yield* AccountAddress.signsIn(account.id),
     lock: yield* Lockouts.find(account.id),
     deletion: yield* deletionOf(account.id),
     schools: yield* schoolsOf(account.id),

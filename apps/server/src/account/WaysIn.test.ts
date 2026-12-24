@@ -49,13 +49,25 @@ const passkeyRow = (account: string, id: string, credentialId: string) =>
     `,
   );
 
+/** The password of an account with an address, as Better Auth keeps it. */
+const passwordRow = (account: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`
+      insert into auth_account (id, "accountId", "providerId", "userId", password)
+      values (${`${account}-password`}, ${account}, 'credential', ${account}, 'hash')
+    `,
+  );
+
 /** An account with its first generation published from `browser`, a session a moment old. */
 const keyed = (account: string, fill: number, address = true) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
-    if (address) yield* SchoolTesting.account(account);
-    else yield* withoutAddress(account);
+    if (address) {
+      yield* SchoolTesting.account(account);
+      yield* passwordRow(account);
+    } else yield* withoutAddress(account);
 
     const first = yield* firstDevice(account, fill);
     const browser = yield* signedIn(account, 0);
@@ -271,6 +283,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
                 id: each.id,
                 credentialId: each.credentialId,
                 aaguid: each.aaguid,
+                provider: each.provider,
                 transports: each.transports,
                 used: each.lastUsed !== null,
               })),
@@ -278,6 +291,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
                 listed.card === null ? null : [listed.card.signsIn, listed.card.lastUsed !== null],
               added: listed.added.map((each) => [each.wrapperId, each.session]),
               renewal: listed.keys.renewal,
+              fresh: listed.fresh,
             },
             ended,
             why: yield* Deletion.endedBy(phone),
@@ -297,6 +311,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
                 id: `pk-${who}`,
                 credentialId: `cred-${who}`,
                 aaguid: "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4",
+                provider: "Google Password Manager",
                 transports: ["internal", "hybrid"],
                 used: who === "own",
               })),
@@ -309,6 +324,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
                 ["lena-card", phone],
               ],
               renewal: false,
+              fresh: true,
             },
             ended: [phone],
             why: Option.some("deviceRemoved"),
@@ -577,6 +593,29 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
             passkeys: ["ivo-pk"],
           });
         }),
+    );
+
+    it.effect("counts an address as a way in only with its password", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const una = yield* keyed("una", 45);
+        yield* passkeyRow("una", "una-pk", "cred");
+        const { wrappers } = yield* KeyStore.state("una", Option.some(una.browser));
+        const { rotation } = yield* keeping(una, wrappers, []);
+
+        const remove = outcome(
+          removing("una", una.browser, {
+            passkeys: ["una-pk"],
+            rotation: Option.some(rotation),
+          }),
+        );
+
+        yield* sql`delete from auth_account where "userId" = 'una'`;
+        const without = yield* remove;
+        yield* passwordRow("una");
+
+        expect([without, yield* remove]).toEqual(["WaysIn.LastWayIn", "removed"]);
+      }),
     );
 
     // M3.11 (a): two removals of an account's last two passkeys used to both pass a plain select,

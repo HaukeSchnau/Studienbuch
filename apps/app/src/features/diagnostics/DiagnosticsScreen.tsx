@@ -274,7 +274,7 @@ function storageRow(
 
 /**
  * A browser keeps the database unless it may delete it under pressure. Then what the server holds
- * comes back with a Notfallkarte, so the row leads to Notizbuch-Schlüssel.
+ * comes back with a Notfallkarte, so the row leads to "Geräte und Schlüssel".
  */
 function browserStorage(
   value: DeviceStorage.Report,

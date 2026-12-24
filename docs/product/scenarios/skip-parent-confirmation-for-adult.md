@@ -1,13 +1,13 @@
 # Skip parent confirmation for an adult
 
 Status: accepted
-Platforms: Android, iOS
+Platforms: Android, iOS, Web
 Confidence: established
 
 ## Rule
 
-An adult student's absence is treated as parent-confirmed at creation and requires only the teacher's
-signature to become fully excused.
+An adult student's absence needs only its courses' teachers' signatures to become excused. Whether the student
+is an adult is their own answer in the profile.
 
 ## Example
 
@@ -20,15 +20,15 @@ And the absence becomes fully excused after the teacher signature
 
 | Outcome                                    | Executable evidence                                                        |
 | ------------------------------------------ | -------------------------------------------------------------------------- |
-| Adult registration skips the parent        | The new absence shows only `Lehrer` pending and no parent-signature action |
-| The teacher is the requested signer        | `absence-signature-screen` identifies the seeded teacher                   |
-| Teacher confirmation completes the absence | The absence appears in the excused collection after relaunch               |
+| Adult registration skips the parent        | The new absence shows only `Lehrkraft` as missing                          |
+| The teacher is the requested signer        | The signing page is titled `Unterschrift der Lehrkraft für` and the course |
+| Teacher confirmation completes the absence | The absence shows `Entschuldigt` after relaunch                            |
 
 ## State
 
 Initial state: A configured adult has one scheduled course on a fixed date and no absences
-Final state: One absence exists with both confirmation flags satisfied
-Side effects: Creates one teacher signature file; restore the fixture before another run
+Final state: One absence exists with the teacher's signature
+Side effects: Delete the absence before another run
 
 ## Sources
 

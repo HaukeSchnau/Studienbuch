@@ -14,6 +14,7 @@ import { StyleSheet, View } from "react-native";
 
 import { Banner } from "../../ui/Banner.tsx";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
 import { AbsenceOverview } from "../absences/AbsenceOverview.tsx";
 import { HomeworkRefusals } from "../homework/HomeworkRefusals.tsx";
 import { HomeworkRoutes } from "../homework/HomeworkRoutes.ts";
@@ -70,6 +71,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
 
   return (
     <Banner notice={Option.getOrUndefined(notice)}>
+      <FirstScreen.Shown />
       <HeroScreen
         title={Option.match(name, { onNone: () => "Moin!", onSome: (first) => `Moin, ${first}!` })}
         underline

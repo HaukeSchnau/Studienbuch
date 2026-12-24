@@ -1,3 +1,4 @@
+import { Stack } from "expo-router";
 import { Suspense } from "react";
 
 import { ForgetWhenDeleted } from "../features/account/AccountGates.tsx";
@@ -20,7 +21,10 @@ export default function RootLayout() {
           <PublicComputerGuard />
           <AppLockGate>
             <KeyUpkeep />
-            <AppStack screenOptions={{ headerShown: false }} />
+            <AppStack screenOptions={{ headerShown: false }}>
+              {/* Not swiped away: a stroke across the field would be a swipe back on iOS. */}
+              <Stack.Screen name="(sign)" options={{ presentation: "fullScreenModal" }} />
+            </AppStack>
           </AppLockGate>
         </DeviceGate>
       </Suspense>

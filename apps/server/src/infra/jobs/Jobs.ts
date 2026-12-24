@@ -27,23 +27,13 @@ export type Name = typeof Name.Type;
 
 /**
  * The jobs this process runs: `STUDIENBUCH_JOBS` as a comma list or `none`, every job when unset.
- * Running jobs in a second process later means setting it on two services (ADR 0011).
+ * Setting it on a second service isn't enough to split the jobs (`layer`).
  */
 export const enabled = Config.Literal("none", "STUDIENBUCH_JOBS").pipe(
   Config.map((): ReadonlyArray<Name> => []),
   Config.orElse(() => Config.Array(Name, "STUDIENBUCH_JOBS")),
   Config.withDefault(Name.literals),
 );
-
-/** Notes that `name` ran now, for readiness. */
-export const recordRun = Effect.fn("Jobs.recordRun")(function* (name: Name) {
-  const db = yield* Database.Drizzle;
-  const lastRunAt = DateTime.toDateUtc(yield* DateTime.now);
-  yield* db
-    .insert(Tables.jobRun)
-    .values({ name, lastRunAt })
-    .onConflictDoUpdate({ target: Tables.jobRun.name, set: { lastRunAt } });
-});
 
 const decodeTagged = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }));
 
@@ -60,6 +50,27 @@ export const failureTag = (cause: Cause.Cause<unknown>) =>
       onSome: ({ _tag }) => _tag,
     }),
   );
+
+/**
+ * Notes that `name` ran now, for readiness. A failure is only logged, because Effect starts a failed
+ * run's slot again, and the job's work is already done.
+ */
+export const recordRun = Effect.fn("Jobs.recordRun")(function* (name: Name) {
+  const db = yield* Database.Drizzle;
+  const lastRunAt = DateTime.toDateUtc(yield* DateTime.now);
+
+  yield* db
+    .insert(Tables.jobRun)
+    .values({ name, lastRunAt })
+    .onConflictDoUpdate({ target: Tables.jobRun.name, set: { lastRunAt } })
+    .pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("A job's run was not recorded").pipe(
+          Effect.annotateLogs({ job: name, failure: failureTag(Cause.fail(error)) }),
+        ),
+      ),
+    );
+});
 
 /** When each job last ran, from any process. */
 export const lastRuns = Effect.gen(function* () {
@@ -85,8 +96,10 @@ export type Domain<E, R> = {
 };
 
 /**
- * Runs the enabled jobs through `ClusterCron` on a single-node cluster in Postgres, so runs never
- * overlap across processes. Effect creates and migrates its `cluster_*` tables itself.
+ * Runs the enabled jobs through `ClusterCron` on a single-node cluster, whose runs wait in Postgres.
+ * Its shard locks are in memory, because with locks in Postgres a stalled database makes Effect
+ * interrupt every run and start it again. So only one process per database may run jobs: a second
+ * one would run every slot too (ADR 0011). Effect creates and migrates its `cluster_*` tables itself.
  */
 export const layer = <E, R>(domain: Domain<E, R>) =>
   Layer.unwrap(
@@ -96,7 +109,9 @@ export const layer = <E, R>(domain: Domain<E, R>) =>
 
       return first === undefined
         ? Layer.empty
-        : Layer.mergeAll(first, ...rest).pipe(Layer.provide(SingleRunner.layer()));
+        : Layer.mergeAll(first, ...rest).pipe(
+            Layer.provide(SingleRunner.layer({ runnerStorage: "memory" })),
+          );
     }),
   );
 

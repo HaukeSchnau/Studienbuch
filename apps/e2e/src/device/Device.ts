@@ -28,15 +28,23 @@ export const goOffline = async (page: Page) => {
 };
 
 /**
- * Waits until "Notizbuch-Schlüssel", opened from Profil, lists "Dieses Gerät": a renewal elsewhere
- * seals only to the devices the server lists. Leaves the device on that screen, with the app still
- * loaded.
+ * Waits until "Geräte und Schlüssel", opened from Profil, says this device opens the notebook: a
+ * renewal elsewhere seals only to the devices whose key the server holds. Leaves the device on that
+ * screen, with the app still loaded.
  */
 export const keyHeld = async (page: Page) => {
   await page.getByRole("link", { name: "Profil", exact: true }).click();
-  await page.getByRole("button", { name: /^Notizbuch-Schlüssel/ }).click();
-  await expect(page.getByText("Dieses Gerät", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /^Geräte und Schlüssel/ }).click();
+  await keyListed(page);
 };
+
+/** "Geräte und Schlüssel" on `page` lists this device with its key, which a device without one lacks. */
+export const keyListed = (page: Page) =>
+  expect(page.getByText("Dieses Gerät · öffnet dein Notizbuch", { exact: true })).toBeVisible();
+
+/** "Entfernen" on each other device in "Geräte und Schlüssel", and the review step's last button. */
+export const removeButtons = (page: Page) =>
+  page.getByRole("button", { name: /^(Chrome|Firefox|Safari|Anderes Gerät).* entfernen$/ });
 
 /**
  * Loses every key this app start sends (`Keys.addWrapper`) on the way, as a dropped connection
