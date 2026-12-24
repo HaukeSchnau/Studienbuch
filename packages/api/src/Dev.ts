@@ -1,11 +1,11 @@
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
+import { Mail } from "./Mail.ts";
 
-// Shortcuts for the Sync Lab and E2E runs: a fresh school, the caller's admission to it or to the
-// demo school, and the console's lock and school exit for the accounts and schools the runs make.
-// Every server has them, and only development and preview servers answer, to a signed-in account.
-// Ids are plain strings, so the console's bundle stays free of the domain.
+// Shortcuts for the Sync Lab and E2E runs, such as a fresh school, the console's lock and the last
+// mail to an address. Every server has them, and only development and preview servers answer, to a
+// signed-in account. Ids are plain strings, so the console's bundle stays free of the domain.
 
 export * as Dev from "./Dev.ts";
 
@@ -80,6 +80,12 @@ export class DemoAccount extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Dev.DemoAccount", { school: Schema.String }) {}
 
+/** The server kept no mail to the address, or sends its mail instead of keeping it. */
+export class NoMail extends Schema.TaggedError<NoMail, { readonly brand: unique symbol }>()(
+  "Dev.NoMail",
+  {},
+) {}
+
 export const Rpcs = RpcGroup.make(
   /** A new school on each call, so runs never share one. */
   Rpc.make("Dev.createSchool", {
@@ -140,5 +146,14 @@ export const Rpcs = RpcGroup.make(
   Rpc.make("Dev.deleteSchool", {
     payload: { school: Schema.String },
     error: Schema.Union([Unavailable, SignedOut, UnknownSchool]),
+  }),
+  /**
+   * The newest mail kept for the address, such as the code that adds it to the caller's account.
+   * `Mail.captured` lists the newest of every address, which parallel runs push each other out of.
+   */
+  Rpc.make("Dev.lastMail", {
+    payload: { to: Schema.String },
+    success: Mail.Captured,
+    error: Schema.Union([Unavailable, SignedOut, NoMail]),
   }),
 );

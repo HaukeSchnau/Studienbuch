@@ -285,6 +285,28 @@ describe("a kept database in a browser", () => {
     }).pipe(Effect.provide(keychain)),
   );
 
+  // The first start makes the database's files one by one, and the tab can close between two.
+  it.effect("opens after a first start that ended with one file made", () =>
+    Effect.gen(function* () {
+      const name = "cut-short";
+
+      yield* Effect.promise(async () => {
+        let directory = await navigator.storage.getDirectory();
+
+        for (const part of ["studienbuch", device, name]) {
+          directory = await directory.getDirectoryHandle(part, { create: true });
+        }
+
+        await directory.getFileHandle("first", { create: true });
+      });
+
+      yield* query(name, (sql) => sql`create table homework (id text primary key, title text)`);
+      yield* query(name, (sql) => sql`insert into homework values ('h1', 'Vokabeln')`);
+
+      assert.deepStrictEqual(yield* homework(name), [{ id: "h1", title: "Vokabeln" }]);
+    }).pipe(Effect.provide(keychain)),
+  );
+
   // The browser cleared IndexedDB, and with it the key, but kept OPFS.
   it.effect("starts clean when its key is gone", () =>
     Effect.gen(function* () {

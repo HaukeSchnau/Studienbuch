@@ -18,7 +18,10 @@ out those it doesn't need, and takes none it doesn't hold yet after a later one:
    A path that locks anything later in this order, or reads whether the school's exit is on
    record, before it admits takes the school first itself. Taking it again in the same
    transaction waits for nothing.
-3. **The account** (`AccountLock`): its advisory lock, its logins and its user row. A sign-up
+3. **The account** (`AccountLock`): its advisory lock, its logins and its user row. A path that
+   changes the account's address deletes the codes mailed for it between the advisory lock and the
+   logins (`AccountAddress`), because Better Auth's password reset takes its code's row before the
+   login's, on its own pool and without the advisory lock. A sign-up
    without an address makes its account after the reservation, which nobody else can wait for,
    since nobody else knows the account yet. `SchoolExit.cancel` admits several accounts in one
    transaction (`AccessCodes.admitKept`), so it takes all of them, in id order, before any

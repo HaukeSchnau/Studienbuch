@@ -47,6 +47,18 @@ const memory = ":memory:";
 const plaintext = "db.sqlite";
 const encrypted = "encrypted.sqlite";
 
+// What one database needs at most: itself, its WAL and a journal. A plaintext copy beside it needs
+// as many again. Firefox syncs the disk at least six times per file from start to close, so the
+// pool's own default of six files made both take seconds on a slow disk.
+const files = 3;
+
+class FilePool extends AccessHandlePoolVFS {
+  /** The pool fills an empty directory itself, with its default. */
+  override addCapacity(count: number) {
+    return super.addCapacity(this.getCapacity() === 0 ? files : count);
+  }
+}
+
 const failure = (cause: unknown): Failure =>
   cause instanceof WaSqlite.SQLiteError
     ? { message: cause.message, code: cause.code }
@@ -101,7 +113,9 @@ const open = async (): Promise<Opened | { readonly failure: Failure }> => {
   if (!/^[0-9a-f]{64}$/u.test(hex)) return { failure: "The database key is not 32 bytes as hex" };
 
   const directory = self.name;
-  const vfs = await AccessHandlePoolVFS.create(directory, module);
+  const vfs = new FilePool(directory, module);
+
+  await vfs.isReady();
 
   // The pool holds this worker's files only, so it is the default, and ATTACH finds the plaintext
   // database in it. Multiple Ciphers wraps it in a VFS that encrypts each page.
@@ -123,6 +137,12 @@ const open = async (): Promise<Opened | { readonly failure: Failure }> => {
 
     return found.getInt32(0, true) === 1;
   };
+
+  // A first start cut short leaves too few files, and a build before M5.9 that ran once more takes
+  // some of this database's.
+  const missing = (exists(plaintext) ? 2 * files : files) - vfs.getCapacity();
+
+  if (missing > 0) await vfs.addCapacity(missing);
 
   // The main file goes last, so while it exists the next start finds what is left.
   const remove = (file: string) => {

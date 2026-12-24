@@ -174,7 +174,7 @@ export const retiredCard = pgTable(
 );
 
 /**
- * A new card of an account without an address that waits for its read-back (`KeyStore.newCard`),
+ * A new card that will sign in (`CardLogins.signsIn`) and waits for its read-back (`KeyStore.newCard`),
  * checked as `key_wrapper` would take it. It signs in nowhere and retires nothing until the session
  * that made it confirms it, and goes with that session.
  */

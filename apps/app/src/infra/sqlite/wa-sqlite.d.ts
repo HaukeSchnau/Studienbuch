@@ -2,17 +2,20 @@
 declare module "@journeyapps/wa-sqlite/src/examples/AccessHandlePoolVFS.js" {
   import type * as WaSqlite from "@journeyapps/wa-sqlite";
 
+  type Module = Parameters<typeof WaSqlite.Factory>[0];
+
+  interface Pool extends Omit<SQLiteVFS, "close"> {
+    close(): Promise<void>;
+    isReady(): Promise<boolean>;
+    getCapacity(): number;
+    addCapacity(count: number): Promise<number>;
+    jAccess(name: string, flags: number, found: DataView): number;
+    jDelete(name: string, syncDirectory: number): number;
+  }
+
   export const AccessHandlePoolVFS: {
-    create(
-      directory: string,
-      module: Parameters<typeof WaSqlite.Factory>[0],
-    ): Promise<
-      Omit<SQLiteVFS, "close"> & {
-        close(): Promise<void>;
-        jAccess(name: string, flags: number, found: DataView): number;
-        jDelete(name: string, syncDirectory: number): number;
-      }
-    >;
+    new (directory: string, module: Module): Pool;
+    create(directory: string, module: Module): Promise<Pool>;
   };
 }
 

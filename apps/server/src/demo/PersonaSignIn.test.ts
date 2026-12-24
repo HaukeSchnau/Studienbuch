@@ -401,6 +401,9 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "Dev.deleteSchool": Effect.exit(
                 client["Dev.deleteSchool"]({ school: "dev-none" }, bearer(mia)),
               ),
+              "Dev.lastMail": Effect.exit(
+                client["Dev.lastMail"]({ to: "mia@example.org" }, bearer(mia)),
+              ),
             },
             { concurrency: 1 },
           );
@@ -482,6 +485,8 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "Dev.recordExit": "Failure",
               "Dev.cancelExit": "Failure",
               "Dev.deleteSchool": "Failure",
+              // The code Mia signed up with.
+              "Dev.lastMail": "Success",
             },
             unstaged: "unstaged",
             miasKey: "Demo.NotDemo",

@@ -87,12 +87,34 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
               Effect.flip(dev["Dev.recordExit"](school, options)),
               Effect.flip(dev["Dev.cancelExit"](school, options)),
               Effect.flip(dev["Dev.deleteSchool"](school, options)),
+              Effect.flip(dev["Dev.lastMail"]({ to: "lena@example.org" }, options)),
             ],
             { concurrency: 1 },
           );
 
-          expect(refusals.map((error) => error._tag)).toEqual(Array(7).fill(refusal));
+          expect(refusals.map((error) => error._tag)).toEqual(Array(8).fill(refusal));
         }).pipe(Effect.scoped),
+    );
+
+    it.effect("answers the newest mail to an address, and none for another's", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const dev = yield* client("preview");
+
+        yield* sql`
+          insert into captured_mail ("to", subject, text, sent_at) values
+            ('ida@example.org', 'older', '', now() - interval '1 minute'),
+            ('ida@example.org', 'newest', '', now()),
+            ('ole@example.org', 'not hers', '', now() + interval '1 minute')
+        `;
+
+        const lastTo = (to: string) => dev["Dev.lastMail"]({ to }, signedIn("lena"));
+
+        expect([
+          (yield* lastTo("Ida@example.org")).subject,
+          (yield* Effect.flip(lastTo("nobody@example.org")))._tag,
+        ]).toEqual(["newest", "Dev.NoMail"]);
+      }).pipe(Effect.scoped),
     );
 
     it.effect("a dev school admits the caller once, with every course it offers today", () =>
