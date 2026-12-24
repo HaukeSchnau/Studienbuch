@@ -25,6 +25,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
+import { EmailCodes } from "../auth/EmailCodes.ts";
 import { FreshSignIn } from "../auth/FreshSignIn.ts";
 import { Sessions } from "../auth/Sessions.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
@@ -43,9 +44,6 @@ export class Ended extends Context.Service<Ended, PubSub.PubSub<string>>()(
 ) {}
 
 export const ended = Layer.effect(Ended)(PubSub.unbounded<string>());
-
-/** The email-OTP plugin's code types, whose identifier is `<type>-otp-<address>`. */
-const codeTypes = ["email-verification", "sign-in", "forget-password", "change-email"];
 
 /**
  * Deletes the account's sessions, or only those `only` names, in the caller's transaction, and
@@ -146,13 +144,9 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
         update access_reservation set spent_by = null, pending_account = null
         where spent_by = ${account} or pending_account = ${account}
       `;
-  // Codes for the address, by Better Auth's identifiers for them, and passkey challenges, which
-  // carry the account's id.
-  yield* sql`
-        delete from auth_verification
-        where identifier = any(${codeTypes.map((type) => `${type}-otp-${email}`)})
-          or strpos(value, ${account}) > 0
-      `;
+  yield* EmailCodes.drop(email);
+  // Passkey challenges, which carry the account's id.
+  yield* sql`delete from auth_verification where strpos(value, ${account}) > 0`;
   // Only development and preview keep mail.
   yield* sql`delete from captured_mail where lower("to") = ${email.toLowerCase()}`;
   // Cascades to its sessions with their staged cards, passwords, passkeys, key records, wrappers

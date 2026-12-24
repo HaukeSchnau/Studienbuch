@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import { createTransport } from "nodemailer";
 import { Deployment } from "../config/Deployment.ts";
 import { Database } from "../database/Database.ts";
@@ -97,6 +98,21 @@ export const layerCapture = Layer.effect(Service)(
   }),
 );
 
+const capturedOf = (row: typeof MailTables.capturedMail.$inferSelect) =>
+  ApiMail.Captured.make({ ...row, sentAt: DateTime.fromDateUnsafe(row.sentAt) });
+
+/** The newest captured mail to the address, which Better Auth writes in lowercase. */
+export const lastTo = Effect.fn("Mail.lastTo")(function* (address: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql<typeof MailTables.capturedMail.$inferSelect>`
+    select id, "to", subject, text, sent_at as "sentAt" from captured_mail
+    where "to" = ${address.toLowerCase()} order by sent_at desc limit 1
+  `.pipe(Effect.orDie);
+
+  return Option.map(Option.fromUndefinedOr(row), capturedOf);
+});
+
 /** The newest captured mail first, for the console in development and preview. */
 export const captured = Effect.gen(function* () {
   const { environment } = yield* Deployment.Current;
@@ -114,9 +130,7 @@ export const captured = Effect.gen(function* () {
     .limit(50)
     .pipe(Effect.orDie);
 
-  return rows.map((row) =>
-    ApiMail.Captured.make({ ...row, sentAt: DateTime.fromDateUnsafe(row.sentAt) }),
-  );
+  return rows.map(capturedOf);
 });
 
 /** How long one mail may take, every try included. A sign-up waits for its code mail. */

@@ -32,6 +32,7 @@ import * as NodeURL from "node:url";
 import { AccountLock } from "../account/AccountLock.ts";
 import { Containment } from "../account/Containment.ts";
 import { Deletion } from "../account/Deletion.ts";
+import { InactiveAccounts } from "../account/InactiveAccounts.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { Database } from "../infra/database/Database.ts";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
@@ -56,6 +57,20 @@ class Outbox extends Context.Service<Outbox, Queue.Queue<Mail.Message>>()(
   "@stu/server/auth/Auth.test/Outbox",
 ) {}
 
+/** Mail to these domains fails to go out, though the server keeps it for `codeFor` as any other. */
+const undeliverable: ReadonlyArray<readonly [domain: string, Mail.SendFailed]> = [
+  [
+    "@keine-post.example",
+    Mail.SendFailed.make({
+      code: "EENVELOPE",
+      responseCode: 550,
+      status: "5.1.1",
+      command: "RCPT TO",
+    }),
+  ],
+  ["@relay-aus.example", Mail.SendFailed.make({ code: "ECONNECTION" })],
+];
+
 /** Mail that keeps each message in `Outbox`, then runs `afterSend` before the server goes on. */
 const watchedMail = (afterSend: Effect.Effect<void, never, SqlClient.SqlClient>) =>
   Layer.effect(Mail.Service)(
@@ -69,6 +84,14 @@ const watchedMail = (afterSend: Effect.Effect<void, never, SqlClient.SqlClient>)
           mail.send(message).pipe(
             Effect.tap(() => Queue.offer(outbox, message)),
             Effect.tap(() => Effect.provideService(afterSend, SqlClient.SqlClient, sql)),
+            Effect.andThen(
+              Option.match(
+                Option.fromUndefinedOr(
+                  undeliverable.find(([domain]) => message.to.endsWith(domain)),
+                ),
+                { onNone: () => Effect.void, onSome: ([, failed]) => Effect.fail(failed) },
+              ),
+            ),
           ),
       });
     }),
@@ -582,6 +605,113 @@ const holdsKey = Effect.fnUntraced(function* (email: string) {
 
   return account;
 });
+
+/** Signs up without an address with the card `fill` makes, as a device without passkeys does. */
+const cardSignUp = Effect.fnUntraced(function* (fill: number) {
+  const code = yield* freshCode;
+
+  const created = yield* call("POST", Accounts.cardSignUpPath, {
+    body: { login: loginOf(fill) },
+    reservation: yield* code.reserve,
+  });
+
+  assert.strictEqual(created.status, 200);
+  const token = created.token ?? "";
+
+  return { token, account: Option.getOrElse(yield* accountOf(token), () => "") };
+});
+
+const requestAddress = (token: string, newEmail: string) =>
+  call("POST", Accounts.requestAddressPath, { token, body: { newEmail } });
+
+/** Confirms `newEmail` with the code it was mailed, and `sent` beside it. */
+const confirmAddress = Effect.fnUntraced(function* (
+  token: string,
+  newEmail: string,
+  sent: { readonly password?: string } = {},
+) {
+  return yield* call("POST", Accounts.confirmAddressPath, {
+    token,
+    body: { newEmail, otp: yield* codeFor(newEmail), ...sent },
+  });
+});
+
+/** Adds `newEmail` with `password` to an account that has neither. */
+const addAddress = Effect.fnUntraced(function* (token: string, newEmail: string) {
+  const answers = [
+    yield* requestAddress(token, newEmail),
+    yield* confirmAddress(token, newEmail, { password }),
+  ];
+
+  assert.deepStrictEqual(
+    answers.map(({ status }) => status),
+    [200, 200],
+  );
+});
+
+const removeAddress = (token: string, email: string) =>
+  call("POST", Accounts.removeAddressPath, { token, body: { email } });
+
+/** An answer's status, and the refusal's code. */
+const refusal = (answer: { readonly status: number; readonly json: unknown }) =>
+  [answer.status, ...Option.toArray(decodeCodeOption(answer.json)).map(({ code }) => code)].join(
+    " ",
+  );
+
+/** What the server keeps of an account that an address may touch, or must not. */
+const standing = (account: string) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    Effect.map(
+      sql<{
+        readonly email: string;
+        readonly verified: boolean;
+        readonly logins: Array<string>;
+        readonly sessions: number;
+        readonly passkeys: number;
+        readonly keys: number;
+        readonly renewalDue: boolean;
+      }>`
+        select u.email, u."emailVerified" as verified,
+          array(
+            select a."providerId" from auth_account a where a."userId" = u.id order by 1
+          ) as logins,
+          (select count(*)::int from auth_session s where s."userId" = u.id) as sessions,
+          (select count(*)::int from auth_passkey p where p."userId" = u.id) as passkeys,
+          (select count(*)::int from account_key k where k.account_id = u.id) as keys,
+          exists (select 1 from key_renewal r where r.account_id = u.id) as "renewalDue"
+        from auth_user u where u.id = ${account}
+      `,
+      ([row]) =>
+        row === undefined
+          ? Effect.die(`The account ${account} is gone`)
+          : Effect.succeed({
+              ...row,
+              email: Accounts.isPlaceholder(row.email) ? "none" : row.email,
+            }),
+    ).pipe(Effect.flatten),
+  );
+
+/** Makes the session of `token` one that signed in `minutes` ago. */
+const signedInAgo = (token: string, minutes: number) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`
+      update auth_session set "createdAt" = now() - make_interval(mins => ${minutes})
+      where token = ${token.split(".")[0] ?? ""}
+    `,
+  );
+
+/** The subjects of every mail to `email`, the oldest first. */
+const subjectsTo = (email: string) =>
+  Effect.map(
+    Effect.flatMap(
+      SqlClient.SqlClient,
+      (sql) => sql<{ readonly subject: string }>`
+        select subject from captured_mail where "to" = ${email} order by sent_at
+      `,
+    ),
+    (rows) => rows.map(({ subject }) => subject.replace(/^\d{6}/u, "<code>")),
+  );
 
 /** Revocations from now on, `count` of them. */
 const revocations = (count: number) =>
@@ -3140,9 +3270,609 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             );
           }),
       );
-      // Passkeys and other devices' sessions go only through `WaysIn.remove`, which counts the last
-      // way in under the account's lock and renews the root key (ADR 0043).
-      it.effect("deletes no passkey and ends no other device's session through Better Auth", () =>
+      it.effect(
+        "adds an address with its password to a card account, whose card, passkeys, sessions and keys stay",
+        () =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const email = "nachgetragen@example.org";
+            const { token, account } = yield* cardSignUp(60);
+            yield* addPasskey(token);
+            yield* call("POST", Accounts.cardSignInPath, { body: { login: loginOf(60) } });
+            yield* sql`insert into account_key (account_id, generation, record) values (${account}, 0, '{}')`;
+            const before = yield* standing(account);
+
+            // Better Auth's own write after the account's lock could undo another device's change.
+            yield* sql`create table address_write (email text)`;
+            yield* sql.unsafe(`
+              create function note_address() returns trigger language plpgsql
+              as $$ begin insert into address_write values (new.email); return new; end $$
+            `);
+            yield* sql`
+              create trigger note_address after update on auth_user
+              for each row execute function note_address()
+            `;
+
+            const requested = yield* requestAddress(token, "Nachgetragen@Example.org");
+            const waiting = yield* standing(account);
+
+            const confirmed = yield* call("POST", Accounts.confirmAddressPath, {
+              token,
+              body: { newEmail: "Nachgetragen@Example.org", otp: yield* codeFor(email), password },
+            });
+
+            const writes = yield* sql<{ readonly email: string }>`select email from address_write`;
+            yield* sql`drop function note_address() cascade`;
+            const after = yield* standing(account);
+            const warned = yield* InactiveAccounts.standingOf(account);
+
+            const ways = yield* signIns({
+              card: yield* call("POST", Accounts.cardSignInPath, { body: { login: loginOf(60) } }),
+              password: yield* call("POST", "/sign-in/email", { body: { email, password } }),
+            });
+
+            // The address recovers the login: a reset sets its one password and signs out everywhere.
+            yield* call("POST", "/email-otp/request-password-reset", { body: { email } });
+
+            const reset = yield* call("POST", "/email-otp/reset-password", {
+              body: { email, otp: yield* resetCodeFor(email), password: "nach-dem-reset-1" },
+            });
+
+            assert.deepStrictEqual(
+              {
+                requested: requested.text,
+                waiting,
+                confirmed: confirmed.text,
+                writes: writes.map((write) => write.email),
+                after,
+                warned: Option.flatMap(warned, (each) => each.email),
+                ways,
+                mails: yield* subjectsTo(email),
+                reset: reset.status,
+                afterReset: yield* standing(account),
+              },
+              {
+                requested: '{"success":true}',
+                waiting: before,
+                confirmed: '{"success":true}',
+                writes: [email],
+                after: {
+                  email,
+                  verified: true,
+                  logins: ["credential", "recovery-code"],
+                  sessions: 2,
+                  passkeys: 1,
+                  keys: 1,
+                  renewalDue: false,
+                },
+                warned: Option.some(email),
+                ways: [
+                  ["card", 200, null, true],
+                  ["password", 200, null, true],
+                ],
+                mails: [
+                  "<code> ist dein Code für Studienbuch",
+                  "<code> ist dein Code für ein neues Passwort",
+                ],
+                reset: 200,
+                afterReset: {
+                  email,
+                  verified: true,
+                  logins: ["credential", "recovery-code"],
+                  sessions: 0,
+                  passkeys: 1,
+                  keys: 1,
+                  renewalDue: true,
+                },
+              },
+            );
+          }),
+      );
+
+      it.effect(
+        "mails no code for a stale sign-in, a demo account or no address, and the retry after a fresh one gets its code",
+        () =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const email = "abgelaufen@example.org";
+            const { token } = yield* cardSignUp(61);
+            const demo = yield* cardSignUp(62);
+            yield* sql`insert into demo_account (account_id, persona) values (${demo.account}, 'address-test')`;
+
+            yield* signedInAgo(token, 11);
+            const stale = yield* requestAddress(token, email);
+            const staleRemoval = yield* removeAddress(token, email);
+            yield* signedInAgo(token, 0);
+
+            const refused = {
+              signedOut: yield* requestAddress("no-token", email),
+              stale,
+              demo: yield* requestAddress(demo.token, email),
+              demoRemoval: yield* removeAddress(demo.token, email),
+              malformed: yield* requestAddress(token, "keine-adresse"),
+              // Better Auth takes no umlaut, and its refusal doesn't start the cooldown either.
+              umlaut: yield* requestAddress(token, "jürgen@example.org"),
+              umlautAgain: yield* requestAddress(token, "jürgen@example.org"),
+              placeholder: yield* requestAddress(token, "x@konto.placeholder.invalid"),
+            };
+
+            const mailed = yield* mailCount(email);
+            const retried = yield* requestAddress(token, email);
+
+            assert.deepStrictEqual(
+              {
+                refused: Object.entries(refused).map(([why, answer]) => [why, refusal(answer)]),
+                // It has no address to take off, so nothing asks for a fresh sign-in.
+                staleRemoval: staleRemoval.status,
+                mailed,
+                retried: [retried.status, yield* mailCount(email)],
+              },
+              {
+                refused: [
+                  ["signedOut", "401 UNAUTHORIZED"],
+                  ["stale", "403 SESSION_NOT_FRESH"],
+                  ["demo", "403 DEMO_ACCOUNT"],
+                  ["demoRemoval", "403 DEMO_ACCOUNT"],
+                  ["malformed", "400 INVALID_EMAIL"],
+                  ["umlaut", "400 INVALID_EMAIL"],
+                  ["umlautAgain", "400 INVALID_EMAIL"],
+                  ["placeholder", "400 INVALID_EMAIL"],
+                ],
+                staleRemoval: 200,
+                mailed: 0,
+                retried: [200, 1],
+              },
+            );
+          }),
+      );
+
+      it.effect(
+        "answers a wrong code for an address as a sign-up's, and a password that won't do leaves the code",
+        () =>
+          Effect.gen(function* () {
+            const email = "vertippt@example.org";
+            const { token, account } = yield* cardSignUp(63);
+            yield* requestAddress(token, email);
+            const code = yield* codeFor(email);
+
+            const confirm = (otp: string, sent: { readonly password?: string }) =>
+              call("POST", Accounts.confirmAddressPath, {
+                token,
+                body: { newEmail: email, otp, ...sent },
+              });
+
+            const signUps = yield* call("POST", "/email-otp/verify-email", {
+              body: { email: "niemand@example.org", otp: code, password },
+            });
+
+            const wrong = yield* confirm(wrongCode(code), { password });
+            const without = yield* confirm(code, {});
+            const short = yield* confirm(code, { password: "kurz" });
+            const unchanged = yield* standing(account);
+            const right = yield* confirm(code, { password });
+            const again = yield* confirm(code, { password });
+
+            assert.deepStrictEqual(
+              {
+                wrong: yield* outcomes([wrong]),
+                without: refusal(without),
+                short: refusal(short),
+                unchanged: [unchanged.email, unchanged.logins],
+                right: right.status,
+                // The answer was lost, and the device sends the code again.
+                again: again.status,
+              },
+              {
+                wrong: yield* outcomes([signUps]),
+                without: "400 PASSWORD_REQUIRED",
+                short: "400 PASSWORD_TOO_SHORT",
+                unchanged: ["none", ["recovery-code"]],
+                right: 200,
+                again: 200,
+              },
+            );
+          }),
+      );
+
+      // Better Auth keeps a change's code under `<current>-<new>`, which both pairs here spell alike.
+      it.effect("takes a code only for the account and the address it was mailed to", () =>
+        Effect.gen(function* () {
+          const one = yield* signUp("mia@bar.example");
+          const other = yield* signUp("mia@bar.example-evil.example");
+          const mailed = "evil.example-noah@post.example";
+          yield* requestAddress(one, mailed);
+
+          const stolen = yield* call("POST", Accounts.confirmAddressPath, {
+            token: other,
+            body: { newEmail: "noah@post.example", otp: yield* codeFor(mailed) },
+          });
+
+          assert.deepStrictEqual(
+            [refusal(stolen), (yield* userOf("noah@post.example"))?.id],
+            ["400 INVALID_OTP", undefined],
+          );
+        }),
+      );
+
+      it.effect(
+        "answers for an address with an account as for any other, and mails its owner a notice without a code",
+        () =>
+          Effect.gen(function* () {
+            const taken = "schon.da@example.org";
+            const free = "noch.frei@example.org";
+            yield* signUp(taken);
+            const { token, account } = yield* cardSignUp(64);
+
+            const answers = [
+              yield* requestAddress(token, taken),
+              yield* requestAddress(token, free),
+              // Within the cooldown both answer alike too, and mail nothing more.
+              yield* requestAddress(token, taken),
+              yield* requestAddress(token, free),
+            ];
+
+            const guessed = yield* call("POST", Accounts.confirmAddressPath, {
+              token,
+              body: { newEmail: taken, otp: "000000", password },
+            });
+
+            assert.deepStrictEqual(
+              {
+                answers: yield* outcomes(answers),
+                guessed: refusal(guessed),
+                taken: yield* subjectsTo(taken),
+                free: yield* subjectsTo(free),
+                address: (yield* standing(account)).email,
+              },
+              {
+                answers: Array(4).fill('200 {"success":true}'),
+                guessed: "400 INVALID_OTP",
+                taken: [
+                  "<code> ist dein Code für Studienbuch",
+                  "Deine E-Mail-Adresse bei Studienbuch",
+                ],
+                free: ["<code> ist dein Code für Studienbuch"],
+                address: "none",
+              },
+            );
+          }),
+      );
+
+      it.effect("mails at most five codes an hour for one account, whatever the addresses", () =>
+        Effect.gen(function* () {
+          const { token } = yield* cardSignUp(65);
+          const addresses = [1, 2, 3, 4, 5, 6].map((each) => `viele.${each}@example.org`);
+
+          const answers = yield* Effect.forEach(
+            addresses,
+            (address) => Effect.map(requestAddress(token, address), refusal),
+            { concurrency: 1 },
+          );
+
+          assert.deepStrictEqual(
+            [answers, yield* Effect.forEach(addresses, mailCount, { concurrency: 1 })],
+            [
+              ["200", "200", "200", "200", "200", "429 RATE_LIMITED"],
+              [1, 1, 1, 1, 1, 0],
+            ],
+          );
+        }),
+      );
+
+      it.effect(
+        "forgets an address nobody confirmed once its code expired, and keeps the account",
+        () =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const email = "nie.bestaetigt@example.org";
+            const { token, account } = yield* cardSignUp(66);
+            const before = yield* standing(account);
+            yield* requestAddress(token, email);
+
+            const kept = Effect.map(
+              sql`select 1 from auth_verification where strpos(identifier, ${email}) > 0`,
+              (rows) => rows.length,
+            );
+
+            const now = yield* databaseNow;
+            yield* Expiry.sweep(DateTime.add(now, { minutes: 14 }));
+            const waiting = yield* kept;
+            yield* Expiry.sweep(DateTime.add(now, { minutes: 16 }));
+
+            assert.deepStrictEqual(
+              [waiting, yield* kept, yield* standing(account)],
+              [1, 0, before],
+            );
+          }),
+      );
+
+      it.effect(
+        "changes an address with its code alone, keeps the password and tells the old one",
+        () =>
+          Effect.gen(function* () {
+            const old = "vorher@example.org";
+            const next = "nachher@example.org";
+            const token = yield* signUp(old);
+            const account = (yield* userOf(old))?.id ?? "";
+            const before = yield* standing(account);
+            yield* requestAddress(token, next);
+            // A detour to another address, and back within the cooldown, which mails nothing: the first
+            // code is still the one that works.
+            yield* requestAddress(token, "umweg@example.org");
+            yield* requestAddress(token, next);
+            const mailed = yield* mailCount(next);
+            const same = yield* requestAddress(token, old);
+            const confirmed = yield* confirmAddress(token, next);
+            const after = yield* standing(account);
+
+            const ways = yield* signIns({
+              old: yield* call("POST", "/sign-in/email", { body: { email: old, password } }),
+              next: yield* call("POST", "/sign-in/email", { body: { email: next, password } }),
+            });
+
+            assert.deepStrictEqual(
+              {
+                same: refusal(same),
+                mailed,
+                confirmed: confirmed.status,
+                after,
+                ways,
+                old: yield* subjectsTo(old),
+              },
+              {
+                same: "400 EMAIL_IS_THE_SAME",
+                mailed: 1,
+                confirmed: 200,
+                after: { ...before, email: next },
+                ways: [
+                  ["old", 401, "INVALID_EMAIL_OR_PASSWORD", false],
+                  ["next", 200, null, true],
+                ],
+                old: [
+                  "<code> ist dein Code für Studienbuch",
+                  "Deine E-Mail-Adresse bei Studienbuch wurde geändert",
+                ],
+              },
+            );
+          }),
+      );
+
+      it.effect(
+        "takes an address off with its password and its codes, but never the last way in",
+        () =>
+          Effect.gen(function* () {
+            const email = "geht.wieder@example.org";
+            const token = yield* signUp(email);
+            const account = (yield* userOf(email))?.id ?? "";
+            const last = yield* removeAddress(token, email);
+            yield* addPasskey(token);
+            const before = yield* standing(account);
+            yield* call("POST", "/email-otp/request-password-reset", { body: { email } });
+            const code = yield* resetCodeFor(email);
+            yield* requestAddress(token, "doch.nicht@example.org");
+
+            yield* signedInAgo(token, 11);
+            const stale = yield* removeAddress(token, email);
+            yield* signedInAgo(token, 0);
+            const removed = yield* removeAddress(token, email);
+            // The answer was lost, and the device sends it again.
+            const again = yield* removeAddress(token, email);
+
+            const reset = yield* call("POST", "/email-otp/reset-password", {
+              body: { email, otp: code, password: "nach-dem-ende-1" },
+            });
+
+            const sql = yield* SqlClient.SqlClient;
+
+            const codes = yield* sql`
+              select 1 from auth_verification where strpos(identifier, ${email}) > 0
+                and identifier <> ${`forget-password-otp-${email}`}
+            `;
+
+            assert.deepStrictEqual(
+              {
+                last: refusal(last),
+                stale: refusal(stale),
+                removed: yield* outcomes([removed, again]),
+                reset: refusal(reset),
+                codes: codes.length,
+                after: yield* standing(account),
+                mails: (yield* subjectsTo(email)).slice(1),
+              },
+              {
+                last: "400 LAST_WAY_IN",
+                stale: "403 SESSION_NOT_FRESH",
+                removed: ['200 {"success":true}', '200 {"success":true}'],
+                reset: "400 INVALID_OTP",
+                codes: 0,
+                after: { ...before, email: "none", verified: false, logins: [] },
+                mails: [
+                  "<code> ist dein Code für ein neues Passwort",
+                  "Deine E-Mail-Adresse bei Studienbuch wurde entfernt",
+                ],
+              },
+            );
+          }),
+      );
+
+      it.effect(
+        "a late retry of a removal leaves an address added since, and its code, alone",
+        () =>
+          Effect.gen(function* () {
+            const old = "schon.weg@example.org";
+            const next = "gerade.neu@example.org";
+            const { token, account } = yield* cardSignUp(72);
+            yield* addAddress(token, old);
+            yield* removeAddress(token, old);
+            yield* requestAddress(token, next);
+            const waiting = yield* removeAddress(token, old);
+            const confirmed = yield* confirmAddress(token, next, { password });
+            const late = yield* removeAddress(token, old);
+            const after = yield* standing(account);
+
+            assert.deepStrictEqual(
+              [[waiting, confirmed, late].map(refusal), after.email, after.logins],
+              [["200", "200", "200"], next, ["credential", "recovery-code"]],
+            );
+          }),
+      );
+
+      it.effect(
+        "keeps an address whose notice can't go out, and takes one off that takes no mail",
+        () =>
+          Effect.gen(function* () {
+            const answers = yield* Effect.forEach(
+              ["spaeter@relay-aus.example", "tot@keine-post.example"],
+              (email, index) =>
+                Effect.gen(function* () {
+                  const { token, account } = yield* cardSignUp(67 + index);
+                  yield* addAddress(token, email);
+                  const changed = `neu.${index}@example.org`;
+                  yield* requestAddress(token, changed);
+                  const change = yield* confirmAddress(token, changed);
+                  const afterChange = (yield* standing(account)).email;
+                  // The code is still good for a second try.
+                  const retried = yield* confirmAddress(token, changed);
+                  const afterRetry = (yield* standing(account)).email;
+                  const removal = yield* removeAddress(token, afterRetry);
+
+                  return [
+                    refusal(change),
+                    afterChange,
+                    refusal(retried),
+                    refusal(removal),
+                    (yield* standing(account)).logins,
+                  ];
+                }),
+              { concurrency: 1 },
+            );
+
+            assert.deepStrictEqual(answers, [
+              [
+                "503 NOTICE_NOT_SENT",
+                "spaeter@relay-aus.example",
+                "503 NOTICE_NOT_SENT",
+                "503 NOTICE_NOT_SENT",
+                ["credential", "recovery-code"],
+              ],
+              ["200", "neu.1@example.org", "200", "200", ["recovery-code"]],
+            ]);
+          }),
+      );
+
+      // Better Auth's reset takes its code's row and then the login's. A removal that took them the
+      // other way round would deadlock with it.
+      it.effect("a removal waits for a reset that has its code, and then needs a new sign-in", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const email = "gleichzeitig@example.org";
+          const { token, account } = yield* cardSignUp(69);
+          yield* addAddress(token, email);
+          yield* call("POST", "/email-otp/request-password-reset", { body: { email } });
+          const otp = yield* resetCodeFor(email);
+
+          const [reset, removal] = yield* DatabaseTesting.behind(
+            sql`
+              select 1 from auth_verification
+              where identifier = ${`forget-password-otp-${email}`} for update
+            `,
+            Effect.map(
+              call("POST", "/email-otp/reset-password", {
+                body: { email, otp, password: "vom-reset-gesetzt" },
+              }),
+              refusal,
+            ),
+            Effect.map(removeAddress(token, email), refusal),
+          );
+
+          const after = yield* standing(account);
+
+          assert.deepStrictEqual(
+            [reset, removal, after.email, after.logins],
+            [
+              Exit.succeed("200"),
+              Exit.succeed("403 SESSION_NOT_FRESH"),
+              email,
+              ["credential", "recovery-code"],
+            ],
+          );
+        }),
+      );
+
+      it.effect("a code loses to another device that changed the address first", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const email = "zu.spaet@example.org";
+          const { token, account } = yield* cardSignUp(70);
+          yield* requestAddress(token, email);
+
+          const { release } = yield* DatabaseTesting.holding(
+            Effect.andThen(
+              AccountLock.hold(account, "update"),
+              sql`
+                update auth_user set email = 'zuerst@example.org', "emailVerified" = true
+                where id = ${account}
+              `,
+            ),
+          );
+
+          const confirming = yield* Effect.forkChild(confirmAddress(token, email, { password }));
+          yield* lockWaiters(1);
+          yield* release;
+          const late = yield* Fiber.join(confirming);
+          const after = yield* standing(account);
+
+          assert.deepStrictEqual(
+            [refusal(late), after.email, after.logins],
+            ["400 INVALID_OTP", "zuerst@example.org", ["recovery-code"]],
+          );
+        }),
+      );
+
+      it.effect(
+        "an address another account took meanwhile is refused, and its code has a try less",
+        () =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const email = "umkaempft@example.org";
+            const { token, account } = yield* cardSignUp(71);
+            yield* requestAddress(token, email);
+
+            const { release } = yield* DatabaseTesting.holding(sql`
+            insert into auth_user (id, name, email, "emailVerified")
+            values ('address-rival', '', ${email}, true)
+          `);
+
+            const confirming = yield* Effect.forkChild(confirmAddress(token, email, { password }));
+            yield* lockWaiters(1);
+            yield* release;
+            const raced = yield* Fiber.join(confirming);
+
+            const codes = yield* sql<{ readonly tries: string }>`
+            select split_part(value, ':', 2) as tries from auth_verification
+            where strpos(identifier, ${email}) > 0
+          `;
+
+            // The rival is there before Better Auth looks this time, which it answers itself.
+            const late = yield* confirmAddress(token, email, { password });
+            const after = yield* standing(account);
+
+            assert.deepStrictEqual(
+              [refusal(raced), codes, refusal(late), after.email, after.logins],
+              [
+                "400 EMAIL_ALREADY_IN_USE",
+                [{ tries: "1" }],
+                "400 EMAIL_ALREADY_IN_USE",
+                "none",
+                ["recovery-code"],
+              ],
+            );
+          }),
+      );
+
+      // Logins, passkeys and other devices' sessions go only through `WaysIn.remove` and
+      // `AccountAddress`, which count the last way in under the account's lock (ADR 0043).
+      it.effect("deletes no login or passkey and ends no other session through Better Auth", () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const resolver = yield* Ports.SessionResolver;
@@ -3152,6 +3882,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           const account = Option.getOrElse(yield* accountOf(token), () => "");
           // A card that signs in, so deleting the passkey wouldn't leave the account without one.
           yield* sql.withTransaction(CardLogins.replace(account, loginOf(9), ""));
+          yield* addAddress(token, "zwei.logins@example.org");
+
+          const logins = yield* sql<{ readonly id: string }>`
+            select id from auth_account where "userId" = ${account}
+          `;
 
           const [passkey] = yield* sql<{ readonly id: string }>`
             select id from auth_passkey where "userId" = ${account}
@@ -3163,6 +3898,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               call("POST", "/revoke-session", { token, body: { token: "other" } }),
               call("POST", "/revoke-sessions", { token, body: {} }),
               call("POST", "/revoke-other-sessions", { token, body: {} }),
+              ...logins.map(({ id }) =>
+                call("POST", "/unlink-account", { token, body: { accountId: id } }),
+              ),
             ],
             (answer) => Effect.map(answer, ({ status }) => status),
             { concurrency: 1 },
@@ -3176,9 +3914,15 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             {
               answers,
               passkeys: left?.count,
+              logins: (yield* standing(account)).logins,
               signedIn: Option.isSome(yield* resolver.resolve(bearer(token))),
             },
-            { answers: [404, 404, 404, 404], passkeys: 1, signedIn: true },
+            {
+              answers: [404, 404, 404, 404, 404, 404],
+              passkeys: 1,
+              logins: ["credential", "recovery-code"],
+              signedIn: true,
+            },
           );
         }),
       );

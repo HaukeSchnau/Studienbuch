@@ -282,8 +282,7 @@ const isRetired = Effect.fn("KeyStore.isRetired")(function* (
 });
 
 /**
- * Makes the card's login the only one of an account without an address, so the old card's login
- * goes. Answers the sessions that ended with the old card.
+ * Makes the card's login the account's only card login, so the old card's goes. Answers the sessions that ended with the old card.
  */
 const replaceLogin = Effect.fn("KeyStore.replaceLogin")(function* (
   account: string,
@@ -810,14 +809,13 @@ export const addWrapper = Effect.fn("KeyStore.addWrapper")(function* (
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      // An email account's card never signs in, so only an account without an address replaces its
-      // card's login, and takes its logins for update up front.
-      const replacing =
-        wrapper.statement.kind === Wrapper.kindByte.code &&
-        !(yield* CardLogins.hasAddress(account));
+      const isCard = wrapper.statement.kind === Wrapper.kindByte.code;
 
-      yield* admit(account, session, wrapper, replacing ? "update" : "share");
+      // A card that signs in replaces the account's card login, so it takes the logins for update
+      // up front, before it asks whether it does: an address may come or go until then.
+      yield* admit(account, session, wrapper, isCard ? "update" : "share");
       yield* verify(account, wrapper);
+      const replacing = isCard && (yield* CardLogins.signsIn(account));
 
       // An older build's wrapper from an empty PRF output, whose seal the server opens: taken, and
       // not kept, so `listed` never hides one that `Keys.wrappersPerPasskey` doesn't count.
@@ -829,9 +827,10 @@ export const addWrapper = Effect.fn("KeyStore.addWrapper")(function* (
 });
 
 /**
- * "Notfallkarte erstellen" (`Keys.newCard`). An email account's card is added at once (D60). An
- * account without an address stages it for this session, and it signs in nowhere, opens nothing and
- * retires nothing until `confirmCard`. A newer card of the session takes its place.
+ * "Notfallkarte erstellen" (`Keys.newCard`). A card that doesn't sign in, as an email account's, is
+ * added at once (D60). One that does (`CardLogins.signsIn`) is staged for this session, and signs
+ * in nowhere, opens nothing and retires nothing until `confirmCard`. A newer card of the session
+ * takes its place.
  */
 export const newCard = Effect.fn("KeyStore.newCard")(function* (
   account: string,
@@ -850,7 +849,7 @@ export const newCard = Effect.fn("KeyStore.newCard")(function* (
       yield* admit(account, session, wrapper, "share");
       yield* verify(account, wrapper);
 
-      if (yield* CardLogins.hasAddress(account)) {
+      if (!(yield* CardLogins.signsIn(account))) {
         yield* store(account, session, wrapper, Option.none(), false);
 
         return "added" as const;

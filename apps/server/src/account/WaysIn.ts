@@ -15,6 +15,7 @@ import type * as Headers from "effect/http/Headers";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import { AccountAddress } from "../auth/AccountAddress.ts";
 import { Auth } from "../auth/Auth.ts";
 import { CardLogins } from "../auth/CardLogins.ts";
 import { FreshSignIn } from "../auth/FreshSignIn.ts";
@@ -166,9 +167,9 @@ export interface Removal {
 }
 
 /**
- * Whether an account without an address would keep neither a passkey nor its card's login once
- * the removal deleted `passkeys` and, when `card`, the card. Counted under the account's lock, so
- * two removals count one after the other.
+ * Whether the account would keep no way to sign in, neither its address with a password nor a
+ * passkey nor its card's login, once the removal deleted `passkeys` and, when `card`, the card.
+ * Counted under the account's lock, so two removals count one after the other.
  */
 const isLastWayIn = Effect.fn("WaysIn.isLastWayIn")(function* (
   account: string,
@@ -179,7 +180,7 @@ const isLastWayIn = Effect.fn("WaysIn.isLastWayIn")(function* (
 
   if (passkeys.length === 0 && !card) return false;
 
-  if (yield* CardLogins.hasAddress(account)) return false;
+  if (yield* AccountAddress.signsIn(account)) return false;
 
   const [left = { count: 0 }] = yield* sql<{ readonly count: number }>`
     select count(*)::int as count from auth_passkey
