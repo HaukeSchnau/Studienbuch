@@ -81,12 +81,7 @@ describe.skipIf(Postgres18.socket === null)("Jobs.layer", () => {
         );
 
         // A second at a time, once the database has answered, so only a stall makes a query overdue.
-        const idle = sql<{ readonly busy: number }>`
-          select count(*)::int as busy from pg_stat_activity
-          where datname = current_database() and state <> 'idle' and pid <> pg_backend_pid()
-        `.pipe(Effect.repeat({ until: ([row]) => row?.busy === 0 }));
-
-        const second = Effect.andThen(TestClock.adjust("1 second"), idle);
+        const second = Effect.andThen(TestClock.adjust("1 second"), DatabaseTesting.idle);
 
         yield* Effect.repeat(second, { until: () => Deferred.isDone(running) });
 
