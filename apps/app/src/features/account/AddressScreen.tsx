@@ -74,6 +74,13 @@ export function useAfterSignIn<Again extends string>() {
   return useState(Option.none<Again>());
 }
 
+/** The steps of the wait this component shows (`AddressState.waitSteps`), as long as it shows. */
+export function useWaitSteps() {
+  const [steps] = useState(AddressState.waitSteps);
+
+  return steps;
+}
+
 type Typed = ReturnType<typeof useTypedAddress>;
 
 function Steps({ accountId }: { readonly accountId: string }) {
@@ -295,10 +302,11 @@ function WaitingForCode({
 }) {
   const router = useRouter();
   const { email } = waiting;
-  const [result, confirm] = useAtom(AddressState.confirm, { mode: "promiseExit" });
-  const confirming = useRunning(AddressState.confirm);
-  const forget = useForgetAnswer(AddressState.confirm);
-  const [resent, resend] = useAtom(AddressState.resend, { mode: "promiseExit" });
+  const steps = useWaitSteps();
+  const [result, confirm] = useAtom(steps.confirm, { mode: "promiseExit" });
+  const confirming = useRunning(steps.confirm);
+  const forget = useForgetAnswer(steps.confirm);
+  const [resent, resend] = useAtom(steps.resend, { mode: "promiseExit" });
   const cancel = useAtomSet(AddressState.cancel);
   const code = useCode(forget);
   const { password, setPassword } = useCredentials();

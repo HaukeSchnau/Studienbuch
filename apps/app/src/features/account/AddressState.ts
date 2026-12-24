@@ -8,7 +8,6 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
-import { KeysState } from "../keys/KeysState.ts";
 import { AccountState } from "./AccountState.ts";
 import { Address } from "./Address.ts";
 
@@ -59,28 +58,20 @@ export const useStanding = (accountId: string): Address.Standing => {
 /** "Code schicken" (`Address.request`). */
 export const request = runtime.fn<string>()((email) => Address.request(email));
 
-/** "Neuen Code schicken": `request` again, apart from it so its own answer shows under the code. */
-export const resend = runtime.fn<string>()((email) => Address.request(email));
-
-/** `password` where the account has none (`Address.asksPassword`). */
-export const confirm = runtime.fn<{
-  readonly code: string;
-  readonly password: Option.Option<string>;
-}>()(({ code, password }, get) =>
-  Effect.tap(Address.confirm(code, password), () => waysChanged(get)),
-);
+/**
+ * The steps of one wait for a code: "Bestätigen", with `password` where the account has none
+ * (`Address.asksPassword`), and "Neuen Code schicken". Each wait makes its own, so its answers
+ * never show in the wait for another address.
+ */
+export const waitSteps = () => ({
+  confirm: runtime.fn<{
+    readonly code: string;
+    readonly password: Option.Option<string>;
+  }>()(({ code, password }) => Address.confirm(code, password)),
+  resend: runtime.fn<string>()((email) => Address.request(email)),
+});
 
 /** "Entfernen", for the address its question named. */
-export const remove = runtime.fn<string>()((email, get) =>
-  Effect.tap(Address.remove(email), () => waysChanged(get)),
-);
+export const remove = runtime.fn<string>()((email) => Address.remove(email));
 
 export const cancel = runtime.fn<void>()(() => Address.cancel);
-
-// "Kurz bestätigen" on a screen below this one still holds the ways in from before.
-const waysChanged = (get: Atom.FnContext) =>
-  Effect.sync(() => {
-    const held = Option.flatten(AsyncResult.value(get.registry.get(AccountState.current)));
-
-    if (Option.isSome(held)) get.registry.refresh(KeysState.waysIn(held.value.accountId));
-  });

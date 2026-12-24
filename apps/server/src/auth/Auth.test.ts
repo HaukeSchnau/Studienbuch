@@ -3638,6 +3638,34 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           }),
       );
 
+      // The app says so under "Neuen Code schicken".
+      it.effect("ends an address's code with the next one mailed to it", () =>
+        Effect.gen(function* () {
+          const email = "zweiter.code@example.org";
+          const { token } = yield* cardSignUp(91);
+
+          const confirmWith = (otp: string) =>
+            call("POST", Accounts.confirmAddressPath, {
+              token,
+              body: { newEmail: email, otp, password },
+            });
+
+          yield* requestAddress(token, email);
+          const first = yield* codeFor(email);
+
+          yield* TestClock.adjust("1 minute");
+          yield* requestAddress(token, email);
+          const second = yield* codeFor(email);
+          const older = yield* confirmWith(first);
+          const newer = yield* confirmWith(second);
+
+          assert.deepStrictEqual(
+            [yield* mailCount(email), refusal(older), newer.status],
+            [2, "400 INVALID_OTP", 200],
+          );
+        }),
+      );
+
       it.effect(
         "takes an address off with its password and its codes, but never the last way in",
         () =>
