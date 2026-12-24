@@ -178,10 +178,16 @@ every key renewal and device removal made after the backup. A device the student
 then is signed in again, and can read, add and delete entries until it is removed again. The device
 that removed it shows that its key doesn't match, holds back what it writes, and can't open entries
 a new notebook key protects. Before reopening, list the affected accounts if the database from
-before the restore still exists (accounts whose newest `account_key.generation` is higher there),
-and tell those students: remove the device again from another device, then on the device that
-removed it the first time, reinstall the app (web: clear the site's data) and unlock with the
-Notfallkarte or a passkey. Entries that device hadn't sent are lost.
+before the restore still exists:
+
+- accounts whose newest `account_key.generation` is higher there
+- accounts with a restored `auth_session` whose token's SHA-256 is in `deleted_session` there with
+  the reason `deviceRemoved`, since a removal can come before its key renewal
+
+Tell those students to remove the device again from another device. If the device that removed it
+the first time shows that its key doesn't match, they then reinstall the app there (web: clear the
+site's data) and unlock with the Notfallkarte or a passkey. Entries that device hadn't sent are
+lost.
 
 Studienbuch's logs carry ids, tags and counts, never content (AGENTS.md, "Leaking plaintext").
 A log line with a name, an address or a row's content in it is itself a breach: record it.
