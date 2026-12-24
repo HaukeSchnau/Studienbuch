@@ -5,10 +5,18 @@ import * as NodeURL from "node:url";
 
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
+import { ExportFormat, Studienbuch } from "@stu/core";
 import { defineConfig, type Plugin, type ViteBuilder } from "vite-plus";
 
 // Pages prerendered to `<path>/index.html`. Everything under `/console` is served from the shell.
-const pages = ["/", "/impressum", "/datenschutz", "/datenschutz/igs-lilienthal-app"];
+const pages = [
+  "/",
+  "/impressum",
+  "/datenschutz",
+  "/datenschutz/igs-lilienthal-app",
+  "/datenformate",
+];
+
 const shell = "/_shell";
 const prerendered = [...pages.map((path) => NodePath.join(path, "index.html")), `${shell}.html`];
 
@@ -73,6 +81,50 @@ const platformFiles = (): Plugin => ({
     return NodeFS.existsSync(web) ? web : undefined;
   },
 });
+
+// The register of export formats (/datenformate) describes the export of this release from the
+// registry, and links its JSON Schema as a file the client build writes and the dev server serves.
+// The page imports the data as `virtual:export-format`, so it carries none of the registry's code.
+const exportFormat = (): Plugin => {
+  const id = "virtual:export-format";
+  const schemaPath = `/datenformate/schema.v${Studienbuch.version}.json`;
+
+  const data = {
+    version: Studienbuch.version,
+    summary: ExportFormat.summary,
+    tables: ExportFormat.tables.map((name) => ({ name, holds: ExportFormat.holds[name] })),
+    schemaPath,
+  };
+
+  return {
+    name: "studienbuch:export-format",
+    resolveId(source) {
+      return source === id ? `\0${id}` : undefined;
+    },
+    load(resolved) {
+      if (resolved !== `\0${id}`) return;
+
+      return Object.entries(data)
+        .map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};`)
+        .join("\n");
+    },
+    configureServer(server) {
+      server.middlewares.use(schemaPath, (_request, response) => {
+        response.setHeader("content-type", "application/json");
+        response.end(ExportFormat.schemaJson());
+      });
+    },
+    generateBundle() {
+      if (this.environment.name !== "client") return;
+
+      this.emitFile({
+        type: "asset",
+        fileName: schemaPath.slice(1),
+        source: ExportFormat.schemaJson(),
+      });
+    },
+  };
+};
 
 // The client build's output directory, where Start writes the prerendered pages.
 const clientOutDir = (builder: ViteBuilder) => {
@@ -147,6 +199,7 @@ export default defineConfig({
   plugins: [
     reactNativeWeb(),
     platformFiles(),
+    exportFormat(),
     tanstackStart({
       // The route tree is checked in as the generator writes it, and oxfmt leaves it alone. Its
       // Prettier pass can't wrap at oxfmt's width, so only quotes and semicolons match the rest.

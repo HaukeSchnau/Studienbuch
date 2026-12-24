@@ -4,6 +4,7 @@
  * removes B. Their apps are loaded already, so they need no service worker to stay open offline.
  */
 import { expect } from "playwright/test";
+import { Device } from "../device/Device.ts";
 import { Homework } from "../homework/Homework.ts";
 import { RunSchool } from "../school/RunSchool.ts";
 import { Student } from "../student/Student.ts";
@@ -38,6 +39,9 @@ RunSchool.test(
     const third = await browser.newContext({ baseURL, locale, timezoneId });
     const c = await third.newPage();
     await Student.signInWithCard(c, card, "Mira");
+    // C follows the renewal from its own seal, which needs its key on the server before it goes.
+    await Device.keyHeld(c);
+    await c.goto("/app/");
     await expect(Homework.rows(c, before)).toHaveCount(1);
     await other.setOffline(true);
     await third.setOffline(true);
@@ -65,7 +69,7 @@ RunSchool.test(
 
     await expect(b.getByRole("heading", { name: "Moin, Mira!" })).toBeVisible();
     await other.setOffline(false);
-    await expect(b.getByText(/^Dieses Gerät wurde auf einem anderen Gerät/)).toBeVisible();
+    await expect(b.getByText(/^Dieses Gerät wurde aus deinem Konto entfernt/)).toBeVisible();
 
     await Student.signInWithCard(b, card, "Mira");
 

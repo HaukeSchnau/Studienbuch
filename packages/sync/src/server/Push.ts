@@ -216,8 +216,9 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
   const accounts = yield* Ports.Accounts;
 
   /**
-   * What the command log keeps of a command: never content it can't read, and of a command past a
-   * bound only its kind, size and hash, because its name or version may not fit the columns.
+   * What the command log keeps of a command: never content it can't read, of a command past a
+   * bound or for a mutator the server doesn't know only its kind, size and hash, and the arguments
+   * of a readable one only once it applied. A modified app can put any text into what was refused.
    */
   const loggedOf = Effect.fnUntraced(function* (
     command: Command.Any,
@@ -230,22 +231,20 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
     if (Option.isSome(Bounds.refusalOf(command))) return { ...unnamed, detail: yield* opaque };
 
     if (command._tag === "Seal") return { ...unnamed, detail: yield* sealDetail(command) };
-    const named = { name: command.name, version: command.version };
-
-    if (reason?._tag === "Sync.NotMember") return { ...named, detail: yield* opaque, spaces: null };
     const mutator = definition.byName.mutators.Mutate.get(command.name);
 
-    const invoked =
-      mutator === undefined
-        ? Option.none()
-        : Result.getSuccess(
-            yield* Effect.result(Sync.invoke(mutator, command.version, command.args)),
-          );
+    if (mutator === undefined) return { ...unnamed, detail: yield* opaque };
+    const named = { name: command.name, version: command.version };
 
-    const args =
-      mutator !== undefined && Option.isSome(invoked)
-        ? yield* Effect.option(argsAsRead(mutator, command.args))
-        : Option.none();
+    if (reason !== null) return { ...named, detail: yield* opaque, spaces: null };
+
+    const invoked = Result.getSuccess(
+      yield* Effect.result(Sync.invoke(mutator, command.version, command.args)),
+    );
+
+    const args = Option.isSome(invoked)
+      ? yield* Effect.option(argsAsRead(mutator, command.args))
+      : Option.none();
 
     return Option.isSome(args) && Option.isSome(invoked)
       ? {
@@ -316,7 +315,12 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
   ) {
     const print = yield* Effect.orDie(fingerprint(command));
     const { name, version, detail, spaces } = yield* Effect.orDie(loggedOf(command, print, reason));
-    const encodedReason = reason === null ? null : yield* Effect.orDie(encodeReason(reason));
+
+    // A refusal's fields can repeat what the command named, so only the tag a device shows stays.
+    // Pulls, and a push sent again after a lost answer, carry the tag alone.
+    const encodedReason =
+      reason === null ? null : yield* Effect.orDie(encodeReason({ _tag: reason._tag }));
+
     const processedAt = DateTime.toDateUtc(yield* DateTime.now);
 
     yield* sql`

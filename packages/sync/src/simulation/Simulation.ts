@@ -166,6 +166,12 @@ export const Backup = Schema.TaggedStruct("Backup", { device: Device });
 export const Restore = Schema.TaggedStruct("Restore", { device: Device });
 
 /**
+ * The backup before the device's last one comes back in place of its database, as an older copy of
+ * it does while a newer one lives on. Random workloads leave it out; fixed cases use it.
+ */
+export const RestoreEarlier = Schema.TaggedStruct("RestoreEarlier", { device: Device });
+
+/**
  * 91 days pass without a timer firing, and the server's daily compaction runs: the command log
  * forgets every entry answered 90 days before or earlier.
  */
@@ -253,6 +259,14 @@ export const LateDuplicate = Schema.TaggedStruct("LateDuplicate", {
   back: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 })),
 });
 
+/**
+ * The student connects the device again with the Notfallkarte or a passkey, as "Neu verbinden"
+ * does for a device that refuses the server's chain (M5.36): the device takes the server's chain
+ * in place of its own and keeps its outbox, and nothing sealed leaves until a renewal the student
+ * reviewed (`Renew`) is installed.
+ */
+export const Rejoin = Schema.TaggedStruct("Rejoin", { device: Device });
+
 /** The user signs out on the device, which ends its session. Its data and outbox stay. */
 export const SignOut = Schema.TaggedStruct("SignOut", { device: Device });
 
@@ -285,6 +299,7 @@ const noteSteps = [
   Unlock,
   Renew,
   Reconcile,
+  Rejoin,
 ] as const;
 
 const readableSteps = [
@@ -317,7 +332,7 @@ const readableSteps = [
 const serverSteps = [Forget, ServerBackup, ServerRestore, LoseListen] as const;
 
 /** One thing that happens. */
-export const Step = Schema.Union([...noteSteps, ...readableSteps, ...serverSteps]);
+export const Step = Schema.Union([...noteSteps, ...readableSteps, ...serverSteps, RestoreEarlier]);
 
 export type Step = typeof Step.Type;
 
@@ -622,7 +637,7 @@ export const run = (workload: Workload) =>
     const forgotten: Array<Invariants.Forgotten> = [];
 
     /** What each device's user had dismissed when its last backup was made. */
-    const dismissedAtBackup = new Map<World.DeviceId, ReadonlySet<string>>();
+    const dismissedAtBackup = new Map<World.DeviceId, Array<ReadonlySet<string>>>();
 
     // What the run knew of the server when its last backup was made, which a restore brings back.
     let forgottenAtBackup: ReadonlyArray<Invariants.Forgotten> = [];
@@ -651,6 +666,9 @@ export const run = (workload: Workload) =>
 
     /** The devices whose chain the server had forked at the last check (`World.refusal`). */
     const forkedBefore = new Set<World.DeviceId>();
+
+    /** The devices that waited for the student's review after a rejoin at the last check. */
+    const rejoinedBefore = new Set<World.DeviceId>();
 
     /** Moves the simulated clock once the server answered what it was asked. */
     const advance = (by: Duration.Duration) =>
@@ -727,15 +745,21 @@ export const run = (workload: Workload) =>
     /** The mutation ids each device's fired forges went out under, since its client id changed. */
     const forgedIds = new Map<World.DeviceId, ReadonlyArray<number>>();
 
+    /** The ids whose sealed bytes each device's rejoins dropped, since its client id changed. */
+    const resealedIds = new Map<World.DeviceId, ReadonlyArray<number>>();
+
     /**
      * Whether the device may have sent two different commands under one id of `client` that it
      * hasn't settled, which makes the server refuse the id: its own after one the server took
-     * before a restore, or its own and a forge's in either order.
+     * before a restore, its own and a forge's in either order, or its own sealed again after a
+     * rejoin dropped the bytes the server took.
      */
     const renumberCalledFor = (on: World.DeviceId, client: Client) =>
       underRestore.has(on) ||
       (restoredBehind.get(client.id) ?? 0) > client.settled ||
-      (forgedIds.get(on) ?? []).some((id) => id > client.settled);
+      [...(forgedIds.get(on) ?? []), ...(resealedIds.get(on) ?? [])].some(
+        (id) => id > client.settled,
+      );
 
     /** Arms a fault on `on` and counts it, unless one of its kind was armed already. */
     const arm = Effect.fn("Simulation.arm")(function* (
@@ -811,8 +835,9 @@ export const run = (workload: Workload) =>
 
     /**
      * Renews the account's root key on `on`, which must hold the newest one, as a removal after a
-     * fresh sign-in does, or for a due renewal when `automatic`. The device keeps what the server
-     * answered, to send again after a restore.
+     * fresh sign-in does, or for a due renewal when `automatic`. One the student reviewed names its
+     * record first, which lifts the hold of a device that rejoined the server's chain. The device
+     * keeps what the server answered, to send again after a restore.
      */
     const renewOn = Effect.fn("Simulation.renewOn")(function* (
       on: World.Device,
@@ -830,6 +855,15 @@ export const run = (workload: Workload) =>
       const renewal = made.value;
 
       if (Option.isNone(renewal)) return "keys missing, no renewal";
+
+      if (!automatic) {
+        const named = yield* on.engine(
+          Effect.flatMap(SyncClient.Service, (sync) => sync.reviewed(next.record)),
+        );
+
+        if (Exit.isFailure(named)) return describe(named, () => "");
+      }
+
       const answer = yield* world.renew(on.account, next, renewal.value, automatic);
 
       if (answer === "stale") return "stale, no renewal";
@@ -876,13 +910,36 @@ export const run = (workload: Workload) =>
         done.push(describe(yield* on.unlock, () => "unlocked"));
       }
 
-      if (world.due(on.account)) done.push(yield* renewOn(on, true));
+      // A device that rejoined the server's chain renews only through the student's review: an
+      // automatic renewal would seal to every way in the server lists.
+      if (world.due(on.account) && (yield* on.rejoined)) {
+        done.push("waits for the review, no renewal");
+      } else if (world.due(on.account)) {
+        // After a restore, the app asks "Kurz bestätigen" and shows the ways in first; the student
+        // confirms, and the renewal goes with a fresh sign-in.
+        const automatic = yield* renewOn(on, true);
+        const confirmed = automatic.startsWith("no fresh sign-in");
+
+        done.push(confirmed ? `${automatic}, confirmed: ${yield* renewOn(on, false)}` : automatic);
+      }
 
       return done.length === 0 ? "nothing to do" : done.join(", ");
     });
 
     /** The keys of the commands each device's `confirmed` handles counted as applied. */
     const confirmed = new Map<World.DeviceId, Array<string>>();
+
+    /** When each device's handle counted each key as applied, by `"<device> <key>"`. */
+    const confirmedAt = new Map<string, number>();
+
+    /**
+     * The confirmed keys each device no longer held when its database came back from a backup. A
+     * restore of the server may lose them, since nothing holds them to send again (ADR 0021).
+     */
+    const letGo = new Map<World.DeviceId, Set<string>>();
+
+    /** The confirmed keys `dropLost` stopped expecting, which a later restore may hold again. */
+    const aside = new Map<World.DeviceId, Set<string>>();
 
     /** How many commands each device made under each key, which the server may apply once each. */
     const made = new Map<World.DeviceId, Map<string, number>>(
@@ -934,7 +991,10 @@ export const run = (workload: Workload) =>
 
         yield* Effect.forkScoped(
           Effect.andThen(handle, () =>
-            Effect.sync(() => confirmed.set(on.id, [...(confirmed.get(on.id) ?? []), key])),
+            Effect.map(Clock.currentTimeMillis, (now) => {
+              confirmed.set(on.id, [...(confirmed.get(on.id) ?? []), key]);
+              confirmedAt.set(`${on.id} ${key}`, now);
+            }),
           ).pipe(Effect.ignore),
         );
       }
@@ -943,10 +1003,11 @@ export const run = (workload: Workload) =>
     });
 
     /**
-     * Forgets the confirmations of `on` that neither the server's log nor the device holds any more,
-     * after a restore of either: what the device still holds goes again (ADR 0021), the rest is lost.
+     * Forgets the confirmations of `on` that a restore lost as ADR 0021 accepts: of the device's,
+     * those neither the server's log nor the device holds; of the server's, those the device let go
+     * or confirmed over 7 days before. Its history isn't asked, so a history the engine lost shows.
      */
-    const dropLost = Effect.fnUntraced(function* (on: World.Device) {
+    const dropLost = Effect.fnUntraced(function* (on: World.Device, restored: "device" | "server") {
       const mine = clientIds.get(on.id) ?? new Set<string>();
 
       const logged = yield* Effect.forEach(
@@ -963,11 +1024,39 @@ export const run = (workload: Workload) =>
         { concurrency: 1 },
       );
 
-      const survives = new Set([...logged, ...waiting, ...(yield* on.sql(Invariants.settledKeys))]);
-      confirmed.set(
-        on.id,
-        (confirmed.get(on.id) ?? []).filter((key) => survives.has(key)),
-      );
+      const kept = new Set([...logged, ...waiting]);
+      const gone = letGo.get(on.id) ?? new Set<string>();
+      const dropped = aside.get(on.id) ?? new Set<string>();
+      letGo.set(on.id, gone);
+      aside.set(on.id, dropped);
+
+      const keep = (keys: ReadonlyArray<string>, expected: (key: string) => boolean) => {
+        confirmed.set(on.id, keys.filter(expected));
+
+        for (const key of keys) if (!expected(key)) dropped.add(key);
+      };
+
+      if (restored === "device") {
+        const holds = new Set([...waiting, ...(yield* on.sql(Invariants.settledKeys))]);
+        const back = [...dropped].filter((key) => holds.has(key));
+
+        for (const key of back) dropped.delete(key);
+
+        for (const key of gone) if (holds.has(key)) gone.delete(key);
+        const keys = [...(confirmed.get(on.id) ?? []), ...back];
+
+        for (const key of keys) if (!holds.has(key)) gone.add(key);
+        keep(keys, (key) => kept.has(key) || holds.has(key));
+
+        return;
+      }
+
+      const now = yield* Clock.currentTimeMillis;
+
+      const recent = (key: string) =>
+        now - (confirmedAt.get(`${on.id} ${key}`) ?? now) <= Outbox.keepSettledFor;
+
+      keep(confirmed.get(on.id) ?? [], (key) => kept.has(key) || (!gone.has(key) && recent(key)));
     });
 
     /** The commands `on` shows as refused, under any of its client ids. */
@@ -1142,6 +1231,38 @@ export const run = (workload: Workload) =>
 
         case "Reconcile":
           return yield* reconcile(yield* device(step.device));
+
+        case "Rejoin": {
+          const on = yield* device(step.device);
+
+          if ((yield* SubscriptionRef.get(on.faults.settings)).offline) return "offline, no rejoin";
+
+          if (Option.isNone(yield* world.sessions.current(on.id))) return "signed out, no rejoin";
+
+          const client = yield* clientOf(on);
+
+          const sealed = (yield* on.sql(Outbox.pending).pipe(Effect.orDie)).filter(
+            (command) => command.mode === "Seal" && command.sealed !== null,
+          );
+
+          const rejoined = yield* on.rejoin;
+          // What the stopped engine had sent lands before the next check counts what it sealed.
+          yield* world.quiet;
+
+          // The swap drops what the push sealed. Bytes the server took and never answered seal
+          // again, so that command may run once more, under a new client id.
+          const held = yield* world.server(Invariants.lastMutationId(client.id));
+          const taken = sealed.filter((command) => command.mutationId <= held);
+
+          for (const command of taken) allowOnce(on.id, yield* Invariants.commandKey(command));
+
+          resealedIds.set(on.id, [
+            ...(resealedIds.get(on.id) ?? []),
+            ...taken.map((command) => command.mutationId),
+          ]);
+
+          return describe(rejoined, () => "rejoined the server's chain");
+        }
 
         case "LateDuplicate": {
           const pushes = world
@@ -1365,16 +1486,21 @@ export const run = (workload: Workload) =>
           const on = yield* device(step.device);
 
           yield* on.backup;
-          dismissedAtBackup.set(on.id, dismissed.get(on.id) ?? new Set());
+          dismissedAtBackup.set(on.id, [
+            ...(dismissedAtBackup.get(on.id) ?? []),
+            dismissed.get(on.id) ?? new Set(),
+          ]);
 
           return "backed up";
         }
 
-        case "Restore": {
+        case "Restore":
+        case "RestoreEarlier": {
           const on = yield* device(step.device);
+          const earlier = step._tag === "Restore" ? 0 : 1;
 
-          if (!(yield* on.restore)) return "no backup";
-          dismissed.set(on.id, dismissedAtBackup.get(on.id) ?? new Set());
+          if (!(yield* on.restore(earlier))) return "no backup";
+          dismissed.set(on.id, dismissedAtBackup.get(on.id)?.at(-1 - earlier) ?? new Set());
           yield* world.quiet;
           const restored = yield* clientOf(on);
           const held = yield* world.server(Invariants.lastMutationId(restored.id));
@@ -1382,16 +1508,29 @@ export const run = (workload: Workload) =>
           if (held > restored.settled) restoredBehind.set(restored.id, held);
           noteClient(on.id, restored);
           forgedIds.delete(on.id);
-          yield* dropLost(on);
+          resealedIds.delete(on.id);
+          yield* dropLost(on, "device");
 
-          // A Seal the backup holds unsealed under an id the server used may be what the old copy
-          // sealed and sent. Sealed again it has other bytes, so it may run once more (ADR 0042).
+          // A Seal the backup holds unsealed may be what the old copy sealed and sent, under an id
+          // the server used or one the device goes back to after a restore. Sealed again it has
+          // other bytes, so it may run once more (ADR 0042).
+          const mine = clientIds.get(on.id) ?? new Set<string>();
+
+          const applied = new Set(
+            yield* Effect.forEach(
+              (yield* world.server(Invariants.entries)).filter(
+                (entry) => mine.has(entry.client_id) && entry.reason === null,
+              ),
+              Invariants.entryKey,
+              { concurrency: 1 },
+            ),
+          );
+
           for (const command of yield* on.sql(Outbox.pending).pipe(Effect.orDie)) {
-            if (command.mode !== "Seal" || command.sealed !== null || command.mutationId > held) {
-              continue;
-            }
+            if (command.mode !== "Seal" || command.sealed !== null) continue;
+            const key = yield* Invariants.commandKey(command);
 
-            allowOnce(on.id, yield* Invariants.commandKey(command));
+            if (command.mutationId <= held || applied.has(key)) allowOnce(on.id, key);
           }
 
           return "restored the backup";
@@ -1475,7 +1614,7 @@ export const run = (workload: Workload) =>
           pulled.clear();
 
           for (const each of devices) {
-            yield* dropLost(each);
+            yield* dropLost(each, "server");
             underRestore.add(each.id);
           }
 
@@ -1514,6 +1653,7 @@ export const run = (workload: Workload) =>
           }
 
           forgedIds.delete(each.id);
+          resealedIds.delete(each.id);
         }
 
         noteClient(each.id, now);
@@ -1536,10 +1676,34 @@ export const run = (workload: Workload) =>
         );
 
         if (forkedBefore.has(each.id) && Option.contains(refusal, "fork")) {
-          found.push(...Invariants.sealedWhileRefused(place, sealedBefore.get(each.id), sealed));
+          found.push(
+            ...Invariants.sealedWhile(
+              place,
+              "refuses the server's keys",
+              sealedBefore.get(each.id),
+              sealed,
+            ),
+          );
+        }
+
+        // Nor does one that rejoined the server's chain before the student's review renewed.
+        const rejoined = yield* each.rejoined;
+
+        if (rejoinedBefore.has(each.id) && rejoined) {
+          found.push(
+            ...Invariants.sealedWhile(
+              place,
+              "waits for the review",
+              sealedBefore.get(each.id),
+              sealed,
+            ),
+          );
         }
 
         sealedBefore.set(each.id, sealed);
+
+        if (rejoined) rejoinedBefore.add(each.id);
+        else rejoinedBefore.delete(each.id);
 
         if (Option.contains(refusal, "fork")) forkedBefore.add(each.id);
         else forkedBefore.delete(each.id);
@@ -1640,13 +1804,25 @@ export const run = (workload: Workload) =>
     const devices = [...world.devices.values()];
 
     /**
-     * Whether `on` has nothing to push, pull or wait for. A device that refuses the server's keys,
-     * whose pin its chain doesn't hold, keeps its sealed commands for good, so it is at rest once
-     * it is online and neither pushes nor pulls.
+     * Whether `on` keeps its sealed commands until the student acts: it refuses the server's keys,
+     * whose chain doesn't hold its pin, or it rejoined that chain and waits for the review.
+     */
+    const keepsSealed = (on: World.Device) =>
+      Effect.zipWith(refusedFor(on), on.rejoined, (refusal, rejoined) =>
+        Option.isSome(refusal)
+          ? Option.some(`pins a record the server's chain lacks (${refusal.value})`)
+          : rejoined
+            ? Option.some("waits for the review")
+            : Option.none<string>(),
+      );
+
+    /**
+     * Whether `on` has nothing to push, pull or wait for. A device that keeps its sealed commands
+     * until the student acts is at rest once it is online and neither pushes nor pulls.
      */
     const resting = (on: World.Device) =>
-      Effect.flatMap(refusedFor(on), (refusal) =>
-        Option.isSome(refusal)
+      Effect.flatMap(keepsSealed(on), (why) =>
+        Option.isSome(why)
           ? Effect.zipWith(on.online, on.syncing, (online, syncing) => online && !syncing)
           : on.idle,
       );
@@ -1685,10 +1861,10 @@ export const run = (workload: Workload) =>
         const state = yield* syncing(each, Duration.zero);
         const refused = yield* each.sql(SyncClient.refusals.run()).pipe(Effect.orDie);
         const shown = refused.map((refusal) => `#${refusal.mutationId} ${refusal.reason._tag}`);
-        const refusal = yield* refusedFor(each);
+        const why = yield* keepsSealed(each);
 
         trace.push(
-          `${label} ${each.id} ${state}${shown.length === 0 ? "" : `, refused ${shown.join(", ")}`}${Option.isSome(refusal) ? `, pins a record the server's chain lacks (${refusal.value})` : ""}`,
+          `${label} ${each.id} ${state}${shown.length === 0 ? "" : `, refused ${shown.join(", ")}`}${Option.isSome(why) ? `, ${why.value}` : ""}`,
         );
       }
     });
@@ -1734,8 +1910,11 @@ export const run = (workload: Workload) =>
           ),
         );
 
+        // One that rejoined the server's chain keeps them until the student's review renews.
         const keeps = new Set(
-          refused.has(each.id) ? state.waiting.map((command) => command.mutationId) : [],
+          refused.has(each.id) || (yield* each.rejoined)
+            ? state.waiting.map((command) => command.mutationId)
+            : [],
         );
 
         found.push(...Invariants.nothingLost(place, state, log, dismissedHere, deletes, keeps));
@@ -1879,6 +2058,21 @@ export const run = (workload: Workload) =>
       for (const each of devices) yield* syncing(each);
 
       if ((yield* keyState) === before) break;
+    }
+
+    // The student reviews the ways in on each device that rejoined the server's chain, however
+    // late, once it holds the newest key and its spaces came back whole.
+    for (const each of devices) {
+      if (!(yield* each.rejoined)) continue;
+
+      if (!(yield* holdsNewest(each))) {
+        trace.push(`unlock ${each.id} ${describe(yield* each.unlock, () => "unlocked")}`);
+      }
+
+      yield* until(stillIdle(resting(each)), syncFor);
+      trace.push(`review ${each.id} ${yield* renewOn(each, false)}`);
+
+      for (const other of devices) yield* syncing(other);
     }
 
     for (const each of devices) {

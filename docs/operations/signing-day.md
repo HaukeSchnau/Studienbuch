@@ -47,7 +47,10 @@ These stay, because they hold counts and tags and nothing about a person:
 Beta exports its source store into the corpus repository every Sunday night (`import-export`),
 and `console import export` does it by hand. Both need `CORPUS_PUSH_TOKEN`. Stop the export before
 the wipe, so that no export copies the store while it still holds the old reads. Skip this step
-only if the school instructs otherwise in writing.
+only if the school instructs otherwise in writing. Once section 3 records the AVV, the export
+refuses with `Export.Signed` whatever the token, so a skipped step can't export after the
+signature. Until section 3 only this step stops it, and the token and its Gitea user have no use
+left anyway.
 
 1. Merge the pull request that removes `CORPUS_PUSH_TOKEN` from `deploy/platform/fleet.ts`. Beta
    restarts with its deploy.

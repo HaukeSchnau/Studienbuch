@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 import { PdfFile } from "../../infra/pdf/PdfFile.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
+import { Logging } from "../../infra/telemetry/Logging.ts";
 import { AbsencesState } from "../absences/AbsencesState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { GradesState } from "../grades/GradesState.ts";
@@ -35,7 +36,7 @@ const decode = {
   lesson: DeviceSchema.decodeView(Lesson.Row),
 };
 
-/** The school's courses as the PDF names them, with who teaches them (`Entries.teachers`). */
+/** The school's courses as the PDF names them, with who taught them when (`Entries.taught`). */
 const read = Effect.gen(function* () {
   const db = yield* DeviceDatabase.make;
   const [notebook] = yield* Effect.flatMap(db.select().from(Device.Notebook), decode.notebook);
@@ -60,7 +61,7 @@ const read = Effect.gen(function* () {
   );
 
   const lessons = yield* Effect.flatMap(db.select().from(Device.Lesson), decode.lesson);
-  const taught = Entries.teachers(lessons, teachers);
+  const taught = Entries.taught(lessons, teachers);
 
   const courses = inSchool(yield* Effect.flatMap(db.select().from(Device.Course), decode.course));
 
@@ -73,7 +74,7 @@ const read = Effect.gen(function* () {
           Option.fromNullishOr(subjects.get(course.subjectId ?? "")),
         ).subject,
         code: course.name,
-        teachers: taught.get(course.id) ?? [],
+        taught: taught.get(course.id) ?? [],
       },
     ]),
   );
@@ -86,10 +87,6 @@ const courseQuery = SyncQuery.read({
 
 const courses = Atom.family((accountId: string) =>
   SyncQuery.family(runtime(accountId), courseQuery)(),
-);
-
-const spaces = Atom.family((accountId: string) =>
-  SyncQuery.family(runtime(accountId), SyncClient.spaces)(),
 );
 
 /** The engine is fetching rows from the server right now. */
@@ -111,13 +108,13 @@ const pulling = Atom.family((accountId: string) =>
  * notebook, or before the device knows the time at its school.
  */
 export const source = Atom.family((accountId: string) =>
-  Atom.make((get) =>
+  Logging.runtime.atom((get) =>
     Effect.gen(function* () {
       const grades = yield* get.result(GradesState.reading(accountId));
       const homework = yield* get.result(HomeworkState.reading(accountId));
       const absences = yield* get.result(AbsencesState.reading(accountId));
       const named = yield* get.result(courses(accountId));
-      const held = yield* get.result(spaces(accountId));
+      const held = yield* get.result(DeviceStatus.spaces(accountId));
       const fetching = AsyncResult.getOrElse(get(pulling(accountId)), () => false);
 
       return Option.map(
@@ -147,7 +144,7 @@ export const source = Atom.family((accountId: string) =>
 
 /** "Einträge sichern": the PDF of what the device holds, handed over (`PdfFile.save`). */
 export const save = Atom.family((accountId: string) =>
-  Atom.fn((_: void, get) =>
+  Logging.runtime.fn((_: void, get) =>
     Effect.flatMap(
       get.result(source(accountId)),
       Option.match({

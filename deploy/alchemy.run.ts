@@ -26,7 +26,7 @@ process.env.FLEET_SERVICES_URL ??= Platform.controller;
 const release: Platform.Release = {
   revision: Config.String("CALDER_REVISION"),
   bundle: Config.String("CALDER_BUNDLE"),
-  node: Config.String("CALDER_NODE"),
+  bun: Config.String("CALDER_BUN"),
 };
 
 /**

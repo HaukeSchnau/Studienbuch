@@ -82,6 +82,12 @@ export const hasAddress = Effect.fn("CardLogins.hasAddress")(function* (account:
   return row !== undefined && !Accounts.isPlaceholder(row.email);
 });
 
+/** A session that ended, and the SHA-256 of its token, which a renewal keeps (`Keys.Ended`). */
+export interface Ended {
+  readonly id: string;
+  readonly hash: string;
+}
+
 /**
  * Makes the login the account's only card login, in the caller's transaction, and answers the
  * sessions it ended. Answers none, and changes nothing, when the login is another account's.
@@ -105,7 +111,7 @@ export const replace = Effect.fn("CardLogins.replace")(function* (
     select "userId" from auth_account where "providerId" = ${provider} and "accountId" = ${accountId}
   `;
 
-  if (row?.userId !== account) return Option.none<ReadonlyArray<string>>();
+  if (row?.userId !== account) return Option.none<ReadonlyArray<Ended>>();
 
   const retired = yield* sql`
     delete from auth_account
@@ -113,13 +119,14 @@ export const replace = Effect.fn("CardLogins.replace")(function* (
     returning 1
   `;
 
-  if (retired.length === 0) return Option.some<ReadonlyArray<string>>([]);
+  if (retired.length === 0) return Option.some<ReadonlyArray<Ended>>([]);
 
   // Whoever found the old card may have signed in with it, so a new card signs out every other
   // device, as a new password does. These rows pass no Better Auth hook.
-  const ended = yield* sql<{ readonly id: string }>`
-    delete from auth_session where "userId" = ${account} and id <> ${session} returning id
+  const ended = yield* sql<Ended>`
+    delete from auth_session where "userId" = ${account} and id <> ${session}
+    returning id, encode(sha256(convert_to(token, 'UTF8')), 'hex') as hash
   `;
 
-  return Option.some(ended.map(({ id }) => id));
+  return Option.some(ended);
 });

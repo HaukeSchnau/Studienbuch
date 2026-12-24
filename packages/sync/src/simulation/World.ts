@@ -35,6 +35,7 @@ import { DeviceDatabase } from "../client/DeviceDatabase.ts";
 import { Devices } from "../client/fixture/Devices.ts";
 import { Keyring } from "../client/Keyring.ts";
 import { Ports as ClientPorts } from "../client/Ports.ts";
+import { Rejoin } from "../client/Rejoin.ts";
 import { SyncClient } from "../client/SyncClient.ts";
 import { Faults } from "../lab/Faults.ts";
 import { Protocol } from "../protocol/Protocol.ts";
@@ -122,8 +123,11 @@ export interface Device {
   readonly crash: Effect.Effect<void>;
   /** Copies the device's database, as a phone's backup does. */
   readonly backup: Effect.Effect<void>;
-  /** Crashes, puts the last backup's database back and starts again. `false` without a backup. */
-  readonly restore: Effect.Effect<boolean>;
+  /**
+   * Crashes, puts a backup's database back and starts again: the last one, or `earlier` ones
+   * before it. `false` without such a backup.
+   */
+  readonly restore: (earlier: number) => Effect.Effect<boolean>;
   /**
    * Crashes and starts again without the account's root key, as after a start with the keychain
    * locked. The space keys it opened stay in its database.
@@ -134,6 +138,14 @@ export interface Device {
    * installed them, the renewals the server kept, which come with the device's own seal.
    */
   readonly unlock: Effect.Effect<Exit.Exit<void, { readonly _tag: string }>>;
+  /**
+   * "Neu verbinden": stops the engine, takes the account's chain at its newest keys as the
+   * Notfallkarte or a passkey brings them (`Rejoin.swap`), keeps their root key and forgets the
+   * pin, as the app does, then starts again and unlocks, which pins the server's chain.
+   */
+  readonly rejoin: Effect.Effect<Exit.Exit<void, { readonly _tag: string }>>;
+  /** Whether the device rejoined the server's chain and waits for the student's review. */
+  readonly rejoined: Effect.Effect<boolean>;
   /** The record the device's keychain pins, which a wipe and a restored backup keep. */
   readonly pin: Effect.Effect<Option.Option<AccountKey.Pin>>;
   /** Whether the device holds the account's root key. */
@@ -538,7 +550,17 @@ const makeDevice = Effect.fnUntraced(function* (
       .pipe(Effect.andThen(Scope.close(running.scope, Exit.interrupt())), Effect.andThen(rollBack));
   });
 
-  let backup: Backup | undefined;
+  const backups: Array<Backup> = [];
+
+  const unlock = engine(
+    Effect.flatMap(SyncClient.Service, (sync) =>
+      Effect.suspend(() => {
+        const { keys, chain } = held();
+
+        return Effect.andThen(sync.unlock(keys, chain), Effect.flatMap(kept, sync.keep));
+      }),
+    ),
+  );
 
   const device: Device = {
     id,
@@ -582,30 +604,35 @@ const makeDevice = Effect.fnUntraced(function* (
     crash: Effect.asVoid(Effect.andThen(kill, restart)),
     backup: Effect.flatMap(sql(dump), (copy) =>
       Effect.sync(() => {
-        backup = copy;
+        backups.push(copy);
       }),
     ),
-    restore: Effect.suspend(() => {
-      const copy = backup;
+    restore: (earlier) =>
+      Effect.suspend(() => {
+        const copy = backups.at(-1 - earlier);
 
-      if (copy === undefined) return Effect.succeed(false);
+        if (copy === undefined) return Effect.succeed(false);
 
-      return kill.pipe(Effect.andThen(sql(load(copy))), Effect.andThen(restart), Effect.as(true));
-    }),
+        return kill.pipe(Effect.andThen(sql(load(copy))), Effect.andThen(restart), Effect.as(true));
+      }),
     lock: kill.pipe(
       Effect.andThen(Effect.orDie(secrets.remove("root-key"))),
       Effect.andThen(restart),
       Effect.asVoid,
     ),
-    unlock: engine(
-      Effect.flatMap(SyncClient.Service, (sync) =>
-        Effect.suspend(() => {
-          const { keys, chain } = held();
+    unlock,
+    rejoin: Effect.suspend(() => {
+      const { keys } = held();
 
-          return Effect.andThen(sync.unlock(keys, chain), Effect.flatMap(kept, sync.keep));
-        }),
-      ),
-    ),
+      return kill.pipe(
+        Effect.andThen(Effect.orDie(sql(Rejoin.swap(keys.generation)))),
+        Effect.andThen(Effect.orDie(secrets.set("root-key", Redacted.value(keys.rootKey)))),
+        Effect.andThen(Effect.orDie(pins.remove)),
+        Effect.andThen(restart),
+        Effect.andThen(unlock),
+      );
+    }),
+    rejoined: Effect.orDie(sql(Rejoin.holds)),
     pin: Effect.orDie(pins.get),
     unlocked: Effect.map(Effect.orDie(secrets.get("root-key")), Option.isSome),
     holds: Effect.fnUntraced(function* (keys: AccountKey.Keys) {
@@ -691,10 +718,8 @@ export const make = Effect.gen(function* () {
   const made = new Map<string, AccountKey.Keys>();
   const madeId = (record: AccountKey.Record) => bytesToHex(record.signature);
 
-  // When the server first started on its last restored backup, and the accounts whose renewals a
-  // device sent again since, as `prepare` and the key store record them.
+  // When the server first started on its last restored backup, as `prepare` records it.
   let restoredAt = Option.none<number>();
-  const landed = new Set<string>();
 
   const accountKeys = Layer.succeed(
     Ports.AccountKeys,
@@ -828,14 +853,10 @@ export const make = Effect.gen(function* () {
     return { verdict: "takes", operation, recordKeys } as const;
   });
 
-  /** Whether automatic renewals of `account` wait for a fresh sign-in after a restore (M5.35). */
-  const quarantined = (account: Account) =>
-    Effect.map(
-      Clock.currentTimeMillis,
-      (now) =>
-        Option.exists(restoredAt, (at) => now - at < Duration.toMillis(keepFor)) &&
-        !landed.has(account),
-    );
+  /** Whether automatic renewals wait for a fresh sign-in, in the 35 days after a restore. */
+  const quarantined = Effect.map(Clock.currentTimeMillis, (now) =>
+    Option.exists(restoredAt, (at) => now - at < Duration.toMillis(keepFor)),
+  );
 
   const closes: Array<string> = [];
 
@@ -919,7 +940,6 @@ export const make = Effect.gen(function* () {
 
           for (const account of atBackup.due) due.add(account);
           restoredAt = Option.some(now);
-          landed.clear();
         }),
       ),
       Effect.andThen(
@@ -958,7 +978,7 @@ export const make = Effect.gen(function* () {
     /**
      * Takes a renewal to `next` with its boxes, as `Keys.rotateKept` does, and answers it as kept.
      * `stale` when the boxes are, or a basis names a box the server no longer lists. An `automatic`
-     * renewal, as a due one, waits 35 days after a restore until a re-send landed (`not-fresh`).
+     * renewal, as a due one, waits for a fresh sign-in in the 35 days after a restore (`not-fresh`).
      */
     renew: Effect.fn("World.renew")(function* (
       account: Account,
@@ -966,7 +986,7 @@ export const make = Effect.gen(function* () {
       renewal: Keyring.Renewal,
       automatic: boolean,
     ) {
-      if (automatic && (yield* quarantined(account))) return "not-fresh" satisfies Renewed;
+      if (automatic && (yield* quarantined)) return "not-fresh" satisfies Renewed;
 
       const took = yield* Effect.provide(
         Effect.flatMap(SqlClient.SqlClient, (sql) =>
@@ -1055,7 +1075,6 @@ export const make = Effect.gen(function* () {
 
         chains.set(account, [...chain, record]);
         keys.set(account, recordKeys);
-        landed.add(account);
         yield* keep(account, operation);
 
         if (left > 0) due.add(account);

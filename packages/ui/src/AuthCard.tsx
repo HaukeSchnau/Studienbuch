@@ -2,38 +2,48 @@ import type { ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { Arrive } from "./Arrive.tsx";
-import { Grow } from "./Grow.tsx";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
 
 export interface AuthCardProps {
+  /** What sits above the card, such as the logo. */
+  readonly above?: ReactNode;
+  /** What sits below the card, such as the legal links. */
+  readonly below?: ReactNode;
   readonly children: ReactNode;
 }
 
 /**
- * The one white card of a sign-in or setup step. It arrives from below after the logo, and when
- * its content changes, from one step to the next or as an error appears, it grows or shrinks to
- * fit in 300 ms. Light cards lift by their shadow, dark ones by a hairline.
+ * The one white card of a sign-in or setup step. On phones it takes its new size in the same frame
+ * as its content, so a button never shows anywhere but where a press lands. Easing it needs the
+ * card's place on screen, which Reanimated's layout transitions don't report. AuthCard.web.tsx
+ * eases it in the browser.
  */
-export function AuthCard({ children }: AuthCardProps) {
+export function AuthCard({ above, below, children }: AuthCardProps) {
   const { color, elevation } = Theme.useTheme();
   const { width } = useWindowDimensions();
 
   return (
-    <Arrive delay={110}>
-      <Grow
-        style={[
-          styles.card,
-          {
-            backgroundColor: color.surface,
-            outlineColor: color.cardEdge,
-            boxShadow: elevation.raised,
-          },
-        ]}
-      >
-        <View style={width >= wide ? styles.contentWide : styles.content}>{children}</View>
-      </Grow>
-    </Arrive>
+    <>
+      {above}
+      <View>
+        <Arrive
+          delay={110}
+          style={[
+            styles.surface,
+            {
+              backgroundColor: color.surface,
+              outlineColor: color.cardEdge,
+              boxShadow: elevation.raised,
+            },
+          ]}
+        />
+        <Arrive from="here" delay={110}>
+          <View style={width >= wide ? styles.contentWide : styles.content}>{children}</View>
+        </Arrive>
+      </View>
+      {below}
+    </>
   );
 }
 
@@ -41,8 +51,8 @@ export function AuthCard({ children }: AuthCardProps) {
 const wide = 640;
 
 const styles = StyleSheet.create({
-  card: {
-    width: "100%",
+  surface: {
+    ...StyleSheet.absoluteFill,
     borderRadius: Tokens.radius.panel,
     // The dark card's hairline, drawn outside so it takes no room from the old web's padding.
     outlineStyle: "solid",

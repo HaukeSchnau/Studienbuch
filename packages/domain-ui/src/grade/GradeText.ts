@@ -1,9 +1,7 @@
 /** Grades as the Noten screens write them: "12,5", "≈ 10,3", "Klausur", "aus 7 von 8 Kursen". */
-import { type CivilTime, GradeRules, Standing } from "@stu/core";
+import { type CivilTime, DateText, GradeRules, Standing } from "@stu/core";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
-
-import { DateText } from "../calendar/DateText.ts";
 
 export * as GradeText from "./GradeText.ts";
 

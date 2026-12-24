@@ -79,7 +79,7 @@ class Replayed extends Schema.TaggedError<Replayed, { readonly brand: unique sym
 /**
  * The device's rows as its base rows and its outbox give them: the overlay emptied, then every
  * waiting command run again in order, each in a savepoint, as the engine's rebase does (m1-plan,
- * choice 5). A sealed command not yet sent fails where the rebase refuses it (`Sealing.drafts`),
+ * choice 5). A sealed command fails where the rebase refuses it (`Sealing.drafts`), sent or not,
  * and one the push sent without rows, as its drafts show, has no effect.
  */
 const replayed = Effect.fn("Invariants.replayed")(function* (
@@ -98,7 +98,7 @@ const replayed = Effect.fn("Invariants.replayed")(function* (
 
     yield* Effect.provideService(invocation.run, Tx.Service, tx);
 
-    if (command.mode !== "Seal" || command.sealed !== null) return;
+    if (command.mode !== "Seal") return;
     yield* Sealing.drafts(definition, written(), () => Effect.succeedNone);
   });
 
@@ -636,11 +636,10 @@ export const converged = (
 const decodeReason = Schema.decodeUnknownEffect(Schema.fromJsonString(Refusal.Reason));
 
 /**
- * A refusal's reason in canonical JSON, tag and fields, which the device and the server must agree
- * on. Postgres writes `jsonb` with spaces, the device without.
+ * A refusal's tag, which the device and the server must agree on. The command log keeps no more of
+ * it, because a refusal's fields can repeat what the command named.
  */
-const reasonOf = (text: string) =>
-  Effect.flatMap(decodeReason(text), (reason) => Effect.fromResult(CanonicalJson.encode(reason)));
+const reasonOf = (text: string) => Effect.map(decodeReason(text), (reason) => reason._tag);
 
 /** A command as it reads in canonical JSON: its name, version and arguments. */
 const contentOf = (name: string | null, version: number | null, args: Schema.Json) =>
@@ -664,7 +663,7 @@ const sealed = (at: number) => `a Seal ${madeAt(at)}`;
 const emptySeal = (at: number) => `an empty Seal ${madeAt(at)}`;
 
 /**
- * A device's state at quiescence: its counters, its waiting commands, its refusals' reasons and
+ * A device's state at quiescence: its counters, its waiting commands, its refusals' tags and
  * what the commands it counts as applied said.
  */
 export const settledState = Effect.gen(function* () {
@@ -684,7 +683,7 @@ export const settledState = Effect.gen(function* () {
     { concurrency: 1 },
   );
 
-  // Kept for a week, and only the current client id's: renumbering forgets the old one's.
+  // Kept for a week, and only the current client id's: renumbering moves the old one's aside.
   const settledRows = yield* sql<{
     readonly mutation_id: number;
     readonly name: string;
@@ -721,7 +720,7 @@ export const settledState = Effect.gen(function* () {
 
 export interface Processed {
   readonly mutationId: number;
-  /** The refusal's reason in canonical JSON, or `undefined` for an applied command. */
+  /** The refusal's tag, or `undefined` for an applied command. */
   readonly refused: string | undefined;
   /**
    * What the server read of the command, as `contentOf` writes it. A command whose arguments it
@@ -836,9 +835,7 @@ export const serverLog = Effect.fn("Invariants.serverLog")(function* (
   return yield* Effect.forEach(rows, (row) => processed(row, row.forgotten), { concurrency: 1 });
 }, Effect.orDie);
 
-const decodeOutcomeUnknown = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Refusal.OutcomeUnknown),
-);
+const outcomeUnknown: Refusal.OutcomeUnknown["_tag"] = "SyncClient.OutcomeUnknown";
 
 /**
  * Nothing is lost: an empty outbox, each command processed once and in order, applied as the device
@@ -884,9 +881,7 @@ export const nothingLost = (
   // taken. On any other id that verdict is a bug, and the comparison below shows it.
   const unknown = new Set(
     device.refused.flatMap(({ mutationId, reason }) =>
-      Option.isSome(decodeOutcomeUnknown(reason)) && byId.get(mutationId)?.forgotten === true
-        ? [mutationId]
-        : [],
+      reason === outcomeUnknown && byId.get(mutationId)?.forgotten === true ? [mutationId] : [],
     ),
   );
 
@@ -986,9 +981,13 @@ export const sealedBy = Effect.fn("Invariants.sealedBy")(function* (clients: Rea
   return sealed;
 });
 
-/** A device that refuses the server's chain since the last check sealed nothing in between. */
-export const sealedWhileRefused = (
+/**
+ * A device that refuses the server's chain since the last check, or waits for the student's review
+ * after it rejoined that chain, sealed nothing in between.
+ */
+export const sealedWhile = (
   place: string,
+  state: "refuses the server's keys" | "waits for the review",
   before: ReadonlySet<string> | undefined,
   now: ReadonlySet<string>,
 ): ReadonlyArray<Violation> =>
@@ -999,7 +998,7 @@ export const sealedWhileRefused = (
           {
             invariant: "refusal",
             place,
-            detail: `${entry} sealed rows while the device refuses the server's keys`,
+            detail: `${entry} sealed rows while the device ${state}`,
           } satisfies Violation,
         ],
   );
@@ -1045,12 +1044,19 @@ const decodeSaid = Schema.decodeUnknownEffect(
   ),
 );
 
-/** The keys of the commands the device holds as settled, which it sends again after a restore. */
+/**
+ * The keys of the commands the device holds as settled, under its current client id or an earlier
+ * one, which it sends again after a restore.
+ */
 export const settledKeys = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   const commands = yield* decodeSaid(
-    yield* sql`select mode, name, version, args, at from sync_settled_command`,
+    yield* sql`
+      select mode, name, version, args, at from sync_settled_command
+      union all
+      select mode, name, version, args, at from sync_earlier_command
+    `,
   );
 
   return yield* Effect.forEach(commands, commandKey, { concurrency: 1 });

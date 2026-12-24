@@ -9,6 +9,7 @@ import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -20,9 +21,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Pool } from "pg";
 import { AccountLock } from "../account/AccountLock.ts";
+import { Containment } from "../account/Containment.ts";
 import { Deletion } from "../account/Deletion.ts";
 import { CardLogins } from "../auth/CardLogins.ts";
 import { FreshSignIn } from "../auth/FreshSignIn.ts";
+import { Sessions } from "../auth/Sessions.ts";
 import { SignedInDevices } from "../account/SignedInDevices.ts";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { SchoolTesting } from "../school/SchoolTesting.ts";
@@ -147,6 +150,12 @@ const fetches = (account: string) =>
     `,
   ).pipe(Effect.map(([row]) => row?.count));
 
+/** The SHA-256 of a session's token, as a renewal due keeps it. */
+const tokenHash = (token: string) =>
+  Effect.promise(() => crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))).pipe(
+    Effect.map((bytes) => Hex.encode(new Uint8Array(bytes))),
+  );
+
 const isInvalid = Schema.is(Keys.Invalid);
 
 /** A refusal's `Keys.Invalid` reason, or its tag. */
@@ -200,7 +209,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             { concurrency: "unbounded" },
           );
 
-          const state = yield* KeyStore.state("lena", lenaSession);
+          const state = yield* KeyStore.state("lena", Option.some(lenaSession));
 
           expect({
             records: state.records.length,
@@ -208,7 +217,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             matches: AccountKey.matches(lena.keys, state.records[0] ?? other.record),
             refused: refused._tag,
             race: race.toSorted(),
-            tom: (yield* KeyStore.state("tom", tomSession)).wrappers.length,
+            tom: (yield* KeyStore.state("tom", Option.some(tomSession))).wrappers.length,
           }).toEqual({
             records: 1,
             wrappers: ["lena-device"],
@@ -227,7 +236,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
         const sql = yield* SqlClient.SqlClient;
 
         const ids = (account: string, session: string) =>
-          Effect.map(KeyStore.state(account, session), (state) =>
+          Effect.map(KeyStore.state(account, Option.some(session)), (state) =>
             state.wrappers.map((wrapper) => wrapper.statement.id),
           );
 
@@ -257,7 +266,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             yield* KeyStore.addWrapper(account, two, yield* card("b", fill + 2), loginB);
 
             // Device 2 renews the key at once, as B's retirement of A made that due.
-            const { wrappers } = yield* KeyStore.state(account, two);
+            const { wrappers } = yield* KeyStore.state(account, Option.some(two));
             const renewed = yield* renewal(first.keys, first.record, wrappers, []);
             yield* KeyStore.rotate(account, two, renewed.rotation);
 
@@ -384,7 +393,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           expect({
             refused: refused._tag,
             due,
-            wrappers: (yield* KeyStore.state("mia", phone)).wrappers.map(
+            wrappers: (yield* KeyStore.state("mia", Option.some(phone))).wrappers.map(
               (wrapper) => wrapper.statement.id,
             ),
           }).toEqual({
@@ -505,7 +514,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           const firstCard = {
             owner: yield* owner(1),
-            wrappers: (yield* KeyStore.state("noa", session)).wrappers.length,
+            wrappers: (yield* KeyStore.state("noa", Option.some(session))).wrappers.length,
             sessions: yield* sessions,
           };
 
@@ -567,13 +576,13 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             firstCard,
             card1: yield* owner(1),
             card2: yield* owner(2),
-            wrappers: (yield* KeyStore.state("noa", session)).wrappers.map(
+            wrappers: (yield* KeyStore.state("noa", Option.some(session))).wrappers.map(
               (wrapper) => wrapper.statement.id,
             ),
             seals: (yield* sql`select 1 from key_wrapper_seal where account_id = 'noa'`).length,
             taken: taken._tag === "Keys.Invalid" ? taken.reason : taken._tag,
             email: yield* owner(3),
-            emailWrappers: (yield* KeyStore.state("max", maxSession)).wrappers.map(
+            emailWrappers: (yield* KeyStore.state("max", Option.some(maxSession))).wrappers.map(
               (wrapper) => wrapper.statement.id,
             ),
             ended,
@@ -699,7 +708,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             left: (yield* sql`select 1 from pending_card`).length,
             approvedSeal: kept?.seal,
             email,
-            emailWrappers: (yield* KeyStore.state("juno", junoSession)).wrappers.map(
+            emailWrappers: (yield* KeyStore.state("juno", Option.some(junoSession))).wrappers.map(
               (wrapper) => wrapper.statement.id,
             ),
             emailSessions: (yield* sql`select 1 from auth_session where "userId" = 'juno'`).length,
@@ -768,7 +777,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           expect({
             refused: refused._tag === "Keys.Invalid" ? refused.reason : refused._tag,
             made,
-            jan: (yield* KeyStore.state("jan", janSession)).wrappers.map(
+            jan: (yield* KeyStore.state("jan", Option.some(janSession))).wrappers.map(
               (wrapper) => wrapper.statement.id,
             ),
           }).toEqual({
@@ -844,7 +853,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           // Asked by a session without a device wrapper, which changes no record.
           const records = (account: string) =>
-            Effect.map(KeyStore.state(account, "none"), (state) => state.records.length);
+            Effect.map(KeyStore.state(account, Option.none()), (state) => state.records.length);
 
           // The server lost Lea's key records, or never had them: her notebook still has its box.
           yield* SchoolTesting.account("lea");
@@ -859,7 +868,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           const afterSecond = yield* records("lea");
           yield* sql.withTransaction(KeyStore.publishFirst("lea", lea.record, Option.none()));
-          const [back] = (yield* KeyStore.state("lea", "none")).records;
+          const [back] = (yield* KeyStore.state("lea", Option.none())).records;
 
           // A key epoch without a box to compare with, and a notebook Ole only reads, block nothing.
           yield* SchoolTesting.account("uta");
@@ -882,46 +891,273 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
         }),
     );
 
-    // A push holds the account for share while it decides. A removal that didn't wait for it could
-    // make the renewal due while the push still commits under the old key.
-    it.effect("a removal waits for a push under way", () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* SchoolTesting.account("uli");
-        const uli = yield* firstDevice("uli", 180);
-        const browser = yield* signedIn("uli", 0);
-        const phone = yield* signedIn("uli", 2);
-        const first = Option.some({ wrapper: uli.device, session: browser });
-        yield* sql.withTransaction(KeyStore.publishFirst("uli", uli.record, first));
-        const holding = yield* Deferred.make<void>();
-        const release = yield* Deferred.make<void>();
+    // A push holds the account for share while it decides. A removal, or the console's end of the
+    // account's sessions, that didn't wait for it could make the renewal due while the push still
+    // commits under the old key.
+    it.effect(
+      "a removal and the console's end of an account's sessions wait for a push under way",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
 
-        const push = yield* Effect.forkChild(
-          sql.withTransaction(
-            AccountLock.hold("uli", "share").pipe(
-              Effect.andThen(Deferred.succeed(holding, undefined)),
-              Effect.andThen(Deferred.await(release)),
+          const waitsForPush = <E, R>(
+            account: string,
+            fill: number,
+            end: (browser: string, phone: string) => Effect.Effect<unknown, E, R>,
+          ) =>
+            Effect.gen(function* () {
+              yield* SchoolTesting.account(account);
+              const keys = yield* firstDevice(account, fill);
+              const browser = yield* signedIn(account, 0);
+              const phone = yield* signedIn(account, 2);
+              const first = Option.some({ wrapper: keys.device, session: browser });
+              yield* sql.withTransaction(KeyStore.publishFirst(account, keys.record, first));
+              const holding = yield* Deferred.make<void>();
+              const release = yield* Deferred.make<void>();
+
+              const push = yield* Effect.forkChild(
+                sql.withTransaction(
+                  AccountLock.hold(account, "share").pipe(
+                    Effect.andThen(Deferred.succeed(holding, undefined)),
+                    Effect.andThen(Deferred.await(release)),
+                  ),
+                ),
+              );
+
+              yield* Deferred.await(holding);
+              const ending = yield* Effect.forkChild(end(browser, phone));
+
+              const order = yield* Effect.raceFirst(
+                Effect.as(DatabaseTesting.waiting(1), "waits"),
+                Effect.as(Fiber.join(ending), "went ahead"),
+              );
+
+              yield* Deferred.succeed(release, undefined);
+              yield* Fiber.join(push);
+              yield* Fiber.join(ending);
+
+              return { order, due: yield* KeyStore.renewalDue(account) };
+            });
+
+          expect({
+            removal: yield* waitsForPush("uli", 180, (browser, phone) =>
+              SignedInDevices.remove("uli", browser, phone),
             ),
-          ),
-        );
+            console: yield* waitsForPush("una", 186, () => Containment.endSessions("una")),
+          }).toEqual({
+            removal: { order: "waits", due: true },
+            console: { order: "waits", due: true },
+          });
+        }),
+    );
 
-        yield* Deferred.await(holding);
-        const removal = yield* Effect.forkChild(SignedInDevices.remove("uli", browser, phone));
+    // An operator can't tell the student's passkey links from one a thief planted under the
+    // student's credential, so the renewal the console's end makes due drops every link a session
+    // that ended made (ADR 0047). Until then each link still unlocks, so no notebook is lost.
+    it.effect(
+      "the console's end of an account's sessions makes its renewal due, and that renewal drops the passkey links ended sessions made, which another renewal keeps",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
 
-        const order = yield* Effect.raceFirst(
-          Effect.as(DatabaseTesting.waiting(1), "the removal waits"),
-          Effect.as(Fiber.join(removal), "the removal went ahead"),
-        );
+          const contained = <E>(
+            account: string,
+            fill: number,
+            end: Effect.Effect<unknown, E, SqlClient.SqlClient>,
+          ) =>
+            Effect.gen(function* () {
+              yield* SchoolTesting.account(account);
+              const first = yield* firstDevice(account, fill);
+              const phone = yield* signedIn(account, 1);
+              const thief = yield* signedIn(account, 2);
+              const credential = `${account}-credential`;
+              const publish = Option.some({ wrapper: first.device, session: phone });
+              yield* sql.withTransaction(KeyStore.publishFirst(account, first.record, publish));
 
-        yield* Deferred.succeed(release, undefined);
-        yield* Fiber.join(push);
-        yield* Fiber.join(removal);
+              yield* sql`
+                insert into auth_passkey (id, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp")
+                values (${`${account}-passkey`}, 'key', ${account}, ${credential}, 0, 'multiDevice', true)
+              `;
 
-        expect({ order, due: yield* KeyStore.renewalDue("uli") }).toEqual({
-          order: "the removal waits",
-          due: true,
-        });
-      }),
+              const own = yield* passkey(`${account}-own`, credential, fill + 1, first.keys);
+
+              const planted = yield* passkey(
+                `${account}-planted`,
+                credential,
+                fill + 2,
+                first.keys,
+              );
+
+              yield* KeyStore.addWrapper(account, phone, own, Option.none());
+              yield* KeyStore.addWrapper(account, thief, planted, Option.none());
+              yield* KeyStore.addWrapper(
+                account,
+                phone,
+                yield* card(account, first.keys),
+                Option.none(),
+              );
+
+              yield* end;
+
+              const ids = (wrappers: ReadonlyArray<{ readonly statement: Wrapper.Statement }>) =>
+                wrappers.map(({ statement }) => statement.id);
+
+              const byPasskey = Keys.Passkey.make({ credentialId: credential });
+
+              const [due] = yield* sql<{
+                readonly ended: ReadonlyArray<string>;
+                readonly drop: boolean;
+              }>`
+                select ended_sessions as ended, drop_ended_links as drop from key_renewal
+                where account_id = ${account}
+              `;
+
+              const whileDue = {
+                ended: due?.ended.toSorted(),
+                drop: due?.drop,
+                listed: ids((yield* KeyStore.state(account, Option.none())).wrappers),
+                unlocks: ids((yield* KeyStore.fetchSeals(account, byPasskey)).wrappers),
+              };
+
+              // The phone signs in again, sends its key again from its new session, and renews.
+              const again = yield* signedIn(account, 3);
+              const phoneAgain = yield* device(`${account}-phone-again`, fill + 4, first.keys);
+              yield* KeyStore.addWrapper(account, again, phoneAgain, Option.none());
+              const { wrappers } = yield* KeyStore.state(account, Option.some(again));
+              const renewed = yield* renewal(first.keys, first.record, wrappers, []);
+              yield* KeyStore.rotateKept(account, again, renewed.rotation);
+
+              return {
+                whileDue,
+                renewed: {
+                  listed: ids((yield* KeyStore.state(account, Option.some(again))).wrappers),
+                  unlocks: ids((yield* KeyStore.fetchSeals(account, byPasskey)).wrappers),
+                  due: yield* KeyStore.renewalDue(account),
+                },
+                tokens: yield* Effect.forEach([phone, thief], tokenHash, { concurrency: 1 }).pipe(
+                  Effect.map((hashes) => hashes.toSorted()),
+                ),
+                relink: (session: string) =>
+                  Effect.gen(function* () {
+                    const link = yield* passkey(
+                      `${account}-relinked`,
+                      credential,
+                      fill + 1,
+                      renewed.next,
+                    );
+
+                    yield* KeyStore.addWrapper(account, session, link, Option.none());
+
+                    return ids((yield* KeyStore.state(account, Option.none())).wrappers);
+                  }),
+                again,
+              };
+            });
+
+          const vera = yield* contained("vera", 240, Containment.endSessions("vera"));
+
+          // A password reset ends the sessions too, and makes a renewal due without the flag.
+          const walt = yield* contained(
+            "walt",
+            250,
+            sql.withTransaction(
+              Effect.flatMap(Sessions.end(Sessions.Scope.Account({ account: "walt" })), (ended) =>
+                KeyStore.removed("walt", ended.hashes),
+              ),
+            ),
+          );
+
+          // The student's passkey links itself again on its next use on a device with the key.
+          const relinked = yield* vera.relink(vera.again);
+
+          expect({
+            vera: { whileDue: vera.whileDue, renewed: vera.renewed, relinked },
+            walt: { whileDue: walt.whileDue, renewed: walt.renewed },
+          }).toEqual({
+            vera: {
+              whileDue: {
+                ended: vera.tokens,
+                drop: true,
+                // The phone's wrapper went with its session, and both links wait to be dropped.
+                listed: ["vera-card"],
+                unlocks: ["vera-own", "vera-planted"],
+              },
+              renewed: { listed: ["vera-card", "vera-phone-again"], unlocks: [], due: false },
+              relinked: ["vera-card", "vera-phone-again", "vera-relinked"],
+            },
+            walt: {
+              whileDue: {
+                ended: walt.tokens,
+                drop: false,
+                listed: ["walt-own", "walt-planted", "walt-card"],
+                unlocks: ["walt-own", "walt-planted"],
+              },
+              renewed: {
+                listed: ["walt-own", "walt-planted", "walt-card", "walt-phone-again"],
+                unlocks: ["walt-own", "walt-planted"],
+                due: false,
+              },
+            },
+          });
+        }),
+    );
+
+    // The console's end takes the account before any session, as a renewal does, so the two take
+    // turns: a renewal that came first ends with its session, and one that waited finds it gone.
+    it.effect(
+      "the console's end and a renewal under way take turns, and a renewal is due after both",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          const race = (account: string, fill: number, consoleFirst: boolean) =>
+            Effect.gen(function* () {
+              yield* SchoolTesting.account(account);
+              const first = yield* firstDevice(account, fill);
+              const phone = yield* signedIn(account, 1);
+              const laptop = yield* signedIn(account, 2);
+              const publish = Option.some({ wrapper: first.device, session: phone });
+              yield* sql.withTransaction(KeyStore.publishFirst(account, first.record, publish));
+              const own = yield* device(`${account}-laptop`, fill + 1, first.keys);
+              yield* KeyStore.addWrapper(account, laptop, own, Option.none());
+
+              // A password change made a renewal due, and the phone is about to renew.
+              yield* KeyStore.removed(account);
+              const { wrappers } = yield* KeyStore.state(account, Option.some(phone));
+              const renewed = yield* renewal(first.keys, first.record, wrappers, []);
+
+              const renewing = Effect.as(
+                KeyStore.rotateKept(account, phone, renewed.rotation),
+                "renewed",
+              );
+
+              const ending = Effect.as(Containment.endSessions(account), "ended");
+
+              const [one, other] = yield* DatabaseTesting.behind(
+                AccountLock.hold(account, "update"),
+                consoleFirst ? ending : renewing,
+                consoleFirst ? renewing : ending,
+              );
+
+              const [due] = yield* sql<{ readonly drop: boolean }>`
+                select drop_ended_links as drop from key_renewal where account_id = ${account}
+              `;
+
+              return {
+                settled: [DatabaseTesting.settled(one), DatabaseTesting.settled(other)],
+                generation: (yield* KeyStore.state(account, Option.none())).records.length - 1,
+                drop: due?.drop,
+              };
+            });
+
+          expect({
+            renewalFirst: yield* race("xaver", 260, false),
+            consoleFirst: yield* race("yuna", 270, true),
+          }).toEqual({
+            renewalFirst: { settled: ["renewed", "ended"], generation: 1, drop: true },
+            consoleFirst: { settled: ["ended", "Keys.SignedOut"], generation: 0, drop: true },
+          });
+        }),
     );
 
     // A sign-out deletes the session that staged a card while its read-back is under way. Without
@@ -1013,10 +1249,10 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           const notebook = yield* sealedNotebook("rena", rena.keys, rena.record);
 
           yield* SignedInDevices.remove("rena", browser, phone);
-          const before = yield* KeyStore.state("rena", ipad);
+          const before = yield* KeyStore.state("rena", Option.some(ipad));
           const renewed = yield* renewal(rena.keys, rena.record, before.wrappers, [notebook]);
           yield* KeyStore.rotate("rena", browser, renewed.rotation);
-          const after = yield* KeyStore.state("rena", browser);
+          const after = yield* KeyStore.state("rena", Option.some(browser));
 
           const opens = (kind: "prf" | "code", method: Keys.Method, fill: number, length = 32) =>
             Effect.gen(function* () {
@@ -1155,7 +1391,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           const notebook = yield* sealedNotebook("eva", eva.keys, eva.record);
           yield* SignedInDevices.remove("eva", browser, phone);
-          const before = yield* KeyStore.state("eva", browser);
+          const before = yield* KeyStore.state("eva", Option.some(browser));
           const renewed = yield* renewal(eva.keys, eva.record, before.wrappers, [notebook]);
           yield* KeyStore.rotate("eva", browser, renewed.rotation);
 
@@ -1226,7 +1462,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             Option.none(),
           );
           const notebook = yield* sealedNotebook("sami", sami.keys, sami.record);
-          const withPhone = yield* KeyStore.state("sami", browser);
+          const withPhone = yield* KeyStore.state("sami", Option.some(browser));
 
           // Without a removal, nothing is due: a device can't drop a way in on its own.
           const notDue = yield* KeyStore.rotate(
@@ -1239,7 +1475,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           );
 
           yield* SignedInDevices.remove("sami", browser, phone);
-          const listed = (yield* KeyStore.state("sami", browser)).wrappers;
+          const listed = (yield* KeyStore.state("sami", Option.some(browser))).wrappers;
 
           const good = yield* renewal(sami.keys, sami.record, listed, [notebook]);
           const { rotation } = good;
@@ -1297,7 +1533,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             skipped: yield* outcome(
               variant({ record: yield* AccountKey.record(skipped, "first") }),
             ),
-            records: (yield* KeyStore.state("sami", browser)).records.length,
+            records: (yield* KeyStore.state("sami", Option.some(browser))).records.length,
           };
 
           // Two devices renew at once: the first wins, and the second hears `Stale`.
@@ -1355,7 +1591,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           yield* sql.withTransaction(KeyStore.publishFirst("ivo", ivo.record, first));
 
           const ids = (asking: string) =>
-            Effect.map(KeyStore.state("ivo", asking), (state) =>
+            Effect.map(KeyStore.state("ivo", Option.some(asking)), (state) =>
               state.wrappers.map((each) => each.statement.id),
             );
 
@@ -1377,9 +1613,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           // A public computer holds the key without a wrapper; removing it makes a renewal due too.
           const publicComputer = yield* signedIn("ivo", 2);
-          const dueBefore = (yield* KeyStore.state("ivo", session)).renewal;
+          const dueBefore = (yield* KeyStore.state("ivo", Option.some(session))).renewal;
           yield* SignedInDevices.remove("ivo", session, publicComputer);
-          const dueAfter = (yield* KeyStore.state("ivo", session)).renewal;
+          const dueAfter = (yield* KeyStore.state("ivo", Option.some(session))).renewal;
 
           // A key write from the removed session finds it gone.
           const fromRemoved = yield* Effect.flip(
@@ -1394,7 +1630,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           const renewed = yield* renewal(
             ivo.keys,
             ivo.record,
-            (yield* KeyStore.state("ivo", session)).wrappers,
+            (yield* KeyStore.state("ivo", Option.some(session))).wrappers,
             [],
           );
 
@@ -1409,7 +1645,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             noSeal,
             rebound,
             ownSeal,
-            due: [dueBefore, dueAfter, (yield* KeyStore.state("ivo", session)).renewal],
+            due: [
+              dueBefore,
+              dueAfter,
+              (yield* KeyStore.state("ivo", Option.some(session))).renewal,
+            ],
             fromRemoved: fromRemoved._tag,
             rows: rows.map((row) => row.id),
           }).toEqual({
@@ -1454,7 +1694,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
               if (restage) yield* KeyStore.newCard(account, fresh, card, loginOf(fill + 3));
               yield* SignedInDevices.remove(account, laptop, tablet);
-              const before = yield* KeyStore.state(account, laptop);
+              const before = yield* KeyStore.state(account, Option.some(laptop));
 
               const renewed = yield* renewal(
                 first.keys,
@@ -1573,7 +1813,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               unstaged: reason(unstaged),
               behind: reason(behind),
               oldSignsIn: Option.isSome(yield* CardLogins.owner(loginOf(232))),
-              waiting: (yield* KeyStore.state("lotte", lotte.laptop)).staged.length,
+              waiting: (yield* KeyStore.state("lotte", Option.some(lotte.laptop))).staged.length,
             },
             mats: {
               staged: mats.before.staged.map((statement) => statement.id),

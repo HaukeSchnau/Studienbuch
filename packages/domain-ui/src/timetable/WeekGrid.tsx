@@ -12,7 +12,7 @@ import {
   type ViewStyle,
 } from "react-native";
 
-import { DateText } from "../calendar/DateText.ts";
+import { DateText } from "@stu/core";
 import type { AgendaItem } from "./AgendaItem.ts";
 import { Spoken } from "./Spoken.ts";
 import { StandFoot } from "./StandFoot.tsx";

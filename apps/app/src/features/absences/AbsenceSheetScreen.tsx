@@ -1,7 +1,6 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { CivilTime, Term } from "@stu/core";
+import { CivilTime, DateText, Term } from "@stu/core";
 import { AbsenceForm } from "@stu/domain-ui/absence/AbsenceForm";
-import { DateText } from "@stu/domain-ui/calendar/DateText";
 import type { Pickable } from "@stu/domain-ui/calendar/Pickable";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
 import { Button } from "@stu/ui/Button";

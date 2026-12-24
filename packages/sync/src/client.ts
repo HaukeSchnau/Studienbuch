@@ -6,6 +6,8 @@ export type { Outbox } from "./client/Outbox.ts";
 
 export { Ports } from "./client/Ports.ts";
 
+export { Rejoin } from "./client/Rejoin.ts";
+
 export { SqliteTx } from "./client/SqliteTx.ts";
 
 export { SyncClient } from "./client/SyncClient.ts";

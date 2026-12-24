@@ -36,6 +36,14 @@ export interface Opened {
   readonly json: string;
 }
 
+/** A sealed row of `space` as the server sends it. */
+export interface Sealed {
+  readonly space: string;
+  readonly id: string;
+  readonly envelope: Schema.Json;
+  readonly ct: Uint8Array;
+}
+
 const decodeBox = Schema.decodeUnknownEffect(Schema.toCodecJson(SpaceKey.KeyBox));
 const encodeBytes = Schema.encodeEffect(Schema.toCodecJson(Schema.Uint8Array));
 const decodeEnvelope = Schema.decodeUnknownEffect(Schema.toCodecJson(SealedRow.Envelope));
@@ -76,6 +84,25 @@ export const spaceKey = Effect.fnUntraced(function* (space: string, epoch: numbe
   `;
 
   return Option.map(Option.fromNullishOr(row), (each) => Redacted.make(new Uint8Array(each.key)));
+});
+
+const keyOf = (space: string, epoch: number) => JSON.stringify([space, epoch]);
+
+/** Every key the device opened of `spaces`, by `keyOf` its space and epoch. */
+const spaceKeys = Effect.fnUntraced(function* (spaces: ReadonlyArray<string>) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{
+    readonly space: string;
+    readonly key_epoch: number;
+    readonly key: Uint8Array;
+  }>`
+    select space, key_epoch, key from sync_space_key where ${sql.in("space", spaces)}
+  `;
+
+  return new Map(
+    rows.map((row) => [keyOf(row.space, row.key_epoch), Redacted.make(new Uint8Array(row.key))]),
+  );
 });
 
 /**
@@ -352,16 +379,20 @@ export const make = Effect.fnUntraced(function* (actor: string) {
     return yield* withRecord(yield* AccountKey.derive(Redacted.make(rootKey), actor, at));
   }, Effect.orDie);
 
+  // A keychain locked at one call can answer the next, so each read asks it again.
+  const rootKey = Effect.suspend(() => secrets.get("root-key")).pipe(
+    Effect.map(Option.filter((bytes) => bytes.length === rootKeyLength)),
+    Effect.catchTags({
+      "DeviceSecrets.SecretsUnavailable": () => Effect.succeed(Option.none<Uint8Array>()),
+    }),
+  );
+
   const load = Effect.fnUntraced(function* (generation: number) {
-    const rootKey = yield* secrets
-      .get("root-key")
-      .pipe(Effect.catchTags({ "DeviceSecrets.SecretsUnavailable": () => Effect.succeedNone }));
+    const held = yield* rootKey;
 
-    if (Option.isNone(rootKey) || rootKey.value.length !== rootKeyLength) {
-      return Option.none<Account>();
-    }
+    if (Option.isNone(held)) return Option.none<Account>();
 
-    return Option.some(yield* derive(rootKey.value, generation));
+    return Option.some(yield* derive(held.value, generation));
   });
 
   /** The account's keys, or `None` while the device holds no root key ("Notizbuch entsperren"). */
@@ -372,6 +403,17 @@ export const make = Effect.fnUntraced(function* (actor: string) {
           load(current.generation),
           (loaded) => [loaded, { ...current, account: loaded }] as const,
         ),
+  );
+
+  /**
+   * The generation of `account`'s keys, without deriving them. Deriving computes two public keys on
+   * the JavaScript thread, long enough to hold up the first screen, so the engine's start and its
+   * pulls, which only compare generations, ask this instead.
+   */
+  const generation = SynchronizedRef.modifyEffect(state, (current) =>
+    Option.isSome(current.account)
+      ? Effect.succeed([Option.some(current.generation), current] as const)
+      : Effect.map(rootKey, (held) => [Option.as(held, current.generation), current] as const),
   );
 
   /**
@@ -502,24 +544,19 @@ export const make = Effect.fnUntraced(function* (actor: string) {
     );
   });
 
-  /**
-   * Opens a sealed row, or `None` to park it: its key is missing, its format or suite is newer
-   * than this build, or it doesn't open.
-   */
-  const openRow = Effect.fnUntraced(function* (
-    space: string,
-    id: string,
-    envelope: Schema.Json,
-    ct: Uint8Array,
+  /** Opens one sealed row with the keys of its space, or `None` to park it. */
+  const openWith = Effect.fnUntraced(function* (
+    keys: ReadonlyMap<string, Redacted.Redacted<Uint8Array>>,
+    { space, id, envelope, ct }: Sealed,
   ) {
     const decoded = yield* Effect.option(decodeEnvelope(envelope));
 
     if (Option.isNone(decoded)) return Option.none<Opened>();
-    const key = yield* spaceKey(space, decoded.value.keyEpoch);
+    const key = keys.get(keyOf(space, decoded.value.keyEpoch));
 
-    if (Option.isNone(key)) return Option.none<Opened>();
+    if (key === undefined) return Option.none<Opened>();
 
-    return yield* SealedRow.open({ space, id }, decoded.value, ct, key.value).pipe(
+    return yield* SealedRow.open({ space, id }, decoded.value, ct, key).pipe(
       Effect.asSome,
       Effect.catchTags({
         "E2ee.Unsupported": () => Effect.succeedNone,
@@ -531,7 +568,17 @@ export const make = Effect.fnUntraced(function* (actor: string) {
     );
   });
 
-  return { account, unlock, pin, renewed, forget, openBox, openRow };
+  /**
+   * Opens sealed rows, in their order, each to `None` to park it: its key is missing, its format or
+   * suite is newer than this build, or it doesn't open. Reads the keys of their spaces once.
+   */
+  const openRows = Effect.fnUntraced(function* (rows: ReadonlyArray<Sealed>) {
+    const keys = yield* spaceKeys([...new Set(rows.map((row) => row.space))]);
+
+    return yield* Effect.forEach(rows, (row) => openWith(keys, row), { concurrency: 1 });
+  });
+
+  return { account, generation, unlock, pin, renewed, forget, openBox, openRows };
 });
 
 export type Keyring = Effect.Success<ReturnType<typeof make>>;

@@ -91,6 +91,11 @@ export const keyRenewal = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'`),
+    /**
+     * Whether the renewal also drops every passkey link a session that ended made, as the
+     * console's end of the account's sessions asks (`Containment.endSessions`, ADR 0047).
+     */
+    dropEndedLinks: boolean("drop_ended_links").notNull().default(false),
   },
   (table) => [
     foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(

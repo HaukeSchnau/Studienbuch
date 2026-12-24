@@ -4,11 +4,14 @@ import { School, Studienbuch } from "@stu/core";
 import type { Protocol } from "@stu/sync";
 import { Pull, SyncServer } from "@stu/sync/server";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { AccountLock } from "../account/AccountLock.ts";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
+import { AccessCodes } from "./AccessCodes.ts";
 import { Schools } from "./Schools.ts";
 
 export * as SchoolTesting from "./SchoolTesting.ts";
@@ -27,6 +30,53 @@ export const account = (id: string) =>
       values (${id}, '', ${`${id}@example.test`}, true)
     `,
   );
+
+/**
+ * A sign-up with the reservation, as Better Auth's hooks record it, with its password's hash, and
+ * whether the reservation allowed it. The address stays unconfirmed until its code comes back.
+ */
+export const signUp = Effect.fn("SchoolTesting.signUp")(function* (
+  id: string,
+  token: string,
+  passwordHash = Option.none<string>(),
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const known = yield* sql`select 1 from auth_user where id = ${id}`;
+
+  if (known.length === 0) yield* account(id);
+
+  yield* sql`update auth_user set "emailVerified" = false where id = ${id}`;
+  const claimed = yield* AccessCodes.claimSignUp(token);
+  yield* AccessCodes.rememberSignUp(token, `${id}@example.test`, passwordHash);
+
+  return claimed;
+});
+
+/**
+ * Runs `admission` while the school is held as a publish holds it, then, once it waits, a push of
+ * the account on `serve`'s pool, which fails at its lock timeout unless the admission waits for the
+ * school before it holds the account (docs/internals/sign-up-locks.md). Answers how the push ended,
+ * and what the admission answered after the publish.
+ */
+export const pushDuringPublish = Effect.fn("SchoolTesting.pushDuringPublish")(function* <A, E, R>(
+  school: School.Id,
+  account: string,
+  admission: Effect.Effect<A, E, R>,
+) {
+  const { release } = yield* DatabaseTesting.holding(Schools.holdSpaces(school, "update"));
+  const admitting = yield* Effect.forkChild(admission);
+  yield* DatabaseTesting.someoneWaits;
+
+  const pushed = yield* SqlClient.SqlClient.pipe(
+    Effect.flatMap((sql) => sql.withTransaction(AccountLock.hold(account, "share"))),
+    Effect.provide(DatabaseTesting.serving),
+    Effect.exit,
+  );
+
+  yield* release;
+
+  return { pushed: pushed._tag, admitted: yield* Fiber.join(admitting) };
+});
 
 /** The spaces the account reads, as `<kind> <id> <role>`, sorted. */
 export const memberships = (account: string) =>

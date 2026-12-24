@@ -1,8 +1,8 @@
 /**
  * The device's commands, in its own tables: the counters in `sync_meta`, the commands the server
  * hasn't settled in `sync_outbox`, the applied ones of the last 7 days in `sync_settled_command`
- * and the refused ones in `sync_rejected_command`. Every function runs inside the caller's
- * transaction.
+ * (those of earlier client ids in `sync_earlier_command`), and the refused ones in
+ * `sync_rejected_command`. Every function runs inside the caller's transaction.
  */
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -71,6 +71,16 @@ export interface Meta {
   readonly settledMutationId: number;
   /** A page changed base rows since the overlay was last replayed. */
   readonly replayDue: boolean;
+  /**
+   * The last command that goes out under this client id, which the device took back after a
+   * restore of the server to send its own commands again; `null` when every command does.
+   */
+  readonly resumeThrough: number | null;
+  /**
+   * The client id held before the one taken back, and its count on the restored server, which
+   * the commands after `resumeThrough` go back to; `null` when they take a new client id.
+   */
+  readonly returnTo: { readonly clientId: string; readonly after: number } | null;
 }
 
 /** A command the server refused, kept until the user dismisses or redoes it. */
@@ -85,6 +95,9 @@ const MetaRow = Schema.Struct({
   last_mutation_id: Schema.Int,
   settled_mutation_id: Schema.Int,
   replay_due: Schema.Int,
+  resume_through: Schema.NullOr(Schema.Int),
+  return_to: Schema.NullOr(Schema.String),
+  return_after: Schema.NullOr(Schema.Int),
 });
 
 const commandFields = {
@@ -160,7 +173,8 @@ export const meta = Effect.gen(function* () {
 
   const rows = yield* decodeMeta(
     yield* sql`
-      select client_id, sync_epoch, last_mutation_id, settled_mutation_id, replay_due
+      select client_id, sync_epoch, last_mutation_id, settled_mutation_id, replay_due,
+        resume_through, return_to, return_after
       from sync_meta where id = 1
     `,
   );
@@ -175,6 +189,11 @@ export const meta = Effect.gen(function* () {
     lastMutationId: row.last_mutation_id,
     settledMutationId: row.settled_mutation_id,
     replayDue: row.replay_due === 1,
+    resumeThrough: row.resume_through,
+    returnTo:
+      row.return_to === null || row.return_after === null
+        ? null
+        : { clientId: row.return_to, after: row.return_after },
   } satisfies Meta;
 });
 
@@ -241,6 +260,17 @@ export const after = Effect.fnUntraced(function* (mutationId: number, limit: num
 export const waiting = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ readonly count: number }>`select count(*) as count from sync_outbox`;
+
+  return row?.count ?? 0;
+});
+
+/** How many waiting commands have a mutation id up to `mutationId`. */
+export const waitingThrough = Effect.fnUntraced(function* (mutationId: number) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql<{ readonly count: number }>`
+    select count(*) as count from sync_outbox where mutation_id <= ${mutationId}
+  `;
 
   return row?.count ?? 0;
 });
@@ -440,6 +470,7 @@ export const settle = Effect.fnUntraced(function* (
       and mutation_id not in (select value from json_each(${kept}))
   `;
   yield* sql`delete from sync_settled_command where settled_at < ${now - keepSettledFor}`;
+  yield* sql`delete from sync_earlier_command where settled_at < ${now - keepSettledFor}`;
   yield* sql`update sync_meta set settled_mutation_id = ${lastMutationId} where id = 1`;
 
   return {
@@ -492,31 +523,157 @@ export const restore = Effect.fnUntraced(function* (lastMutationId: number, sync
 });
 
 /**
- * Gives the outbox to a new client id, numbered from 1 in the same order, and forgets the settled
- * commands of the old one. Returns each waiting command's new mutation id by its old one.
+ * Gives the outbox to `clientId`, numbered from `after + 1` in the same order after `first`, and
+ * keeps the settled commands of the old one in `sync_earlier_command`. A new client id starts after
+ * 0. An earlier one the device takes back keeps the commands of it the server counts as settled.
+ * Returns each waiting command's new mutation id by its old one.
  */
-export const renumber = Effect.fnUntraced(function* (clientId: string) {
+export const renumber = Effect.fnUntraced(function* (
+  clientId: string,
+  first: ReadonlyArray<Command> = [],
+  after = 0,
+) {
   const sql = yield* SqlClient.SqlClient;
+  const { clientId: from } = yield* meta;
   const commands = yield* pending;
 
+  const [row] = yield* sql<{ readonly retired: number }>`
+    select coalesce(max(retired), 0) + 1 as retired from sync_earlier_command
+  `;
+
+  yield* sql`
+    insert into sync_earlier_command
+      (client_id, mutation_id, name, version, args, at, mode, settled_at, retired)
+    select ${from}, mutation_id, name, version, args, at, mode, settled_at, ${row?.retired ?? 1}
+    from sync_settled_command
+  `;
   yield* sql`delete from sync_outbox`;
   yield* sql`delete from sync_settled_command`;
+  yield* sql`
+    insert into sync_settled_command (mutation_id, name, version, args, at, mode, settled_at)
+    select mutation_id, name, version, args, at, mode, settled_at from sync_earlier_command
+    where client_id = ${clientId}
+  `;
+  yield* sql`delete from sync_earlier_command where client_id = ${clientId}`;
 
-  for (const [index, each] of commands.entries()) {
+  for (const [index, each] of [...first, ...commands].entries()) {
     // The arguments were stored canonical, so they encode again. A sealed command seals again
     // under its new id, which the server hasn't seen.
-    yield* insert({ ...each, mutationId: index + 1, sealed: null }).pipe(
+    yield* insert({ ...each, mutationId: after + index + 1, sealed: null }).pipe(
       Effect.catchTags({ "CanonicalJson.Unrepresentable": Effect.die }),
     );
   }
 
   yield* sql`
-    update sync_meta set client_id = ${clientId}, last_mutation_id = ${commands.length},
-      settled_mutation_id = 0
+    update sync_meta set client_id = ${clientId},
+      last_mutation_id = ${after + first.length + commands.length}, settled_mutation_id = ${after},
+      resume_through = null, return_to = null, return_after = null
     where id = 1
   `;
 
-  return new Map(commands.map((each, index) => [each.mutationId, index + 1]));
+  return new Map(
+    commands.map((each, index) => [each.mutationId, after + first.length + index + 1]),
+  );
+});
+
+/** The client ids the device used before its current one and holds settled commands of. */
+export const earlier = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{ readonly client_id: string }>`
+    select client_id from sync_earlier_command group by client_id order by min(retired)
+  `;
+
+  return rows.map((row) => row.client_id);
+});
+
+const decodeEarlier = decodeRows(
+  Schema.Struct({ ...commandFields, mode: Schema.Literals(["Mutate", "Seal"]) }),
+);
+
+/** Settled commands of an earlier client id that a restored server no longer holds. */
+export interface Taken {
+  readonly clientId: string;
+  /** How many commands the server counts under the id. */
+  readonly count: number;
+  /** Those above `count`, in order. */
+  readonly commands: ReadonlyArray<Command>;
+  /**
+   * They follow on from `count` with no hole, and no refusal holds an id after it, so they can go
+   * again under their own ids.
+   */
+  readonly resumable: boolean;
+}
+
+/**
+ * After a restore of the server, takes the settled commands of earlier client ids that it no
+ * longer holds, those above the count it named for their id, out of `sync_earlier_command`: the
+ * oldest id's first. Those it holds stay, for a restore to an older backup.
+ */
+export const takeEarlier = Effect.fnUntraced(function* (counts: ReadonlyMap<string, number>) {
+  const sql = yield* SqlClient.SqlClient;
+  const taken: Array<Taken> = [];
+
+  for (const clientId of yield* earlier) {
+    const count = counts.get(clientId);
+
+    if (count === undefined) continue;
+
+    const rows = yield* decodeEarlier(
+      yield* sql`
+        select mutation_id, name, version, args, at, mode from sync_earlier_command
+        where client_id = ${clientId} and mutation_id > ${count} order by mutation_id
+      `,
+    );
+
+    if (rows.length === 0) continue;
+
+    yield* sql`
+      delete from sync_earlier_command where client_id = ${clientId} and mutation_id > ${count}
+    `;
+
+    const [refused] = yield* sql<{ readonly mutation_id: number }>`
+      select mutation_id from sync_rejected_command
+      where client_id = ${clientId} and mutation_id > ${count} limit 1
+    `;
+
+    taken.push({
+      clientId,
+      count,
+      commands: rows.map((row) => ({
+        mutationId: row.mutation_id,
+        name: row.name,
+        version: row.version,
+        args: row.args,
+        at: row.at,
+        mode: row.mode,
+        writes: null,
+        failure: null,
+        sealed: null,
+      })),
+      resumable:
+        refused === undefined && rows.every((row, index) => row.mutation_id === count + index + 1),
+    });
+  }
+
+  return taken;
+});
+
+/**
+ * Lets nothing after `mutationId` go out under the current client id, and names where the rest goes
+ * (`Meta.resumeThrough`, `Meta.returnTo`).
+ */
+export const resumeThrough = Effect.fnUntraced(function* (
+  mutationId: number,
+  returnTo: Meta["returnTo"],
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`
+    update sync_meta set resume_through = ${mutationId},
+      return_to = ${returnTo?.clientId ?? null}, return_after = ${returnTo?.after ?? null}
+    where id = 1
+  `;
 });
 
 export const setReplayDue = Effect.fnUntraced(function* (due: boolean) {
@@ -537,6 +694,7 @@ export const clear = Effect.gen(function* () {
 
   yield* sql`delete from sync_outbox`;
   yield* sql`delete from sync_settled_command`;
+  yield* sql`delete from sync_earlier_command`;
   yield* sql`delete from sync_rejected_command`;
 });
 
@@ -546,7 +704,7 @@ export const reset = Effect.fnUntraced(function* (clientId: string) {
 
   yield* sql`
     update sync_meta set client_id = ${clientId}, sync_epoch = null, last_mutation_id = 0,
-      settled_mutation_id = 0
+      settled_mutation_id = 0, resume_through = null, return_to = null, return_after = null
     where id = 1
   `;
 });

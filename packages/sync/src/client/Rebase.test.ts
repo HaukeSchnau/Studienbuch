@@ -1,4 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
+import { SealedRow } from "@stu/e2ee";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -6,6 +8,8 @@ import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { Sync } from "../definition/Sync.ts";
 import { Command } from "../protocol/Command.ts";
+import { Protocol } from "../protocol/Protocol.ts";
+import { Statements } from "../testing/Statements.ts";
 import { Devices } from "./fixture/Devices.ts";
 import { Notes } from "./fixture/Notes.ts";
 import { Keyring } from "./Keyring.ts";
@@ -210,6 +214,204 @@ describe("Rebase.replay", () => {
         { concurrency: 1, discard: true },
       ),
   );
+
+  it.effect(
+    "shows no row of a sent command under an id another encrypted table holds, and keeps what it sent",
+    () =>
+      Effect.forEach(
+        Devices.drivers,
+        (driver) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* pulled;
+
+            // The push sent a pin under n2's id before the pull brought another device's note n2.
+            const draft: Outbox.Draft = {
+              space: "nb-lena",
+              table: "Pin",
+              id: "n2",
+              data: `{"title":"Oben"}`,
+              base: Command.Absent.make({}),
+            };
+
+            const sealed = Command.Seal.make({
+              mutationId: 1,
+              at: DateTime.makeUnsafe(0),
+              writes: [
+                {
+                  space: "nb-lena",
+                  id: "n2",
+                  base: Command.Absent.make({}),
+                  envelope: SealedRow.Envelope.make({
+                    format: 1,
+                    suite: 1,
+                    keyEpoch: 0,
+                    author: Devices.actor,
+                  }),
+                  ct: new Uint8Array(4),
+                },
+              ],
+              boxes: [],
+              links: [],
+            });
+
+            yield* Outbox.start("client-a");
+            yield* Outbox.append({
+              ...forgotten(Notes.pin, { ...note("n2"), title: "Oben" }, [draft]),
+              sealed,
+            });
+            yield* Rebase.replay(Notes.schema, Devices.actor);
+
+            expect(
+              yield* sql`select tbl from sync_row_view where space = 'nb-lena' and id = 'n2'`,
+              driver,
+            ).toEqual([{ tbl: "Note" }]);
+            expect(
+              (yield* Outbox.pending).map((each) => [each.writes, each.failure, each.sealed]),
+              driver,
+            ).toEqual([[[draft], null, sealed]]);
+          }).pipe(Effect.provide(Devices.database(driver)), Effect.scoped),
+        { concurrency: 1, discard: true },
+      ),
+  );
+});
+
+describe("Rebase.replay's tables", () => {
+  it.effect("are those whose waiting rows came out otherwise", () =>
+    Effect.forEach(
+      Devices.drivers,
+      (driver) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          const replay = Effect.map(Rebase.replay(Notes.schema, Devices.actor), (tables) =>
+            [...tables].sort(),
+          );
+
+          yield* pulled;
+          yield* Outbox.start("client-a");
+          yield* Outbox.append(rename("n2", "Physik"));
+          yield* Outbox.append(
+            forgotten(Notes.choose, { notebook: "nb-lena", school: "igs", course: "ma" }),
+          );
+          const first = yield* replay;
+          // A pull that changed nothing these commands write, so their screens needn't read again.
+          const again = yield* replay;
+          yield* sql`
+            update base_row set version = 7, data = '{"done":false,"title":"Bio"}'
+            where tbl = 'Note' and id = 'n2'
+          `;
+          // Another device opened n2 again, under the rename that waits.
+          const reopened = yield* replay;
+
+          expect([first, again, reopened], driver).toEqual([["Choice", "Note"], [], ["Note"]]);
+        }).pipe(Effect.provide(Devices.database(driver)), Effect.scoped),
+      { concurrency: 1, discard: true },
+    ),
+  );
+});
+
+describe("Rebase.applyPull", () => {
+  /** Opens every row to a note titled by its id, except those of a format this build lacks. */
+  const opener: Rebase.Opener = {
+    openBox: () => Effect.succeed([]),
+    openRows: (rows) =>
+      Effect.succeed(
+        rows.map((row) =>
+          JSON.stringify(row.envelope).includes(`"format":9`)
+            ? Option.none()
+            : Option.some({ table: "Note", json: JSON.stringify({ title: row.id }) }),
+        ),
+      ),
+  };
+
+  /** A page of `count` sealed rows of Lena's notebook, of which `n0` is of a newer format. */
+  const page = (count: number): Protocol.PullResponse => ({
+    syncEpoch: "epoch-1",
+    spaces: [{ id: "nb-lena", kind: "notebook", role: "owner", version: count, keyEpoch: 0 }],
+    patches: [
+      {
+        space: "nb-lena",
+        reset: false,
+        to: count,
+        ops: Array.from({ length: count }, (_, index) => ({
+          tbl: "",
+          id: `n${index}`,
+          version: index + 1,
+          row: Protocol.Sealed.make({
+            envelope: { format: index === 0 ? 9 : 1 },
+            ct: new Uint8Array([index, 0, 255]),
+          }),
+        })),
+      },
+    ],
+    removed: [],
+    lastMutationId: 0,
+    refusals: [],
+    more: false,
+  });
+
+  // On the web each statement is a message to the database's worker, which a phone answers slowly.
+  it.effect(
+    "takes a page's sealed rows in as many statements at any size, parking what's shut",
+    () =>
+      Effect.forEach(
+        Devices.drivers,
+        (driver) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+
+            const sizes = yield* Effect.forEach(
+              [3, 40],
+              (count) =>
+                Effect.gen(function* () {
+                  yield* sql`delete from base_row`;
+                  yield* sql`delete from sync_sealed_row`;
+                  yield* sql`delete from sync_space`;
+                  // n2 was a pin, so the page moves it to another table.
+                  yield* sql`insert into base_row values ('nb-lena', 'Pin', 'n2', 1, '{}')`;
+                  yield* sql`
+                insert into sync_sealed_row (space, id, version, tbl, envelope, ct)
+                values ('nb-lena', 'n2', 1, 'Pin', null, null)
+              `;
+
+                  let tables = new Set<string>();
+
+                  const statements = yield* Statements.count(
+                    Effect.map(Rebase.applyPull(page(count), 0, opener), (applied) => {
+                      tables = applied.tables;
+                    }),
+                  );
+
+                  return { statements, tables: [...tables].sort() };
+                }),
+              { concurrency: 1 },
+            );
+
+            const [small, large] = sizes;
+            expect(large, driver).toEqual(small);
+            expect(small?.tables, driver).toEqual(["Note", "Pin"]);
+
+            expect(
+              yield* sql`select tbl, count(*) as rows from base_row group by tbl`,
+              driver,
+            ).toEqual([{ tbl: "Note", rows: 39 }]);
+            expect(yield* sql`select data from base_row where id = 'n39'`, driver).toEqual([
+              { data: `{"title":"n39"}` },
+            ]);
+
+            const parked = yield* sql<{ readonly envelope: string; readonly ct: Uint8Array }>`
+            select envelope, ct from sync_sealed_row where tbl is null
+          `;
+
+            expect(
+              parked.map((row) => [row.envelope, [...new Uint8Array(row.ct)]]),
+              driver,
+            ).toEqual([[`{"format":9}`, [0, 0, 255]]]);
+          }).pipe(Effect.provide(Devices.database(driver)), Effect.scoped),
+        { concurrency: 1, discard: true },
+      ),
+  );
 });
 
 describe("Rebase.reopen", () => {
@@ -230,7 +432,7 @@ describe("Rebase.reopen", () => {
               ),
             },
           ]),
-        openRow: () => Effect.succeedNone,
+        openRows: (rows) => Effect.succeed(rows.map(() => Option.none())),
       };
 
       yield* sql`

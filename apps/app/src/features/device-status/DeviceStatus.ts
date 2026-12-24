@@ -1,9 +1,10 @@
 import { useAtom } from "@effect/atom-react";
 import { CivilTime, Notebook, School } from "@stu/core";
-import { DeviceDatabase, DeviceSchema, SyncClient, SyncQuery } from "@stu/sync/client";
+import { SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Clock from "effect/Clock";
 import * as Cron from "effect/Cron";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -11,12 +12,13 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
-import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
+import { NotebookSchool } from "./NotebookSchool.ts";
 import { Offline } from "./Offline.ts";
+import { Logging } from "../../infra/telemetry/Logging.ts";
 
 // What every screen of the account shows around its content: today at the school, whether the
 // device holds the notebook's key, and whether it is offline with changes waiting.
@@ -28,33 +30,14 @@ const runtime = Atom.family((accountId: string) => Atom.runtime(AccountEngine.ap
 const everyMinute = Cron.make({ minutes: [], hours: [], days: [], months: [], weekdays: [] });
 
 /** The device's clock in epoch milliseconds, read at once and then as each minute begins. */
-const clock = Atom.make(
+const clock = Logging.runtime.atom(
   Stream.concat(Stream.make(undefined), Schedule.cron(everyMinute).pipe(Stream.fromSchedule)).pipe(
     Stream.mapEffect(() => Clock.currentTimeMillis),
   ),
 );
 
-const decode = {
-  notebook: DeviceSchema.decodeView(Notebook.Row),
-  school: DeviceSchema.decodeView(School.Row),
-};
-
-/** The row of the notebook's school, which holds its time zone. */
-const readSchool = Effect.fn("DeviceStatus.readSchool")(function* () {
-  const db = yield* DeviceDatabase.make;
-  const [notebook] = yield* Effect.flatMap(db.select().from(Device.Notebook), decode.notebook);
-  const schools = yield* Effect.flatMap(db.select().from(Device.School), decode.school);
-
-  return Option.fromNullishOr(schools.find((row) => row.space === notebook?.schoolId));
-});
-
-const schoolQuery = SyncQuery.read({
-  tables: [Notebook.Row, School.Row],
-  run: () => readSchool().pipe(Effect.catchTags({ SchemaError: Effect.die })),
-});
-
 const school = Atom.family((accountId: string) =>
-  SyncQuery.family(runtime(accountId), schoolQuery)(),
+  SyncQuery.family(runtime(accountId), NotebookSchool.query)(),
 );
 
 /**
@@ -68,7 +51,11 @@ export const now = Atom.family((accountId: string) =>
 
     if (AsyncResult.isInitial(held)) return Option.none();
 
-    const row = held.pipe(AsyncResult.value, Option.flatten, Option.getOrUndefined);
+    const row = held.pipe(
+      AsyncResult.value,
+      Option.flatMap((value) => value.school),
+      Option.getOrUndefined,
+    );
 
     return Option.map(AsyncResult.value(get(clock)), (at) => School.now(row, at));
   }),
@@ -86,32 +73,39 @@ export const today = Atom.family((accountId: string) =>
   ),
 );
 
-export interface Status {
+/**
+ * The day Studienbuch ends at the account's school (`NotebookSchool.Held`), `None` until the device
+ * has looked for it and while the school hasn't given notice.
+ */
+export const endsOn = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    get(school(accountId)).pipe(
+      AsyncResult.value,
+      Option.flatMap((held) => held.endsOn),
+    ),
+  ),
+);
+
+export interface Status extends Offline.Shown {
   /**
    * The device doesn't hold the notebook's key: it is `Locked`, `Offline` or `NotHere`, or its status
    * failed (`NotebookKeys.unlocked`).
    */
   readonly locked: boolean;
   /**
-   * The device holds the notebook's key. Until then the notebook's rows stay sealed, and an empty
-   * list would say there is nothing, so the screens show none.
+   * The device holds the notebook's key and its first rows have all arrived. Until then the
+   * notebook's rows stay sealed or hold only its oldest, and a list would say there is no more, so
+   * the screens show none.
    */
   readonly readable: boolean;
-  /** The engine has no connection (`Offline.shown`), whether or not the session has ended. */
-  readonly disconnected: boolean;
-  /**
-   * `Some` with the changes that wait for the server while the device has no connection. Not while
-   * the session has ended, which the account's notice says instead.
-   */
-  readonly offline: Option.Option<{ readonly waiting: number }>;
 }
 
-/** Whether the engine is offline (`Offline.shown`), and how many changes wait for the server. */
+/** The engine's connection (`Offline.Engine`). */
 const connection = Atom.family((accountId: string) =>
   runtime(accountId).atom(
     Stream.unwrap(
       Effect.map(SyncClient.Service, (sync) =>
-        Stream.zipLatest(
+        Stream.zipLatestAll(
           Offline.shown(
             sync.status.changes.pipe(Stream.map((status) => status.connection !== "online")),
           ),
@@ -119,6 +113,16 @@ const connection = Atom.family((accountId: string) =>
             Stream.map((status) => status.waiting),
             Stream.changes,
           ),
+          sync.status.changes.pipe(
+            Stream.map((status) => Option.isSome(status.updateRequired)),
+            Stream.changes,
+          ),
+        ).pipe(
+          Stream.map(([offline, waiting, updateRequired]): Offline.Engine => ({
+            offline,
+            waiting,
+            updateRequired,
+          })),
         ),
       ),
     ),
@@ -139,23 +143,55 @@ export const useRefresh = (accountId: string) => {
   return { refreshing: result.waiting, onRefresh: () => run() };
 };
 
-/** The notebook's key and the connection of the account's device. */
+/** The spaces the account reads, as the device's last pull left them. */
+export const spaces = Atom.family((accountId: string) =>
+  SyncQuery.family(runtime(accountId), SyncClient.spaces)(),
+);
+
+/**
+ * The notebook's first rows are still arriving. Until the device has read its spaces it can't tell,
+ * so it counts as arriving, as the key counts as missing until read.
+ */
+export const notebookArriving = (
+  held: AsyncResult.AsyncResult<ReadonlyArray<typeof SyncClient.SyncedSpace.Type>, unknown>,
+) =>
+  AsyncResult.isInitial(held) ||
+  Option.exists(AsyncResult.value(held), (spaces) =>
+    spaces.some((space) => space.kind === Notebook.Space.name && space.arriving),
+  );
+
+// A boolean, so the screens that read `status` don't render again with every pull.
+const arriving = Atom.family((accountId: string) =>
+  Atom.make((get) => notebookArriving(get(spaces(accountId)))),
+);
+
+/**
+ * The notebook's key and the connection of the account's device. Compared by value, so a count of
+ * waiting changes that only shows offline doesn't redraw every screen with each save online.
+ */
 export const status = Atom.family((accountId: string) =>
   Atom.make((get): Status => {
-    const disconnected = Option.filter(
-      AsyncResult.value(get(connection(accountId))),
-      ([offline]) => offline,
-    );
-
-    const ended = Account.access(get(AccountState.current)) === "ended";
-
     const unlocked = NotebookKeys.unlocked(get(KeysState.status(accountId)));
 
     return {
       locked: Option.contains(unlocked, false),
-      readable: Option.contains(unlocked, true),
-      disconnected: Option.isSome(disconnected),
-      offline: ended ? Option.none() : Option.map(disconnected, ([, waiting]) => ({ waiting })),
+      readable: Option.contains(unlocked, true) && !get(arriving(accountId)),
+      ...Offline.read(
+        AsyncResult.value(get(connection(accountId))),
+        Account.access(get(AccountState.current)) === "ended",
+      ),
     };
-  }),
+  }).pipe(Atom.withEquality(Equal.equals)),
+);
+
+/**
+ * `Some` with the changes that wait while the server needs a newer app, for the signed-in account.
+ * The engine keeps this until the app starts again, so a newer build or update clears it then.
+ */
+export const updateRequired = Atom.make((get) =>
+  get(AccountState.current).pipe(
+    AsyncResult.value,
+    Option.flatten,
+    Option.flatMap(({ accountId }) => get(status(accountId)).updateRequired),
+  ),
 );

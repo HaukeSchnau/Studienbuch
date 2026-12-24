@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { School } from "@stu/core";
 import { RevisionCard } from "@stu/ui/RevisionCard";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -25,7 +26,7 @@ export function ServerRevision() {
             label: "Serverzeit",
             value: DateTime.format(value.serverTime, {
               locale: "de-DE",
-              timeZone: "Europe/Berlin",
+              timeZone: School.defaultTimeZone,
               dateStyle: "medium",
               timeStyle: "medium",
             }),

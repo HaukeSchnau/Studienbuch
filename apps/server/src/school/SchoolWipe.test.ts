@@ -231,11 +231,14 @@ const stored = (school: string) =>
     `,
   ).pipe(Effect.map((rows) => rows.map(({ line }) => line)));
 
+/** The live clock from the invented school's morning, moved for each run (`ImportTesting.at`). */
+const database = Pull.layer(Studienbuch.schema.contract).pipe(
+  Layer.provideMerge(SchoolTesting.database),
+  Layer.merge(ImportTesting.clock),
+);
+
 describe.skipIf(Postgres18.socket === null)("SchoolWipe on PostgreSQL 18", () => {
-  // The live clock, moved to the invented school's dates for each run (`ImportTesting.at`).
-  layer(Pull.layer(Studienbuch.schema.contract).pipe(Layer.provideMerge(SchoolTesting.database)), {
-    excludeTestServices: true,
-  })((it) => {
+  layer(database, { excludeTestServices: true })((it) => {
     it.effect(
       "after a wipe and the next run, a phone holds exactly the fresh rows, and its notebook, enrollment and courses",
       () =>

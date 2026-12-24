@@ -1,3 +1,4 @@
+import { DateText } from "@stu/core";
 import type { SubjectArt } from "@stu/domain-ui/subject/SubjectArt";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import type { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
@@ -223,12 +224,6 @@ export const sealed = {
 
 const at = (hour: number, minute: number) => (hour * 60 + minute) * 60_000;
 
-const hhmm = (time: number) => {
-  const minutes = time / 60_000;
-
-  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-};
-
 /** The school day's periods, as today's agenda has them. */
 const periods = [
   [at(8, 0), at(9, 30)],
@@ -309,7 +304,7 @@ const cells = (
         end,
         lane: 0,
         lanes: 1,
-        time: `${hhmm(start)}–${hhmm(end)}`,
+        time: DateText.range(start, end),
         subject: name,
         short: subject,
         mark: SubjectMark.ofSubject({ name, shortName }),

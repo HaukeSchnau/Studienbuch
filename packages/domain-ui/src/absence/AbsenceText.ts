@@ -1,6 +1,4 @@
-import { CivilTime } from "@stu/core";
-
-import { DateText } from "../calendar/DateText.ts";
+import { CivilTime, DateText } from "@stu/core";
 
 // How the Fehlzeiten screens word an absence: its days and its lessons.
 

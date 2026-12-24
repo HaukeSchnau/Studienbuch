@@ -1,0 +1,51 @@
+diff --git a/build/fork/getPathFromState-forks.js b/build/fork/getPathFromState-forks.js
+index f73974a..0f8e9aa 100644
+--- a/build/fork/getPathFromState-forks.js
++++ b/build/fork/getPathFromState-forks.js
+@@ -70,10 +70,8 @@ function appendQueryAndHash(path, { '#': hash, ...focusedParams }) {
+     return path;
+ }
+ function appendBaseUrl(path, baseUrl = process.env.EXPO_BASE_URL) {
+-    if (process.env.NODE_ENV !== 'development') {
+-        if (baseUrl) {
+-            return `/${baseUrl.replace(/^\/+/, '').replace(/\/$/, '')}${path}`;
+-        }
++    if (baseUrl) {
++        return `/${baseUrl.replace(/^\/+/, '').replace(/\/$/, '')}${path}`;
+     }
+     return path;
+ }
+diff --git a/build/fork/getPathFromState.js b/build/fork/getPathFromState.js
+index 46b862d..ebcb5e3 100644
+--- a/build/fork/getPathFromState.js
++++ b/build/fork/getPathFromState.js
+@@ -235,10 +235,8 @@ const createNormalizedConfigs = (options, pattern)=>Object.fromEntries(Object.en
+         ];
+     }));
+ function appendBaseUrl(path, baseUrl = process.env.EXPO_BASE_URL) {
+-    if (process.env.NODE_ENV !== 'development') {
+-        if (baseUrl) {
+-            return `/${baseUrl.replace(/^\/+/, '').replace(/\/$/, '')}${path}`;
+-        }
++    if (baseUrl) {
++        return `/${baseUrl.replace(/^\/+/, '').replace(/\/$/, '')}${path}`;
+     }
+     return path;
+ }
+diff --git a/build/fork/getStateFromPath-forks.js b/build/fork/getStateFromPath-forks.js
+index c328db7..b8cef53 100644
+--- a/build/fork/getStateFromPath-forks.js
++++ b/build/fork/getStateFromPath-forks.js
+@@ -227,10 +227,8 @@ function spreadParamsAcrossAllStates(state, params) {
+     }
+ }
+ function stripBaseUrl(path, baseUrl = process.env.EXPO_BASE_URL) {
+-    if (process.env.NODE_ENV !== 'development') {
+-        if (baseUrl) {
+-            return path.replace(/^\/+/g, '/').replace(new RegExp(`^\\/?${(0, _escapeStringRegexp.escapeStringRegexp)(baseUrl)}`, 'g'), '');
+-        }
++    if (baseUrl) {
++        return path.replace(/^\/+/g, '/').replace(new RegExp(`^\\/?${(0, _escapeStringRegexp.escapeStringRegexp)(baseUrl)}`, 'g'), '');
+     }
+     return path;
+ }

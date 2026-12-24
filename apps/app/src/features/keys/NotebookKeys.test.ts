@@ -5,13 +5,16 @@ import { EmptyPrfWrapper, TestCrypto } from "@stu/e2ee/testing";
 import { Ports } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
@@ -133,6 +136,14 @@ const device = (
 
         return NotebookKeys.Keyring.of({
           unlock: (keys) => unlock(keys),
+          // As the engine does: the keys it installed last, which it derives no second time.
+          held: (generation) =>
+            Effect.map(Ref.get(unlocked), (all) =>
+              Option.filter(
+                Option.fromNullishOr(all.at(-1)),
+                (keys) => keys.generation === generation,
+              ),
+            ),
           renewTo: (generation) =>
             renewTo(generation).pipe(
               Effect.provideService(CryptoSuite.Service, suite),
@@ -237,6 +248,45 @@ describe("NotebookKeys", () => {
       assert.deepStrictEqual(NotebookKeys.unlocked(status), expected);
     }
   });
+
+  // Deriving an account's keys computes two public keys, a tenth of a second or more on a phone.
+  // The first device derives them for its new key; the key upkeep and the summary that "Profil"
+  // shows take them from the engine.
+  it.effect("a start's key steps derive the account's keys once", () =>
+    Effect.gen(function* () {
+      const derived = yield* Ref.make(0);
+
+      const counting = Layer.effect(CryptoSuite.Service)(
+        Effect.map(CryptoSuite.Service, (suite) =>
+          CryptoSuite.Service.of({
+            ...suite,
+            sign: {
+              ...suite.sign,
+              publicKey: (seed) =>
+                Effect.andThen(
+                  Ref.update(derived, (n) => n + 1),
+                  suite.sign.publicKey(seed),
+                ),
+            },
+          }),
+        ),
+      ).pipe(Layer.provide(TestCrypto.layer("NotebookKeys.test")));
+
+      const steps = yield* Effect.gen(function* () {
+        const phone = yield* device(yield* fakeServer);
+        const status = (yield* phone.run(NotebookKeys.status))._tag;
+        const reconciled = yield* phone.run(NotebookKeys.reconcile);
+        const { methods } = yield* phone.run(NotebookKeys.summary);
+
+        return { status, reconciled, methods: methods.length };
+      }).pipe(Effect.scoped, Effect.provide(counting));
+
+      assert.deepStrictEqual(
+        { ...steps, derived: yield* Ref.get(derived) },
+        { status: "Unlocked", reconciled: "current", methods: 1, derived: 1 },
+      );
+    }),
+  );
 
   it.effect(
     "the first device starts the key, and a second device opens it with the Notfallkarte",
@@ -1072,6 +1122,65 @@ describe("NotebookKeys", () => {
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
+  // QA 12.12. (e), F1: an operator's lock ends every session. The device that signs in with the
+  // card second holds the generation the first one renewed past, and no seal of its own reaches it.
+  it.effect(
+    "a card sign-in on a device behind a renewal elsewhere opens the newest key with that card",
+    () =>
+      Effect.gen(function* () {
+        const server = yield* fakeServer;
+        const phone = yield* device(server);
+        const laptop = yield* device(server);
+
+        yield* phone.run(NotebookKeys.status);
+        const text = Redacted.value(yield* phone.run(createCard));
+        const code = yield* NotebookKeys.typedCard(text);
+        yield* laptop.run(NotebookKeys.unlockWithCode(text));
+        yield* laptop.run(NotebookKeys.reconcile);
+
+        const { wrappers } = yield* Ref.get(server.stored);
+
+        yield* Ref.set(
+          server.unbound,
+          wrappers.flatMap(({ statement }) =>
+            statement.kind === Wrapper.kindByte.device ? [statement.id] : [],
+          ),
+        );
+
+        yield* Ref.set(server.due, true);
+
+        for (const each of [laptop, phone]) {
+          yield* Ref.set(each.serverSession, yield* server.signIn);
+        }
+
+        yield* laptop.run(typed(code));
+        yield* laptop.run(NotebookKeys.reconcile);
+        const settled = yield* phone.run(typed(code));
+        const stands = yield* phone.run(NotebookKeys.reconcile);
+        const { records } = yield* Ref.get(server.stored);
+        const newest = records.at(-1);
+        const last = (yield* Ref.get(phone.unlocked)).at(-1);
+
+        assert.deepStrictEqual(
+          {
+            generations: records.map((record) => record.generation),
+            status: settled.status._tag,
+            card: settled.card,
+            holdsNewest:
+              last !== undefined && newest !== undefined && AccountKey.matches(last, newest),
+            stands,
+          },
+          {
+            generations: [0, 1],
+            status: "Unlocked",
+            card: Option.none(),
+            holdsNewest: true,
+            stands: "current",
+          },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
   // Keys review 12.12., F1: "Kurz bestätigen" whose sign-out of the replaced session failed, or an
   // AUTH_SECRET rotation, leaves the tablet's wrapper bound to a session it no longer uses.
   it.effect(
@@ -1135,6 +1244,76 @@ describe("NotebookKeys", () => {
             afterRemoval: { stands: "current", holdsNewest: true },
             afterOldEntry: { stands: "current", holdsNewest: true },
             generations: [0, 1, 2],
+          },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  // e2e flakes 12.12.: the own wrapper a card sign-in sends got lost on the way while the device
+  // stayed online, and nothing sent it again, so a renewal elsewhere sealed nothing to the device.
+  it.effect(
+    "a device's own wrapper lost on the way goes again, once, and the device follows a renewal elsewhere",
+    () =>
+      Effect.gen(function* () {
+        const server = yield* fakeServer;
+        const sent = yield* Queue.unbounded<void>();
+
+        // Each `addWrapper` once it has left the device.
+        const watched: FakeServer = {
+          ...server,
+          server: KeyServer.Service.of({
+            ...server.server,
+            addWrapper: (wrapper, login) =>
+              Effect.ensuring(
+                server.server.addWrapper(wrapper, login),
+                Queue.offer(sent, undefined),
+              ),
+          }),
+        };
+
+        const phone = yield* device(server);
+        const laptop = yield* device(watched);
+
+        yield* phone.run(NotebookKeys.status);
+        const code = Redacted.value(yield* phone.run(createCard));
+        yield* laptop.run(NotebookKeys.unlockWithCode(code));
+        yield* Ref.set(server.loseRequest, true);
+
+        const reconciling = yield* Effect.forkChild(
+          laptop.run(NotebookKeys.untilAnswered(NotebookKeys.reconcile)),
+          { startImmediately: true },
+        );
+
+        yield* Queue.take(sent);
+        // Between tries another key step takes the guard rather than wait out the retry.
+        const meanwhile = yield* laptop.run(NotebookKeys.settle);
+        yield* TestClock.adjust("5 seconds");
+        const answered = yield* Fiber.join(reconciling);
+        // The server lists the wrapper as the laptop's own now, so the next round sends nothing.
+        yield* laptop.run(NotebookKeys.reconcile);
+        const sends = (yield* Ref.get(server.logins)).length;
+
+        yield* Ref.set(server.due, true);
+        yield* phone.run(NotebookKeys.reconcile);
+        const stands = yield* laptop.run(NotebookKeys.reconcile);
+        const newest = (yield* Ref.get(server.stored)).records.at(-1);
+        const last = (yield* Ref.get(laptop.unlocked)).at(-1);
+
+        assert.deepStrictEqual(
+          {
+            meanwhile: meanwhile.status._tag,
+            answered,
+            sends,
+            stands,
+            holdsNewest:
+              last !== undefined && newest !== undefined && AccountKey.matches(last, newest),
+          },
+          {
+            meanwhile: "Unlocked",
+            answered: "current",
+            sends: 2,
+            stands: "current",
+            holdsNewest: true,
           },
         );
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),

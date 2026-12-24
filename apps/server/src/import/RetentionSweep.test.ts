@@ -83,7 +83,7 @@ const enrolled = Effect.fn("RetentionSweepTest.enrolled")(function* (
 ) {
   yield* SchoolTesting.account(account);
   const { notebook } = yield* Access.admit(account, school, Option.none());
-  const offered = yield* ImportTesting.at(morning)(Schools.offered(school, 11));
+  const offered = yield* Schools.offered(school, 11);
   yield* Access.enroll(notebook, Option.getOrThrow(offered));
 
   return yield* pullOnce(account, []);
@@ -101,12 +101,13 @@ const keysOn = (ops: ReturnType<typeof lessonOps>, days: ReadonlyArray<string>, 
 /** A day's read of one class's timetable, as a run stores it. */
 const dayRead = (day: string) => ({ path: "10/entries/CLASS/111", day, body: { days: [] } });
 
+/** The live clock from the invented school's morning, moved to each slot (`ImportTesting.at`). */
 const database = Pull.layer(Studienbuch.schema.contract).pipe(
   Layer.provideMerge(SchoolTesting.database),
+  Layer.merge(ImportTesting.clock),
 );
 
 describe.skipIf(Postgres18.socket === null)("RetentionSweep on PostgreSQL 18", () => {
-  // The live clock, moved to each slot (`ImportTesting.at`).
   layer(database, { excludeTestServices: true })((it) => {
     it.effect(
       "with the import paused for six weeks, deletes day 29, keeps day 28, and prunes reads past 35 days",

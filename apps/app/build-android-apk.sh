@@ -8,7 +8,8 @@
 # The server defaults to beta. Without --arch, the APK holds both ABIs the device pool runs. The APK is
 # signed with the debug key `expo prebuild` generates, never the Play upload key. --swap-js puts a
 # fresh JavaScript bundle into an APK this script built, which takes a minute instead of a native
-# build; images and native code stay those of the base APK. Each step's log goes to apps/app/build/.
+# build; images and native code stay those of the base APK, and stamp-embedded-update.sh keeps the
+# server's updates from replacing the bundle. Each step's log goes to apps/app/build/.
 set -euo pipefail
 
 app=$(cd "$(dirname "$0")" && pwd)
@@ -58,31 +59,35 @@ step() {
   fi
 }
 
-# Node and pnpm come from CI's shell, the SDK and the JDK from the host.
+# Bun and Node come from CI's shell, the SDK and the JDK from the host.
 ci() { nix develop "$root#ci" --command "$@"; }
 
-step install ci pnpm --dir "$root" install --frozen-lockfile
+step install ci bun install --cwd "$root" --frozen-lockfile
 # Prebuild recreates android/, and with it the debug keystore that --swap-js signs with.
 keystore=$app/android/app/debug.keystore
 if [ -z "$base" ] || [ ! -d "$app/android" ]; then
-  step prebuild ci pnpm --dir "$app" exec expo prebuild --platform android --no-install
+  step prebuild ci bun run --cwd "$app" expo prebuild --platform android --no-install
 fi
 
 if [ -n "$base" ]; then
   apk=$out/$(basename "$base" .apk)-swapped.apk
   tools=$(printf '%s\n' "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
-  rm -rf "$out/embed" && mkdir -p "$out/embed"
-  step bundle ci pnpm --dir "$app" exec expo export:embed --platform android --dev false \
-    --bytecode --bundle-output "$out/embed/index.android.bundle"
-  # Rewrites the APK with the bundle replaced, keeping every other entry and its compression.
+  rm -rf "$out/embed" && mkdir -p "$out/embed/assets"
+  step bundle ci bun run --cwd "$app" expo export:embed --platform android --dev false \
+    --bytecode --bundle-output "$out/embed/assets/index.android.bundle"
+  python3 -c 'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read("assets/app.manifest"))' \
+    "$base" >"$out/embed/assets/app.manifest"
+  step stamp "$app/stamp-embedded-update.sh" "$out/embed/assets/app.manifest"
+  # Rewrites the APK with the bundle and the manifest replaced, keeping every other entry and its
+  # compression.
   replace() {
-    python3 - "$base" "$out/embed/unaligned.apk" assets/index.android.bundle \
-      "$out/embed/index.android.bundle" <<'PY'
-import sys, zipfile
-base, target, name, replacement = sys.argv[1:]
+    python3 - "$base" "$out/embed/unaligned.apk" "$out/embed" <<'PY'
+import os, sys, zipfile
+base, target, embed = sys.argv[1:]
 with zipfile.ZipFile(base) as src, zipfile.ZipFile(target, "w") as dst:
     for info in src.infolist():
-        dst.writestr(info, open(replacement, "rb").read() if info.filename == name else src.read(info))
+        path = os.path.join(embed, info.filename)
+        dst.writestr(info, open(path, "rb").read() if os.path.isfile(path) else src.read(info))
 PY
   }
   step replace replace

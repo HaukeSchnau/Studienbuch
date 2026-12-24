@@ -60,7 +60,7 @@ export const handlers = Devices.Rpcs.toLayer(
         function* (_, { headers }) {
           const { accountId, sessionId } = yield* caller(headers);
 
-          return yield* WaysIn.devices(accountId, sessionId);
+          return yield* WaysIn.devices(accountId, Option.some(sessionId));
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),

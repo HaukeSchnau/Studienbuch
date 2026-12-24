@@ -8,6 +8,7 @@ import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -21,6 +22,7 @@ import { DeviceSchema } from "./DeviceSchema.ts";
 import { Keyring } from "./Keyring.ts";
 import { Outbox } from "./Outbox.ts";
 import { Rebase } from "./Rebase.ts";
+import { Rejoin } from "./Rejoin.ts";
 import { Sealing } from "./Sealing.ts";
 
 export * as Replication from "./Replication.ts";
@@ -121,20 +123,22 @@ type Step =
 /**
  * Why `Seal`s wait: the account has no key record on the server (`no-key-record`), the server and
  * the device hold different newest generations (`keys-behind`), the server asked for them later
- * (`retry`), or it lists an older key epoch than the device holds (`old-epoch`, `Sealing.Blocked`).
+ * (`retry`), it lists an older key epoch than the device holds (`old-epoch`, `Sealing.Blocked`), or
+ * the device rejoined the server's chain and waits for the student's review (`rejoined`).
  */
-export type Held = "no-key-record" | "keys-behind" | "retry" | "old-epoch";
+export type Held = "no-key-record" | "keys-behind" | "retry" | "old-epoch" | "rejoined";
 
 /** Where a round's push stands: what the server confirmed, and the generation it asked for. */
 interface Fence {
   pushedUpTo: number;
   keysBehind: number | null;
   /**
-   * Set once a copy of the device's database may have used this client id, as one restored from a
-   * backup does: the command up to which the server answered each from its records as the device's
-   * own, or holds another under its id (`others`). Only those it answered settle with the pull.
+   * The command up to which this pass's pushes saw the server answer each as the device's own, or
+   * hold another under its id (`others`). Only those it answered settle with the pull. The server's
+   * count says nothing of the rest: a copy of the device's database, as one restored from a backup
+   * runs, may have used their ids.
    */
-  copied: number | null;
+  answered: number;
   /** Ids under which the server holds another command than the device's. */
   others: Array<number>;
   /**
@@ -150,18 +154,13 @@ interface Fence {
    * doubled after each answer, as the device's own commands follow.
    */
   limit: number;
+  /** `Outbox.Meta.resumeThrough` when the pass began. */
+  resumeThrough: number | null;
 }
 
 export const make = (device: Device) => {
   const { definition, actor } = device;
   let held = Option.none<Held>();
-
-  /**
-   * The client id under which the server answered `ClientUnknown`, until a pass sees every waiting
-   * command answered or the outbox moves to a new id. Meanwhile a pull settles only what a push saw
-   * answered, never by the server's count. A restart forgets it.
-   */
-  let doubt: string | null = null;
 
   /** Reports why `Seal` commands don't go out, when that changed. */
   const hold = (reason: Option.Option<Held>) => {
@@ -184,11 +183,18 @@ export const make = (device: Device) => {
       "update-required" as const,
     );
 
-  /** Gives the outbox a new client id, numbered again from 1, inside the caller's transaction. */
-  const renumberTo = Effect.fnUntraced(function* (to: string) {
+  /**
+   * Gives the outbox another client id, numbered from `after + 1` after `first`, inside the
+   * caller's transaction.
+   */
+  const renumberTo = Effect.fnUntraced(function* (
+    to: string,
+    first: ReadonlyArray<Outbox.Command> = [],
+    after = 0,
+  ) {
     const { clientId: from } = yield* Outbox.meta;
 
-    return { from, to, ids: yield* Outbox.renumber(to) } satisfies Renumbered;
+    return { from, to, ids: yield* Outbox.renumber(to, first, after) } satisfies Renumbered;
   });
 
   /** A new client id for an outbox the server can't place under the old one. */
@@ -209,22 +215,82 @@ export const make = (device: Device) => {
   });
 
   /**
-   * The server's database came back from a backup (`sync.md` section 1). Every space comes back
-   * whole with the next pull, and the screens keep their rows until then. When the device's
-   * commands after the server's `lastMutationId` have a hole, as a refused command leaves, they
-   * move to a new client id before anything is pushed.
+   * How many commands the server counts under one of the device's earlier client ids: it answers a
+   * push of none with its count, or names it in `EpochChanged`. An id bound to another account
+   * holds none of the device's. The server answers `UpdateRequired` here only after a deploy since
+   * the request before, so the round ends as on a dropped connection, and the next request says it.
    */
-  const recover = Effect.fnUntraced(function* (changed: Protocol.EpochChanged) {
+  const countOf = Effect.fnUntraced(function* (
+    remote: Remote,
+    clientId: string,
+    syncEpoch: string,
+  ) {
+    const result = yield* Effect.result(
+      remote.push({ clientId, syncEpoch, contract: definition.contract, commands: [] }),
+    );
+
+    if (Result.isSuccess(result)) return result.success.lastMutationId;
+    const error = result.failure;
+
+    switch (error._tag) {
+      case "Sync.EpochChanged":
+        return error.lastMutationId;
+      case "Sync.ClientUnknown":
+        return 0;
+      case "SyncClient.Disconnected":
+        return yield* error;
+      case "Sync.OutOfOrder":
+      case "Sync.UpdateRequired":
+      case "Sync.DeviceRevoked":
+        return yield* Disconnected.make();
+    }
+  });
+
+  /**
+   * The server's database came back from a backup (ADR 0021). Every space comes back whole with the
+   * next pull. What settled under earlier ids past the server's count goes first: under the oldest
+   * id, taken back for its own commands only, then the rest under a new id; a hole, a new id at once.
+   */
+  const recover = Effect.fnUntraced(function* (remote: Remote, changed: Protocol.EpochChanged) {
     const to = yield* Ids.random;
+    const counts = new Map<string, number>();
+
+    for (const clientId of yield* Outbox.earlier) {
+      counts.set(clientId, yield* countOf(remote, clientId, changed.syncEpoch));
+    }
 
     const { renumbered } = yield* device.commit(
       Effect.gen(function* () {
         yield* Rebase.forgetCursors;
+        const { clientId: held } = yield* Outbox.meta;
+        const taken = yield* Outbox.takeEarlier(counts);
         const gapless = yield* Outbox.restore(changed.lastMutationId, changed.syncEpoch);
         // The restored server holds nothing past its count, so what the push sealed of those seals
         // again: the key it took may be one whose box the restore took back (`Keyring.currentKey`).
         yield* Outbox.forgetSealedAfter(changed.lastMutationId);
-        const renumbered = gapless ? Option.none() : Option.some(yield* renumberTo(to));
+        const first = taken.flatMap((each) => each.commands);
+        const [oldest] = taken;
+
+        const renumbered =
+          oldest === undefined
+            ? gapless
+              ? Option.none()
+              : Option.some(yield* renumberTo(to))
+            : oldest.resumable
+              ? Option.some(yield* renumberTo(oldest.clientId, first, oldest.count))
+              : Option.some(yield* renumberTo(to, first));
+
+        // The commands of the id held until now follow on from its count when no hole stopped them
+        // and no other earlier id's go before them, so they can go back to it at their own ids.
+        if (oldest?.resumable === true) {
+          yield* Outbox.resumeThrough(
+            oldest.count + oldest.commands.length,
+            taken.length === 1 && gapless
+              ? { clientId: held, after: changed.lastMutationId }
+              : null,
+          );
+        }
+
         const replayed = yield* Rebase.replay(definition, actor);
         yield* Outbox.setReplayDue(false);
 
@@ -251,6 +317,7 @@ export const make = (device: Device) => {
         const meta = yield* Outbox.meta;
         const waiting = yield* Outbox.after(pushedUpTo, limit);
         const awaiting = yield* Rebase.awaitingSnapshot;
+        const rejoined = yield* Rejoin.holds;
 
         // After a restore the server reuses versions, so a version the device saw before it may
         // name another row there now. A write based on one waits for its space's snapshot.
@@ -273,6 +340,12 @@ export const make = (device: Device) => {
             continue;
           }
 
+          // Nothing sealed leaves before the student's review renews (`Rejoin`).
+          if (rejoined) {
+            blocked = Option.some("rejoined");
+            break;
+          }
+
           if (command.sealed !== null) {
             if (early(command.sealed.writes)) {
               blocked = Option.some("held");
@@ -289,12 +362,7 @@ export const make = (device: Device) => {
               ? "held"
               : yield* Sealing.seal(command, actor, device.keyring, opening);
 
-          if (
-            sealed === "locked" ||
-            sealed === "key-missing" ||
-            sealed === "held" ||
-            sealed === "old-epoch"
-          ) {
+          if (Predicate.isString(sealed)) {
             blocked = Option.some(sealed);
             break;
           }
@@ -325,16 +393,26 @@ export const make = (device: Device) => {
           ? fence.counted - fence.pushedUpTo
           : fence.limit;
 
+      // Under a client id taken back after a restore only its own commands go out, so a copy that
+      // settled others under the ids after them meets no count that covers those.
+      const resumed =
+        fence.resumeThrough === null ? fence.limit : fence.resumeThrough - fence.pushedUpTo;
+
       const { meta, waiting, commands, blocked, snapshot } = yield* batch(
         fence.pushedUpTo,
-        Math.max(0, Math.min(fence.limit, room)),
+        Math.max(0, Math.min(fence.limit, room, resumed)),
       );
 
       // Every waiting command up to the server's count is compared: the pull settles them and
       // moves the rest.
       if (fence.others.length > 0 && (room <= 0 || waiting === 0)) {
-        fence.copied = fence.pushedUpTo;
+        fence.answered = fence.pushedUpTo;
 
+        return "renumber-after-pull";
+      }
+
+      // The taken-back id's own commands are through: the pull settles them and moves the rest.
+      if (fence.resumeThrough !== null && (resumed <= 0 || waiting === 0)) {
         return "renumber-after-pull";
       }
 
@@ -342,17 +420,18 @@ export const make = (device: Device) => {
       if (waiting === 0) {
         yield* hold(Option.none());
 
-        // A server that counts no more commands than the device made shows no copy after all.
-        return fence.copied === null ||
-          fence.counted === null ||
-          fence.counted <= meta.lastMutationId
+        // A server that counts more commands than the device made holds a copy's under this id.
+        return fence.counted === null || fence.counted <= meta.lastMutationId
           ? "done"
           : "renumber-after-pull";
       }
 
       if (commands.length === 0) {
-        // No step of the device's brings the newer epoch back, so the student learns why.
+        // No step of the device's brings the newer epoch back or ends the review, so the student
+        // learns why.
         if (Option.contains(blocked, "old-epoch")) yield* hold(Option.some("old-epoch"));
+
+        if (Option.contains(blocked, "rejoined")) yield* hold(Option.some("rejoined"));
 
         if (snapshot) return "snapshot";
 
@@ -377,18 +456,21 @@ export const make = (device: Device) => {
           case "Sync.OutOfOrder": {
             const [next] = yield* Outbox.after(error.expected - 1, 1);
 
-            // The server waits for a command the device no longer holds: settle what it applied
-            // under this client id, then give the rest a new one.
+            // The server waits for a command the device settled, as one that lost commands
+            // without a new restore epoch does: what waits takes a new client id.
             if (next?.mutationId !== error.expected) return "renumber-after-pull";
 
             // An answer that moves nothing would send the same batch forever.
             if (fence.pushedUpTo === error.expected - 1) return "retry";
             fence.pushedUpTo = error.expected - 1;
+
+            // The server no longer holds what it answered from here on.
+            fence.answered = Math.min(fence.answered, fence.pushedUpTo);
             continue;
           }
 
           case "Sync.EpochChanged":
-            yield* recover(error);
+            yield* recover(remote, error);
 
             return "again";
           case "Sync.ClientUnknown":
@@ -403,16 +485,9 @@ export const make = (device: Device) => {
             // So may those after it, and this one, if a push of it arrived altered. The pull
             // tells how far the server counts, and the next pass compares this one and every
             // one after it up to there.
-            doubt = meta.clientId;
-
-            if (!fence.confirms) {
-              fence.copied = fence.pushedUpTo;
-
-              return "compare-after-pull";
-            }
+            if (!fence.confirms) return "compare-after-pull";
 
             // Until the push compared them all, only those before the first of `others` settle.
-            fence.copied ??= fence.pushedUpTo;
             fence.others.push(++fence.pushedUpTo);
             continue;
           case "Sync.UpdateRequired":
@@ -423,6 +498,19 @@ export const make = (device: Device) => {
       }
 
       const response = result.success;
+
+      // The server stops at the first command it doesn't take. It applied or refused each one before
+      // that as the device's own, just now or from its records, so those settle with the pull
+      // however the push ends.
+      const stop = response.outcomes.findIndex(
+        (outcome) => outcome._tag !== "Applied" && outcome._tag !== "Rejected",
+      );
+
+      const answers = stop === -1 ? response.outcomes : response.outcomes.slice(0, stop);
+      const reached = answers.at(-1)?.mutationId;
+
+      // Past the first of `others`, none settles until the push compared every one.
+      if (reached !== undefined && fence.others.length === 0) fence.answered = reached;
 
       // The server has no record of how a command under this id ended. The pull names the ids it
       // forgot, and the device decides each of its commands among them before sending more, even
@@ -453,24 +541,11 @@ export const make = (device: Device) => {
         }
       }
 
-      // Every outcome is `Applied` or `Rejected` here. The server answered a command it held
-      // already from its records, so another copy's commands under the same ids don't count.
-      const answered = response.outcomes.at(-1)?.mutationId ?? fence.pushedUpTo;
-
-      if (answered <= fence.pushedUpTo) return "retry";
-      fence.pushedUpTo = answered;
+      // Every outcome is `Applied` or `Rejected` here.
+      if (reached === undefined || reached <= fence.pushedUpTo) return "retry";
+      fence.pushedUpTo = reached;
       fence.counted = response.lastMutationId;
       fence.limit = Math.min(pushBatch, fence.limit * 2);
-
-      // The server counts more commands for this client id than the device ever made, as when a
-      // copy of the device's database runs elsewhere. What it answered here was the device's own,
-      // and the rest goes on to be compared before a new client id takes what's left.
-      if (
-        fence.others.length === 0 &&
-        (fence.copied !== null || response.lastMutationId > meta.lastMutationId)
-      ) {
-        fence.copied = answered;
-      }
     }
   });
 
@@ -527,8 +602,8 @@ export const make = (device: Device) => {
   /**
    * Applies one page in one transaction: the spaces and base rows, and on the last page the settled
    * commands, with `part` a new client id for the rest, and a replay when anything changed since.
-   * `replay_due` carries that across pages and across a pull that a drop or a crash cut short. The
-   * push's `fence` learns the server's count here.
+   * `replay_due` carries that across pages and across a pull that a drop or a crash cut short: a
+   * replay on every page cost 8 times as much on wasm. The push's `fence` learns the server's count.
    */
   const apply = Effect.fnUntraced(function* (
     response: Protocol.PullResponse,
@@ -537,7 +612,7 @@ export const make = (device: Device) => {
   ) {
     const now = yield* Clock.currentTimeMillis;
     const to = yield* Ids.random;
-    const { copied } = fence;
+    const { answered } = fence;
     const last = response.lastMutationId;
 
     if (last !== null) fence.counted = last;
@@ -546,15 +621,12 @@ export const make = (device: Device) => {
       Effect.gen(function* () {
         const meta = yield* Outbox.meta;
         yield* Outbox.setSyncEpoch(response.syncEpoch);
-        const tables = yield* Rebase.applyPull(response, now, device.opener);
+        const { tables, completed } = yield* Rebase.applyPull(response, now, device.opener);
 
-        // Only the last page carries a last mutation id. One above the device's own means the
-        // server counts another copy's commands under this id. Its count then says nothing of the
-        // device's commands: only those the push saw the server answer as its own settle.
-        const ahead = copied !== null || (last !== null && last > meta.lastMutationId);
-
-        const through =
-          last === null || !ahead ? last : Math.min(last, copied ?? meta.settledMutationId);
+        // Only the last page carries a last mutation id. The server's count may take in another
+        // copy's commands under this id, so only those the push saw it answer as the device's
+        // own settle.
+        const through = last === null ? null : Math.min(last, answered);
 
         // The ids the server forgot that the device may hold commands under.
         const forgotten =
@@ -591,29 +663,52 @@ export const make = (device: Device) => {
               );
 
         // The push asked for it, a command under a forgotten id is newer than every forgotten
-        // answer, or another copy used the ids and nothing waits that the server could still
-        // answer as the device's own: what waits moves to a new client id.
+        // answer, or the server counts more commands than the device made and nothing waits that
+        // it could still answer as the device's own: what waits moves to a new client id.
         const parted =
           (last !== null && part) ||
           decided.keep.size > 0 ||
-          (ahead && copied === null && (yield* Outbox.waiting) === 0);
+          (last !== null && last > meta.lastMutationId && (yield* Outbox.waiting) === 0);
 
         // The server took nothing after `last`, so what the push sent of those seals again.
         const unsent = last !== null && !parted && (yield* Outbox.forgetSealedAfter(last));
-        const renumbered = parted ? Option.some(yield* renumberTo(to)) : Option.none();
+
+        // Once every command of a client id taken back settled, the rest goes back to the id held
+        // before at its own ids, so a backup holding them meets the count. Those the server holds
+        // another command for go first, under a new id of their own, and the return waits for them.
+        const returnTo = meta.resumeThrough === null ? null : meta.returnTo;
+
+        const kept =
+          meta.resumeThrough === null ? 0 : yield* Outbox.waitingThrough(meta.resumeThrough);
+
+        const renumbered = parted
+          ? Option.some(
+              yield* returnTo === null || kept > 0
+                ? renumberTo(to)
+                : renumberTo(returnTo.clientId, [], returnTo.after),
+            )
+          : Option.none();
+
+        if (parted && returnTo !== null && kept > 0) yield* Outbox.resumeThrough(kept, returnTo);
 
         const refused = Option.exists(settled, (each) => each.refused.length > 0);
 
+        // A sealed command in a space whose snapshot was due ran without drafts, so it seals only
+        // after a replay on the whole space, even one that brought no rows.
         const changed =
           meta.replayDue ||
           unsent ||
           tables.size > 0 ||
+          completed.length > 0 ||
           Option.isSome(renumbered) ||
           Option.exists(settled, (each) => each.applied.length > 0) ||
           refused;
 
-        const replayed = changed && !response.more ? yield* Rebase.replay(definition, actor) : [];
-        yield* Outbox.setReplayDue(changed && response.more);
+        // A page before the last replays only where it put a row under an id the overlay holds in
+        // another encrypted table, which the screens would otherwise show twice until the end.
+        const replay = changed && (!response.more || (yield* Rebase.clashes(definition)));
+        const replayed = replay ? yield* Rebase.replay(definition, actor) : [];
+        yield* Outbox.setReplayDue(changed && !replay);
 
         return {
           settled,
@@ -682,7 +777,7 @@ export const make = (device: Device) => {
           case "SyncClient.Disconnected":
             return yield* error;
           case "Sync.EpochChanged":
-            yield* recover(error);
+            yield* recover(remote, error);
 
             return "again";
           case "Sync.ClientUnknown":
@@ -724,16 +819,17 @@ export const make = (device: Device) => {
     let counted: number | null = null;
 
     for (let pass = 0; pass < maxPasses; pass++) {
-      const { clientId, settledMutationId } = yield* Outbox.meta;
+      const { settledMutationId, resumeThrough } = yield* Outbox.meta;
 
       const fence: Fence = {
         pushedUpTo: settledMutationId,
         keysBehind: null,
-        copied: doubt === clientId ? settledMutationId : null,
+        answered: settledMutationId,
         others: [],
         counted,
         confirms: counted !== null,
         limit: pushBatch,
+        resumeThrough,
       };
 
       counted = null;
@@ -762,8 +858,6 @@ export const make = (device: Device) => {
         counted = fence.counted;
         continue;
       }
-
-      if (pushed === "done" && pulled === "done") doubt = null;
 
       if (pushed === "stale" || pushed === "forgotten") continue;
 

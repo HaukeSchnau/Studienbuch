@@ -63,6 +63,9 @@ function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
 
   const busy = AccountState.useAttempting();
 
+  // The step shows once the device answered, all at once, so nothing on it moves when it does.
+  if (asking) return null;
+
   return (
     <>
       <AuthHeading>Konto anlegen</AuthHeading>
@@ -70,7 +73,7 @@ function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
       <Form>
         {/* The passkey is on this device already, and its account goes where a passkey's goes. */}
         {unanswered ? null : <PublicComputerChoice />}
-        {asking ? null : withPasskey ? (
+        {withPasskey ? (
           <PasskeyLead>
             Für Studienbuch brauchst du keine E-Mail-Adresse. Du meldest dich mit Face ID, deinem
             Fingerabdruck oder der Geräte-PIN an, und deine Notfallkarte bringt dich zurück, wenn
@@ -109,7 +112,7 @@ function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
             onPress={() => signUpWithPasskey(reservation)}
           />
         ) : null}
-        {asking ? null : !withPasskey || passkeyFailed ? (
+        {!withPasskey || passkeyFailed ? (
           <Button
             kind={withPasskey ? "secondary" : "action"}
             label={card.waiting ? "Konto wird angelegt …" : "Notfallkarte erstellen"}

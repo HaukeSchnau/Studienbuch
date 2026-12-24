@@ -1,7 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import { WebUntisClient } from "@schnau/webuntis-api";
-import { describe, expect, layer } from "@effect/vitest";
+import { describe, expect, it, layer } from "@effect/vitest";
 import { CivilTime, Enrollment, School, SchoolEnd, Studienbuch, Term } from "@stu/core";
 import { CryptoSuite } from "@stu/e2ee";
 import { Command as SyncCommand } from "@stu/sync";
@@ -207,6 +207,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit on PostgreSQL 18", () =>
                 "  ends on: 2027-07-31",
                 "  AVV signed on: 2027-01-15",
                 "  exported: no archive yet",
+                "  account data handed over: never",
                 "  deleting since: not started",
               ].join("\n"),
               first: [`${school} ${school} 2027-07-31`],
@@ -309,6 +310,151 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit on PostgreSQL 18", () =>
           });
         }),
       );
+
+      it.effect(
+        "an export's record stays through the sixth year after its run and a deletion's through the sixth after the deletion, by Germany's calendar, and nothing of an exit still deleting goes",
+        () =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+
+            // An exit row; deletingSince and deletedAt null for a running exit.
+            const exit = (school: string, deletingSince: string | null, deletedAt: string | null) =>
+              sql`
+                insert into school_exit (school_id, choice, instructed_on, ends_on, recorded_by,
+                  recorded_at, deleting_since, deleted_at, deleted_by)
+                values (${school}, 'delete', '2025-05-01', '2025-06-01', 'hauke',
+                  '2025-05-01T10:00:00Z', ${deletingSince}, ${deletedAt},
+                  ${deletedAt === null ? null : "hauke"})
+              `;
+
+            const handover = (school: string, at: string) =>
+              sql`
+                insert into account_handover (school_id, at, by, sha256)
+                values (${school}, ${at}, 'hauke', 'a hash')
+              `;
+
+            // Deleted in 2026, with exports from 2025 and 2026.
+            yield* exit("records-deleted", "2026-06-01T09:00:00Z", "2026-06-01T10:00:00Z");
+            yield* handover("records-deleted", "2025-05-15T10:00:00Z");
+            yield* handover("records-deleted", "2026-05-15T10:00:00Z");
+            // Exported and deleted at 00:30 and 00:45 on 1 January 2027 in Germany, still 2026 in UTC.
+            yield* exit("records-new-year", "2026-12-31T23:40:00Z", "2026-12-31T23:45:00Z");
+            yield* handover("records-new-year", "2026-12-31T23:30:00Z");
+            // Cancelled, so no exit row is left.
+            yield* handover("records-cancelled", "2026-05-15T10:00:00Z");
+            yield* exit("records-running", null, null);
+            yield* handover("records-running", "2026-05-15T10:00:00Z");
+            yield* exit("records-deleting", "2026-06-01T09:00:00Z", null);
+            yield* handover("records-deleting", "2025-05-15T10:00:00Z");
+
+            const left = Effect.map(
+              sql<{ readonly line: string }>`
+                select 'exit ' || school_id as line from school_exit
+                where school_id like 'records-%'
+                union all
+                select 'handover ' || school_id || ' ' || extract(year from at at time zone 'UTC')
+                from account_handover
+                where school_id like 'records-%'
+                order by line
+              `,
+              (rows) => rows.map(({ line }) => line),
+            );
+
+            // 23:59:59 on 31 December in Germany, then midnight.
+            const sweep = (year: number) =>
+              Effect.gen(function* () {
+                const lastDay = yield* SchoolExit.forgetRecords(
+                  DateTime.makeUnsafe(`${year}-12-31T22:59:59Z`),
+                );
+
+                const onLastDay = yield* left;
+
+                const nextDay = yield* SchoolExit.forgetRecords(
+                  DateTime.makeUnsafe(`${year}-12-31T23:00:00Z`),
+                );
+
+                return { lastDay, onLastDay, nextDay, onNextDay: yield* left };
+              });
+
+            const kept = [
+              "exit records-deleting",
+              "exit records-running",
+              "handover records-deleting 2025",
+            ];
+
+            expect({
+              in2031: yield* sweep(2031),
+              in2032: yield* sweep(2032),
+              in2033: yield* sweep(2033),
+              later: yield* SchoolExit.forgetRecords(DateTime.makeUnsafe("2040-01-01T12:00:00Z")),
+            }).toEqual({
+              in2031: {
+                lastDay: { exits: 0, handovers: 0 },
+                onLastDay: [
+                  "exit records-deleted",
+                  "exit records-deleting",
+                  "exit records-new-year",
+                  "exit records-running",
+                  "handover records-cancelled 2026",
+                  "handover records-deleted 2025",
+                  "handover records-deleted 2026",
+                  "handover records-deleting 2025",
+                  "handover records-new-year 2026",
+                  "handover records-running 2026",
+                ],
+                nextDay: { exits: 0, handovers: 1 },
+                onNextDay: [
+                  "exit records-deleted",
+                  "exit records-deleting",
+                  "exit records-new-year",
+                  "exit records-running",
+                  "handover records-cancelled 2026",
+                  "handover records-deleted 2026",
+                  "handover records-deleting 2025",
+                  "handover records-new-year 2026",
+                  "handover records-running 2026",
+                ],
+              },
+              in2032: {
+                lastDay: { exits: 0, handovers: 0 },
+                onLastDay: [
+                  "exit records-deleted",
+                  "exit records-deleting",
+                  "exit records-new-year",
+                  "exit records-running",
+                  "handover records-cancelled 2026",
+                  "handover records-deleted 2026",
+                  "handover records-deleting 2025",
+                  "handover records-new-year 2026",
+                  "handover records-running 2026",
+                ],
+                nextDay: { exits: 1, handovers: 3 },
+                onNextDay: [
+                  "exit records-deleting",
+                  "exit records-new-year",
+                  "exit records-running",
+                  "handover records-deleting 2025",
+                  "handover records-new-year 2026",
+                ],
+              },
+              in2033: {
+                lastDay: { exits: 0, handovers: 0 },
+                onLastDay: [
+                  "exit records-deleting",
+                  "exit records-new-year",
+                  "exit records-running",
+                  "handover records-deleting 2025",
+                  "handover records-new-year 2026",
+                ],
+                nextDay: { exits: 1, handovers: 1 },
+                onNextDay: kept,
+              },
+              later: { exits: 0, handovers: 0 },
+            });
+
+            expect(yield* left).toEqual(kept);
+          }),
+      );
     },
   );
 });
@@ -334,6 +480,43 @@ const imported = (school: School.Id) =>
         ),
       ),
   });
+
+/** The fixture's exit, as the school instructed it. */
+const recordExit = Effect.fn("SchoolExitTest.recordExit")(function* (school: School.Id) {
+  return yield* SchoolExit.record(school, {
+    choice: "delete",
+    instructedOn: yield* decodeDay(instructedOn),
+    endsOn: yield* decodeDay(endsOn),
+    earlier: false,
+    by: "hauke",
+  });
+});
+
+/**
+ * A sign-up under way at the school when its exit is recorded: the account with its address not
+ * yet confirmed, and the reservation's token. The fixture's exit is taken back and recorded again.
+ */
+const inFlight = Effect.fn("SchoolExitTest.inFlight")(function* (school: School.Id, id: string) {
+  yield* SchoolExit.cancel(school);
+  const code = yield* AccessCodes.mint({ school, kind: "student", maxUses: 30 });
+  const { token } = yield* AccessCodes.reserve(code.code);
+  yield* SchoolTesting.signUp(id, token);
+  yield* recordExit(school);
+
+  return token;
+});
+
+/**
+ * The account's address confirmed after `AccessCodes.admitConfirmed`, as `Auth`'s `prove` does, on
+ * a device that carries the reservation `token`, or none.
+ */
+const confirmed = (id: string, token: Option.Option<string>) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    Effect.tap(
+      AccessCodes.admitConfirmed(id, token),
+      () => sql`update auth_user set "emailVerified" = true where id = ${id}`,
+    ),
+  );
 
 /**
  * A school with its exit recorded, and `other`, which stays. Lena reads only the school, Tom both;
@@ -425,13 +608,7 @@ const leaving = Effect.fn("SchoolExitTest.leaving")(function* (tag: string, with
     null,
   );
 
-  yield* SchoolExit.record(school, {
-    choice: "delete",
-    instructedOn: yield* decodeDay(instructedOn),
-    endsOn: yield* decodeDay(endsOn),
-    earlier: false,
-    by: "hauke",
-  });
+  yield* recordExit(school);
 
   return { school, other, lena, tom, notebook, kept, course: courseId, session, client };
 });
@@ -443,7 +620,8 @@ const remove = (school: string, ...more: ReadonlyArray<string>) =>
 
 /**
  * Where rows still name the school, by table: every table with a `school_id` column but
- * `school_exit`, and spaces by id or parent. `read` names the tables it read.
+ * `school_exit`, `account_handover` and `instructed_deletion`, which outlive it, and spaces by id or
+ * parent. `read` names the tables it read.
  */
 const naming = (school: string) =>
   Effect.gen(function* () {
@@ -452,7 +630,7 @@ const naming = (school: string) =>
     const tables = yield* sql<{ readonly name: string }>`
       select table_name as name from information_schema.columns
       where table_schema = current_schema() and column_name = 'school_id'
-        and table_name <> 'school_exit'
+        and table_name not in ('school_exit', 'account_handover', 'instructed_deletion')
       order by table_name
     `;
 
@@ -595,9 +773,12 @@ const nowhere = Layer.succeed(Gitea.Service)(
   Gitea.Service.of({ commit: () => Effect.die("An ended school's export committed") }),
 );
 
-// On the live clock, which `on` moves to the day: a `TestClock` that far ahead hangs the database.
+// On the live clock from the invented school's morning, which `on` moves to the day: a `TestClock`
+// that far ahead hangs the database.
 describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL 18", () => {
-  layer(engine.pipe(Layer.provideMerge(TestConsole.layer)), { excludeTestServices: true })((it) => {
+  layer(engine.pipe(Layer.provideMerge(TestConsole.layer), Layer.merge(ImportTesting.clock)), {
+    excludeTestServices: true,
+  })((it) => {
     it.effect(
       "deletes the school on its day: a one-school account goes, a kept one leaves it, and nothing names it but its record",
       () =>
@@ -605,6 +786,18 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
           const sql = yield* SqlClient.SqlClient;
           const fixture = yield* leaving("day", true);
           const { school, other, tom, notebook, kept, course, session, client } = fixture;
+
+          // A hand-over of its account data, and a deletion on its instruction, whose records
+          // outlive the school.
+          yield* sql`
+            insert into account_handover (school_id, at, by, sha256)
+            values (${school}, now(), 'hauke', 'a hash')
+          `;
+
+          yield* sql`
+            insert into instructed_deletion (instruction, school_id, by)
+            values ('IGS 2026-11-20 Az. 9', ${school}, 'hauke')
+          `;
 
           const heard = yield* Sessions.listen;
           const ended = yield* heard.pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
@@ -641,6 +834,8 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
             removed: pulled.removed,
             commands: yield* commandsOf(client),
             planned: Option.map(exit, (it) => Option.getOrUndefined(it.planned)),
+            handedOver: yield* sql`select by from account_handover where school_id = ${school}`,
+            instructed: yield* sql`select by from instructed_deletion where school_id = ${school}`,
           }).toEqual({
             dryRun: "SchoolCommand.NotConfirmed",
             notStarted: Option.some(null),
@@ -676,6 +871,8 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
               corpusExports: 0,
               commands: 2,
             }),
+            handedOver: [{ by: "hauke" }],
+            instructed: [{ by: "hauke" }],
           });
 
           expect(yield* after(fixture)).toEqual(afterExpected(fixture));
@@ -693,23 +890,176 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
 
           const letter = yield* printed("exit", "show", "--school", school);
 
+          // The school's name, days and counts come from the database; `SchoolExit.letter`'s own
+          // test holds the whole text.
           expect(String(letter).split("\n")).toEqual(
             expect.arrayContaining([
-              `Löschbestätigung für ${school}`,
-              "Auftragsverarbeitungsvertrag: unterzeichnet am 2026-10-01",
-              `Weisung der Schule vom ${instructedOn}: Löschung`,
-              `Löschtag laut Weisung: ${endsOn}`,
+              "An: Erfundene Schule, <Anschrift der Schule>",
+              "Vertrag zur Auftragsverarbeitung: unterzeichnet am 01.10.2026",
+              "Weisung der Schule vom 02.11.2026: Löschung",
+              "Löschtag laut Weisung: 02.12.2026",
               "- 1 Konto ohne weitere Schule, mit Anmeldedaten, Schlüsseln, Geräten und Notizbüchern",
-              "- Zugang, Mitgliedschaften und Notizbuch an dieser Schule bei 1 Konto, das an einer anderen Schule bleibt",
+              "- bei 1 Konto, das an einer anderen Schule bleibt: Zugang, Mitgliedschaften und Notizbuch an dieser Schule",
+              "- 2 Notizbücher mit 2 Datensätzen, darunter die Ende-zu-Ende-verschlüsselten Einträge und ihre Schlüssel",
               "- 1 Zugangscode samt Reservierungen",
-              "- bei bis zu 2 Protokolleinträgen bleibender Konten die lesbaren Argumente, etwa die Kurswahl",
-              "- Traces bis 2026-12-09",
-              "- Logs bis 2026-12-12, mit Kennungen und Zahlen, ohne Inhalte",
-              "- Sicherungen bis 2027-01-06",
-              "- dieser Nachweis, mit Daten und Zahlen und ohne Daten über Schülerinnen und Schüler, bis 2032-12-31",
+              "Außerdem haben wir in mindestens 2 Protokolleinträgen von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.",
+              "- technische Abläufe (Traces), bis 10.12.2026",
+              "Danach haben wir geprüft, dass keine Tabelle und kein Datenbereich die Schule noch nennt, außer diesem Nachweis, den Aufzeichnungen über die Herausgabe und den Nachweisen über Löschungen einzelner Konten auf Weisung der Schule, und dass kein Protokolleintrag noch lesbare Angaben zu ihren Bereichen enthält.",
+              "- dieser Nachweis und die Aufzeichnungen über die Herausgabe (Zeitpunkt, Prüfsumme, Weisung), ohne Daten über Schülerinnen und Schüler, bis 31.12.2032",
+              instructedLine,
             ]),
           );
         }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "a sign-up under way when the exit was recorded goes with the school, confirmed after it or not, and the letter counts it",
+      () =>
+        Effect.gen(function* () {
+          const fixture = yield* leaving("in-flight", false);
+          const ida = yield* inFlight(fixture.school, "ida-in-flight");
+          yield* inFlight(fixture.school, "ben-in-flight");
+          yield* inFlight(fixture.school, "eva-in-flight");
+          yield* inFlight(fixture.school, "mia-in-flight");
+
+          // Mia signed up at the other school too, and confirms with its code.
+          const elsewhere = yield* AccessCodes.mint({
+            school: fixture.other,
+            kind: "student",
+            maxUses: 30,
+          });
+
+          const mia = (yield* AccessCodes.reserve(elsewhere.code)).token;
+          yield* SchoolTesting.signUp("mia-in-flight", mia);
+
+          // Zoe's passkey took a use before the record, and her admission never came.
+          yield* SchoolExit.cancel(fixture.school);
+
+          const passkey = yield* AccessCodes.mint({
+            school: fixture.school,
+            kind: "student",
+            maxUses: 1,
+          });
+
+          const zoe = (yield* AccessCodes.reserve(passkey.code)).token;
+          yield* AccessCodes.takeUse(zoe);
+          yield* SchoolTesting.account("zoe-in-flight");
+          yield* AccessCodes.claim(zoe, "zoe-in-flight");
+          yield* recordExit(fixture.school);
+
+          // Ida and Ben confirm their addresses after the record, so no school admits them. Ben's
+          // device lost its reservation. Eva never confirms.
+          const admitted = [
+            yield* confirmed("ida-in-flight", Option.some(ida)),
+            yield* confirmed("ben-in-flight", Option.none()),
+            Option.isSome(yield* confirmed("mia-in-flight", Option.some(mia))),
+          ];
+
+          const deleted = yield* remove(fixture.school, "--confirm").pipe(on(endsOn));
+          const letter = yield* printed("exit", "show", "--school", fixture.school);
+          const exit = yield* SchoolExit.recordOf(fixture.school);
+
+          expect({
+            admitted,
+            deleted,
+            ida: yield* accountExists("ida-in-flight"),
+            ben: yield* accountExists("ben-in-flight"),
+            eva: yield* accountExists("eva-in-flight"),
+            zoe: yield* accountExists("zoe-in-flight"),
+            mia: yield* SchoolTesting.memberships("mia-in-flight"),
+            accounts: Option.flatMap(exit, (it) =>
+              Option.map(it.planned, (counts) => counts.accounts),
+            ),
+            letter: String(letter)
+              .split("\n")
+              .filter((line) =>
+                ["ohne weitere Schule", "Nachweis"].some((it) => line.includes(it)),
+              ),
+            after: yield* after(fixture),
+          }).toEqual({
+            admitted: [Option.none(), Option.none(), true],
+            deleted: "ok",
+            ida: false,
+            ben: false,
+            eva: false,
+            zoe: false,
+            // The other school keeps her, and her sign-up here went with the codes.
+            mia: [expect.stringMatching(/^notebook /), `school ${fixture.other} reader`],
+            // Lena, Ida, Ben, Eva and Zoe.
+            accounts: Option.some(5),
+            // No run of the accounts export, so the letter names no record of one.
+            letter: [
+              "- 5 Konten ohne weitere Schule, mit Anmeldedaten, Schlüsseln, Geräten und Notizbüchern",
+              "Danach haben wir geprüft, dass keine Tabelle und kein Datenbereich die Schule noch nennt, außer diesem Nachweis, und dass kein Protokolleintrag noch lesbare Angaben zu ihren Bereichen enthält.",
+              "- dieser Nachweis, mit Daten und Zahlen, ohne Daten über Schülerinnen und Schüler, bis 31.12.2032",
+            ],
+            after: afterExpected(fixture),
+          });
+        }),
+    );
+
+    it.effect(
+      "a cancel admits a sign-up confirmed after the record with its reservation and a use of its code, and leaves one confirmed without it, unconfirmed or admitted elsewhere as it was",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const fixture = yield* leaving("cancel-admits", false);
+          const ida = yield* inFlight(fixture.school, "ida-cancel-admits");
+          yield* inFlight(fixture.school, "ben-cancel-admits");
+          yield* inFlight(fixture.school, "eva-cancel-admits");
+          const mia = yield* inFlight(fixture.school, "mia-cancel-admits");
+
+          // Ida's device carries her reservation. Ben confirms on a device without it, so even with
+          // no exit he would get no school. Eva never confirms. Mia confirms with hers, then the
+          // other school admits her.
+          const refused = [
+            yield* confirmed("ida-cancel-admits", Option.some(ida)),
+            yield* confirmed("ben-cancel-admits", Option.none()),
+            yield* confirmed("mia-cancel-admits", Option.some(mia)),
+          ];
+
+          yield* Access.admit("mia-cancel-admits", fixture.other, Option.none());
+
+          const signUps = (account: string) =>
+            Effect.map(
+              sql<{ readonly count: number }>`
+                select count(*)::int as count from access_sign_up where account_id = ${account}
+              `,
+              ([row]) => row?.count,
+            );
+
+          const cancelled = yield* SchoolExit.cancel(fixture.school);
+
+          expect({
+            refused,
+            cancelled,
+            ida: yield* SchoolTesting.memberships("ida-cancel-admits"),
+            idaSignUps: yield* signUps("ida-cancel-admits"),
+            ben: yield* SchoolTesting.memberships("ben-cancel-admits"),
+            benSignUps: yield* signUps("ben-cancel-admits"),
+            eva: yield* SchoolTesting.memberships("eva-cancel-admits"),
+            evaSignUps: yield* signUps("eva-cancel-admits"),
+            mia: yield* SchoolTesting.memberships("mia-cancel-admits"),
+            // Nothing left that could admit her here later.
+            marked: yield* sql`select id from access_reservation where pending_account is not null`,
+            // The fixture's code, Ida's, Ben's, Eva's and Mia's.
+            uses: yield* sql`
+              select uses from access_code where school_id = ${fixture.school} order by uses
+            `,
+          }).toEqual({
+            refused: [Option.none(), Option.none(), Option.none()],
+            cancelled: true,
+            ida: [expect.stringMatching(/^notebook /), `school ${fixture.school} reader`],
+            idaSignUps: 0,
+            ben: [],
+            benSignUps: 1,
+            eva: [],
+            evaSignUps: 1,
+            mia: [expect.stringMatching(/^notebook /), `school ${fixture.other} reader`],
+            marked: [],
+            uses: [{ uses: 0 }, { uses: 0 }, { uses: 0 }, { uses: 0 }, { uses: 1 }],
+          });
+        }),
     );
 
     it.effect(
@@ -883,6 +1233,50 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
         }),
     );
 
+    // `sign-up-locks.md`: a confirmation holds the school shared, then the account, then its
+    // reservations; the deletion holds the school alone in step 1 and the account in step 2. So
+    // whichever comes first finishes, and the account is gone either way.
+    it.effect.each([
+      { first: "the deletion", tag: "in-flight-locks-1" },
+      { first: "the confirmation", tag: "in-flight-locks-2" },
+    ])(
+      "the deletion and the confirmation of a sign-up under way, $first first, both finish",
+      ({ first, tag }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const fixture = yield* leaving(tag, false);
+          const ida = `ida-${tag}`;
+          const token = yield* inFlight(fixture.school, ida);
+          const deletion = remove(fixture.school, "--confirm").pipe(on(endsOn));
+
+          const confirmation = Effect.map(
+            AccessCodes.admitConfirmed(ida, Option.some(token)),
+            Option.isSome,
+          );
+
+          const reservation = sql`
+            select 1 from access_reservation
+            where id in (select reservation_id from access_sign_up where account_id = ${ida})
+            for update
+          `;
+
+          const [deleted, admitted] =
+            first === "the deletion"
+              ? yield* DatabaseTesting.behind(reservation, deletion, confirmation)
+              : yield* Effect.map(
+                  DatabaseTesting.behind(reservation, confirmation, deletion),
+                  ([confirmed, removed]) => [removed, confirmed] as const,
+                );
+
+          expect({
+            deleted: DatabaseTesting.settled(deleted),
+            admitted: DatabaseTesting.settled(admitted),
+            ida: yield* accountExists(ida),
+            named: (yield* naming(fixture.school)).left,
+          }).toEqual({ deleted: "ok", admitted: false, ida: false, named: {} });
+        }),
+    );
+
     it.effect(
       "a kept account's queued Kurswahl, sent after it left and after the deletion, keeps no arguments, and the deletion finishes",
       () =>
@@ -934,4 +1328,197 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
       }),
     );
   });
+});
+
+/** An instant as the database hands it back. */
+const instant = (iso: string) => DateTime.toDateUtc(DateTime.makeUnsafe(iso));
+
+/** An exit whose deletion has finished, with `each` in every count. */
+const finished = (each: number, more: Partial<SchoolExit.Exit>): SchoolExit.Exit => ({
+  schoolName: "IGS Lilienthal",
+  choice: "delete",
+  avvSignedOn: "2026-09-01",
+  instructedOn: "2026-12-10",
+  endsOn: "2026-12-11",
+  recordedBy: "hauke",
+  recordedAt: instant("2026-12-10T09:00:00Z"),
+  exportedAt: null,
+  exportSha256: null,
+  deletingSince: instant("2026-12-12T02:14:56Z"),
+  planned: Option.some({
+    accounts: each,
+    keptAccounts: each,
+    notebooks: each,
+    notebookRows: each,
+    courses: each,
+    schoolRows: each,
+    codes: each,
+    reads: each,
+    importRuns: each,
+    corpusExports: each,
+    commands: each,
+  }),
+  deletedAt: instant("2026-12-12T02:14:56.105Z"),
+  deletedBy: "hauke",
+  ...more,
+});
+
+/** A school with neither records of an accounts hand-over nor of deletions on its instruction. */
+const none = { handedOver: false, instructed: false };
+
+/** The line legal approved on 12.12. for a school that instructed deletions of single accounts. */
+const instructedLine =
+  "- die Nachweise über Löschungen einzelner Konten auf Weisung der Schule (Aktenzeichen der Weisung, Zeitpunkt), ohne Kennung des Kontos, jeweils bis zum Ende des sechsten Jahres nach der Löschung";
+
+// The Urbs legal thread's text of 12.12., filled in; only the counts' forms differ between them.
+describe("SchoolExit.letter", () => {
+  it.effect(
+    "names the records of deletions on the school's instruction without an accounts hand-over",
+    () =>
+      Effect.gen(function* () {
+        const lines = Option.map(
+          yield* SchoolExit.letter(finished(1, {}), { handedOver: false, instructed: true }),
+          (text) =>
+            text
+              .split("\n")
+              .filter(
+                (line) => line.includes("Weisung der Schule,") || line.includes("einzelner Konten"),
+              ),
+        );
+
+        expect(lines).toEqual(
+          Option.some([
+            "Danach haben wir geprüft, dass keine Tabelle und kein Datenbereich die Schule noch nennt, außer diesem Nachweis und den Nachweisen über Löschungen einzelner Konten auf Weisung der Schule, und dass kein Protokolleintrag noch lesbare Angaben zu ihren Bereichen enthält.",
+            instructedLine,
+          ]),
+        );
+      }),
+  );
+
+  it.effect("is legal's letter, for a deletion only and every count's form for more than one", () =>
+    Effect.gen(function* () {
+      expect(yield* SchoolExit.letter(finished(2, {}), none)).toEqual(
+        Option.some(
+          [
+            "Urbs UG (haftungsbeschränkt), Stellinger Chaussee 19, 22529 Hamburg",
+            "",
+            "An: IGS Lilienthal, <Anschrift der Schule>",
+            "<Ort>, den <Datum des Schreibens>",
+            "",
+            "Löschbestätigung nach Ziffer 9 des Vertrags zur Auftragsverarbeitung",
+            "",
+            "Vertrag zur Auftragsverarbeitung: unterzeichnet am 01.09.2026",
+            "Weisung der Schule vom 10.12.2026: Löschung",
+            "Löschtag laut Weisung: 11.12.2026",
+            "Gelöscht am 12.12.2026 um 03:14 Uhr",
+            "",
+            "Wir haben alle Daten gelöscht, die wir im Auftrag der Schule verarbeitet haben, mit den unten genannten Ausnahmen. Bei Beginn der Löschung waren das:",
+            "- 2 Konten ohne weitere Schule, mit Anmeldedaten, Schlüsseln, Geräten und Notizbüchern",
+            "- bei 2 Konten, die an einer anderen Schule bleiben: Zugang, Mitgliedschaften und Notizbuch an dieser Schule",
+            "- 2 Notizbücher mit 2 Datensätzen, darunter die Ende-zu-Ende-verschlüsselten Einträge und ihre Schlüssel",
+            "- 2 Datensätze der Schuldaten, in 2 Kursen",
+            "- 2 Zugangscodes samt Reservierungen",
+            "- 2 gespeicherte Abrufe aus WebUntis, 2 Importläufe und die Aufzeichnungen über 2 Exporte des Imports",
+            "- der Eintrag zum Vertrag zur Auftragsverarbeitung",
+            "Außerdem haben wir in mindestens 2 Protokolleinträgen von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.",
+            "",
+            "Danach haben wir geprüft, dass keine Tabelle und kein Datenbereich die Schule noch nennt, außer diesem Nachweis, und dass kein Protokolleintrag noch lesbare Angaben zu ihren Bereichen enthält.",
+            "",
+            "Was danach noch besteht, und bis wann:",
+            "- technische Abläufe (Traces), bis 20.12.2026",
+            "- Protokolle mit Kennungen und Zahlen, ohne Inhalte, bis 22.12.2026",
+            "- Protokolleinträge von Konten, die an einer anderen Schule bleiben, mit Kennungen, Größen und Prüfsummen, ohne lesbare Angaben, bis spätestens 12.03.2027",
+            "- Datensicherungen, bis 16.01.2027. Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut.",
+            "- Protokolle unseres E-Mail-Dienstleisters über frühere E-Mails an Konten, nach dessen Aufbewahrungsfrist",
+            "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte, die bei der Löschung noch angemeldet sind, entfernen sie, wenn sie sich innerhalb von 13 Monaten wieder verbinden. Die übrigen Kopien sind nicht in unserem Besitz.",
+            "- dieser Nachweis, mit Daten und Zahlen, ohne Daten über Schülerinnen und Schüler, bis 31.12.2032",
+            "",
+            "Hauke Schnau, Geschäftsführer",
+          ].join("\n"),
+        ),
+      );
+    }),
+  );
+
+  it.effect(
+    "takes each count's form for one, names the return, its archive, the accounts hand-over's records and those of deletions on the school's instruction, and dates in German summer time",
+    () =>
+      Effect.gen(function* () {
+        const exit = finished(1, {
+          choice: "return",
+          instructedOn: "2027-06-15",
+          endsOn: "2027-07-31",
+          exportedAt: instant("2027-07-30T21:30:00Z"),
+          exportSha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+          deletedAt: instant("2027-07-31T22:30:00Z"),
+        });
+
+        expect(yield* SchoolExit.letter(exit, { handedOver: true, instructed: true })).toEqual(
+          Option.some(
+            [
+              "Urbs UG (haftungsbeschränkt), Stellinger Chaussee 19, 22529 Hamburg",
+              "",
+              "An: IGS Lilienthal, <Anschrift der Schule>",
+              "<Ort>, den <Datum des Schreibens>",
+              "",
+              "Löschbestätigung nach Ziffer 9 des Vertrags zur Auftragsverarbeitung",
+              "",
+              "Vertrag zur Auftragsverarbeitung: unterzeichnet am 01.09.2026",
+              "Weisung der Schule vom 15.06.2027: Herausgabe der Schuldaten und Löschung",
+              "Löschtag laut Weisung: 31.07.2027",
+              "Gelöscht am 01.08.2027 um 00:30 Uhr",
+              "",
+              "Vorher herausgegeben: Archiv vom 30.07.2027, Prüfsumme (SHA-256) 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+              "",
+              "Wir haben alle Daten gelöscht, die wir im Auftrag der Schule verarbeitet haben, mit den unten genannten Ausnahmen. Bei Beginn der Löschung waren das:",
+              "- 1 Konto ohne weitere Schule, mit Anmeldedaten, Schlüsseln, Geräten und Notizbüchern",
+              "- bei 1 Konto, das an einer anderen Schule bleibt: Zugang, Mitgliedschaften und Notizbuch an dieser Schule",
+              "- 1 Notizbuch mit 1 Datensatz, darunter die Ende-zu-Ende-verschlüsselten Einträge und ihre Schlüssel",
+              "- 1 Datensatz der Schuldaten, in 1 Kurs",
+              "- 1 Zugangscode samt Reservierungen",
+              "- 1 gespeicherter Abruf aus WebUntis, 1 Importlauf und die Aufzeichnungen über 1 Export des Imports",
+              "- der Eintrag zum Vertrag zur Auftragsverarbeitung",
+              "Außerdem haben wir in mindestens 1 Protokolleintrag von Konten, die an einer anderen Schule bleiben, die lesbaren Angaben geleert, etwa die Kurswahl.",
+              "",
+              "Danach haben wir geprüft, dass keine Tabelle und kein Datenbereich die Schule noch nennt, außer diesem Nachweis, den Aufzeichnungen über die Herausgabe und den Nachweisen über Löschungen einzelner Konten auf Weisung der Schule, und dass kein Protokolleintrag noch lesbare Angaben zu ihren Bereichen enthält.",
+              "",
+              "Was danach noch besteht, und bis wann:",
+              "- technische Abläufe (Traces), bis 09.08.2027",
+              "- Protokolle mit Kennungen und Zahlen, ohne Inhalte, bis 11.08.2027",
+              "- Protokolleinträge von Konten, die an einer anderen Schule bleiben, mit Kennungen, Größen und Prüfsummen, ohne lesbare Angaben, bis spätestens 30.10.2027",
+              "- Datensicherungen, bis 05.09.2027. Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut.",
+              "- Protokolle unseres E-Mail-Dienstleisters über frühere E-Mails an Konten, nach dessen Aufbewahrungsfrist",
+              "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte, die bei der Löschung noch angemeldet sind, entfernen sie, wenn sie sich innerhalb von 13 Monaten wieder verbinden. Die übrigen Kopien sind nicht in unserem Besitz.",
+              "- dieser Nachweis und die Aufzeichnungen über die Herausgabe (Zeitpunkt, Prüfsumme, Weisung), ohne Daten über Schülerinnen und Schüler, bis 31.12.2033",
+              instructedLine,
+              "",
+              "Hauke Schnau, Geschäftsführer",
+            ].join("\n"),
+          ),
+        );
+      }),
+  );
+
+  it.effect(
+    "leaves the name to fill in when the record lacks it, and writes none before the deletion has finished or without an AVV",
+    () =>
+      Effect.gen(function* () {
+        const addressee = Option.map(
+          yield* SchoolExit.letter(finished(0, { schoolName: null }), none),
+          (text) => text.split("\n")[2],
+        );
+
+        const all = { handedOver: true, instructed: true };
+
+        expect({
+          addressee,
+          underWay: yield* SchoolExit.letter(finished(1, { deletedAt: null }), all),
+          withoutAvv: yield* SchoolExit.letter(finished(1, { avvSignedOn: null }), all),
+        }).toEqual({
+          addressee: Option.some("An: <Name der Schule>, <Anschrift der Schule>"),
+          underWay: Option.none(),
+          withoutAvv: Option.none(),
+        });
+      }),
+  );
 });

@@ -65,7 +65,10 @@ describe.skipIf(Postgres18.socket === null)("CardLogins on PostgreSQL 18", () =>
           yield* Deferred.succeed(go, undefined);
 
           const signedIn = yield* Fiber.join(finder);
-          const ended = yield* Fiber.join(replacing);
+
+          const ended = Option.map(yield* Fiber.join(replacing), (each) =>
+            each.map(({ id }) => id),
+          );
 
           const sessions = yield* sql<{ readonly id: string }>`
           select id from auth_session where "userId" = 'noa' order by id

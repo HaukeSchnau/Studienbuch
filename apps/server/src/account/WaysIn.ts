@@ -1,8 +1,8 @@
 /**
- * "Geräte und Schlüssel" on the server: every way into an account, and removing some of them with
- * the renewal of the root key in one transaction (ADR 0043). Only a removal that renews deletes a
- * passkey or the card, so a sign-in without the key can't strip the account of its ways back to the
- * notebook, and the renewal seals to exactly the list the student confirmed.
+ * "Geräte und Schlüssel" on the server: every way into an account, and removing some or none of
+ * them with the renewal of the root key in one transaction (ADR 0043, 0048). Only a removal that
+ * renews deletes a passkey or the card, so a sign-in without the key can't strip the account of
+ * its ways back to the notebook, and the renewal seals to exactly the list the student confirmed.
  */
 import { Devices } from "@stu/api/Devices";
 import { Keys } from "@stu/api/Keys";
@@ -21,14 +21,21 @@ import { FreshSignIn } from "../auth/FreshSignIn.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { KeyStore } from "../keys/KeyStore.ts";
 import { Receipts } from "../keys/Receipts.ts";
+import { AccountLock } from "./AccountLock.ts";
 import { Deletion } from "./Deletion.ts";
 
 export * as WaysIn from "./WaysIn.ts";
 
 const dateTime = (date: Date | null) => (date === null ? null : DateTime.fromDateUnsafe(date));
 
-/** The account's sessions that haven't expired, the oldest sign-in first, with `current` marked. */
-export const devices = Effect.fn("WaysIn.devices")(function* (account: string, current: string) {
+/**
+ * The account's sessions that haven't expired, the oldest sign-in first, with `current` marked. The
+ * console asks without a session.
+ */
+export const devices = Effect.fn("WaysIn.devices")(function* (
+  account: string,
+  current: Option.Option<string>,
+) {
   const sql = yield* SqlClient.SqlClient;
 
   const rows = yield* sql<{
@@ -46,7 +53,7 @@ export const devices = Effect.fn("WaysIn.devices")(function* (account: string, c
       id: row.id,
       signedInAt: DateTime.fromDateUnsafe(row.createdAt),
       renewedAt: DateTime.fromDateUnsafe(row.updatedAt),
-      current: row.id === current,
+      current: Option.contains(current, row.id),
     }),
   );
 });
@@ -118,7 +125,10 @@ const cardOf = Effect.fn("WaysIn.cardOf")(function* (account: string) {
 });
 
 /** Every way in, and the key state a renewal is built from, read in one snapshot. */
-export const list = Effect.fn("WaysIn.list")(function* (account: string, current: string) {
+export const list = Effect.fn("WaysIn.list")(function* (
+  account: string,
+  current: Option.Option<string>,
+) {
   const sql = yield* SqlClient.SqlClient;
 
   return yield* sql.withTransaction(
@@ -180,10 +190,25 @@ const isLastWayIn = Effect.fn("WaysIn.isLastWayIn")(function* (
 });
 
 /**
+ * The named sessions of the account that live, with their tokens' SHA-256, which a renewal due
+ * keeps. Held, so a sign-out or a passkey sign-in on Better Auth's pool waits for the removal.
+ */
+const held = Effect.fn("WaysIn.held")(function* (account: string, sessions: ReadonlyArray<string>) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql<{ readonly id: string; readonly hash: string }>`
+    select id, encode(sha256(convert_to(token, 'UTF8')), 'hex') as hash from auth_session
+    where "userId" = ${account} and id = any(${sessions}::text[]) and "expiresAt" > now()
+    order by id
+    for update
+  `;
+});
+
+/**
  * Removes ways in for the caller's fresh `session` in one transaction: the account's lock, the
- * removal's deletes, then the renewal (`KeyStore.renew`), so a refused renewal rolls all back.
- * Answers the sessions that ended, which the caller tells the resolver after the commit, and the
- * renewal as the server keeps it.
+ * removal's deletes, then the renewal (`KeyStore.renew`), so a refused renewal rolls all back. With
+ * a rotation it may name nothing, and then only renews. Answers the sessions that ended, which the
+ * caller tells the resolver after the commit, and the renewal as the server keeps it.
  */
 export const remove = Effect.fn("WaysIn.remove")(function* (
   account: string,
@@ -195,11 +220,12 @@ export const remove = Effect.fn("WaysIn.remove")(function* (
   const chosen = [...new Set(removal.passkeys)];
 
   // A device leaves by signing out, which asks about its unsent changes first. Only a device that
-  // holds the key, and so renews in the same call, removes a way back to the notebook.
+  // holds the key, and so renews in the same call, removes a way back to the notebook, or nothing:
+  // one that rejoined the account's chain renews once the student kept every way in (ADR 0048).
   if (
     sessions.includes(session) ||
-    (sessions.length === 0 && chosen.length === 0 && !removal.card) ||
-    (Option.isNone(removal.rotation) && (chosen.length > 0 || removal.card))
+    (Option.isNone(removal.rotation) &&
+      (sessions.length === 0 || chosen.length > 0 || removal.card))
   ) {
     return yield* Keys.Invalid.make({ reason: "removal" });
   }
@@ -215,13 +241,7 @@ export const remove = Effect.fn("WaysIn.remove")(function* (
 
       if (!(yield* FreshSignIn.isFresh(account, session))) return yield* Keys.NotFresh.make();
 
-      // Held, so a sign-out or a passkey sign-in on Better Auth's pool waits for the removal.
-      const live = yield* sql<{ readonly id: string; readonly hash: string }>`
-        select id, encode(sha256(convert_to(token, 'UTF8')), 'hex') as hash from auth_session
-        where "userId" = ${account} and id = any(${sessions}::text[]) and "expiresAt" > now()
-        order by id
-        for update
-      `;
+      const live = yield* held(account, sessions);
 
       const found = yield* sql<{ readonly id: string }>`
         select id from auth_passkey
@@ -288,6 +308,39 @@ export const remove = Effect.fn("WaysIn.remove")(function* (
   );
 });
 
+/**
+ * Removes devices the student named to an operator (`Containment.removeDevices`), as `remove`
+ * removes them without a renewal, but under the account's lock alone: the console has no session.
+ * So it never removes a passkey or the card (ADR 0043), and its renewal due drops the passkey links
+ * of ended sessions, as the console's other containment does (ADR 0047). Answers the ended ids.
+ */
+export const removeDevices = Effect.fn("WaysIn.removeDevices")(function* (
+  account: string,
+  sessions: ReadonlyArray<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const named = [...new Set(sessions)];
+
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* AccountLock.hold(account, "update");
+      const live = yield* held(account, named);
+
+      if (live.length !== named.length) return yield* Api.Gone.make();
+
+      const ended = yield* Deletion.endSessions(account, "deviceRemoved", Option.some(named));
+
+      yield* KeyStore.removed(
+        account,
+        live.map((each) => each.hash),
+        true,
+      );
+
+      return ended;
+    }),
+  );
+});
+
 /** Whether `card` is the statement id of the account's Notfallkarte still. */
 const isCard = Effect.fn("WaysIn.isCard")(function* (account: string, card: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -347,18 +400,23 @@ export const resend = Effect.fn("WaysIn.resend")(function* (
             Option.some(live.map((each) => each.id)),
           );
 
-          yield* sql`delete from auth_passkey where "userId" = ${account} and id = any(${passkeys}::text[])`;
+          // A restore may have taken back the way in the student added before this removal, and
+          // then what it removed stays: signing in, but without the notebook's key.
+          const named = card !== undefined && (yield* isCard(account, card));
+          const goes = !(yield* isLastWayIn(account, passkeys, named));
+          const cardGoes = goes && named;
 
-          const cardGoes =
-            card !== undefined &&
-            (yield* isCard(account, card)) &&
-            !(yield* isLastWayIn(account, [], true));
+          if (goes) {
+            yield* sql`
+              delete from auth_passkey where "userId" = ${account} and id = any(${passkeys}::text[])
+            `;
+          }
 
           if (cardGoes) {
             yield* sql`
-            delete from auth_account
-            where "userId" = ${account} and "providerId" = ${CardLogins.provider}
-          `;
+              delete from auth_account
+              where "userId" = ${account} and "providerId" = ${CardLogins.provider}
+            `;
           }
 
           const lost = yield* KeyStore.replay(account, kept, judged, cardGoes);
@@ -367,9 +425,8 @@ export const resend = Effect.fn("WaysIn.resend")(function* (
         }),
       )
       .pipe(
-        // A box the server can't open with, as after a member joined since: the re-send rolls back.
+        // A box that doesn't verify against its record: the re-send rolls back.
         Effect.catchTags({
-          "Keys.Stale": () => Effect.succeed({ outcome: "stale" } as const),
           "Keys.Invalid": () => Effect.succeed({ outcome: "invalid" } as const),
         }),
       );
@@ -420,7 +477,7 @@ export const handlers = Api.Rpcs.toLayer(
         function* (_, { headers }) {
           const { accountId, sessionId } = yield* caller(headers);
 
-          return yield* list(accountId, sessionId);
+          return yield* list(accountId, Option.some(sessionId));
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),

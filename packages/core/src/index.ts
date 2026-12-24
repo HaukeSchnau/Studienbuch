@@ -4,6 +4,8 @@ export { Inactivity } from "./account/Inactivity.ts";
 
 export { CivilTime } from "./civil-time/CivilTime.ts";
 
+export { DateText } from "./civil-time/DateText.ts";
+
 export { Abitur } from "./grades/Abitur.ts";
 
 export { ExamSubjects } from "./grades/ExamSubjects.ts";
@@ -59,6 +61,8 @@ export { Teacher } from "./school/Teacher.ts";
 export { Term } from "./school/Term.ts";
 
 export { WeekLabel } from "./school/WeekLabel.ts";
+
+export { ExportFormat } from "./registry/ExportFormat.ts";
 
 export { Studienbuch } from "./registry/Studienbuch.ts";
 

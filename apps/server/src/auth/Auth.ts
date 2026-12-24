@@ -2,7 +2,7 @@ import { passkey } from "@better-auth/passkey";
 import { Accounts } from "@stu/api/Accounts";
 import { Keys } from "@stu/api/Keys";
 import { Access } from "@stu/api/Access";
-import { Studienbuch } from "@stu/core";
+import { DateText, School, Studienbuch } from "@stu/core";
 import { Ports, type Spaces, SyncServer, type SyncWriter } from "@stu/sync/server";
 import { System } from "@stu/api/System";
 import { type AuthContext, type BetterAuthOptions, betterAuth } from "better-auth";
@@ -27,9 +27,11 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as RcMap from "effect/RcMap";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
@@ -76,13 +78,19 @@ export type Hasher = Pick<AuthContext["password"], "hash" | "verify">;
 
 type KeyStep = (account: string) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
 
+/** A key step that also hears the SHA-256 of each ended session's token. */
+type EndedStep = (
+  account: string,
+  ended?: ReadonlyArray<string>,
+) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
+
 /**
  * What a change to the account's ways in does to its keys, as `KeyStore` names it. Keys may import
  * auth but not the reverse, so `main.ts` hands them in.
  */
 export interface KeySteps {
-  /** Devices that ended may hold the root key, so a renewal is due. */
-  readonly removed: KeyStep;
+  /** Devices that ended may hold the root key, so a renewal is due, which keeps their token hashes. */
+  readonly removed: EndedStep;
   /** Every passkey of the account went, so its passkey links go too, in the caller's transaction. */
   readonly passkeysDeleted: KeyStep;
 }
@@ -126,11 +134,11 @@ export interface Callbacks {
    */
   readonly proven: (account: string, request: Request | undefined) => Promise<Proven>;
   readonly sessionDeleted: (sessionId: string) => void;
-  /** Ends a new session and rejects when its account is locked (`Lockouts`). */
-  readonly sessionCreated: (session: {
-    readonly userId: string;
-    readonly token: string;
-  }) => Promise<void>;
+  /** Ends a new session and rejects when its account's lock doesn't admit `way` (`Lockouts`). */
+  readonly sessionCreated: (
+    session: { readonly userId: string; readonly token: string },
+    way: Lockouts.Way,
+  ) => Promise<void>;
   /** A new password ended the account's other sessions (`KeySteps.removed`). */
   readonly passwordChanged: (account: string) => Promise<void>;
   /** Whether the request's session belongs to a demo account. */
@@ -175,6 +183,36 @@ const closedRoutes = new Set([
   "/revoke-sessions",
   "/revoke-other-sessions",
 ]);
+
+const decodeAssertion = Schema.decodeUnknownOption(
+  Schema.Struct({ response: Schema.Struct({ id: Schema.String }) }),
+);
+
+/**
+ * How Better Auth made a session, by the endpoint whose context its hook gets (`Lockouts.Way`):
+ * the route Better Auth declared, not the request's spelling. The passkey plugin finds the passkey
+ * by the credential the request names, and makes the session for that passkey's account.
+ */
+const wayOf = (
+  context: { readonly path?: string | undefined; readonly body?: unknown } | null,
+): Lockouts.Way => {
+  switch (context?.path) {
+    case "/sign-in/email":
+      return Lockouts.Way.Password();
+    case Accounts.cardSignInPath:
+      return Lockouts.Way.Card();
+    case "/change-password":
+      return Lockouts.Way.NewPassword();
+    case "/passkey/verify-authentication":
+      return Option.match(decodeAssertion(context?.body), {
+        onNone: () => Lockouts.Way.Other(),
+        onSome: ({ response }) => Lockouts.Way.Passkey({ credentialId: response.id }),
+      });
+    case undefined:
+    default:
+      return Lockouts.Way.Other();
+  }
+};
 
 /** Better Auth's configuration without its database. `AuthTables.test.ts` reads its tables. */
 export const options = (settings: Settings, callbacks: Callbacks) =>
@@ -376,7 +414,7 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
         // sign-in racing the lock either finds it or has its session ended by it.
         create: {
           before: () => Promise.resolve({ data: { ipAddress: null } }),
-          after: (session) => callbacks.sessionCreated(session),
+          after: (session, context) => callbacks.sessionCreated(session, wayOf(context)),
         },
         delete: { after: (session) => Promise.resolve(callbacks.sessionDeleted(session.id)) },
       },
@@ -630,14 +668,23 @@ const addressIn = (request: Request) =>
 
 const decodeAddressJson = Schema.decodeUnknownOption(Schema.fromJsonString(Address));
 
+/** A sign-up's `email`, also one longer than `Accounts.Address` allows, which Better Auth takes. */
+const decodeEmailJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ email: Schema.String })),
+);
+
+/** The content types Better Auth reads as JSON, by better-call's own test. */
+const jsonContentType = /^application\/([a-z0-9.+-]*\+)?json/iu;
+
+// Shaped like Better Auth's own answer to a content type it doesn't read.
+const notJson = () =>
+  Response.json(
+    { code: "UNSUPPORTED_MEDIA_TYPE", message: "A sign-up's body is JSON" },
+    { status: 415 },
+  );
+
 const dateOf = (date: DateTime.Utc) =>
-  DateTime.format(date, {
-    locale: "de-DE",
-    timeZone: "Europe/Berlin",
-    day: "numeric",
-    month: "numeric",
-    year: "numeric",
-  });
+  DateText.dayMonthYear(School.today(undefined, DateTime.toEpochMillis(date)));
 
 /** "am 3.11.2026, am 5.11.2026 und am 7.11.2026" */
 const days = (dates: ReadonlyArray<DateTime.Utc>) => {
@@ -807,6 +854,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
   const mails = Limits.make("1 hour");
   const cooldowns = Limits.make(Duration.seconds(Accounts.resendSeconds));
   const passwords = Limits.make(Limits.clientWindow);
+  const signUpTurns = yield* RcMap.make({ lookup: (_address: string) => Semaphore.make(1) });
 
   // A request within the cooldown mails nothing, so the code already on its way stays the one
   // that works (D90).
@@ -877,6 +925,25 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
     return response;
   });
 
+  // Better Auth looks the address up before it makes the account, so two sign-ups of one address
+  // at once would both find none, and the second would fail on the first's row. So they take
+  // turns, and the second finds the account and answers as for any known address. The turn is
+  // this process's, like the limits, as a database lock would hold a connection the hooks need.
+  const holdingAddress = Effect.fn("Auth.holdingAddress")(function* (request: Request) {
+    // Better Auth reads a form too, whose address would take no turn, and no client sends one.
+    if (!jsonContentType.test(request.headers.get("content-type") ?? "")) return notJson();
+
+    const email = yield* peek(request, decodeEmailJson);
+
+    if (Option.isNone(email)) return yield* answer(request);
+
+    const turn = yield* RcMap.get(signUpTurns, email.value.email.toLowerCase());
+
+    // A client that hangs up interrupts its request, but Better Auth's work goes on, so the turn
+    // lasts until Better Auth answered.
+    return yield* turn.withPermits(1)(Effect.uninterruptible(answer(request)));
+  }, Effect.scoped);
+
   // A school's network shares one client address, so a client gets a ceiling per route, and an
   // email address its caps: a few code mails an hour, and a few wrong passwords.
   const limited = Effect.fn("Auth.limited")(function* (request: Request) {
@@ -902,7 +969,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
 
     if (passwordRoutes.has(route)) return yield* checkingPassword(route, request, now);
 
-    const response = yield* answer(request);
+    const response = yield* route === "/sign-up/email" ? holdingAddress(request) : answer(request);
 
     // Better Auth did the work, so the answer stands even if the count stays spent.
     if (reservedRoutes.has(route) && response.status === 200) {
@@ -1079,13 +1146,17 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
           yield* sql`delete from auth_passkey where "userId" = ${account}`;
           yield* keys.passkeysDeleted(account);
 
-          const ended = yield* sql<{ readonly id: string }>`
-            delete from auth_session where "userId" = ${account} returning id
+          const ended = yield* sql<{ readonly id: string; readonly hash: string }>`
+            delete from auth_session where "userId" = ${account}
+            returning id, encode(sha256(convert_to(token, 'UTF8')), 'hex') as hash
           `;
 
-          yield* keys.removed(account);
+          yield* keys.removed(
+            account,
+            ended.map((each) => each.hash),
+          );
 
-          return Option.some(ended);
+          return Option.some(ended.map(({ id }) => ({ id })));
         }),
       )
       .pipe(Effect.orDie);
@@ -1177,14 +1248,14 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
         PubSub.publishUnsafe(deleted, sessionId);
       },
       // Better Auth's own pool and delete, whose hook tells the resolver (`sessionDeleted`).
-      sessionCreated: ({ userId, token }) =>
-        Lockouts.isLockedOn(pool, userId).then((locked) =>
-          locked
-            ? context.internalAdapter.deleteSession(token).then(() =>
+      sessionCreated: ({ userId, token }, way) =>
+        Lockouts.admitsOn(pool, userId, way).then((admitted) =>
+          admitted
+            ? undefined
+            : context.internalAdapter.deleteSession(token).then(() =>
                 // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
                 Promise.reject(APIError.from("FORBIDDEN", accountLocked)),
-              )
-            : undefined,
+              ),
         ),
       passwordChanged: (account) => run(keys.removed(account)),
       isDemo: demoSession,
@@ -1341,7 +1412,9 @@ export const route = HttpRouter.add("*", `${Accounts.path}/*`, (request) =>
       },
     });
 
-    const web = yield* HttpServerRequest.toWeb(request.modify({ headers }));
+    // A new Request, because on Bun `toWeb` hands back the request `Bun.serve` made, whose headers
+    // `modify` doesn't change.
+    const web = new Request(yield* HttpServerRequest.toWeb(request), { headers });
     const answer = yield* auth.handler(web);
     const token = answer.headers.get("set-auth-token");
 

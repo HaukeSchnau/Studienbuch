@@ -2,10 +2,8 @@
  * When homework is due, in words, relative to today: "Bis morgen", "Bis Freitag", "Überfällig seit
  * Montag", "Erledigt am Dienstag" (m1-screens.md). Overdue follows core's `HomeworkDates.isOverdue`.
  */
-import { HomeworkDates, type CivilTime } from "@stu/core";
+import { type CivilTime, DateText, HomeworkDates } from "@stu/core";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
-
-import { DateText } from "../calendar/DateText.ts";
 
 export * as Due from "./Due.ts";
 

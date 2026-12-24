@@ -18,6 +18,7 @@ import NotesMigrations from "./fixture/migrations/migrations.js";
 import { Notes } from "./fixture/Notes.ts";
 import { NotesDevice } from "./fixture/NotesDevice.ts";
 import { Outbox } from "./Outbox.ts";
+import { SyncClient } from "./SyncClient.ts";
 
 /**
  * What the typed view returns for a row the `Tx` returns: its JSON encoding, so `NaN` reads as the
@@ -240,6 +241,29 @@ it.effect(
     ),
 );
 
+it.effect("a view's row read again unchanged comes back without decoding again", () =>
+  Effect.gen(function* () {
+    const decode = DeviceSchema.decodeView(Notes.Note);
+
+    const row = (id: string, title: string) => ({ space: "nb-lena", id, title, done: null });
+
+    const [mathe, bio] = yield* decode([row("n1", "Mathe"), row("n2", "Bio")]);
+
+    const [again, renamed, added] = yield* decode([
+      row("n1", "Mathe"),
+      row("n2", "Chemie"),
+      row("n3", "Kunst"),
+    ]);
+
+    expect(again).toBe(mathe);
+    expect(renamed).not.toBe(bio);
+    expect([renamed, added]).toEqual([
+      { space: "nb-lena", id: "n2", title: "Chemie" },
+      { space: "nb-lena", id: "n3", title: "Kunst" },
+    ]);
+  }),
+);
+
 it.effect("a database the migrations built before views left them rebuilds nothing", () =>
   Effect.forEach(
     Devices.drivers,
@@ -258,4 +282,116 @@ it.effect("a database the migrations built before views left them rebuilds nothi
       }).pipe(Effect.provide(Devices.client(driver))),
     { concurrency: 1, discard: true },
   ),
+);
+
+it.effect(
+  "a database from before earlier client ids' history keeps what settled for a restore and a renumber",
+  () =>
+    Effect.forEach(
+      Devices.drivers,
+      (driver) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          const before = Object.fromEntries(
+            Object.entries(NotesMigrations.migrations).filter(
+              ([name]) => !name.endsWith("_earlier_commands"),
+            ),
+          );
+
+          // The build before settled two choices under its client id.
+          yield* DeviceDatabase.migrate(before, Notes.schema.tables);
+          yield* Outbox.start("client-1");
+
+          for (const [mutationId, course] of [
+            [1, "ma"],
+            [2, "de"],
+          ] as const) {
+            yield* sql`
+              insert into sync_settled_command (mutation_id, name, version, args, at, mode, settled_at)
+              values (${mutationId}, ${Notes.choose.name}, 1,
+                ${`{"course":"${course}","notebook":"nb-lena","school":"igs"}`}, 0, 'Mutate', 0)
+            `;
+          }
+
+          yield* sql`update sync_meta set last_mutation_id = 2, settled_mutation_id = 2`;
+          yield* DeviceDatabase.migrate(NotesMigrations.migrations, Notes.schema.tables);
+
+          // The server comes back counting one of them, and the outbox takes a new client id.
+          expect(yield* Outbox.restore(1, "epoch-2"), driver).toBe(true);
+          yield* Outbox.renumber("client-2");
+
+          expect(
+            (yield* Outbox.pending).map((command) => command.mutationId),
+            driver,
+          ).toEqual([1]);
+          expect(yield* Outbox.earlier, driver).toEqual(["client-1"]);
+
+          // A later restore of a server that counts none of the old id's commands takes the first,
+          // which can go again under its own id.
+          expect(
+            (yield* Outbox.takeEarlier(new Map([["client-1", 0]]))).map((taken) => [
+              taken.clientId,
+              taken.resumable,
+              taken.commands.map((command) => [command.mutationId, command.args]),
+            ]),
+            driver,
+          ).toEqual([
+            ["client-1", true, [[1, { course: "ma", notebook: "nb-lena", school: "igs" }]]],
+          ]);
+          expect(yield* Outbox.earlier, driver).toEqual([]);
+        }).pipe(Effect.provide(Devices.client(driver))),
+      { concurrency: 1, discard: true },
+    ),
+);
+
+// A phone that takes this build offline must still show the notebook it held.
+it.effect(
+  "a database from before first pulls were told apart counts only a cut first one as arriving",
+  () =>
+    Effect.forEach(
+      Devices.drivers,
+      (driver) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          const before = Object.fromEntries(
+            Object.entries(NotesMigrations.migrations).filter(
+              ([name]) => !name.endsWith("_first_synced"),
+            ),
+          );
+
+          yield* DeviceDatabase.migrate(before, Notes.schema.tables);
+
+          // `whole` was synced, `restoring` waits for a restore's snapshot, and `cut` lost the
+          // connection during its first one.
+          yield* sql`
+          insert into sync_space (id, kind, role, version, synced_at) values
+            ('whole', 'notebook', 'owner', 3, 5), ('restoring', 'notebook', 'owner', null, null),
+            ('cut', 'notebook', 'owner', 1, null)
+        `;
+          yield* sql`
+          insert into base_row (space, tbl, id, version, data) values
+            ('restoring', 'Choice', 'ma', 0, '{}'), ('cut', 'Choice', 'ma', 1, '{}')
+        `;
+          yield* DeviceDatabase.migrate(NotesMigrations.migrations, Notes.schema.tables);
+
+          // The build before, run again after an update rolled back, knows no `first_synced_at`.
+          yield* sql`
+            insert into sync_space (id, kind, role, version, synced_at)
+            values ('rolled-back', 'notebook', 'owner', 2, 7)
+          `;
+
+          expect(
+            (yield* SyncClient.spaces.run()).map((space) => [space.id, space.arriving]),
+            driver,
+          ).toEqual([
+            ["cut", true],
+            ["restoring", false],
+            ["rolled-back", false],
+            ["whole", false],
+          ]);
+        }).pipe(Effect.provide(Devices.client(driver))),
+      { concurrency: 1, discard: true },
+    ),
 );

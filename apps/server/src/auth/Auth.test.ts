@@ -1,4 +1,4 @@
-import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { HttpServerTesting } from "../infra/http/HttpServerTesting.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, layer } from "@effect/vitest";
 import { Access } from "@stu/api/Access";
@@ -30,6 +30,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeURL from "node:url";
 import { AccountLock } from "../account/AccountLock.ts";
+import { Containment } from "../account/Containment.ts";
 import { Deletion } from "../account/Deletion.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { Database } from "../infra/database/Database.ts";
@@ -108,6 +109,33 @@ const admissionsFail = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     ),
   );
 
+/** The address whose new account `slowAccounts` makes slowly. */
+const slowAddress = "lena.langsam@example.org";
+
+/** Runs `effect` while Better Auth takes a second to insert an account for `slowAddress`. */
+const slowAccounts = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    Effect.acquireUseRelease(
+      Effect.orDie(
+        Effect.andThen(
+          sql.unsafe(`
+            create function account_slow() returns trigger language plpgsql
+            as $$ begin
+              if new.email = '${slowAddress}' then perform pg_sleep(1); end if;
+              return new;
+            end $$
+          `),
+          sql`
+            create trigger account_slow before insert on auth_user
+            for each row execute function account_slow()
+          `,
+        ),
+      ),
+      () => effect,
+      () => Effect.orDie(sql`drop function account_slow() cascade`),
+    ),
+  );
+
 const school = School.Id.make("auth-school");
 
 const schoolCode = "A7H5-0000-0000-0001";
@@ -156,7 +184,7 @@ const server = (
       };
 
       return HttpRouter.serve(Auth.route, { disableLogger: true, disableListenLog: true }).pipe(
-        Layer.provideMerge(NodeHttpServer.layerTest),
+        Layer.provideMerge(HttpServerTesting.layer),
         Layer.provideMerge(Auth.layer({ ...hashing, keys: KeyStore.authSteps })),
         Layer.provideMerge(watchedMail(afterSend)),
         Layer.provideMerge(Database.layer),
@@ -168,6 +196,8 @@ const server = (
 
 interface CallOptions {
   readonly body?: object;
+  /** Sends `body` as a form, which Better Auth reads too, instead of JSON. */
+  readonly form?: boolean;
   /** The access code reservation a sign-up carries. */
   readonly reservation?: string;
   readonly token?: string;
@@ -213,7 +243,10 @@ const call = Effect.fnUntraced(function* (
   }
 
   if (options.body !== undefined) {
-    request = HttpClientRequest.bodyJsonUnsafe(request, options.body);
+    request =
+      options.form === true
+        ? HttpClientRequest.bodyUrlParams(request, { ...options.body })
+        : HttpClientRequest.bodyJsonUnsafe(request, options.body);
   }
 
   const response = yield* client.execute(request);
@@ -309,6 +342,36 @@ const wrongCode = (code: string) => String((Number(code) + 1) % 1_000_000).padSt
 /** Each answer's status and raw body, which must not tell a known address from another. */
 const outcomes = (answers: ReadonlyArray<{ readonly status: number; readonly text: string }>) =>
   Effect.succeed(answers.map((answer) => `${answer.status} ${answer.text}`));
+
+const decodeSignedUp = Schema.decodeUnknownOption(
+  Schema.Struct({
+    token: Schema.Null,
+    user: Schema.Struct({
+      email: Schema.String,
+      name: Schema.String,
+      image: Schema.Null,
+      emailVerified: Schema.Boolean,
+    }),
+  }),
+);
+
+/**
+ * A sign-up's answer without the account's id and times, in which Better Auth's stand-in for a
+ * known address differs from a new account.
+ */
+const sameForEveryAddress = (answer: { readonly status: number; readonly json: unknown }) => ({
+  status: answer.status,
+  body: decodeSignedUp(answer.json),
+});
+
+/** What `sameForEveryAddress` keeps of the answer to a sign-up of `email`. */
+const signedUp = (email: string) => ({
+  status: 200,
+  body: Option.some({
+    token: null,
+    user: { email, name: "", image: null, emailVerified: false },
+  }),
+});
 
 /** Registers a passkey for the account of a fresh session, as "Passkey anlegen" does. */
 const addPasskey = Effect.fnUntraced(function* (token: string) {
@@ -415,6 +478,42 @@ const accountOf = (token: string | undefined) =>
     Effect.flatMap(Ports.SessionResolver, (resolver) => resolver.resolve(bearer(token ?? ""))),
     Option.map(({ accountId }) => accountId),
   );
+
+/**
+ * Each sign-in's way, status, refusal code and whether its token signs in, in the order `found`
+ * names them.
+ */
+const signIns = (
+  found: Record<
+    string,
+    { readonly status: number; readonly json: unknown; readonly token?: string | undefined }
+  >,
+) =>
+  Effect.forEach(
+    Object.entries(found),
+    ([way, answer]) =>
+      Effect.map(accountOf(answer.token), (signedIn) => [
+        way,
+        answer.status,
+        Option.getOrNull(Option.map(decodeCodeOption(answer.json), ({ code }) => code)),
+        Option.isSome(signedIn),
+      ]),
+    { concurrency: 1 },
+  );
+
+/** A sign-in with the passkey `authenticator` holds, as "Mit Passkey anmelden" makes it. */
+const passkeySignIn = Effect.fnUntraced(function* (
+  authenticator: Effect.Success<typeof VirtualAuthenticator.make>,
+) {
+  const asked = yield* call("GET", "/passkey/generate-authenticate-options");
+
+  return yield* call("POST", "/passkey/verify-authentication", {
+    challenge: asked.challenge,
+    body: {
+      response: yield* authenticator.get(yield* decodeChallenge(asked.json), { verified: true }),
+    },
+  });
+});
 
 /** What the server keeps of an account without an address. */
 const kept = (account: Option.Option<string>) =>
@@ -1075,54 +1174,19 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               reservation: held,
             });
 
-            const ended = yield* Lockouts.lock(account, "incident-1");
-            yield* Lockouts.lock((yield* userOf(waiting))?.id ?? "", "incident-1");
-
-            const passkey = Effect.gen(function* () {
-              const asked = yield* call("GET", "/passkey/generate-authenticate-options");
-
-              return yield* call("POST", "/passkey/verify-authentication", {
-                challenge: asked.challenge,
-                body: {
-                  response: yield* authenticator.get(yield* decodeChallenge(asked.json), {
-                    verified: true,
-                  }),
-                },
-              });
-            });
+            const ended = yield* Containment.lock(account, "incident-1");
+            yield* Containment.lock((yield* userOf(waiting))?.id ?? "", "incident-1");
 
             const waysIn = Effect.all(
               {
                 password: call("POST", "/sign-in/email", { body: { email, password } }),
-                passkey,
+                passkey: passkeySignIn(authenticator),
                 card: call("POST", Accounts.cardSignInPath, { body: { login } }),
               },
               { concurrency: 1 },
             );
 
-            const answers = (
-              found: Record<
-                string,
-                {
-                  readonly status: number;
-                  readonly json: unknown;
-                  readonly token?: string | undefined;
-                }
-              >,
-            ) =>
-              Effect.forEach(
-                Object.entries(found),
-                ([way, answer]) =>
-                  Effect.map(accountOf(answer.token), (signedIn) => [
-                    way,
-                    answer.status,
-                    Option.getOrNull(Option.map(decodeCodeOption(answer.json), ({ code }) => code)),
-                    Option.isSome(signedIn),
-                  ]),
-                { concurrency: 1 },
-              );
-
-            const locked = yield* answers({
+            const locked = yield* signIns({
               ...(yield* waysIn),
               code: yield* call("POST", "/email-otp/verify-email", {
                 body: { email: waiting, otp: yield* codeFor(waiting), password },
@@ -1143,7 +1207,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 sessions,
                 old: yield* accountOf(token),
                 unlocked,
-                again: yield* answers(yield* waysIn),
+                again: yield* signIns(yield* waysIn),
               },
               {
                 ended: 1,
@@ -1161,6 +1225,123 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                   ["passkey", 200, null, true],
                   ["card", 200, null, true],
                 ],
+              },
+            );
+          }),
+      );
+
+      // After a stolen phone, the unlock admits a way only the student holds, so the student's
+      // device signs in and renews the key before the thief's password, passkey or card can.
+      it.effect(
+        "admits only the way an unlock names, and a new password from its session, until a plain unlock",
+        () =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const email = "lena.only@example.org";
+            const token = yield* signUp(email);
+            const account = (yield* userOf(email))?.id ?? "";
+
+            const register = Effect.gen(function* () {
+              const authenticator = yield* VirtualAuthenticator.make;
+              const offered = yield* call("GET", "/passkey/generate-register-options", { token });
+
+              const response = authenticator.create(yield* decodeChallenge(offered.json), {
+                verified: true,
+              });
+
+              yield* call("POST", "/passkey/verify-registration", {
+                token,
+                challenge: offered.challenge,
+                body: { response },
+              });
+
+              const [passkey] = yield* sql<{ readonly id: string }>`
+                select id from auth_passkey where "credentialID" = ${response.id}
+              `;
+
+              return { authenticator, id: passkey?.id ?? "no passkey" };
+            });
+
+            const own = yield* register;
+            const stolen = yield* register;
+            const login = loginOf(8);
+
+            yield* sql`
+              insert into auth_account (id, "accountId", "providerId", "userId")
+              values ('lena-only-card', ${yield* CardLogins.digest(login)}, ${CardLogins.provider}, ${account})
+            `;
+
+            // Another account, signed up and waiting for its code, which would sign it in.
+            const waiting = "tom.only@example.org";
+            const held = yield* reservation;
+
+            yield* call("POST", "/sign-up/email", {
+              body: { email: waiting, password, name: "" },
+              reservation: held,
+            });
+
+            const tom = (yield* userOf(waiting))?.id ?? "";
+            yield* Containment.lock(account, "incident-2");
+            yield* Containment.lock(tom, "incident-2");
+            yield* Lockouts.admitOnly(tom, "password");
+
+            const waysIn = Effect.all(
+              {
+                password: call("POST", "/sign-in/email", { body: { email, password } }),
+                own: passkeySignIn(own.authenticator),
+                stolen: passkeySignIn(stolen.authenticator),
+                card: call("POST", Accounts.cardSignInPath, { body: { login } }),
+              },
+              { concurrency: 1 },
+            );
+
+            const admitting = (only: typeof Lockouts.Only.Type) =>
+              Effect.andThen(Lockouts.admitOnly(account, only), Effect.flatMap(waysIn, signIns));
+
+            const card = yield* admitting("card");
+            const viaCard = yield* call("POST", Accounts.cardSignInPath, { body: { login } });
+
+            const changed = yield* call("POST", "/change-password", {
+              token: viaCard.token ?? "",
+              body: { currentPassword: password, newPassword: password },
+            });
+
+            const onlyPassword = yield* admitting("password");
+            const onlyOwn = yield* admitting(`passkey:${own.id}`);
+
+            const code = yield* signIns({
+              code: yield* call("POST", "/email-otp/verify-email", {
+                body: { email: waiting, otp: yield* codeFor(waiting), password },
+                reservation: held,
+              }),
+            });
+
+            yield* Lockouts.unlock(account);
+
+            const refused = (way: string) => [way, 403, Accounts.locked, false];
+            const admitted = (way: string) => [way, 200, null, true];
+
+            assert.deepStrictEqual(
+              {
+                card,
+                changed: [changed.status, yield* accountOf(changed.token)],
+                onlyPassword,
+                onlyOwn,
+                code,
+                unlocked: yield* signIns(yield* waysIn),
+              },
+              {
+                card: [refused("password"), refused("own"), refused("stolen"), admitted("card")],
+                changed: [200, Option.some(account)],
+                onlyPassword: [
+                  admitted("password"),
+                  refused("own"),
+                  refused("stolen"),
+                  refused("card"),
+                ],
+                onlyOwn: [refused("password"), admitted("own"), refused("stolen"), refused("card")],
+                code: [refused("code")],
+                unlocked: ["password", "own", "stolen", "card"].map(admitted),
               },
             );
           }),
@@ -2490,6 +2671,102 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               },
             );
           }),
+      );
+      it.effect("answers sign-ups of one address at once alike, with one account", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const email = "lena.zweimal@example.org";
+
+          // A student's tabs and retries, each with its own reservation.
+          const tabs = yield* Effect.forEach(Array.from({ length: 6 }), () => reservation, {
+            concurrency: 1,
+          });
+
+          const answers = yield* Effect.forEach(
+            tabs,
+            (held) =>
+              call("POST", "/sign-up/email", {
+                body: { email, password, name: "" },
+                reservation: held,
+              }),
+            { concurrency: "unbounded" },
+          );
+
+          // The address got one code, and the last tab confirms with it.
+          const confirmed = yield* call("POST", "/email-otp/verify-email", {
+            body: { email, otp: yield* codeFor(email), password },
+            reservation: tabs.at(-1),
+          });
+
+          const [users] = yield* sql<{ readonly count: number }>`
+            select count(*)::int as count from auth_user where email = ${email}
+          `;
+
+          assert.deepStrictEqual(
+            {
+              answers: answers.map(sameForEveryAddress),
+              accounts: users?.count,
+              mails: yield* mailCount(email),
+              confirmed: confirmed.status,
+            },
+            { answers: tabs.map(() => signedUp(email)), accounts: 1, mails: 1, confirmed: 200 },
+          );
+        }),
+      );
+      it.effect("answers a retry alike while the sign-up its client gave up on goes on", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const email = slowAddress;
+          const gaveUp = yield* reservation;
+          const retried = yield* reservation;
+
+          const answer = yield* slowAccounts(
+            Effect.gen(function* () {
+              const first = yield* Effect.forkChild(
+                call("POST", "/sign-up/email", {
+                  body: { email, password, name: "" },
+                  reservation: gaveUp,
+                }),
+              );
+
+              // The app gives up while Better Auth makes the account, and the student taps again.
+              yield* sql<{ readonly sleeping: number }>`
+                select count(*)::int as sleeping from pg_stat_activity where wait_event = 'PgSleep'
+              `.pipe(Effect.repeat({ until: ([row]) => row !== undefined && row.sleeping > 0 }));
+              yield* Fiber.interrupt(first);
+
+              return yield* call("POST", "/sign-up/email", {
+                body: { email, password, name: "" },
+                reservation: retried,
+              });
+            }),
+          );
+
+          const [users] = yield* sql<{ readonly count: number }>`
+            select count(*)::int as count from auth_user where email = ${email}
+          `;
+
+          assert.deepStrictEqual(
+            { answer: sameForEveryAddress(answer), accounts: users?.count },
+            { answer: signedUp(email), accounts: 1 },
+          );
+        }),
+      );
+      it.effect("refuses a sign-up sent as a form, which would take no turn", () =>
+        Effect.gen(function* () {
+          const email = "lena.formular@example.org";
+
+          const answer = yield* call("POST", "/sign-up/email", {
+            body: { email, password, name: "" },
+            form: true,
+            reservation: yield* reservation,
+          });
+
+          assert.deepStrictEqual(
+            { status: answer.status, account: yield* userOf(email) },
+            { status: 415, account: undefined },
+          );
+        }),
       );
       it.effect("answers a card sign-up's retry that overlaps it with the account it makes", () =>
         Effect.gen(function* () {

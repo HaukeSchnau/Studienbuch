@@ -11,6 +11,7 @@ import { MemoryKeychain } from "../../infra/keychain/MemoryKeychain.ts";
 import { Layers } from "../../infra/runtime/Layers.ts";
 import { layer as open } from "../../infra/sqlite/database.ts";
 import { AccountState } from "../account/AccountState.ts";
+import { Logging } from "../../infra/telemetry/Logging.ts";
 
 // The SQLite build this device runs: expo-sqlite with SQLCipher on Hermes, the wasm build in its
 // worker in a browser. The conformance cases of packages/sync must end here as in the tests, or a
@@ -25,7 +26,7 @@ const scratch = open({ device: VirtualDevice.current, name: "conformance", memor
 );
 
 /** Every case with its outcome, and how long the replay took. */
-export const replay = Atom.make(Replay.run.pipe(Effect.provide(scratch), Effect.timed));
+export const replay = Logging.runtime.atom(Replay.run.pipe(Effect.provide(scratch), Effect.timed));
 
 const Count = Schema.Tuple([Schema.Struct({ count: Schema.Int })]);
 

@@ -1,0 +1,1 @@
+ALTER TABLE "instructed_deletion" ADD COLUMN "school_id" text;

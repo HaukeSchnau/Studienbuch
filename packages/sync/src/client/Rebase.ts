@@ -5,7 +5,9 @@
  * and returns the tables whose rows it changed, which the caller invalidates after the commit.
  */
 import type { SpaceKey } from "@stu/e2ee";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -49,75 +51,131 @@ export interface Opener {
     space: string,
     data: Schema.Json,
   ) => Effect.Effect<ReadonlyArray<SpaceKey.EpochKey>, SqlError.SqlError, SqlClient.SqlClient>;
-  /** A sealed row's table and JSON, or `None` to park it. */
-  readonly openRow: (
-    space: string,
-    id: string,
-    envelope: Schema.Json,
-    ct: Uint8Array,
-  ) => Effect.Effect<Option.Option<Keyring.Opened>, SqlError.SqlError, SqlClient.SqlClient>;
+  /** Each sealed row's table and JSON, in their order, or `None` to park it. */
+  readonly openRows: (
+    rows: ReadonlyArray<Keyring.Sealed>,
+  ) => Effect.Effect<
+    ReadonlyArray<Option.Option<Keyring.Opened>>,
+    SqlError.SqlError,
+    SqlClient.SqlClient
+  >;
 }
 
-/** Removes the base row of a sealed row, whose table only the device knows. */
-const forgetSealed = Effect.fnUntraced(function* (space: string, id: string) {
-  const sql = yield* SqlClient.SqlClient;
+/** A sealed row at its version. */
+interface Versioned extends Keyring.Sealed {
+  readonly version: number;
+}
 
-  const [old] = yield* sql<{ readonly tbl: string | null }>`
-    delete from sync_sealed_row where space = ${space} and id = ${id} returning tbl
-  `;
-
-  if (old?.tbl === null || old?.tbl === undefined) return Option.none<string>();
-  yield* sql`delete from base_row where space = ${space} and tbl = ${old.tbl} and id = ${id}`;
-
-  return Option.some(old.tbl);
-});
-
-/** Stores a sealed row opened into its base row, or parked as envelope and ciphertext. */
-const placeSealed = Effect.fnUntraced(function* (
-  opener: Opener,
-  row: {
-    readonly space: string;
-    readonly id: string;
-    readonly version: number;
-    readonly envelope: Schema.Json;
-    readonly ct: Uint8Array;
-  },
+/** Removes the base rows of sealed rows, whose tables only the device knows, and returns those. */
+const forgetSealed = Effect.fnUntraced(function* (
+  rows: ReadonlyArray<{ readonly space: string; readonly id: string }>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const opened = yield* opener.openRow(row.space, row.id, row.envelope, row.ct);
 
-  const json = Option.flatMap(opened, (each) =>
-    Result.getSuccess(CanonicalJson.normalize(each.json)),
+  if (rows.length === 0) return [];
+
+  const old = yield* sql<{
+    readonly space: string;
+    readonly id: string;
+    readonly tbl: string | null;
+  }>`
+    delete from sync_sealed_row where (space, id) in (
+      select value ->> '$.space', value ->> '$.id'
+      from json_each(${yield* batch(rows)})
+    )
+    returning space, id, tbl
+  `;
+
+  const placed = old.flatMap(({ space, id, tbl }) => (tbl === null ? [] : [{ space, id, tbl }]));
+
+  if (placed.length > 0) {
+    yield* sql`
+      delete from base_row where (space, tbl, id) in (
+        select value ->> '$.space', value ->> '$.tbl', value ->> '$.id'
+        from json_each(${yield* batch(placed)})
+      )
+    `;
+  }
+
+  return placed.map((row) => row.tbl);
+});
+
+/**
+ * Stores sealed rows: each one that opens into its base row, the others parked as envelope and
+ * ciphertext. Returns the tables of the rows it opened.
+ */
+const placeSealed = Effect.fnUntraced(function* (opener: Opener, rows: ReadonlyArray<Versioned>) {
+  const sql = yield* SqlClient.SqlClient;
+
+  if (rows.length === 0) return [];
+
+  const [placed, unopened] = Arr.partition(
+    Arr.zip(rows, yield* opener.openRows(rows)),
+    ([row, opened]) =>
+      Option.match(
+        Option.flatMap(opened, ({ table, json }) =>
+          Option.map(Result.getSuccess(CanonicalJson.normalize(json)), (data) => ({
+            space: row.space,
+            tbl: table,
+            id: row.id,
+            version: row.version,
+            data,
+          })),
+        ),
+        { onNone: () => Result.fail(row), onSome: Result.succeed },
+      ),
   );
 
-  if (Option.isSome(opened) && Option.isSome(json)) {
-    const table = opened.value.table;
+  if (placed.length > 0) {
+    const json = yield* batch(placed);
 
+    // `where true` keeps SQLite from reading `on conflict` as part of the join.
     yield* sql`
       insert into base_row (space, tbl, id, version, data)
-      values (${row.space}, ${table}, ${row.id}, ${row.version}, ${json.value})
+      select value ->> '$.space', value ->> '$.tbl', value ->> '$.id', value ->> '$.version',
+        value ->> '$.data'
+      from json_each(${json}) where true
       on conflict (space, tbl, id) do update set version = excluded.version, data = excluded.data
     `;
     yield* sql`
       insert into sync_sealed_row (space, id, version, tbl, envelope, ct)
-      values (${row.space}, ${row.id}, ${row.version}, ${table}, null, null)
+      select value ->> '$.space', value ->> '$.id', value ->> '$.version', value ->> '$.tbl',
+        null, null
+      from json_each(${json}) where true
       on conflict (space, id) do update set version = excluded.version, tbl = excluded.tbl,
         envelope = null, ct = null
     `;
-
-    return Option.some(table);
   }
 
-  const envelope = yield* CanonicalJson.encode(row.envelope).pipe(Effect.fromResult, Effect.orDie);
+  if (unopened.length > 0) {
+    // The ciphertext travels as hex, since JSON carries no bytes.
+    const parked = yield* Effect.forEach(
+      unopened,
+      (row) =>
+        Effect.fromResult(CanonicalJson.encode(row.envelope)).pipe(
+          Effect.orDie,
+          Effect.map((envelope) => ({
+            space: row.space,
+            id: row.id,
+            version: row.version,
+            envelope,
+            ct: Hex.encode(row.ct),
+          })),
+        ),
+      { concurrency: 1 },
+    );
 
-  yield* sql`
-    insert into sync_sealed_row (space, id, version, tbl, envelope, ct)
-    values (${row.space}, ${row.id}, ${row.version}, null, ${envelope}, ${row.ct})
-    on conflict (space, id) do update set version = excluded.version, tbl = null,
-      envelope = excluded.envelope, ct = excluded.ct
-  `;
+    yield* sql`
+      insert into sync_sealed_row (space, id, version, tbl, envelope, ct)
+      select value ->> '$.space', value ->> '$.id', value ->> '$.version', null,
+        value ->> '$.envelope', unhex(value ->> '$.ct')
+      from json_each(${yield* batch(parked)}) where true
+      on conflict (space, id) do update set version = excluded.version, tbl = null,
+        envelope = excluded.envelope, ct = excluded.ct
+    `;
+  }
 
-  return Option.none<string>();
+  return placed.map((row) => row.tbl);
 });
 
 const ParkedRow = Schema.Struct({
@@ -155,11 +213,12 @@ export const reopen = Effect.fnUntraced(function* (opener: Opener, space: string
     ),
   );
 
-  for (const row of parked) {
-    const table = yield* placeSealed(opener, { space, ...row, ct: new Uint8Array(row.ct) });
+  const placed = yield* placeSealed(
+    opener,
+    parked.map((row) => ({ space, ...row, ct: new Uint8Array(row.ct) })),
+  );
 
-    if (Option.isSome(table)) tables.add(table.value);
-  }
+  for (const table of placed) tables.add(table);
 
   return tables;
 });
@@ -174,10 +233,10 @@ const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json)
 const unconfirmed = 0;
 
 /**
- * Writes a pull's spaces and patches into the base rows. The device keeps exactly the spaces the
- * response lists, and drops the rows of any other. A patch holds each row once. Key boxes go in
- * before sealed rows, so a row and the key it needs can arrive in one pull. A snapshot over pages
- * replaces the space's rows only with its last page.
+ * Writes a pull's spaces and patches into the base rows, keeping exactly the spaces it lists. A
+ * patch holds each row once. Key boxes go in before sealed rows, so a row and its key can arrive in
+ * one pull. A snapshot over pages replaces the space's rows only with its last page. Returns the
+ * tables it touched and the spaces whose snapshot it completed.
  */
 export const applyPull = Effect.fnUntraced(function* (
   response: Protocol.PullResponse,
@@ -289,23 +348,15 @@ export const applyPull = Effect.fnUntraced(function* (
     for (const table of yield* reopen(opener, space)) tables.add(table);
   }
 
-  for (const { space, op } of sealed) {
-    const old = yield* forgetSealed(space, op.id);
-
-    if (Option.isSome(old)) tables.add(old.value);
-
-    if (op.row._tag === "Sealed") {
-      const table = yield* placeSealed(opener, {
-        space,
-        id: op.id,
-        version: op.version,
-        envelope: op.row.envelope,
-        ct: op.row.ct,
-      });
-
-      if (Option.isSome(table)) tables.add(table.value);
-    }
+  for (const table of yield* forgetSealed(sealed.map(({ space, op }) => ({ space, id: op.id })))) {
+    tables.add(table);
   }
+
+  const live = sealed.flatMap(({ space, op: { id, version, row } }) =>
+    row._tag === "Sealed" ? [{ space, id, version, envelope: row.envelope, ct: row.ct }] : [],
+  );
+
+  for (const table of yield* placeSealed(opener, live)) tables.add(table);
 
   // A space is synced once the device holds it at the version the server listed. One whose
   // snapshot this completes drops the rows from before that the snapshot didn't carry.
@@ -337,10 +388,41 @@ export const applyPull = Effect.fnUntraced(function* (
   const synced = whole.map((space) => space.id);
 
   if (synced.length > 0) {
-    yield* sql`update sync_space set synced_at = ${now} where ${sql.in("id", synced)}`;
+    yield* sql`
+      update sync_space set synced_at = ${now}, first_synced_at = coalesce(first_synced_at, ${now})
+      where ${sql.in("id", synced)}
+    `;
   }
 
-  return tables;
+  return { tables, completed };
+});
+
+/**
+ * Whether the overlay holds a row of an encrypted table under an id where the base rows hold
+ * another encrypted table's row. The server keeps one row per id for them, so the screens would
+ * show both until a replay takes the overlay's back.
+ */
+export const clashes = Effect.fnUntraced(function* (definition: Sync.Definition) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const encrypted = definition.tables.flatMap((table) =>
+    table.class === "encrypted" ? [table.name] : [],
+  );
+
+  // A parked row has no table and shows nowhere, so `<>` leaves it out.
+  const found = yield* sql`
+    select 1 from pending_row as pending
+    join sync_sealed_row as sealed on sealed.space = pending.space and sealed.id = pending.id
+    where pending.data is not null and pending.tbl in ${sql.in(encrypted)}
+      and sealed.tbl <> pending.tbl
+      and not exists (
+        select 1 from pending_row as shadow
+        where shadow.space = sealed.space and shadow.tbl = sealed.tbl and shadow.id = sealed.id
+      )
+    limit 1
+  `;
+
+  return found.length > 0;
 });
 
 /**
@@ -358,16 +440,26 @@ export const awaitingSnapshot = Effect.gen(function* () {
   return new Set(rows.map((row) => row.id));
 });
 
+const overlayKey = (row: { readonly space: string; readonly tbl: string; readonly id: string }) =>
+  JSON.stringify([row.space, row.tbl, row.id]);
+
 /**
  * Clears the overlay and runs every waiting command again, one savepoint each, so one that fails
- * loses only its own effect and stays queued. A sealed one keeps its rows as drafts for the push,
- * or its refusal, which is the verdict the server can't give, or neither when its run gave no
- * verdict (`Sync.verdict`). A `SqlError` fails the whole replay instead. Returns the tables touched.
+ * loses only its own effect and stays queued. A sealed one keeps its drafts for the push, or the
+ * verdict the server can't give (`Sync.verdict`). A `SqlError` fails the replay. Returns the tables
+ * whose overlay rows came out otherwise, so screens over the others don't read again.
  */
 export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, actor: string) {
   const sql = yield* SqlClient.SqlClient;
-  const old = yield* sql<{ readonly tbl: string }>`select distinct tbl from pending_row`;
-  const tables = new Set(old.map((row) => row.tbl));
+
+  const overlay = sql<{
+    readonly space: string;
+    readonly tbl: string;
+    readonly id: string;
+    readonly data: string | null;
+  }>`select space, tbl, id, data from pending_row`;
+
+  const before = yield* overlay;
   /** The command of this replay that last wrote each sealed row, by space and id. */
   const writers = new Map<string, number>();
   const rowKey = (space: string, id: string) => JSON.stringify([space, id]);
@@ -396,7 +488,6 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
           values (${draft.space}, ${draft.table}, ${draft.id}, ${draft.data})
           on conflict (space, tbl, id) do update set data = excluded.data
         `;
-        tables.add(draft.table);
         writers.set(rowKey(draft.space, draft.id), command.mutationId);
       }
 
@@ -416,8 +507,9 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
       (command.sealed !== null ||
         (Exit.isSuccess(invoked) && invoked.value.spaces.some((space) => awaiting.has(space))));
 
-    // A sealed command's drafts belong to its savepoint, so a row it can't read takes back its
-    // effect like any other refusal.
+    // A sealed command's drafts belong to its savepoint, so a row it can't read, or one under an id
+    // another encrypted table holds, takes back its effect like any other refusal. A sent command's
+    // too: that row is newer than what it sent, which the server answers `Stale` or replaced.
     const exit = Exit.isFailure(invoked)
       ? Exit.failCause(invoked.cause)
       : yield* Effect.exit(
@@ -428,7 +520,7 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
               const rows = written();
 
               const drafts =
-                command.mode === "Seal" && !sent
+                command.mode === "Seal"
                   ? yield* Sealing.drafts(definition, rows, (space, id) =>
                       Effect.succeed(Option.fromNullishOr(writers.get(rowKey(space, id)))),
                     )
@@ -446,14 +538,10 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
       : Option.none<Refusal.Reason>();
 
     if (sent) {
-      if (Exit.isSuccess(exit)) for (const row of exit.value.rows) tables.add(row.table);
-
       for (const draft of command.writes ?? []) {
         writers.set(rowKey(draft.space, draft.id), command.mutationId);
       }
     } else if (Exit.isSuccess(exit)) {
-      for (const row of exit.value.rows) tables.add(row.table);
-
       if (command.mode === "Seal") {
         const { drafts } = exit.value;
         yield* Outbox.materialize(command.mutationId, drafts, null);
@@ -478,6 +566,20 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
       if (command.mode === "Seal") yield* Outbox.materialize(command.mutationId, null, null);
     }
   }
+
+  const left = new Map(before.map((row) => [overlayKey(row), row]));
+  const tables = new Set<string>();
+
+  for (const row of yield* overlay) {
+    const key = overlayKey(row);
+
+    const was = left.get(key);
+
+    if (was === undefined || was.data !== row.data) tables.add(row.tbl);
+    left.delete(key);
+  }
+
+  for (const row of left.values()) tables.add(row.tbl);
 
   return tables;
 });
@@ -617,7 +719,7 @@ export const forgetCursors = Effect.gen(function* () {
   yield* sql`update sync_sealed_row set version = ${unconfirmed}`;
 });
 
-/** Drops every row, space and key, for a device another device removed. */
+/** Drops every row, space and key, and a rejoin's hold, for a device another device removed. */
 export const clear = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
@@ -627,5 +729,6 @@ export const clear = Effect.gen(function* () {
   yield* sql`delete from sync_space_key`;
   yield* sql`delete from sync_key_box`;
   yield* sql`delete from sync_key_operation`;
+  yield* sql`delete from sync_rejoin`;
   yield* sql`delete from sync_space`;
 });

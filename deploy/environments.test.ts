@@ -43,7 +43,7 @@ describe("Environments.of", () => {
       ["packages/core/src/Homework.ts", true],
       ["deploy/alchemy.run.ts", true],
       ["nix/bundle.nix", true],
-      ["pnpm-lock.yaml", true],
+      ["bun.lock", true],
       ["packages/core/src/Homework.test.ts", false],
       ["apps/app/src/features/today/Today.browser.test.tsx", false],
       ["docs/adr/0007-previews-on-srv-2-deployed-before-checks-finish.md", false],

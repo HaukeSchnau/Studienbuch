@@ -95,9 +95,9 @@ export const Rpcs = RpcGroup.make(
   Rpc.make("WaysIn.list", { success: List, error: Keys.SignedOut }),
   /**
    * Ends sessions, deletes passkeys with their notebook wrappers and the card with its login, and
-   * renews the root key with `rotation`, in one transaction. A passkey or the card goes only with a
-   * rotation: what `keys` listed minus the removed ways in and every passkey link no kept device
-   * made. Without one, the renewal stays due for the next device that holds the key.
+   * renews the root key with `rotation`, in one transaction: what `keys` listed minus what goes and
+   * every passkey link no kept device made. With a rotation it may name nothing (ADR 0048). Without
+   * one, it names one session or more, and the renewal stays due for a device that holds the key.
    */
   Rpc.make("WaysIn.remove", { payload: removal, error: removalErrors }),
   /**

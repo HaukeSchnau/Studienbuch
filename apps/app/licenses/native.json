@@ -2,7 +2,6 @@
   "reviewed": [
     "@expo/dom-webview",
     "@expo/log-box",
-    "@react-native-masked-view/masked-view",
     "@stu/sqlite-wasm",
     "app-cover",
     "device-files",
@@ -548,15 +547,6 @@
         "https://raw.githubusercontent.com/apache/commons-io/commons-io-1.4/LICENSE.txt",
         "https://raw.githubusercontent.com/apache/commons-io/commons-io-1.4/NOTICE.txt"
       ]
-    },
-    {
-      "name": "Bouncy Castle",
-      "version": "1.81",
-      "license": "MIT",
-      "author": "The Legion of the Bouncy Castle Inc.",
-      "platforms": ["android"],
-      "from": "Gradle org.bouncycastle:bcprov-jdk15to18, bcutil-jdk15to18",
-      "texts": ["https://raw.githubusercontent.com/bcgit/bc-java/r1rv81/LICENSE.md"]
     },
     {
       "name": "Brotli",

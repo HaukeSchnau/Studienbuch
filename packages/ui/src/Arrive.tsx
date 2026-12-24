@@ -7,6 +7,7 @@ import { useReducedMotion } from "./useReducedMotion.ts";
 // The old web's entrances (legacy-2026-10 apps/web/src/styles.css): `reveal`, up from 3.5rem below
 // while it fades in, and `error-in`, down from just above. Arrive.web.tsx is the same in CSS.
 const entrances = {
+  here: { from: { opacity: 0 }, to: { opacity: 1 } },
   below: {
     from: { opacity: 0, transform: [{ translateY: 56 }] },
     to: { opacity: 1, transform: [{ translateY: 0 }] },
@@ -18,14 +19,17 @@ const entrances = {
 };
 
 export interface ArriveProps {
-  /** "below" for a screen's parts, "above" for an error that drops in over the button that failed. */
-  readonly from?: "below" | "above";
+  /**
+   * "below" for a screen's parts, "above" for an error that drops in over the button that failed,
+   * "here" for what fades in where it stays while its frame arrives.
+   */
+  readonly from?: "below" | "above" | "here";
   /** Milliseconds before it starts: 0 for the logo, 110 for the card, 220 for what follows. */
   readonly delay?: number;
   /** 620 milliseconds for a screen's parts, 480 for a confirmation, 320 for an error. */
   readonly duration?: number;
   readonly style?: StyleProp<ViewStyle>;
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
 }
 
 /**

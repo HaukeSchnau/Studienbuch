@@ -23,12 +23,24 @@ export const sync_meta = sqliteTable("sync_meta", {
   key_generation: integer().notNull().default(0),
   /** The formats the build that started last opened sealed rows and boxes with (`Keyring.opens`). */
   opened_with: text(),
+  /**
+   * Set while the device sends again, under a client id it took back after a restore, the
+   * commands that settled under it: the last of them. Nothing after it goes out under that id.
+   */
+  resume_through: integer(),
+  /**
+   * The client id the device held before it took one back, and that id's count on the restored
+   * server, when the commands after `resume_through` go back to it once those before it settled.
+   */
+  return_to: text(),
+  return_after: integer(),
 });
 
 /**
  * The spaces the account reads, as the last pull listed them. `version` is the device's cursor,
- * `null` until the space's first patch, and `synced_at` the epoch milliseconds of the last pull that
- * left the space whole: `null` while its snapshot is due, as after a restore, and its rows wait.
+ * `null` until the space's first patch. `synced_at` and `first_synced_at` are the epoch milliseconds
+ * of the last and the first pull that left the space whole. A snapshot due, as after a restore,
+ * clears only `synced_at`, and the space's rows wait.
  */
 export const sync_space = sqliteTable("sync_space", {
   id: text().primaryKey(),
@@ -37,6 +49,7 @@ export const sync_space = sqliteTable("sync_space", {
   version: integer(),
   key_epoch: integer(),
   synced_at: integer(),
+  first_synced_at: integer(),
 });
 
 /**
@@ -105,6 +118,17 @@ export const sync_key_operation = sqliteTable("sync_key_operation", {
 });
 
 /**
+ * The hold after a rejoin of the server's key chain, one row while it stands (`Rejoin`): `kept` has
+ * the renewals the device kept on the chain it left, as `sync_key_operation` held them, and
+ * `renewal` the record the student's review renews to, `null` until it names one.
+ */
+export const sync_rejoin = sqliteTable("sync_rejoin", {
+  id: integer().primaryKey(),
+  kept: text().notNull(),
+  renewal: text(),
+});
+
+/**
  * Every encrypted row the device holds. An opened one names its table, so its base row can be
  * found again. A parked one keeps its envelope and ciphertext until its key arrives or an update
  * knows its format.
@@ -135,6 +159,27 @@ export const sync_settled_command = sqliteTable("sync_settled_command", {
   mode: text({ enum: ["Mutate", "Seal"] }).notNull(),
   settled_at: integer().notNull(),
 });
+
+/**
+ * The same, for the client ids the device used before its current one, which a new client id
+ * numbers again from 1. `retired` counts the moves to a new client id, so the oldest id's commands
+ * go first.
+ */
+export const sync_earlier_command = sqliteTable(
+  "sync_earlier_command",
+  {
+    client_id: text().notNull(),
+    mutation_id: integer().notNull(),
+    name: text().notNull(),
+    version: integer().notNull(),
+    args: text().notNull(),
+    at: integer().notNull(),
+    mode: text({ enum: ["Mutate", "Seal"] }).notNull(),
+    settled_at: integer().notNull(),
+    retired: integer().notNull(),
+  },
+  (row) => [primaryKey({ columns: [row.client_id, row.mutation_id] })],
+);
 
 /**
  * Commands the server refused, with its reason as JSON, until the user dismisses or redoes them.

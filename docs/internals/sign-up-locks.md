@@ -8,12 +8,21 @@ out those it doesn't need, and takes none it doesn't hold yet after a later one:
 
 1. **The card**, in a sign-up without an address: an advisory lock on the card's login
    (`CardLogins.holdSignUp`). A retry that overlaps the first sign-up with the card waits for it,
-   then finds the account it made.
+   then finds the account it made. **The address**, in a sign-up with one: a turn per address in
+   `serve`'s process for the whole request (`Auth`'s `holdingAddress`), not a database lock. A
+   second sign-up of the address waits for the first, then answers as for any known address. It
+   waits holding no connection and no lock, so it joins no cycle. A database lock would hold a
+   connection while the request's hooks need another from the same pool.
 2. **The school**, shared (`Schools.holdSpaces`). A publish holds it exclusively for about 20 s,
-   which a path waits out before it holds anything others wait for.
+   which a path waits out before it holds anything others wait for. `Access.admit` takes it first.
+   A path that locks anything later in this order, or reads whether the school's exit is on
+   record, before it admits takes the school first itself. Taking it again in the same
+   transaction waits for nothing.
 3. **The account** (`AccountLock`): its advisory lock, its logins and its user row. A sign-up
    without an address makes its account after the reservation, which nobody else can wait for,
-   since nobody else knows the account yet.
+   since nobody else knows the account yet. `SchoolExit.cancel` admits several accounts in one
+   transaction (`AccessCodes.admitKept`), so it takes all of them, in id order, before any
+   reservation: two accounts' sign-ups can carry one reservation.
 4. **Reservations** in id order, then the code of the one that spends a use
    (`AccessCodes.lockHeld`).
 5. **Spaces**, as `Access.admit` and `Deletion` lock them.

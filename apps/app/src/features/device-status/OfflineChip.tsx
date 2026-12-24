@@ -6,6 +6,8 @@ import { useAnnounceStatus } from "@stu/ui/useAnnounce";
 import * as Option from "effect/Option";
 import { StyleSheet, View } from "react-native";
 
+import { Offline } from "./Offline.ts";
+
 /**
  * The white chip under the hero's subtitle while the device is offline (m1-screens.md): "Offline",
  * or how many changes wait for the network. Online it is gone and takes no room: an empty line on
@@ -19,11 +21,7 @@ export function OfflineChip({
   const { color, elevation } = Theme.useTheme();
 
   const text = Option.map(offline, ({ waiting }) =>
-    waiting === 0
-      ? "Offline"
-      : waiting === 1
-        ? "Offline, 1 Änderung wartet"
-        : `Offline, ${String(waiting)} Änderungen warten`,
+    waiting === 0 ? "Offline" : `Offline, ${Offline.waitingText(waiting)}`,
   );
 
   useAnnounceStatus(Option.getOrUndefined(text));

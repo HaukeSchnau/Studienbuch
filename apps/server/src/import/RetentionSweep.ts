@@ -14,7 +14,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { Deletion } from "../account/Deletion.ts";
+import { InstructedDeletion } from "../account/InstructedDeletion.ts";
 import { Jobs } from "../infra/jobs/Jobs.ts";
+import { SchoolExit } from "../school/SchoolExit.ts";
 import { Schools } from "../school/Schools.ts";
 import { ImportRun } from "./ImportRun.ts";
 import { Retention } from "./Retention.ts";
@@ -146,11 +149,33 @@ export const sweepDue = Effect.gen(function* () {
   }
 });
 
+/**
+ * Deletes the records past their retention that no school's sweep above finds, by `forget`. Each
+ * slot asks, so a server that was down misses none.
+ */
+const forgetting = <A, E, R>(
+  records: string,
+  forget: (now: DateTime.Utc) => Effect.Effect<A, E, R>,
+) =>
+  Effect.flatMap(DateTime.now, forget).pipe(
+    Effect.asVoid,
+    Effect.catchCause((cause) =>
+      Effect.logWarning(
+        "A sweep of records past their retention failed, and the next slot tries again",
+      ).pipe(Effect.annotateLogs({ records, failure: Jobs.failureTag(cause) })),
+    ),
+  );
+
 /** The hourly slot that runs `sweepDue`, everywhere jobs run, with or without an import. */
 export const layer = ClusterCron.make({
   name: "retention",
   cron: Cron.parseUnsafe("0 * * * *", "UTC"),
   // One executor for every slot, so a slot replayed after a restart never overlaps a fresh one.
   calculateNextRunFromPrevious: true,
-  execute: sweepDue.pipe(Effect.andThen(Jobs.recordRun("retention"))),
+  execute: sweepDue.pipe(
+    Effect.andThen(forgetting("school exits", SchoolExit.forgetRecords)),
+    Effect.andThen(forgetting("instructed deletions", InstructedDeletion.forget)),
+    Effect.andThen(forgetting("session hashes", Deletion.forgetSessions)),
+    Effect.andThen(Jobs.recordRun("retention")),
+  ),
 }).pipe(Layer.provide(SyncServer.writers(Studienbuch.schema)));

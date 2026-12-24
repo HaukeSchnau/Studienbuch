@@ -1,6 +1,7 @@
 import { ActivityIndicator, Pressable, StyleSheet } from "react-native";
 
 import { Icon, type IconName } from "./Icon.tsx";
+import { steadyPress } from "./steady-press.ts";
 import { Text } from "./Text.tsx";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
@@ -97,7 +98,7 @@ export function Button({
       hitSlop={
         small || kind === "secondary" ? (Tokens.layout.minTarget - smallHeight) / 2 : undefined
       }
-      onPress={onPress}
+      {...steadyPress(onPress, busy || disabled)}
       style={({ pressed }) => [
         styles.button,
         small ? styles.small : null,

@@ -7,7 +7,7 @@ import * as Platform from "./fleet.ts";
 const release = {
   revision: "8f3c2a1e",
   bundle: "/nix/store/aaaa-studienbuch-bundle",
-  node: "/nix/store/bbbb-nodejs-slim-26",
+  bun: "/nix/store/bbbb-bun-1.4.4",
 };
 const environment = (stage: string) => Option.getOrThrow(Environments.of(stage));
 
@@ -18,10 +18,28 @@ describe("Platform.spec", () => {
     assert.deepStrictEqual(Platform.spec(environment("pr-7"), release, generated), {
       host: "srv-2",
       name: "studienbuch-pr-7",
-      release: { revision: "8f3c2a1e", paths: { bundle: release.bundle, node: release.node } },
-      command: ["{node}/bin/node", "{bundle}/server/main.mjs", "serve"],
-      prepare: ["{node}/bin/node", "{bundle}/server/main.mjs", "prepare"],
-      console: ["{node}/bin/node", "{bundle}/server/main.mjs", "console"],
+      release: { revision: "8f3c2a1e", paths: { bundle: release.bundle, bun: release.bun } },
+      command: [
+        "{bun}/bin/bun",
+        "--config=/dev/null",
+        "--no-env-file",
+        "{bundle}/server/main.mjs",
+        "serve",
+      ],
+      prepare: [
+        "{bun}/bin/bun",
+        "--config=/dev/null",
+        "--no-env-file",
+        "{bundle}/server/main.mjs",
+        "prepare",
+      ],
+      console: [
+        "{bun}/bin/bun",
+        "--config=/dev/null",
+        "--no-env-file",
+        "{bundle}/server/main.mjs",
+        "console",
+      ],
       endpoint: { hostName: "pr-7.studienbuch.schnau.dev", visibility: "tailnet" },
       health: { path: "/api/health/ready" },
       database: { env: "DATABASE_URL", majorVersion: 18, dropOnDelete: true, connections: 11 },
@@ -43,7 +61,7 @@ describe("Platform.spec", () => {
     });
   });
 
-  it("keeps beta's database and reads its mail, demo password, WebUntis account, corpus token and keys from SOPS", () => {
+  it("keeps beta's database and reads its mail, demo password, WebUntis account and keys from SOPS", () => {
     const beta = environment("beta");
     const spec = Platform.spec(beta, release, Platform.sopsSecrets(beta));
 
@@ -60,7 +78,6 @@ describe("Platform.spec", () => {
       DEMO_PASSWORD: { sops: "projects/studienbuch/beta/demo-password" },
       WEBUNTIS_USERNAME: { sops: "projects/studienbuch/beta/webuntis-username" },
       WEBUNTIS_PASSWORD: { sops: "projects/studienbuch/beta/webuntis-password" },
-      CORPUS_PUSH_TOKEN: { sops: "projects/studienbuch/beta/corpus-push-token" },
     });
     assert.deepStrictEqual(
       [spec.env.WEBUNTIS_SCHOOL_LOGIN_NAME, spec.env.WEBUNTIS_SERVER_URL],
@@ -92,8 +109,16 @@ describe("Platform.spec", () => {
     assert.deepStrictEqual(
       [spec.release.paths, spec.command],
       [
-        { bundle: release.bundle, node: release.node, updates },
-        ["{node}/bin/node", "{bundle}/server/main.mjs", "serve", "--updates", "{updates}"],
+        { bundle: release.bundle, bun: release.bun, updates },
+        [
+          "{bun}/bin/bun",
+          "--config=/dev/null",
+          "--no-env-file",
+          "{bundle}/server/main.mjs",
+          "serve",
+          "--updates",
+          "{updates}",
+        ],
       ],
     );
   });
@@ -108,13 +133,13 @@ describe("Platform.spec", () => {
     );
   });
 
-  it("gives production neither the WebUntis account, the school nor the corpus token", () => {
+  it("gives production neither the WebUntis account nor the school", () => {
     const prod = environment("prod");
     const spec = Platform.spec(prod, release, Platform.sopsSecrets(prod));
     const names = [...Object.keys(spec.secrets), ...Object.keys(spec.env)];
 
     assert.deepStrictEqual(
-      names.filter((name) => name.startsWith("WEBUNTIS_") || name.startsWith("CORPUS_")),
+      names.filter((name) => name.startsWith("WEBUNTIS_")),
       [],
     );
   });

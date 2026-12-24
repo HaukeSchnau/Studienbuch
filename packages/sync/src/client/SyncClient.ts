@@ -41,6 +41,7 @@ import { Ports } from "./Ports.ts";
 import { Rebase } from "./Rebase.ts";
 import { Replication } from "./Replication.ts";
 import { Keyring } from "./Keyring.ts";
+import { Rejoin } from "./Rejoin.ts";
 import { Sealing } from "./Sealing.ts";
 import { SqliteTx } from "./SqliteTx.ts";
 import { Supervisor } from "./Supervisor.ts";
@@ -148,13 +149,19 @@ export interface Interface {
   /**
    * Keeps the account's keys (`AccountKey.derive` of its root key), as after unlocking, a demo
    * sign-in or `Keys.init`, if the server's `records` chain from the device's pin to them, else
-   * fails `Untrusted` (`Keyring.unlock`). It opens the boxes and rows that waited, and sends the
-   * `Seal` commands that waited. The keys it holds already change nothing.
+   * fails `Untrusted` (`Keyring.unlock`), opens what waited and sends the `Seal`s that waited. The
+   * keys `reviewed` named lift a rejoin's hold. The keys it holds already change nothing.
    */
   readonly unlock: (
     keys: AccountKey.Keys,
     records: ReadonlyArray<AccountKey.Record>,
   ) => Effect.Effect<void, Ports.SecretsUnavailable | E2ee.Untrusted | SqlError.SqlError>;
+  /**
+   * The keys of the root key the device holds at `generation`, or `None` while it holds none or
+   * keeps another generation. The engine derives them once and keeps them (`Keyring.account`), so
+   * a caller that needs these keys asks here rather than deriving them again.
+   */
+  readonly accountKeys: (generation: number) => Effect.Effect<Option.Option<AccountKey.Keys>>;
   /**
    * Fetches the device's own seal (`Options.ownSeal`) and unlocks with the renewed root key it
    * holds, if that reaches `generation`. Answers whether it did.
@@ -194,6 +201,11 @@ export interface Interface {
   readonly toResend: (
     newest: number,
   ) => Effect.Effect<ReadonlyArray<Keyring.KeptOperation>, SqlError.SqlError>;
+  /**
+   * On a device that rejoined the server's chain, names `record`, the renewal the student's review
+   * is about to send: once `unlock` installs its keys, sealed commands go out again (`Rejoin`).
+   */
+  readonly reviewed: (record: AccountKey.Record) => Effect.Effect<void, SqlError.SqlError>;
   /**
    * One round of push and pull over a connection. The connection supervisor runs it after each
    * connect and after pokes; a second round waits for the first.
@@ -263,6 +275,12 @@ export const SyncedSpace = Schema.Struct({
   /** The device's cursor in the space, `null` until its first patch. */
   version: Schema.NullOr(Ids.Version),
   syncedAt: Schema.NullOr(Schema.DateTimeUtcFromMillis),
+  /**
+   * The space's first rows are still arriving: the device never held it whole, unlike during a
+   * later snapshot, as after a restore of the server. Until then it holds only the oldest rows, so
+   * a row it lacks may yet come.
+   */
+  arriving: Schema.BooleanFromBit,
 });
 
 const decodeSynced = Schema.decodeUnknownEffect(Schema.Array(SyncedSpace));
@@ -277,10 +295,27 @@ export const spaces: SyncQuery.SyncQuery<
   run: () =>
     Effect.flatMap(SqlClient.SqlClient, (sql) =>
       Effect.flatMap(
-        sql`select id, kind, role, version, synced_at as "syncedAt" from sync_space order by id`,
+        sql`
+          select id, kind, role, version, synced_at as "syncedAt",
+            (synced_at is null and first_synced_at is null) as arriving
+          from sync_space order by id
+        `,
         decodeSynced,
       ),
     ),
+};
+
+/**
+ * The hold of a device that rejoined the server's chain, while it stands, with the renewals the
+ * device kept on the chain it left: until the student's review renews, nothing sealed leaves.
+ */
+export const rejoined: SyncQuery.SyncQuery<
+  void,
+  Option.Option<{ readonly kept: ReadonlyArray<Rejoin.Kept> }>,
+  SqlError.SqlError
+> = {
+  keys: [keys.rejoin],
+  run: () => Rejoin.hold,
 };
 
 /**
@@ -378,7 +413,7 @@ export const make = Effect.fnUntraced(function* (
 
   const opener: Rebase.Opener = {
     openBox: (space, data) => withSuite(keyring.openBox(space, data)),
-    openRow: (space, id, envelope, ct) => withSuite(keyring.openRow(space, id, envelope, ct)),
+    openRows: (rows) => withSuite(keyring.openRows(rows)),
   };
 
   const transport = yield* Ports.Transport;
@@ -651,16 +686,21 @@ export const make = Effect.fnUntraced(function* (
 
     // A newer root key drops the epoch-0 keys this device made for spaces nobody opened yet: an
     // older generation boxed them, and a server that kept such a box opens it with that key. One
-    // transaction with the install, which also writes the generation, so no seal falls between.
-    const kept = yield* sql.withTransaction(
-      Effect.andThen(
-        sql`
+    // transaction with the install, which also writes the generation, so no seal falls between,
+    // and lifts the hold if these are the keys the student's review renewed to.
+    const { kept, released } = yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* sql`
           delete from sync_space_key where made_here = 1
             and coalesce((select key_generation from sync_meta where id = 1), 0) < ${keys.generation}
-        `,
-        withSuite(keyring.unlock(keys, records)),
-      ),
+        `;
+        const installed = yield* withSuite(keyring.unlock(keys, records));
+
+        return { kept: installed, released: installed ? yield* Rejoin.release(keys) : false };
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
     );
+
+    if (released) yield* reactivity.invalidate([DeviceSchema.keys.rejoin]);
 
     // The generation is durable now, so the pin may name it.
     if (kept) yield* pin(keys);
@@ -671,6 +711,18 @@ export const make = Effect.fnUntraced(function* (
     yield* PubSub.publish(writes, undefined);
   });
 
+  const accountKeys = Effect.fn("SyncClient.accountKeys")(function* (generation: number) {
+    if (!Option.contains(yield* keyring.generation, generation)) {
+      return Option.none<AccountKey.Keys>();
+    }
+
+    // A renewal can land between the two reads, so the keys' own generation decides.
+    return Option.filter(
+      Option.map(yield* withSuite(keyring.account), (own) => own.keys),
+      (keys) => keys.generation === generation,
+    );
+  });
+
   /**
    * Picks up the account's keys at `generation` from the device's own seal. A generation at or below
    * the device's own means the server lost newer key records, which a seal can't bring back: the
@@ -678,12 +730,12 @@ export const make = Effect.fnUntraced(function* (
    */
   const renewTo = Effect.fn("SyncClient.renewTo")(
     function* (generation: number) {
-      const own = yield* withSuite(keyring.account);
+      const own = yield* keyring.generation;
 
-      if (Option.isSome(own) && generation <= own.value.keys.generation) {
+      if (Option.isSome(own) && generation <= own.value) {
         yield* Effect.logWarning("The server holds an older key generation than this device", {
           server: generation,
-          device: own.value.keys.generation,
+          device: own.value,
         });
 
         return false;
@@ -715,7 +767,7 @@ export const make = Effect.fnUntraced(function* (
    * device's own seal and unlocks with its key. A box that doesn't open yet stays, and opens then.
    */
   const renew = Effect.gen(function* () {
-    const own = yield* withSuite(keyring.account);
+    const own = yield* keyring.generation;
 
     if (Option.isNone(own)) return;
 
@@ -726,15 +778,15 @@ export const make = Effect.fnUntraced(function* (
 
     const generation = newest?.generation ?? null;
 
-    if (generation !== null && generation > own.value.keys.generation) {
+    if (generation !== null && generation > own.value) {
       yield* renewTo(generation);
 
       // Against the key held now, read inside the status's own update: an unlock that came while
       // the seal was asked for clears `behind` through the same update, before or after this.
       yield* SubscriptionRef.updateEffect(status, (current) =>
-        Effect.map(withSuite(keyring.account), (now) => ({
+        Effect.map(keyring.generation, (now) => ({
           ...current,
-          behind: Option.exists(now, (held) => held.keys.generation < generation),
+          behind: Option.exists(now, (held) => held < generation),
         })),
       );
     }
@@ -748,15 +800,17 @@ export const make = Effect.fnUntraced(function* (
    * sealed to them that delivered no key yet, as after a start with the keychain locked.
    */
   const retryBoxes = Effect.gen(function* () {
-    const own = yield* withSuite(keyring.account);
+    if (boxesRetried) return;
 
-    if (boxesRetried || Option.isNone(own)) return;
+    const own = yield* keyring.generation;
+
+    if (Option.isNone(own)) return;
     boxesRetried = true;
 
     const waiting = yield* sql`
       select 1 from base_row as box
       where box.tbl = ${Protocol.keyBoxTable} and box.data ->> '$.recipient' = ${actor}
-        and box.data ->> '$.recipientGeneration' = ${own.value.keys.generation}
+        and box.data ->> '$.recipientGeneration' = ${own.value}
         and not exists (
           select 1 from sync_key_box as known
           where known.space = box.space and known.key_epoch = box.data ->> '$.keyEpoch'
@@ -912,6 +966,7 @@ export const make = Effect.fnUntraced(function* (
     dismiss,
     replicate,
     unlock,
+    accountKeys,
     renewTo,
     renewal,
     rekey: (keys, record) =>
@@ -932,6 +987,10 @@ export const make = Effect.fnUntraced(function* (
       ),
     toResend: (newest) =>
       Keyring.toResend(newest).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    reviewed: (record) =>
+      commit(Rejoin.name(record).pipe(Effect.as({ tables: [DeviceSchema.keys.rejoin] }))).pipe(
+        Effect.asVoid,
+      ),
     setOffline: (latched) => SubscriptionRef.set(offline, latched),
     refresh: Supervisor.refresh(progress, (answer) => Queue.offer(refreshes, answer)).pipe(
       Effect.raceFirst(Deferred.await(closed)),

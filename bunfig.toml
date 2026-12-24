@@ -1,0 +1,18 @@
+[install]
+# A release installs once it is a day old. The excluded packages install the day they come out.
+minimumReleaseAge = 86400
+minimumReleaseAgeExcludes = [
+  "@schnau/tsconfig",
+  "@schnau/oxlint",
+  "effect@4.0.7",
+  "@effect/platform-node-shared@4.0.7",
+  "@effect/platform-node@4.0.7",
+  "@effect/sql-pg@4.0.7",
+  "@effect/vitest@4.0.7",
+  "@effect/atom-react@4.0.7",
+  "@effect/sql-pglite@4.0.7",
+  "@effect/sql-sqlite-node@4.0.7",
+  "@effect/sql-sqlite-wasm@4.0.7",
+  "@electric-sql/pglite@0.5.13",
+  "@noxcturnal/noxcturnal-win32-x64-msvc@0.1.11",
+]

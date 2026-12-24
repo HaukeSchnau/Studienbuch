@@ -20,6 +20,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
@@ -47,6 +48,11 @@ export class Keyring extends Context.Service<
       records: ReadonlyArray<AccountKey.Record>,
     ) => Effect.Effect<void, Ports.SecretsUnavailable | E2ee.Untrusted>;
     /**
+     * The keys of the root key the device holds at `generation`, which the engine derives once and
+     * keeps (`SyncClient.accountKeys`), or `None` while it holds none or keeps another generation.
+     */
+    readonly held: (generation: number) => Effect.Effect<Option.Option<AccountKey.Keys>>;
+    /**
      * Unlocks with the renewed root key in the device's own seal, if it reaches `generation`
      * (`SyncClient.renewTo`), and answers whether it did.
      */
@@ -73,6 +79,7 @@ export const keyring = Layer.effect(Keyring)(
     Keyring.of({
       unlock: (keys, records) =>
         sync.unlock(keys, records).pipe(Effect.catchTags({ SqlError: Effect.die })),
+      held: sync.accountKeys,
       renewTo: (generation) =>
         sync.renewTo(generation).pipe(Effect.catchTags({ SqlError: Effect.die })),
       rekey: (keys, record) =>
@@ -215,6 +222,29 @@ const wrap = Effect.fn("NotebookKeys.wrap")(function* (
 const firstRecord = (keys: AccountKey.Keys) => Effect.orDie(AccountKey.record(keys, "first"));
 
 /**
+ * What `rootKey` derives for `account` at `generation`: the engine's keys when they are of the same
+ * root key, account and generation, as on every start. Deriving computes two public keys, long
+ * enough to hold up a phone's screen, so the device does it once.
+ */
+const keysOf = Effect.fn("NotebookKeys.keysOf")(function* (
+  rootKey: Redacted.Redacted<Uint8Array>,
+  account: string,
+  generation: number,
+) {
+  const held = Option.filter(
+    yield* (yield* Keyring).held(generation),
+    (keys) =>
+      keys.accountId === account &&
+      keys.generation === generation &&
+      sameBytes(Redacted.value(keys.rootKey), Redacted.value(rootKey)),
+  );
+
+  return Option.isSome(held)
+    ? held.value
+    : yield* Effect.orDie(AccountKey.derive(rootKey, account, generation));
+});
+
+/**
  * The keys of the newest record, if this device's root key derives them for the signed-in account.
  * A device whose key the newest generation doesn't match never writes under it.
  */
@@ -227,7 +257,7 @@ const ownKeys = Effect.fn("NotebookKeys.ownKeys")(function* (
 
   if (newest === undefined || newest.accountId !== account) return Option.none<AccountKey.Keys>();
 
-  const keys = yield* Effect.orDie(AccountKey.derive(rootKey, account, newest.generation));
+  const keys = yield* keysOf(rootKey, account, newest.generation);
 
   return AccountKey.matches(keys, newest) ? Option.some(keys) : Option.none();
 });
@@ -483,6 +513,25 @@ export const reconcile = guarded(
   }),
 );
 
+/** How often a key step goes again: while the server holds entries, or after it gave no answer. */
+export const again = Schedule.min([
+  Schedule.exponential("5 seconds"),
+  Schedule.spaced("2 minutes"),
+]);
+
+const isProblem = Schema.is(Problem);
+
+/**
+ * Runs a key step such as `reconcile` again (`again`) while the server gave it no answer: a request
+ * lost on the way, or an answer that never came. Each try takes `Guard` on its own, so other steps
+ * run in between, and `reconcile` reads the server first, so what the server took goes only once.
+ */
+export const untilAnswered = <A, E, R>(step: Effect.Effect<A, E, R>) =>
+  Effect.retry(step, {
+    schedule: again,
+    while: (error) => isProblem(error) && error.reason === "offline",
+  });
+
 /** A first device's new root key, its device seed and its wrapper's id, until the server took them. */
 interface Pending {
   readonly rootKey: Redacted.Redacted<Uint8Array>;
@@ -713,6 +762,15 @@ const recoverWith = Effect.fn("NotebookKeys.recoverWith")(function* (
   return yield* problem(reasonFor(kind, worst));
 });
 
+/**
+ * Runs `recover` in place of a step that found the device's key `stale`: the account renewed its
+ * key elsewhere, and the passkey or card at hand opens the newest one.
+ */
+const orRecover =
+  <A, E, R>(recover: Effect.Effect<A, E, R>) =>
+  (refused: Problem) =>
+    refused.reason === "stale" ? recover : Effect.fail(refused);
+
 /** A card's code as typed, checked on the device, so a typo never reaches the server. */
 export const typedCard = (typed: string) =>
   Result.match(RecoveryCode.parse(typed), {
@@ -740,10 +798,7 @@ export const unlockWithCode = Effect.fn("NotebookKeys.unlockWithCode")(function*
   // An unlocked device whose key the account renewed elsewhere recovers the newest one.
   const renewedElsewhere = current.pipe(
     Effect.asVoid,
-    Effect.catchTags({
-      "NotebookKeys.Problem": (refused) =>
-        refused.reason === "stale" ? recover : Effect.fail(refused),
-    }),
+    Effect.catchTags({ "NotebookKeys.Problem": orRecover(recover) }),
   );
 
   yield* guarded(
@@ -881,10 +936,7 @@ const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (now: St
         return yield* unlock;
       case "Unlocked":
         return yield* Effect.as(passkeyWrapper(credentialId, prf), now).pipe(
-          Effect.catchTags({
-            "NotebookKeys.Problem": (refused) =>
-              refused.reason === "stale" ? unlock : Effect.fail(refused),
-          }),
+          Effect.catchTags({ "NotebookKeys.Problem": orRecover(unlock) }),
         );
       case "Offline":
         return yield* problem("offline");
@@ -1278,10 +1330,12 @@ type CardSettled = Omit<Settled, "passkey">;
 
 /**
  * Puts the pending card to work at `now`: an unlocked device sends its wrapper, a locked one opens
- * the notebook with it. The device keeps the card until that worked and the student saved it.
+ * the notebook with it, and so does one whose key the account renewed elsewhere. The device keeps
+ * the card until that worked and the student saved it.
  */
 const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, card: PendingCard) {
   const done = card.unsaved ? Effect.void : dropCard(card.code);
+  const recover = recoverWith("code", card.code, Keys.RecoveryCode.make({}));
 
   const settled = (status: Status, reason = Option.none<Reason>()): CardSettled => ({
     status,
@@ -1312,6 +1366,7 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
       const refused = yield* Effect.flatMap(current, ({ keys, state }) =>
         sendCard(card.code, keys, state),
       ).pipe(
+        Effect.catchTags({ "NotebookKeys.Problem": orRecover(recover) }),
         Effect.as(Option.none<Reason>()),
         Effect.catchTags({ "NotebookKeys.Problem": refusal }),
       );
@@ -1328,7 +1383,7 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
     }
 
     case "Locked": {
-      const refused = yield* recoverWith("code", card.code, Keys.RecoveryCode.make({})).pipe(
+      const refused = yield* recover.pipe(
         Effect.as(Option.none<Reason>()),
         Effect.catchTags({ "NotebookKeys.Problem": refusal }),
       );

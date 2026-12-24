@@ -6,19 +6,20 @@
   "type": "module",
   "scripts": {
     "build": "vp pack",
-    "corpus:capture": "node src/import/corpus/main.ts capture",
-    "corpus:check": "node src/import/corpus/main.ts check",
-    "corpus:fetch": "node src/import/corpus/main.ts fetch",
+    "corpus:capture": "bun src/import/corpus/main.ts capture",
+    "corpus:check": "bun src/import/corpus/main.ts check",
+    "corpus:fetch": "bun src/import/corpus/main.ts fetch",
     "db:generate": "drizzle-kit generate",
-    "import:eval": "node src/import/evaluation/main.ts",
-    "synthetic:calibrate": "node src/import/synthetic/main.ts calibrate",
-    "synthetic:generate": "node src/import/synthetic/main.ts generate",
-    "updates:sign": "node src/updates/main.ts sign",
-    "start": "node src/main.ts"
+    "import:eval": "bun src/import/evaluation/main.ts",
+    "synthetic:calibrate": "bun src/import/synthetic/main.ts calibrate",
+    "synthetic:generate": "bun src/import/synthetic/main.ts generate",
+    "updates:sign": "bun src/updates/main.ts sign",
+    "start": "bun src/main.ts"
   },
   "dependencies": {
     "@better-auth/core": "catalog:",
     "@better-auth/passkey": "catalog:",
+    "@effect/platform-bun": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/sql-pg": "catalog:",
     "@schnau/webuntis-api": "catalog:",
@@ -37,6 +38,7 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@types/bun": "catalog:",
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
     "drizzle-kit": "catalog:",

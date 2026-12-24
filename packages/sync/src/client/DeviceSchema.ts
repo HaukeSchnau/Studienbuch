@@ -20,6 +20,7 @@ import {
   text,
 } from "drizzle-orm/sqlite-core";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
@@ -144,11 +145,17 @@ const decodeIdentity = Schema.decodeUnknownEffect(
   Schema.Struct({ space: Schema.String, id: Schema.String }),
 );
 
+/** A row's values in its columns' order, which a later read of the same columns compares. */
+type Values = ReadonlyArray<unknown>;
+
+const sameValues = (self: Values, that: Values) =>
+  self.length === that.length &&
+  self.every((value, index) => value === that[index] || Equal.equals(value, that[index]));
+
 /**
- * Decodes whole rows of `table`'s view, as `db.select().from(view)` returns them, with the
- * table's codec. A view returns `null` for a field its row lacks, so an optional field's `null`
- * decodes as an absent key, and an optional field that held `null` reads as absent too. Make the
- * decoder once per table, outside the query.
+ * Decodes rows of `table`'s view, as `db.select().from(view)` returns them. A field's `null` reads
+ * as absent where the field is optional. Make it once per table, outside the query: a row whose
+ * columns match the last call's comes back as the same object without decoding again.
  */
 export const decodeView = <Fields extends Sync.Fields>(
   table: Sync.Table<string, Fields, string>,
@@ -161,21 +168,55 @@ export const decodeView = <Fields extends Sync.Fields>(
     ),
   );
 
-  return (rows: ReadonlyArray<object>) =>
-    Effect.forEach(
-      rows,
-      (row) =>
-        Effect.zipWith(
-          decodeIdentity(row),
-          decodeFields(
-            Object.fromEntries(
-              Object.entries(row).filter(([name, value]) => value !== null || !optional.has(name)),
-            ),
+  const decodeRow = (names: ReadonlyArray<string>, values: Values) =>
+    Effect.zipWith(
+      decodeIdentity(Object.fromEntries(names.map((name, index) => [name, values[index]]))),
+      decodeFields(
+        Object.fromEntries(
+          names.flatMap((name, index) =>
+            values[index] !== null || !optional.has(name) ? [[name, values[index]]] : [],
           ),
-          (identity, fields) => ({ ...identity, ...fields }),
         ),
-      { concurrency: 1 },
+      ),
+      (identity, fields) => ({ ...identity, ...fields }),
     );
+
+  type Decoded = Effect.Success<ReturnType<typeof decodeRow>>;
+
+  let last = {
+    columns: "",
+    rows: new Map<string, { readonly values: Values; readonly decoded: Decoded }>(),
+  };
+
+  return (rows: ReadonlyArray<object>) => {
+    const names = rows.length === 0 ? [] : Object.keys(rows[0] ?? {});
+    const columns = names.join();
+    const known = columns === last.columns ? last.rows : undefined;
+    const [spaceAt, idAt] = [names.indexOf("space"), names.indexOf("id")];
+
+    return Effect.forEach(
+      rows,
+      (row) => {
+        const values = Object.values(row);
+        const key = JSON.stringify([values[spaceAt], values[idAt]]);
+        const kept = known?.get(key);
+
+        return kept !== undefined && sameValues(kept.values, values)
+          ? Effect.succeed({ key, values, decoded: kept.decoded })
+          : Effect.map(decodeRow(names, values), (decoded) => ({ key, values, decoded }));
+      },
+      { concurrency: 1 },
+    ).pipe(
+      Effect.map((read) => {
+        last = {
+          columns,
+          rows: new Map(read.map(({ key, values, decoded }) => [key, { values, decoded }])),
+        };
+
+        return read.map(({ decoded }) => decoded);
+      }),
+    );
+  };
 };
 
 /**
@@ -186,6 +227,7 @@ export const keys = {
   outbox: "sync_outbox",
   refusals: "sync_rejected_command",
   spaces: "sync_space",
+  rejoin: "sync_rejoin",
 } as const;
 
 const rowView = `select space, tbl, id, data from pending_row where data is not null

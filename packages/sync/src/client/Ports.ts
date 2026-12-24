@@ -67,6 +67,11 @@ export class KeyPin extends Context.Service<
   {
     readonly get: Effect.Effect<Option.Option<AccountKey.Pin>, SecretsUnavailable>;
     readonly set: (pin: AccountKey.Pin) => Effect.Effect<void, SecretsUnavailable>;
+    /**
+     * Only "Neu verbinden" removes it, once the device took the server's chain with a key that
+     * verified from the student's Notfallkarte or passkey (`Rejoin`).
+     */
+    readonly remove: Effect.Effect<void, SecretsUnavailable>;
   }
 >()("@stu/sync/client/Ports/KeyPin") {}
 

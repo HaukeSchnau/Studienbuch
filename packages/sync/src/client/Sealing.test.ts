@@ -813,6 +813,73 @@ describe("Seal", () => {
     ),
   );
 
+  it.effect(
+    "a page that brings a note under a sent pin's id shows only the note from then on",
+    () =>
+      onEachDriver((driver) =>
+        Effect.gen(function* () {
+          const a = yield* Layer.build(device(driver, "a"));
+
+          yield* Effect.provide(
+            Effect.gen(function* () {
+              const sql = yield* SqlClient.SqlClient;
+              yield* established;
+              yield* pin("n2", "Oben");
+              const key = yield* Keyring.spaceKey("nb-lena", 0);
+
+              if (Option.isNone(key)) return yield* Effect.die("No space key");
+
+              // Lena's other device made a note n2 first, which the pull's first page brings. The
+              // pin went out with the push, which the server answered `Stale`.
+              const other = yield* SealedRow.seal(
+                { space: "nb-lena", id: "n2", table: "Note", json: '{"title":"Andere"}' },
+                Devices.actor,
+                0,
+                key.value,
+              );
+
+              const shown = sql<{ readonly tbl: string }>`
+              select tbl from sync_row_view where space = 'nb-lena' and id = 'n2' order by tbl
+            `;
+
+              const between: Array<ReadonlyArray<{ readonly tbl: string }>> = [];
+              const last = Scripted.page({ spaces: notebook(2, 0), lastMutationId: 1 });
+
+              const server = Scripted.scripted({
+                push: [staleFirst, Scripted.applyAll],
+                pull: [
+                  Scripted.page({
+                    spaces: notebook(2, 0),
+                    patches: [
+                      {
+                        space: "nb-lena",
+                        reset: false,
+                        to: 2,
+                        ops: [yield* rowOp("n2", other, 2)],
+                      },
+                    ],
+                    more: true,
+                  }),
+                  (request) =>
+                    Effect.flatMap(Effect.orDie(shown), (rows) => {
+                      between.push(rows);
+
+                      return last(request);
+                    }),
+                  Scripted.page({ spaces: notebook(2, 0), lastMutationId: 2 }),
+                ],
+              });
+
+              yield* replicate(server.remote);
+
+              expect(between, driver).toEqual([[{ tbl: "Note" }]]);
+            }),
+            a,
+          );
+        }).pipe(Effect.scoped),
+      ),
+  );
+
   it.effect("a database error in a replay rolls the page back instead of refusing the entry", () =>
     Effect.forEach(
       databases,
@@ -1876,6 +1943,152 @@ describe("Seal", () => {
           a,
         );
       }).pipe(Effect.scoped),
+    ),
+  );
+
+  it.effect(
+    "a rename that waits for the restored server's snapshot settles only once a push compared it",
+    () =>
+      onEachDriver((driver) =>
+        Effect.gen(function* () {
+          const a = yield* Layer.build(device(driver, "a"));
+
+          yield* Effect.provide(
+            Effect.gen(function* () {
+              const { ops } = yield* established;
+              yield* rename("n1", "Neu");
+              const { clientId } = yield* Outbox.meta;
+
+              const counts = (lastMutationId: number) =>
+                Scripted.page({ syncEpoch: "epoch-2", spaces: notebook(1, 0), lastMutationId });
+
+              // A copy of the phone's database sent another #2 to the restored server, so the
+              // server counts the rename's id. The rename's push waits for the snapshot, and the
+              // server holds the copy's command under its id.
+              const server = Scripted.scripted({
+                push: [
+                  () =>
+                    Effect.fail(
+                      Protocol.EpochChanged.make({ syncEpoch: "epoch-2", lastMutationId: 2 }),
+                    ),
+                  () => Effect.fail(Protocol.ClientUnknown.make()),
+                  () => Effect.fail(Protocol.ClientUnknown.make()),
+                  Scripted.applyAll,
+                ],
+                pull: [
+                  Scripted.page({
+                    syncEpoch: "epoch-2",
+                    spaces: notebook(1, 0),
+                    patches: [{ space: "nb-lena", reset: true, to: 1, ops }],
+                    lastMutationId: 2,
+                  }),
+                  counts(2),
+                  counts(2),
+                  counts(1),
+                ],
+              });
+
+              expect(yield* replicate(server.remote), driver).toBe("idle");
+              expect(server.pushes.map(Scripted.ids), driver).toEqual([[2], [2], [2], [1]]);
+              expect(server.pushes[3]?.clientId, driver).not.toBe(clientId);
+              expect(yield* Outbox.pending, driver).toEqual([]);
+              expect(yield* Outbox.rejected, driver).toEqual([]);
+            }),
+            a,
+          );
+        }).pipe(Effect.scoped),
+      ),
+  );
+
+  // Deriving the account's public keys holds up the first screen, and a start that only reads rows
+  // needs none of them. The keys a seal derives later must be the root key's all the same, and the
+  // app takes them from the engine rather than deriving them again.
+  it.effect("a start derives no key, and the first box opens with the root key's keys", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        let derived = 0;
+        const count = Effect.sync(() => void (derived += 1));
+
+        const counting = Layer.effect(
+          CryptoSuite.Service,
+          Effect.map(CryptoSuite.Service, (suite) =>
+            CryptoSuite.Service.of({
+              ...suite,
+              sign: {
+                ...suite.sign,
+                publicKey: (seed) => count.pipe(Effect.andThen(suite.sign.publicKey(seed))),
+              },
+              kem: {
+                ...suite.kem,
+                publicKey: (seed) => count.pipe(Effect.andThen(suite.kem.publicKey(seed))),
+              },
+            }),
+          ),
+        ).pipe(Layer.provide(TestCrypto.layer("a")));
+
+        const start = SyncClient.layer(Notes.schema).pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(Devices.session, Devices.unlocked, counting, Devices.disconnected),
+          ),
+        );
+
+        const atFirstStart = yield* Effect.scoped(
+          Effect.provide(
+            Effect.gen(function* () {
+              const started = derived;
+              const sync = yield* SyncClient.Service;
+              // The generation a device behind on its key asks for.
+              const behind = Option.isSome(yield* sync.accountKeys(1));
+              const asked = derived;
+              const { seal } = yield* established;
+              const sealed = derived;
+              const held = yield* sync.accountKeys(0);
+
+              return {
+                started,
+                behind,
+                asked,
+                heldAgain: derived - sealed,
+                held,
+                box: Option.fromNullishOr(seal.boxes[0]),
+              };
+            }),
+            start,
+          ),
+        );
+
+        // Again on the same database, which now holds the box and the key it delivered.
+        const before = derived;
+        yield* Effect.scoped(Layer.build(start));
+        const again = derived - before;
+
+        const keys = yield* AccountKey.derive(Redacted.make(Devices.rootKey), Devices.actor, 0);
+        const record = yield* AccountKey.record(keys, "first");
+
+        if (Option.isNone(atFirstStart.box)) return yield* Effect.die("No box was pushed");
+        const opened = yield* SpaceKey.openBox(atFirstStart.box.value, "nb-lena", keys, record);
+
+        expect(
+          {
+            first: atFirstStart.started,
+            behind: atFirstStart.behind,
+            asked: atFirstStart.asked,
+            heldAgain: atFirstStart.heldAgain,
+            held: Option.exists(atFirstStart.held, (held) => AccountKey.matches(held, record)),
+            again,
+            opened: opened.length,
+          },
+          driver,
+        ).toEqual({
+          first: 0,
+          behind: false,
+          asked: 0,
+          heldAgain: 0,
+          held: true,
+          again: 0,
+          opened: 1,
+        });
+      }).pipe(Effect.provide([Devices.database(driver), TestCrypto.layer("check")])),
     ),
   );
 

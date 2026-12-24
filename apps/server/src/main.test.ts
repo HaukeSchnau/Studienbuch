@@ -1,5 +1,5 @@
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
-import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { HttpServerTesting } from "./infra/http/HttpServerTesting.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import { describe, expect, layer } from "@effect/vitest";
@@ -12,11 +12,13 @@ import { Command } from "@stu/sync";
 import { Listener, Push, SyncServer } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
 import { desc, eq } from "drizzle-orm";
+import * as Cause from "effect/Cause";
 import * as CliCommand from "effect/cli/Command";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Cron from "effect/Cron";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -25,6 +27,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
+import { AccountLookupTesting } from "./account/AccountLookupTesting.ts";
 import { Deletion } from "./account/Deletion.ts";
 import { Auth } from "./auth/Auth.ts";
 import { AuthTesting } from "./auth/AuthTesting.ts";
@@ -62,6 +65,12 @@ const operator = "Wiebke Haselgrund";
 /** A code that names no school, as a student might mistype one. */
 const wrongCode = "QXZW-7777-8888-9999";
 
+/** A name that a modified app sends in place of ids, and nothing else sends anywhere. */
+const typedName = ["Hiltrud", "Schwalbenkamp"];
+
+/** A name it spells as an id, which reaches the database, and as a mutator's name. */
+const sluggedName = ["Quirin", "Wachtelberg"];
+
 const env = (database: string) => ({
   STUDIENBUCH_ENVIRONMENT: "development",
   DATABASE_URL: `postgresql://postgres@localhost/${database}?host=${encodeURIComponent(Postgres18.socket ?? "")}`,
@@ -97,9 +106,11 @@ const server = Layer.unwrap(
     );
 
     return Layer.merge(HttpRouter.serve(Auth.route, { disableListenLog: true }), engine).pipe(
-      Layer.provideMerge(NodeHttpServer.layerTest),
+      Layer.provideMerge(HttpServerTesting.layer),
       Layer.provideMerge(Auth.layer({ password: AuthTesting.password, keys: KeyStore.authSteps })),
       Layer.provideMerge(Mail.layer),
+      // The test and the server read one clock, from the invented school's morning.
+      Layer.provideMerge(ImportTesting.clock),
       Layer.provideMerge(Database.layer),
       Layer.provideMerge(Deployment.layer),
       Layer.provideMerge(
@@ -226,13 +237,14 @@ const imports = Effect.gen(function* () {
   return [published, ran, refused].map((run) => Option.map(run, ({ outcome }) => outcome));
 });
 
-const cli = (args: ReadonlyArray<string>) =>
+/** `console <args>`, with `stdin` as its standard input. */
+const cli = (args: ReadonlyArray<string>, stdin = "") =>
   CliCommand.runWith(
     CliCommand.make("console").pipe(
       CliCommand.withSubcommands([AccessCommand.command, ImportCommand.command]),
     ),
     { version: "test" },
-  )(args);
+  )(args).pipe(Effect.provide(AccountLookupTesting.onStdin(stdin)));
 
 describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
   layer(server, { excludeTestServices: true })((it) => {
@@ -266,7 +278,8 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           yield* visit(`/nirgends/${email}?code=${code}`, `${code.toLowerCase()}.example.test`),
         ];
 
-        yield* Effect.exit(cli(["access", "admit", "--email", email, "--school", school]));
+        const admit = ["access", "admit", "--email", "-", "--school", school];
+        yield* Effect.exit(cli(admit, email));
         yield* cli([
           "access",
           "avv",
@@ -274,15 +287,20 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           "--school",
           school,
           "--signed-on",
-          "2026-12-01",
+          "2026-10-01",
           "--by",
           operator,
         ]);
         yield* cli(["access", "avv", "show", "--school", school]);
-        yield* cli(["access", "admit", "--email", email, "--school", school]);
-        yield* Effect.exit(cli(["access", "admit", "--email", `x${email}`, "--school", school]));
+        yield* cli(admit, email);
+        yield* Effect.exit(cli(admit, `x${email}`));
         yield* cli(["access", "code", "list", "--school", school]);
         yield* cli(["import", "status"]);
+
+        // An operator pastes the code where its id belongs, which Postgres's error would quote.
+        const revoke = (id: string) => Effect.exit(cli(["access", "code", "revoke", "--id", id]));
+        const other = yield* AccessCodes.mint({ school, kind: "student", maxUses: 5 });
+        const revoked = [(yield* revoke(code))._tag, (yield* revoke(other.id))._tag];
 
         const [account] = yield* sql<{ readonly id: string; readonly notebook: string }>`
           select u.id, s.id as notebook from auth_user u
@@ -299,26 +317,62 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           select id from sync_row where space_id = ${school} and tbl = 'Course' order by id limit 1
         `;
 
+        const choice = {
+          notebook: account?.notebook ?? "",
+          termId: term?.id ?? "",
+          gradeLevel: 11,
+          courseIds: [course?.id ?? ""],
+        };
+
+        // The app's own choice, then a modified app's text in place of each id.
+        const choices = [
+          choice,
+          { ...choice, courseIds: [...choice.courseIds, "Kurs von Hiltrud Schwalbenkamp"] },
+          { ...choice, termId: "halbjahr von hiltrud", classId: "Klasse 11.2 (Hiltrud)" },
+          { ...choice, notebook: "hiltrud.schwalbenkamp@example.test" },
+          { ...choice, termId: "quirin-wachtelberg" },
+        ];
+
         const pushed = yield* Push.Service.use((push) =>
           push.push(account?.id ?? "", {
             clientId: "phone",
             syncEpoch: null,
             contract: Studienbuch.schema.contract,
             commands: [
+              ...choices.map((args, index) =>
+                Command.Mutate.make({
+                  mutationId: index + 1,
+                  name: Enrollment.set.name,
+                  version: Enrollment.set.version,
+                  args,
+                  at: DateTime.makeUnsafe(0),
+                }),
+              ),
               Command.Mutate.make({
-                mutationId: 1,
-                name: Enrollment.set.name,
-                version: Enrollment.set.version,
-                args: {
-                  notebook: account?.notebook ?? "",
-                  termId: term?.id ?? "",
-                  gradeLevel: 11,
-                  courseIds: [course?.id ?? ""],
-                },
+                mutationId: choices.length + 1,
+                name: "Quirin Wachtelberg",
+                version: 1,
+                args: {},
                 at: DateTime.makeUnsafe(0),
               }),
             ],
           }),
+        );
+
+        // Failures logged inside values, as a caller can log them: in a failure's cause, an
+        // object, an `Option`, an array and an annotation, inside a span.
+        yield* Effect.logError("A nested failure", {
+          failure: Option.some(new Error(displayName)),
+          failures: [Cause.fail(new Error(operator))],
+        }).pipe(
+          Effect.andThen(
+            Effect.logError(
+              "A failure with a cause",
+              Cause.fail(new Error("outer", { cause: { reason: new Error(username) } })),
+            ),
+          ),
+          Effect.annotateLogs({ failure: new Error(email), reasons: [new Error(code)] }),
+          Effect.withSpan("Telemetry.nested"),
         );
 
         const commandLog = yield* sql<{ readonly line: string }>`
@@ -329,6 +383,16 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
 
         yield* served;
         const all = [...lines, ...commandLog.map(({ line }) => `command_log ${line}`)];
+
+        // The test server logs every statement with its parameters, and srv-2 each error's message.
+        const postgres =
+          Postgres18.log === null
+            ? []
+            : (yield* FileSystem.FileSystem.use((files) =>
+                files.readFileString(Postgres18.log ?? ""),
+              )).split("\n");
+
+        const errors = postgres.filter((line) => /\b(?:ERROR|FATAL|PANIC):/u.test(line));
 
         const seeded = [
           ...NamedSchoolTesting.names,
@@ -342,6 +406,8 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           code.replaceAll("-", ""),
           wrongCode,
           ...clientAddresses,
+          ...typedName,
+          ...sluggedName,
         ];
 
         expect({
@@ -352,7 +418,11 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           pushed: pushed.outcomes.map((outcome) =>
             outcome._tag === "Rejected" ? outcome.reason._tag : outcome._tag,
           ),
+          revoked,
           leaks: TelemetryTesting.holding(all, seeded),
+          journal: TelemetryTesting.holding(errors, seeded),
+          // The ids are refused before the database, so not even a statement carries them.
+          statements: TelemetryTesting.holding(postgres, typedName),
         }).toEqual({
           outcomes: [
             Option.some("Published"),
@@ -362,8 +432,18 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           mistyped: "Failure",
           auth: [200, 200, 200, 401, 401],
           typed: [404, 404],
-          pushed: ["Enrollment.ClassRequired"],
+          pushed: [
+            "Enrollment.ClassRequired",
+            "Enrollment.InvalidId",
+            "Enrollment.InvalidId",
+            "Enrollment.InvalidId",
+            "Enrollment.UnknownTerm",
+            "Sync.UnknownMutator",
+          ],
+          revoked: ["Failure", "Success"],
           leaks: [],
+          journal: [],
+          statements: [],
         });
 
         // Every path wrote something, so the search above searched it.
@@ -376,8 +456,11 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
             "span AccessCommand.admit",
             "span AccessCommand.recordAgreement",
             "span Push.process",
+            "span Telemetry.nested",
           ].filter((part) => !lines.some((line) => line.includes(part))),
         ).toEqual([]);
+
+        expect(postgres.some((line) => line.includes("insert into command_log"))).toBe(true);
       }),
     );
   });

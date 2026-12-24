@@ -6,6 +6,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { NotebookSchool } from "../device-status/NotebookSchool.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
 import { Onboarding } from "../onboarding/Onboarding.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
@@ -22,6 +23,8 @@ export interface Overview extends HomeworkState.Screen {
   readonly panel: Option.Option<Panel>;
   /** The lessons of the day the card shows. `None` when the device couldn't read them. */
   readonly agenda: Option.Option<Agenda>;
+  /** The school's end once it has given notice, for the banner that asks to save the entries. */
+  readonly ending: Option.Option<NotebookSchool.Ending>;
 }
 
 /** The notebook's homework as the panel shows it. */
@@ -85,6 +88,7 @@ export const overview = Atom.family((accountId: string) =>
     return Option.some({
       ...current.value,
       name: name.value,
+      ending: NotebookSchool.ending(get(DeviceStatus.endsOn(accountId)), today),
       panel: Option.map(reading, (value) => ({
         notebook: value.notebook,
         items: readable ? HomeworkItem.panel(value.homework, today) : undefined,

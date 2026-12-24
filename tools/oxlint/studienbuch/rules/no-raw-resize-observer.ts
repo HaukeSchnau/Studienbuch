@@ -3,7 +3,12 @@ import { defineRule } from "vite-plus/lint/plugins";
 import { pathOf } from "../syntax.ts";
 import { clientCode, type Scope } from "../scope.ts";
 
-export const scope: Scope = { files: clientCode };
+// useHeight.web.ts is the one exception: React Native for the web reports `onLayout` a task after
+// the paint, and its observer with `flushSync` is how a size lands in the frame it changed in.
+export const scope: Scope = {
+  files: clientCode,
+  excludeFiles: ["packages/ui/src/useHeight.web.ts"],
+};
 
 // Ported from T3 Code's rule of the same name (github.com/pingdotgg/t3code, MIT, copyright T3 Tools
 // Inc.). T3 points at its own `observeResize`; React Native's `onLayout` does that job here.
@@ -21,7 +26,7 @@ export const rule = defineRule({
     },
     messages: {
       resizeObserver:
-        "Measure with `onLayout`, which React Native implements on iOS, Android and the web. React Native 0.88 ships ResizeObserver only behind a feature flag that is off, and React commits state set in its callback after the paint, so derived layout lands a frame late.",
+        "Measure with `onLayout`, which React Native implements on iOS, Android and the web, or with `useHeight` in packages/ui when a size must not lag its view by a frame on the web. React Native 0.88 ships ResizeObserver only behind a feature flag that is off.",
     },
   },
   create(context) {

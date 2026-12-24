@@ -21,9 +21,19 @@ import { useForgetAnswer } from "./CodeField.tsx";
 import { Steps } from "./Steps.ts";
 import { TypedCode } from "./TypedCode.ts";
 
-/** What the start says after another device removed this one ("Gerät entfernen"). */
-const removedSentence =
-  "Dieses Gerät wurde auf einem anderen Gerät aus deinem Konto entfernt, und was dein Konto hier gespeichert hatte, ist gelöscht. War das ein Versehen, melde dich wieder an und öffne dein Notizbuch mit deinem Passkey oder deiner Notfallkarte.";
+/**
+ * What the start says after this device wiped the account it held (`AccountState.Wipe`). The
+ * server says `accountDeleted` for every deletion, so the sentence names who deleted the account
+ * only for a removed device, and at the school's end says only that both happened.
+ */
+const wipedSentence: Record<AccountState.Wipe, string> = {
+  deviceRemoved:
+    "Dieses Gerät wurde aus deinem Konto entfernt, und was dein Konto hier gespeichert hatte, ist gelöscht. War das ein Versehen, melde dich wieder an und öffne dein Notizbuch mit deinem Passkey oder deiner Notfallkarte.",
+  accountDeleted:
+    "Dein Konto wurde gelöscht. Was es auf diesem Gerät gespeichert hatte, ist ebenfalls gelöscht.",
+  schoolEnded:
+    "Studienbuch ist an deiner Schule beendet, und dein Konto wurde gelöscht. Was es auf diesem Gerät gespeichert hatte, ist ebenfalls gelöscht.",
+};
 
 /**
  * "Willkommen!": the access code from the school, the old web's first step. A whole code earns a
@@ -43,7 +53,7 @@ export function WelcomeScreen() {
   const code = useAccessCode(typed, forgetResult);
   const complete = Access.isCode(code.value);
   const reason = reasonOf(result);
-  const removed = useAtomValue(AccountState.removed);
+  const wiped = useAtomValue(AccountState.wiped);
 
   const submit = async () => {
     if (!complete || redeeming()) return;
@@ -65,7 +75,10 @@ export function WelcomeScreen() {
     <>
       <AuthHeading>Willkommen!</AuthHeading>
       <Lead>Gib den Zugangscode ein, den du von deiner Schule bekommen hast.</Lead>
-      {removed ? <ProblemBox>{removedSentence}</ProblemBox> : null}
+      {Option.match(wiped, {
+        onNone: () => null,
+        onSome: (why) => <ProblemBox>{wipedSentence[why]}</ProblemBox>,
+      })}
       <Form>
         <Field
           pill

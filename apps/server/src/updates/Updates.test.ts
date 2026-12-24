@@ -1,4 +1,4 @@
-import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { HttpServerTesting } from "../infra/http/HttpServerTesting.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it, layer } from "@effect/vitest";
 import { Postgres18 } from "@stu/sync/testing";
@@ -31,7 +31,7 @@ const server = Layer.unwrap(
     }),
   ),
 ).pipe(
-  Layer.provideMerge(NodeHttpServer.layerTest),
+  Layer.provideMerge(HttpServerTesting.layer),
   Layer.provideMerge(Layer.effect(Served)(UpdatesTesting.signedRelease)),
   Layer.provide(Layer.succeed(Deployment.Current)({ revision, environment: "development" })),
   Layer.provideMerge(Layer.effect(Database.Drizzle)(PgDrizzle.makeWithDefaults())),

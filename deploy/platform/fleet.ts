@@ -4,11 +4,11 @@ import type * as Redacted from "effect/Redacted";
 import * as Option from "effect/Option";
 import type { Environment } from "../environments.ts";
 
-/** What Calder built and deploys: the revision, the JS bundle and Node for the host's system. */
+/** What Calder built and deploys: the revision, the JS bundle and Bun for the host's system. */
 export interface Release {
   readonly revision: Input<string>;
   readonly bundle: Input<string>;
-  readonly node: Input<string>;
+  readonly bun: Input<string>;
   /** The signed over-the-air updates, which only main's beta deploy has (ADR 0041). */
   readonly updates?: string;
 }
@@ -50,14 +50,23 @@ const host = "srv-2";
  */
 export const controller = `http://${host}:18120`;
 
-/** `studienbuch-server <command>` from the bundle, on the release's own Node. */
-const server = (command: string) => ["{node}/bin/node", "{bundle}/server/main.mjs", command];
+/**
+ * `studienbuch-server <command>` from the bundle, on the release's own Bun. Bun reads no bunfig.toml
+ * or .env file from the service's working directory.
+ */
+const server = (command: string) => [
+  "{bun}/bin/bun",
+  "--config=/dev/null",
+  "--no-env-file",
+  "{bundle}/server/main.mjs",
+  command,
+];
 
 /** The release's store paths by the names `command` uses, `{bundle}` and the others. */
 const pathsOf = (release: Release): Readonly<Record<string, Input<string>>> =>
   release.updates === undefined
-    ? { bundle: release.bundle, node: release.node }
-    : { bundle: release.bundle, node: release.node, updates: release.updates };
+    ? { bundle: release.bundle, bun: release.bun }
+    : { bundle: release.bundle, bun: release.bun, updates: release.updates };
 
 /**
  * The spec srv-2's service controller runs for an environment: the server and its database, with
@@ -119,14 +128,11 @@ export const spec = (environment: Environment, release: Release, secrets: Secret
   secrets: {
     ...secrets,
     // With the school in `env` from the same field, because the server needs all four or none.
-    // The import's weekly export pushes to the corpus repository with a token of a Gitea user who
-    // can write nothing else (infra holds it), so only an environment that imports has it.
     ...Option.match(environment.webuntis, {
       onNone: () => ({}),
       onSome: () => ({
         WEBUNTIS_USERNAME: { sops: `projects/studienbuch/${environment.stage}/webuntis-username` },
         WEBUNTIS_PASSWORD: { sops: `projects/studienbuch/${environment.stage}/webuntis-password` },
-        CORPUS_PUSH_TOKEN: { sops: `projects/studienbuch/${environment.stage}/corpus-push-token` },
       }),
     }),
     // With its date in `env` from the same field, because the server needs both or neither.

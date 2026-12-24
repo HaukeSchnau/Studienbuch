@@ -85,7 +85,7 @@ function DeviceList({ accountId }: { readonly accountId: string }) {
     const answer = await confirm.ask({
       title: `${device.name} entfernen?`,
       paragraphs: [
-        `${device.name}, angemeldet am ${device.signedIn}, wird abgemeldet und bekommt keine neuen Einträge mehr. Sobald es wieder online ist, löscht es alles, was darauf von deinem Konto liegt. Bis dahin schützt es seine Displaysperre.`,
+        `${device.name}, angemeldet am ${device.signedIn}, wird abgemeldet und bekommt keine neuen Einträge mehr. Wenn es sich innerhalb von 13 Monaten wieder verbindet, löscht es alles, was darauf von deinem Konto liegt. Bis dahin schützt es seine Displaysperre.`,
         "Dein Notizbuch bekommt einen neuen Schlüssel. Deine Notfallkarten, Passkeys und anderen Geräte funktionieren weiter.",
         ...(locked
           ? [

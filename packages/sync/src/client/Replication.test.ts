@@ -21,6 +21,7 @@ import { Notes } from "./fixture/Notes.ts";
 import { NotesDevice } from "./fixture/NotesDevice.ts";
 import { Outbox } from "./Outbox.ts";
 import { Ports } from "./Ports.ts";
+import { Rejoin } from "./Rejoin.ts";
 import { Replication } from "./Replication.ts";
 import { SyncClient } from "./SyncClient.ts";
 
@@ -136,6 +137,7 @@ describe("SyncClient.replicate", () => {
             role: "reader",
             version: 1,
             syncedAt: DateTime.makeUnsafe(0),
+            arriving: false,
           },
           {
             id: "nb-lena",
@@ -143,6 +145,7 @@ describe("SyncClient.replicate", () => {
             role: "owner",
             version: 1,
             syncedAt: DateTime.makeUnsafe(0),
+            arriving: false,
           },
         ]);
       }),
@@ -428,6 +431,12 @@ describe("SyncClient.replicate", () => {
         expect(yield* sync.replicate(once.remote), driver).toBe("retry");
         expect(yield* choices, driver).toHaveLength(1);
 
+        // The device had rejoined the server's chain, and its hold goes with the rest.
+        yield* Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) => sql`insert into sync_rejoin (id, kept) values (1, '[]')`,
+        );
+
         const confirmed = Scripted.scripted({
           push: [revokedPush],
           pull: [() => Effect.fail(Protocol.DeviceRevoked.make())],
@@ -437,6 +446,7 @@ describe("SyncClient.replicate", () => {
         expect(yield* choices, driver).toEqual([]);
         expect(yield* Outbox.pending, driver).toEqual([]);
         expect(yield* secrets.get("root-key"), driver).toEqual(Option.none());
+        expect(yield* Rejoin.hold, driver).toEqual(Option.none());
         expect((yield* sync.status.get).revoked, driver).toBe(true);
       }),
     ),
@@ -582,13 +592,58 @@ describe("SyncClient.replicate pages and spaces", () => {
           );
           expect(yield* cursorOf("igs"), driver).toBe(1);
           expect(yield* courses, driver).toHaveLength(5);
-          expect(
-            (yield* SyncClient.spaces.run()).find((space) => space.id === "igs")?.syncedAt,
-            driver,
-          ).toBeNull();
+
+          const school = Effect.map(SyncClient.spaces.run(), (spaces) => {
+            const igs = spaces.find((space) => space.id === "igs");
+
+            return { syncedAt: igs?.syncedAt, arriving: igs?.arriving };
+          });
+
+          expect(yield* school, driver).toEqual({ syncedAt: null, arriving: true });
+
+          // A snapshot of the school that starts over with Mathe alone, cut off after its page.
+          const startedOver = (fields: Partial<Protocol.PullResponse> = {}) => [
+            Scripted.page({
+              spaces: Scripted.listed(0, 2),
+              patches: [
+                {
+                  space: "igs",
+                  reset: true,
+                  to: 1,
+                  ops: [Scripted.readable("Course", "ma", 1, { name: "Mathe" })],
+                },
+              ],
+              more: true,
+              ...fields,
+            }),
+            () => Effect.fail(Replication.Disconnected.make()),
+          ];
+
+          // The server starts the first snapshot over, as after a compaction: the device still
+          // never held the school whole. The page moves no cursor, so the round ends with it.
+          yield* Effect.exit(sync.replicate(Scripted.scripted({ pull: startedOver() }).remote));
+          expect(yield* school, driver).toEqual({ syncedAt: null, arriving: true });
 
           yield* sync.replicate(dropped.remote);
           expect(dropped.pulls[2]?.cursors, driver).toEqual([{ space: "igs", version: 1 }]);
+          expect((yield* school).arriving, driver).toBe(false);
+
+          // A restore of the server sends the school again, all of it before the drop. The device
+          // held the school whole before, so nothing it shows is still to come.
+          const restored = Scripted.scripted({
+            pull: [
+              () =>
+                Effect.fail(
+                  Protocol.EpochChanged.make({ syncEpoch: "epoch-2", lastMutationId: 0 }),
+                ),
+              ...startedOver({ syncEpoch: "epoch-2" }),
+            ],
+          });
+
+          expect(Exit.isFailure(yield* Effect.exit(sync.replicate(restored.remote))), driver).toBe(
+            true,
+          );
+          expect(yield* school, driver).toEqual({ syncedAt: null, arriving: false });
         }),
       ),
   );
@@ -986,27 +1041,184 @@ describe("SyncClient.replicate client ids", () => {
     ),
   );
 
-  it.effect(
-    "a server waiting for a command the device lacks settles first, then renumbers the rest",
-    () =>
-      onEachDevice((driver) =>
-        Effect.gen(function* () {
-          const sync = yield* SyncClient.Service;
-          yield* enrolled;
-          yield* choose("ma");
-          yield* choose("de");
-          const { clientId } = yield* Outbox.meta;
+  it.effect("a restore after a new client id brings back what settled under the old one", () => {
+    // How many of the old client id's two commands the restored backup holds, and what the device
+    // then sends again, once each, under which client id: each under the one it settled under.
+    const cases = [
+      {
+        held: 0,
+        resent: [
+          ["old", ["ma", "de"]],
+          ["renamed", ["en"]],
+        ],
+      },
+      {
+        held: 1,
+        resent: [
+          ["old", ["de"]],
+          ["renamed", ["en"]],
+        ],
+      },
+      { held: 2, resent: [["renamed", ["en"]]] },
+    ];
 
-          const server = Scripted.scripted({
-            push: [() => Effect.fail(Protocol.OutOfOrder.make({ expected: 7 })), Scripted.applyAll],
-            pull: [Scripted.page({ lastMutationId: 1 }), Scripted.page({ lastMutationId: 1 })],
-          });
+    return Effect.forEach(
+      cases,
+      ({ held, resent }) =>
+        onEachDevice((driver) =>
+          Effect.gen(function* () {
+            const sync = yield* SyncClient.Service;
+            yield* enrolled;
+            yield* choose("ma");
+            yield* choose("de");
+            const old = (yield* Outbox.meta).clientId;
+            const server = Scripted.logged();
+            expect(yield* sync.replicate(server.remote), driver).toBe("idle");
 
-          expect(yield* sync.replicate(server.remote), driver).toBe("idle");
-          expect(server.pushes[1]?.clientId, driver).not.toBe(clientId);
-          expect(server.pushes.map(Scripted.ids), driver).toEqual([[1, 2], [1]]);
-        }),
-      ),
+            // A copy of the device's database sent another #3, so the choice of en moves to a new
+            // client id and applies there.
+            yield* choose("en");
+            const [third] = yield* sent;
+
+            if (third === undefined) return yield* Effect.die("No command");
+
+            server.hold(old, {
+              command: { ...third, args: forged },
+              outcome: Protocol.Applied.make({ mutationId: 3 }),
+            });
+
+            expect(yield* sync.replicate(server.remote), driver).toBe("idle");
+            const renamed = (yield* Outbox.meta).clientId;
+            expect(renamed, driver).not.toBe(old);
+
+            // The server comes back from a backup that holds the first `held` commands of the old
+            // client id and nothing of the new one. It answers every push, one of none too, with
+            // the client's count.
+            const counts = new Map<string, number>([[old, held]]);
+
+            const answer: Scripted.PushAnswer = (request) => {
+              const last = Math.max(
+                counts.get(request.clientId) ?? 0,
+                ...(Scripted.ids(request) ?? []),
+              );
+
+              counts.set(request.clientId, last);
+
+              return Effect.succeed({
+                lastMutationId: last,
+                outcomes: request.commands.map((command) =>
+                  Protocol.Applied.make({ mutationId: command.mutationId }),
+                ),
+              });
+            };
+
+            const page: Scripted.PullAnswer = (request) =>
+              Scripted.page({
+                syncEpoch: "epoch-2",
+                patches: [Scripted.schoolPatch],
+                lastMutationId: counts.get(request.clientId) ?? 0,
+              })(request);
+
+            const restored = Scripted.scripted({
+              push: [answer, answer, answer],
+              pull: [
+                () =>
+                  Effect.fail(
+                    Protocol.EpochChanged.make({ syncEpoch: "epoch-2", lastMutationId: 0 }),
+                  ),
+                page,
+                page,
+              ],
+            });
+
+            expect(yield* sync.replicate(restored.remote), driver).toBe("idle");
+
+            const label = (clientId: string) =>
+              clientId === old ? "old" : clientId === renamed ? "renamed" : "new";
+
+            expect(
+              restored.pushes.flatMap((push) =>
+                push.commands.length === 0
+                  ? []
+                  : [[label(push.clientId), push.commands.map(courseOf)]],
+              ),
+              `${driver} ${held}`,
+            ).toEqual(resent);
+
+            expect(yield* Outbox.pending, driver).toEqual([]);
+          }),
+        ),
+      { concurrency: 1, discard: true },
+    );
+  });
+
+  it.effect("a server waiting for a command the device settled moves the rest to a new id", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* enrolled;
+        yield* choose("ma");
+
+        yield* sync.replicate(
+          Scripted.scripted({
+            push: [Scripted.applyAll],
+            pull: [Scripted.page({ lastMutationId: 1 })],
+          }).remote,
+        );
+
+        const waiting = yield* choose("de");
+        const { clientId } = yield* Outbox.meta;
+
+        // The server lost the choice of ma without a new restore epoch, so it waits for #1.
+        const server = Scripted.scripted({
+          push: [() => Effect.fail(Protocol.OutOfOrder.make({ expected: 1 })), Scripted.applyAll],
+          pull: [Scripted.page({ lastMutationId: 0 }), Scripted.page({ lastMutationId: 1 })],
+        });
+
+        expect(yield* sync.replicate(server.remote), driver).toBe("idle");
+        expect(server.pushes[1]?.clientId, driver).not.toBe(clientId);
+        expect(server.pushes.map(Scripted.ids), driver).toEqual([[2], [1]]);
+        expect(yield* waiting.confirmed, driver).toBeUndefined();
+      }),
+    ),
+  );
+
+  it.effect("a command the server asks for again settles only once a push answers it again", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* enrolled;
+
+        for (const course of ["ma", "de", "en"]) yield* choose(course);
+
+        // The server answers #1 and #2, then loses #2 without a new restore epoch and asks for it
+        // again. Its next answer stops at #2, and meanwhile a copy sent another #2, which the
+        // pull counts.
+        const server = Scripted.scripted({
+          push: [
+            () =>
+              Effect.succeed({
+                lastMutationId: 2,
+                outcomes: [
+                  Protocol.Applied.make({ mutationId: 1 }),
+                  Protocol.Applied.make({ mutationId: 2 }),
+                ],
+              }),
+            () => Effect.fail(Protocol.OutOfOrder.make({ expected: 2 })),
+            Scripted.retryFirst,
+          ],
+          pull: [Scripted.page({ lastMutationId: 2 })],
+        });
+
+        expect(yield* sync.replicate(server.remote), driver).toBe("retry");
+        expect(server.pushes.map(Scripted.ids), driver).toEqual([[1, 2, 3], [3], [2, 3]]);
+
+        expect(
+          (yield* Outbox.pending).map((command) => command.mutationId),
+          driver,
+        ).toEqual([2, 3]);
+      }),
+    ),
   );
 
   it.effect(
@@ -1168,60 +1380,146 @@ describe("SyncClient.replicate client ids", () => {
     ),
   );
 
+  it.effect("a copy's command just past a full batch the server answered goes again", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* enrolled;
+        const made = Replication.pushBatch + 2;
+
+        for (let index = 0; index < made; index++) yield* choose(index % 2 === 0 ? "ma" : "de");
+        const { clientId } = yield* Outbox.meta;
+        const server = Scripted.logged();
+
+        // A copy of the device sent every command but the last, and another command under its id.
+        for (const command of yield* sent) {
+          server.hold(clientId, {
+            command: command.mutationId === made ? { ...command, args: forged } : command,
+            outcome: Protocol.Applied.make({ mutationId: command.mutationId }),
+          });
+        }
+
+        // The device settled #1, so its first push is a full batch the server answers from its log.
+        yield* Effect.flatMap(SqlClient.SqlClient, (sql) =>
+          Effect.andThen(
+            sql`delete from sync_outbox where mutation_id = 1`,
+            sql`update sync_meta set settled_mutation_id = 1 where id = 1`,
+          ),
+        );
+
+        expect(yield* sync.replicate(server.remote), driver).toBe("idle");
+        expect(server.pushes[0]?.commands, driver).toHaveLength(Replication.pushBatch);
+        expect(server.pushes.at(-1)?.clientId, driver).not.toBe(clientId);
+        expect(server.pushes.at(-1)?.commands.map(courseOf), driver).toEqual(["de"]);
+        expect(yield* Outbox.pending, driver).toEqual([]);
+      }),
+    ),
+  );
+
   it.effect(
-    "a command the server holds as another's goes again, however the rounds after its refusal end",
+    "a command the server holds as another's goes again, however the pushes around it end",
     () => {
       const disconnect: Scripted.PushAnswer = () => Effect.fail(Replication.Disconnected.make());
 
-      // Which pushes after the first two, refused with `ClientUnknown`, end their round early.
-      const cases: ReadonlyArray<ReadonlyMap<number, Scripted.PushAnswer>> = [
-        new Map([[3, Scripted.retryFirst]]),
-        new Map([
-          [3, Scripted.retryFirst],
-          [4, Scripted.retryFirst],
-        ]),
-        new Map([
-          [3, disconnect],
-          [4, Scripted.retryFirst],
-        ]),
+      // Which pushes end their round early, and whether the engine restarts before each round.
+      // Every other push reaches the logged server, which holds a forged #1.
+      const cases: ReadonlyArray<{
+        readonly early: ReadonlyMap<number, Scripted.PushAnswer>;
+        readonly restart: boolean;
+      }> = [
+        // The first push stops before the device ever met a `ClientUnknown` for its id.
+        { early: new Map([[1, Scripted.retryFirst]]), restart: false },
+        { early: new Map([[3, Scripted.retryFirst]]), restart: false },
+        {
+          early: new Map([
+            [3, Scripted.retryFirst],
+            [4, Scripted.retryFirst],
+          ]),
+          restart: false,
+        },
+        {
+          early: new Map([
+            [3, disconnect],
+            [4, Scripted.retryFirst],
+          ]),
+          restart: false,
+        },
+        // The engine restarts between the `ClientUnknown` and the push that compares.
+        {
+          early: new Map([
+            [3, disconnect],
+            [4, Scripted.retryFirst],
+          ]),
+          restart: true,
+        },
       ];
 
-      return Effect.forEach(
+      const ended = Effect.forEach(
         cases,
-        (early, index) =>
-          onEachDevice((driver) =>
-            Effect.gen(function* () {
-              const sync = yield* SyncClient.Service;
-              yield* enrolled;
-              yield* choose("ma");
-              yield* choose("de");
-              const { clientId } = yield* Outbox.meta;
-              const [first] = yield* sent;
+        ({ early, restart }, index) =>
+          Effect.forEach(
+            Devices.drivers,
+            (driver) =>
+              Effect.gen(function* () {
+                // One engine for every round, or a fresh one for each, as after a restart.
+                const shared = restart ? undefined : yield* Layer.build(engine);
 
-              if (first === undefined) return yield* Effect.die("No command");
-              const reason = yield* encodeReason(Notes.NotOffered.make({ course: "gone" }));
-              const server = Scripted.logged();
+                const on = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+                  shared === undefined
+                    ? effect.pipe(Effect.provide(engine), Effect.scoped)
+                    : Effect.provideContext(effect, shared);
 
-              server.hold(clientId, {
-                command: { ...first, args: forged },
-                outcome: Protocol.Rejected.make({ mutationId: 1, reason }),
-              });
+                const reason = yield* encodeReason(Notes.NotOffered.make({ course: "gone" }));
+                const server = Scripted.logged();
+                let pushes = 0;
 
-              let pushes = 0;
+                const remote: Replication.Remote = {
+                  ...server.remote,
+                  push: (request) => (early.get(++pushes) ?? server.remote.push)(request),
+                };
 
-              const remote: Replication.Remote = {
-                ...server.remote,
-                push: (request) => (early.get(++pushes) ?? server.remote.push)(request),
-              };
+                yield* on(
+                  Effect.gen(function* () {
+                    yield* enrolled;
+                    yield* choose("ma");
+                    yield* choose("de");
+                    const { clientId } = yield* Outbox.meta;
+                    const [first] = yield* sent;
 
-              for (let round = 0; round < 4; round++) yield* Effect.exit(sync.replicate(remote));
+                    if (first === undefined) return yield* Effect.die("No command");
 
-              expect(server.applied().map(courseOf), `${driver} ${index}`).toEqual(["ma", "de"]);
-              expect(yield* SyncClient.refusals.run(), `${driver} ${index}`).toEqual([]);
-            }),
+                    server.hold(clientId, {
+                      command: { ...first, args: forged },
+                      outcome: Protocol.Rejected.make({ mutationId: 1, reason }),
+                    });
+                  }),
+                );
+
+                for (let round = 0; round < 4; round++) {
+                  yield* on(
+                    Effect.flatMap(SyncClient.Service, (sync) =>
+                      Effect.exit(sync.replicate(remote)),
+                    ),
+                  );
+                }
+
+                return {
+                  index,
+                  driver,
+                  applied: server.applied().map(courseOf),
+                  refusals: (yield* on(SyncClient.refusals.run())).length,
+                };
+              }).pipe(Effect.provide(Devices.database(driver)), Effect.scoped),
+            { concurrency: 1 },
           ),
-        { concurrency: 1, discard: true },
+        { concurrency: 1 },
       );
+
+      return Effect.map(ended, (each) => {
+        const rows = each.flat();
+
+        expect(rows).toEqual(rows.map((row) => ({ ...row, applied: ["ma", "de"], refusals: 0 })));
+      });
     },
   );
 

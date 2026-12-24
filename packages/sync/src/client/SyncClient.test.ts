@@ -328,6 +328,19 @@ describe("SyncQuery.family", () => {
   );
 });
 
+describe("SyncQuery.family's atom", () => {
+  it("holds its value when a rerun reads equal rows, so nothing downstream runs again", () => {
+    const runtime = Atom.runtime(engine.pipe(Layer.provideMerge(Devices.database("sqlite-wasm"))));
+    const atom = SyncQuery.family(runtime, notesIn)("nb-lena");
+
+    const read = (title: string) =>
+      AsyncResult.success([{ space: "nb-lena", id: "n1", title, done: null }], { waiting: true });
+
+    expect(atom.equals(read("Vokabeln"), read("Vokabeln"))).toBe(true);
+    expect(atom.equals(read("Vokabeln"), read("Mathe"))).toBe(false);
+  });
+});
+
 describe("SyncClient restarts", () => {
   it.effect("a new engine on the same database keeps the client id and numbers on", () =>
     Effect.forEach(

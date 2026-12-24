@@ -53,6 +53,11 @@ export function Arrive({
 }
 
 const entrances = StyleSheet.create({
+  here: {
+    animationKeyframes: [{ from: { opacity: 0 }, to: { opacity: 1 } }],
+    animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.3, 1)",
+    animationFillMode: "both",
+  },
   below: {
     animationKeyframes: [
       {

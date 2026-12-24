@@ -148,8 +148,9 @@ export function Datenschutz() {
           IP-Adressen speichern wir dabei nicht.
         </li>
         <li>
-          zu jeder Änderung, die ein Gerät überträgt, ohne ihren Inhalt: welches Gerät welchen
-          Eintrag wann geändert hat und ob der Server die Änderung übernommen hat
+          zu jeder Änderung, die ein Gerät überträgt: welches Gerät welchen Eintrag wann geändert
+          hat und ob der Server die Änderung übernommen hat; bei verschlüsselten Einträgen ohne
+          ihren Inhalt, bei der Kurswahl mit Halbjahr, Jahrgang, Klasse und den gewählten Kursen
         </li>
         <li>
           Ruft ein Gerät die Schlüsselsicherung Ihres Kontos ab, um sie mit einem Passkey oder der
@@ -165,7 +166,10 @@ export function Datenschutz() {
           Schulzugang, Zugangsart und Status des eingelösten Zugangscodes; der Code selbst wird nur
           als kryptografischer Hash gespeichert
         </li>
-        <li>Ihre Kurswahl, also welche Kurse Sie in welchem Halbjahr belegen</li>
+        <li>
+          Ihre Kurswahl, also Ihr Jahrgang, Ihre Klasse und welche Kurse Sie in welchem Halbjahr
+          belegen
+        </li>
         <li>Stundenplan, Vertretungen und Kursinformationen Ihrer Schule</li>
         <li>
           die ungefähre Größe Ihrer verschlüsselten Einträge, die wir auf feste Stufen aufgefüllt
@@ -192,7 +196,8 @@ export function Datenschutz() {
         Ein Konto kann länger bestehen als ein einzelner Schulzugang. Die E-Mail-Adresse dient der
         Anmeldung, Bestätigung und Wiederherstellung; sie wird nicht als Nachweis einer
         Schulzugehörigkeit verwendet. Die Schule erhält von uns keine Zuordnung zwischen Zugangscode
-        und Konto oder E-Mail-Adresse.
+        und Konto oder E-Mail-Adresse, es sei denn, sie verlangt bei Vertragsende ausdrücklich auch
+        diese Daten.
       </p>
       <p>
         Zugangscodes enthalten nur die Schule, keinen Namen und keine Klasse. Ihren Namen tragen Sie
@@ -308,13 +313,22 @@ export function Datenschutz() {
         mit dem sich 13&nbsp;Monate lang kein Gerät angemeldet oder abgeglichen hat, löschen wir mit
         seinen Daten auf unseren Servern; vorher weist die App auf den Geräten des Kontos darauf
         hin, und Konten mit bestätigter E-Mail-Adresse erhalten eine E-Mail, sofern es die Adresse
-        noch gibt. Dafür speichern wir zu jedem Konto den Tag, an dem sich zuletzt eines seiner
+        noch gibt. Solange ein Konto bei uns vollständig gesperrt ist, löschen wir es nicht wegen
+        Inaktivität. Heben wir die Sperre ganz oder teilweise auf, bleiben mindestens 30&nbsp;Tage,
+        bevor wir es deswegen löschen. Dafür speichern wir, wann wir die Sperre zuletzt aufgehoben
+        haben, bis sich wieder ein Gerät mit dem Konto anmeldet oder abgleicht. Für die Frist von
+        13&nbsp;Monaten speichern wir zu jedem Konto den Tag, an dem sich zuletzt eines seiner
         Geräte gemeldet hat, solange das Konto besteht. Geräte, die bei der Löschung noch angemeldet
-        sind, löschen ihre Kopie, sobald sie sich wieder verbinden. Auf anderen Geräten bleiben Ihre
-        Einträge, bis Sie dort die App oder die Websitedaten löschen. Datensicherungen bewahren wir
-        bis zu 35&nbsp;Tage auf, Server-Protokolle bis zu 10&nbsp;Tage. Mit einem Konto löschen wir
-        auch die Sicherungen seiner Schlüssel. In den Datensicherungen bleiben sie, solange wir
-        diese aufbewahren (bis zu 35&nbsp;Tage).
+        sind, löschen ihre Kopie, wenn sie sich innerhalb von 13&nbsp;Monaten wieder verbinden.
+        Beenden wir die Sitzungen eines Kontos oder löschen wir ein Konto oder ein Gerät, behalten
+        wir von den betroffenen Sitzungen einen nicht umkehrbaren Prüfwert, damit ein Gerät, das
+        sich später meldet, erfährt, warum es abgemeldet ist, und seine Kopie löscht: bei beendeten
+        Sitzungen mit Bezug zum Konto bis zu 90&nbsp;Tage, nach einer Löschung ohne Bezug zum Konto
+        bis zu 13&nbsp;Monate. Auf anderen Geräten bleiben Ihre Einträge, bis Sie dort die App oder
+        die Websitedaten löschen. Datensicherungen bewahren wir bis zu 35&nbsp;Tage auf,
+        Server-Protokolle bis zu 10&nbsp;Tage. Mit einem Konto löschen wir auch die Sicherungen
+        seiner Schlüssel. In den Datensicherungen bleiben sie, solange wir diese aufbewahren (bis zu
+        35&nbsp;Tage).
       </p>
 
       <h2>6. Ihre Rechte</h2>
@@ -332,8 +346,8 @@ export function Datenschutz() {
       <p>
         Verschlüsselte Inhalte können wir nicht lesen. Sie sehen sie vollständig in der App auf
         Ihren Geräten; über alle übrigen Daten geben wir Auskunft. In der App können Sie Ihre
-        Einträge jederzeit als PDF sichern. Die Datei entsteht auf Ihrem Gerät; dabei wird nichts an
-        uns gesendet.
+        Einträge jederzeit als PDF sichern, außer im Modus „Öffentlicher Computer“. Die Datei
+        entsteht auf Ihrem Gerät; dabei wird nichts an uns gesendet.
       </p>
       <p>
         Soweit eine Verarbeitung auf einer Einwilligung beruht, können Sie diese jederzeit mit

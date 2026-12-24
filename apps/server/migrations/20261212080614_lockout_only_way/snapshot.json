@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "b728c705-7c3e-44ea-87e8-286cbd39a163",
+  "prevIds": ["6751e294-aeb2-45af-b988-7afc7495ddd0"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "account_lockout", "only_way"],
+      "writes": [
+        "s|col|public.account_lockout.only_way",
+        "n|col|public.account_lockout.only_way",
+        "e|col|public.account_lockout.only_way"
+      ],
+      "reads": ["n|tbl|public.account_lockout", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "account_lockout",
+        "name": "only_way",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

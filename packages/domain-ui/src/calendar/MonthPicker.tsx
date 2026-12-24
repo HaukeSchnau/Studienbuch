@@ -1,4 +1,4 @@
-import type { CivilTime } from "@stu/core";
+import { type CivilTime, DateText } from "@stu/core";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -8,7 +8,6 @@ import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
-import { DateText } from "./DateText.ts";
 import { Pickable } from "./Pickable.ts";
 
 declare module "react-native" {

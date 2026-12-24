@@ -12,11 +12,18 @@ import { Updates } from "./Updates.ts";
 export * as UpdatesCommand from "./UpdatesCommand.ts";
 
 const status = Effect.gen(function* () {
-  const { revision } = yield* Deployment.Current;
-  const rolledBack = yield* Updates.isRolledBack(revision);
+  const { revision, environment } = yield* Deployment.Current;
+
+  // The console never sees `serve --updates`. Only beta's deploy gets the signed updates
+  // (.calder/ci.ts), so every other server answers phones "no update".
+  if (environment !== "beta") {
+    return yield* Console.log(
+      `${revision}: this server serves no over-the-air update. Phones run their binary's bundle.`,
+    );
+  }
 
   yield* Console.log(
-    rolledBack
+    (yield* Updates.isRolledBack(revision))
       ? `${revision}: rolled back. Phones get the rollback directive and run their binary's bundle.`
       : `${revision}: phones get this release's update.`,
   );

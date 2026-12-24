@@ -13,11 +13,6 @@ interface Native {
 
 const native = Option.fromNullishOr(requireOptionalNativeModule<Native>("AppCover"));
 
-let protecting = false;
-
-/** Whether the app is covered as it leaves the screen (`protect`). */
-export const isProtecting = () => protecting;
-
 /**
  * While `on`, the app is covered each time it leaves the screen, before the system takes its
  * picture for the app switcher, until `CoverMark` reports the views of its return mounted. A build
@@ -26,10 +21,5 @@ export const isProtecting = () => protecting;
 export const protect = (on: boolean) =>
   Option.match(native, {
     onNone: () => Effect.void,
-    onSome: (module) =>
-      Effect.suspend(() => {
-        protecting = on;
-
-        return Effect.promise(() => module.protect(on));
-      }),
+    onSome: (module) => Effect.promise(() => module.protect(on)),
   });

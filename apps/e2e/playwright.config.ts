@@ -9,7 +9,10 @@ const use = {
   baseURL: RunSchool.origin,
   locale: "de-DE",
   timezoneId: "Europe/Berlin",
+  // A failed scenario keeps its trace and the screens it ended on; CI keeps them as the e2e step's
+  // `traces` output. No video: the trace's screencast already shows the run.
   trace: "retain-on-failure",
+  screenshot: "only-on-failure",
 } satisfies PlaywrightTestConfig["use"];
 
 export default defineConfig({

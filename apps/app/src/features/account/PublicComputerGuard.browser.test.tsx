@@ -1,8 +1,11 @@
 import { RegistryContext } from "@effect/atom-react";
 import { assert, expect, it } from "@effect/vitest";
+import { Accounts } from "@stu/api/Accounts";
 import { Notebook, NotebookProfile } from "@stu/core";
 import { SyncClient } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Atom from "effect/reactivity/Atom";
@@ -18,6 +21,7 @@ import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { RecoveryCode } from "@stu/e2ee";
 import { render } from "../../infra/testing/render.tsx";
+import { AccountState } from "./AccountState.ts";
 import { PublicComputerGuard } from "./PublicComputerGuard.tsx";
 
 const notebook = Notebook.Id.make("nb-guarded-lena");
@@ -33,8 +37,11 @@ const asksBeforeLeaving = () => {
   return leaving.defaultPrevented;
 };
 
-/** Signs `accountId` in on a public computer, and returns how to write Lena's name offline. */
-const signInPublic = (registry: AtomRegistry.AtomRegistry, accountId: string) =>
+/**
+ * Signs `accountId` in, on a public computer unless `publicComputer` is false, and returns how to
+ * write Lena's name offline.
+ */
+const signIn = (registry: AtomRegistry.AtomRegistry, accountId: string, publicComputer = true) =>
   Effect.gen(function* () {
     yield* AtomRegistry.getResult(
       registry,
@@ -42,7 +49,7 @@ const signInPublic = (registry: AtomRegistry.AtomRegistry, accountId: string) =>
         Effect.flatMap(SessionStore.Service, (store) =>
           store.signedIn(
             { accountId, token: Redacted.make(`token-${accountId}`), demo: false },
-            true,
+            publicComputer,
           ),
         ),
       ),
@@ -67,6 +74,30 @@ const signInPublic = (registry: AtomRegistry.AtomRegistry, accountId: string) =>
       );
   });
 
+const signOutUrl = new URL(`${Accounts.path}/sign-out`, window.location.origin).href;
+
+/** How many sign-outs this page sent: the browser lists every request it finished. */
+const signOutsSent = () => performance.getEntriesByName(signOutUrl).length;
+
+/** Closes the tab, or leaves the page for Back when `persisted`, as far as the page can tell. */
+const leave = (persisted = false) =>
+  window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted }));
+
+/** Renders the guard once `AccountState.current` names the account the device holds. */
+const guard = (registry: AtomRegistry.AtomRegistry) =>
+  Effect.andThen(
+    AtomRegistry.getResult(registry, AccountState.current),
+    Effect.acquireDisposable(
+      Effect.promise(() =>
+        render(
+          <RegistryContext.Provider value={registry}>
+            <PublicComputerGuard />
+          </RegistryContext.Provider>,
+        ),
+      ),
+    ),
+  );
+
 const signOut = (registry: AtomRegistry.AtomRegistry, accountId: string) =>
   AtomRegistry.getResult(
     registry,
@@ -90,7 +121,7 @@ it.effect("keeps a public computer's tab and its unsent change, and says why", (
 
     assert.strictEqual(yield* Effect.promise(() => TabOwner.claim(device)), "owner");
 
-    const write = yield* signInPublic(registry, "guarded-lena");
+    const write = yield* signIn(registry, "guarded-lena");
 
     yield* Effect.acquireDisposable(
       Effect.promise(() =>
@@ -135,7 +166,7 @@ it.effect("asks before a public computer's tab closes while a Notfallkarte waits
   Effect.gen(function* () {
     const registry = AtomRegistry.make();
     yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-    yield* signInPublic(registry, "carded-lena");
+    yield* signIn(registry, "carded-lena");
 
     yield* Effect.acquireDisposable(
       Effect.promise(() =>
@@ -162,5 +193,55 @@ it.effect("asks before a public computer's tab closes while a Notfallkarte waits
 
     yield* signOut(registry, "carded-lena");
     yield* Effect.promise(() => expect.poll(asksBeforeLeaving).toBe(false));
+  }).pipe(Effect.scoped),
+);
+
+// Closing a school computer's tab forgets Lena's session there, so the server ends it too: the
+// device wrapper bound to it then stops receiving the notebook's renewals (ADR 0045).
+it.effect("ends a public computer's session on the server when its tab closes", () =>
+  Effect.gen(function* () {
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    performance.clearResourceTimings();
+
+    const write = yield* signIn(registry, "leaving-lena");
+    yield* guard(registry);
+
+    // She confirms the browser's question about her unsent change, and the tab goes.
+    yield* write();
+    yield* Effect.promise(() => expect.poll(asksBeforeLeaving).toBe(true));
+    leave();
+    yield* Effect.promise(() => expect.poll(signOutsSent).toBe(1));
+
+    // A page the browser keeps for Back would let the next person reopen it, so it ends too, and
+    // shows nothing until it reloads.
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => document.documentElement.style.removeProperty("visibility")),
+    );
+    leave(true);
+    yield* Effect.promise(() => expect.poll(signOutsSent).toBe(2));
+    assert.strictEqual(getComputedStyle(document.body).visibility, "hidden");
+    yield* signOut(registry, "leaving-lena");
+  }).pipe(Effect.scoped),
+);
+
+// Lena's own browser keeps her session across closing the tab, so leaving it sends nothing.
+it.effect("keeps an own device's session when its tab closes", () =>
+  Effect.gen(function* () {
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    performance.clearResourceTimings();
+
+    yield* signIn(registry, "staying-lena", false);
+    yield* guard(registry);
+
+    leave();
+    // A marker sent after the leave: a sign-out the leave started would be listed once it returns.
+    yield* HttpClient.get(new URL("/after-leaving", window.location.origin)).pipe(
+      Effect.provide(FetchHttpClient.layer),
+    );
+
+    assert.strictEqual(signOutsSent(), 0);
+    yield* signOut(registry, "staying-lena");
   }).pipe(Effect.scoped),
 );

@@ -1,4 +1,4 @@
-import { type CivilTime, type GradeRules, Standing } from "@stu/core";
+import { type CivilTime, DateText, type GradeRules, Standing } from "@stu/core";
 import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
 import { StackingRow } from "@stu/ui/StackingRow";
@@ -10,7 +10,6 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { DateText } from "../calendar/DateText.ts";
 import { ExamLine } from "../exam/ExamLine.ts";
 import { SubjectMarker } from "../subject/SubjectMarker.tsx";
 import type { SubjectMark } from "../subject/SubjectMark.ts";

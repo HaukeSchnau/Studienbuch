@@ -83,22 +83,6 @@ const uses = (code: string) =>
     `,
   ).pipe(Effect.map(([row]) => row));
 
-/** A sign-up with the reservation, as Better Auth's hooks record it, with its password's hash. */
-const signUp = (account: string, token: string, passwordHash = Option.none<string>()) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const known = yield* sql`select 1 from auth_user where id = ${account}`;
-
-    if (known.length === 0) yield* SchoolTesting.account(account);
-
-    // A sign-up's address is unconfirmed until its code comes back.
-    yield* sql`update auth_user set "emailVerified" = false where id = ${account}`;
-    const claimed = yield* AccessCodes.claimSignUp(token);
-    yield* AccessCodes.rememberSignUp(token, `${account}@example.test`, passwordHash);
-
-    return claimed;
-  });
-
 describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () => {
   layer(SchoolTesting.database)((it) => {
     it.effect("two students confirming a single-use code at once spend it once", () =>
@@ -115,7 +99,10 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
         const eva = yield* AccessCodes.reserve(minted.code);
 
         // Signing up holds nothing, so both may.
-        const signedUp = [yield* signUp("ben", ben.token), yield* signUp("eva", eva.token)];
+        const signedUp = [
+          yield* SchoolTesting.signUp("ben", ben.token),
+          yield* SchoolTesting.signUp("eva", eva.token),
+        ];
 
         const [one, other] = yield* atOnce(
           AccessCodes.admitConfirmed("ben", Option.some(ben.token)),
@@ -148,13 +135,17 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
         const minted = yield* AccessCodes.mint({ school, kind: "student", maxUses: 30 });
         const lou = yield* AccessCodes.reserve(minted.code);
         const noa = yield* AccessCodes.reserve(minted.code);
-        yield* signUp("lou", lou.token);
-        yield* signUp("noa", noa.token);
+        yield* SchoolTesting.signUp("lou", lou.token);
+        yield* SchoolTesting.signUp("noa", noa.token);
 
         // An earlier sign-up of Lou's, whose reservation lapsed with her password saved. A
         // redemption clears such passwords, so it would wait for her if she held the row.
         const lapsed = yield* AccessCodes.mint({ school, kind: "student", maxUses: 1 });
-        yield* signUp("lou", (yield* AccessCodes.reserve(lapsed.code)).token, Option.some("hash"));
+        yield* SchoolTesting.signUp(
+          "lou",
+          (yield* AccessCodes.reserve(lapsed.code)).token,
+          Option.some("hash"),
+        );
 
         yield* sql`
           update access_reservation set expires_at = '2000-01-01' where code_id = ${lapsed.id}
@@ -202,6 +193,55 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
           stored: { uses: 2, reserved: 3 },
         });
       }),
+    );
+
+    // Each holds the school before the account and the reservation, which `Access.admit` takes
+    // only after both.
+    it.effect(
+      "every sign-up's admission during a publish waits for it before it holds the account",
+      () =>
+        Effect.gen(function* () {
+          yield* Schools.publish(data, SchoolTesting.replacing);
+          const minted = yield* AccessCodes.mint({ school, kind: "student", maxUses: 30 });
+          const confirming = yield* AccessCodes.reserve(minted.code);
+          const card = yield* AccessCodes.reserve(minted.code);
+          const passkey = yield* AccessCodes.reserve(minted.code);
+          yield* SchoolTesting.signUp("ava", confirming.token);
+          yield* AccessCodes.takeUse(card.token);
+          yield* SchoolTesting.account("bo");
+          yield* AccessCodes.takeUse(passkey.token);
+          yield* SchoolTesting.account("cy");
+          yield* AccessCodes.claim(passkey.token, "cy");
+
+          const pushed = [
+            yield* SchoolTesting.pushDuringPublish(
+              school,
+              "ava",
+              AccessCodes.admitConfirmed("ava", Option.some(confirming.token)),
+            ),
+            yield* SchoolTesting.pushDuringPublish(
+              school,
+              "bo",
+              AccessCodes.admitSignedUp("bo", card.token),
+            ),
+            // The admissions job, which admits a passkey sign-up whose admission failed.
+            yield* SchoolTesting.pushDuringPublish(school, "cy", AccessCodes.admitPending),
+          ].map((raced) => raced.pushed);
+
+          const admitted = yield* Effect.forEach(
+            ["ava", "bo", "cy"],
+            (account) =>
+              Effect.map(SchoolTesting.memberships(account), (lines) =>
+                lines.includes("school am-see reader"),
+              ),
+            { concurrency: 1 },
+          );
+
+          expect({ pushed, admitted }).toEqual({
+            pushed: ["Success", "Success", "Success"],
+            admitted: [true, true, true],
+          });
+        }),
     );
 
     it.effect(
@@ -308,12 +348,12 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
           const code = yield* AccessCodes.mint({ school, kind: "student", maxUses: 30 });
           const mine = yield* AccessCodes.reserve(code.code);
           const someone = yield* AccessCodes.reserve(code.code);
-          yield* signUp("mia", mine.token);
+          yield* SchoolTesting.signUp("mia", mine.token);
 
           const elsewhere = yield* AccessCodes.admitConfirmed("mia", Option.some(someone.token));
-          yield* signUp("mia", mine.token);
+          yield* SchoolTesting.signUp("mia", mine.token);
           const none = yield* AccessCodes.admitConfirmed("mia", Option.none());
-          yield* signUp("mia", mine.token);
+          yield* SchoolTesting.signUp("mia", mine.token);
           const own = yield* AccessCodes.admitConfirmed("mia", Option.some(mine.token));
 
           expect([elsewhere, none, Option.isSome(own)]).toEqual([
@@ -336,8 +376,8 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
 
         const { token } = yield* AccessCodes.reserve(minted.code);
         // A mistyped address, then the right one: two accounts from one reservation.
-        yield* signUp("lena", token);
-        yield* signUp("lena-2", token);
+        yield* SchoolTesting.signUp("lena", token);
+        yield* SchoolTesting.signUp("lena-2", token);
 
         // Each has taken its account before the first spends the use, which clears the
         // passwords of every sign-up with the reservation, the second's among them.
@@ -381,7 +421,7 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
             ["kai", tablet.token],
             ["pia", tablet.token],
           ] as const,
-          ([account, token]) => signUp(account, token),
+          ([account, token]) => SchoolTesting.signUp(account, token),
           { concurrency: 1 },
         );
 
@@ -417,7 +457,7 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
           const minted = yield* AccessCodes.mint({ school, kind: "student", maxUses: 30 });
           const { token } = yield* AccessCodes.reserve(minted.code);
           // The device signed its address up, then a card, before it confirmed the address.
-          yield* signUp("jan", token, Option.some("hash-jan"));
+          yield* SchoolTesting.signUp("jan", token, Option.some("hash-jan"));
 
           // The card's sign-up holds the reservation by the time the confirmation has taken the
           // address's sign-up, whose password spending the use clears.
@@ -452,7 +492,7 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
         });
 
         const { token } = yield* AccessCodes.reserve(minted.code);
-        yield* signUp("ivo", token);
+        yield* SchoolTesting.signUp("ivo", token);
 
         // The second starts while the first holds what it took.
         const [first, second] = yield* DatabaseTesting.behind(
@@ -490,19 +530,19 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
           const spent = yield* AccessCodes.reserve(code.code);
 
           // A mistyped address, then the right one, which confirms and spends the reservation.
-          yield* signUp("ida-typo", spent.token, Option.some("hash-ida-typo"));
-          yield* signUp("ida", spent.token, Option.some("hash-ida"));
+          yield* SchoolTesting.signUp("ida-typo", spent.token, Option.some("hash-ida-typo"));
+          yield* SchoolTesting.signUp("ida", spent.token, Option.some("hash-ida"));
           yield* AccessCodes.admitConfirmed("ida", Option.some(spent.token));
 
           const lapsing = yield* AccessCodes.reserve(code.code);
 
-          yield* signUp("ole", lapsing.token, Option.some("hash-ole"));
+          yield* SchoolTesting.signUp("ole", lapsing.token, Option.some("hash-ole"));
           yield* TestClock.adjust("2 hours");
 
           // The next redemption comes after the first has lapsed; its own sign-up keeps its hash.
           const live = yield* AccessCodes.reserve(code.code);
 
-          yield* signUp("eva", live.token, Option.some("hash-eva"));
+          yield* SchoolTesting.signUp("eva", live.token, Option.some("hash-eva"));
           yield* AccessCodes.reserve(code.code);
 
           const kept = yield* sql<{ readonly account: string; readonly hash: string | null }>`
@@ -527,7 +567,7 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
 
         const claims = yield* Effect.forEach(
           ["mia", "mia-2", "mia-3", "mia-4"],
-          (account) => signUp(account, token),
+          (account) => SchoolTesting.signUp(account, token),
           { concurrency: 1 },
         );
 
@@ -550,7 +590,7 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
         yield* Schools.publish(data, SchoolTesting.replacing);
         const once = yield* AccessCodes.mint({ school, kind: "student", maxUses: 1 });
         const { token } = yield* AccessCodes.reserve(once.code);
-        yield* signUp("tom", token);
+        yield* SchoolTesting.signUp("tom", token);
         yield* AccessCodes.admitConfirmed("tom", Option.some(token));
 
         const revoked = yield* AccessCodes.mint({
@@ -595,7 +635,7 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
     );
 
     it.effect(
-      "a recorded exit ends the school's codes as a revocation does, and a cancel brings them back",
+      "a recorded exit ends the school's codes as a revocation does, and a cancel brings them back and admits the confirmation it held back",
       () =>
         Effect.gen(function* () {
           const ending = School.Id.make("am-see-exit-codes");
@@ -605,7 +645,7 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
           // Sign-ups under way: one confirms its address, one reserved and signs up next, and one
           // signs up with a passkey.
           const confirming = yield* AccessCodes.reserve(minted.code);
-          yield* signUp("ben-exit", confirming.token);
+          yield* SchoolTesting.signUp("ben-exit", confirming.token);
           const reserved = yield* AccessCodes.reserve(minted.code);
           const passkey = yield* AccessCodes.reserve(minted.code);
 
@@ -618,7 +658,7 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
 
           const recorded = {
             reserve: yield* reserves,
-            claim: yield* signUp("eva-exit", reserved.token),
+            claim: yield* SchoolTesting.signUp("eva-exit", reserved.token),
             usable: yield* AccessCodes.usable(passkey.token),
             takeUse: yield* AccessCodes.takeUse(passkey.token),
             confirm: Option.isSome(
@@ -630,8 +670,9 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
           yield* SchoolExit.cancel(ending);
 
           const cancelled = {
+            ben: (yield* SchoolTesting.memberships("ben-exit")).length > 0,
             reserve: yield* reserves,
-            claim: yield* signUp("ida-exit", reserved.token),
+            claim: yield* SchoolTesting.signUp("ida-exit", reserved.token),
             usable: yield* AccessCodes.usable(passkey.token),
             takeUse: yield* AccessCodes.takeUse(passkey.token),
             confirm: Option.isSome(
@@ -650,6 +691,7 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
               ben: [],
             },
             cancelled: {
+              ben: true,
               reserve: true,
               claim: true,
               usable: true,
@@ -657,8 +699,8 @@ describe.skipIf(Postgres18.socket === null)("AccessCodes on PostgreSQL 18", () =
               confirm: true,
               ida: true,
             },
-            // Ida's confirmation and the passkey's use, nothing while the exit stood.
-            stored: { uses: 2, reserved: 4 },
+            // Ben's at the cancel, Ida's confirmation and the passkey's, none while the exit stood.
+            stored: { uses: 3, reserved: 4 },
           });
         }),
     );

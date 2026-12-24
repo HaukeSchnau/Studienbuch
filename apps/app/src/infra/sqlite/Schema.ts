@@ -22,6 +22,7 @@ export const {
   Closure,
   WeekLabel,
   ImportStatus,
+  SchoolEnd,
   Lesson,
   Exam,
   Notebook,

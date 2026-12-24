@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from "./routes/__root";
 import { Route as IndexRouteImport } from "./routes/index";
 import { Route as ConsoleRouteImport } from "./routes/console";
+import { Route as DatenformateRouteImport } from "./routes/datenformate";
 import { Route as DatenschutzRouteImport } from "./routes/datenschutz";
 import { Route as ImpressumRouteImport } from "./routes/impressum";
 import { Route as DatenschutzIgsLilienthalAppRouteImport } from "./routes/datenschutz_.igs-lilienthal-app";
@@ -23,6 +24,11 @@ const IndexRoute = IndexRouteImport.update({
 const ConsoleRoute = ConsoleRouteImport.update({
   id: "/console",
   path: "/console",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const DatenformateRoute = DatenformateRouteImport.update({
+  id: "/datenformate",
+  path: "/datenformate",
   getParentRoute: () => rootRouteImport,
 } as any);
 const DatenschutzRoute = DatenschutzRouteImport.update({
@@ -45,6 +51,7 @@ const DatenschutzIgsLilienthalAppRoute =
 export interface FileRoutesByFullPath {
   "/": typeof IndexRoute;
   "/console": typeof ConsoleRoute;
+  "/datenformate": typeof DatenformateRoute;
   "/datenschutz": typeof DatenschutzRoute;
   "/impressum": typeof ImpressumRoute;
   "/datenschutz/igs-lilienthal-app": typeof DatenschutzIgsLilienthalAppRoute;
@@ -52,6 +59,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   "/": typeof IndexRoute;
   "/console": typeof ConsoleRoute;
+  "/datenformate": typeof DatenformateRoute;
   "/datenschutz": typeof DatenschutzRoute;
   "/impressum": typeof ImpressumRoute;
   "/datenschutz/igs-lilienthal-app": typeof DatenschutzIgsLilienthalAppRoute;
@@ -60,6 +68,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport;
   "/": typeof IndexRoute;
   "/console": typeof ConsoleRoute;
+  "/datenformate": typeof DatenformateRoute;
   "/datenschutz": typeof DatenschutzRoute;
   "/impressum": typeof ImpressumRoute;
   "/datenschutz_/igs-lilienthal-app": typeof DatenschutzIgsLilienthalAppRoute;
@@ -69,6 +78,7 @@ export interface FileRouteTypes {
   fullPaths:
     | "/"
     | "/console"
+    | "/datenformate"
     | "/datenschutz"
     | "/impressum"
     | "/datenschutz/igs-lilienthal-app";
@@ -76,6 +86,7 @@ export interface FileRouteTypes {
   to:
     | "/"
     | "/console"
+    | "/datenformate"
     | "/datenschutz"
     | "/impressum"
     | "/datenschutz/igs-lilienthal-app";
@@ -83,6 +94,7 @@ export interface FileRouteTypes {
     | "__root__"
     | "/"
     | "/console"
+    | "/datenformate"
     | "/datenschutz"
     | "/impressum"
     | "/datenschutz_/igs-lilienthal-app";
@@ -91,6 +103,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
   ConsoleRoute: typeof ConsoleRoute;
+  DatenformateRoute: typeof DatenformateRoute;
   DatenschutzRoute: typeof DatenschutzRoute;
   ImpressumRoute: typeof ImpressumRoute;
   DatenschutzIgsLilienthalAppRoute: typeof DatenschutzIgsLilienthalAppRoute;
@@ -110,6 +123,13 @@ declare module "@tanstack/react-router" {
       path: "/console";
       fullPath: "/console";
       preLoaderRoute: typeof ConsoleRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/datenformate": {
+      id: "/datenformate";
+      path: "/datenformate";
+      fullPath: "/datenformate";
+      preLoaderRoute: typeof DatenformateRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/datenschutz": {
@@ -139,6 +159,7 @@ declare module "@tanstack/react-router" {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ConsoleRoute: ConsoleRoute,
+  DatenformateRoute: DatenformateRoute,
   DatenschutzRoute: DatenschutzRoute,
   ImpressumRoute: ImpressumRoute,
   DatenschutzIgsLilienthalAppRoute: DatenschutzIgsLilienthalAppRoute,

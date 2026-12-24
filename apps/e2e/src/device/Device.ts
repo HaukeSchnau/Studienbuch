@@ -1,5 +1,6 @@
 /** A device's network and restarts. A device is one browser context; its pages are app starts. */
 import { expect, type Page } from "playwright/test";
+import { RunSchool } from "../school/RunSchool.ts";
 import { Waits } from "./Waits.ts";
 
 export * as Device from "./Device.ts";
@@ -26,13 +27,76 @@ export const goOffline = async (page: Page) => {
   await page.context().setOffline(true);
 };
 
-/** Ends the app and starts it again without network. Answers the new start. */
-export const restartOffline = async (page: Page): Promise<Page> => {
-  await goOffline(page);
+/**
+ * Waits until "Notizbuch-Schlüssel", opened from Profil, lists "Dieses Gerät": a renewal elsewhere
+ * seals only to the devices the server lists. Leaves the device on that screen, with the app still
+ * loaded.
+ */
+export const keyHeld = async (page: Page) => {
+  await page.getByRole("link", { name: "Profil", exact: true }).click();
+  await page.getByRole("button", { name: /^Notizbuch-Schlüssel/ }).click();
+  await expect(page.getByText("Dieses Gerät", { exact: true })).toBeVisible();
+};
+
+/**
+ * Loses every key this app start sends (`Keys.addWrapper`) on the way, as a dropped connection
+ * would, while the rest of its network works. A restart ends it. Answers how many it lost so far.
+ */
+export const loseKeySends = async (page: Page) => {
+  let lost = 0;
+
+  await page.route("**/api/rpc**", (route) => {
+    if (!(route.request().postData() ?? "").includes('"tag":"Keys.addWrapper"')) {
+      return route.fallback();
+    }
+
+    lost += 1;
+
+    return route.abort("internetdisconnected");
+  });
+
+  return () => lost;
+};
+
+/** Ends the app and starts it again at `path`, as a reload or a link would. Answers the new start. */
+export const restart = async (page: Page, path: string): Promise<Page> => {
   const context = page.context();
   await page.close();
   const started = await context.newPage();
-  await started.goto("/app/");
+  await started.goto(path);
 
   return started;
+};
+
+/** Ends the app and starts it again without network. Answers the new start. */
+export const restartOffline = async (page: Page): Promise<Page> => {
+  await goOffline(page);
+
+  return restart(page, "/app/");
+};
+
+/**
+ * The session `page`'s device signs in with, from the first request it sends after a restart.
+ * The device seals its token, so only its requests show it.
+ */
+export const session = async (page: Page) => {
+  const sent = page.waitForRequest(
+    async (request) => (await request.headerValue("authorization"))?.startsWith("Bearer ") === true,
+  );
+
+  await page.reload();
+  const header = (await (await sent).headerValue("authorization")) ?? "";
+
+  return header.slice("Bearer ".length);
+};
+
+/**
+ * Waits until the server no longer has the key renewal of `page`'s account due, which a lock or a
+ * removal made due and the device renews after its sign-in. No screen says so.
+ */
+export const keyRenewed = async (page: Page) => {
+  const token = await session(page);
+  const due = () => RunSchool.call(token, (client) => client["Keys.state"]());
+
+  await expect.poll(async () => (await due()).renewal).toBe(false);
 };

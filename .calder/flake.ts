@@ -2,7 +2,7 @@
 import { Flake } from "@calder-ci/core";
 
 export const flake = Flake.make({
-  packages: ["node"],
+  packages: ["bun"],
   checks: ["closureGuard", "serverSmoke"],
-  devShells: ["ci", "corpus"],
+  devShells: ["ci"],
 });

@@ -27,6 +27,7 @@ import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
 import { layer as authenticator } from "../../infra/passkeys/platform.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Layers } from "../../infra/runtime/Layers.ts";
+import { NotebookSchool } from "../device-status/NotebookSchool.ts";
 import { Offered } from "../keys/Offered.ts";
 import { Account } from "./Account.ts";
 import { Deletion } from "./Deletion.ts";
@@ -387,7 +388,7 @@ export const signOut = runtime
       const signedOutHere = Effect.andThen(
         Effect.sync(() => {
           get.set(signedOut, true);
-          get.set(removed, false);
+          get.set(wiped, Option.none());
           get.set(Offered.prf, Option.none());
           get.set(Offered.card, Option.none());
         }),
@@ -415,25 +416,44 @@ export const signOut = runtime
   .pipe(Atom.keepAlive);
 
 /**
- * Whether another device removed this one ("Gerät entfernen"), so the start says why everything
- * is gone. Memory only, like `signedOut`: the next sign-out or a reload clears it.
+ * Why this device last wiped the account it held, so the start says why everything is gone:
+ * another device removed it ("Gerät entfernen"), the account was deleted, or it was deleted because
+ * Studienbuch ended at the school.
  */
-export const removed = Atom.make(false).pipe(Atom.keepAlive);
+export type Wipe = AccountDeletion.Ending | "schoolEnded";
+
+/** The device's last `Wipe`. Memory only, like `signedOut`: the next sign-out or a reload clears it. */
+export const wiped = Atom.make(Option.none<Wipe>()).pipe(Atom.keepAlive);
 
 /**
  * What this tab forgets of an account that was deleted, or that removed this device, before its
  * session goes. The gates then lead to the start, not to "Anmelden", also when another account
  * signed out here before.
  */
-const leftDeleted = (why: AccountDeletion.Ending) =>
+const leftDeleted = (why: Wipe) =>
   Effect.flatMap(AtomRegistry.AtomRegistry, (registry) =>
     Effect.sync(() => {
       registry.set(signedOut, false);
-      registry.set(removed, why === "deviceRemoved");
+      registry.set(wiped, Option.some(why));
       registry.set(Offered.prf, Option.none());
       registry.set(Offered.card, Option.none());
     }),
   );
+
+/**
+ * Why the server ended `accountId`, read before the device wipes it: a deleted account whose
+ * school's end has come went with the school (`NotebookSchool.ended`). The server says only
+ * `accountDeleted`, as an app one release back must understand it. An engine that can't open
+ * names no school.
+ */
+const wipeOf = (accountId: string, why: AccountDeletion.Ending) =>
+  why === "deviceRemoved"
+    ? Effect.succeed<Wipe>(why)
+    : Effect.flatMap(AccountEngine.Engines, (engines) => engines.context(accountId)).pipe(
+        Effect.flatMap((engine) => Effect.provide(NotebookSchool.ended, engine)),
+        Effect.map((ended): Wipe => (ended ? "schoolEnded" : why)),
+        Effect.orElseSucceed((): Wipe => why),
+      );
 
 /**
  * The session a removed device signed in with while it asked why its old one ended, read in the
@@ -461,30 +481,33 @@ const liveToken = Effect.fn("AccountState.liveToken")(function* (
  * A failure before the point of no return is `Deletion.Unchanged` and can run again; one after it
  * is "forget-failed" and finishes at the next start.
  */
-export const leaveDeleted = (accountId: string, why: AccountDeletion.Ending) =>
-  Effect.flatMap(Ref.make(Option.none<Redacted.Redacted>()), (live) =>
-    AccountEngine.forgetIfHeld(
-      accountId,
-      Effect.andThen(liveToken(accountId, live), leftDeleted(why)),
-    ).pipe(
-      Effect.catchTags({
-        // `Engines.forget` fails with these before it writes the note, its point of no return.
-        "AccountEngine.MoreUnsent": () => unchanged,
-        "Keychain.Unavailable": () => unchanged,
-        SqlError: () => unchanged,
-        "Forgetting.Unfinished": () =>
-          Effect.fail(Deletion.Problem.make({ reason: "forget-failed" })),
-      }),
-      Effect.andThen(Ref.get(live)),
-      Effect.flatMap(
-        Option.match({
-          onNone: () => Effect.void,
-          onSome: (token) =>
-            Effect.ignore(Effect.flatMap(AuthApi.Service, (api) => api.signOut(token))),
-        }),
-      ),
-    ),
+export const leaveDeleted = Effect.fn("AccountState.leaveDeleted")(function* (
+  accountId: string,
+  why: AccountDeletion.Ending,
+) {
+  const live = yield* Ref.make(Option.none<Redacted.Redacted>());
+  const wipe = yield* wipeOf(accountId, why);
+
+  yield* AccountEngine.forgetIfHeld(
+    accountId,
+    Effect.andThen(liveToken(accountId, live), leftDeleted(wipe)),
+  ).pipe(
+    Effect.catchTags({
+      // `Engines.forget` fails with these before it writes the note, its point of no return.
+      "AccountEngine.MoreUnsent": () => unchanged,
+      "Keychain.Unavailable": () => unchanged,
+      SqlError: () => unchanged,
+      "Forgetting.Unfinished": () =>
+        Effect.fail(Deletion.Problem.make({ reason: "forget-failed" })),
+    }),
   );
+
+  const token = yield* Ref.get(live);
+
+  if (Option.isSome(token)) {
+    yield* Effect.ignore(Effect.flatMap(AuthApi.Service, (api) => api.signOut(token.value)));
+  }
+});
 
 const unchanged = Effect.fail(Deletion.Unchanged.make());
 

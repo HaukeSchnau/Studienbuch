@@ -158,6 +158,7 @@ export const record = Sync.mutator("courseHistory.record", {
     Enrollment.ClassRequired,
     Enrollment.CourseNotOffered,
     Enrollment.TwoInOneGroup,
+    Enrollment.InvalidId,
     NoCourses,
   ]),
   writes: [Row],

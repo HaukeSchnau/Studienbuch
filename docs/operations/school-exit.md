@@ -35,8 +35,10 @@ deleted. Note the day of its Textform.
 
 From the commit on:
 
-- The school's codes answer "nicht verfügbar", as a revoked code does, also in a sign-up under
-  way. `access admit` refuses the school.
+- The school's codes are refused as a revoked code is, also in a sign-up under way. A student sees
+  the sentence for a refused code, on the welcome screen or in the sign-up, and neither names the
+  school exit. One that confirms its address afterwards gets an account at no school, which the
+  deletion removes. `access admit` refuses the school.
 - Every device of its students learns the day at its next sync.
 - Everything else keeps working, the import included.
 
@@ -46,7 +48,8 @@ Einträge sichern."
 
 Running `record` again before the deletion moves the day or changes the choice.
 `school exit cancel --school igs-lilienthal --by <your name>` takes the exit back: the codes work
-again, and the devices drop the day.
+again, the students who confirmed their address during the exit on the device that redeemed their
+code are admitted with a use of it, if the code still has one, and the devices drop the day.
 
 ## 2. The window
 
@@ -65,7 +68,9 @@ start the import again.
 
 1. In this repository, set beta's `webuntis` to `Option.none()` in `deploy/environments.ts`, merge
    the pull request, and wait for beta's deploy. Beta then has no `WEBUNTIS_*` variables and no
-   `CORPUS_PUSH_TOKEN`. Check that beta's newest registration line names no credentials:
+   `CORPUS_PUSH_TOKEN`. Check that beta's newest registration line says
+   `registration: 'NoCredentials'` and `weeklyExport: false`. A line that still says `Registered`
+   means beta still has the credentials:
 
    ```sh
    ssh srv-2 'sudo -n journalctl -u fleet-service@studienbuch-beta --no-pager -o cat | grep "import job.s registration" | tail -1'
@@ -103,6 +108,43 @@ SHA-256; check it with `sha256sum export.zip`.
 
 The deletion refuses a school that chose return until an export exists.
 
+### Step 2b: the account data, only if the school asks for it
+
+`/datenformate` promises it: if the school asks for its account data too, Urbs hands it over once,
+separately. Run this only on the school's request in Textform, and only before step 3, since the
+export refuses a school whose deletion has started. Only Hauke runs it, on his own machine, as in
+step 2:
+
+```sh
+ssh srv-2 sudo -n fleet console studienbuch-beta school exit export-accounts \
+  --school igs-lilienthal --by <your name> > accounts.zip
+```
+
+- **What it holds:**
+  - every account with access to the school, with its id, its creation time, its admission time
+    and its notebook;
+  - the notebooks and their Kurswahlen as JSON Lines;
+  - every encrypted entry of those notebooks unchanged, which nobody can read, the school
+    included.
+- **What it never holds:** keys, key wrappers and seals, key boxes, passwords, passkeys, cards,
+  sessions, the lock state, or anything of the accounts' other schools.
+- **Addresses** go in only on the school's written instruction that names them, because the
+  privacy notice says the school learns no mapping between code and account or address unless it
+  asks for this data at the end of the contract. File the instruction with the legal thread's
+  records, then add `--with-emails --instruction <reference>`. The reference names the letter,
+  such as its date and file number, never an address: it lands in srv-2's journal through sudo,
+  and the exit records it. An account without an address gets `"address": null`.
+- **Once:** each run is recorded with its time, operator, SHA-256 and instruction, and a second
+  run refuses. Only if the school lost the file, run it again with `--again`, which is recorded
+  too. The record outlives a cancelled exit and the deletion until 1 January of the seventh year
+  after its run, so a school that stays and leaves later still needs `--again` until then. `school exit show` and the deletion's dry run list every run.
+- **Tell the pupils first:** the archive's README tells the school to inform its pupils before it
+  uses the data, and the legal thread's pack says the same.
+
+Check `sha256sum accounts.zip` against the run in `school exit show`. Then encrypt and hand it over
+as in step 2: its own 7-Zip password, the ZIP the way the school asks, the password by phone, and
+both files deleted once the school confirms receipt.
+
 ### Step 3: delete
 
 1. See what goes. Without `--confirm` the command deletes nothing, prints the school's name and
@@ -126,50 +168,88 @@ The deletion refuses a school that chose return until an export exists.
    2. It pauses the import with `--by exit`, and waits up to five minutes for a run that still
       reads.
    3. Each account, one at a time:
-      - An account at no other school is deleted as "Konto löschen" deletes it. Its devices wipe
-        themselves the next time they connect.
+      - An account at no other school is deleted as "Konto löschen" deletes it. Its devices that
+        are still signed in at the deletion wipe themselves the next time they connect, if that
+        is within 13 months.
       - An account kept at another school loses its access, its memberships and its notebook at
-        this school. Its devices drop them at their next sync. Its command log keeps no readable
-        arguments for this school, such as a Kurswahl, only ids, sizes and hashes.
+        this school, and its uses of this school's codes no longer name it. Its devices drop them
+        at their next sync, those online at once. Its command log keeps no readable arguments for
+        this school, such as a Kurswahl, only ids, sizes and hashes. A school's instruction for one
+        account deletes the same part (`accounts delete`, incident-response.md).
+      - An account at no school that one of this school's codes made or signed up is deleted as
+        "Konto löschen" deletes it. That is a sign-up under way when the exit was recorded,
+        whether its address was confirmed after it or not, and one whose admission failed. It was
+        made for this school only, and the Löschbestätigung counts it among the accounts without
+        another school.
    4. In one transaction, everything else that names the school: the codes with their
       reservations, the AVV record, the import's tables and raw reads, the course spaces, the
       notebooks and the School space. Then it checks that no table and no space names the school
-      any more, and records the deletion.
+      any more and that no account its codes made is left at no school, and records the deletion.
 
-   If it stops partway, from a crash, a lost connection or an error, run it again. If it fails
+   If it stops partway, from a crash, a lost connection or an error, run it again. Don't roll beta
+   back between recording an exit and the end of its deletion: the release before drops the sign-up
+   that ties a student who confirms meanwhile to the school, neither deletes the accounts that only
+   signed up nor checks for them, and the letter would count accounts that survived. If it fails
    twice in a row with "rows still named" the school, the deletion misses those rows. Stop and ask
    Hauke: it needs a code change.
 
-3. Check: `school exit show --school igs-lilienthal` prints `deleted:` and, below it, the
-   Löschbestätigung. `school exit delete` without `--confirm` now says when the school was
-   deleted.
+3. Check: `school exit show --school igs-lilienthal` now prints the Löschbestätigung on standard
+   output and the record, with who deleted it and when, on standard error. `school exit show
+   --school igs-lilienthal > letter.txt` keeps only the letter. `school exit delete` without
+   `--confirm` now says when the school was deleted.
 
 ### Step 4: the Löschbestätigung
 
-Send the Löschbestätigung from `school exit show` to the school in Textform, by mail to the
-contact Anlage 3 names. File a copy with the output of step 3's check in the legal thread's
-records. Both stay six years from the end of the year of the deletion.
+`school exit show` prints the Urbs legal thread's letter of 12.12.2026, with the school's name,
+every date, every count and, after an export, the archive's line filled in. Change none of its
+words. Fill in what the database doesn't hold:
 
-The school's `school_exit` row stays as the record: the dates, the choice, the operators, the
-archive's hash and the counts, and no data about any student.
+- `<Anschrift der Schule>`: the school's postal address.
+- `<Ort>, den <Datum des Schreibens>`: where and when you send it, such as `Hamburg, den
+  14.12.2026`.
+- `<Name der Schule>`, only if it shows. The letter takes the name from the school's published
+  School row when the deletion starts, so it shows for a deletion that started before this
+  release, and for a school without a School row at that moment, such as one wiped and not yet
+  published again. Take it from the AVV.
+
+Send it to the school in Textform, by mail to the contact Anlage 3 names. File a copy with the
+whole output of step 3's check, the record included, in the legal thread's records. Both stay six
+years from the end of the year of the deletion.
+
+A school that never signed an AVV gets no letter: `show` says so, because the letter confirms a
+deletion under the AVV's Ziffer 9. Ask the legal thread what to send it.
+
+The school's `school_exit` row stays as the record: the school's name, the dates, the choice, the
+operators, the archive's hash and the counts, and no data about any student. So do the rows of
+`account_handover` for each account-data run of step 2b, and the rows of `instructed_deletion` for
+each account whose part the school had deleted on its instruction before. The hourly `retention`
+job deletes the `school_exit` row on 1 January of the seventh year after the deletion, and each
+other row on 1 January of the seventh year after its run or deletion, by Germany's calendar. A run
+can't follow the deletion's start, so none outlives the letter's date. The letter names the
+records of deletions on instruction only when the school has any.
 
 ## After the deletion day
 
 Copies outside the database run out on fixed clocks, which the Löschbestätigung lists:
 
-- Traces within 7 days, logs within 10. Both hold ids, tags and counts.
+- Traces within 8 days (ClickHouse drops a day up to 4 hours late), logs within 10. Both hold ids,
+  tags and counts.
 - Command-log entries of accounts kept at another school, without readable arguments, 90 days
   after the server processed them.
 - Backups within 35 days.
 - The mail provider's logs of earlier account mails, on its own retention (M5.20).
-- Copies on students' devices are not in Urbs's possession.
+- Copies on students' devices: devices still signed in at the deletion remove them when they
+  next connect, and the rest are not in Urbs's possession.
 
 **Roll beta back no further than this release for 90 days after a deletion.** An older release
 logs a kept student's queued Kurswahl for the school, which the server refuses, with its readable
 arguments, and the Löschbestätigung says no entry keeps them.
 
-**A restore within 35 days brings the school back.** Until the list of ended schools exists (M5.17
-PR 4), record the exit again after a restore and run the deletion again:
+**A restore within 35 days brings the school back, and the letter promises to delete it again**
+("Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut."). Until the list of
+ended schools exists (M5.17 PR 4, which waits on Hauke's decision D122), nothing does that by
+itself. So after every restore, for each school deleted in the 35 days before the restore, record
+the exit again and run the deletion again, before you reopen and before the next backup runs:
 
 ```sh
 school exit record --school igs-lilienthal --choice delete --instructed-on <the day> \
@@ -177,6 +257,10 @@ school exit record --school igs-lilienthal --choice delete --instructed-on <the 
 school exit delete --school igs-lilienthal --by <your name> --confirm
 ```
 
-Use the original days. A dump from before the instruction day holds no exit at all, and a dump
-from the window holds the old one, which `record` replaces. `--choice delete` stands for an
-export the school already has.
+Use the original days, with `--earlier` if the original record had it. A dump from before the
+instruction day holds no exit at all, and a dump from the window holds the old one, which
+`record` replaces. `--choice delete` stands for an export the school already has. If a backup
+ran before the deletion did, it holds the school past the backup date the first letter named:
+send the school the new letter `show` prints, and file it beside the first. If Hauke says
+yes to D122, PR 4 makes `prepare` do this at every start for 35 days after a deletion, and this
+step goes.

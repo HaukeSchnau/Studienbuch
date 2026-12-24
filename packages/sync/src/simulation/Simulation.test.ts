@@ -128,6 +128,25 @@ const snapshotDue = (quarters: number) => [
 ];
 
 /**
+ * b renews, and a restore of the server takes the renewal back. a renews on the restored chain,
+ * which opens epoch 1 again with another key. b, whose pin the chain now forks under, pins a course.
+ */
+const forked = [
+  Simulation.Pin.make({ device: "a", course: "course-bio" }),
+  Simulation.Sync.make({ device: "a" }),
+  Simulation.Sync.make({ device: "b" }),
+  Simulation.ServerBackup.make({}),
+  Simulation.Renew.make({ device: "b" }),
+  Simulation.ServerRestore.make({}),
+  Simulation.Sync.make({ device: "a" }),
+  Simulation.Renew.make({ device: "a" }),
+  Simulation.Sync.make({ device: "b" }),
+  Simulation.Pin.make({ device: "b", course: "course-ma" }),
+  Simulation.Sync.make({ device: "b" }),
+  Simulation.Sync.make({ device: "a" }),
+];
+
+/**
  * Small workloads, each the shortest path to one guard, which random workloads reach only now and
  * then.
  */
@@ -388,7 +407,7 @@ const cases = {
     ],
     reaches: [
       "reconcile b sent 1 renewals again: taken, a renewal is due, keys missing, no renewal",
-      "reconcile a unlocked, renewed to generation 2",
+      "reconcile a unlocked, no fresh sign-in after a restore, no renewal, confirmed: renewed to generation 2",
     ],
   },
   // The notebook has a key when b renews, and a restore takes the renewal back. b holds the key of
@@ -439,23 +458,30 @@ const cases = {
   // server no longer lists, and must not seal its pin under it: a could never open the pin.
   "a key whose box a restore took back seals nothing": {
     seed: 38,
+    steps: forked,
+    reaches: [
+      "unlock b failed E2ee.Untrusted",
+      "settled b busy, pins a record the server's chain lacks (fork)",
+    ],
+  },
+  // As above, then the student connects b again: b takes the server's chain and keeps its pin
+  // waiting until the renewal it reviews, which a opens.
+  "a device that refuses the server's chain rejoins it and renews after the review": {
+    seed: 38,
     steps: [
-      Simulation.Pin.make({ device: "a", course: "course-bio" }),
-      Simulation.Sync.make({ device: "a" }),
+      ...forked,
+      Simulation.Rejoin.make({ device: "b" }),
       Simulation.Sync.make({ device: "b" }),
-      Simulation.ServerBackup.make({}),
       Simulation.Renew.make({ device: "b" }),
-      Simulation.ServerRestore.make({}),
-      Simulation.Sync.make({ device: "a" }),
-      Simulation.Renew.make({ device: "a" }),
-      Simulation.Sync.make({ device: "b" }),
-      Simulation.Pin.make({ device: "b", course: "course-ma" }),
       Simulation.Sync.make({ device: "b" }),
       Simulation.Sync.make({ device: "a" }),
     ],
     reaches: [
-      "unlock b failed E2ee.Untrusted",
-      "settled b busy, pins a record the server's chain lacks (fork)",
+      '12 {"_tag":"Rejoin","device":"b"} rejoined the server\'s chain',
+      '13 {"_tag":"Sync","device":"b"} busy',
+      '14 {"_tag":"Renew","device":"b"} renewed to generation 2',
+      '15 {"_tag":"Sync","device":"b"} idle',
+      "settled b idle",
     ],
   },
   // a renews, then its backup from before comes back: the keychain keeps the new root key, but the
@@ -822,6 +848,26 @@ const cases = {
     ],
     reaches: ['9 {"_tag":"Choose","device":"a","courses":["course-bio"]} queued #2'],
   },
+  // The restored phone writes the notebook's first note locked, under the id of the old copy's
+  // second choice. Its push sends nothing, so its pull must not settle the note by the server's
+  // count: the note waits for the unlock, and then moves to a new client id.
+  "a locked restored phone's note under an id of the old copy waits for a push to compare it": {
+    seed: 40,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Lock.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Unlock.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: ['7 {"_tag":"Add","device":"a","course":"course-de"} queued #2', "settled a idle"],
+  },
   // The restored phone unpins a course it never pinned, which writes nothing, under the id of the
   // old copy's pin, after the log forgot it. Made after every forgotten answer, it can't be the pin,
   // so it goes again under a new client id rather than counting as what the server ran.
@@ -904,10 +950,204 @@ const cases = {
       Simulation.Offline.make({ device: "a", offline: false }),
     ],
     reaches: [
-      '22 {"_tag":"Offline","device":"a","offline":true} offline, waiting for the snapshot of notebook-lena, school-1',
+      '22 {"_tag":"Offline","device":"a","offline":true} offline, waiting for the snapshot of notebook-lena',
       '23 {"_tag":"Toggle","device":"a","pick":0,"done":true} queued #5',
       '24 {"_tag":"Toggle","device":"a","pick":1,"done":true} queued #6',
     ],
+    timed: true,
+  },
+  // a comes back from its own backup and takes a new client id once the server holds the old
+  // copy's note under the id of its next one. Then the server comes back from a backup taken before
+  // the note a added under the old client id, which a must send again.
+  "a server restore after a new client id brings back what settled under the old one": {
+    seed: 301,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-ma" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+  },
+  // As above, then a comes back from the same backup again, which holds the note under the old
+  // client id. The note went again under that id, so the server counts it and runs it once.
+  "a note sent again after a restore runs once when the device's backup comes back again": {
+    seed: 301,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-ma" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+  },
+  // The same with choices, which the server compares by their arguments.
+  "a choice sent again after a restore runs once when the device's backup comes back again": {
+    seed: 301,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-bio"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+  },
+  // a's backup before the last one comes back, so a takes a new client id, while the last backup
+  // is a newer copy that settled its own note under the old id. a takes the old id back after the
+  // server's restore for its own note only, and the copy's note goes again when that copy returns.
+  "a device that takes its old client id back leaves the ids after its own to a newer copy": {
+    seed: 301,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-ma" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.RestoreEarlier.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+  },
+  // As above, but a backs up again under its new client id, after a choice there, before the
+  // server's restore. Once a's note went again under the old id, its commands of the new id go back
+  // to that id at their own ids, so the backup that holds them meets the server's count.
+  "a device's commands of its current client id go again under that id after one taken back": {
+    seed: 301,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-ma" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-bio"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.RestoreEarlier.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+  },
+  // As above, but a is locked through the server's restore, so the note it takes the old id back
+  // for waits unsealed while a backs up again. Restored later, that backup seals the note again,
+  // which the server holds under the old id already: the note alone takes a new id, and the
+  // commands after it still go back to the id held before, where the server counts them.
+  "a command taken back that meets another under its id leaves the rest to the id held before": {
+    seed: 301,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-ma" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-ma"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Lock.make({ device: "a" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-bio"] }),
+      Simulation.Backup.make({ device: "a" }),
+      Simulation.Unlock.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-bio"] }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Restore.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.RestoreEarlier.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.RestoreEarlier.make({ device: "a" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+  },
+  // Tom has left the school, so his notebook is c's only space, and it holds no rows. c's unpin finds
+  // nothing to delete and settles, and a restore of the server takes it back. The unpin waits for
+  // the notebook's snapshot, which brings no rows, and must go again once it is whole.
+  "a command a restore took back goes again when the snapshot it waited for brings no rows": {
+    seed: 7,
+    steps: [
+      Simulation.Admit.make({ account: "tom", admitted: false }),
+      Simulation.Unpin.make({ device: "c", course: "course-de" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Sync.make({ device: "c" }),
+      Simulation.ServerRestore.make({}),
+    ],
+    reaches: ['3 {"_tag":"Sync","device":"c"} idle', "settled c idle"],
+  },
+  // a sends its profile while b's pin holds the id on the server. Over a slow link, a's pull brings
+  // the pin on its first page and the school's change on its second, and every quarter second a
+  // check reads the screens between them.
+  "a page that brings another table's row under a sent write's id shows only one of them": {
+    seed: 0,
+    steps: [
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Misplace.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offer.make({ course: "course-de", offered: false }),
+      Simulation.Name.make({ device: "a" }),
+      Simulation.Latency.make({ device: "a", millis: 1_000 }),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      ...Array.from({ length: 32 }, () => Simulation.Wait.make({ millis: 250 })),
+    ],
+    reaches: ["settled a idle, refused #1 SyncClient.IdTaken"],
     timed: true,
   },
 } satisfies Record<string, Case>;

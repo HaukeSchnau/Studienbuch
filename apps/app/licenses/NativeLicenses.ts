@@ -48,7 +48,7 @@ export const unreviewed = (names: Iterable<string>) =>
 export const unreviewedMessage = (names: ReadonlyArray<string>) =>
   `Not in licenses/native.json's "reviewed": ${names.join(", ")}. Add what each compiles in, as docs/internals/licenses.md describes.`;
 
-// "…/node_modules/.pnpm/x@1/node_modules/@scope/name/lib/a.js" is in "…/node_modules/@scope/name".
+// "…/node_modules/.bun/x@1/node_modules/@scope/name/lib/a.js" is in "…/node_modules/@scope/name".
 export const packageDir = (path: string) => {
   const at = path.lastIndexOf("node_modules/");
 
@@ -73,7 +73,7 @@ const Named = Schema.fromJsonString(Schema.Struct({ name: Schema.String }));
 
 /**
  * Who brings each wasm file of a web export: its package, which Metro names in the asset's path
- * ("assets/__node_modules/.pnpm/…/node_modules/@journeyapps/wa-sqlite/dist/…", or
+ * ("assets/__node_modules/.bun/…/node_modules/@journeyapps/wa-sqlite/dist/…", or
  * "assets/__packages/sqlite-wasm/…" for a workspace package), or for a file of the app's own, such
  * as one in public/, its path in the export.
  */

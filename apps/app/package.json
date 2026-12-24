@@ -67,5 +67,14 @@
     "drizzle-orm": "catalog:",
     "playwright": "catalog:",
     "vite-plus": "catalog:"
+  },
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-local-authentication"
+        ]
+      }
+    }
   }
 }

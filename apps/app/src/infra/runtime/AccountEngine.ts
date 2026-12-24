@@ -110,7 +110,8 @@ export class MoreUnsent extends Schema.TaggedError<MoreUnsent, { readonly brand:
 ) {}
 
 /**
- * The device's running engines. An account's engine starts at its first use and runs until
+ * The device's running engines. An account's engine starts with the device when it holds the
+ * account's session, or once a new session is kept, or else at its first use, and runs until
  * sign-out stops it, because its database may be open only once, and only a closed one can be
  * deleted. It keeps its data where the account's session chose at sign-in.
  */
@@ -134,7 +135,8 @@ export class Engines extends Context.Service<
     ) => Effect.Effect<void, E | MoreUnsent | SqlError.SqlError | Keychain.Unavailable, R>;
     /**
      * Keeps a new session (`Forgetting.Service`): `session` runs in a turn of its own, after the
-     * sign-outs the device left unfinished, so no sign-out deletes what it stores.
+     * sign-outs the device left unfinished, so no sign-out deletes what it stores. Then the engine
+     * of the account it holds starts.
      */
     readonly keep: <A, E, R>(
       session: Effect.Effect<A, E, R>,
@@ -191,6 +193,22 @@ export const engines = Layer.effect(Engines)(
 
     // One turn at a time: an engine starts, an account signs out, or a new session is kept.
     const turns = yield* Semaphore.make(1);
+    const scope = yield* Effect.scope;
+
+    // Every first screen of a signed-in start asks for the engine, so the held account's starts as
+    // soon as the device knows the account: with the device, and after each new session. A failure
+    // is theirs to show: they ask again.
+    const startHeld = Effect.suspend(() =>
+      sessions.current.pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.void,
+            onSome: ({ accountId }) => Effect.ignore(engines.context(accountId)),
+          }),
+        ),
+        Effect.forkIn(scope),
+      ),
+    );
 
     const stop = (accountId: string) =>
       Effect.suspend(() => {
@@ -206,7 +224,7 @@ export const engines = Layer.effect(Engines)(
       ),
     );
 
-    return Engines.of({
+    const engines = Engines.of({
       context: (accountId) =>
         turns.withPermit(
           Effect.gen(function* () {
@@ -318,8 +336,14 @@ export const engines = Layer.effect(Engines)(
           }),
         ),
       keep: (session) =>
-        turns.withPermit(Effect.andThen(Effect.provide(Layers.finishSignOuts, leftovers), session)),
+        turns
+          .withPermit(Effect.andThen(Effect.provide(Layers.finishSignOuts, leftovers), session))
+          .pipe(Effect.tap(() => startHeld)),
     });
+
+    yield* startHeld;
+
+    return engines;
   }),
 ).pipe(Layer.provide(AuthApi.layer));
 

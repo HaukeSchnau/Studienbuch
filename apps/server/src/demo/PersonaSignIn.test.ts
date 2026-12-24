@@ -1,4 +1,4 @@
-import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { HttpServerTesting } from "../infra/http/HttpServerTesting.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, layer } from "@effect/vitest";
 import { Access } from "@stu/api/Access";
@@ -28,6 +28,7 @@ import { hashPassword } from "better-auth/crypto";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Auth } from "../auth/Auth.ts";
 import { Lockouts } from "../auth/Lockouts.ts";
+import { Containment } from "../account/Containment.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { Database } from "../infra/database/Database.ts";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
@@ -92,7 +93,7 @@ const server = (environment: string, options: { readonly keySeed?: boolean } = {
         disableLogger: true,
         disableListenLog: true,
       }).pipe(
-        Layer.provideMerge(NodeHttpServer.layerTest),
+        Layer.provideMerge(HttpServerTesting.layer),
         Layer.provide(counted),
         Layer.provideMerge(Auth.layer({ keys: KeyStore.authSteps })),
         Layer.provideMerge(Mail.layer),
@@ -388,6 +389,18 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               ),
               // Without a session, so Mia stays for the calls below.
               "AccountDeletion.delete": Effect.exit(client["AccountDeletion.delete"](undefined)),
+              // Without a session too: a lock would end Mia's.
+              "Dev.lock": Effect.exit(client["Dev.lock"](undefined)),
+              "Dev.unlock": Effect.exit(client["Dev.unlock"]({ account: "mia" }, bearer(mia))),
+              "Dev.recordExit": Effect.exit(
+                client["Dev.recordExit"]({ school: "dev-none" }, bearer(mia)),
+              ),
+              "Dev.cancelExit": Effect.exit(
+                client["Dev.cancelExit"]({ school: "dev-none" }, bearer(mia)),
+              ),
+              "Dev.deleteSchool": Effect.exit(
+                client["Dev.deleteSchool"]({ school: "dev-none" }, bearer(mia)),
+              ),
             },
             { concurrency: 1 },
           );
@@ -463,6 +476,12 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "WaysIn.remove": "Failure",
               "WaysIn.removeKept": "Failure",
               "AccountDeletion.delete": "Failure",
+              // Mia isn't locked, and no school has this id.
+              "Dev.lock": "Failure",
+              "Dev.unlock": "Failure",
+              "Dev.recordExit": "Failure",
+              "Dev.cancelExit": "Failure",
+              "Dev.deleteSchool": "Failure",
             },
             unstaged: "unstaged",
             miasKey: "Demo.NotDemo",
@@ -476,14 +495,21 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
           });
 
           // An operator locked Tom's account, so the persona's button signs nobody in either.
-          yield* Lockouts.lock("demo-tom", "incident-1");
+          yield* Containment.lock("demo-tom", "incident-1");
           const locked = yield* Effect.flip(client["Demo.signIn"]({ persona: "tom" }));
+          // The button signs in by none of the ways an unlock can admit alone.
+          yield* Lockouts.admitOnly("demo-tom", "password");
+          const onlyPassword = yield* Effect.flip(client["Demo.signIn"]({ persona: "tom" }));
 
           const [toms] = yield* sql<{ readonly count: number }>`
             select count(*)::int as count from auth_session where "userId" = 'demo-tom'
           `;
 
-          expect([locked._tag, toms?.count]).toEqual(["Demo.Locked", 0]);
+          expect([locked._tag, onlyPassword._tag, toms?.count]).toEqual([
+            "Demo.Locked",
+            "Demo.Locked",
+            0,
+          ]);
         }),
     );
   });

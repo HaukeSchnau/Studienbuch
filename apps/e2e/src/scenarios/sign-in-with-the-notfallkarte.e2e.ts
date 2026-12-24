@@ -1,11 +1,32 @@
 /**
  * docs/product/scenarios/sign-in-with-the-notfallkarte.md: "One entry signs in and unlocks", "Only
- * the read-back replaces", "A replaced card is refused" and "Other devices are signed out". Each
- * device is a browser context of its own.
+ * the read-back replaces", "A replaced card is refused", "Other devices are signed out" and "The
+ * device's key arrives". Each device is a browser context of its own.
  */
 import { type BrowserContext, expect } from "playwright/test";
+import { Device } from "../device/Device.ts";
 import { RunSchool } from "../school/RunSchool.ts";
 import { Student } from "../student/Student.ts";
+
+// The key device b sends after the card is lost on the way, every time, until the app starts again
+// straight on "Notizbuch-Schlüssel", outside the tabs. From there it goes again.
+RunSchool.test(
+  "a key lost on the way after the card goes again from whatever screen the app starts on",
+  async ({ page: a, browser, baseURL, locale, timezoneId, school }) => {
+    const card = await Student.signUp(a, school.code, "Nele");
+    const context = await browser.newContext({ baseURL, locale, timezoneId });
+    const b = await context.newPage();
+    const lost = await Device.loseKeySends(b);
+
+    await Student.signInWithCard(b, card, "Nele");
+    await expect.poll(lost).toBeGreaterThan(0);
+
+    const started = await Device.restart(b, "/app/notizbuch-schluessel");
+    await expect(started.getByText("Dieses Gerät", { exact: true })).toBeVisible();
+
+    await context.close();
+  },
+);
 
 RunSchool.test(
   "a new card replaces the old one only once the student typed it back",

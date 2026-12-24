@@ -55,10 +55,18 @@ export function LockScreen() {
         ]}
       >
         <View style={styles.column}>
-          <View style={styles.wordmark}>
-            <Wordmark />
-          </View>
-          <AuthCard>
+          <AuthCard
+            above={
+              <View style={styles.wordmark}>
+                <Wordmark />
+              </View>
+            }
+            below={
+              <View style={styles.signOut}>
+                <SignOutButton offerCard={false} />
+              </View>
+            }
+          >
             <View style={styles.card}>
               <Text variant="title2" weight="bold" accessibilityRole="header" aria-level={1}>
                 Studienbuch ist gesperrt
@@ -80,9 +88,6 @@ export function LockScreen() {
               />
             </View>
           </AuthCard>
-          <View style={styles.signOut}>
-            <SignOutButton offerCard={false} />
-          </View>
         </View>
       </ScrollView>
     </AuthBackdrop>

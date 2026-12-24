@@ -7,12 +7,12 @@
   bundle,
 }:
 let
-  inherit (import ./toolchain.nix { inherit pkgs sdk; }) nodejs postgresql;
+  inherit (import ./toolchain.nix { inherit pkgs sdk; }) bun postgresql;
 in
 pkgs.runCommand "studienbuch-server-smoke"
   {
     nativeBuildInputs = [
-      nodejs
+      bun
       postgresql
       pkgs.curl
       pkgs.jq
@@ -32,7 +32,7 @@ pkgs.runCommand "studienbuch-server-smoke"
 
     export \
       HOST=127.0.0.1 \
-      PORT=$(node -e 'const s = require("net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close() })') \
+      PORT=$(bun -e 'const s = require("net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close() })') \
       DATABASE_URL="postgresql:///studienbuch?host=$PGHOST&user=postgres" \
       STUDIENBUCH_ENVIRONMENT=preview \
       STUDIENBUCH_REVISION=smoke-revision
@@ -45,7 +45,7 @@ pkgs.runCommand "studienbuch-server-smoke"
       AUTH_SECRET_FILE=$TMPDIR/auth-secret \
       MAIL_URL=capture: \
       MAIL_FROM="Studienbuch <smoke@localhost>"
-    server="node ${bundle}/server/main.mjs"
+    server="bun --config=/dev/null --no-env-file ${bundle}/server/main.mjs"
     origin="http://$HOST:$PORT"
     get() { curl -sS --max-time 5 "$@"; }
 

@@ -790,3 +790,60 @@ it.effect("a deleted account is erased on the next try when the keychain refused
     );
   }).pipe(Effect.provide(Layer.merge(refusesFirstNote, AtomRegistry.layer))),
 );
+
+/** A device whose accounts the server has all ended with the one ending each test names. */
+const endedDevice = (name: string) =>
+  AccountEngine.engines.pipe(
+    Layer.provideMerge(SessionStore.layer),
+    Layer.provideMerge(Layers.device({ name })),
+    Layer.provideMerge(AuthApiTesting.layer({ signOut: () => Effect.void })),
+    Layer.provideMerge(AtomRegistry.layer),
+  );
+
+// The start says why the device wiped Lena's copy. The server answers `accountDeleted` for "Konto
+// löschen" and for a school's end alike, so the device tells them apart by the end it holds: only
+// a day that has come counts, and a removal stays a removal.
+it.effect.each([
+  { why: "accountDeleted", endsOn: "2020-07-31", wiped: "schoolEnded" },
+  { why: "accountDeleted", endsOn: "2099-07-31", wiped: "accountDeleted" },
+  { why: "accountDeleted", endsOn: undefined, wiped: "accountDeleted" },
+  { why: "deviceRemoved", endsOn: "2020-07-31", wiped: "deviceRemoved" },
+] as const)("the start says why the account went: $why, the school ending $endsOn", (row) =>
+  Effect.gen(function* () {
+    const store = yield* SessionStore.Service;
+    const engines = yield* AccountEngine.Engines;
+    const registry = yield* AtomRegistry.AtomRegistry;
+    const signed = { accountId: "wiped-lena", token: Redacted.make("token-wiped"), demo: false };
+    yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-12-12T08:00:00Z")));
+
+    yield* store.signedIn(signed, false);
+    const engine = yield* engines.context(signed.accountId);
+    yield* Context.get(engine, SyncClient.Service).setOffline(true);
+    const sql = Context.get(engine, SqlClient.SqlClient);
+
+    yield* sql`
+      insert into sync_space (id, kind, role, version) values
+        ('nb-wiped-lena', 'notebook', 'owner', 1), ('demo', 'school', 'reader', 1)
+    `;
+
+    yield* sql`
+      insert into base_row (space, tbl, id, version, data) values
+        ('nb-wiped-lena', 'Notebook', 'nb-wiped-lena', 1, '{"schoolId":"demo"}'),
+        ('demo', 'School', 'demo', 1, '{"name":"Demo-Gymnasium","timeZone":"Europe/Berlin"}')
+    `;
+
+    if (row.endsOn !== undefined) {
+      yield* sql`
+        insert into base_row (space, tbl, id, version, data) values
+          ('demo', 'SchoolEnd', 'demo', 1, ${`{"endsOn":"${row.endsOn}"}`})
+      `;
+    }
+
+    yield* AccountState.leaveDeleted(signed.accountId, row.why);
+
+    expect({
+      left: yield* store.current,
+      wiped: registry.get(AccountState.wiped),
+    }).toEqual({ left: Option.none(), wiped: Option.some(row.wiped) });
+  }).pipe(Effect.provide(endedDevice(`wiped-${row.why}-${row.endsOn ?? "none"}`))),
+);
