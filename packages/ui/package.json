@@ -106,6 +106,7 @@
       "react-native": "./src/useReducedMotion.ts",
       "default": "./src/useReducedMotion.web.ts"
     },
+    "./useRowsInSteps": "./src/useRowsInSteps.ts",
     "./useSpring": "./src/useSpring.ts",
     "./useStableCallback": "./src/useStableCallback.ts",
     "./WritingField": "./src/WritingField.tsx",

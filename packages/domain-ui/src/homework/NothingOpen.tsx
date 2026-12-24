@@ -2,6 +2,7 @@ import { Arrive } from "@stu/ui/Arrive";
 import { Drawing } from "@stu/ui/Drawing";
 import { Text } from "@stu/ui/Text";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLargeText } from "@stu/ui/useLargeText";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -9,12 +10,12 @@ import { BlueNote } from "./BlueNote.tsx";
 import { HomeworkArt } from "./HomeworkArt.ts";
 
 /** What the blue says as the last open homework is done. */
-export function AllDone() {
+export function AllDone({ evening }: { readonly evening: boolean }) {
   return (
     <Arrive from="small" duration={460}>
       <SunLine>
         <Text variant="title3" weight="heavy" style={styles.white}>
-          {"Alles erledigt.\nDer Nachmittag gehört dir."}
+          {`Alles erledigt.\nDer ${evening ? "Abend" : "Nachmittag"} gehört dir.`}
         </Text>
       </SunLine>
     </Arrive>
@@ -42,23 +43,26 @@ export function NothingOpen({
   );
 }
 
+/** At large text the words take the whole width below the sun. */
 function SunLine({ children }: { readonly children: ReactNode }) {
+  const large = useLargeText();
+
   return (
-    <View accessibilityLiveRegion="polite" style={styles.line}>
+    <View accessibilityLiveRegion="polite" style={[styles.line, large ? null : styles.beside]}>
       <Drawing xml={HomeworkArt.sun} size={64} />
-      <View style={styles.words}>{children}</View>
+      <View style={[styles.words, large ? null : styles.fill]}>{children}</View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   line: {
-    flexDirection: "row",
-    alignItems: "center",
     gap: Tokens.space.md,
     paddingVertical: Tokens.space.lg,
     paddingHorizontal: Tokens.layout.margin,
   },
-  words: { flex: 1, gap: Tokens.space.xxs },
+  beside: { flexDirection: "row", alignItems: "center" },
+  words: { gap: Tokens.space.xxs },
+  fill: { flex: 1 },
   white: { color: "#FFFFFF" },
 });

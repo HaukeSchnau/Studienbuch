@@ -31,7 +31,18 @@ export function useTextLines(): TextLines {
     container: {},
     text: {
       onTextLayout: ({ nativeEvent }: TextLayoutEvent) =>
-        setLines(nativeEvent.lines.map(({ x, y, width, height }) => ({ x, y, width, height }))),
+        setLines(
+          nativeEvent.lines.map(({ x, y, width, height, text, capHeight }) => ({
+            x,
+            y,
+            // The phones count the spaces a line breaks at, which nobody sees.
+            width: width - (text.length - text.trimEnd().length) * capHeight * space,
+            height,
+          })),
+        ),
     },
   };
 }
+
+/** The width of Nunito's space, in capital heights. */
+const space = 0.35;

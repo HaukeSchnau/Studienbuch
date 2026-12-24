@@ -4,18 +4,29 @@ import { Press } from "@stu/ui/Press";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLayout } from "@stu/ui/useLayout";
+import { useRowsInSteps } from "@stu/ui/useRowsInSteps";
 import type { CivilTime } from "@stu/core";
-import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
+import {
+  type StyleProp,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
+} from "react-native";
 
 import { BlueNote } from "./BlueNote.tsx";
 import { HomeworkItem } from "./HomeworkItem.ts";
 import { HomeworkLine } from "./HomeworkLine.tsx";
+import { HomeworkTitle } from "./HomeworkTitle.tsx";
 import { type Feel, useHomeworkList } from "./useHomeworkList.tsx";
 
 export interface HomeworkPanelProps {
   /** The notebook's homework, `undefined` while the device still reads it. */
   readonly homework: ReadonlyArray<HomeworkItem.Source> | undefined;
   readonly today: CivilTime.PlainDate;
+  /** Whether it is evening at the school (`HomeworkItem.isEvening`). */
+  readonly evening: boolean;
   /**
    * The device has no key to the notebook. The panel says so, and the app's notice above the
    * screen offers to unlock.
@@ -43,6 +54,7 @@ export interface HomeworkPanelProps {
 export function HomeworkPanel({
   homework,
   today,
+  evening,
   locked = false,
   onToggle,
   onFeel,
@@ -53,6 +65,9 @@ export function HomeworkPanel({
   style,
 }: HomeworkPanelProps) {
   const { color } = Theme.useTheme();
+  const { width } = useWindowDimensions();
+  // Beside another part, as on a wide screen, the panel is narrower than the window.
+  const { layout, onLayout } = useLayout();
 
   const { lines, layer, onTick, onPass } = useHomeworkList({
     homework: locked ? undefined : homework,
@@ -63,11 +78,13 @@ export function HomeworkPanel({
     visible,
   });
 
+  // A late Abitur year holds over a hundred open homework.
+  const drawn = useRowsInSteps(lines.length);
   const open = locked ? 0 : (homework ?? []).filter((each) => each.doneOn === undefined).length;
 
   return (
     <View style={[styles.panel, { backgroundColor: color.panel }, style]}>
-      <View style={styles.column}>
+      <View onLayout={onLayout} style={styles.column}>
         <View style={styles.head}>
           <HeadingPress
             label={open === 0 ? "Hausaufgaben" : `Hausaufgaben, ${String(open)} offen`}
@@ -75,9 +92,12 @@ export function HomeworkPanel({
             onPress={onAll}
             style={styles.title}
           >
-            <Text variant="title1" weight="black" style={styles.name}>
-              Hausaufgaben
-            </Text>
+            <HomeworkTitle
+              variant="title1"
+              size={26}
+              room={(layout?.width ?? width) - 2 * Tokens.layout.margin - Tokens.layout.minTarget}
+              style={styles.name}
+            />
             <Icon name="chevron" color={white} size={24} />
             {open === 0 ? null : (
               <Text variant="callout" weight="heavy" style={styles.white}>
@@ -99,19 +119,22 @@ export function HomeworkPanel({
         {locked ? (
           <BlueNote title={HomeworkItem.locked.title} text={HomeworkItem.locked.text} />
         ) : (
-          lines.map(({ key, line, motion }) => (
-            <HomeworkLine
-              key={key}
-              lineKey={key}
-              line={line}
-              motion={motion}
-              today={today}
-              headed={false}
-              onTick={onTick}
-              onPass={onPass}
-              onOpen={onOpen}
-            />
-          ))
+          lines
+            .slice(0, drawn)
+            .map(({ key, line, motion }) => (
+              <HomeworkLine
+                key={key}
+                lineKey={key}
+                line={line}
+                motion={motion}
+                today={today}
+                headed={false}
+                evening={evening}
+                onTick={onTick}
+                onPass={onPass}
+                onOpen={onOpen}
+              />
+            ))
         )}
       </View>
       {layer}
@@ -150,7 +173,7 @@ const styles = StyleSheet.create({
     minHeight: Tokens.layout.minTarget,
     borderRadius: Tokens.radius.cell,
   },
-  name: { color: white, fontSize: 26, letterSpacing: -0.2 },
+  name: { letterSpacing: -0.2 },
   white: { color: white },
   add: {
     width: Tokens.layout.minTarget,

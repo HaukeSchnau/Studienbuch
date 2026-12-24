@@ -54,6 +54,7 @@ export function HomeworkCard({
           motion={motion}
           today={today}
           headed={false}
+          evening={false}
           onTick={onTick}
           onPass={onPass}
         />

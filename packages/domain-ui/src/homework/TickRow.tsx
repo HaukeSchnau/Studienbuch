@@ -72,7 +72,7 @@ export function TickRow({
 
   const words = (
     <>
-      <View style={item.done ? styles.dimmed : null}>
+      <View style={[item.done ? styles.dimmed : null, large ? styles.besideBox : null]}>
         <Hop hops={hops || lands}>
           {item.mark.art === undefined ? (
             <SubjectMarker mark={item.mark} size={art} light />
@@ -125,13 +125,13 @@ export function TickRow({
       style={{ backgroundColor: color.panel }}
     >
       <View ref={row} style={[styles.row, large ? styles.top : null]}>
-        <View style={styles.box}>
+        <View style={[styles.box, large ? styles.corner : null]}>
           <TickBox
             checked={item.done}
             onChange={tick}
             label={`${item.subject}: ${item.title}`}
             color={white}
-            size={34}
+            size={box}
             kept={control}
           />
         </View>
@@ -159,6 +159,11 @@ const dot = 9;
 
 const art = 40;
 
+const box = 34;
+
+/** The drawn box, not the square around it, stands on the margin. */
+const start = Tokens.layout.margin - Tokens.space.xs;
+
 const styles = StyleSheet.create({
   band: { flex: 1, justifyContent: "center", paddingLeft: Tokens.layout.margin },
   row: {
@@ -166,12 +171,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: Tokens.space.md,
     minHeight: 66,
-    // The drawn box, not the square around it, stands on the margin.
-    paddingLeft: Tokens.layout.margin - Tokens.space.xs,
+    paddingLeft: start,
     paddingRight: Tokens.layout.margin,
   },
   // As tall as the sticker, so both stand level where the row stacks.
   box: { height: art, justifyContent: "center" },
+  // The words' button then spans the row, below the box, so every word of it opens the homework.
+  corner: { position: "absolute", top: Tokens.space.md, left: start, zIndex: 1 },
+  besideBox: { marginLeft: box + Tokens.space.md },
   top: { alignItems: "flex-start", paddingVertical: Tokens.space.md },
   open: {
     flex: 1,
