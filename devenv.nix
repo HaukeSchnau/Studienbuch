@@ -97,6 +97,25 @@ in
     STUDIENBUCH_TYPECHECK_LOCK = builtins.toFile "studienbuch-typecheck.lock" "";
   };
 
+  tasks."studienbuch:dependencies" = {
+    before = [ "devenv:enterShell" ];
+    # Bun keeps a pnpm install's node_modules/.pnpm layout and symlinks, so a checkout that pnpm installed starts over.
+    exec = ''
+      if [ -d node_modules/.pnpm ]; then rm -rf node_modules apps/*/node_modules packages/*/node_modules; fi
+      bun install --frozen-lockfile
+    '';
+    # Bun writes no install marker, so a bin it links stands in: deleting node_modules invalidates setup.
+    execIfModified = [
+      "package.json"
+      "bun.lock"
+      "bunfig.toml"
+      "patches/*.patch"
+      "apps/*/package.json"
+      "packages/*/package.json"
+      "node_modules/.bin/vp"
+    ];
+  };
+
   tasks."studienbuch:auth-secret" = {
     exec = ''umask 077 && head -c 32 /dev/urandom | base64 > "$AUTH_SECRET_FILE"'';
     status = ''test -s "$AUTH_SECRET_FILE"'';
@@ -114,7 +133,7 @@ in
   };
 
   tasks."studienbuch:prepare" = {
-    exec = "node ${root}/apps/server/src/main.ts prepare";
+    exec = "bun ${root}/apps/server/src/main.ts prepare";
     after = [ "devenv:processes:postgres" ];
     before = [ "devenv:processes:server" ];
   };
@@ -123,7 +142,7 @@ in
     ports.http.allocate = block;
     cwd = "${root}/apps/server";
     # Restarts when a file the server imports changes.
-    exec = "exec node --watch src/main.ts serve";
+    exec = "exec bun --watch src/main.ts serve";
     env = {
       HOST = "127.0.0.1";
       PORT = port "server";
@@ -165,7 +184,7 @@ in
 
   scripts.studienbuch-console = {
     description = "The operator CLI against this worktree's database";
-    exec = ''exec node "$DEVENV_ROOT/apps/server/src/main.ts" console "$@"'';
+    exec = ''exec bun "$DEVENV_ROOT/apps/server/src/main.ts" console "$@"'';
   };
 
   scripts.dev-url = {

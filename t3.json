@@ -5,7 +5,7 @@
   "scripts": [
     {
       "name": "Install dependencies",
-      "command": "devenv shell -- pnpm install",
+      "command": "devenv shell -- bun install",
       "icon": "configure",
       "runOnWorktreeCreate": true
     }

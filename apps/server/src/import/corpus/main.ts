@@ -1,8 +1,8 @@
 // `vp run corpus:capture`, `corpus:check` and `corpus:fetch`: the import corpus's tools
 // (m2-import-corpus.md, sections 4, 5 and 7). The capture reads WebUntis credentials and the
 // pseudonym key from the environment: `sops exec-env secrets/import-capture.env '…'`.
-import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
-import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as BunRuntime from "@effect/platform-bun/BunRuntime";
+import * as BunServices from "@effect/platform-bun/BunServices";
 import { WebUntisClient, WebUntisConnection, webUntisLayer } from "@schnau/webuntis-api";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
@@ -29,7 +29,6 @@ import { CapturePlan } from "./CapturePlan.ts";
 import { CaptureReport } from "./CaptureReport.ts";
 import { Checks } from "./Checks.ts";
 import { Corpus } from "./Corpus.ts";
-import { Pin } from "./Pin.ts";
 import { Pseudonymizer } from "./Pseudonymizer.ts";
 import { Sanitized } from "./Sanitized.ts";
 
@@ -49,7 +48,6 @@ const sanitized = Sanitized.only(
     "Capture.ReadsFailed",
     "CapturePlan.NoCurrentYear",
     "Archive.ArchiveFailed",
-    "Pin.NotFetched",
   ]),
 );
 
@@ -265,16 +263,17 @@ const check = Command.make(
   }, sanitized),
 ).pipe(Command.withDescription("Checks that every string of a corpus is a token or kept"));
 
+/** Where fetched corpora live, outside every worktree. */
+const cacheRoot = Config.String("XDG_CACHE_HOME").pipe(
+  Config.orElse(() => Config.map(Config.String("HOME"), (dir) => `${dir}/.cache`)),
+  Config.map((dir) => `${dir}/studienbuch/import-corpus`),
+);
+
 const fetch = Command.make(
   "fetch",
   {
-    pinned: Flag.Boolean("pinned").pipe(
-      Flag.withDescription("Fetch the archive pin.json names, from its repository and commit"),
-      Flag.withDefault(false),
-    ),
     archive: Flag.String("archive").pipe(
       Flag.withDescription("The corpus archive, a path, or a file name in --repository"),
-      Flag.optional,
     ),
     repository: Flag.String("repository").pipe(
       Flag.withDescription("A git repository holding the archive, cloned or pulled into the cache"),
@@ -297,48 +296,22 @@ const fetch = Command.make(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const root = yield* Pin.cacheRoot;
+    const root = yield* cacheRoot;
 
-    const named = [flags.archive, flags.repository, flags.commit, flags.sha256].filter(
-      Option.isSome,
-    );
+    const name = flags.archive;
 
-    if (flags.pinned && named.length > 0) {
-      return yield* Refused.make({ reason: "--pinned takes everything from pin.json" });
-    }
-
-    const pin = flags.pinned ? Option.some(yield* Pin.pinned) : Option.none();
-
-    const source = Option.match(pin, {
-      onNone: () => flags,
-      onSome: (each) => ({
-        archive: Option.some(each.archive),
-        repository: Option.some(each.repository),
-        commit: Option.some(each.commit),
-        sha256: Option.some(each.sha256),
-      }),
-    });
-
-    if (Option.isNone(source.archive)) return yield* Refused.make({ reason: "name --archive" });
-
-    const name = source.archive.value;
-
-    if (Option.isSome(source.commit) && Option.isNone(source.repository)) {
+    if (Option.isSome(flags.commit) && Option.isNone(flags.repository)) {
       return yield* Refused.make({ reason: "--commit needs --repository" });
     }
 
     yield* fs.makeDirectory(root, { recursive: true });
-
-    if (Option.isSome(pin) && (yield* fs.exists(Pin.directory(root, pin.value.sha256)))) {
-      return yield* Console.log(Pin.directory(root, pin.value.sha256));
-    }
 
     // Each fetch works in directories of its own, so fetches at the same time can't meet.
     const directory = yield* Effect.scoped(
       Effect.gen(function* () {
         let archive = name;
 
-        if (Option.isSome(source.repository)) {
+        if (Option.isSome(flags.repository)) {
           const clone = yield* fs.makeTempDirectoryScoped({ directory: root, prefix: "clone-" });
 
           const git = (args: ReadonlyArray<string>) =>
@@ -352,7 +325,7 @@ const fetch = Command.make(
               "--quiet",
               "--no-checkout",
               "--filter=blob:none",
-              source.repository.value,
+              flags.repository.value,
               clone,
             ],
             [
@@ -360,7 +333,7 @@ const fetch = Command.make(
               clone,
               "checkout",
               "--quiet",
-              Option.getOrElse(source.commit, () => "HEAD"),
+              Option.getOrElse(flags.commit, () => "HEAD"),
               "--",
               name,
             ],
@@ -375,11 +348,13 @@ const fetch = Command.make(
 
         const actual = yield* Archive.sha256(archive);
 
-        if (Option.isSome(source.sha256) && actual !== source.sha256.value.toLowerCase()) {
-          return yield* Refused.make({ reason: "the archive's SHA-256 differs from the pin" });
+        if (Option.isSome(flags.sha256) && actual !== flags.sha256.value.toLowerCase()) {
+          return yield* Refused.make({ reason: "the archive's SHA-256 differs from --sha256" });
         }
 
-        const target = Pin.directory(root, actual);
+        // Named by the archive's SHA-256. A fetch writes it once, complete, and never replaces it,
+        // so an evaluation that reads it can't see another fetch.
+        const target = path.join(root, actual);
 
         if (yield* fs.exists(target)) return target;
 
@@ -414,7 +389,4 @@ const command = Command.make("corpus").pipe(
   Command.withSubcommands([capture, check, fetch]),
 );
 
-Command.run(command, { version: "0" }).pipe(
-  Effect.provide(NodeServices.layer),
-  NodeRuntime.runMain,
-);
+Command.run(command, { version: "0" }).pipe(Effect.provide(BunServices.layer), BunRuntime.runMain);

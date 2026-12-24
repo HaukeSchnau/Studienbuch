@@ -13,7 +13,7 @@ const year = (id: number, start: string, end: string) => ({
   dateRange: { start: `${start}T00:00:00`, end: `${end}T00:00:00` },
 });
 
-// IGS's years as WebUntis lists them in the pinned corpus: 42 days of summer between the last two.
+// IGS's years as WebUntis listed them in corpus v1: 42 days of summer between the last two.
 const igs = [
   year(10, "2026-08-13", "2027-07-07"),
   year(7, "2025-08-14", "2026-07-01"),

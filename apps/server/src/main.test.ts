@@ -1,5 +1,5 @@
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
-import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { HttpServerTesting } from "./infra/http/HttpServerTesting.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import { describe, expect, layer } from "@effect/vitest";
@@ -106,7 +106,7 @@ const server = Layer.unwrap(
     );
 
     return Layer.merge(HttpRouter.serve(Auth.route, { disableListenLog: true }), engine).pipe(
-      Layer.provideMerge(NodeHttpServer.layerTest),
+      Layer.provideMerge(HttpServerTesting.layer),
       Layer.provideMerge(Auth.layer({ password: AuthTesting.password, keys: KeyStore.authSteps })),
       Layer.provideMerge(Mail.layer),
       // The test and the server read one clock, from the invented school's morning.

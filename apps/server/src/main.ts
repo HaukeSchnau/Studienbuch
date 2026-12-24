@@ -1,6 +1,6 @@
-import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
-import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as BunHttpServer from "@effect/platform-bun/BunHttpServer";
+import * as BunRuntime from "@effect/platform-bun/BunRuntime";
+import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Cause from "effect/Cause";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
@@ -20,9 +20,6 @@ import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
-// NodeHttpServer.layer takes Node's own server factory; Effect has no counterpart to it.
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- see above
-import * as NodeHttp from "node:http";
 import * as NodeURL from "node:url";
 import { Connection, Textless } from "@stu/sync";
 import { SyncEpoch, SyncServer, Tables as SyncTables } from "@stu/sync/server";
@@ -96,15 +93,12 @@ const webBuilds = Config.all({
 // own is kept: the whole API, its errors and unknown paths among them. The web builds name theirs.
 const noStore = HttpRouter.middleware(
   (app) =>
-    Effect.andThen(
-      HttpEffect.appendPreResponseHandler((_, response) =>
-        Effect.succeed(
-          response.headers["cache-control"] === undefined
-            ? HttpServerResponse.setHeader(response, "cache-control", "no-store")
-            : response,
-        ),
+    HttpEffect.withPreResponseHandler(app, (_, response) =>
+      Effect.succeed(
+        response.headers["cache-control"] === undefined
+          ? HttpServerResponse.setHeader(response, "cache-control", "no-store")
+          : response,
       ),
-      app,
     ),
   { global: true },
 );
@@ -125,12 +119,15 @@ const http = (updates: Option.Option<string>) =>
   ).pipe(
     Layer.provide(Auth.layer({ keys: KeyStore.authSteps }).pipe(Layer.provide(Mail.layer))),
     Layer.provide(
-      NodeHttpServer.layerConfig(NodeHttp.createServer, {
-        host: Config.String("HOST"),
+      BunHttpServer.layerConfig({
+        hostname: Config.String("HOST"),
         port: Config.Port("PORT"),
+        // Bun closes a connection after 10 s without a byte, a request that is still running
+        // included; Node's server set no such limit. 255 s is the most Bun allows.
+        idleTimeout: Config.succeed(255),
         // On SIGTERM the server stops accepting connections and lets running requests finish.
         gracefulShutdownTimeout: Config.succeed(Duration.seconds(10)),
-        websocket: Config.succeed({ maxPayload: Connection.maxMessageBytes }),
+        websocket: Config.succeed({ maxPayloadLength: Connection.maxMessageBytes }),
       }),
     ),
   );
@@ -274,6 +271,6 @@ Command.run(cli, { version: packageJson.version }).pipe(
   // Standard output is a command's answer, such as the archive `school exit export` writes, so
   // every log line goes to standard error. The journal takes both.
   Effect.provideService(References.LogToStderr, true),
-  Effect.provide(SecretFiles.layer.pipe(Layer.provideMerge(NodeServices.layer))),
-  NodeRuntime.runMain({ teardown, disableErrorReporting: true }),
+  Effect.provide(SecretFiles.layer.pipe(Layer.provideMerge(BunServices.layer))),
+  BunRuntime.runMain({ teardown, disableErrorReporting: true }),
 );

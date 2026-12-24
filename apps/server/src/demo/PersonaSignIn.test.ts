@@ -1,4 +1,4 @@
-import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { HttpServerTesting } from "../infra/http/HttpServerTesting.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, layer } from "@effect/vitest";
 import { Access } from "@stu/api/Access";
@@ -93,7 +93,7 @@ const server = (environment: string, options: { readonly keySeed?: boolean } = {
         disableLogger: true,
         disableListenLog: true,
       }).pipe(
-        Layer.provideMerge(NodeHttpServer.layerTest),
+        Layer.provideMerge(HttpServerTesting.layer),
         Layer.provide(counted),
         Layer.provideMerge(Auth.layer({ keys: KeyStore.authSteps })),
         Layer.provideMerge(Mail.layer),

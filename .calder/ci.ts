@@ -11,16 +11,16 @@ import {
   Task,
   cmd,
 } from "@calder-ci/core";
-import { Environments, Expo, Pnpm, Vitest } from "@calder-ci/std";
+import { Bun, Environments, Expo, Vitest } from "@calder-ci/std";
 import { Effect, Option, Schema } from "effect";
 import { flake } from "./flake.ts";
 
 const shell = flake.devShells.ci;
 /** Every check on main, and the reconcile of previews, run nightly. */
 const nightly = "0 3 * * *";
-const install = Pnpm.install({ shell });
+const install = Bun.install({ shell });
 /** The dependencies for tasks on an x86_64 Linux agent, such as the tower or dev-hauke. */
-const x86Install = Pnpm.install({ shell, platform: "x86_64-linux", name: "install-x86_64" });
+const x86Install = Bun.install({ shell, platform: "x86_64-linux", name: "install-x86_64" });
 
 /**
  * What every step of the native app evaluates its config with, the same for each (std's Expo). Store
@@ -85,7 +85,7 @@ const quickChecks = Task.make("quick-checks", {
     // checkout is shallow, so the history comes from Gitea, commits only (about 1 MB). A commit Gitea
     // lacks compares with main's head.
     "main_fingerprints() {",
-    "  local history main head base how tree store",
+    "  local history main head base how tree store install",
     "  history=$(mktemp -d) head=$(git rev-parse HEAD)",
     `  git clone -q --bare --filter=tree:0 --single-branch --branch main --no-tags ${gitea}.git "$history" || return`,
     '  main=$(git -C "$history" rev-parse main)',
@@ -94,9 +94,11 @@ const quickChecks = Task.make("quick-checks", {
     '  if [ "$base" = "$head" ]; then',
     '    cp "$fingerprints/head-ios.json" "$fingerprints/base-ios.json" && cp "$fingerprints/head-android.json" "$fingerprints/base-android.json" || return',
     "  else",
-    "    store=$(pnpm store path) tree=$(mktemp -d)",
+    "    tree=$(mktemp -d)",
     `    node --input-type=module -e 'import { Readable } from "node:stream"; const response = await fetch(process.argv[1]); if (!response.ok) { console.error("Gitea answered " + response.status); process.exit(1) } Readable.fromWeb(response.body).pipe(process.stdout)' "${gitea}/archive/$base.tar.gz" | tar -xz -C "$tree" --strip-components=1 || return`,
-    '    (cd "$tree" && pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --store-dir "$store") || return',
+    // A base from before the move to Bun has no bun.lock and installs with the pnpm it pins.
+    '    if [ -f "$tree/bun.lock" ]; then install=(bun install); else install=(bun x "$(node -p \'require(process.argv[1]).packageManager\' "$tree/package.json")" install); fi',
+    '    (cd "$tree" && "${install[@]}" --frozen-lockfile --ignore-scripts) || return',
     '    runtime ios "$tree" base && runtime android "$tree" base || return',
     "  fi",
     '  echo "$base $how" >"$fingerprints/base"',
@@ -245,7 +247,7 @@ const tests = [
         "apps/app/vite.config.ts",
         "apps/app/licenses/native.json",
         "apps/app/public/sw.js",
-        "pnpm-lock.yaml",
+        "bun.lock",
       ),
       Files.imports("apps/app/app.config.ts"),
       Files.glob("apps/app/src/app/**"),
@@ -283,6 +285,29 @@ const tests = [
     before: postgres18,
     vitest: ["vp", "test"],
   }),
+  // The tests that serve through HttpServerTesting, again on Bun, the release's runtime: its HTTP
+  // adapter hands a route another request than Node's. The other server tests don't meet an adapter.
+  Vitest.files({
+    name: "test-server-bun",
+    shell,
+    setup: install,
+    dir: "apps/server",
+    tests: [
+      "src/account/Deletion.test.ts",
+      "src/account/InactiveAccounts.test.ts",
+      "src/auth/Auth.test.ts",
+      "src/demo/PersonaSignIn.test.ts",
+      "src/infra/telemetry/Telemetry.test.ts",
+      "src/infra/webuntis/LiveWebUntis.test.ts",
+      "src/main.test.ts",
+      "src/routes/WebBuilds.test.ts",
+      "src/routes/WellKnown.test.ts",
+      "src/updates/Updates.test.ts",
+    ],
+    inputs: Files.of("apps/server/vite.config.ts", postgresSetup),
+    before: postgres18,
+    vitest: ["bun", "--bun", "vp", "test"],
+  }),
   Vitest.files({
     name: "test-sync",
     shell,
@@ -300,11 +325,11 @@ const tests = [
 ];
 
 // The bundle is architecture-independent JS, so it builds once on an x86_64 builder (the tower),
-// while srv-2 runs it on Node for its own system, aarch64 (hosting.md section 2).
+// while srv-2 runs it on Bun for its own system, aarch64 (hosting.md section 2).
 const bundle = Nix.build(Flake.attr("packages.x86_64-linux.bundle"), { name: "bundle" });
-const node = Nix.build(Flake.attr("packages.aarch64-linux.node"), { name: "node" });
+const bun = Nix.build(Flake.attr("packages.aarch64-linux.bun"), { name: "bun" });
 
-// The checks run on srv-2's system, with srv-2's Node and the bundle that ships, so serverSmoke is the
+// The checks run on srv-2's system, with srv-2's Bun and the bundle that ships, so serverSmoke is the
 // pairing a deploy runs. closureGuard reads only the bundle's files, so one system's run covers both.
 const serverSmoke = Nix.build(Flake.attr("checks.aarch64-linux.serverSmoke"), {
   name: "serverSmoke",
@@ -316,17 +341,8 @@ const flakeChecks = [
   Nix.build(Flake.attr("checks.x86_64-linux.sqliteWasm"), { name: "sqliteWasm" }),
 ];
 
-/**
- * The bundle's pnpm store, 1.3 GB that only a build reads, so no build step's output closure holds it.
- * As a step of its own it reaches the binary cache, and a builder substitutes it after a lockfile
- * change instead of fetching every package from npm.
- */
-const pnpmDeps = Nix.build(Flake.attr("packages.x86_64-linux.deps.pnpmDeps"), {
-  name: "pnpmDeps",
-});
-
 // The Alchemy stack in deploy/, with a lockfile of its own.
-const deployInstall = Pnpm.install({ shell, dir: "deploy", name: "deploy-install" });
+const deployInstall = Bun.install({ shell, dir: "deploy", name: "deploy-install" });
 const deployChecks = [
   Task.make("typecheck-deploy", {
     shell,
@@ -409,71 +425,13 @@ const checks = [
 ];
 
 /**
- * `import:eval` on one corpus against its numbers in baseline.json. Exit code 3 says numbers
- * differ: the step passes its result on, and the gate comments it and fails.
- */
-const evaluation = (corpus: "pinned" | "synthetic") => ({
-  run: [
-    'result="$PWD/import-eval.json"',
-    'rm -f "$result"',
-    "cd apps/server",
-    ...(corpus === "pinned" ? ["vp run corpus:fetch --pinned"] : []),
-    "status=0",
-    `vp run import:eval --corpus ${corpus} --against baseline --comment "$result" || status=$?`,
-    '[ "$status" -eq 0 ] || [ "$status" -eq 3 ]',
-  ],
-  value: {
-    path: "import-eval.json",
-    schema: Schema.Struct({ markdown: Schema.String, differences: Schema.Number }),
-  },
-});
-
-/**
- * The corpus gate (m2-import-corpus.md, section 6, "CI"): the import's numbers on the pinned private
- * corpus against baseline.json. It needs the repository's deploy key and the corpus key, which no
- * SOPS file holds (fleet's services/studienbuch-corpus-key), so it runs in trusted runs only: on
- * pushes to main that change the import, the recorded client, the harness or the pin, and every
- * night, on srv-2 alone. Its output and its comment hold aggregates, never corpus content.
- */
-const importEval = Task.make("import-eval", {
-  shell: flake.devShells.corpus,
-  // The corpus key and the decrypted corpus stay on srv-2, the one CI host signing day erases.
-  offload: false,
-  setup: install,
-  inputs: Files.union(
-    Files.imports([
-      "apps/server/src/import/corpus/main.ts",
-      "apps/server/src/import/evaluation/main.ts",
-    ]),
-    Files.of(
-      "apps/server/package.json",
-      "apps/server/src/import/corpus/pin.json",
-      "apps/server/src/import/evaluation/baseline.json",
-      ".calder/known_hosts",
-    ),
-  ),
-  secrets: {
-    CORPUS_DEPLOY_KEY: Secret.file("import-corpus-deploy-key"),
-    CORPUS_AGE_KEY_FILE: Secret.file("import-corpus-key"),
-  },
-  run: cmd`bash -c ${[
-    "set -euo pipefail",
-    // The deploy key alone, against git.schnau.dev's pinned host key.
-    'export GIT_SSH_COMMAND="ssh -F /dev/null -o IdentityAgent=none -o IdentitiesOnly=yes -i $CORPUS_DEPLOY_KEY -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$PWD/.calder/known_hosts -o GlobalKnownHostsFile=/dev/null"',
-    // A cache of its own, gone when the step ends, so no decrypted corpus stays in the job's home.
-    'export XDG_CACHE_HOME="$(mktemp -d)"',
-    `trap 'rm -rf "$XDG_CACHE_HOME"' EXIT`,
-    ...evaluation("pinned").run,
-  ].join("\n")}`,
-  value: evaluation("pinned").value,
-}).pipe(Step.timeout("30 minutes"));
-
-/**
- * The same gate on the synthetic school (M2.11), generated from the committed calibration. It needs
- * no secret, so every run measures it, and it stays once the pinned corpus is gone (D112).
+ * The import's gate (m2-import-corpus.md, section 6, "CI"): `import:eval` on the synthetic school
+ * (M2.11), generated from the committed calibration, against its numbers in baseline.json. It
+ * needs no secret, so every run measures it (D112). Exit code 3 says numbers differ: the step
+ * passes its result on, and the gate comments it and fails.
  */
 const importEvalSynthetic = Task.make("import-eval-synthetic", {
-  shell: flake.devShells.corpus,
+  shell,
   setup: install,
   inputs: Files.union(
     Files.imports(["apps/server/src/import/evaluation/main.ts"]),
@@ -483,8 +441,19 @@ const importEvalSynthetic = Task.make("import-eval-synthetic", {
       "apps/server/src/import/evaluation/baseline.json",
     ),
   ),
-  run: cmd`bash -c ${["set -euo pipefail", ...evaluation("synthetic").run].join("\n")}`,
-  value: evaluation("synthetic").value,
+  run: cmd`bash -c ${[
+    "set -euo pipefail",
+    'result="$PWD/import-eval.json"',
+    'rm -f "$result"',
+    "cd apps/server",
+    "status=0",
+    'vp run import:eval --corpus synthetic --against baseline --comment "$result" || status=$?',
+    '[ "$status" -eq 0 ] || [ "$status" -eq 3 ]',
+  ].join("\n")}`,
+  value: {
+    path: "import-eval.json",
+    schema: Schema.Struct({ markdown: Schema.String, differences: Schema.Number }),
+  },
 }).pipe(Step.timeout("30 minutes"));
 
 class BaselineDiffers extends Calder.Failure<BaselineDiffers>("studienbuch")("BaselineDiffers", {
@@ -497,19 +466,18 @@ class BaselineDiffers extends Calder.Failure<BaselineDiffers>("studienbuch")("Ba
   }
 }
 
-/** Comments a gate's numbers on a pull request, and fails when any differs from the baseline. */
-const gateOf = (name: string, task: typeof importEval) =>
-  Action.make(name, { needs: { result: task } }, function* ({ result }) {
+/** Comments the gate's numbers on a pull request, and fails when any differs from the baseline. */
+const importEvalSyntheticGate = Action.make(
+  "import-eval-synthetic-gate",
+  { needs: { result: importEvalSynthetic } },
+  function* ({ result }) {
     const pullRequest = yield* Effect.serviceOption(PullRequest);
 
     if (Option.isSome(pullRequest)) yield* pullRequest.value.comment(result.markdown);
 
     if (result.differences > 0) return yield* new BaselineDiffers({ count: result.differences });
-  });
-
-const importEvalGate = gateOf("import-eval-gate", importEval);
-
-const importEvalSyntheticGate = gateOf("import-eval-synthetic-gate", importEvalSynthetic);
+  },
+);
 
 // The native app, from the TestFlight and Play internal builds of every push to main that changes it.
 
@@ -536,6 +504,7 @@ const appStoreConnect = {
 /** The store builds wait until beta runs this commit, so a tester's build never meets an older server. */
 const storeBuilds = (ready: Step.Any) => [
   Expo.testflight({
+    packageManager: "bun",
     ...store,
     runtime: runtimeIos,
     appId: "6751515035",
@@ -545,6 +514,7 @@ const storeBuilds = (ready: Step.Any) => [
   // On dev-hauke, whose agent takes it as too large for the tower's (Calder #234, fleet #331); both
   // hosts' default-branch jobs have the Android SDK, a JDK and gplay.
   Expo.playInternal({
+    packageManager: "bun",
     ...store,
     runtime: runtimeAndroid,
     keystore: "play-upload-keystore",
@@ -583,7 +553,7 @@ const signUpdates = Task.make("sign-updates", {
     'rm -rf "$out"',
     `(cd ${app.dir} && node_modules/.bin/expo config --json --type public) >"$config"`,
     "cd apps/server",
-    'node src/updates/main.ts sign --export "$1" --out "$out" --runtime-ios "$2" --runtime-android "$3" --expo-config "$config" --certificate ../app/updates/certificate.pem',
+    'bun src/updates/main.ts sign --export "$1" --out "$out" --runtime-ios "$2" --runtime-android "$3" --expo-config "$config" --certificate ../app/updates/certificate.pem',
   ].join("\n")} sign-updates ${otaExport.outputs.update} ${runtimeIos} ${runtimeAndroid}`,
 });
 
@@ -642,10 +612,7 @@ const reconcilePreviews = Task.make("reconcile-previews", {
 export default Environments.project({
   stack,
   checks,
-  // Two pull requests that each changed pnpm-lock.yaml conflict in its pinned hash even when the lock
-  // merges cleanly. The merge queue then runs the script on the merged tree instead of dropping one.
-  regenerated: [{ files: ["nix/pnpm-deps.json"], run: "nix/update-pnpm-hash.sh" }],
-  artifacts: { CALDER_BUNDLE: bundle, CALDER_NODE: node },
+  artifacts: { CALDER_BUNDLE: bundle, CALDER_BUN: bun },
   readiness: (outputs) => outputs.readiness,
   // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
   // stack exits with the skip code (`noPreviewCode` in deploy/alchemy.run.ts) when six previews run
@@ -660,25 +627,11 @@ export default Environments.project({
     },
   },
   nightly,
-  // The corpus gate runs on pushes to main and every night, not on pull requests, where it held a
-  // run's critical path and one of srv-2's task slots for 12 to 27 minutes (Hauke, 10.12.). Pull
-  // requests measure the synthetic school, which needs no secret.
   rules: [
-    On.pullRequest([pnpmDeps, importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
-    On.schedule(nightly, { reuse: "none" }, [
-      importEval,
-      importEvalGate,
-      simulationSoak,
-      testClockAhead,
-    ]),
+    On.pullRequest([importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
+    On.schedule(nightly, { reuse: "none" }, [simulationSoak, testClockAhead]),
     On.manual({ inputs: { nightly: Schema.Literal("clock-ahead") } }, [testClockAhead]),
-    On.push("main", [
-      pnpmDeps,
-      importEval,
-      importEvalGate,
-      importEvalSynthetic,
-      importEvalSyntheticGate,
-    ]),
+    On.push("main", [importEvalSynthetic, importEvalSyntheticGate]),
     On.schedule(nightly, [reconcilePreviews]),
     On.manual({ inputs: { reconcile: Schema.Literal("previews") } }, [reconcilePreviews]),
   ],

@@ -4,11 +4,11 @@
 { pkgs, sdk }:
 let
   inherit (pkgs) lib stdenvNoCC;
-  inherit (import ./toolchain.nix { inherit pkgs sdk; }) nodejs pnpm;
+  inherit (import ./toolchain.nix { inherit pkgs sdk; }) nodejs bun;
   fs = lib.fileset;
   root = ../.;
 
-  # The packages that pnpm-workspace.yaml's `apps/*` and `packages/*` match.
+  # The packages that package.json's `workspaces` (`apps/*` and `packages/*`) match.
   packageDirs =
     lib.concatMap
       (
@@ -68,14 +68,13 @@ let
       fileset = fs.unions (
         [
           (root + "/package.json")
-          (root + "/pnpm-workspace.yaml")
           (root + "/tsconfig.base.json")
         ]
         ++ map (dir: fs.fileFilter (file: !isTest file) (root + "/${dir}")) (withWorkspaceDeps dir)
       );
     };
 
-  # What `pnpm install` reads: the lockfile, the workspace settings, and the fields of each
+  # What `bun install` reads: the lockfile, the install settings, and the fields of each
   # package.json that name dependencies. A changed script or export then installs nothing again.
   installFields = [
     "name"
@@ -85,11 +84,11 @@ let
     "optionalDependencies"
     "peerDependencies"
     "peerDependenciesMeta"
-    "dependenciesMeta"
     "bin"
-    "engines"
-    "packageManager"
-    "pnpm"
+    "workspaces"
+    "overrides"
+    "patchedDependencies"
+    "trustedDependencies"
   ];
   installManifest =
     dir:
@@ -102,8 +101,8 @@ let
         settings = fs.toSource {
           inherit root;
           fileset = fs.unions [
-            (root + "/pnpm-lock.yaml")
-            (root + "/pnpm-workspace.yaml")
+            (root + "/bun.lock")
+            (root + "/bunfig.toml")
             (fs.maybeMissing (root + "/patches"))
           ];
         };
@@ -117,62 +116,28 @@ let
         '') ([ "." ] ++ packageDirs)}
       '';
 
-  fetcherVersion = 5;
-  # The pnpm store is a fixed-output fetch, so its hash has to be written down. pnpm-deps.json pins
-  # it for one lockfile, pnpm and fetcher, and `vp run nix:update-hash` refreshes it. Nix would
-  # otherwise reuse the old store for a new lockfile, or fail with a bare hash mismatch.
-  pinned = lib.importJSON ./pnpm-deps.json;
-  pnpmDepsKey = builtins.hashString "sha256" (
-    lib.concatStringsSep "\n" [
-      (builtins.hashFile "sha256" (root + "/pnpm-lock.yaml"))
-      pnpm.version
-      (toString fetcherVersion)
-    ]
-  );
+  # Every platform's packages, so the hash is the same on every system that evaluates it.
+  bunDeps = (pkgs.callPackage "${sdk}/lib/fetch-bun-deps.nix" { }) {
+    pname = "studienbuch";
+    version = "0.0.0";
+    src = depsSource;
+    os = "*";
+    cpu = "*";
+    hash = "sha256-HuK83hlCFfqWmq+Q4gQ351fNzpsXmQlsk1IJm6iUS2w=";
+  };
 
-  pnpmDeps =
-    if pinned.key != pnpmDepsKey then
-      pkgs.runCommand "studienbuch-pnpm-deps-stale" { } ''
-        echo "nix/pnpm-deps.json pins the pnpm store of another pnpm-lock.yaml or pnpm." >&2
-        echo "Run \`vp run nix:update-hash\` and commit nix/pnpm-deps.json." >&2
-        exit 1
-      ''
-    else
-      pkgs.fetchPnpmDeps {
-        pname = "studienbuch";
-        version = "0";
-        src = depsSource;
-        inherit pnpm fetcherVersion;
-        inherit (pinned) hash;
-        # The fetcher downloads every platform's native packages, but the release is only built on
-        # x86_64-linux (flake.nix). Developers' installs never read this copy of the settings.
-        prePnpmInstall = ''
-          export pnpm_config_force_ignores_platform=false
-          cat >> pnpm-workspace.yaml <<'YAML'
-          supportedArchitectures:
-            os: [linux]
-            cpu: [x64]
-            libc: [glibc]
-          YAML
-        '';
-      };
-
-  # Every workspace package's node_modules, installed offline from `pnpmDeps`.
+  # Every workspace package's node_modules, installed by Bun from `bunDeps`.
   deps = stdenvNoCC.mkDerivation {
     name = "studienbuch-deps";
     src = depsSource;
-    inherit pnpmDeps;
+    inherit bunDeps;
     nativeBuildInputs = [
+      (pkgs.callPackage "${sdk}/lib/bun-config-hook.nix" { })
       nodejs
-      pnpm
-      pkgs.pnpmConfigHook
     ];
     dontBuild = true;
     dontFixup = true;
     installPhase = ''
-      # pnpm's own bookkeeping holds the install time and a temporary store path, and only a later
-      # pnpm install reads it.
-      rm node_modules/.modules.yaml node_modules/.pnpm-workspace-state-v1.json
       for dir in . ${toString packageDirs}; do
         if [ -d "$dir/node_modules" ]; then
           mkdir -p "$out/$dir"
@@ -180,7 +145,6 @@ let
         fi
       done
     '';
-    passthru = { inherit pnpmDeps pnpmDepsKey; };
   };
 
   # Runs a package's own build script with the installed workspace beside its sources.
@@ -197,7 +161,7 @@ let
       src = sourceFor dir;
       nativeBuildInputs = [
         nodejs
-        pnpm
+        bun
       ];
       # Fixup would point shebangs at this system's Node, and the bundle must reference nothing.
       dontFixup = true;
@@ -210,15 +174,13 @@ let
             chmod u+w "$dir/node_modules"
           fi
         done
-        # The source holds only this package's part of the workspace, which pnpm would take for an
-        # outdated install.
-        export HOME=$TMPDIR pnpm_config_pm_on_fail=ignore pnpm_config_verify_deps_before_run=false
+        export HOME=$TMPDIR
         runHook postConfigure
       '';
       buildPhase = ''
         runHook preBuild
         cd ${dir}
-        pnpm run ${script}
+        bun run ${script}
         runHook postBuild
       '';
       installPhase = ''
@@ -258,7 +220,7 @@ let
     install = "cp -r dist $out";
   };
 
-  # What a host runs with its own Node 26: `node server/main.mjs`, with `migrations/`, `web/` and
+  # What a host runs with its own Bun: `bun server/main.mjs`, with `migrations/`, `web/` and
   # `app/` beside `server/`, where main.ts looks for them.
   bundle = pkgs.runCommand "studienbuch-bundle" { } ''
     mkdir $out

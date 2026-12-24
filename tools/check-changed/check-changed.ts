@@ -18,8 +18,8 @@ const TEST = /\.test\.[cm]?[jt]sx?$/u;
 // reach every project's types.
 const AFFECTS_EVERY_PROJECT = new Set([
   "package.json",
-  "pnpm-lock.yaml",
-  "pnpm-workspace.yaml",
+  "bun.lock",
+  "bunfig.toml",
   "tsconfig.base.json",
 ]);
 
@@ -189,7 +189,7 @@ function configDir(file: string): string {
  */
 function ownInstall(file: string): string | null {
   for (let dir = NodePath.dirname(file); dir !== "."; dir = NodePath.dirname(dir)) {
-    if (exists(`${dir}/pnpm-lock.yaml`)) return dir;
+    if (exists(`${dir}/bun.lock`)) return dir;
   }
 
   return null;
@@ -305,7 +305,7 @@ const unstartable =
 const uninstalled: Array<string> = [];
 
 for (const [dir, group] of testsByConfig) {
-  const own = dir !== "." && exists(`${dir}/pnpm-lock.yaml`);
+  const own = dir !== "." && exists(`${dir}/bun.lock`);
   const vitest = NodePath.join(root, dir, "node_modules/.bin/vitest");
 
   if (own && !NodeFS.existsSync(vitest)) {
@@ -389,7 +389,7 @@ for (const { name, reason } of unstartable) {
 
 for (const dir of uninstalled) {
   summary.push(
-    `  tests in ${dir} skipped: it has an install of its own; run \`pnpm --dir ${dir} install\``,
+    `  tests in ${dir} skipped: it has an install of its own; run \`bun install --cwd ${dir}\``,
   );
 }
 

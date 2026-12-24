@@ -288,7 +288,9 @@ export const command = Command.make("import").pipe(
         const token = yield* Export.pushToken;
 
         if (Option.isNone(token)) {
-          return yield* Refused.make({ message: "CORPUS_PUSH_TOKEN is unset; only beta exports" });
+          return yield* Refused.make({
+            message: "CORPUS_PUSH_TOKEN is unset, so this server doesn't export",
+          });
         }
 
         const pushed = yield* Export.run({
