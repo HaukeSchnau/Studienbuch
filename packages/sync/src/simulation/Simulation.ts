@@ -19,6 +19,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
@@ -98,6 +99,25 @@ export const CrashDuringChoose = Schema.TaggedStruct("CrashDuringChoose", {
 export const CrashBeforeQueue = Schema.TaggedStruct("CrashBeforeQueue", {
   device: Device,
   courses: Schema.Array(Course).check(Schema.isMaxLength(3)),
+});
+
+/** What a `WriteAll` writes: the courses it chooses, and how many notes it adds to the first. */
+const Written = {
+  device: Device,
+  courses: Schema.NonEmptyArray(Course).check(Schema.isMaxLength(2)),
+  notes: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 })),
+};
+
+/**
+ * One `mutateAll` with a readable command and sealed ones that build on it: the device chooses
+ * courses, adds notes to the first and pins it. When one of them fails, none is queued.
+ */
+export const WriteAll = Schema.TaggedStruct("WriteAll", Written);
+
+/** The engine crashes before its `statement`th SQL statement after it started a `WriteAll`. */
+export const CrashDuringWriteAll = Schema.TaggedStruct("CrashDuringWriteAll", {
+  ...Written,
+  statement: Statement(40),
 });
 
 export const Offline = Schema.TaggedStruct("Offline", { device: Device, offline: Schema.Boolean });
@@ -309,6 +329,8 @@ const readableSteps = [
   Crash,
   CrashDuringChoose,
   CrashBeforeQueue,
+  WriteAll,
+  CrashDuringWriteAll,
   Offline,
   Fault,
   Latency,
@@ -597,7 +619,8 @@ const describe = <A, E extends { readonly _tag: string }>(
     },
   });
 
-const queued = (mutation: SyncClient.Mutation) => `queued #${mutation.mutationId}`;
+const queued = (...mutations: ReadonlyArray<SyncClient.Mutation>) =>
+  `queued ${mutations.map((mutation) => `#${mutation.mutationId}`).join(", ")}`;
 
 interface Client {
   readonly id: string;
@@ -627,6 +650,8 @@ export const run = (workload: Workload) =>
     const trace: Array<string> = [];
     const violations: Array<Violation> = [];
     const hung: Array<Invariants.Violation> = [];
+    /** Calls of several commands that queued only some of them. */
+    const partial: Array<Invariants.Violation> = [];
 
     /** The refusals each device's user dismissed, by client id and mutation id. */
     const dismissed = new Map<World.DeviceId, ReadonlySet<string>>(
@@ -978,28 +1003,80 @@ export const run = (workload: Workload) =>
       return { command, key };
     });
 
-    /** Runs a command on `on`, and keeps its key once its handle counts it as applied. */
+    /** Keeps the key of a command `on` queued once its handle counts it as applied. */
+    const follow = Effect.fnUntraced(function* (
+      on: World.Device,
+      { mutationId, confirmed: handle }: SyncClient.Mutation,
+    ) {
+      const { key } = yield* noteMade(on, mutationId);
+
+      yield* Effect.forkScoped(
+        Effect.andThen(handle, () =>
+          Effect.map(Clock.currentTimeMillis, (now) => {
+            confirmed.set(on.id, [...(confirmed.get(on.id) ?? []), key]);
+            confirmedAt.set(`${on.id} ${key}`, now);
+          }),
+        ).pipe(Effect.ignore),
+      );
+    });
+
+    /** Runs a command on `on`, and follows it. */
     const mutate = Effect.fnUntraced(function* <E extends { readonly _tag: string }>(
       on: World.Device,
       run: (sync: SyncClient.Interface) => Effect.Effect<SyncClient.Mutation, E>,
     ) {
       const exit = yield* on.engine(Effect.flatMap(SyncClient.Service, run));
 
-      if (Exit.isSuccess(exit)) {
-        const { mutationId, confirmed: handle } = exit.value;
-        const { key } = yield* noteMade(on, mutationId);
-
-        yield* Effect.forkScoped(
-          Effect.andThen(handle, () =>
-            Effect.map(Clock.currentTimeMillis, (now) => {
-              confirmed.set(on.id, [...(confirmed.get(on.id) ?? []), key]);
-              confirmedAt.set(`${on.id} ${key}`, now);
-            }),
-          ).pipe(Effect.ignore),
-        );
-      }
+      if (Exit.isSuccess(exit)) yield* follow(on, exit.value);
 
       return describe(exit, queued);
+    });
+
+    const lastMutationId = (on: World.Device) =>
+      on.sql(Effect.map(Outbox.meta, (meta) => meta.lastMutationId)).pipe(Effect.orDie);
+
+    /** The commands of a `WriteAll`. */
+    const several = Effect.fnUntraced(function* (
+      on: World.Device,
+      { courses, notes }: Pick<typeof WriteAll.Type, "courses" | "notes">,
+    ) {
+      const notebook = on.notebook;
+      const [course] = courses;
+      const ids = yield* Effect.replicateEffect(noteId, notes);
+
+      return [
+        SyncClient.call(Planner.choose, { notebook, school: World.school, courses }),
+        ...ids.map((id) => SyncClient.call(Planner.add, { notebook, id, course, title: marker() })),
+        SyncClient.call(Planner.pin, { notebook, course, label: marker() }),
+      ];
+    });
+
+    /** Runs the calls in one `mutateAll` on `on`, and follows each command. */
+    const mutateAll = Effect.fnUntraced(function* (
+      on: World.Device,
+      calls: Effect.Success<ReturnType<typeof several>>,
+    ) {
+      const before = yield* lastMutationId(on);
+
+      const exit = yield* on.engine(
+        Effect.flatMap(SyncClient.Service, (sync) => sync.mutateAll(calls)),
+      );
+
+      if (Exit.isSuccess(exit)) {
+        for (const mutation of exit.value) yield* follow(on, mutation);
+      }
+
+      const made = (yield* lastMutationId(on)) - before;
+
+      if (made !== 0 && made !== calls.length) {
+        partial.push({
+          invariant: "all-or-none",
+          place: `device ${on.id}`,
+          detail: `a call of ${calls.length} commands queued ${made}`,
+        });
+      }
+
+      return describe(exit, (mutations) => queued(...mutations));
     });
 
     /**
@@ -1094,26 +1171,22 @@ export const run = (workload: Workload) =>
     const syncing = (on: World.Device, limit: Duration.Duration = syncFor) =>
       Effect.map(until(stillIdle(on.idle), limit), (idle) => (idle ? "idle" : "busy"));
 
-    /** Writes `courses` on `on` and crashes it before the statement `at` names. */
-    const crashWhileChoosing = Effect.fnUntraced(function* (
+    /** Runs `write` on `on` and crashes it before the statement `at` names. */
+    const crashWhileWriting = Effect.fnUntraced(function* (
       on: World.Device,
-      courses: ReadonlyArray<string>,
+      write: Effect.Effect<string, never, Scope.Scope>,
       at: number | RegExp,
       named: string,
     ) {
-      const last = on
-        .sql(Effect.map(Outbox.meta, (meta) => meta.lastMutationId))
-        .pipe(Effect.orDie);
-
-      const before = yield* last;
+      const before = yield* lastMutationId(on);
       const stopped = yield* on.stopBefore(at);
-      const work = yield* Effect.forkChild(choose(on, courses));
+      const work = yield* Effect.forkChild(write);
 
       yield* Effect.raceFirst(Deferred.await(stopped), Fiber.await(work));
       const reached = yield* Deferred.poll(stopped);
       yield* on.crash;
       const outcome = yield* Fiber.join(work);
-      const after = yield* last;
+      const after = yield* lastMutationId(on);
 
       // A write that committed past a named statement without meeting it means its SQL changed.
       if (after > before && Option.isNone(reached) && at instanceof RegExp) {
@@ -1121,7 +1194,7 @@ export const run = (workload: Workload) =>
       }
 
       if (after > before) {
-        yield* noteMade(on, after);
+        for (let id = before + 1; id <= after; id++) yield* noteMade(on, id);
 
         return `committed #${after}, then crashed`;
       }
@@ -1321,21 +1394,44 @@ export const run = (workload: Workload) =>
           return `crashed before statement ${at.statement}${at.inTransaction ? " in a transaction" : ""}${inRound ? " of a round" : ", between rounds"}`;
         }
 
-        case "CrashDuringChoose":
-          return yield* crashWhileChoosing(
-            yield* device(step.device),
-            step.courses,
+        case "CrashDuringChoose": {
+          const on = yield* device(step.device);
+
+          return yield* crashWhileWriting(
+            on,
+            choose(on, step.courses),
             step.statement,
             `statement ${step.statement}`,
           );
+        }
 
-        case "CrashBeforeQueue":
-          return yield* crashWhileChoosing(
-            yield* device(step.device),
-            step.courses,
+        case "CrashBeforeQueue": {
+          const on = yield* device(step.device);
+
+          return yield* crashWhileWriting(
+            on,
+            choose(on, step.courses),
             /^\s*insert into sync_outbox/iu,
             "the outbox insert",
           );
+        }
+
+        case "WriteAll": {
+          const on = yield* device(step.device);
+
+          return yield* mutateAll(on, yield* several(on, step));
+        }
+
+        case "CrashDuringWriteAll": {
+          const on = yield* device(step.device);
+
+          return yield* crashWhileWriting(
+            on,
+            mutateAll(on, yield* several(on, step)),
+            step.statement,
+            `statement ${step.statement}`,
+          );
+        }
 
         case "Crash": {
           yield* (yield* device(step.device)).crash;
@@ -1796,7 +1892,7 @@ export const run = (workload: Workload) =>
         deviceLinesChecked.set(each.id, logged.length);
       }
 
-      found.push(...hung.splice(0));
+      found.push(...hung.splice(0), ...partial.splice(0));
 
       return found;
     });

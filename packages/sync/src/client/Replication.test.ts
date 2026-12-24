@@ -60,6 +60,9 @@ const enrolled = Effect.gen(function* () {
   expect(yield* sync.replicate(Scripted.scripted({ pull: [Scripted.school] }).remote)).toBe("idle");
 });
 
+const choosing = (course: string) =>
+  SyncClient.call(Notes.choose, { notebook: "nb-lena", school: "igs", course });
+
 const choose = (course: string) =>
   Effect.flatMap(SyncClient.Service, (sync) =>
     sync.mutate(Notes.choose, { notebook: "nb-lena", school: "igs", course }),
@@ -193,6 +196,112 @@ describe("SyncClient.replicate", () => {
         });
 
         expect(refusal, driver).toEqual(reason);
+      }),
+    ),
+  );
+
+  it.effect("the commands of one `mutateAll` settle, or are refused, each on its own", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* enrolled;
+
+        const queued = yield* sync.mutateAll(["ma", "de", "en"].map(choosing));
+        const reason = yield* encodeReason(Notes.NotOffered.make({ course: "de" }));
+
+        const server = Scripted.scripted({
+          push: [
+            () =>
+              Effect.succeed({
+                lastMutationId: 3,
+                outcomes: [
+                  Protocol.Applied.make({ mutationId: 1 }),
+                  Protocol.Rejected.make({ mutationId: 2, reason }),
+                  Protocol.Applied.make({ mutationId: 3 }),
+                ],
+              }),
+          ],
+          pull: [Scripted.page({ lastMutationId: 3, refusals: [{ mutationId: 2, reason }] })],
+        });
+
+        expect(yield* sync.replicate(server.remote), driver).toBe("idle");
+        expect(server.pushes.map(Scripted.ids), driver).toEqual([[1, 2, 3]]);
+        expect(yield* Outbox.pending, driver).toEqual([]);
+        expect(
+          (yield* Outbox.rejected).map((each) => [each.mutationId, each.reason]),
+          driver,
+        ).toEqual([[2, reason]]);
+
+        const verdicts = yield* Effect.forEach(
+          queued,
+          ({ confirmed }) =>
+            Effect.match(confirmed, {
+              onFailure: (error) => error.reason,
+              onSuccess: () => "applied",
+            }),
+          { concurrency: 1 },
+        );
+
+        expect(verdicts, driver).toEqual(["applied", reason, "applied"]);
+      }),
+    ),
+  );
+
+  it.effect("a replay keeps the order of a `mutateAll` with what was queued after it", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* enrolled;
+
+        const commenting = (comment: string) =>
+          SyncClient.call(Notes.comment, { notebook: "nb-lena", course: "ma", comment });
+
+        // Each comment needs the choice before it, and the last one wins.
+        yield* sync.mutateAll([choosing("ma"), commenting("eA"), commenting("gA")]);
+
+        const server = Scripted.scripted({
+          push: [
+            Scripted.retryFirst,
+            () => Effect.fail(Replication.Disconnected.make()),
+            Scripted.applyAll,
+          ],
+          pull: [
+            Scripted.page({
+              spaces: Scripted.listed(1),
+              patches: [
+                {
+                  space: "nb-lena",
+                  reset: false,
+                  to: 1,
+                  ops: [Scripted.readable("Choice", "ku", 1, { course: "ku" })],
+                },
+              ],
+            }),
+            Scripted.page({ spaces: Scripted.listed(1), lastMutationId: 4 }),
+          ],
+        });
+
+        const comments = Effect.map(choices, (rows) => rows.map((row) => [row.id, row.comment]));
+
+        expect(yield* sync.replicate(server.remote), driver).toBe("retry");
+        expect(yield* comments, driver).toEqual([
+          ["ku", null],
+          ["ma", "gA"],
+        ]);
+
+        yield* sync.mutateAll([commenting("LK")]);
+        yield* Effect.exit(sync.replicate(server.remote));
+
+        expect(yield* comments, driver).toEqual([
+          ["ku", null],
+          ["ma", "LK"],
+        ]);
+        expect(yield* sync.replicate(server.remote), driver).toBe("idle");
+        expect(server.pushes.map(Scripted.ids), driver).toEqual([
+          [1, 2, 3],
+          [1, 2, 3, 4],
+          [1, 2, 3, 4],
+        ]);
       }),
     ),
   );

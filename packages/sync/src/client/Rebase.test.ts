@@ -192,9 +192,9 @@ describe("Rebase.replay", () => {
             const at = `${driver}: ${name}`;
             yield* pulled;
             yield* Outbox.start("client-a");
-            yield* Outbox.append({ ...command, writes: drafted });
+            yield* Outbox.append([{ ...command, writes: drafted }]);
             // The student renames the note again on this build.
-            yield* Outbox.append(rename("n1", "Physik"));
+            yield* Outbox.append([rename("n1", "Physik")]);
             yield* Rebase.replay(Notes.schema, Devices.actor);
 
             // With drafts and no failure, `Sealing.seal` seals them rather than holding the push.
@@ -256,10 +256,12 @@ describe("Rebase.replay", () => {
             });
 
             yield* Outbox.start("client-a");
-            yield* Outbox.append({
-              ...forgotten(Notes.pin, { ...note("n2"), title: "Oben" }, [draft]),
-              sealed,
-            });
+            yield* Outbox.append([
+              {
+                ...forgotten(Notes.pin, { ...note("n2"), title: "Oben" }, [draft]),
+                sealed,
+              },
+            ]);
             yield* Rebase.replay(Notes.schema, Devices.actor);
 
             expect(
@@ -290,10 +292,10 @@ describe("Rebase.replay's tables", () => {
 
           yield* pulled;
           yield* Outbox.start("client-a");
-          yield* Outbox.append(rename("n2", "Physik"));
-          yield* Outbox.append(
+          yield* Outbox.append([rename("n2", "Physik")]);
+          yield* Outbox.append([
             forgotten(Notes.choose, { notebook: "nb-lena", school: "igs", course: "ma" }),
-          );
+          ]);
           const first = yield* replay;
           // A pull that changed nothing these commands write, so their screens needn't read again.
           const again = yield* replay;
