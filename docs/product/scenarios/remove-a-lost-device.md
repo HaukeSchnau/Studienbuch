@@ -14,6 +14,11 @@ soon as it reaches the server again within 13 months, then says why. A device re
 signs in again and opens the notebook, old and new entries alike, with the Notfallkarte or a
 passkey.
 
+A passkey that only the removed device had linked still signs in, but opens the notebook again only
+once the student used it on a kept device. Where the notebook is locked, only devices can be
+removed: they are signed out at once, and the new key follows as soon as a device with the open
+notebook renews it.
+
 ## Example
 
 Given devices A, B and C are signed in as the same student, a homework entry is in the notebook,

@@ -181,7 +181,7 @@ export const reconciled = Atom.family((accountId: string) =>
 
       if (!online || !Option.contains(get(holdsKey(accountId)), true)) return;
 
-      // What a try sent, such as this device's own wrapper, shows on "Notizbuch-Schlüssel".
+      // What a try sent, such as this device's own wrapper, shows on "Geräte und Schlüssel".
       const flag = (stands: NotebookKeys.Reconciled) =>
         Effect.sync(() => {
           get.set(mismatch, stands === "mismatch");
@@ -268,7 +268,7 @@ export const useHeld = (accountId: string) => {
   return renewedElsewhere ? Option.some("keys-behind" as const) : engine;
 };
 
-/** "Notizbuch-Schlüssel": the methods the server holds, and whether one survives this device. */
+/** "Geräte und Schlüssel": the methods the server holds, and whether one survives this device. */
 export const summary = Atom.family((accountId: string) =>
   // After the status, which starts a new account's key when this screen is the first to ask.
   runtime(accountId).atom((get) =>
@@ -525,7 +525,7 @@ export const readBack = Atom.family((accountId: string) =>
 );
 
 /**
- * The read-back of a new card on "Notizbuch-Schlüssel" for an account without an address: only now
+ * The read-back of a new card on "Geräte und Schlüssel" for an account without an address: only now
  * does it count (`NotebookKeys.confirmCard`).
  */
 export const confirmCard = Atom.family((accountId: string) =>

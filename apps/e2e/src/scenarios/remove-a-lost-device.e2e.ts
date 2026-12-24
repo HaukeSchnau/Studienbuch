@@ -54,8 +54,7 @@ RunSchool.test(
     // Every device but this one has "Entfernen"; this one says "Dieses Gerät" below its name.
     await a.goto("/app/notizbuch-schluessel");
     await expect(a.getByText(/^Dieses Gerät/)).toBeVisible();
-    const removeDevice = /^(Chrome|Firefox|Safari|Anderes Gerät).* entfernen$/;
-    const others = a.getByRole("button", { name: removeDevice });
+    const others = Device.removeButtons(a);
 
     await expect(others).toHaveCount(2);
     // B signed in before C, and the list keeps that order after this device. The review step ticks
@@ -64,7 +63,7 @@ RunSchool.test(
     await expect(
       a.getByText("Den bekommt nur, was du unten behältst.", { exact: false }),
     ).toBeVisible();
-    await a.getByRole("button", { name: removeDevice }).click();
+    await others.click();
     await expect(a.getByRole("heading", { name: "Erledigt" })).toBeVisible();
     await expect(a.getByRole("heading", { name: "Passkey neu verbinden" })).toBeVisible();
     await a.getByRole("button", { name: "Fertig" }).click();

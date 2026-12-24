@@ -4,6 +4,7 @@
  * holds the lost phone could. Each device is a browser context of its own.
  */
 import { expect } from "playwright/test";
+import { Device } from "../device/Device.ts";
 import { Homework } from "../homework/Homework.ts";
 import { RunSchool } from "../school/RunSchool.ts";
 import { Student } from "../student/Student.ts";
@@ -34,9 +35,7 @@ RunSchool.test(
 
     // The review step marks the passkey B linked, and a tick removes it with B.
     await a.goto("/app/notizbuch-schluessel");
-    await a
-      .getByRole("button", { name: /^(Chrome|Firefox|Safari|Anderes Gerät).* entfernen$/ })
-      .click();
+    await Device.removeButtons(a).click();
     await expect(a.getByRole("heading", { name: /^Auf dem .* verbunden$/ })).toBeVisible();
     await a.getByRole("checkbox", { name: "Passkey entfernen" }).click();
     await a.getByRole("button", { name: / und 1 weitere entfernen$/ }).click();
