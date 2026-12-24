@@ -10,6 +10,7 @@ import { PgliteClient } from "@effect/sql-pglite";
 import { describe, expect, layer } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Config from "effect/Config";
+import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -1299,8 +1300,21 @@ const settings = Config.all({
  */
 const randomTimeout = 1_800_000;
 
-/** What a failed check prints: how to replay it, the shrunk workload's trace and violations. */
-const explain = (result: Arbitrary.CheckResult<Simulation.Workload, never>) =>
+/** What a run did, step by step, and the violations it ended on. */
+const report = (seed: number, { trace, violations }: Simulation.Result) =>
+  [
+    `Seed ${seed}. The steps, and what each did:`,
+    ...trace,
+    ...violations.map(
+      ({ step, invariant, place, detail }) => `step ${step}: ${invariant} at ${place}: ${detail}`,
+    ),
+  ].join("\n");
+
+/**
+ * What a failed check prints: how to replay it, the shrunk workload's run, and the run that failed
+ * first. On PostgreSQL 18 a race may not come back, and then only the first run shows it.
+ */
+const explain = (result: Arbitrary.CheckResult<Simulation.Workload, never>, first: string) =>
   Effect.gen(function* () {
     if (result._tag !== "Falsified") return Arbitrary.formatCheckFailure(result);
     const again = yield* Simulation.run(result.shrunkInput);
@@ -1308,12 +1322,10 @@ const explain = (result: Arbitrary.CheckResult<Simulation.Workload, never>) =>
     return [
       `Falsified after ${result.runs} workloads and ${result.shrinks} shrinks.`,
       `SIMULATION_REPLAY='${result.replay}' runs it again.`,
-      `Seed ${result.shrunkInput.seed}. The steps left, and what each did:`,
-      ...again.trace,
-      ...again.violations.map(
-        (violation) =>
-          `step ${violation.step}: ${violation.invariant} at ${violation.place}: ${violation.detail}`,
-      ),
+      again.violations.length === 0
+        ? "The shrunk workload passed when it ran again."
+        : `Shrunk and run again. ${report(result.shrunkInput.seed, again)}`,
+      `Failed first. ${first}`,
     ].join("\n");
   });
 
@@ -1321,6 +1333,7 @@ const random = Effect.gen(function* () {
   const { runs, seed, replay } = yield* settings;
   // What every workload armed and fired, so a generator that stops reaching faults fails.
   const faults = Simulation.noFaults();
+  let first = Option.none<string>();
 
   const result = yield* Arbitrary.checkEffect<
     Simulation.Workload,
@@ -1329,18 +1342,37 @@ const random = Effect.gen(function* () {
   >(
     Simulation.arbitrary,
     (workload) =>
-      Effect.map(Simulation.run(workload), (result) => {
+      Effect.gen(function* () {
+        const result = yield* Simulation.run(workload);
+
         for (const kind of Simulation.Counted.literals) {
           faults[kind].armed += result.faults[kind].armed;
           faults[kind].fired += result.faults[kind].fired;
         }
 
-        return result.violations.length === 0;
+        if (result.violations.length === 0) return true;
+
+        const failed = report(workload.seed, result);
+
+        // Printed at once, since shrinking may outlast the test's time, and past the test console,
+        // which keeps what it gets.
+        if (Option.isNone(first)) {
+          yield* Effect.provideService(Console.error(failed), Console.Console, globalThis.console);
+        }
+
+        first = Option.orElseSome(first, () => failed);
+
+        return false;
       }),
     { runs, seed, replay: Option.getOrUndefined(replay) },
   );
 
-  expect(yield* explain(result)).toBeUndefined();
+  expect(
+    yield* explain(
+      result,
+      Option.getOrElse(first, () => ""),
+    ),
+  ).toBeUndefined();
 
   if (Option.isSome(replay)) return;
   // A healed device answers again, so every armed drop fires. The others need a push or a second
