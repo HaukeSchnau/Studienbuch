@@ -760,6 +760,13 @@ export interface Screen extends DeviceStatus.Status {
 }
 
 /**
+ * The homework a list shows, `undefined` while the device can't tell: before it has read the notebook
+ * and while it lacks the key. An empty list instead would say that there is none.
+ */
+export const known = ({ readable, reading }: Screen): ReadonlyArray<Stored> | undefined =>
+  readable ? Option.getOrUndefined(Option.map(reading, ({ homework }) => homework)) : undefined;
+
+/**
  * What the screens show of `held`. Without the notebook's key, none of its homework and refused
  * changes: the device may hold them decrypted from before it locked. The waiting marker shows only
  * offline, as an online change settles within a second; changes held back online, as behind a key

@@ -27,15 +27,11 @@ export function HomeworkOverview({
 
   if (Option.isNone(status)) return null;
 
-  const { today, locked, readable, reading } = status.value;
+  const { today, locked, readable } = status.value;
 
   return (
     <HomeworkPanel
-      homework={
-        readable
-          ? Option.getOrUndefined(Option.map(reading, ({ homework }) => homework))
-          : undefined
-      }
+      homework={HomeworkState.known(status.value)}
       today={today}
       evening={evening}
       locked={locked}

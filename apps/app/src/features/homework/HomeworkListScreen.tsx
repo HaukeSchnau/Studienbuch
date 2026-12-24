@@ -54,11 +54,12 @@ function AccountList({ accountId }: { readonly accountId: string }) {
 
 function Page({
   accountId,
-  screen: { today, locked, readable, offline, reading },
+  screen,
 }: {
   readonly accountId: string;
   readonly screen: HomeworkState.Screen;
 }) {
+  const { today, locked, readable, offline, reading } = screen;
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -68,9 +69,7 @@ function Page({
   const onToggle = useToggle(accountId);
 
   const { lines, next, layer, onTick, onPass } = useHomeworkList({
-    homework: readable
-      ? Option.getOrUndefined(Option.map(reading, ({ homework }) => homework))
-      : undefined,
+    homework: HomeworkState.known(screen),
     today,
     scope: "all",
     onToggle,
