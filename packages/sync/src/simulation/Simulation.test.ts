@@ -1386,10 +1386,10 @@ const random = Effect.gen(function* () {
 
   if (Option.isSome(replay)) return;
   // A healed device answers again, so every armed drop fires. The others need a push or a second
-  // answer close behind, which 40 workloads give each kind; the tour fires every kind each run.
+  // answer close behind, which happens about once in 40 workloads; the tour fires every kind each run.
   expect(faults.dropNextResponse.fired).toBe(faults.dropNextResponse.armed);
 
-  if (runs < 40) return;
+  if (runs < 300) return;
 
   for (const kind of Simulation.Counted.literals) {
     expect(faults[kind].fired, kind).toBeGreaterThan(0);

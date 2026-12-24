@@ -195,10 +195,12 @@ lost.
 **Deletions after a restore** (until the server repeats them itself): a restore also takes back what was
 deleted after the backup. Before reopening, in this order:
 
-1. If the database from before the restore still exists, list the accounts whose `auth_user.id` is
-   missing there, and delete each again: `accounts delete` for every school `accounts show` names, with
-   the incident's id as `--instruction`, which it records.
-2. Tell the legal thread which days are lost, when the backup is more than 7 days old or step 1 wasn't
+1. Delete the schools again that ended since the backup, with their original days ([A restore within 35
+   days](school-exit.md)). It comes first, because step 2 dates an account's photos to today.
+2. If the database from before the restore still exists, list the accounts whose `auth_user.id` is
+   still missing there, and delete each again: `accounts delete` for every school `accounts show` names,
+   with the incident's id as `--instruction`, which it records.
+3. Tell the legal thread which days are lost, when the backup is more than 7 days old or step 2 wasn't
    possible.
 
 Devices send what they changed in the last 7 days again, removals with their original date. An older

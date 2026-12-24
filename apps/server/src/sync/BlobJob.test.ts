@@ -120,8 +120,12 @@ const goneAfter = Effect.fnUntraced(function* (hash: string, from: number, fails
   return Number.POSITIVE_INFINITY;
 });
 
+/** A server that has just switched photos on. */
 const fresh = Effect.flatMap(SqlClient.SqlClient, (sql) =>
-  sql`delete from job_run where name = 'blobs'`.pipe(Effect.orDie),
+  sql`delete from job_run where name = 'blobs'`.pipe(
+    Effect.andThen(Metric.update(BlobJob.lastSuccess, 0)),
+    Effect.orDie,
+  ),
 );
 
 /** The tables a restore brings back that say which photos live. */
@@ -267,6 +271,7 @@ describe.skipIf(Postgres18.socket === null)("BlobJob on PostgreSQL 18", () => {
     it.effect("exports its last success, and before the first when photos were switched on", () =>
       Effect.gen(function* () {
         const bucket = yield* MemoryBucket.Service;
+        const sql = yield* SqlClient.SqlClient;
         yield* fresh;
         const shown = Effect.map(Metric.value(BlobJob.lastSuccess), ({ value }) => value);
         const seconds = (hours: number) => DateTime.toEpochMillis(after(hours)) / 1000;
@@ -275,13 +280,17 @@ describe.skipIf(Postgres18.socket === null)("BlobJob on PostgreSQL 18", () => {
           Effect.andThen(run.pipe(ImportTesting.at(after(hours))), shown);
 
         // Without a bucket the clock doesn't start: the server later switches photos on at hour 1.
-        const before = yield* shown;
         const off = Effect.provideService(BlobJob.runDue, Ports.BlobStore, Option.none());
-        expect(yield* at(0, off)).toBe(before);
+        expect(yield* at(0, off)).toBe(0);
+        bucket.down = true;
+        yield* sql`alter table job_run add constraint broken check (name <> 'blobs')`;
+        expect(yield* at(1, BlobJob.restate)).toBe(seconds(1));
+        expect(yield* at(25, BlobJob.runDue)).toBe(seconds(1));
+        yield* sql`alter table job_run drop constraint broken`;
+        yield* fresh;
         expect(yield* at(1, BlobJob.restate)).toBe(seconds(1));
 
         // It never succeeds, and a restart doesn't make it look younger.
-        bucket.down = true;
         expect(yield* at(25, BlobJob.runDue)).toBe(seconds(1));
         expect(yield* at(40, BlobJob.restate)).toBe(seconds(1));
         bucket.down = false;

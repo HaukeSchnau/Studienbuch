@@ -31,14 +31,19 @@ const report = (at: DateTime.Utc) =>
 
 /**
  * Exports the last success, as after a restart, and answers it. The first time a server has a bucket,
- * that is now: photos were switched on, and there is nothing to clean up yet.
+ * that is now: photos were switched on, and there is nothing to clean up yet. While the database
+ * won't record that, the time shown first stays, so the alert still goes off.
  */
 export const restate = Effect.gen(function* () {
   if (Option.isNone(yield* Ports.BlobStore)) return Option.none();
-  const known = (yield* Jobs.lastRuns).get("blobs");
+  let last = (yield* Jobs.lastRuns).get("blobs");
 
-  if (known === undefined) yield* Jobs.recordRun("blobs");
-  const last = known ?? (yield* DateTime.now);
+  if (last === undefined) {
+    yield* Jobs.recordRun("blobs");
+    const shown = (yield* Metric.value(lastSuccess)).value;
+    last = shown > 0 ? DateTime.makeUnsafe(shown * 1000) : yield* DateTime.now;
+  }
+
   yield* report(last);
 
   return Option.some(last);

@@ -5,6 +5,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { SealedRow } from "@stu/e2ee";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -738,6 +739,8 @@ export interface Processed {
   readonly empty: boolean;
   /** `Compaction` deleted the entry, and this is the copy `Forget` kept. */
   readonly forgotten: boolean;
+  /** The server answered so long ago that the device may have dropped its copy. */
+  readonly aged: boolean;
 }
 
 /** The arguments the command log kept, when it could read them. */
@@ -787,6 +790,7 @@ export const entries = Effect.gen(function* () {
 
 /** What the server can tell of one entry: its refusal, and what the command said. */
 const processed = Effect.fnUntraced(function* (row: Entry, forgotten: boolean) {
+  const aged = row.processed_at < (yield* Clock.currentTimeMillis) - Outbox.keepSettledFor;
   const refused = row.reason === null ? undefined : yield* reasonOf(row.reason);
 
   if (row.kind === "Seal") {
@@ -801,6 +805,7 @@ const processed = Effect.fnUntraced(function* (row: Entry, forgotten: boolean) {
       content: empty ? emptySeal(row.at) : sealed(row.at),
       empty,
       forgotten,
+      aged,
     } satisfies Processed;
   }
 
@@ -817,6 +822,7 @@ const processed = Effect.fnUntraced(function* (row: Entry, forgotten: boolean) {
     content,
     empty: false,
     forgotten,
+    aged,
   } satisfies Processed;
 });
 
@@ -921,12 +927,12 @@ export const nothingLost = (
     [...device.applied, ...device.refused].map(({ mutationId }) => mutationId),
   );
 
-  // The device keeps an applied command a week, which `Forget` skips past.
+  // The device keeps an applied command a week, which `Collect` and `Forget` skip past.
   for (const mutationId of ownVerdicts) {
     if (
       !accounted.has(mutationId) &&
       !dismissed.has(mutationId) &&
-      byId.get(mutationId)?.forgotten !== true
+      byId.get(mutationId)?.aged !== true
     ) {
       violation(`#${mutationId} went out as an empty Seal, and the device shows no refusal of it`);
     }
