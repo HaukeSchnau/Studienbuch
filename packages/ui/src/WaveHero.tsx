@@ -1,0 +1,99 @@
+import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
+
+import { Text } from "./Text.tsx";
+import { Theme } from "./Theme.ts";
+import { Tokens } from "./Tokens.ts";
+import { Underline } from "./Underline.tsx";
+import { useLastLine } from "./useLastLine.ts";
+
+export interface WaveHeroProps {
+  readonly title: string;
+  /** Under the title, such as the sync status. */
+  readonly status?: ReactNode;
+  /** At the right of the title, such as the way to Profil. */
+  readonly aside?: ReactNode;
+  /** The space above the title: the status bar. */
+  readonly top: number;
+  /** Reports how far down the colour reaches, so a screen can tell when the status bar has left it. */
+  readonly onColourEnd?: ((y: number) => void) | undefined;
+  /** What stands in the green and paints its own ground at the bottom, as `Trail` does. */
+  readonly wave: ReactNode;
+  /** Follows on the canvas, in the content column. */
+  readonly children?: ReactNode;
+}
+
+/** The Übersicht's green top on a phone: the greeting, and the day on its wave. */
+export function WaveHero({
+  title,
+  status,
+  aside,
+  top,
+  onColourEnd,
+  wave,
+  children,
+}: WaveHeroProps) {
+  const { color } = Theme.useTheme();
+  const words = useLastLine();
+
+  return (
+    <View>
+      <View
+        style={{ backgroundColor: color.hero, paddingTop: top }}
+        onLayout={(event) => onColourEnd?.(event.nativeEvent.layout.height - ground)}
+      >
+        <View style={styles.heading}>
+          <View {...words.container} style={styles.title}>
+            <Text
+              {...words.text}
+              variant="greeting"
+              accessibilityRole="header"
+              style={styles.onHero}
+            >
+              {title}
+            </Text>
+            {words.line === undefined ? null : (
+              <Underline
+                line={{ ...words.line, height: words.line.height + drop }}
+                color={color.heroUnderline}
+                delay={240}
+                duration={560}
+              />
+            )}
+          </View>
+          {aside}
+        </View>
+        {status === undefined ? null : <View style={styles.status}>{status}</View>}
+        {wave}
+      </View>
+      <View style={styles.content}>{children}</View>
+    </View>
+  );
+}
+
+/** How much further under the greeting its line runs than under a title of the old hero. */
+const drop = 7;
+
+/** About how much of the wave's own height is canvas, below its line. */
+const ground = 100;
+
+const styles = StyleSheet.create({
+  heading: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Tokens.space.lg,
+    minHeight: Tokens.layout.minTarget,
+    paddingHorizontal: Tokens.layout.margin,
+    marginBottom: Tokens.space.sm,
+  },
+  title: { flexShrink: 1 },
+  // No space of its own below: it draws nothing while the device is online.
+  status: { paddingHorizontal: Tokens.layout.margin },
+  onHero: { color: "#FFFFFF" },
+  content: {
+    paddingHorizontal: Tokens.layout.margin,
+    paddingTop: Tokens.space.lg,
+    gap: Tokens.space.lg,
+  },
+});

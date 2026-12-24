@@ -50,6 +50,14 @@ const changes = Stream.callback<Ports.LifecycleState>((queue) =>
   }),
 ).pipe(Stream.changesWith(same));
 
+/** An element each time the app or its tab comes back to the front. */
+export const returns = changes.pipe(
+  Stream.map((state) => state.foreground),
+  Stream.changes,
+  Stream.drop(1),
+  Stream.filter((shown) => shown),
+);
+
 /** `Ports.Lifecycle` from the app's state and the platform's network. */
 export const layer = Layer.succeed(Ports.Lifecycle)({ changes });
 

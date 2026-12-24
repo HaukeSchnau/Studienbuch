@@ -36,7 +36,7 @@ export interface Cell extends AgendaItem.Lesson {
   readonly lanes: number;
   /** The subject as a phone's cell writes it: "Mathe", "Gesch.". */
   readonly short: string;
-  /** The note, or what the lesson is off for, as a phone's cell writes it: "Zusatz", "Frei". */
+  /** The note, or what the lesson is off for, as a phone's cell writes it: "Vertr.", "Frei". */
   readonly shortChange?: string | undefined;
 }
 

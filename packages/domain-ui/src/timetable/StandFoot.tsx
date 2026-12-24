@@ -29,7 +29,32 @@ export function StandFoot({ stand }: { readonly stand: AgendaItem.Stand }) {
   );
 }
 
+/** The old Stand on the canvas under the day on its wave, in one quiet line or two. */
+export function StandLine({ stand }: { readonly stand: AgendaItem.Stand }) {
+  const { color } = Theme.useTheme();
+
+  return (
+    <View
+      accessible
+      accessibilityLiveRegion="polite"
+      style={[styles.line, { backgroundColor: color.canvas }]}
+    >
+      <Icon name="clock" color={color.warning} size={18} />
+      <Text variant="footnote" weight="bold" style={[styles.grow, { color: color.warning }]}>
+        {`${stand.title}. ${stand.hint}`}
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  line: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: Tokens.space.sm,
+    paddingHorizontal: Tokens.layout.margin,
+    paddingTop: Tokens.space.sm,
+  },
   stand: {
     flexDirection: "row",
     alignItems: "flex-start",

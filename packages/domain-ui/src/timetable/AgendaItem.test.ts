@@ -206,7 +206,7 @@ describe("AgendaItem", () => {
       "Betreuung / -",
       "Raumänderung / -",
       "Verlegt / -",
-      "Zusätzlich / -",
+      "Extra / -",
       "Exkursion / -",
       "Geändert / -",
     ]);
@@ -310,7 +310,10 @@ describe("AgendaItem", () => {
         items: [],
         notice: {
           title: "Herbstferien bis Freitag, 30. Oktober",
-          lines: ["Weiter geht's am Montag, 2. November.", "Um 08:00 mit Mathematik in A101."],
+          lines: [
+            "Weiter geht’s am Montag, 2. November.",
+            "Um 8:00 mit Mathematik, Raum\u00A0A101.",
+          ],
         },
       },
     });
@@ -330,7 +333,7 @@ describe("AgendaItem", () => {
         items: [],
         notice: {
           title: "Buß- und Bettag",
-          lines: ["Weiter geht's morgen.", "Um 09:50 mit Mathematik."],
+          lines: ["Weiter geht’s morgen.", "Um 9:50 mit Mathematik."],
         },
       },
     });
@@ -341,7 +344,7 @@ describe("AgendaItem", () => {
         ?.notice,
     ).toEqual({
       title: "Weihnachtsferien bis Freitag, 8. Januar",
-      lines: ["Weiter geht's am Montag, 11. Januar."],
+      lines: ["Weiter geht’s am Montag, 11. Januar."],
     });
   });
 

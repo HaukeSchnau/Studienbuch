@@ -4,6 +4,7 @@ import { Icon } from "@stu/ui/Icon";
 import { type HeaderAction, PageHeader } from "@stu/ui/PageHeader";
 import { Pill } from "@stu/ui/Pill";
 import { Theme } from "@stu/ui/Theme";
+import { WaveHero } from "@stu/ui/WaveHero";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLayout } from "@stu/ui/useLayout";
 import { type Href, Stack, useNavigation, useRoute, useRouter } from "expo-router";
@@ -30,6 +31,8 @@ export interface HeroScreenProps {
    * it; every other screen's title stands on the canvas.
    */
   readonly wave?: boolean;
+  /** The day on the wave, in place of the subtitle and the plain wave. */
+  readonly day?: ReactNode;
   /** The title names dates, as Meine Woche's: smaller, on one line with `aside`. */
   readonly dates?: boolean;
   /**
@@ -74,6 +77,7 @@ export interface HeroScreenProps {
 export function HeroScreen({
   title,
   wave = false,
+  day,
   dates = false,
   fill = false,
   subtitle,
@@ -158,7 +162,18 @@ export function HeroScreen({
           )
         }
       >
-        {wave ? (
+        {day !== undefined ? (
+          <WaveHero
+            title={title}
+            status={status}
+            aside={aside}
+            top={top}
+            onColourEnd={cover.onHeroEnd}
+            wave={day}
+          >
+            {children}
+          </WaveHero>
+        ) : wave ? (
           <Hero
             title={title}
             underline

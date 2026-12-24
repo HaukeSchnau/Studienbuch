@@ -37,7 +37,9 @@
     "./subject/SubjectSticker": "./src/subject/SubjectSticker.tsx",
     "./timetable/AgendaCard": "./src/timetable/AgendaCard.tsx",
     "./timetable/AgendaItem": "./src/timetable/AgendaItem.ts",
+    "./timetable/DayLine": "./src/timetable/DayLine.ts",
     "./timetable/DaySwitch": "./src/timetable/DaySwitch.tsx",
+    "./timetable/DayWave": "./src/timetable/DayWave.tsx",
     "./timetable/LessonSheet": "./src/timetable/LessonSheet.tsx",
     "./timetable/WeekGrid": "./src/timetable/WeekGrid.tsx",
     "./timetable/WeekItem": "./src/timetable/WeekItem.ts"

@@ -1,0 +1,507 @@
+/**
+ * A school day as the Übersicht's wave shows it: what stands on the wave in order of time, where now
+ * is on it, and the words above it, for now and for each part of the day the finger can reach. The
+ * same day as a list is `AgendaItem.agenda`.
+ */
+import { CivilTime, DateText, type HomeworkDates, Timetable } from "@stu/core";
+import * as Option from "effect/Option";
+import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
+
+import { ExamLine } from "../exam/ExamLine.ts";
+import { SubjectMark } from "../subject/SubjectMark.ts";
+import { AgendaItem } from "./AgendaItem.ts";
+
+export * as DayLine from "./DayLine.ts";
+
+/** A lesson with its place in time and its subject as a narrow label writes it: "Mathe". */
+export interface Lesson extends AgendaItem.Lesson {
+  readonly start: number;
+  readonly end: number;
+  readonly short: string;
+}
+
+/** What stands on the wave: a lesson, or a free period between two. */
+export type Stop =
+  | Lesson
+  | {
+      readonly kind: "free";
+      readonly id: string;
+      readonly start: number;
+      readonly end: number;
+      readonly over: boolean;
+    };
+
+/** A piece of a line of words, struck through where a change replaced it. */
+export interface Piece {
+  readonly text: string;
+  readonly struck?: boolean;
+}
+
+/** The words above the wave. */
+export interface Words {
+  /** "Jetzt, noch 56 Minuten" */
+  readonly kicker?: string | undefined;
+  /** "Mathematik" */
+  readonly title: string;
+  /** The lesson in the title doesn't take place, so the title is struck through. */
+  readonly off?: boolean;
+  /** "Brandt Voss, Raum A101", the first of them struck. */
+  readonly line: ReadonlyArray<Piece>;
+}
+
+/** A part of the wave, from the end of the one before it. */
+export interface Part {
+  /** Where it ends, as a share of the wave from 0 to 1. */
+  readonly to: number;
+  readonly words: Words;
+  /** The stop it belongs to, as an index into `stops`. A break or the day's end has none. */
+  readonly stop?: number | undefined;
+}
+
+/** The sun on days off, the school bag where there is no plan. */
+export type Alone = "sun" | "bag";
+
+export interface Day {
+  readonly stops: ReadonlyArray<Stop>;
+  /** Left to right, over the whole wave. */
+  readonly parts: ReadonlyArray<Part>;
+  /** Where the marker rests, as a share of the wave: at now, or before another day's first lesson. */
+  readonly at: number;
+  /** The words while the marker rests. */
+  readonly rest: Words;
+  /** What stands on the wave of a day without lessons. */
+  readonly alone?: Alone | undefined;
+  /** "Morgen", "Montag": whose lessons these are, on any day but today. */
+  readonly other?: string | undefined;
+}
+
+/** A line's pieces as one text. */
+export const written = (line: Words["line"]) => line.map((piece) => piece.text).join(" ");
+
+/** What a screen reader says for the words: without what a change replaced. */
+export const spoken = ({ kicker, title, line }: Words) =>
+  [kicker, title, written(line.filter((piece) => piece.struck !== true))]
+    .filter(Boolean)
+    .join(", ");
+
+const minute = 60_000;
+
+const midnight = 24 * 60 * minute;
+
+export const clock = AgendaItem.clock;
+
+const roomName = AgendaItem.roomName;
+
+/** A teacher or a room in a line of words, with the one it replaced struck before it. */
+const pieces = (named: AgendaItem.Named | undefined, write = (name: string) => name) =>
+  named === undefined
+    ? []
+    : [
+        ...(named.was === undefined ? [] : [{ text: named.was, struck: true }]),
+        ...(named.now === "" ? [] : [{ text: write(named.now) }]),
+      ];
+
+/** "Brandt Voss, Raum A101" */
+const who = ({ teacher, room, off }: Lesson): ReadonlyArray<Piece> => {
+  if (off !== undefined) return [{ text: off }];
+
+  const taught = pieces(teacher);
+  const held = pieces(room, roomName);
+
+  // No comma after a teacher who is only struck, as it would be struck too.
+  return [
+    ...taught.map((piece, index) =>
+      held.length > 0 && index === taught.length - 1 && !("struck" in piece)
+        ? { text: `${piece.text},` }
+        : piece,
+    ),
+    ...held,
+  ];
+};
+
+/** "Biologie, Raum NW3" */
+const where = ({ subject, room }: Lesson) =>
+  room === undefined || room.now === "" ? subject : `${subject}, ${roomName(room.now)}`;
+
+/** "heute" as "Heute", at the start of a line. */
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/**
+ * How far a lesson's time reaches to each side of its sticker, as a share of the wave of `count`
+ * stops. What is left of its slot is the break. A day of one or two keeps the marker near them.
+ */
+const reach = (count: number) => Math.min(0.34 / count, 0.17);
+
+/** A gap shorter than this gets no part of its own: the lessons meet in its middle. */
+const shortest = 10 * minute;
+
+const mean = (values: ReadonlyArray<number>) =>
+  values.reduce((sum, value) => sum + value, 0) / values.length;
+
+/**
+ * Where `time` is on the wave of `stops`: at the lesson that runs, as far across it as it has got, and
+ * between two of them in a break. Lessons at the same time share the marker, which then stands in the
+ * middle between them, and one that is off gives way to one that takes place.
+ */
+export const place = (stops: ReadonlyArray<Stop>, time: number) => {
+  if (stops.length === 0) return 0;
+
+  const half = reach(stops.length);
+
+  const all = stops.map((stop, index) => {
+    const middle = (index + 0.5) / stops.length;
+
+    return { stop, from: middle - half, to: middle + half };
+  });
+
+  const here = all.filter(({ stop }) => stop.start <= time && time < stop.end);
+  const taking = here.filter(({ stop }) => takesPlace(stop));
+
+  const [now, ...beside] = taking.length > 0 ? taking : here;
+
+  // In the middle between lessons at the same time, so each is as large as the others.
+  if (now !== undefined && beside.length > 0) {
+    return mean([now, ...beside].map(({ from, to }) => (from + to) / 2));
+  }
+
+  if (now !== undefined) {
+    const { stop, from, to } = now;
+
+    return from + ((to - from) * (time - stop.start)) / (stop.end - stop.start);
+  }
+
+  // A break runs from the last sticker that is over to the next one's, whichever of them ended last.
+  const over = all.filter(({ stop }) => stop.end <= time);
+  const coming = all.filter(({ stop }) => stop.start > time);
+  const ended = Math.max(...over.map(({ stop }) => stop.end));
+  const starts = Math.min(...coming.map(({ stop }) => stop.start));
+
+  const before =
+    over.length > 0
+      ? { time: ended, at: Math.max(...over.map(({ to }) => to)) }
+      : { time: starts - 10 * minute, at: 0 };
+
+  const after =
+    coming.length > 0
+      ? { time: starts, at: Math.min(...coming.map(({ from }) => from)) }
+      : { time: ended + 25 * minute, at: 1 };
+
+  const share = (time - before.time) / (after.time - before.time);
+
+  return before.at + (after.at - before.at) * Math.min(1, Math.max(0, share));
+};
+
+/** What a break says: until when, and what comes then. */
+const pause = (next: Lesson): Words => ({
+  kicker: `Pause bis ${clock(next.start)}`,
+  title: "Durchatmen",
+  line: [{ text: `Dann ${where(next)}` }],
+});
+
+/** A free period, or a lesson that doesn't take place, up to `end` or the `next` lesson. */
+const free = (title: string, end: number, next: Lesson | undefined): Words => ({
+  kicker: `Bis ${clock(next?.start ?? end)}`,
+  title,
+  line: next === undefined ? [] : [{ text: `Dann ${where(next)}` }],
+});
+
+const takesPlace = (stop: Stop): stop is Lesson => stop.kind === "lesson" && stop.off === undefined;
+
+const lessonOf = (stop: Stop): ReadonlyArray<Lesson> => (takesPlace(stop) ? [stop] : []);
+
+/** The first lesson from `time` on that takes place. */
+const nextFrom = (stops: ReadonlyArray<Stop>, time: number) =>
+  stops.flatMap(lessonOf).find((lesson) => lesson.start >= time);
+
+/** "Morgen um 8:00 Chemie, Raum NW2", or that the school hasn't published the day. */
+const ahead = (
+  shown: Timetable.Shown<AgendaItem.Source>,
+  names: AgendaItem.Names,
+  now: CivilTime.Moment,
+): Words["line"] => {
+  if (shown._tag === "Unpublished") {
+    return AgendaItem.unpublished(AgendaItem.dayWord(shown.date, now.date)).lines.map((text) => ({
+      text,
+    }));
+  }
+
+  if (shown._tag !== "Day") return [];
+
+  const first = nextFrom(stopsOf(shown.rows, shown.date, names, now, []), 0);
+
+  return first === undefined
+    ? []
+    : [
+        {
+          text: `${capital(AgendaItem.dayWord(shown.date, now.date))} um ${clock(first.start)} ${where(first)}`,
+        },
+      ];
+};
+
+/** A lesson's own words at `now`: "Um 11:40", "War um 8:00", or the minutes it still has. */
+const lessonWords = (
+  lesson: Lesson,
+  now: CivilTime.Moment,
+  /** "Um", or "Morgen um" on another day. */
+  um: string,
+): Words => {
+  const exam = lesson.exam === undefined ? undefined : ExamLine.short(lesson.exam);
+
+  if (lesson.phase === "now") {
+    return {
+      kicker: `${exam ?? "Jetzt"}, ${left([lesson], now)}`,
+      title: lesson.subject,
+      line: who(lesson),
+    };
+  }
+
+  return {
+    kicker: [
+      `${lesson.phase === "past" ? "War um" : um} ${clock(lesson.start)}`,
+      ...(exam === undefined ? [] : [exam]),
+    ].join(", "),
+    title: lesson.subject,
+    off: lesson.off !== undefined,
+    line: who(lesson),
+  };
+};
+
+/** "noch 56 Minuten", until the first of the running lessons ends. */
+const left = (running: ReadonlyArray<Lesson>, now: CivilTime.Moment) => {
+  const minutes = Math.min(...running.map((lesson) => Timetable.minutesLeft(lesson, now)));
+
+  return `noch ${String(minutes)} ${minutes === 1 ? "Minute" : "Minuten"}`;
+};
+
+/** The words at `now` on the day itself. */
+const during = (stops: ReadonlyArray<Stop>, now: CivilTime.Moment): Words => {
+  const lessons = stops.flatMap(lessonOf);
+  const running = lessons.filter((lesson) => lesson.phase === "now");
+  const [one, two] = running;
+
+  if (one !== undefined) {
+    return two === undefined
+      ? lessonWords(one, now, "Um")
+      : {
+          kicker: `Jetzt, ${left(running, now)}`,
+          title: running.map(({ short }) => short).join(" und "),
+          line: [
+            {
+              text: running
+                .map(({ short, room }) => [short, room?.now].filter(Boolean).join(": "))
+                .join(", "),
+            },
+          ],
+        };
+  }
+
+  const first = lessons[0];
+  const next = nextFrom(stops, now.time);
+
+  if (first === undefined) return { kicker: "Alles fällt aus", title: "Heute frei", line: [] };
+
+  if (first === next) return morning(first);
+
+  const here = stops.find((stop) => stop.start <= now.time && now.time < stop.end);
+
+  if (here !== undefined) {
+    return free(here.kind === "free" ? "Freistunde" : `${here.short} fällt aus`, here.end, next);
+  }
+
+  return next === undefined ? { title: "Durchatmen", line: [] } : pause(next);
+};
+
+const morning = (first: Lesson): Words => ({
+  kicker: `Los geht’s um ${clock(first.start)}`,
+  title: "Guten Morgen",
+  line: [{ text: `Mit ${where(first)}` }],
+});
+
+/**
+ * The words once the lessons of `date` are over, or where it has none, and what comes `next` in
+ * `line`. It is the weekend once no school day is left before Monday.
+ */
+const outside = (
+  plan: Timetable.Plan<AgendaItem.Source>,
+  date: CivilTime.PlainDate,
+  next: Timetable.Shown<AgendaItem.Source>,
+  line: Words["line"],
+): Words => {
+  const ends = Timetable.takingPlace(plan, { start: date, end: date }).map((lesson) => lesson.end);
+  const weekday = CivilTime.dayOfWeek(date);
+
+  const tomorrow =
+    next._tag === "Day" && CivilTime.order(next.date, CivilTime.addDays(date, 1)) === 0;
+
+  const weekend = weekday > 5 || (weekday === 5 && !tomorrow);
+
+  return ends.length > 0
+    ? {
+        kicker: `Geschafft um ${clock(Math.max(...ends))}`,
+        title: weekend && !tomorrow ? "Wochenende!" : "Feierabend!",
+        line,
+      }
+    : {
+        kicker: DateText.long(date),
+        title: weekday > 5 ? "Wochenende!" : "Heute frei",
+        line,
+      };
+};
+
+/** The parts of the wave under `stops`: `start` before the first lesson, `end` after the last. */
+const partsOf = (
+  stops: ReadonlyArray<Stop>,
+  now: CivilTime.Moment,
+  um: string,
+  start: Words,
+  end: Words,
+): ReadonlyArray<Part> => {
+  const slot = 1 / stops.length;
+  const edge = slot / 2 - reach(stops.length);
+  const all: Array<Part> = [{ to: edge, words: start }];
+  // When the last of the lessons so far ends, which a longer one beside it may do later.
+  let until = 0;
+
+  for (const [index, stop] of stops.entries()) {
+    const after = stops[index + 1];
+
+    until = Math.max(until, stop.end);
+
+    const next = after === undefined ? undefined : nextFrom(stops, until);
+    const pauses = after !== undefined && next !== undefined && after.start - until >= shortest;
+
+    all.push({
+      to: (index + 1) * slot - (pauses || after === undefined ? edge : 0),
+      stop: index,
+      words:
+        stop.kind === "free"
+          ? free("Freistunde", stop.end, nextFrom(stops, stop.start))
+          : lessonWords(stop, now, um),
+    });
+
+    if (pauses) all.push({ to: (index + 1) * slot + edge, words: pause(next) });
+  }
+
+  all.push({ to: 1, words: end });
+
+  return all;
+};
+
+/** What stands on the wave for the rows of a day, at `now`. */
+const stopsOf = (
+  rows: ReadonlyArray<Timetable.Row<AgendaItem.Source>>,
+  date: CivilTime.PlainDate,
+  names: AgendaItem.Names,
+  now: CivilTime.Moment,
+  homework: ReadonlyArray<HomeworkDates.OfCourse>,
+) =>
+  rows.map(
+    Timetable.Row.$match({
+      Lesson: ({ lesson }): Stop => ({
+        ...AgendaItem.lesson(lesson, names, now, homework),
+        start: lesson.start,
+        end: lesson.end,
+        short: Option.match(lesson.subject, {
+          onNone: () => lesson.course,
+          onSome: SubjectMark.short,
+        }),
+      }),
+      Free: ({ start, end }): Stop => ({
+        kind: "free",
+        id: `free-${String(start)}`,
+        start,
+        end,
+        over: CivilTime.order(date, now.date) === 0 && end <= now.time,
+      }),
+    }),
+  );
+
+/** A day whose wave has no lessons: one sticker stands there, so it never lies empty. */
+const bare = (rest: Words, alone: Alone): Day => ({
+  stops: [],
+  parts: [{ to: 1, words: rest }],
+  at: 0,
+  rest,
+  alone,
+});
+
+/** A day the device holds no timetable for: its name and date. */
+export const unknown = (date: CivilTime.PlainDate): Day =>
+  bare(
+    {
+      title: DateText.weekday(date),
+      line: [{ text: `${String(date.day)}. ${DateText.month(date)}` }],
+    },
+    "bag",
+  );
+
+/**
+ * The day `Timetable.shown` picked from `plan`, at `now`, with the notebook's `homework` as
+ * `AgendaItem.lesson` takes it. After the last lesson that is the next school day, whose lessons then
+ * stand on the wave while the words say that today is done.
+ */
+export const day = (
+  plan: Timetable.Plan<AgendaItem.Source>,
+  shown: Timetable.Shown<AgendaItem.Source>,
+  names: AgendaItem.Names,
+  now: CivilTime.Moment,
+  homework: ReadonlyArray<HomeworkDates.OfCourse>,
+): Day =>
+  Timetable.Shown.$match(shown, {
+    Day: ({ date, rows }) => {
+      const stops = stopsOf(rows, date, names, now, homework);
+      const today = CivilTime.order(date, now.date) === 0;
+      const um = `${capital(AgendaItem.dayWord(date, now.date))} um`;
+      const evening = Timetable.shown(plan, { date, time: midnight });
+      const end = outside(plan, date, evening, ahead(evening, names, now));
+
+      if (!today) {
+        const rest = outside(plan, now.date, shown, ahead(shown, names, now));
+
+        return {
+          stops,
+          parts: partsOf(stops, now, um, rest, end),
+          at: 0,
+          rest,
+          other: capital(AgendaItem.dayWord(date, now.date)),
+        };
+      }
+
+      const rest = during(stops, now);
+      const first = stops.flatMap(lessonOf)[0];
+
+      return {
+        stops,
+        parts: partsOf(stops, now, "Um", first === undefined ? rest : morning(first), end),
+        at: place(stops, now.time),
+        rest,
+      };
+    },
+    Unpublished: ({ date }) => {
+      const line = ahead(shown, names, now);
+
+      return CivilTime.order(date, now.date) === 0
+        ? bare({ kicker: DateText.long(date), title: "Noch kein Plan", line }, "bag")
+        : bare(outside(plan, now.date, shown, line), "sun");
+    },
+    Closed: ({ name, until, resumes, first }) =>
+      bare(
+        {
+          kicker:
+            CivilTime.order(until, now.date) > 0 ? `Bis ${DateText.long(until)}` : "Heute frei",
+          title: name,
+          line: [
+            {
+              text: [
+                `Weiter geht’s ${PlainDateFns.diffDays(now.date, resumes) === 1 ? "morgen" : `am ${DateText.long(resumes)},`}`,
+                ...Option.toArray(first).map((lesson) => `um ${clock(lesson.start)}`),
+              ]
+                .join(" ")
+                .replace(/,$/u, ""),
+            },
+          ],
+        },
+        "sun",
+      ),
+    None: () => unknown(now.date),
+  });

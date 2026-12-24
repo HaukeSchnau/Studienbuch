@@ -28,6 +28,9 @@ const light = {
   dangerTint: "#F6E1E3",
   warning: "#8D5703",
   warningTint: "#FEEDDA",
+  // The straight amber pill and pencil of an exam, the same in both schemes.
+  exam: "#F7A928",
+  onExam: "#203755",
   // The yellow note stuck on a changed lesson (D76), its ink and its folded corner.
   note: "#FFE27A",
   noteInk: "#203755",
@@ -35,6 +38,8 @@ const light = {
   // The brand green: hero fill and illustrations. Only large text sits on it.
   hero: "#33A42B",
   heroEdge: "#3B7FD9",
+  // The wave's line where the day is still ahead; what is over is `heroEdge`.
+  waveAhead: "#A9CBFA",
   // The hand-drawn underline under a greeting on the hero.
   heroUnderline: "#CFE3FF",
   // The homework panel. White text on it reads 4.7:1, so "Alle" can be small.
@@ -94,11 +99,14 @@ const dark = {
   dangerTint: "#3D1D20",
   warning: "#E2A94F",
   warningTint: "#33240C",
+  exam: "#F7A928",
+  onExam: "#203755",
   note: "#D8BC55",
   noteInk: "#1C1A0E",
   noteFold: "#B89B35",
   hero: "#1F6D18",
   heroEdge: "#5B9AED",
+  waveAhead: "#3F6187",
   heroUnderline: "#A9CBFA",
   panel: "#1B3A63",
   panelCard: "#0E1B2D",
@@ -278,6 +286,8 @@ export const type = {
   // A screen's title on the canvas, and the shown week's dates in its place.
   screen: { size: 32, line: 40, weight: "900", ios: "largeTitle" },
   dates: { size: 24, line: 28, weight: "900", ios: "title2" },
+  // "Moin, Lena!" over the day.
+  greeting: { size: 26, line: 32, weight: "800", ios: "title1" },
   display: { size: 34, line: 41, weight: "700", ios: "largeTitle" },
   title1: { size: 28, line: 34, weight: "700", ios: "title1" },
   title2: { size: 22, line: 28, weight: "700", ios: "title2" },
