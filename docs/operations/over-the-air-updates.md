@@ -47,9 +47,22 @@ old builds "no update", so a bad update stays on them until testers install the 
 cases roll the update back first.
 
 Check it worked from the server's log: each check logs `GET /api/updates/manifest` with its status,
-and nothing about the phone. While every app change also makes new store builds, a TestFlight or
-Play build of the bad release embeds the same code, and the directive changes nothing on it: only a
+and nothing about the phone. A TestFlight or Play build made from the bad release, by a native change
+or by the nightly refresh, embeds the same code, and the directive changes nothing on it: only a
 revert helps there.
+
+## When testers need a new store build
+
+A push to main builds for TestFlight and Play only when it changes the native fingerprint, the build
+command or the CI shell. Every night at 05:30 `testflight-refresh` and `play-refresh` build main's head
+when the app's files changed since the last refresh. To build it now, such as when the newest TestFlight
+build expires after 90 days:
+
+```sh
+calder trigger studienbuch --inputs '{"store":"refresh"}'
+```
+
+Both are skipped while beta doesn't run main's head, for example because its checks failed.
 
 ## Where the key lives
 
