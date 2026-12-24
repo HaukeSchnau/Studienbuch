@@ -59,6 +59,13 @@ const tour: Simulation.Workload = {
     Simulation.CrashDuringChoose.make({ device: "b", courses: ["course-de"], statement: 6 }),
     Simulation.Offline.make({ device: "b", offline: false }),
     Simulation.CrashBeforeQueue.make({ device: "a", courses: ["course-ma"] }),
+    Simulation.CrashDuringWriteAll.make({
+      device: "b",
+      courses: ["course-de"],
+      notes: 1,
+      statement: 12,
+    }),
+    Simulation.WriteAll.make({ device: "b", courses: ["course-de"], notes: 1 }),
     Simulation.ForgeChoice.make({ device: "a" }),
     Simulation.Choose.make({ device: "a", courses: ["course-bio"] }),
     Simulation.Fault.make({ device: "a", fault: "dropNextResponse" }),
@@ -227,6 +234,53 @@ const cases = {
       Simulation.Sync.make({ device: "a" }),
     ],
     reaches: ["  a fired dropNextResponse: Sync.push"],
+  },
+  // The crash comes after the call's choice and first note reached SQLite. Nothing of them stays, and
+  // the same call goes through after the restart.
+  "a crash in the middle of a call of several commands leaves none of them": {
+    seed: 40,
+    steps: [
+      Simulation.CrashDuringWriteAll.make({
+        device: "a",
+        courses: ["course-de"],
+        notes: 3,
+        statement: 20,
+      }),
+      Simulation.WriteAll.make({ device: "a", courses: ["course-de"], notes: 3 }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: [
+      '0 {"_tag":"CrashDuringWriteAll","device":"a","courses":["course-de"],"notes":3,"statement":20} crashed before statement 20 of the write, which queued nothing',
+      '1 {"_tag":"WriteAll","device":"a","courses":["course-de"],"notes":3} queued #1, #2, #3, #4, #5',
+    ],
+  },
+  // The server ran the choice and took the notes and the pin, and the device never heard. It sends
+  // all five again, and dies before the pull that settles them.
+  "a call of several commands whose answer was lost goes again, each command once": {
+    seed: 41,
+    steps: [
+      Simulation.Fault.make({ device: "a", fault: "dropNextResponse" }),
+      Simulation.WriteAll.make({ device: "a", courses: ["course-de"], notes: 3 }),
+      Simulation.CrashDuringSync.make({ device: "a", statement: 30 }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: [
+      '2 {"_tag":"CrashDuringSync","device":"a","statement":30} crashed before statement 30 in a transaction of a round',
+      "  a fired dropNextResponse: Sync.push",
+    ],
+  },
+  // The school stops offering the course while a is offline. The server refuses only the choice,
+  // the sealed notes and the pin stand.
+  "a call of several commands is refused command by command": {
+    seed: 42,
+    steps: [
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.WriteAll.make({ device: "a", courses: ["course-de"], notes: 2 }),
+      Simulation.Offer.make({ course: "course-de", offered: false }),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: ["settled a idle, refused #1 Planner.NotOffered"],
   },
   // b sets the profile offline while a newer build writes it. Back online, b holds the newer row
   // unopened, so its write is refused instead of replacing what it never read.

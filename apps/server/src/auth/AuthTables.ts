@@ -51,8 +51,8 @@ export const session = pgTable(
 );
 
 /**
- * A way to sign in: email and password, with the password hash here, or a Notfallkarte of an account
- * without an address, with the SHA-256 of the card's login as `accountId` (`CardLogins`). A
+ * A way to sign in: email and password, with the password hash here, or the Notfallkarte of an account
+ * that signed up without an address, with the SHA-256 of the card's login as `accountId` (`CardLogins`). A
  * provider's `accountId` names one account, so a card signs in to one.
  */
 export const account = pgTable(

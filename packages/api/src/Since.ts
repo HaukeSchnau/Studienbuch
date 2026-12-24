@@ -86,6 +86,11 @@ export const errors = {
     "Dev.SignedOut": { pr: 420, oldClients: "Never sent: they don't call `Dev.deleteSchool`." },
     "Dev.UnknownSchool": { pr: 420, oldClients: "Never sent: they don't call `Dev.deleteSchool`." },
   },
+  "Dev.lastMail": {
+    "Dev.Unavailable": { pr: 465, oldClients: "Never sent: they don't call `Dev.lastMail`." },
+    "Dev.SignedOut": { pr: 465, oldClients: "Never sent: they don't call `Dev.lastMail`." },
+    "Dev.NoMail": { pr: 465, oldClients: "Never sent: they don't call `Dev.lastMail`." },
+  },
   "Demo.signIn": {
     "Demo.Unavailable": "audited",
     "Demo.NotSeeded": "audited",

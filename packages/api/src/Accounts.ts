@@ -57,7 +57,7 @@ export const Login = Schema.String.check(Schema.isPattern(/^[\w-]{43}$/u));
  */
 export const cardSignUpPath = "/sign-up/recovery-code";
 
-/** Signs in to the account without an address that a card's `login` belongs to. */
+/** Signs in to the account that a card's `login` belongs to, which signed up without an address. */
 export const cardSignInPath = "/sign-in/recovery-code";
 
 /** The one answer to a login that belongs to no account. */
@@ -65,3 +65,39 @@ export const unknownCard = "UNKNOWN_RECOVERY_CODE";
 
 /** The answer to every way in of an account an operator locked, until they unlock it. */
 export const locked = "ACCOUNT_LOCKED";
+
+/**
+ * Mails a code to `newEmail`, to add it to the caller's account or to replace the address there
+ * (ADR 0050). Needs a sign-in as recent as a new passkey does. Its answer says nothing about
+ * whether another account has the address.
+ */
+export const requestAddressPath = "/email-otp/request-email-change";
+
+/**
+ * Confirms `newEmail` with its code in `otp`. An account without a password also sends the one it
+ * signs in with from then on as `password`. An address the account has already answers the same, so
+ * a retry is safe.
+ */
+export const confirmAddressPath = "/email-otp/change-email";
+
+/**
+ * Takes the address in `email` off the caller's account, and its password with it, after a sign-in
+ * as recent as a new passkey needs. An account that has another address or none answers the same
+ * and keeps what it has, so a retry is safe.
+ */
+export const removeAddressPath = "/address/remove";
+
+/** The answer to a code for an address that another account has. */
+export const addressTaken = "EMAIL_ALREADY_IN_USE";
+
+/** The answer to a request to add the address the account has already. */
+export const sameAddress = "EMAIL_IS_THE_SAME";
+
+/** The answer to a removal that would leave the account neither a passkey nor a card that signs in. */
+export const lastWayIn = "LAST_WAY_IN";
+
+/** The answer when the old address's notice didn't go out, so the address stayed. */
+export const noticeNotSent = "NOTICE_NOT_SENT";
+
+/** The answer to an account's sixth code request for an address within an hour. */
+export const rateLimited = "RATE_LIMITED";
