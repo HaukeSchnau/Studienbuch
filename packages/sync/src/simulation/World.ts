@@ -43,6 +43,7 @@ import type { Connections } from "../server/Connections.ts";
 import { Fixture } from "../testing/Fixture.ts";
 import { Listener } from "../server/Listener.ts";
 import { Ports } from "../server/Ports.ts";
+import { Pokes } from "../server/Pokes.ts";
 import { Rekey } from "../server/Rekey.ts";
 import { ServerDatabase } from "../testing/ServerDatabase.ts";
 import { Spaces } from "../server/Spaces.ts";
@@ -207,8 +208,11 @@ export interface Stopped {
   readonly inTransaction: boolean;
 }
 
-/** How many scheduler turns `quiet` waits for the database: a minute or so on a loaded machine. */
-const patientTurns = 5_000_000;
+/** How many scheduler turns `quiet` waits for the database: 30 s on an idle machine, or longer. */
+const patientTurns = 50_000_000;
+
+/** What a fence's payload starts with, which no poke's JSON does. */
+const fencePrefix = "fence ";
 
 /** A UUIDv4 from `Random`, so a seeded run names everything the same way. */
 export const uuid = Effect.gen(function* () {
@@ -676,13 +680,35 @@ export const make = Effect.gen(function* () {
     reason: SqlError.ConnectionError.make({ cause: "the simulation dropped it" }),
   });
 
+  // PostgreSQL delivers a commit's pokes after the commit, on the listener's own connection, which
+  // no SQL in flight shows. It keeps the order of commits, so once the listener hears a fence, it
+  // has heard every poke before it.
+  const fence = { listening: false, sent: 0, heard: 0, after: 0 };
+
   const lossy = Listener.Service.of({
     listen: Effect.fn("World.listen")(function* (channel: string) {
       const lost = yield* PubSub.subscribe(losses);
       const payloads = yield* listener.listen(channel);
 
+      // A fence sent to a listener that lost its connection is never heard.
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          fence.listening = true;
+          fence.heard = fence.sent;
+        }),
+        () =>
+          Effect.sync(() => {
+            fence.listening = false;
+          }),
+      );
+
       return Stream.merge(
-        payloads,
+        Stream.filter(payloads, (payload) => {
+          if (!payload.startsWith(fencePrefix)) return true;
+          fence.heard = Number(payload.slice(fencePrefix.length));
+
+          return false;
+        }),
         Stream.fromSubscription(lost).pipe(
           Stream.take(1),
           Stream.flatMap(() => Stream.fail(lostListen)),
@@ -905,6 +931,23 @@ export const make = Effect.gen(function* () {
   );
 
   const scope = yield* Effect.scope;
+  const database = yield* SqlClient.SqlClient;
+  // PGlite delivers a commit's pokes with the commit.
+  const concurrent = database.driver !== "pglite";
+
+  /** Sends a fence if the server ran anything since the last one. */
+  const sendFence = Effect.suspend(() => {
+    const ran = recorder.lines().length;
+
+    if (!concurrent || !fence.listening || ran === fence.after) return Effect.succeed(false);
+    fence.after = ran;
+    fence.sent += 1;
+
+    return database`select pg_notify(${Pokes.channel}, ${`${fencePrefix}${fence.sent}`})`.pipe(
+      Effect.orDie,
+      Effect.as(true),
+    );
+  });
 
   return {
     devices: new Map(all.map((device) => [device.id, device])),
@@ -918,20 +961,24 @@ export const make = Effect.gen(function* () {
     /** Every line the server logged and every span it ended so far. */
     serverLines: recorder.lines,
     /** Whether the database serves more than one connection at once, as PostgreSQL does. */
-    concurrent: (yield* SqlClient.SqlClient).driver !== "pglite",
+    concurrent,
     /** `text` with the database's system identifier replaced, so runs on two databases compare. */
     normalized: (text: string) =>
       system === undefined ? text : text.replaceAll(system.id, "<system identifier>"),
     /**
-     * Waits until no server SQL is in flight, and says whether that came. A real database answers
-     * in real time, which the simulated clock must not run ahead of, or a slow machine would see
-     * timeouts a fast one doesn't. A database that never answers gives up after many turns.
+     * Waits until no server SQL is in flight and every poke was heard, and says whether that came.
+     * A real database answers in real time, which the simulated clock must not run ahead of, or a
+     * slow machine would see timeouts and missed pokes a fast one doesn't. A database that never
+     * answers gives up after many turns.
      */
     quiet: Effect.gen(function* () {
       for (let calm = 0, turns = 0; calm < 3; turns++) {
         if (turns > patientTurns) return false;
         yield* Effect.yieldNow;
-        calm = recorder.sqlInFlight() === 0 ? calm + 1 : 0;
+        const waits = recorder.sqlInFlight() > 0 || (fence.listening && fence.heard < fence.sent);
+        calm = waits ? 0 : calm + 1;
+
+        if (calm === 3 && (yield* sendFence)) calm = 0;
       }
 
       return true;
