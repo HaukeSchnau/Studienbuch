@@ -13,6 +13,17 @@ export const ticketPath = "/api/sync/ticket";
 /** A ticket opens one connection, within 30 seconds of its issue. */
 export const Ticket = Schema.Struct({ ticket: Schema.String });
 
+/**
+ * A blob's ciphertext by its hash. `PUT` with a bearer token stores it for the account: 204, or 400
+ * for bytes that aren't that blob, 413 past `SealedBlob.maxSealed`, 507 past the account's quota.
+ * `GET` answers a member of a space whose live row names the blob, and 404 to everyone else.
+ * Without a bucket both answer 503.
+ */
+export const blobPath = "/api/blobs/:hash";
+
+export const blobUrl = (origin: URL, hash: string): URL =>
+  new URL(blobPath.replace(":hash", hash), origin);
+
 /** The WebSocket, with the ticket in the query parameter `ticket`. An unknown ticket gets 401. */
 export const socketPath = "/api/sync";
 

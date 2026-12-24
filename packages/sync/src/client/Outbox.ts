@@ -51,6 +51,8 @@ export interface Command {
   readonly failure: Refusal.Reason | null;
   /** A `Seal` command as the push first sent it, which a resend repeats byte for byte. */
   readonly sealed: Wire.Seal | null;
+  /** The device's own refusal that every run keeps, as of a blob the server won't take. */
+  readonly refused: Refusal.Reason | null;
 }
 
 /**
@@ -84,7 +86,10 @@ export interface Meta {
 }
 
 /** A command the server refused, kept until the user dismisses or redoes it. */
-export interface Rejected extends Omit<Command, "mode" | "writes" | "failure" | "sealed"> {
+export interface Rejected extends Omit<
+  Command,
+  "mode" | "writes" | "failure" | "sealed" | "refused"
+> {
   readonly clientId: string;
   readonly reason: Refusal.Reason;
 }
@@ -114,6 +119,7 @@ const CommandRow = Schema.Struct({
   writes: Schema.NullOr(Drafts),
   failure: Refusal.Reason.pipe(Schema.fromJsonString, Schema.NullOr),
   sealed: Schema.NullOr(Sealed),
+  refused: Refusal.Reason.pipe(Schema.fromJsonString, Schema.NullOr),
 });
 
 const RejectedRow = Schema.Struct({
@@ -143,6 +149,7 @@ const command = (row: typeof CommandRow.Type): Command => ({
   writes: row.writes,
   failure: row.failure,
   sealed: row.sealed,
+  refused: row.refused,
 });
 
 /** A readable command as the push sends it. */
@@ -203,23 +210,25 @@ const insert = Effect.fnUntraced(function* (commands: ReadonlyArray<Command>) {
 
   const rows = yield* Effect.forEach(
     commands,
-    Effect.fnUntraced(function* ({ args, writes, failure, sealed, ...command }) {
+    Effect.fnUntraced(function* ({ args, writes, failure, sealed, refused, ...command }) {
       return {
         ...command,
         args: yield* Effect.fromResult(CanonicalJson.encode(args)),
         writes: writes === null ? null : yield* Effect.orDie(encodeDrafts(writes)),
         failure: failure === null ? null : yield* Effect.orDie(encodeReason(failure)),
         sealed: sealed === null ? null : yield* Effect.orDie(encodeSealed(sealed)),
+        refused: refused === null ? null : yield* Effect.orDie(encodeReason(refused)),
       };
     }),
     { concurrency: 1 },
   );
 
   yield* sql`
-    insert into sync_outbox (mutation_id, name, version, args, at, mode, writes, failure, sealed)
+    insert into sync_outbox
+      (mutation_id, name, version, args, at, mode, writes, failure, sealed, refused)
     select value ->> '$.mutationId', value ->> '$.name', value ->> '$.version', value ->> '$.args',
       value ->> '$.at', value ->> '$.mode', value ->> '$.writes', value ->> '$.failure',
-      value ->> '$.sealed'
+      value ->> '$.sealed', value ->> '$.refused'
     from json_each(${yield* Effect.fromResult(CanonicalJson.encode(rows))})
   `;
 });
@@ -251,7 +260,8 @@ export const pending = Effect.gen(function* () {
 
   const rows = yield* decodeCommands(
     yield* sql`
-      select mutation_id, name, version, args, at, mode, writes, failure, sealed from sync_outbox
+      select mutation_id, name, version, args, at, mode, writes, failure, sealed, refused
+      from sync_outbox
       order by mutation_id
     `,
   );
@@ -265,7 +275,8 @@ export const after = Effect.fnUntraced(function* (mutationId: number, limit: num
 
   const rows = yield* decodeCommands(
     yield* sql`
-      select mutation_id, name, version, args, at, mode, writes, failure, sealed from sync_outbox
+      select mutation_id, name, version, args, at, mode, writes, failure, sealed, refused
+      from sync_outbox
       where mutation_id > ${mutationId} order by mutation_id limit ${limit}
     `,
   );
@@ -361,6 +372,18 @@ export const keepSealed = Effect.fnUntraced(function* (seal: Wire.Seal) {
   const text = yield* Effect.orDie(encodeSealed(seal));
 
   yield* sql`update sync_outbox set sealed = ${text} where mutation_id = ${seal.mutationId}`;
+});
+
+/**
+ * Refuses a waiting command for good, and forgets what the push sent of it and of those after it,
+ * which the server took none of. The caller replays the outbox without its effect.
+ */
+export const refuse = Effect.fnUntraced(function* (mutationId: number, reason: Refusal.Reason) {
+  const sql = yield* SqlClient.SqlClient;
+  const text = yield* Effect.orDie(encodeReason(reason));
+
+  yield* sql`update sync_outbox set refused = ${text} where mutation_id = ${mutationId}`;
+  yield* sql`update sync_outbox set sealed = null where mutation_id >= ${mutationId}`;
 });
 
 /**
@@ -712,6 +735,7 @@ export const takeEarlier = Effect.fnUntraced(function* (counts: ReadonlyMap<stri
         writes: null,
         failure: null,
         sealed: null,
+        refused: null,
       })),
       resumable:
         refused === undefined && rows.every((row, index) => row.mutation_id === count + index + 1),

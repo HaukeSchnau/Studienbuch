@@ -497,6 +497,12 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
 
     if (Outbox.sentEmpty(command)) continue;
 
+    // Its rows would run fine, but the server never takes the blob they name.
+    if (command.refused !== null) {
+      yield* Outbox.materialize(command.mutationId, [], command.refused);
+      continue;
+    }
+
     // Binding the arguments can fail or die like the run, so its exit counts as the run's.
     const invoked = yield* Effect.exit(Sync.invoke(mutator, command.version, command.args));
 
@@ -713,7 +719,7 @@ export const forgetCursors = Effect.gen(function* () {
   yield* sql`update sync_sealed_row set version = ${unconfirmed}`;
 });
 
-/** Drops every row, space and key, and a rejoin's hold, for a device another device removed. */
+/** Drops every row, blob, space and key, and a rejoin's hold, for a device another device removed. */
 export const clear = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
@@ -724,5 +730,6 @@ export const clear = Effect.gen(function* () {
   yield* sql`delete from sync_key_box`;
   yield* sql`delete from sync_key_operation`;
   yield* sql`delete from sync_rejoin`;
+  yield* sql`delete from sync_blob`;
   yield* sql`delete from sync_space`;
 });

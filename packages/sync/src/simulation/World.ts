@@ -7,7 +7,7 @@
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { AccountKey, type CryptoSuite, SpaceKey } from "@stu/e2ee";
+import { AccountKey, type CryptoSuite, SealedBlob, SpaceKey } from "@stu/e2ee";
 import { NobleCrypto } from "@stu/e2ee/testing";
 import { eq } from "drizzle-orm";
 import * as Clock from "effect/Clock";
@@ -31,6 +31,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import { BlobCache } from "../client/BlobCache.ts";
 import { DeviceDatabase } from "../client/DeviceDatabase.ts";
 import { Devices } from "../client/fixture/Devices.ts";
 import { Keyring } from "../client/Keyring.ts";
@@ -39,8 +40,10 @@ import { Rejoin } from "../client/Rejoin.ts";
 import { SyncClient } from "../client/SyncClient.ts";
 import { Faults } from "../lab/Faults.ts";
 import { Protocol } from "../protocol/Protocol.ts";
+import { Blobs } from "../server/Blobs.ts";
 import type { Connections } from "../server/Connections.ts";
 import { Fixture } from "../testing/Fixture.ts";
+import { MemoryBucket } from "../testing/MemoryBucket.ts";
 import { Listener } from "../server/Listener.ts";
 import { Ports } from "../server/Ports.ts";
 import { Rekey } from "../server/Rekey.ts";
@@ -101,7 +104,7 @@ export interface Device {
   readonly engine: <A, E>(
     effect: Effect.Effect<A, E, SyncClient.Service>,
   ) => Effect.Effect<Exit.Exit<A, E>>;
-  /** Whether the engine is online and has nothing to push, pull or wait for. */
+  /** Whether the engine is online, has nothing to push, pull or wait for, and holds every photo. */
   readonly idle: Effect.Effect<boolean>;
   /** Whether a round is pushing or pulling. */
   readonly syncing: Effect.Effect<boolean>;
@@ -193,6 +196,8 @@ const receiptOf = Effect.fnUntraced(function* (operation: typeof Operation.Type)
 
   return bytesToHex(hmac(sha256, receiptKey, new TextEncoder().encode(text)));
 }, Effect.orDie);
+
+const isQuotaFull = Schema.is(Blobs.QuotaFull);
 
 /** How long the server keeps a renewal to hand out, and quarantines renewals after a restore. */
 const keepFor = Keyring.keepFor;
@@ -583,9 +588,13 @@ const makeDevice = Effect.fnUntraced(function* (
       return rows.map((row) => row.id);
     }).pipe(Effect.orDie),
     engine,
-    idle: Effect.map(
-      status,
-      (now) => now.connection === "online" && !now.pushing && !now.pulling && now.waiting === 0,
+    idle: Effect.flatMap(status, (now) =>
+      now.connection === "online" && !now.pushing && !now.pulling && now.waiting === 0
+        ? sql(BlobCache.wanted).pipe(
+            Effect.orDie,
+            Effect.map((wanted) => wanted.length === 0),
+          )
+        : Effect.succeed(false),
     ),
     syncing: Effect.map(status, (now) => now.pushing || now.pulling),
     online: Effect.map(status, (now) => now.connection === "online"),
@@ -739,6 +748,7 @@ export const make = Effect.gen(function* () {
           Fixture.crypto,
           accountKeys,
           Fixture.accounts,
+          MemoryBucket.layer,
           NobleCrypto.layer("server"),
           Layer.succeed(Listener.Service)(lossy),
           Layer.succeed(SqlClient.SqlClient)(yield* SqlClient.SqlClient),
@@ -858,17 +868,43 @@ export const make = Effect.gen(function* () {
     Option.exists(restoredAt, (at) => now - at < Duration.toMillis(keepFor)),
   );
 
+  /** The text of each photo by hash, as taken. */
+  const photos = new Map<string, string>();
+
   const closes: Array<string> = [];
+
+  const see = (frame: Network.Frame) =>
+    Effect.sync(() => {
+      frames.push(frame);
+    });
+
+  /** The blob routes, which answer every failure but a full quota with a status to try again on. */
+  const blobRoutes = ({ id, session }: Network.Device): ClientPorts.BlobRemote => {
+    const unreachable = () => ClientPorts.TransferFailed.make({ reason: "unreachable" });
+
+    return {
+      upload: (hash, ct) =>
+        see({ device: id, direction: "up", data: ct }).pipe(
+          Effect.andThen(Blobs.put(session.accountId, hash, ct)),
+          Effect.mapError((error) =>
+            isQuotaFull(error)
+              ? ClientPorts.TransferFailed.make({ reason: "quota-full" })
+              : unreachable(),
+          ),
+          Effect.provide(server),
+        ),
+      download: (hash) =>
+        Blobs.get(session.accountId, hash).pipe(
+          Effect.mapError(unreachable),
+          Effect.provide(server),
+        ),
+    };
+  };
 
   const network = yield* Network.make(
     serve(server),
-    (frame) =>
-      Effect.andThen(
-        Effect.sync(() => {
-          frames.push(frame);
-        }),
-        sessions.observe(frame),
-      ),
+    blobRoutes,
+    (frame) => Effect.andThen(see(frame), sessions.observe(frame)),
     (device, code) =>
       Effect.sync(() => {
         closes.push(`${device} ${code}`);
@@ -946,6 +982,28 @@ export const make = Effect.gen(function* () {
         Effect.forEach(deviceIds, (id) => network.sever(id), { concurrency: 1, discard: true }),
       ),
     ),
+    photos,
+    /** Seals a photo of `text`, as a device does before its command. */
+    photograph: Effect.fn("World.photograph")(function* (text: string) {
+      const sealed = yield* SealedBlob.seal(new TextEncoder().encode(text)).pipe(
+        Effect.orDie,
+        Effect.provide(verifier),
+      );
+
+      photos.set(sealed.hash, text);
+
+      return {
+        sealed,
+        ref: { blob: sealed.hash, key: sealed.key, type: "image/jpeg", width: 4, height: 3 },
+      } as const;
+    }),
+    /** What a photo's ciphertext opens to, or why it doesn't. */
+    develop: (key: string, ct: Uint8Array) =>
+      SealedBlob.open(key, ct).pipe(
+        Effect.map((bytes) => new TextDecoder().decode(bytes)),
+        Effect.catch(({ _tag }) => Effect.succeed(_tag)),
+        Effect.provide(verifier),
+      ),
     /** The server's `LISTEN` loses its connection. */
     loseListen: Effect.asVoid(PubSub.publish(losses, undefined)),
     sessions,
@@ -1134,6 +1192,8 @@ export const make = Effect.gen(function* () {
         | SyncWriter.Service
         | SqlClient.SqlClient
         | Ports.Accounts
+        | Ports.BlobStore
+        | MemoryBucket.Service
         | CryptoSuite.Service
       >,
     ) => Effect.provide(effect, server),

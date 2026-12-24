@@ -6,8 +6,7 @@
  */
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import type { CryptoSuite } from "@stu/e2ee";
-import { SealedRow } from "@stu/e2ee";
+import { type CryptoSuite, SealedRow } from "@stu/e2ee";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
@@ -17,6 +16,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import { Sync } from "../definition/Sync.ts";
@@ -61,6 +61,9 @@ const MutateDetail = Schema.Struct({ args: Schema.Json });
  */
 const OpaqueDetail = Schema.Struct({ bytes: Schema.Int, sha256: Schema.String });
 
+/** An envelope without the blobs it lists, so the log ties no account to a photo that is gone. */
+const LoggedEnvelope = Schema.Struct(Struct.omit(SealedRow.Envelope.fields, ["blobs"]));
+
 /** What it keeps of a `Seal`: what the server checked, and a hash of each ciphertext. */
 const SealDetail = Schema.Struct({
   writes: Schema.Array(
@@ -68,7 +71,7 @@ const SealDetail = Schema.Struct({
       space: Ids.Id,
       id: Ids.Id,
       base: Command.Base,
-      envelope: SealedRow.Envelope,
+      envelope: LoggedEnvelope,
       bytes: Schema.NullOr(Schema.Int),
       sha256: Schema.NullOr(Schema.String),
     }),
@@ -210,7 +213,11 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
   const definition = yield* SyncSchema.Service;
 
   const services = yield* Effect.context<
-    SqlClient.SqlClient | SyncSchema.Service | Ports.AccountKeys | CryptoSuite.Service
+    | SqlClient.SqlClient
+    | SyncSchema.Service
+    | Ports.AccountKeys
+    | Ports.BlobStore
+    | CryptoSuite.Service
   >();
 
   const accounts = yield* Ports.Accounts;
@@ -385,7 +392,11 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
         const decided: Effect.Effect<
           Decision.Decision,
           SqlError.SqlError,
-          SqlClient.SqlClient | SyncSchema.Service | Ports.AccountKeys | CryptoSuite.Service
+          | SqlClient.SqlClient
+          | SyncSchema.Service
+          | Ports.AccountKeys
+          | Ports.BlobStore
+          | CryptoSuite.Service
         > =
           command._tag === "Mutate"
             ? MutateCommand.decide(account, command)
@@ -466,6 +477,10 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
         case "KeysBehind":
           return Effect.succeed(
             Protocol.KeysBehind.make({ mutationId, generation: decision.generation }),
+          );
+        case "BlobsMissing":
+          return Effect.succeed(
+            Protocol.BlobsMissing.make({ mutationId, hashes: decision.hashes }),
           );
       }
     };

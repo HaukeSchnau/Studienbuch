@@ -1,0 +1,194 @@
+import { assert, describe, it } from "@effect/vitest";
+import { SealedBlob } from "@stu/e2ee";
+import { NobleCrypto } from "@stu/e2ee/testing";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+import { BlobCache } from "./BlobCache.ts";
+import { Devices } from "./fixture/Devices.ts";
+import { Ports } from "./Ports.ts";
+import { Transfers } from "./Transfers.ts";
+
+const photo = (text: string) => SealedBlob.seal(new TextEncoder().encode(text)).pipe(Effect.orDie);
+
+/** A row the last pull opened, whose `attachments` are `files`. */
+const row = Effect.fnUntraced(function* (id: string, files: string) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* Devices.baseRow("nb-lena", "Note", id, `{"attachments":${files},"title":"T"}`);
+  yield* sql`
+    insert into sync_sealed_row (space, id, version, tbl) values ('nb-lena', ${id}, 1, 'Note')
+  `;
+});
+
+const named = (...hashes: ReadonlyArray<string>) =>
+  `[${hashes.map((hash) => `{"blob":"${hash}"}`).join(",")}]`;
+
+/** A server that has `blobs`, logs each call and fails the ones `fail` says to. */
+const server = (blobs: ReadonlyMap<string, Uint8Array>, log: Array<string>) => {
+  let failing = 0;
+
+  const call = <A>(what: string, answer: A) =>
+    Effect.suspend(() => {
+      log.push(what);
+
+      if (failing === 0) return Effect.succeed(answer);
+      failing -= 1;
+
+      return Effect.fail(Ports.TransferFailed.make({ reason: "unreachable" }));
+    });
+
+  const remote: Ports.BlobRemote = {
+    upload: (hash) => call(`up ${hash.slice(0, 4)}`, undefined),
+    download: (hash) => call(`down ${hash.slice(0, 4)}`, Option.fromNullishOr(blobs.get(hash))),
+  };
+
+  return { remote, fail: (times: number) => void (failing = times) };
+};
+
+const device = (changes: Partial<Transfers.Device> = {}): Transfers.Device => ({
+  downloads: "all",
+  quiet: Effect.void,
+  uploaded: BlobCache.uploaded,
+  quotaFull: () => Effect.void,
+  arrived: Effect.void,
+  ...changes,
+});
+
+const on = (driver: Devices.Driver) =>
+  Layer.merge(Devices.database(driver), NobleCrypto.layer("transfers"));
+
+const provided = on("sqlite-node");
+
+/** Runs until it waits for its first wakeup, so none a test gives is lost. */
+const start = Effect.forkScoped({ startImmediately: true });
+
+const holds = (hash: string) => Effect.map(BlobCache.read(hash), Option.isSome);
+
+describe("Transfers", () => {
+  it.effect(
+    "waits for a round, then brings every named blob it lacks, and keeps only real ones",
+    () =>
+      Effect.gen(function* () {
+        const [first, second, wrong, gone] = [
+          yield* photo("first"),
+          yield* photo("second"),
+          yield* photo("wrong"),
+          yield* photo("gone"),
+        ];
+
+        const log: Array<string> = [];
+
+        const { remote } = server(
+          new Map([
+            [first.hash, first.ct],
+            [second.hash, second.ct],
+            [wrong.hash, second.ct],
+          ]),
+          log,
+        );
+
+        yield* row("a", named(first.hash, second.hash));
+        // Whatever a newer app put here, it names no blob this build could fetch.
+        yield* row("b", `["text",{"blob":7},{"blob":"../../api"},{"other":1}]`);
+        yield* row("c", named(wrong.hash, gone.hash));
+
+        const transfers = yield* Transfers.make(device());
+        yield* start(transfers.run(remote));
+        yield* TestClock.adjust("1 minute");
+        assert.deepStrictEqual(log, []);
+
+        yield* transfers.wake;
+        yield* TestClock.adjust(0);
+
+        assert.deepStrictEqual(
+          [...log].sort(),
+          [first, second, wrong, gone].map(({ hash }) => `down ${hash.slice(0, 4)}`).sort(),
+        );
+        assert.deepStrictEqual(
+          [yield* holds(first.hash), yield* holds(second.hash), yield* holds(wrong.hash)],
+          [true, true, false],
+        );
+        assert.deepStrictEqual(
+          [first, wrong, gone].map(({ hash }) => transfers.isMissing(hash)),
+          [false, true, true],
+        );
+
+        // A blob the server hasn't got isn't asked for again on this connection.
+        yield* transfers.wake;
+        yield* TestClock.adjust("1 hour");
+        assert.strictEqual(log.length, 4);
+      }).pipe(Effect.scoped, Effect.provide(provided)),
+  );
+
+  it.effect("starts no download while a round runs", () =>
+    Effect.gen(function* () {
+      const { hash, ct } = yield* photo("board");
+      const log: Array<string> = [];
+      const over = yield* Deferred.make<void>();
+      const { remote } = server(new Map([[hash, ct]]), log);
+      yield* row("a", named(hash));
+
+      const transfers = yield* Transfers.make(device({ quiet: Deferred.await(over) }));
+      yield* start(transfers.run(remote));
+      yield* transfers.wake;
+      yield* TestClock.adjust("1 minute");
+      assert.deepStrictEqual(log, []);
+
+      yield* Deferred.succeed(over, undefined);
+      yield* TestClock.adjust(0);
+      assert.isTrue(yield* holds(hash));
+    }).pipe(Effect.scoped, Effect.provide(provided)),
+  );
+
+  it.effect("tries again after a failure, without a new wakeup", () =>
+    Effect.gen(function* () {
+      const { hash, ct } = yield* photo("board");
+      const log: Array<string> = [];
+      const { remote, fail } = server(new Map([[hash, ct]]), log);
+      yield* row("a", named(hash));
+      fail(3);
+
+      const transfers = yield* Transfers.make(device());
+      yield* start(transfers.run(remote));
+      yield* transfers.wake;
+      yield* TestClock.adjust("10 seconds");
+
+      assert.strictEqual(log.length, 4);
+      assert.isTrue(yield* holds(hash));
+    }).pipe(Effect.scoped, Effect.provide(provided)),
+  );
+
+  it.effect("on a public computer brings only the blobs a screen opens", () =>
+    Effect.gen(function* () {
+      const [shown, other] = [yield* photo("shown"), yield* photo("other")];
+      const log: Array<string> = [];
+
+      const { remote } = server(new Map([shown, other].map(({ hash, ct }) => [hash, ct])), log);
+
+      yield* row("a", named(other.hash, shown.hash));
+
+      const transfers = yield* Transfers.make(device({ downloads: "opened" }));
+      yield* start(transfers.run(remote));
+      yield* transfers.wake;
+      yield* TestClock.adjust(0);
+      assert.deepStrictEqual(log, []);
+
+      yield* transfers.ask(shown.hash);
+      yield* TestClock.adjust(0);
+      assert.deepStrictEqual([yield* holds(shown.hash), yield* holds(other.hash)], [true, false]);
+    }).pipe(Effect.scoped, Effect.provide(provided)),
+  );
+
+  it.effect.each(Devices.drivers)("keeps a photo's bytes in %s as they came", (driver) =>
+    Effect.gen(function* () {
+      const { hash, key, ct } = yield* photo("board");
+      yield* BlobCache.store(hash, ct);
+      const kept = yield* Effect.flatMap(BlobCache.read(hash), Effect.fromOption);
+
+      assert.deepStrictEqual(yield* SealedBlob.open(key, kept), new TextEncoder().encode("board"));
+    }).pipe(Effect.provide(on(driver))),
+  );
+});

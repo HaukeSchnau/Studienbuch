@@ -208,6 +208,7 @@ it.effect(
               ],
               failure: null,
               sealed: null,
+              refused: null,
             },
           ]);
           yield* sql`

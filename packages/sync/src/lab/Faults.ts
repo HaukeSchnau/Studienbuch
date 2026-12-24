@@ -394,9 +394,29 @@ export const make = Effect.gen(function* () {
           }).pipe(Effect.ensuring(Effect.sync(() => handlers.delete(clientId)))),
       };
 
+      // A transfer takes the latency once and fails with its connection, wherever it is. The server
+      // may have taken the upload all the same.
+      const transferred = Effect.fnUntraced(function* <A>(
+        transfer: Effect.Effect<A, Ports.TransferFailed>,
+      ) {
+        const failed = Ports.TransferFailed.make({ reason: "unreachable" });
+
+        if (isDropped) return yield* failed;
+        yield* Effect.sleep((yield* SubscriptionRef.get(settings)).latency);
+
+        return yield* Effect.raceFirst(
+          transfer,
+          Effect.andThen(Deferred.await(closedBy), Effect.fail(failed)),
+        );
+      });
+
       return {
         protocol,
         closed: Effect.raceFirst(connected.closed, Deferred.await(closedBy)),
+        blobs: {
+          upload: (hash, ct) => transferred(connected.blobs.upload(hash, ct)),
+          download: (hash) => transferred(connected.blobs.download(hash)),
+        },
       } satisfies Ports.Connected;
     }),
   });

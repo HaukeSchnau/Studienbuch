@@ -19,6 +19,7 @@ import { Command } from "../protocol/Command.ts";
 import { Refusal } from "../protocol/Refusal.ts";
 import { CanonicalJson } from "../transaction/CanonicalJson.ts";
 import { Tx } from "../transaction/Tx.ts";
+import { MemoryBucket } from "../testing/MemoryBucket.ts";
 import { Leaks } from "./Leaks.ts";
 
 export * as Invariants from "./Invariants.ts";
@@ -43,6 +44,7 @@ export type Name =
   | "lineage"
   | "opened"
   | "padding"
+  | "photos"
   | "refusal";
 
 export interface Violation {
@@ -1526,3 +1528,91 @@ export const keptWhileWaiting = (
       },
     ];
   });
+
+const DeviceFile = Schema.Struct({
+  row: Schema.String,
+  hash: Schema.String,
+  key: Schema.String,
+  ct: Schema.NullOr(Schema.Uint8Array),
+});
+
+const decodeDeviceFiles = Schema.decodeUnknownEffect(Schema.Array(DeviceFile));
+
+/** The photos the device's rows name, with the ciphertext it holds of each. */
+export const deviceFiles = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* Effect.orDie(
+    decodeDeviceFiles(
+      yield* sql`
+        select base_row.space || ' ' || base_row.id as row, file.value ->> '$.blob' as hash,
+          file.value ->> '$.key' as key, sync_blob.ct
+        from base_row, json_each(base_row.data, '$.attachments') as file
+        left join sync_blob on sync_blob.hash = file.value ->> '$.blob'
+        order by 1, 2
+      `,
+    ),
+  );
+}).pipe(Effect.orDie);
+
+export type DeviceFile = typeof DeviceFile.Type;
+
+/** The photos each live row of the account names in its envelope, and whether the bucket has them. */
+export const serverFiles = Effect.fn("Invariants.serverFiles")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const { objects } = yield* MemoryBucket.Service;
+
+  const rows = yield* Effect.orDie(sql<{
+    readonly row: string;
+    readonly hash: string;
+    readonly marked: boolean | null;
+  }>`
+    select r.space_id || ' ' || r.id as row, named.hash,
+      (select bool_or(b.unreferenced_since is not null) from blob b where b.hash = named.hash) as marked
+    from sync_row r join space_member m on m.space_id = r.space_id,
+      jsonb_array_elements_text(r.envelope -> 'blobs') as named(hash)
+    where m.account_id = ${account} and r.ct is not null
+    order by 1, 2
+  `);
+
+  return rows.map(({ row, hash, marked }) => ({ row, hash, marked, held: objects.has(hash) }));
+});
+
+/**
+ * At rest a device holds every photo its rows name, each opens to what was taken, and the server
+ * names the same photos for the same rows, has their objects and marks none for deletion.
+ */
+export const photos = (
+  place: string,
+  device: ReadonlyArray<DeviceFile>,
+  server: Effect.Success<ReturnType<typeof serverFiles>>,
+  /** What each photo the device holds opens to, by hash, and what was taken. */
+  opened: ReadonlyMap<string, string>,
+  taken: ReadonlyMap<string, string>,
+): ReadonlyArray<Violation> => {
+  const found: Array<Violation> = [];
+  const add = (detail: string) => found.push({ invariant: "photos", place, detail });
+
+  const named = (files: ReadonlyArray<{ readonly row: string; readonly hash: string }>) =>
+    files.map(({ row, hash }) => `${row} ${hash.slice(0, 8)}`).sort();
+
+  if (named(device).join("\n") !== named(server).join("\n")) {
+    add(`rows name [${named(device).join(", ")}], the server's [${named(server).join(", ")}]`);
+  }
+
+  for (const file of device) {
+    const photo = file.hash.slice(0, 8);
+
+    if (file.ct === null) add(`lacks ${photo} of ${file.row}`);
+    else if (opened.get(file.hash) !== taken.get(file.hash))
+      add(`${photo} opens to something else`);
+  }
+
+  for (const { hash, held, marked } of server) {
+    if (!held) add(`the bucket lacks ${hash.slice(0, 8)}, which a row names`);
+
+    if (marked !== false) add(`${hash.slice(0, 8)} is marked for deletion or has no row`);
+  }
+
+  return found;
+};

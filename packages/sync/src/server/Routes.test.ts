@@ -1,5 +1,6 @@
 import { NodeHttpServer } from "@effect/platform-node";
 import { describe, expect, it, layer } from "@effect/vitest";
+import { SealedBlob } from "@stu/e2ee";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -15,11 +16,15 @@ import * as RpcClient from "effect/rpc/RpcClient";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Socket from "effect/socket/Socket";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import { Command } from "../protocol/Command.ts";
 import { Connection } from "../protocol/Connection.ts";
 import { Protocol } from "../protocol/Protocol.ts";
 import { Postgres18 } from "../testing/Postgres18.ts";
 import { Fixture } from "../testing/Fixture.ts";
+import { MemoryBucket } from "../testing/MemoryBucket.ts";
+import { Blobs } from "./Blobs.ts";
 import { SyncServer } from "./SyncServer.ts";
 
 const decodeTicket = Schema.decodeUnknownEffect(Connection.Ticket);
@@ -151,6 +156,77 @@ describe.skipIf(Postgres18.socket === null)("The sync routes on PostgreSQL 18", 
           expect(yield* closed).toBe(Connection.CloseCode.sessionEnded);
         }),
       ),
+    );
+
+    it.effect(
+      "a blob goes up and comes down for its account only, each refusal with its status",
+      () =>
+        Effect.gen(function* () {
+          const sessions = yield* Fixture.Sessions;
+          const sql = yield* SqlClient.SqlClient;
+          const bucket = yield* MemoryBucket.Service;
+          const world = yield* Fixture.school("blob");
+          const session = sessionOf("blob");
+          yield* sessions.add(session);
+
+          const { hash, ct } = yield* SealedBlob.seal(Uint8Array.of(1, 2, 3)).pipe(Effect.orDie);
+          const path = Connection.blobPath.replace(":hash", hash);
+          const client = yield* HttpClient.HttpClient;
+
+          const send = (request: HttpClientRequest.HttpClientRequest, token: string | null) =>
+            client.execute(
+              token === null ? request : HttpClientRequest.bearerToken(request, token),
+            );
+
+          const put = (bytes: Uint8Array, token: string | null = session.sessionId, to = path) =>
+            Effect.map(
+              send(HttpClientRequest.bodyUint8Array(HttpClientRequest.put(to), bytes), token),
+              ({ status }) => status,
+            );
+
+          const get = (token: string | null = session.sessionId) =>
+            Effect.map(send(HttpClientRequest.get(path), token), ({ status }) => status);
+
+          const large = new Uint8Array(SealedBlob.maxSealed + 1);
+
+          // A body without a length, which only counting its bytes can stop.
+          const streamed = HttpClientRequest.bodyStream(
+            HttpClientRequest.put(path),
+            Stream.fromIterable(Array.from({ length: 65 }, () => new Uint8Array(65_536))),
+          );
+
+          expect([
+            yield* put(ct, null),
+            yield* put(ct.subarray(1)),
+            yield* put(ct, session.sessionId, path.toUpperCase()),
+            yield* put(large),
+            (yield* send(streamed, session.sessionId)).status,
+            bucket.objects.has(hash),
+            yield* put(ct),
+            yield* get(),
+          ]).toEqual([401, 400, 400, 413, 413, false, 204, 404]);
+
+          yield* sql`
+          insert into sync_row (space_id, tbl, id, version, envelope, ct)
+          values (${world.lena.notebook}, '', 'a', 1,
+            jsonb_build_object('blobs', jsonb_build_array(${hash}::text)), '\\x00')
+        `;
+          const answer = yield* send(HttpClientRequest.get(path), session.sessionId);
+
+          expect(new Uint8Array(yield* answer.arrayBuffer)).toEqual(ct);
+          expect([answer.status, answer.headers["cache-control"], yield* get(null)]).toEqual([
+            200,
+            "no-store",
+            401,
+          ]);
+
+          bucket.down = true;
+          expect([yield* put(ct), yield* get()]).toEqual([503, 503]);
+          bucket.down = false;
+
+          yield* sql`update blob set bytes = ${Blobs.quotaBytes}, hash = 'other' where hash = ${hash}`;
+          expect(yield* put(ct)).toBe(507);
+        }),
     );
   });
 

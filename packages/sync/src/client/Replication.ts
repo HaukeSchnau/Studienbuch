@@ -18,6 +18,7 @@ import type { Command } from "../protocol/Command.ts";
 import { Ids } from "../protocol/Ids.ts";
 import type { Protocol } from "../protocol/Protocol.ts";
 import { Refusal } from "../protocol/Refusal.ts";
+import { BlobCache } from "./BlobCache.ts";
 import { DeviceSchema } from "./DeviceSchema.ts";
 import { Keyring } from "./Keyring.ts";
 import { Outbox } from "./Outbox.ts";
@@ -96,6 +97,13 @@ export interface Device {
   readonly keyring: Keyring.Keyring;
   /** After a pull: opens boxes that waited for the account's keys, and picks up a renewed key. */
   readonly afterPull: Effect.Effect<void, SqlError.SqlError>;
+  /**
+   * The server lacks blobs a command names: uploads those the device holds again, and refuses the
+   * command of one it doesn't. Whether an upload will bring the push on.
+   */
+  readonly blobsMissing: (
+    hashes: ReadonlyArray<string>,
+  ) => Effect.Effect<boolean, SqlError.SqlError>;
   /** Fetches the device's own seal and unlocks with it, if it reaches `generation`. */
   readonly renewTo: (generation: number) => Effect.Effect<boolean, SqlError.SqlError>;
 }
@@ -114,6 +122,7 @@ type Step =
   | "forgotten"
   | "keys-behind"
   | "key-missing"
+  | "uploading"
   | "retry"
   | "revoked?"
   | "renumber-after-pull"
@@ -318,6 +327,7 @@ export const make = (device: Device) => {
         const waiting = yield* Outbox.after(pushedUpTo, limit);
         const awaiting = yield* Rebase.awaitingSnapshot;
         const rejoined = yield* Rejoin.holds;
+        const uploading = yield* BlobCache.uploading;
 
         // After a restore the server reuses versions, so a version the device saw before it may
         // name another row there now. A write based on one waits for its space's snapshot.
@@ -343,6 +353,12 @@ export const make = (device: Device) => {
           // Nothing sealed leaves before the student's review renews (`Rejoin`).
           if (rejoined) {
             blocked = Option.some("rejoined");
+            break;
+          }
+
+          // The server would answer `BlobsMissing`. The end of the upload runs a round.
+          if (uploading.has(command.mutationId)) {
+            blocked = Option.some("uploading");
             break;
           }
 
@@ -435,6 +451,8 @@ export const make = (device: Device) => {
 
         if (snapshot) return "snapshot";
 
+        if (Option.contains(blocked, "uploading")) return "uploading";
+
         return Option.contains(blocked, "key-missing") ? "key-missing" : "retry";
       }
 
@@ -526,6 +544,10 @@ export const make = (device: Device) => {
       if (response.outcomes.some((outcome) => outcome._tag === "Stale")) return "stale";
 
       for (const outcome of response.outcomes) {
+        if (outcome._tag === "BlobsMissing") {
+          return (yield* device.blobsMissing(outcome.hashes)) ? "uploading" : "stale";
+        }
+
         // Another device of the account may publish the record any time, so the round backs off
         // and asks again.
         if (outcome._tag === "NoKeyRecord") {
@@ -885,6 +907,8 @@ export const make = (device: Device) => {
       }
 
       if (pushed === "retry" || pushed === "revoked?" || pulled === "retry") return "retry";
+
+      if (pushed === "uploading") return "idle";
 
       // A command that arrived during the round goes out in the next pass.
       if ((yield* Outbox.after(fence.pushedUpTo, 1)).length === 0) return "idle";
