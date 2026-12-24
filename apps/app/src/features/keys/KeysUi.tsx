@@ -25,7 +25,7 @@ export type Glyph = "passkey" | "code" | "device";
 
 /** What a new card is for, in words true of every account that makes one. */
 export const newCardLead =
-  "Damit öffnest du dein Notizbuch auf einem neuen Gerät. Hast du keine E-Mail-Adresse angegeben, meldest du dich damit auch an.";
+  "Damit öffnest du dein Notizbuch auf einem neuen Gerät. Hast du dein Konto ohne E-Mail-Adresse angelegt, meldest du dich damit auch an.";
 
 // A card with dots for a code, in the stroke of @stu/ui's glyphs. It moves into its Icon if another
 // screen needs it.

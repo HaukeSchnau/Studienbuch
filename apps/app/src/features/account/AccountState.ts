@@ -21,7 +21,7 @@ import { useEffect } from "react";
 import { ApiProtocol } from "../../infra/api/ApiProtocol.ts";
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
-import { layer as signUpStore } from "../../infra/auth/sign-up-store.ts";
+import { layer as stepStore } from "../../infra/auth/step-store.ts";
 import { publicComputer } from "../../infra/device/public-computer.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
 import { layer as authenticator } from "../../infra/passkeys/platform.ts";
@@ -30,6 +30,7 @@ import { Layers } from "../../infra/runtime/Layers.ts";
 import { NotebookSchool } from "../device-status/NotebookSchool.ts";
 import { Offered } from "../keys/Offered.ts";
 import { Account } from "./Account.ts";
+import { Address } from "./Address.ts";
 import { Deletion } from "./Deletion.ts";
 import { DeletionServer } from "./DeletionServer.ts";
 import { PasskeyCheck } from "./PasskeyCheck.ts";
@@ -67,12 +68,13 @@ const deletionServer = Layer.effect(DeletionServer.Service)(
   }),
 ).pipe(Layer.provide(ApiProtocol.authenticated(Effect.succeedNone)));
 
-const runtime = Atom.runtime(
+/** The device's runtime for the account flows, which `AddressState` runs its steps on too. */
+export const runtime = Atom.runtime(
   Layer.mergeAll(
     authenticator,
     deletionServer,
     CryptoSuite.layer,
-    Account.confirmations.pipe(Layer.provideMerge(signUpStore)),
+    Layer.mergeAll(Account.confirmations, Address.layer).pipe(Layer.provideMerge(stepStore)),
   ).pipe(Layer.provideMerge(AccountEngine.device)),
 ).pipe(Atom.keepAlive);
 

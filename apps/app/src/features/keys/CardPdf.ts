@@ -26,9 +26,9 @@ const inset = 20;
 
 const body = [
   "Mit diesem Code öffnest du dein verschlüsseltes Notizbuch auf",
-  "einem neuen Gerät, auch wenn dein altes weg ist. Hast du keine",
-  "E-Mail-Adresse angegeben, meldest du dich damit auch an.",
-  "Wer den Code hat, kommt auch hinein.",
+  "einem neuen Gerät, auch wenn dein altes weg ist. Hast du dein",
+  "Konto ohne E-Mail-Adresse angelegt, meldest du dich damit",
+  "auch an. Wer den Code hat, kommt auch hinein.",
 ];
 
 const advice = [

@@ -280,7 +280,7 @@ export function useReadBackStep() {
 }
 
 /**
- * A new card of an account without an address: the code, then typed back once (D97 Q7). Only the
+ * A new card of an account whose card signs in: the code, then typed back once (D97 Q7). Only the
  * read-back makes it count, retires the old card and signs out the other devices
  * (`NotebookKeys.confirmCard`). Leaving before that changes nothing, and the old card works on.
  */

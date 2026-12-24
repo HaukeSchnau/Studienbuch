@@ -27,11 +27,11 @@ import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
 import { AuthServerTesting } from "../../infra/auth/AuthServerTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
-import { layer as signUpStore } from "../../infra/auth/sign-up-store.ts";
+import { layer as stepStore } from "../../infra/auth/step-store.ts";
 import { Device } from "../../infra/device/Device.ts";
 import { Names } from "../../infra/device/Names.ts";
 import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
-import { PendingSignUp } from "../../infra/auth/PendingSignUp.ts";
+import { PendingStep } from "../../infra/auth/PendingStep.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { KeychainTesting } from "../../infra/keychain/KeychainTesting.ts";
 import { MemoryKeychain } from "../../infra/keychain/MemoryKeychain.ts";
@@ -74,7 +74,7 @@ const store = storeOn(MemoryKeychain.layer());
 /** One run of the app on a device whose keychain is `keychain`, so a test can restart it. */
 const confirmations = (keychain: Layer.Layer<Keychain.Store> = MemoryKeychain.layer()) =>
   Account.confirmations.pipe(
-    Layer.provideMerge(signUpStore),
+    Layer.provideMerge(stepStore),
     Layer.provideMerge(Layer.mergeAll(keychain, phone, server)),
   );
 
@@ -1330,7 +1330,7 @@ describe("Account", () => {
     Effect.gen(function* () {
       const run = yield* restarts;
       const api = AuthApiTesting.layer({ signUp: () => Effect.void });
-      const stored = PendingSignUp.Store.use((entry) => entry.get);
+      const stored = PendingStep.Store.use((entry) => entry.get("sign-up"));
 
       yield* run(Account.signUp("lena@example.org", "lenas-passwort-123", soon), api);
 

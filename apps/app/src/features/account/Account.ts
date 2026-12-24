@@ -17,7 +17,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
-import { PendingSignUp } from "../../infra/auth/PendingSignUp.ts";
+import { PendingStep } from "../../infra/auth/PendingStep.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
@@ -531,8 +531,8 @@ const encodeKept = Schema.encodeEffect(Kept);
  * and it goes. So does an entry that doesn't parse, which only another build could have written.
  */
 const restore = Effect.gen(function* () {
-  const store = yield* PendingSignUp.Store;
-  const text = yield* store.get.pipe(Effect.orElseSucceed(() => Option.none<string>()));
+  const store = yield* PendingStep.Store;
+  const text = yield* store.get("sign-up").pipe(Effect.orElseSucceed(() => Option.none<string>()));
 
   if (Option.isNone(text)) return Option.none<SigningUp>();
 
@@ -545,7 +545,7 @@ const restore = Effect.gen(function* () {
     Effect.catchTags({ SchemaError: () => Effect.succeedNone }),
   );
 
-  if (Option.isNone(live)) yield* Effect.ignore(store.remove);
+  if (Option.isNone(live)) yield* Effect.ignore(store.remove("sign-up"));
 
   return Option.map(live, (kept): SigningUp => ({ ...kept, password: Option.none() }));
 });
@@ -566,15 +566,15 @@ export const confirmations = Layer.effect(Confirmations)(
 
 /** Sets the sign-up waiting for its code, and keeps it on the device without its password. */
 const waitForCode = Effect.fn("Account.waitForCode")(function* (next: Option.Option<SigningUp>) {
-  const store = yield* PendingSignUp.Store;
+  const store = yield* PendingStep.Store;
   const { signingUp } = yield* Confirmations;
 
   // A store that refuses costs only the way back after a restart; this run holds it in memory.
   yield* Effect.ignore(
     Option.match(next, {
-      onNone: () => store.remove,
+      onNone: () => store.remove("sign-up"),
       onSome: ({ email, reservation }) =>
-        Effect.flatMap(encodeKept({ email, reservation }), store.set),
+        Effect.flatMap(encodeKept({ email, reservation }), (text) => store.set("sign-up", text)),
     }),
   );
 
@@ -1010,9 +1010,10 @@ export const signUpWithPasskey = Effect.fn("Account.signUpWithPasskey")(function
 });
 
 /**
- * "Mit Notfallkarte anmelden", for an account without an address. A typo stops before anything
- * leaves the device. The card then goes to the account's key state, which opens the notebook with
- * it, or gives the account's first key its wrapper (`NotebookKeys.settle`). Answers the account.
+ * "Mit Notfallkarte anmelden", for an account that signed up without an address. A typo stops
+ * before anything leaves the device. The card then goes to the account's key state, which opens the
+ * notebook with it, or gives the account's first key its wrapper (`NotebookKeys.settle`). Answers
+ * the account.
  */
 export const signInWithCard = Effect.fn("Account.signInWithCard")(function* (
   typed: string,

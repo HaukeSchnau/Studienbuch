@@ -148,10 +148,15 @@ const sessionUser = HttpIncomingMessage.schemaBodyJson(
 
 const passkeyList = HttpIncomingMessage.schemaBodyJson(Schema.Array(Schema.Unknown));
 
-/** How the session's account can sign in again: with a password, a passkey, both or neither. */
+const logins = HttpIncomingMessage.schemaBodyJson(
+  Schema.Array(Schema.Struct({ providerId: Schema.String })),
+);
+
+/** How the session's account can sign in again. A card counts only while its login signs in. */
 export interface WaysIn {
   readonly password: boolean;
   readonly passkey: boolean;
+  readonly card: boolean;
 }
 
 const refusal = HttpIncomingMessage.schemaBodyJson(Schema.Struct({ code: Schema.String }));
@@ -193,10 +198,35 @@ export class Service extends Context.Service<
     readonly session: (token: Redacted.Redacted) => Effect.Effect<Option.Option<Date>, Failure>;
     readonly signOut: (token: Redacted.Redacted) => Effect.Effect<void, Failure>;
     /**
-     * How the session's account can sign in again. An account without an address has no password,
-     * and one that signed up with its Notfallkarte may have no passkey either.
+     * How the session's account can sign in again. The card of an account that signed up without an
+     * address keeps signing in once it adds one (ADR 0050), so an address says nothing about it.
      */
     readonly waysIn: (token: Redacted.Redacted) => Effect.Effect<WaysIn, Failure>;
+    /** The account's confirmed address, or `None` for an account without one. */
+    readonly address: (token: Redacted.Redacted) => Effect.Effect<Option.Option<string>, Failure>;
+    /**
+     * Mails a code to `email`, for the session's account to add it or to change its address to it.
+     * The answer is the same when another account has the address.
+     */
+    readonly requestAddress: (
+      token: Redacted.Redacted,
+      email: string,
+    ) => Effect.Effect<void, Failure>;
+    /**
+     * Confirms `email` with its code. An account without a password sets `password` with it. The
+     * same address again answers alike, so a retry after a lost answer is safe.
+     */
+    readonly confirmAddress: (
+      token: Redacted.Redacted,
+      email: string,
+      code: string,
+      password: Option.Option<Redacted.Redacted>,
+    ) => Effect.Effect<void, Failure>;
+    /** Takes `email` and the password off the account. A retry after a lost answer is safe. */
+    readonly removeAddress: (
+      token: Redacted.Redacted,
+      email: string,
+    ) => Effect.Effect<void, Failure>;
     readonly passkeySignInOptions: Effect.Effect<Ceremony<RequestOptions>, Failure>;
     readonly passkeySignIn: (
       challenge: string,
@@ -233,7 +263,7 @@ export class Service extends Context.Service<
       login: Redacted.Redacted,
       reservation: string,
     ) => Effect.Effect<SignedIn, Failure>;
-    /** Signs in to the account without an address whose Notfallkarte has `login`. */
+    /** Signs in to the account whose Notfallkarte has `login`, which signed up without an address. */
     readonly cardSignIn: (login: Redacted.Redacted) => Effect.Effect<SignedIn, Failure>;
     /**
      * A new session of a demo persona's account, without a password. Only development and preview
@@ -245,20 +275,25 @@ export class Service extends Context.Service<
   }
 >()("@stu/app/infra/auth/AuthApi/Service") {}
 
-// A 4xx answer carries Better Auth's error code. Anything else wrong is the server's problem.
+// A 4xx answer carries Better Auth's error code, and so does the 503 that says an address stays
+// because its notice didn't go out. Anything else wrong is the server's problem.
 const checked = (
   response: HttpClientResponse.HttpClientResponse,
 ): Effect.Effect<HttpClientResponse.HttpClientResponse, Refused | ServerFailed> => {
-  if (response.status < 400) return Effect.succeed(response);
+  const { status } = response;
 
-  if (response.status >= 500) {
-    return Effect.fail(ServerFailed.make({ cause: `HTTP ${response.status}` }));
-  }
+  if (status < 400) return Effect.succeed(response);
 
   return refusal(response).pipe(
     Effect.map(({ code }) => code),
-    Effect.orElseSucceed(() => (response.status === 429 ? "RATE_LIMITED" : "UNKNOWN")),
-    Effect.flatMap((code) => Effect.fail(Refused.make({ status: response.status, code }))),
+    Effect.orElseSucceed(() => (status === 429 ? "RATE_LIMITED" : "UNKNOWN")),
+    Effect.flatMap((code) =>
+      Effect.fail(
+        status >= 500 && code !== Accounts.noticeNotSent
+          ? ServerFailed.make({ cause: `HTTP ${status}` })
+          : Refused.make({ status, code }),
+      ),
+    ),
   );
 };
 
@@ -304,6 +339,26 @@ export const layer = Layer.effect(Service)(
       exchange(request, (response) =>
         Effect.mapError(body(response), (cause) => ServerFailed.make({ cause })),
       );
+
+    const waysIn = Effect.fn("AuthApi.waysIn")(function* (token: Redacted.Redacted) {
+      const held = yield* read(
+        HttpClientRequest.bearerToken(HttpClientRequest.get(Accounts.loginsPath), token),
+        logins,
+      );
+
+      const passkeys = yield* read(
+        HttpClientRequest.bearerToken(HttpClientRequest.get("/passkey/list-user-passkeys"), token),
+        passkeyList,
+      );
+
+      const signsIn = (login: string) => held.some(({ providerId }) => providerId === login);
+
+      return {
+        password: signsIn(Accounts.passwordLogin),
+        passkey: passkeys.length > 0,
+        card: signsIn(Accounts.cardLogin),
+      } satisfies WaysIn;
+    });
 
     const ceremony = <A>(request: HttpClientRequest.HttpClientRequest, body: Read<A>) =>
       exchange(request, (response) =>
@@ -365,28 +420,41 @@ export const layer = Layer.effect(Service)(
         ),
       signOut: (token) =>
         post("/sign-out", {}).pipe(HttpClientRequest.bearerToken(token), send, Effect.asVoid),
-      waysIn: (token) =>
-        Effect.all(
-          {
-            password: Effect.map(
-              read(
-                HttpClientRequest.bearerToken(HttpClientRequest.get("/get-session"), token),
-                sessionUser,
-              ),
-              (found) => found !== null && !Accounts.isPlaceholder(found.user.email),
-            ),
-            passkey: Effect.map(
-              read(
-                HttpClientRequest.bearerToken(
-                  HttpClientRequest.get("/passkey/list-user-passkeys"),
-                  token,
+      waysIn,
+      address: (token) =>
+        Effect.flatMap(
+          read(
+            HttpClientRequest.bearerToken(HttpClientRequest.get("/get-session"), token),
+            sessionUser,
+          ),
+          // The routes behind a session answer an ended one with this refusal; this one with null.
+          (found) =>
+            found === null
+              ? Effect.fail(Refused.make({ status: 401, code: "UNAUTHORIZED" }))
+              : Effect.succeed(
+                  Accounts.isPlaceholder(found.user.email)
+                    ? Option.none()
+                    : Option.some(found.user.email),
                 ),
-                passkeyList,
-              ),
-              (passkeys) => passkeys.length > 0,
-            ),
-          },
-          { concurrency: 1 },
+        ),
+      requestAddress: (token, email) =>
+        post(Accounts.requestAddressPath, { newEmail: email }).pipe(
+          HttpClientRequest.bearerToken(token),
+          send,
+        ),
+      confirmAddress: (token, email, code, password) =>
+        post(Accounts.confirmAddressPath, {
+          newEmail: email,
+          otp: code,
+          ...Option.match(password, {
+            onNone: () => undefined,
+            onSome: (chosen) => ({ password: Redacted.value(chosen) }),
+          }),
+        }).pipe(HttpClientRequest.bearerToken(token), send),
+      removeAddress: (token, email) =>
+        post(Accounts.removeAddressPath, { email }).pipe(
+          HttpClientRequest.bearerToken(token),
+          send,
         ),
       passkeySignInOptions: ceremony(
         HttpClientRequest.get("/passkey/generate-authenticate-options"),

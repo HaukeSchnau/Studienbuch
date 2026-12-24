@@ -60,6 +60,15 @@ export const cardSignUpPath = "/sign-up/recovery-code";
 /** Signs in to the account that a card's `login` belongs to, which signed up without an address. */
 export const cardSignInPath = "/sign-in/recovery-code";
 
+/** The logins an account signs in with, a list of `{ providerId }`. */
+export const loginsPath = "/list-accounts";
+
+/** The `providerId` of an account's password. */
+export const passwordLogin = "credential";
+
+/** The `providerId` of a Notfallkarte that signs in. */
+export const cardLogin = "recovery-code";
+
 /** The one answer to a login that belongs to no account. */
 export const unknownCard = "UNKNOWN_RECOVERY_CODE";
 

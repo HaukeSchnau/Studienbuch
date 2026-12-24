@@ -62,7 +62,7 @@ export const make = Effect.gen(function* () {
   const notFresh = yield* Ref.make(false);
   // The public keys of cards a newer card retired, which the server refuses from then on.
   const retired = yield* Ref.make<ReadonlyArray<Uint8Array>>([]);
-  // The account has no address, so `newCard` stages a card for its read-back.
+  // The account's card signs in, so `newCard` stages a card for its read-back.
   const cardOnly = yield* Ref.make(false);
 
   // The card `newCard` staged, with its login, until `confirmCard` makes it the account's.
@@ -70,7 +70,7 @@ export const make = Effect.gen(function* () {
     Option.none<{ readonly wrapper: Keys.Sealed; readonly login: string }>(),
   );
 
-  // The login the account's card signs in with, which only an account without an address has.
+  // The login the account's card signs in with. An email account has none.
   const cardLogin = yield* Ref.make(Option.none<string>());
   // The wrappers whose session ended, as a removed device's, which `state` no longer lists.
   const unbound = yield* Ref.make<ReadonlyArray<string>>([]);

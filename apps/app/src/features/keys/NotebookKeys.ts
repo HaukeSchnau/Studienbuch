@@ -929,9 +929,9 @@ const add = (wrapper: Keys.Sealed) =>
   );
 
 /**
- * Sends a card's wrapper with its login, which signs in to an account without an address. The
- * server refuses a card that a newer one retired, as when another device replaced it after this
- * one's answer was lost.
+ * Sends a card's wrapper with its login, which signs in to an account that signed up without an
+ * address. The server refuses a card that a newer one retired, as when another device replaced it
+ * after this one's answer was lost.
  */
 const addCard = (wrapper: Keys.Sealed, login: Redacted.Redacted) =>
   Effect.flatMap(KeyServer.Service, (server) =>
@@ -1187,8 +1187,8 @@ const makeCard = <R>(
 
 /**
  * "Notfallkarte erstellen" on "Geräte und Schlüssel". An email account's card counts at once (D60).
- * An account without an address signs in with its card, so the server only stages the new one, and
- * the old card works everywhere until the student typed the new one back (`confirmCard`).
+ * Where the card signs in, the server only stages the new one, and the old card works everywhere
+ * until the student typed the new one back (`confirmCard`).
  */
 export const replaceCard = makeCard((wrapper, login) =>
   Effect.flatMap(KeyServer.Service, (server) => server.newCard(wrapper, login)).pipe(
@@ -1244,7 +1244,7 @@ export const confirmCard = (typed: string) =>
         const { keys } = yield* current;
         const wrapper = yield* wrap("code", code, keys, { place: "card", id });
 
-        // An account that has an address by now takes the card at once.
+        // An account whose card doesn't sign in takes the new one at once.
         if ((yield* server.newCard(wrapper, login)) === "staged") yield* confirm;
       });
 
@@ -1301,8 +1301,8 @@ const listed = Effect.fn("NotebookKeys.listed")(function* (
 
 /**
  * A card's wrapper with its login, unless the server holds it already: the card then opens the
- * notebook and, for an account without an address, signs in. Its id follows from the card, so a
- * card sent twice is stored once. The server retires the account's other cards
+ * notebook and, for an account that signed up without an address, signs in. Its id follows from the
+ * card, so a card sent twice is stored once. The server retires the account's other cards
  * (`KeyStore.addWrapper`).
  */
 const sendCard = Effect.fn("NotebookKeys.sendCard")(function* (

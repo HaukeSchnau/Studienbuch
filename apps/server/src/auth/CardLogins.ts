@@ -16,7 +16,7 @@ import { AccountLock } from "../account/AccountLock.ts";
 export * as CardLogins from "./CardLogins.ts";
 
 /** The `providerId` of a card login. */
-export const provider = "recovery-code";
+export const provider = Accounts.cardLogin;
 
 /** The `accountId` a login is stored under: the hex SHA-256 of its 32 bytes. */
 export const digest = Effect.fn("CardLogins.digest")(function* (login: string) {

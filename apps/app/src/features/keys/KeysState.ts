@@ -525,7 +525,7 @@ export const readBack = Atom.family((accountId: string) =>
 );
 
 /**
- * The read-back of a new card on "Geräte und Schlüssel" for an account without an address: only now
+ * The read-back of a new card on "Geräte und Schlüssel" for an account whose card signs in: only now
  * does it count (`NotebookKeys.confirmCard`).
  */
 export const confirmCard = Atom.family((accountId: string) =>
