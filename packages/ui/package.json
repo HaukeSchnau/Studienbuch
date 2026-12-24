@@ -24,7 +24,6 @@
       "default": "./src/Drawing.web.tsx"
     },
     "./Field": "./src/Field.tsx",
-    "./fold-time": "./src/fold-time.ts",
     "./Fold": {
       "react-native": "./src/Fold.tsx",
       "default": "./src/Fold.web.tsx"
@@ -52,10 +51,6 @@
     },
     "./Pill": "./src/Pill.tsx",
     "./PillChoice": "./src/PillChoice.tsx",
-    "./Pop": {
-      "react-native": "./src/Pop.tsx",
-      "default": "./src/Pop.web.tsx"
-    },
     "./Press": {
       "react-native": "./src/Press.tsx",
       "default": "./src/Press.web.tsx"

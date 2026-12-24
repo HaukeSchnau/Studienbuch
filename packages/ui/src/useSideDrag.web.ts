@@ -18,8 +18,11 @@ interface Drag {
 }
 
 export interface SideDrag {
-  /** The finger took hold. Answers the element that then gets its events, and the click after. */
-  readonly onTake: () => HTMLElement | undefined;
+  /**
+   * The finger went `dx` sideways, far enough to take hold. Answers the element that then gets its
+   * events and the click after, or nothing to leave this drag alone.
+   */
+  readonly onTake: (dx: number) => HTMLElement | undefined;
   /** It moved `dx` points from where it went down. */
   readonly onMove: (dx: number) => void;
   /** It let go after `dx`, at `speed` points per second. */
@@ -86,7 +89,7 @@ export function useSideDrag({ onTake, onMove, onRelease }: SideDrag) {
 
         if (Math.hypot(dx, dy) < grip) return;
 
-        const element = Math.abs(dy) > Math.abs(dx) ? undefined : onTake();
+        const element = Math.abs(dy) > Math.abs(dx) ? undefined : onTake(dx);
 
         if (element === undefined) {
           drag.current = undefined;

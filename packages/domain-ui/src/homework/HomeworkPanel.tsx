@@ -24,6 +24,8 @@ export interface HomeworkPanelProps {
   /** Marks a homework done, or opens it again. */
   readonly onToggle: (id: string, done: boolean) => void;
   readonly onFeel: Feel;
+  /** Whether the panel's screen is the one in front (`useHomeworkList`). */
+  readonly visible: boolean;
   /** Opens a homework's page. */
   readonly onOpen: (id: string) => void;
   /** The title: homework's own page. */
@@ -44,6 +46,7 @@ export function HomeworkPanel({
   locked = false,
   onToggle,
   onFeel,
+  visible,
   onOpen,
   onAll,
   onAdd,
@@ -51,12 +54,13 @@ export function HomeworkPanel({
 }: HomeworkPanelProps) {
   const { color } = Theme.useTheme();
 
-  const { lines, layer, onTick, onPass, onAllDone } = useHomeworkList({
+  const { lines, layer, onTick, onPass } = useHomeworkList({
     homework: locked ? undefined : homework,
     today,
     scope: "open",
     onToggle,
     onFeel,
+    visible,
   });
 
   const open = locked ? 0 : (homework ?? []).filter((each) => each.doneOn === undefined).length;
@@ -105,7 +109,6 @@ export function HomeworkPanel({
               headed={false}
               onTick={onTick}
               onPass={onPass}
-              onAllDone={onAllDone}
               onOpen={onOpen}
             />
           ))

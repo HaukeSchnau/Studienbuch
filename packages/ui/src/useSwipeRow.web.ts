@@ -42,10 +42,10 @@ export function useSwipeRow({
   };
 
   const handlers = useSideDrag({
-    onTake: () => {
+    onTake: (dx) => {
       past.current = false;
 
-      const element = disabled ? undefined : elementOf(row.current);
+      const element = disabled || dx < 0 ? undefined : elementOf(row.current);
 
       if (element !== undefined)
         elementOf(band.current)?.style.setProperty("visibility", "visible");
@@ -62,7 +62,7 @@ export function useSwipeRow({
       past.current = now;
       onPass(now);
     },
-    onRelease: ({ cancelled }) => {
+    onRelease: ({ dx, cancelled }) => {
       const element = elementOf(row.current);
 
       place(
@@ -72,7 +72,8 @@ export function useSwipeRow({
 
       const hide = () => elementOf(band.current)?.style.setProperty("visibility", "hidden");
 
-      if (still) hide();
+      // A row that is back already moves no more, so no transition ends.
+      if (still || pull(dx) === 0) hide();
       else element?.addEventListener("transitionend", hide, { once: true });
 
       if (!cancelled && past.current) onSwipe();

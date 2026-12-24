@@ -11,7 +11,7 @@ import { Tokens } from "@stu/ui/Tokens";
 import { useKeptRows } from "@stu/ui/useKeptFocus";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { FlatList, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -62,9 +62,10 @@ function Page({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const onFeel = useHaptics();
+  const visible = useIsFocused();
   const onToggle = useToggle(accountId);
 
-  const { lines, layer, onTick, onPass, onAllDone } = useHomeworkList({
+  const { lines, layer, onTick, onPass } = useHomeworkList({
     homework: readable
       ? Option.getOrUndefined(Option.map(reading, ({ homework }) => homework))
       : undefined,
@@ -72,6 +73,7 @@ function Page({
     scope: "all",
     onToggle,
     onFeel,
+    visible,
   });
 
   const kept = useKeptRows(lines, ({ line }, key) => line._tag === "Row" && line.source.id === key);
@@ -134,7 +136,6 @@ function Page({
               headed
               onTick={onTick}
               onPass={onPass}
-              onAllDone={onAllDone}
               onOpen={onOpen}
             />
           </View>

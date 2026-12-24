@@ -261,19 +261,21 @@ const lastDone = Atom.family((_accountId: string) => Atom.make(Option.none<Toggl
 /** Milliseconds "Rückgängig" stays. A homework's box under "Erledigt" opens it again at any time. */
 const undoStays = 3600;
 
-/** A change to a homework's box that the student asked for, and the homework as it was then. */
-interface Asked {
-  readonly toggle: Toggle;
-  readonly before: Stored | undefined;
-}
+/**
+ * What the student last asked of a homework's box. While the device writes it, it counts whatever is
+ * read. Once `Written`, it counts until the device reads another row than `before`, the one it held
+ * then: `stored` makes a new object of a row that changed.
+ */
+export type Asked = Data.TaggedEnum<{
+  Writing: { readonly toggle: Toggle };
+  Written: { readonly toggle: Toggle; readonly before: Stored | undefined };
+}>;
+
+export const Asked = Data.taggedEnum<Asked>();
 
 const asked = Atom.family((_accountId: string) => Atom.make<ReadonlyMap<string, Asked>>(new Map()));
 
-/**
- * The homework with what was asked of it, so a tick shows under the finger and not only once it is
- * written and read again. `stored` makes a new object of a row that changed, so from the first read
- * that holds the write on, the device's own row counts.
- */
+/** The homework with what was asked of it, so a tick shows under the finger, not once it is read. */
 export const withAsked = (
   homework: ReadonlyArray<Stored>,
   changes: ReadonlyMap<string, Asked>,
@@ -283,7 +285,9 @@ export const withAsked = (
     : homework.map((each) => {
         const change = changes.get(each.id);
 
-        return change?.before === each ? { ...each, doneOn: change.toggle.doneOn } : each;
+        return change === undefined || (change._tag === "Written" && change.before !== each)
+          ? each
+          : { ...each, doneOn: change.toggle.doneOn };
       });
 
 /**
@@ -295,30 +299,52 @@ export const setDone = Atom.family((accountId: string) =>
   runtime(accountId).fn<Toggle>()((toggle, { registry }) => {
     const changes = asked(accountId);
     const last = lastDone(accountId);
-    const held = registry.get(reading(accountId)).pipe(AsyncResult.value, Option.flatten);
+    const writing = Asked.Writing({ toggle });
 
-    const change: Asked = {
-      toggle,
-      before: Option.getOrUndefined(held)?.homework.find((each) => each.id === toggle.id),
-    };
-
-    registry.update(changes, (all) => new Map([...all, [toggle.id, change]]));
+    registry.update(changes, (all) => new Map([...all, [toggle.id, writing]]));
     registry.set(last, toggle.doneOn === undefined ? Option.none() : Option.some(toggle));
 
-    // The device refused it, so the box shows what it holds again, unless it was tapped since.
-    const takeBack = Effect.sync(() => {
-      registry.update(changes, (all) => new Map([...all].filter(([, each]) => each !== change)));
-      registry.update(
-        last,
-        Option.filter((each) => each !== toggle),
-      );
-    });
+    // Only while nothing newer was asked of the same box.
+    const settle = (then: Option.Option<Asked>) =>
+      registry.update(changes, (all) => {
+        if (all.get(toggle.id) !== writing) return all;
 
-    return tick(toggle, takeBack);
+        const others = [...all].filter(([id]) => id !== toggle.id);
+
+        return new Map([
+          ...others,
+          ...Option.toArray(Option.map(then, (change) => [toggle.id, change] as const)),
+        ]);
+      });
+
+    return tick(toggle, {
+      written: Effect.sync(() => {
+        const held = registry.get(reading(accountId)).pipe(AsyncResult.value, Option.flatten);
+
+        settle(
+          Option.map(held, ({ homework }) =>
+            Asked.Written({ toggle, before: homework.find((each) => each.id === toggle.id) }),
+          ),
+        );
+      }),
+      refused: Effect.sync(() => {
+        settle(Option.none());
+        registry.update(
+          last,
+          Option.filter((each) => each !== toggle),
+        );
+      }),
+    });
   }),
 );
 
-const tick = (toggle: Toggle, whenRefused: Effect.Effect<void> = Effect.void) =>
+const tick = (
+  toggle: Toggle,
+  then: { readonly written: Effect.Effect<void>; readonly refused: Effect.Effect<void> } = {
+    written: Effect.void,
+    refused: Effect.void,
+  },
+) =>
   Effect.flatMap(SyncClient.Service, (sync) =>
     sync.mutate(Homework.setDone, {
       notebook: toggle.notebook,
@@ -330,7 +356,8 @@ const tick = (toggle: Toggle, whenRefused: Effect.Effect<void> = Effect.void) =>
       NotToggled.make({ id: toggle.id, done: toggle.doneOn !== undefined, reason: refused._tag }),
     ),
     holdRefusal("HomeworkState.NotToggled", toggle.id),
-    Effect.tapError(() => whenRefused),
+    Effect.tapError(() => then.refused),
+    Effect.tap(() => then.written),
     AccountEngine.inEngineScope,
   );
 
@@ -471,6 +498,9 @@ export const save = Atom.family((accountId: string) =>
   runtime(accountId).fn<{ readonly save: Save; readonly draft: string }>()(
     ({ save, draft: key }, get) =>
       Effect.gen(function* () {
+        // "Rückgängig" stands for the last change, and this is a newer one.
+        get.set(lastDone(accountId), Option.none());
+
         const sync = yield* SyncClient.Service;
 
         yield* Effect.mapError(
@@ -566,7 +596,13 @@ interface Removal {
 }
 
 /** Deletes a homework on this device at once; the engine sends it later. */
-export const remove = Atom.family((accountId: string) => runtime(accountId).fn<Removal>()(erase));
+export const remove = Atom.family((accountId: string) =>
+  runtime(accountId).fn<Removal>()((removal, get) => {
+    get.set(lastDone(accountId), Option.none());
+
+    return erase(removal);
+  }),
+);
 
 const erase = ({ notebook, id }: Removal) =>
   Effect.flatMap(SyncClient.Service, (sync) =>

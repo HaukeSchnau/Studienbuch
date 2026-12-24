@@ -13,32 +13,45 @@ export interface Throw {
 }
 
 /**
- * Confetti for a moment that earns it: `burst(view, { colors })` throws it from the middle of a view.
+ * Confetti for a moment that earns it: `burst(view, { colors })` throws it from the middle of a view,
+ * or without one from the middle of the layer.
  * Draw `layer` last in the screen, above everything it flies over. With reduced motion there is none.
  */
 export function useConfetti() {
   const still = useReducedMotion();
   const [bursts, setBursts] = useState<ReadonlyArray<Burst>>([]);
   const next = useRef(0);
+  const air = useRef<ComponentRef<typeof View>>(null);
 
   return {
     burst: (
-      from: RefObject<ComponentRef<typeof View> | null>,
+      from: RefObject<ComponentRef<typeof View> | null> | undefined,
       { colors, count = 24, power = 0.8 }: Throw,
     ) => {
-      if (still) return;
+      const over = air.current;
 
-      from.current?.measureInWindow((x, y, width, height) => {
-        const id = next.current++;
+      if (still || over === null) return;
 
-        setBursts((flying) => [
-          ...flying,
-          { id, x: x + width / 2, y: y + height / 2, bits: bits(colors, count, power) },
-        ]);
+      // Both now, as the layer moves with what is scrolled.
+      over.measureInWindow((left, top) => {
+        (from?.current ?? over).measureInWindow((x, y, width, height) => {
+          const id = next.current++;
+
+          setBursts((flying) => [
+            ...flying,
+            {
+              id,
+              x: x - left + width / 2,
+              y: y - top + height / 2,
+              bits: bits(colors, count, power),
+            },
+          ]);
+        });
       });
     },
     layer: (
       <Confetti
+        air={air}
         bursts={bursts}
         onLanded={(id) => setBursts((flying) => flying.filter((each) => each.id !== id))}
       />

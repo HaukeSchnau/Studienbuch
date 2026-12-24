@@ -1,11 +1,11 @@
+import type { ComponentRef, RefObject } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 
 import type { Bit } from "./confetti.ts";
 import { type Flight, useFlight, useBit } from "./useFlight.ts";
-import { useOrigin } from "./useOrigin.ts";
 
-/** One throw, from a place in the window. */
+/** One throw, from a place in the layer. */
 export interface Burst {
   readonly id: number;
   readonly x: number;
@@ -14,26 +14,20 @@ export interface Burst {
 }
 
 export interface ConfettiProps {
+  /** The view the paper flies over, which the places are measured in. */
+  readonly air: RefObject<ComponentRef<typeof View> | null>;
   readonly bursts: ReadonlyArray<Burst>;
   /** A throw's last bit has faded. */
   readonly onLanded: (id: number) => void;
 }
 
 /** The paper in the air, over the view it lies in. `useConfetti` throws it. */
-export function Confetti({ bursts, onLanded }: ConfettiProps) {
-  const { ref, origin } = useOrigin(bursts.length > 0);
-
+export function Confetti({ air, bursts, onLanded }: ConfettiProps) {
   return (
-    <View ref={ref} aria-hidden pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {origin === undefined
-        ? null
-        : bursts.map((burst) => (
-            <Flying
-              key={burst.id}
-              burst={{ ...burst, x: burst.x - origin.x, y: burst.y - origin.y }}
-              onLanded={() => onLanded(burst.id)}
-            />
-          ))}
+    <View ref={air} aria-hidden pointerEvents="none" style={StyleSheet.absoluteFill}>
+      {bursts.map((burst) => (
+        <Flying key={burst.id} burst={burst} onLanded={() => onLanded(burst.id)} />
+      ))}
     </View>
   );
 }

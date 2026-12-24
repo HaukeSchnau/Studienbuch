@@ -5,10 +5,9 @@ import { Tokens } from "@stu/ui/Tokens";
 import type { CivilTime } from "@stu/core";
 import { StyleSheet, View } from "react-native";
 
-import { AllDone } from "./AllDone.tsx";
 import type { HomeworkItem } from "./HomeworkItem.ts";
 import { Lines } from "./Lines.ts";
-import { NothingOpen } from "./NothingOpen.tsx";
+import { AllDone, NothingOpen } from "./NothingOpen.tsx";
 import { TickRow } from "./TickRow.tsx";
 import { type From, stays } from "./useHomeworkList.tsx";
 
@@ -20,7 +19,6 @@ export interface HomeworkLineProps extends Lines.Shown {
   readonly headed: boolean;
   readonly onTick: (item: HomeworkItem.Item, from: From) => void;
   readonly onPass: (past: boolean) => void;
-  readonly onAllDone: (from: From) => void;
   /** Opens a homework's page, if there is one. */
   readonly onOpen?: ((id: string) => void) | undefined;
 }
@@ -34,7 +32,6 @@ export const HomeworkLine = memoByValue(function HomeworkLine({
   headed,
   onTick,
   onPass,
-  onAllDone,
   onOpen,
 }: HomeworkLineProps) {
   return (
@@ -68,9 +65,7 @@ export const HomeworkLine = memoByValue(function HomeworkLine({
             onOpen={onOpen}
           />
         ),
-        AllDone: ({ mine }) => (
-          <AllDone onArrive={mine && motion === "arrives" ? onAllDone : undefined} />
-        ),
+        AllDone: () => <AllDone />,
         NothingOpen: ({ ever }) => <NothingOpen ever={ever} />,
       })}
     </Fold>

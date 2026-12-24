@@ -27,7 +27,7 @@ export function HomeworkCard({
 }) {
   const { color } = Theme.useTheme();
 
-  const { lines, layer, onTick, onPass, onAllDone } = useHomeworkList({
+  const { lines, layer, onTick, onPass } = useHomeworkList({
     homework,
     today,
     scope: "open",
@@ -56,7 +56,6 @@ export function HomeworkCard({
           headed={false}
           onTick={onTick}
           onPass={onPass}
-          onAllDone={onAllDone}
         />
       ))}
       {layer}

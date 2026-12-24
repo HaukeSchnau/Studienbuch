@@ -74,6 +74,14 @@ describe("Lines", () => {
     expect(shown(Lines.settled(second, "open bio"))).toEqual(["-open math", "open german"]);
   });
 
+  it("forgets every homework once the notebook locks, and starts anew after", () => {
+    const locked = Lines.read(read(list("open", bio, math), done(bio), math), undefined, today);
+
+    expect(shown(locked)).toEqual([]);
+    expect(JSON.stringify(locked)).not.toContain("bio");
+    expect(shown(read(locked, math))).toEqual(["open math"]);
+  });
+
   it("drops a deleted homework at once", () => {
     expect(shown(read(list("open", bio, math), math))).toEqual(["open math"]);
   });

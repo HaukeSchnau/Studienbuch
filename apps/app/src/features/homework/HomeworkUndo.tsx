@@ -23,6 +23,13 @@ export function HomeworkUndo({ accountId }: { readonly accountId: string }) {
   const haptic = useHaptics();
   const undoable = useAtomValue(HomeworkState.undoable(accountId));
   const toggle = useAtomSet(HomeworkState.setDone(accountId));
+
+  // A locked notebook takes no change.
+  const readable = Option.exists(
+    useAtomValue(HomeworkState.screen(accountId)),
+    (screen) => screen.readable,
+  );
+
   // The Übersicht stays mounted under homework's page, and both offer it.
   const focused = useIsFocused();
 
@@ -32,7 +39,7 @@ export function HomeworkUndo({ accountId }: { readonly accountId: string }) {
       pointerEvents="box-none"
       style={[styles.place, { bottom: floatingBottom(insets.bottom) }]}
     >
-      {Option.isNone(undoable) || !focused ? null : (
+      {Option.isNone(undoable) || !focused || !readable ? null : (
         <Arrive key={undoable.value.id} duration={320}>
           <Press
             accessibilityRole="button"

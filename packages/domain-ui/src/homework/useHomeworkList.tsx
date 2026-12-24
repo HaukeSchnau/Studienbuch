@@ -1,4 +1,4 @@
-import { foldTime } from "@stu/ui/fold-time";
+import { Springs } from "@stu/ui/Springs";
 import { Sticker } from "@stu/ui/Sticker";
 import { Tokens } from "@stu/ui/Tokens";
 import { useConfetti } from "@stu/ui/useConfetti";
@@ -21,6 +21,8 @@ export interface HomeworkListInput {
   /** Marks a homework done, or opens it again. */
   readonly onToggle: (id: string, done: boolean) => void;
   readonly onFeel: Feel;
+  /** Whether the list's screen is the one in front, so nothing celebrates behind another. */
+  readonly visible?: boolean;
 }
 
 /** The view a moment is thrown from. */
@@ -33,12 +35,19 @@ export const lingers = { done: 1150, reopened: 200 } as const;
  * Homework's lines on the blue, with what happens when one is ticked: the haptic, the confetti, and
  * the line that stays a moment before it closes. Draw `layer` above the lines.
  */
-export function useHomeworkList({ homework, today, scope, onToggle, onFeel }: HomeworkListInput) {
+export function useHomeworkList({
+  homework,
+  today,
+  scope,
+  onToggle,
+  onFeel,
+  visible = true,
+}: HomeworkListInput) {
   const [state, setState] = useState(() => Lines.initial(scope));
   const { burst, layer } = useConfetti();
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
-  if (homework !== undefined && (state.homework !== homework || state.today !== today)) {
+  if (state.homework !== homework || (homework !== undefined && state.today !== today)) {
     setState(Lines.read(state, homework, today));
   }
 
@@ -96,19 +105,32 @@ export function useHomeworkList({ homework, today, scope, onToggle, onFeel }: Ho
     onToggle(item.id, !item.done);
   });
 
-  const onAllDone = useStableCallback((from: From) => {
+  const celebrate = useStableCallback(() => {
+    if (!visible) return;
+
     onFeel("firm");
-    burst(from, {
+    burst(undefined, {
       colors: [...paper, Sticker.color.blueLight, Sticker.color.coral],
       count: 70,
       power: 1.25,
     });
   });
 
+  const allDone = state.shown.some(
+    ({ line, motion }) => line._tag === "AllDone" && line.mine && motion === "arrives",
+  );
+
+  useEffect(() => {
+    if (allDone) celebrate();
+  }, [allDone, celebrate]);
+
   const onPass = useStableCallback((past: boolean) => onFeel(past ? "firm" : "tick"));
 
-  return { lines: state.shown, layer, onTick, onPass, onAllDone };
+  return { lines: state.shown, layer, onTick, onPass };
 }
+
+/** Milliseconds a line takes to close or open. */
+const foldTime = Springs.takes("rowClose");
 
 /** Milliseconds a line stays before it closes. */
 export const stays = (key: string, motion: Lines.Shown["motion"]) =>

@@ -77,21 +77,35 @@ it("a locked notebook shows no homework title, and its refusals return with the 
   assert.deepStrictEqual(unlocked.homework, held.homework);
 });
 
-it("a tick shows until the device has read a row of its own, whatever that row says", () => {
-  const [before] = held.homework;
-  assert.isDefined(before);
+it("a box shows what was last asked of it until that is written and read again", () => {
+  const [row] = held.homework;
+  assert.isDefined(row);
 
-  const changes = new Map([
-    [before.id, { toggle: { notebook, id: before.id, doneOn: dueOn }, before }],
-  ]);
+  // The device makes a new object of a row that changed.
+  const confirmed = { ...row, waiting: false };
+  const ticked = { ...row, doneOn: dueOn };
+  const reopened = { ...row };
 
-  const doneOn = (...homework: ReadonlyArray<HomeworkState.Stored>) =>
-    HomeworkState.withAsked(homework, changes).map((each) => each.doneOn);
+  const shows = (change: HomeworkState.Asked, read: HomeworkState.Stored) =>
+    HomeworkState.withAsked([read], new Map([[row.id, change]])).map((each) => each.doneOn)[0];
 
-  assert.deepStrictEqual(doneOn(before), [dueOn]);
-  // Read back with the write, or already with the undo that followed it.
-  assert.deepStrictEqual(doneOn({ ...before, doneOn: dueOn }), [dueOn]);
-  assert.deepStrictEqual(doneOn({ ...before }), [undefined]);
+  const toggle = (doneOn: CivilTime.PlainDate | undefined) => ({ notebook, id: row.id, doneOn });
+  const tick = HomeworkState.Asked.Writing({ toggle: toggle(dueOn) });
+
+  // The server confirms an earlier change while the tick is being written.
+  assert.deepStrictEqual([shows(tick, row), shows(tick, confirmed)], [dueOn, dueOn]);
+
+  // "Rückgängig" before the tick was read: the tick's read doesn't bring it back.
+  const undo = HomeworkState.Asked.Writing({ toggle: toggle(undefined) });
+  assert.deepStrictEqual([shows(undo, row), shows(undo, ticked)], [undefined, undefined]);
+
+  // Written, but not read since. From the next read on, the device's own row counts.
+  const written = HomeworkState.Asked.Written({ toggle: toggle(undefined), before: ticked });
+  assert.deepStrictEqual(
+    [shows(written, ticked), shows(written, reopened)],
+    [undefined, undefined],
+  );
+  assert.deepStrictEqual(shows(written, { ...ticked }), dueOn);
 });
 
 /** A store in memory whose writes to the new homework's draft fail, as a full disk would. */

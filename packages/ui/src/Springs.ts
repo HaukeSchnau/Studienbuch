@@ -65,22 +65,33 @@ const settled = 0.001;
 /** One stop of the easing per frame at 60 Hz. */
 const frame = 1 / 60;
 
+/** How many frames a spring takes to settle, from `speed` in ways to go per second. */
+function framesOf(spring: Spring, speed: number) {
+  const { decay, swing } = rates(spring);
+  const reach = Math.hypot(1, (decay - speed) / swing);
+
+  return Math.ceil(Math.log(reach / settled) / decay / frame);
+}
+
+const millis = (frames: number) => Math.round(frames * frame * 1000);
+
+/** Milliseconds a spring takes from rest, for what has to wait until it has settled. */
+export const takes = (name: SpringName) => millis(framesOf(springs[name], 0));
+
 /**
  * A spring as a CSS transition: `transition-duration` and `transition-timing-function`. `speed` is
  * the finger's at release, in ways to go per second.
  */
 export function css(name: SpringName, speed = 0) {
   const spring = springs[name];
-  const { decay, swing } = rates(spring);
-  const reach = Math.hypot(1, (decay - speed) / swing);
-  const frames = Math.ceil(Math.log(reach / settled) / decay / frame);
+  const frames = framesOf(spring, speed);
 
   const stops = Array.from({ length: frames }, (_, index) =>
     position(spring, index * frame, speed).toFixed(3),
   );
 
   return {
-    transitionDuration: `${String(Math.round(frames * frame * 1000))}ms`,
+    transitionDuration: `${String(millis(frames))}ms`,
     transitionTimingFunction: `linear(${stops.join(",")},1)`,
   };
 }

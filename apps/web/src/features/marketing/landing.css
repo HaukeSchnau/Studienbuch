@@ -841,6 +841,11 @@
   }
 }
 
+/* The page's blue ring would vanish on homework's blue. */
+.feature-offline-preview :focus-visible {
+  outline-color: #ffffff;
+}
+
 /* The sync status line on homework's blue, which only white reads on. */
 .signal {
   display: inline-flex;

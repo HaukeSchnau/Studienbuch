@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { HomeworkPanel } from "@stu/domain-ui/homework/HomeworkPanel";
 import * as Option from "effect/Option";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import type { StyleProp, ViewStyle } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
@@ -19,6 +19,8 @@ export function HomeworkOverview({
 }) {
   const router = useRouter();
   const haptic = useHaptics();
+  // It stays mounted under the screens it opens.
+  const visible = useIsFocused();
   const status = useAtomValue(HomeworkState.screen(accountId));
   const onToggle = useToggle(accountId);
 
@@ -37,6 +39,7 @@ export function HomeworkOverview({
       locked={locked}
       onToggle={onToggle}
       onFeel={haptic}
+      visible={visible}
       onOpen={(id) => router.push(HomeworkRoutes.detail(id))}
       onAll={() => router.push(HomeworkRoutes.list)}
       onAdd={readable ? () => router.push(HomeworkRoutes.add) : undefined}

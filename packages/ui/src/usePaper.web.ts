@@ -5,8 +5,11 @@ import { at, lasts } from "./confetti.ts";
 import type { Burst, ConfettiProps } from "./Confetti.tsx";
 import { useStableCallback } from "./useStableCallback.ts";
 
-/** Paints the throws on the canvas the ref is given to, one frame after another, until all landed. */
-export function usePaper({ bursts, onLanded }: ConfettiProps) {
+/**
+ * Paints the throws on `canvas`, one frame after another, until all landed. Their places are in
+ * `air`, which the canvas follows as the page scrolls.
+ */
+export function usePaper({ air, bursts, onLanded }: ConfettiProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const left = useRef(new Map<number, number>());
 
@@ -21,6 +24,14 @@ export function usePaper({ bursts, onLanded }: ConfettiProps) {
     element.width = innerWidth * devicePixelRatio;
     element.height = innerHeight * devicePixelRatio;
     context.scale(devicePixelRatio, devicePixelRatio);
+
+    const over: unknown = air.current;
+
+    if (over instanceof HTMLElement) {
+      const { left: x, top: y } = over.getBoundingClientRect();
+
+      context.translate(x, y);
+    }
 
     for (const burst of bursts) {
       const start = left.current.get(burst.id) ?? now;

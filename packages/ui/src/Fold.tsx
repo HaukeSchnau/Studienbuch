@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import Animated from "react-native-reanimated";
 
 import { useFold } from "./useFold.ts";
@@ -16,16 +16,14 @@ export interface FoldProps {
 
 /**
  * A row that gives up its height, such as a homework that is done, so the rows below move up. Take
- * the row out of its list after `foldTime`. With reduced motion it is simply gone, or there.
+ * the row out of its list after `Springs.takes("rowClose")`. With reduced motion it is simply gone, or there.
  */
 export function Fold({ open, arrives = false, closesAfter = 0, children }: FoldProps) {
   const { style, onLayout } = useFold(open, arrives, closesAfter);
 
   return (
-    <Animated.View style={[styles.fold, style]}>
+    <Animated.View style={style}>
       <View onLayout={onLayout}>{children}</View>
     </Animated.View>
   );
 }
-
-const styles = StyleSheet.create({ fold: { overflow: "hidden" } });

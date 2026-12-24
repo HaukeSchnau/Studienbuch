@@ -55,12 +55,18 @@ export const initial = (scope: Scope): State => ({
   today: undefined,
 });
 
-/** The homework as it is now, for the first time or after a change. */
+/**
+ * The homework as it is now, for the first time or after a change. `undefined` forgets all of it, as
+ * when the notebook locks.
+ */
 export const read = (
   state: State,
-  homework: ReadonlyArray<HomeworkItem.Source>,
+  homework: ReadonlyArray<HomeworkItem.Source> | undefined,
   today: CivilTime.PlainDate,
-): State => lay({ ...state, homework, today }, state.homework === undefined);
+): State =>
+  homework === undefined
+    ? initial(state.scope)
+    : lay({ ...state, homework, today }, state.homework === undefined);
 
 /** The line of `key` has finished arriving or leaving. */
 export const settled = (state: State, key: string): State =>
