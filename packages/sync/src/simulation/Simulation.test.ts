@@ -538,6 +538,22 @@ const cases = {
       "settled b idle",
     ],
   },
+  // The log forgets b's pin, b rejoins, and a restore of the server brings the pin's entry back. b
+  // sealed it long before, and what b writes from now on still waits for the review.
+  "an entry a restore brings back wasn't sealed while the device waits for the review": {
+    seed: 1,
+    steps: [
+      Simulation.Pin.make({ device: "b", course: "course-bio" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Forget.make({}),
+      Simulation.Rejoin.make({ device: "b" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Pin.make({ device: "b", course: "course-de" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+    reaches: ['7 {"_tag":"Sync","device":"b"} busy', "settled b idle"],
+  },
   // a renews, then its backup from before comes back: the keychain keeps the new root key, but the
   // database the generation before. a counts as holding the newest key only once it unlocks again.
   "a phone restored from before its own renewal unlocks again": {
