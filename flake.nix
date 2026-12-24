@@ -2,7 +2,7 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     projects-sdk = {
-      url = "github:HaukeSchnau/projects-sdk/v0.8.0";
+      url = "github:HaukeSchnau/projects-sdk/v0.10.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -63,13 +63,6 @@
           }
           // import ./nix/shell-env.nix { inherit pkgs; }
         );
-        # import-eval fetches the private corpus with git over SSH, which srv-2's system profile lacks.
-        corpus = pkgs.mkShellNoCC {
-          packages = builtins.attrValues (toolchain pkgs) ++ [
-            pkgs.git
-            pkgs.openssh
-          ];
-        };
       });
     };
 }

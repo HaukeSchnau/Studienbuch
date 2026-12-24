@@ -1,7 +1,7 @@
 // `vp run import:eval`: measures an import on a corpus and prints the headline numbers
 // (m2-import-corpus.md, section 6, "The command and the report").
-import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
-import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as BunRuntime from "@effect/platform-bun/BunRuntime";
+import * as BunServices from "@effect/platform-bun/BunServices";
 import { CivilTime } from "@stu/core";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
@@ -13,7 +13,6 @@ import * as Path from "effect/Path";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import { Corpus } from "../corpus/Corpus.ts";
-import { Pin } from "../corpus/Pin.ts";
 import { Sanitized } from "../corpus/Sanitized.ts";
 import { NaiveImport } from "../NaiveImport.ts";
 import { IgsLilienthal } from "../profiles/IgsLilienthal.ts";
@@ -63,7 +62,6 @@ const sanitized = Sanitized.only(
     "ImportEval.BadWeeks",
     "ImportEval.Refused",
     "ImportEval.Differs",
-    "Pin.NotFetched",
     "Evaluator.NothingMeasured",
   ]),
 );
@@ -123,9 +121,7 @@ const evaluate = Effect.fn("ImportEval.evaluate")(function* (flags: {
             profile: SyntheticSchool.profile(corpus),
           }))
         : {
-            corpus: yield* Corpus.read(
-              flags.corpus === "pinned" ? yield* Pin.cached : flags.corpus,
-            ),
+            corpus: yield* Corpus.read(flags.corpus),
             // Every captured corpus is of the one school so far.
             profile: IgsLilienthal.profile,
           };
@@ -219,9 +215,7 @@ const command = Command.make(
   "import-eval",
   {
     corpus: Flag.String("corpus").pipe(
-      Flag.withDescription(
-        "`tiny` or `synthetic` for an invented school, `pinned` for the fetched pin.json, or a corpus directory",
-      ),
+      Flag.withDescription("`tiny` or `synthetic` for an invented school, or a corpus directory"),
       Flag.withDefault("tiny"),
     ),
     import: Flag.String("import").pipe(
@@ -258,7 +252,4 @@ const command = Command.make(
   evaluate,
 ).pipe(Command.withDescription("Measures an import against a corpus's truth"));
 
-Command.run(command, { version: "0" }).pipe(
-  Effect.provide(NodeServices.layer),
-  NodeRuntime.runMain,
-);
+Command.run(command, { version: "0" }).pipe(Effect.provide(BunServices.layer), BunRuntime.runMain);

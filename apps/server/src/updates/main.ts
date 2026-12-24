@@ -1,8 +1,8 @@
-// `node src/updates/main.ts sign`: main's `sign-updates` step in .calder/ci.ts, which signs the
+// `bun src/updates/main.ts sign`: main's `sign-updates` step in .calder/ci.ts, which signs the
 // native export for beta's release (ADR 0041). The key comes from `UPDATES_SIGNING_KEY`, or the file
 // `UPDATES_SIGNING_KEY_FILE` names.
-import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
-import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as BunRuntime from "@effect/platform-bun/BunRuntime";
+import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 import * as Config from "effect/Config";
@@ -62,6 +62,6 @@ const command = Command.make("updates").pipe(
 );
 
 Command.run(command, { version: "0" }).pipe(
-  Effect.provide(SecretFiles.layer.pipe(Layer.provideMerge(NodeServices.layer))),
-  NodeRuntime.runMain,
+  Effect.provide(SecretFiles.layer.pipe(Layer.provideMerge(BunServices.layer))),
+  BunRuntime.runMain,
 );
