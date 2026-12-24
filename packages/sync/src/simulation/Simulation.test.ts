@@ -540,6 +540,26 @@ const cases = {
       "settled b idle",
     ],
   },
+  // As above, but the server is restored again once a renewed: a sends all three renewals again, and
+  // its own opens epoch 1. b still holds epoch 2, so a renewal stays due.
+  "a renewal stays due after a second restore": {
+    seed: 1,
+    steps: [
+      Simulation.Pin.make({ device: "b", course: "course-bio" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Renew.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Renew.make({ device: "b" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Pin.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Reconcile.make({ device: "b" }),
+      Simulation.Reconcile.make({ device: "a" }),
+      Simulation.ServerRestore.make({}),
+    ],
+    reaches: ["settled b idle"],
+  },
   // b renews, and a restore of the server takes the renewal back. a renews on the restored chain,
   // which opens epoch 1 again with another key. b still holds its own epoch-1 key, whose box the
   // server no longer lists, and must not seal its pin under it: a could never open the pin.

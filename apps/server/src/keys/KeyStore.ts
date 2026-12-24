@@ -522,15 +522,35 @@ const listed = Effect.fn("KeyStore.listed")(function* (account: string) {
 });
 
 /**
+ * Whether a sealed space of the account is below an epoch a renewal the server keeps opened there,
+ * as when a restore took back the space's epochs and a device opened it again before the renewals
+ * were sent again. A device that holds the newer epoch seals nothing there until it is reached.
+ */
+const belowKept = Effect.fn("KeyStore.belowKept")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql`
+    select 1 from key_operation o
+    cross join lateral jsonb_array_elements(o.kept -> 'rotation' -> 'boxes') as box
+    join space s on s.id = box ->> 'space'
+    join space_member m on m.space_id = s.id and m.account_id = o.account_id
+    where o.account_id = ${account} and s.key_epoch < (box ->> 'keyEpoch')::int
+    limit 1
+  `;
+
+  return row !== undefined;
+});
+
+/**
  * Whether a removal, or another change that ended sessions or retired a card, made the account's
- * root key due for renewal. Until a device renews it, the account's sealed writes wait
- * (`Ports.AccountKeys.renewing`).
+ * root key due for renewal, or a space is still `belowKept`, which each renewal brings one epoch
+ * closer. Until then the account's sealed writes wait (`Ports.AccountKeys.renewing`).
  */
 export const renewalDue = Effect.fn("KeyStore.renewalDue")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
   const [due] = yield* sql`select 1 from key_renewal where account_id = ${account}`;
 
-  return due !== undefined;
+  return due !== undefined || (yield* belowKept(account));
 });
 
 /**
@@ -1207,25 +1227,6 @@ const listsBasis = Effect.fn("KeyStore.listsBasis")(function* (
 });
 
 /**
- * Whether a sealed space's epoch is below one a renewal the server keeps opened there, as when a
- * restore took back the space's epochs and a device opened it again before the renewals were sent
- * again. A device that holds the newer epoch seals nothing there until the space reaches it.
- */
-const belowKept = Effect.fn("KeyStore.belowKept")(function* (account: string) {
-  const sql = yield* SqlClient.SqlClient;
-
-  const [row] = yield* sql`
-    select 1 from key_operation o
-    cross join lateral jsonb_array_elements(o.kept -> 'rotation' -> 'boxes') as box
-    join space s on s.id = box ->> 'space'
-    where o.account_id = ${account} and s.key_epoch < (box ->> 'keyEpoch')::int
-    limit 1
-  `;
-
-  return row !== undefined;
-});
-
-/**
  * Renews the root key once a removal made that due, in the caller's transaction after it holds the
  * account for update, locking the sealed spaces before the newest key as a `Seal` does. Keeps the
  * listed wrappers the newest generation endorses and the staged cards sealed to, deletes the rest
@@ -1377,9 +1378,6 @@ export const renew = Effect.fn("KeyStore.renew")(function* (
     values (${account}, ${record.generation}, ${yield* keptText(taken)})
     on conflict (account_id, generation) do update set kept = excluded.kept, created_at = now()
   `;
-
-  // The next renewal is due at once, and opens one more epoch.
-  if (yield* belowKept(account)) yield* removed(account);
 
   return taken;
 });

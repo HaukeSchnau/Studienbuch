@@ -844,7 +844,7 @@ export const make = Effect.gen(function* () {
     return true;
   });
 
-  /** Whether a space's epoch is below one a renewal the server keeps opened (`KeyStore.belowKept`). */
+  /** Whether a space is below an epoch a renewal the server keeps opened (`KeyStore.belowKept`). */
   const belowKept = Effect.fnUntraced(
     function* (account: Account) {
       const sql = yield* SqlClient.SqlClient;
@@ -852,7 +852,8 @@ export const make = Effect.gen(function* () {
       for (const { kept } of operations.get(account) ?? []) {
         for (const box of (yield* decodeKept(kept.operation)).boxes) {
           const below = yield* sql`
-            select 1 from space where id = ${box.space} and key_epoch < ${box.keyEpoch}
+            select 1 from space s join space_member m on m.space_id = s.id
+            where s.id = ${box.space} and m.account_id = ${account} and s.key_epoch < ${box.keyEpoch}
           `;
 
           if (below.length > 0) return true;
@@ -1085,8 +1086,8 @@ export const make = Effect.gen(function* () {
     /**
      * Takes renewals a device sends again, oldest first, as `Keys.resend` does (M5.35), up to the
      * first it doesn't, and answers how each went. A box opens its space's next epoch where the
-     * server lists its basis, or its own where the space has none. A sealed space left without one
-     * makes a renewal due.
+     * server lists its basis, or its own where the space has none. A sealed space left without one,
+     * or `belowKept`, makes a renewal due.
      */
     resend: Effect.fn("World.resend")(function* (
       account: Account,
@@ -1154,10 +1155,10 @@ export const make = Effect.gen(function* () {
         keys.set(account, recordKeys);
         yield* keep(account, operation);
 
-        if (left > 0) due.add(account);
+        if (left > 0 || (yield* belowKept(account))) due.add(account);
         else due.delete(account);
 
-        answers.push(left > 0 ? "taken, a renewal is due" : "taken");
+        answers.push(due.has(account) ? "taken, a renewal is due" : "taken");
       }
 
       return answers;

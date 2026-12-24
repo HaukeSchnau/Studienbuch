@@ -1269,15 +1269,33 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
       // The device that renewed holds epoch 2 and seals nothing below it.
       it.effect.each([
         // Nobody wrote since, so the boxes sent again open the epochs they are for.
-        { account: "kim", fill: 60, meanwhile: "nothing", epoch: 2, renewals: [] },
+        { account: "kim", fill: 60, meanwhile: "nothing", between: 0, epoch: 2, renewals: [] },
         // Another device opened epoch 0 with a new key, so no box fits, and each renewal opens one
         // more epoch until the notebook reaches the one the device holds.
-        { account: "lou", fill: 65, meanwhile: "opened", epoch: 0, renewals: [1, 2] },
+        { account: "lou", fill: 65, meanwhile: "opened", between: 0, epoch: 0, renewals: [1, 2] },
+        // As above, but the server is restored again after one or both of those renewals, which are sent
+        // again too. The first opens epoch 1 and ended every session the due renewal names.
+        {
+          account: "nia",
+          fill: 75,
+          meanwhile: "opened, restored after a renewal",
+          between: 1,
+          epoch: 1,
+          renewals: [2],
+        },
+        {
+          account: "ole",
+          fill: 80,
+          meanwhile: "opened, restored after both",
+          between: 2,
+          epoch: 2,
+          renewals: [],
+        },
         // The notebook went with its school.
-        { account: "max", fill: 70, meanwhile: "gone", epoch: undefined, renewals: [] },
+        { account: "max", fill: 70, meanwhile: "gone", between: 0, epoch: undefined, renewals: [] },
       ])(
         "renewals sent again after a restore to before the first entry, meanwhile $meanwhile",
-        ({ account, fill, meanwhile, epoch, renewals }) =>
+        ({ account, fill, meanwhile, between, epoch, renewals }) =>
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
             yield* KeyStore.restoreStarted;
@@ -1301,10 +1319,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
             });
 
             const before = yield* sealedNotebook(account, first.keys, first.record);
-            yield* KeyStore.removed(account);
+            yield* KeyStore.removed(account, [`${account}-phone`]);
             const one = yield* renewing(before);
-            yield* KeyStore.removed(account);
+            yield* KeyStore.removed(account, [`${account}-tablet`]);
             const two = yield* renewing(before);
+            const sent = [one, two];
             yield* KeyStoreTesting.restore;
 
             if (meanwhile === "nothing") {
@@ -1313,11 +1332,19 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
                 insert into space_member (space_id, account_id, role)
                 values (${before.space}, ${account}, 'owner')
               `;
-            } else if (meanwhile === "opened") {
+            } else if (meanwhile !== "gone") {
               yield* sealedNotebook(account, first.keys, first.record);
             }
 
-            const { resent } = yield* WaysIn.resend(account, first.browser, [one, two]);
+            if (between > 0) {
+              yield* KeyStoreTesting.backup;
+              yield* WaysIn.resend(account, first.browser, sent);
+
+              for (let made = 0; made < between; made++) sent.push(yield* renewing(before));
+              yield* KeyStoreTesting.restore;
+            }
+
+            const { resent } = yield* WaysIn.resend(account, first.browser, sent);
             const reached = yield* keyEpoch(before.space);
             const opened: Array<number | undefined> = [];
 
@@ -1327,7 +1354,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
             }
 
             expect({ outcomes: resent.outcomes, epoch: reached, renewals: opened }).toEqual({
-              outcomes: ["applied", "applied"],
+              outcomes: sent.map(() => "applied"),
               epoch,
               renewals,
             });
