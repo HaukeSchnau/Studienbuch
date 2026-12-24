@@ -1,5 +1,6 @@
 import { playwright } from "vite-plus/test/browser-playwright";
 import { defineConfig, type Plugin } from "vite-plus";
+import type { BrowserCommand } from "vite-plus/test/node";
 
 // Logic tests run in Node. Code that needs a browser's own APIs (IndexedDB, WebCrypto keys, OPFS)
 // or renders components runs as `*.browser.test.ts(x)` through Playwright, with the browsers from
@@ -13,6 +14,10 @@ const ownTypeScript = /^\.{1,2}\/.*\.tsx?$/u;
 
 const webAlias = { "react-native": "react-native-web" };
 const webExtensions = [".web.ts", ".web.tsx", ".web.js", ".ts", ".tsx", ".mjs", ".js", ".json"];
+
+/** `reduceMotion` in src/infra/testing asks for it: only Playwright can set a page's media features. */
+const emulateReducedMotion: BrowserCommand<[reduce: boolean]> = ({ page }, reduce) =>
+  page.emulateMedia({ reducedMotion: reduce ? "reduce" : "no-preference" });
 
 const metroForTheWeb: Plugin = {
   name: "studienbuch:metro-for-the-web",
@@ -121,6 +126,7 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
+            commands: { emulateReducedMotion },
             provider: playwright(),
             // CI (Calder sets `CI=true`) runs them in Chromium and Firefox, other machines in Chromium
             // only: each browser adds workers, and agents share a host. `CI=true` adds Firefox locally.

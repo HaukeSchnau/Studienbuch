@@ -2,6 +2,8 @@
 import { useEffect, useRef, type ComponentRef } from "react";
 import type { View } from "react-native";
 
+import { focusInView } from "./focus-in-view.web.ts";
+
 /**
  * useFocusWhenLost.ts on the web. A submit blurs its field, and a button that turns busy drops the
  * focus to the page, so the view takes it when it mounts, and Tab goes on from there. Focus that
@@ -14,7 +16,7 @@ export function useFocusWhenLost() {
     const element: unknown = ref.current;
     const lost = document.activeElement === null || document.activeElement === document.body;
 
-    if (lost && element instanceof HTMLElement) element.focus({ preventScroll: true });
+    if (lost && element instanceof HTMLElement) focusInView(element);
   }, []);
 
   return ref;
