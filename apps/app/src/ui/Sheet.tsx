@@ -4,8 +4,11 @@ import type { ReactNode } from "react";
 import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { SheetRoom } from "./navigation/SheetRoom.ts";
 import { Grabber, SheetBody } from "./SheetBody.tsx";
 import { useKeyboardHeight } from "./useKeyboardHeight.ts";
+import { useMeasured } from "./useMeasured.ts";
+import { useSteadyHeight } from "./useSteadyHeight.ts";
 import { useWhen } from "./useWhen.ts";
 
 export interface SheetProps {
@@ -39,35 +42,45 @@ export function Sheet({ footer, children, ...sheet }: SheetProps) {
 
 const android = Platform.OS === "android";
 
+const top = Tokens.space.xl;
+
 function Fitted({ footer, closing = false, onClose, children }: SheetProps) {
   const { color } = Theme.useTheme();
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardHeight();
-  const { height } = useWindowDimensions();
+  const { height: window } = useWindowDimensions();
+  const room = SheetRoom.useHeight() ?? window - Tokens.space.sm;
+  const [content, onContent] = useMeasured();
+  const [foot, onFooter] = useMeasured();
+  const most = room - insets.top;
+
+  // Above the keyboard, whose height on Android leaves out the navigation bar below it.
+  const above = window - keyboard - (android ? insets.bottom : 0) - insets.top;
+  const measured = content !== undefined && foot !== undefined;
+  const natural = measured ? Math.min(most, top + content + foot) : 0;
+  const steady = useSteadyHeight(natural, keyboard);
 
   useWhen(closing, onClose);
 
-  // Android's keyboard height leaves out the navigation bar, and the system lifts the sheet by both
-  // less the bar, for a sheet that ends in as much empty room.
-  const bar = android || keyboard === 0 ? insets.bottom : 0;
-  const covered = keyboard === 0 ? 0 : keyboard + bar;
-
   return (
-    // The system lifts the sheet by the keyboard's height, so what is left above it is its most.
-    <View
-      style={{
-        backgroundColor: color.sheet,
-        maxHeight: height - insets.top - Tokens.space.sm - covered,
-      }}
-    >
-      {/* On iOS the system sheet takes a scroll view that comes first over its whole height, footer and
-          all. Something else has to stand before it. */}
-      <View collapsable={false} style={styles.top}>
-        {android ? <Grabber /> : null}
+    // The system lifts the sheet for the keyboard by what the screen has left above it. So its height
+    // stays as it is, its inside makes do with what then shows, and the rest lies behind the keyboard.
+    <View style={[{ backgroundColor: color.sheet }, steady > 0 ? { height: steady } : null]}>
+      <View style={{ maxHeight: keyboard === 0 ? most : Math.min(most, above) }}>
+        {/* On iOS the system sheet takes a scroll view that comes first over its whole height, footer
+            and all. Something else has to stand before it. */}
+        <View collapsable={false} style={styles.top}>
+          {android ? <Grabber /> : null}
+        </View>
+        <SheetBody
+          footer={footer}
+          below={Tokens.space.lg + (android ? 0 : insets.bottom)}
+          onContent={onContent}
+          onFooter={onFooter}
+        >
+          {children}
+        </SheetBody>
       </View>
-      <SheetBody footer={footer} below={bar + (keyboard === 0 ? Tokens.space.lg : Tokens.space.md)}>
-        {children}
-      </SheetBody>
     </View>
   );
 }
@@ -91,6 +104,8 @@ function Full({ children }: { readonly children: ReactNode }) {
       // top, not the screen's, so the keyboard's height is added as room below the content instead.
       automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"
+      // Off by default on Android, where a drag on scrolled content would then pull the sheet away.
+      nestedScrollEnabled
     >
       {children}
     </ScrollView>
@@ -98,7 +113,7 @@ function Full({ children }: { readonly children: ReactNode }) {
 }
 
 const styles = StyleSheet.create({
-  top: { height: Tokens.space.xl },
+  top: { height: top },
   content: {
     paddingTop: Tokens.space.xxl,
     paddingHorizontal: Tokens.layout.cardPadding + Tokens.space.sm,

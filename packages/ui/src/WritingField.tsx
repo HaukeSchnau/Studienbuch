@@ -28,7 +28,18 @@ export function WritingField({ label, large = false, counter, ref, ...input }: W
   const focus = useFocused(input);
 
   return (
-    <View>
+    // The frame wears the fill and the ring: on Android a text field loses its padding once its own
+    // background changes.
+    <View
+      style={[
+        styles.frame,
+        {
+          backgroundColor: color.sheetField,
+          boxShadow: focus.focused ? `0 0 0 3px ${color.fieldRing}` : "none",
+        },
+        focus.focused ? focusOutline : null,
+      ]}
+    >
       <TextInput
         ref={ref}
         multiline
@@ -43,12 +54,7 @@ export function WritingField({ label, large = false, counter, ref, ...input }: W
           styles.field,
           large ? styles.large : styles.body,
           counter === undefined ? null : styles.counted,
-          {
-            backgroundColor: color.sheetField,
-            color: color.ink,
-            boxShadow: focus.focused ? `0 0 0 3px ${color.fieldRing}` : "none",
-          },
-          focus.focused ? focusOutline : null,
+          { color: color.ink },
         ]}
       />
       {counter === undefined ? null : (
@@ -61,11 +67,11 @@ export function WritingField({ label, large = false, counter, ref, ...input }: W
 }
 
 const styles = StyleSheet.create({
+  frame: { borderRadius: 18 },
   field: {
-    // The ring shows the focus, so the browser's own would only cover it.
+    // The frame shows the focus, so the browser's own ring would only cover it.
     outlineStyle: "solid",
     outlineWidth: 0,
-    borderRadius: 18,
     paddingHorizontal: Tokens.space.lg,
     paddingTop: Tokens.space.md,
     paddingBottom: Tokens.space.md,

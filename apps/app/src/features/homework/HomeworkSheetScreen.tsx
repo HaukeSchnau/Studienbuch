@@ -1,6 +1,11 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { CivilTime, Notebook } from "@stu/core";
-import { HomeworkForm, NoCourses, OpeningForm } from "@stu/domain-ui/homework/HomeworkForm";
+import {
+  type Change,
+  HomeworkDue,
+  HomeworkForm,
+  NoCourses,
+} from "@stu/domain-ui/homework/HomeworkForm";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { useHomeworkForm } from "@stu/domain-ui/homework/useHomeworkForm";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
@@ -20,6 +25,7 @@ import { StyleSheet, View } from "react-native";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
+import { useRoomToPin } from "../../ui/useRoomToPin.ts";
 import { useWhen } from "../../ui/useWhen.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { HomeworkInput } from "./HomeworkInput.ts";
@@ -100,13 +106,9 @@ function AccountSheet({
     return wayOut(<Notice title={HomeworkItem.locked.title} text={HomeworkItem.locked.text} />);
   }
 
-  if (Option.isSome(reading) && (Option.isNone(offered) || AsyncResult.isInitial(draft))) {
-    return (
-      <Sheet label={label} onClose={close} footer={<View style={styles.button} />}>
-        <OpeningForm heading={heading} />
-      </Sheet>
-    );
-  }
+  // Nothing for the moment until the draft is read, so the sheet opens at its full height.
+  if (Option.isSome(reading) && (Option.isNone(offered) || AsyncResult.isInitial(draft)))
+    return null;
 
   // Until the notebook is read, a way out only: an empty sheet would trap the focus on nothing.
   if (
@@ -187,6 +189,7 @@ function Entry({
   const save = useAtomSet(HomeworkState.save(accountId), { mode: "promiseExit" });
   const discard = useAtomSet(HomeworkState.discard(accountId));
   const { touched, closing, send, close } = useEntered(draft);
+  const pinned = useRoomToPin();
   const isNew = current === undefined;
   const values = HomeworkInput.values(current, touched, offer);
   const context = { today, offered: offer.courses.map((choice) => choice.id), current };
@@ -274,19 +277,38 @@ function Entry({
     );
   }
 
+  const onChange = (changes: Change) =>
+    change(HomeworkInput.touch(touched, changes, values, isNew));
+
+  const due = (
+    <HomeworkDue
+      values={values}
+      onChange={onChange}
+      next={next}
+      onNext={() => change(HomeworkInput.dueNext(touched, next, isNew))}
+      today={today}
+      problem={Option.getOrElse(problem, () => missing)}
+      form={form}
+      onFeel={haptic}
+    />
+  );
+
   return (
     <Sheet
       label={label}
       onClose={onClosed}
       closing={closing}
       footer={
-        <Button
-          block
-          large
-          label={isNew ? "Eintragen" : "Speichern"}
-          disabled={stale !== undefined}
-          onPress={press}
-        />
+        <>
+          {pinned ? due : null}
+          <Button
+            block
+            large
+            label={isNew ? "Eintragen" : "Speichern"}
+            disabled={stale !== undefined}
+            onPress={press}
+          />
+        </>
       }
     >
       <HomeworkForm
@@ -299,16 +321,15 @@ function Entry({
               : undefined
         }
         values={values}
-        onChange={(changes) => change(HomeworkInput.touch(touched, changes, values, isNew))}
+        onChange={onChange}
         choices={offer.courses}
-        next={next}
-        onNext={() => change(HomeworkInput.dueNext(touched, next, isNew))}
         days={HomeworkInput.dueDays(today, current)}
         today={today}
-        problem={Option.getOrElse(problem, () => missing)}
         form={form}
         onFeel={haptic}
-      />
+      >
+        {pinned ? null : due}
+      </HomeworkForm>
     </Sheet>
   );
 }
@@ -327,7 +348,5 @@ function Notice({ title, text }: { readonly title: string; readonly text: string
 }
 
 const styles = StyleSheet.create({
-  // As tall as `Button`'s `large`, which takes its place.
-  button: { height: 54 },
   notice: { gap: Tokens.space.md, paddingTop: Tokens.space.sm },
 });

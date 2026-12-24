@@ -7,12 +7,13 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import { WritingField } from "@stu/ui/WritingField";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import type { Pickable } from "../calendar/Pickable.ts";
 import { FormProblem } from "../refusal/FormProblem.tsx";
 import type { SubjectMark } from "../subject/SubjectMark.ts";
-import { DueChoice, type DueChoiceProps } from "./DueChoice.tsx";
+import { DueCalendar, DueChoice, type DueChoiceProps } from "./DueChoice.tsx";
 import { SubjectRail } from "./SubjectRail.tsx";
 import type { useHomeworkForm } from "./useHomeworkForm.ts";
 import type { Feel } from "./useHomeworkList.tsx";
@@ -51,18 +52,13 @@ export interface HomeworkFormProps {
   /** The fields the student just changed. */
   readonly onChange: (changes: Change) => void;
   readonly choices: ReadonlyArray<CourseChoice>;
-  /** The chosen course's next lesson, `"any"` before one is chosen (`DueChoice`). */
-  readonly next: DueChoiceProps["next"];
-  /** "Nächste Stunde" was picked. */
-  readonly onNext: () => void;
   /** The due dates the calendar offers. */
   readonly days: Pickable.Days;
   readonly today: CivilTime.PlainDate;
-  /** Why the homework can't be saved, or wasn't, as a sentence. */
-  readonly problem?: string | undefined;
   /** `useHomeworkForm`'s, whose button stands below the form. */
   readonly form: ReturnType<typeof useHomeworkForm>["form"];
   readonly onFeel: Feel;
+  readonly children?: ReactNode;
 }
 
 /**
@@ -75,13 +71,11 @@ export function HomeworkForm({
   values,
   onChange,
   choices,
-  next,
-  onNext,
   days,
   today,
-  problem,
   form,
   onFeel,
+  children,
 }: HomeworkFormProps) {
   const { color } = Theme.useTheme();
   const title = useFocusOnMount();
@@ -158,36 +152,61 @@ export function HomeworkForm({
           </Press>
         </View>
       )}
-      <Shake times={form.shakes.due}>
-        <DueChoice
+      {form.calendar.open ? (
+        <DueCalendar
           value={values.dueOn}
-          next={next}
-          onNext={pick(onNext)}
           onChange={(dueOn) => pick(() => onChange({ dueOn }))()}
           days={days}
           today={today}
+          calendar={form.calendar}
         />
-      </Shake>
-      {problem === undefined ? null : (
-        <View style={styles.problem}>
-          <FormProblem problem={problem} />
-        </View>
-      )}
+      ) : null}
+      {children}
     </View>
   );
 }
 
-/** The sheet for the moment until the student's draft is read, as tall as it will be. */
-export function OpeningForm({ heading }: { readonly heading: string }) {
+/**
+ * When the homework is due and why it can't be saved, for the sheet's foot: right above the button, so
+ * both stay in view while the student types. At large text they'd fill the screen there, and are the
+ * form's last `children` instead.
+ */
+export function HomeworkDue({
+  values,
+  onChange,
+  next,
+  onNext,
+  today,
+  problem,
+  form,
+  onFeel,
+}: Pick<HomeworkFormProps, "values" | "onChange" | "today" | "form" | "onFeel"> & {
+  /** The chosen course's next lesson, `"any"` before one is chosen (`DueChoice`). */
+  readonly next: DueChoiceProps["next"];
+  /** "Nächste Stunde" was picked. */
+  readonly onNext: () => void;
+  /** Why the homework can't be saved, or wasn't, as a sentence. */
+  readonly problem?: string | undefined;
+}) {
   return (
-    <View style={styles.opening}>
-      <View style={styles.head}>
-        <View tabIndex={-1} style={styles.heading}>
-          <Text variant="dates" accessibilityRole="header">
-            {heading}
-          </Text>
-        </View>
-      </View>
+    <View style={styles.due}>
+      <Shake times={form.shakes.due}>
+        <DueChoice
+          value={values.dueOn}
+          next={next}
+          onNext={() => {
+            onFeel("tick");
+            onNext();
+          }}
+          onChange={(dueOn) => {
+            onFeel("tick");
+            onChange({ dueOn });
+          }}
+          today={today}
+          calendar={form.calendar}
+        />
+      </Shake>
+      {problem === undefined ? null : <FormProblem problem={problem} />}
     </View>
   );
 }
@@ -221,8 +240,6 @@ const styles = StyleSheet.create({
     minHeight: Tokens.layout.minTarget,
   },
   heading: { flexShrink: 1, borderRadius: Tokens.radius.cell },
-  // The heading, the stickers, the line, "Mehr dazu" and the date.
-  opening: { height: 320 },
   none: { gap: Tokens.space.md, paddingTop: Tokens.space.sm },
   // Its text stands on the margin, its target reaches past it.
   leave: {
@@ -247,5 +264,5 @@ const styles = StyleSheet.create({
     cursor: "pointer",
   },
   description: { marginVertical: Tokens.space.md },
-  problem: { marginTop: Tokens.space.md },
+  due: { gap: Tokens.space.md, marginBottom: Tokens.space.lg },
 });

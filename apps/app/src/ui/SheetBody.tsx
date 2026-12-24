@@ -13,11 +13,16 @@ export function SheetBody({
   footer,
   children,
   below,
+  onContent,
+  onFooter,
 }: {
   readonly footer: ReactNode;
   readonly children: ReactNode;
-  /** The room under the footer: the home indicator, or a little above an open keyboard. */
+  /** The room under the footer. */
   readonly below: number;
+  /** How tall the content and the footer are, for a frame that needs to know. */
+  readonly onContent?: (height: number) => void;
+  readonly onFooter?: (height: number) => void;
 }) {
   const reveal = useRevealFocused();
 
@@ -26,15 +31,26 @@ export function SheetBody({
       {/* oxlint-disable-next-line studienbuch/require-registered-list-scroll -- a sheet has no header or tab bar to scroll under. */}
       <ScrollView
         {...reveal.scroll}
+        onContentSizeChange={(width, height) => {
+          reveal.scroll.onContentSizeChange(width, height);
+          onContent?.(height);
+        }}
         style={styles.scroll}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
+        // Off by default on Android, where a drag on scrolled content would then pull the sheet away.
+        nestedScrollEnabled
       >
         <View {...reveal.content} collapsable={false}>
           {children}
         </View>
       </ScrollView>
-      <View style={[styles.footer, { paddingBottom: below }]}>{footer}</View>
+      <View
+        onLayout={(event) => onFooter?.(event.nativeEvent.layout.height)}
+        style={[styles.footer, { paddingBottom: below }]}
+      >
+        {footer}
+      </View>
     </>
   );
 }
@@ -48,8 +64,8 @@ export function Grabber() {
 
 const styles = StyleSheet.create({
   scroll: { flexGrow: 0, flexShrink: 1 },
-  content: { paddingHorizontal: Tokens.layout.margin, paddingBottom: Tokens.space.xs },
-  footer: { paddingHorizontal: Tokens.layout.margin, paddingTop: Tokens.space.md },
+  content: { paddingHorizontal: Tokens.layout.margin },
+  footer: { paddingHorizontal: Tokens.layout.margin, paddingTop: Tokens.space.sm },
   grabber: {
     position: "absolute",
     top: Tokens.space.sm,

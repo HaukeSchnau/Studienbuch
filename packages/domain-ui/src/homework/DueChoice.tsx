@@ -4,6 +4,7 @@ import { Press } from "@stu/ui/Press";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import { useRefocus } from "@stu/ui/useRefocus";
 import { Keyboard, StyleSheet, useWindowDimensions, View } from "react-native";
 
@@ -20,17 +21,58 @@ export interface DueChoiceProps {
   readonly next: CivilTime.PlainDate | "any" | undefined;
   readonly onNext: () => void;
   readonly onChange: (date: CivilTime.PlainDate) => void;
-  readonly days: Pickable.Days;
   readonly today: CivilTime.PlainDate;
+  readonly calendar: Calendar;
+}
+
+/** Whether the calendar is open, which `useHomeworkForm` keeps for the button and the calendar. */
+export type Calendar = ReturnType<typeof useDueCalendar>;
+
+/** The calendar's state, and the button that opens it, which takes the focus back. */
+export function useDueCalendar() {
+  const { ref, refocus } = useRefocus();
+
+  return { ...useCalendarOpen(), button: ref, refocus };
+}
+
+/**
+ * The month to pick a due date from. It opens above the choices, so they stay under the thumb, and
+ * takes the focus, as it stands before the button that opened it.
+ */
+export function DueCalendar({
+  value,
+  onChange,
+  days,
+  today,
+  calendar,
+}: Pick<DueChoiceProps, "value" | "onChange" | "today" | "calendar"> & {
+  /** The due dates the calendar offers. */
+  readonly days: Pickable.Days;
+}) {
+  const focus = useFocusOnMount();
+
+  return (
+    <View ref={focus} tabIndex={-1} role="group" aria-label="Datum wählen" style={styles.calendar}>
+      <MonthPicker
+        value={value}
+        onChange={(date) => {
+          onChange(date);
+          // The picked day unmounts with the calendar, and its focus would fall to the page.
+          calendar.refocus();
+          calendar.close();
+        }}
+        days={days}
+        today={today}
+      />
+    </View>
+  );
 }
 
 /**
  * When a homework is due: in the subject's next lesson, tomorrow, or on a day from the calendar that
- * "Datum" opens below. What is chosen follows from the date alone.
+ * "Datum" opens (`DueCalendar`). What is chosen follows from the date alone.
  */
-export function DueChoice({ value, next, onNext, onChange, days, today }: DueChoiceProps) {
-  const calendar = useCalendarOpen();
-  const { ref: dateButton, refocus: backToDate } = useRefocus();
+export function DueChoice({ value, next, onNext, onChange, today, calendar }: DueChoiceProps) {
   const tomorrow = CivilTime.addDays(today, 1);
 
   const is = (date: CivilTime.PlainDate) => value !== null && CivilTime.order(value, date) === 0;
@@ -55,52 +97,37 @@ export function DueChoice({ value, next, onNext, onChange, days, today }: DueCho
       : `${DateText.shortWeekday(picked)} ${DateText.dayMonth(picked, picked)}`;
 
   return (
-    <View style={styles.part}>
-      <View style={styles.row}>
-        <View accessibilityRole="radiogroup" aria-label="Abgabe" style={styles.row}>
-          {choices.map(({ label, chosen, onPress }) => (
-            <Checkable
-              key={label}
-              kind="radio"
-              checked={chosen}
-              onPress={() => {
-                calendar.close();
-                onPress();
-              }}
-            >
-              <Pill chosen={chosen}>{label}</Pill>
-            </Checkable>
-          ))}
-        </View>
-        <Press
-          ref={dateButton}
-          accessibilityRole="button"
-          // The name starts with what the button shows, so a voice command that reads it finds it.
-          accessibilityLabel={picked === undefined ? "Datum wählen" : `${shown}, Datum wählen`}
-          aria-expanded={calendar.open}
-          onPress={() => {
-            // The calendar needs the keyboard's room.
-            Keyboard.dismiss();
-            calendar.toggle();
-          }}
-          style={styles.date}
-        >
-          <Pill chosen={picked !== undefined}>{shown}</Pill>
-        </Press>
+    <View style={styles.row}>
+      <View accessibilityRole="radiogroup" aria-label="Abgabe" style={styles.row}>
+        {choices.map(({ label, chosen, onPress }) => (
+          <Checkable
+            key={label}
+            kind="radio"
+            checked={chosen}
+            onPress={() => {
+              calendar.close();
+              onPress();
+            }}
+          >
+            <Pill chosen={chosen}>{label}</Pill>
+          </Checkable>
+        ))}
       </View>
-      {calendar.open ? (
-        <MonthPicker
-          value={value}
-          onChange={(date) => {
-            onChange(date);
-            // The picked day unmounts with the calendar, and its focus would fall to the page.
-            backToDate();
-            calendar.close();
-          }}
-          days={days}
-          today={today}
-        />
-      ) : null}
+      <Press
+        ref={calendar.button}
+        accessibilityRole="button"
+        // The name starts with what the button shows, so a voice command that reads it finds it.
+        accessibilityLabel={picked === undefined ? "Datum wählen" : `${shown}, Datum wählen`}
+        aria-expanded={calendar.open}
+        onPress={() => {
+          // The calendar needs the keyboard's room.
+          Keyboard.dismiss();
+          calendar.toggle();
+        }}
+        style={styles.date}
+      >
+        <Pill chosen={picked !== undefined}>{shown}</Pill>
+      </Press>
     </View>
   );
 }
@@ -141,7 +168,7 @@ function Pill({ chosen, children }: { readonly chosen: boolean; readonly childre
 }
 
 const styles = StyleSheet.create({
-  part: { gap: Tokens.space.md },
+  calendar: { marginTop: Tokens.space.xs, borderRadius: Tokens.radius.cell },
   row: { flexDirection: "row", flexWrap: "wrap", gap: Tokens.space.xs + Tokens.space.xxs },
   date: { minHeight: Tokens.layout.minTarget, cursor: "pointer" },
   pill: {
