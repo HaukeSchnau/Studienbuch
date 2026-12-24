@@ -17,7 +17,6 @@ import { Button } from "@stu/ui/Button";
 import { Field } from "@stu/ui/Field";
 import { Link } from "@stu/ui/Link";
 import { PillChoice } from "@stu/ui/PillChoice";
-import { Tokens } from "@stu/ui/Tokens";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -78,7 +77,7 @@ export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) 
   }
 
   return (
-    <AuthShell>
+    <AuthShell corner={<SignOutButton corner />}>
       {Option.match(steps, {
         onNone: () => <Waiting />,
         onSome: (ready) =>
@@ -90,16 +89,13 @@ export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) 
             <CardFirst accountId={accountId} summary={summary} {...ready} />
           ),
       })}
-      <View style={styles.signOut}>
-        <SignOutButton />
-      </View>
     </AuthShell>
   );
 }
 
 // A wait shows only the backdrop this long. Most waits end sooner, so the step arrives as the first
-// card rather than a short one that re-centres and moves "Abmelden" under a press. Long enough for
-// this device's own database, short enough not to look stuck.
+// card rather than after a short one. Long enough for this device's own database, short enough not
+// to look stuck.
 const patience = 400;
 
 /** Whether `waiting` has lasted {@link patience} ms. It starts over with each wait. */
@@ -634,5 +630,4 @@ function Finish({
 
 const styles = StyleSheet.create({
   center: { alignItems: "center" },
-  signOut: { alignItems: "center", marginTop: Tokens.space.lg },
 });

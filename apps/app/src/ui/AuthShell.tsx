@@ -16,6 +16,8 @@ import { Links } from "./Links.ts";
 
 export interface AuthShellProps {
   readonly children: ReactNode;
+  /** The way out at the top right, such as "Abmelden", where no step's height moves it. */
+  readonly corner?: ReactNode;
 }
 
 /**
@@ -24,7 +26,7 @@ export interface AuthShellProps {
  * On iOS a round button leads back, as in the legacy app; Android has its system back and the
  * browser its history.
  */
-export function AuthShell({ children }: AuthShellProps) {
+export function AuthShell({ children, corner }: AuthShellProps) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   // The layout stays mounted while its steps change, so it must follow the stack.
@@ -36,20 +38,21 @@ export function AuthShell({ children }: AuthShellProps) {
       <ScrollView
         contentContainerStyle={[
           styles.scroll,
-          // iOS insets the scroll view by the safe area itself.
-          Platform.OS === "ios"
-            ? null
-            : {
-                paddingTop: insets.top + Tokens.space.xxl,
-                paddingBottom: insets.bottom + Tokens.space.xxl,
-              },
+          {
+            paddingTop: insets.top + (corner === undefined ? Tokens.space.xxl : Tokens.space.lg),
+            paddingBottom: insets.bottom + Tokens.space.xxl,
+          },
         ]}
-        contentInsetAdjustmentBehavior="automatic"
+        // The padding holds the safe area. As an inset of iOS's own it would be room to scroll, where
+        // a short step stays pushed up under the status bar once the keyboard has gone.
+        contentInsetAdjustmentBehavior="never"
         // Forms stay reachable above the keyboard, and a tap on a button doesn't only close it.
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
       >
-        <View role="main" style={styles.column}>
+        {/* In the flow, so at large text it takes its room instead of covering the logo. */}
+        {corner === undefined ? null : <View style={styles.corner}>{corner}</View>}
+        <View role="main" style={[styles.column, corner === undefined ? null : styles.centred]}>
           <AuthCard
             above={
               <Arrive style={styles.wordmark}>
@@ -141,10 +144,12 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: "center",
     paddingHorizontal: Tokens.layout.gutter,
-    paddingVertical: Tokens.space.xxl,
   },
   // max-w-md
   column: { width: "100%", maxWidth: 448, alignSelf: "center" },
+  corner: { alignItems: "flex-end" },
+  // Takes the height the corner leaves, so only the card moves with a step's height.
+  centred: { flexGrow: 1, justifyContent: "center" },
   wordmark: { alignItems: "center", marginBottom: Tokens.space.xl },
   wordmarkRow: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm },
   icon: { width: 32, height: 32, borderRadius: 8 },

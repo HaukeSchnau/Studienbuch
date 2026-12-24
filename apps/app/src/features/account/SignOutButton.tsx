@@ -1,5 +1,6 @@
 import { RegistryContext, useAtom, useAtomMount } from "@effect/atom-react";
 import { Button } from "@stu/ui/Button";
+import { Link } from "@stu/ui/Link";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -12,12 +13,18 @@ import { Account } from "./Account.ts";
 import { ProblemText, reasonOf } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 
+export interface SignOutButtonProps {
+  readonly offerCard?: boolean;
+  readonly corner?: boolean;
+}
+
 /**
  * "Abmelden": asks first unless nothing would be lost (`Account.signOutWarning`), then forgets this
  * device's account. Where only this device opens the notebook, it offers "Notfallkarte erstellen"
- * first, unless `offerCard` is false, as behind the app lock, where that screen can't open.
+ * first, unless `offerCard` is false, as behind the app lock, where that screen can't open. With
+ * `corner` it is the text button for `AuthShell`'s corner, and a failure shows below it.
  */
-export function SignOutButton({ offerCard = true }: { readonly offerCard?: boolean }) {
+export function SignOutButton({ offerCard = true, corner = false }: SignOutButtonProps) {
   const access = AccountState.useAccess();
   const account = KeysState.useAccountId();
 
@@ -25,17 +32,15 @@ export function SignOutButton({ offerCard = true }: { readonly offerCard?: boole
 
   return Option.match(account, {
     onNone: () => null,
-    onSome: (accountId) => <SignOut accountId={accountId} offerCard={offerCard} />,
+    onSome: (accountId) => <SignOut accountId={accountId} offerCard={offerCard} corner={corner} />,
   });
 }
 
 function SignOut({
   accountId,
   offerCard,
-}: {
-  readonly accountId: string;
-  readonly offerCard: boolean;
-}) {
+  corner,
+}: Required<SignOutButtonProps> & { readonly accountId: string }) {
   const router = useRouter();
   const registry = use(RegistryContext);
   const [checked, check] = useAtom(KeysState.checkSignOut(accountId), { mode: "promiseExit" });
@@ -85,17 +90,29 @@ function SignOut({
     }
   };
 
+  const problem = <ProblemText reason={reasonOf(result)} />;
+
+  // Not `busy`: that disables the button, which then loses the focus the dialog returns.
+  const button = {
+    label: "Abmelden",
+    onPress: () => {
+      if (!checked.waiting) void press();
+    },
+  };
+
   return (
     <>
-      <ProblemText reason={reasonOf(result)} />
-      {/* Not `busy`: that disables the button, which then loses the focus the dialog returns. */}
-      <Button
-        kind="quiet"
-        label="Abmelden"
-        onPress={() => {
-          if (!checked.waiting) void press();
-        }}
-      />
+      {corner ? (
+        <>
+          <Link variant="subhead" {...button} />
+          {problem}
+        </>
+      ) : (
+        <>
+          {problem}
+          <Button kind="quiet" {...button} />
+        </>
+      )}
       {confirm.dialog}
     </>
   );

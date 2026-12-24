@@ -69,7 +69,7 @@ function Edit({ accountId }: { readonly accountId: string }) {
   );
 }
 
-/** The first start's frame, with "Abbrechen" where the first start has "Abmelden". */
+/** The first start's frame, with "Abbrechen" under the step. */
 function Shell({
   cancel,
   children,

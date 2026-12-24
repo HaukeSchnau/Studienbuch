@@ -1,6 +1,4 @@
 import { AuthHeading } from "@stu/ui/AuthHeading";
-import { Tokens } from "@stu/ui/Tokens";
-import { StyleSheet, View } from "react-native";
 
 import { AuthShell } from "../../ui/AuthShell.tsx";
 import { Lead } from "../account/AccountForm.tsx";
@@ -16,16 +14,9 @@ export const ownDevice =
  */
 export function OwnDeviceScreen() {
   return (
-    <AuthShell>
+    <AuthShell corner={<SignOutButton corner />}>
       <AuthHeading>Weiter auf deinem Gerät</AuthHeading>
       <Lead>{ownDevice}</Lead>
-      <View style={styles.signOut}>
-        <SignOutButton />
-      </View>
     </AuthShell>
   );
 }
-
-const styles = StyleSheet.create({
-  signOut: { alignItems: "center", marginTop: Tokens.space.lg },
-});
