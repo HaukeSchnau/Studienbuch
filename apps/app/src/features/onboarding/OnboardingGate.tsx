@@ -3,6 +3,8 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type ReactNode, useState } from "react";
 
+import { SceneWait } from "../../ui/Scene.tsx";
+import { Walk } from "../../ui/Walk.ts";
 import { CourseHistoryState } from "../course-history/CourseHistoryState.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
@@ -62,7 +64,7 @@ function Gate({
   // Every Kurswahl the device holds gets its copy in the notebook, whichever screen is open.
   useAtomMount(CourseHistoryState.keep(accountId));
 
-  if (AsyncResult.isInitial(pending)) return null;
+  if (AsyncResult.isInitial(pending)) return <SceneWait />;
 
   // The device couldn't keep or read a new card: the first start waits until it can.
   if (AsyncResult.isFailure(pending)) return <CardTrouble accountId={accountId} />;
@@ -75,21 +77,30 @@ function Gate({
 
   const unlocked = NotebookKeys.unlocked(status);
 
-  if (Option.isNone(unlocked)) return null;
+  if (Option.isNone(unlocked)) return <SceneWait />;
 
-  if (!unlocked.value) return children;
+  const opened = <Opened>{children}</Opened>;
+
+  if (!unlocked.value) return opened;
 
   return AsyncResult.match(reading, {
-    onInitial: () => (tabsStay ? children : null),
-    onFailure: () => children,
+    onInitial: () => (tabsStay ? opened : <SceneWait />),
+    onFailure: () => opened,
     onSuccess: ({ value }) => {
       const step = Onboarding.next(value);
 
       return step === "done" || (step === "waiting" && tabsStay) ? (
-        children
+        opened
       ) : (
         <OnboardingScreen accountId={accountId} reading={value} />
       );
     },
   });
+}
+
+/** The app itself, which ends the way in. */
+function Opened({ children }: { readonly children: ReactNode }) {
+  Walk.useArrived();
+
+  return children;
 }

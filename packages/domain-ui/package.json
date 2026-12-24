@@ -52,6 +52,7 @@
     "./subject/SubjectMarker": "./src/subject/SubjectMarker.tsx",
     "./subject/SubjectSticker": "./src/subject/SubjectSticker.tsx",
     "./timetable/AgendaItem": "./src/timetable/AgendaItem.ts",
+    "./timetable/DayArt": "./src/timetable/DayArt.ts",
     "./timetable/DayLine": "./src/timetable/DayLine.ts",
     "./timetable/DayList": "./src/timetable/DayList.tsx",
     "./timetable/DaySwitch": "./src/timetable/DaySwitch.tsx",

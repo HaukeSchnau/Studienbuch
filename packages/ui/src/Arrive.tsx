@@ -16,6 +16,10 @@ const entrances = {
     from: { opacity: 0, transform: [{ translateY: 16 }] },
     to: { opacity: 1, transform: [{ translateY: 0 }] },
   },
+  side: {
+    from: { opacity: 0, transform: [{ translateX: 90 }] },
+    to: { opacity: 1, transform: [{ translateX: 0 }] },
+  },
   above: {
     from: { opacity: 0, transform: [{ translateY: -6 }] },
     to: { opacity: 1, transform: [{ translateY: 0 }] },
@@ -44,17 +48,29 @@ const entrances = {
 
 const settling = cubicBezier(0.2, 0.8, 0.3, 1);
 
-/** A little past its size and back, for joy. */
-const popping = cubicBezier(0.2, 1.5, 0.4, 1);
+/** The entrances that move on a curve of their own, as in Arrive.web.tsx. */
+const curves: Partial<Record<keyof typeof entrances, typeof settling>> = {
+  // A little past its size and back, for joy.
+  small: cubicBezier(0.2, 1.5, 0.4, 1),
+  side: cubicBezier(0.2, 0.95, 0.3, 1.1),
+};
 
 export interface ArriveProps {
   /**
-   * "below" for a screen's parts, "above" for an error over the button that failed, "here" for what
-   * fades in while its frame arrives, "line" for words that take another's place, "small" for what
-   * pops up for joy, such as a finished afternoon's sun, "stamp" for a stamp that lands, "laid" for
-   * paper put down on the page, "sheet" for what a closing sheet throws up, such as a new grade.
+   * "below" for a screen's parts, "above" for an error over its button, "here" for what fades in,
+   * "line" for words that take another's place, "small" for what pops up for joy, "stamp", "laid" for
+   * paper put down, "sheet" for what a closing sheet throws up, "side" for a step of the way in.
    */
-  readonly from?: "below" | "above" | "here" | "line" | "small" | "stamp" | "laid" | "sheet";
+  readonly from?:
+    | "below"
+    | "above"
+    | "here"
+    | "line"
+    | "small"
+    | "stamp"
+    | "laid"
+    | "sheet"
+    | "side";
   /** Milliseconds before it starts: 0 for the logo, 110 for the card, 220 for what follows. */
   readonly delay?: number;
   /** 620 milliseconds for a screen's parts, 480 for a confirmation, 320 for an error. */
@@ -86,7 +102,7 @@ export function Arrive({
               animationName: entrances[from],
               animationDuration: duration,
               animationDelay: delay,
-              animationTimingFunction: from === "small" ? popping : settling,
+              animationTimingFunction: curves[from] ?? settling,
               animationFillMode: "both",
             },
       ]}

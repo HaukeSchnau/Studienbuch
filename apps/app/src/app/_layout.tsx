@@ -33,6 +33,8 @@ export default function RootLayout() {
                 <AppStack screenOptions={{ headerShown: false }}>
                   {/* Not swiped away: a stroke across the field would be a swipe back on iOS. */}
                   <Stack.Screen name="(sign)" options={{ presentation: "fullScreenModal" }} />
+                  {/* The way in goes on in the tabs' gates, so nothing slides between the two. */}
+                  <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
                 </AppStack>
               </SchoolEndedGate>
             </AppLockGate>

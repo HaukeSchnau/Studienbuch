@@ -1,1 +1,5 @@
-export { SignInScreen as default } from "../../features/account/SignInScreen.tsx";
+import { SignInScreen } from "../../features/account/SignInScreen.tsx";
+
+export default function SignIn() {
+  return <SignInScreen />;
+}

@@ -1,0 +1,374 @@
+import { Arrive } from "@stu/ui/Arrive";
+import { Drawing } from "@stu/ui/Drawing";
+import { Icon } from "@stu/ui/Icon";
+import { Press } from "@stu/ui/Press";
+import { Text } from "@stu/ui/Text";
+import { Theme } from "@stu/ui/Theme";
+import { Tokens } from "@stu/ui/Tokens";
+import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
+import { useLayout } from "@stu/ui/useLayout";
+import { useReducedMotion } from "@stu/ui/useReducedMotion";
+import { SkyFade, Way } from "@stu/ui/Way";
+import { DayArt } from "@stu/domain-ui/timetable/DayArt";
+import { useCanGoBack, useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import {
+  type ComponentRef,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  Image,
+  type LayoutChangeEvent,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import appIcon from "../../assets/icon.png";
+import { KeyboardRoom, useFieldInView, useRoomHeight } from "./KeyboardRoom.tsx";
+import { Links } from "./Links.ts";
+import { Walk } from "./Walk.ts";
+
+export interface SceneProps {
+  /** Where the backpack stands. Without one it stays where the last scene left it. */
+  readonly step?: Walk.Step | undefined;
+  /** Whether the backpack stands on the way, which it doesn't where nobody is on their way in. */
+  readonly walks?: boolean;
+  readonly title?: string;
+  /** A sentence under the title, in white. */
+  readonly lead?: ReactNode;
+  /** The app's icon and name above the title, where someone arrives who has to see where they are. */
+  readonly named?: boolean;
+  /** Inside a layout that brings its own main landmark. */
+  readonly inMain?: boolean;
+  /** The step's main button, on the ground below the wave. */
+  readonly action?: ReactNode;
+  /**
+   * What the last press of the button ran into, right above it, so it's in view wherever the content
+   * stands: on a small phone the student otherwise saw nothing happen.
+   */
+  readonly problem?: ReactNode;
+  readonly children?: ReactNode;
+  /** Below everything else, such as the test accounts of a preview. The wave makes no room for it. */
+  readonly extra?: ReactNode;
+}
+
+/**
+ * A step before the app proper: green sky, the wave as the way with the backpack on it, and the main
+ * button on the ground below. White on the green reaches 3.2:1, so only `SkyText` and its like stand
+ * there; anything smaller belongs on a `Paper`. Where the content needs the room, the wave gives way
+ * first, then the content scrolls, and the button stays.
+ */
+export function Scene({
+  step,
+  walks = true,
+  title,
+  lead,
+  named = false,
+  inMain = false,
+  action,
+  problem,
+  children,
+  extra,
+}: SceneProps) {
+  const { color } = Theme.useTheme();
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const back = useCanGoBack() && Platform.OS === "ios";
+  const stretch = Walk.useStretch(step);
+  const content = useLayout();
+  const typing = useFieldInView();
+  // A short screen keeps only the button in place, and the links scroll along.
+  const short = useShort();
+  // At large text a button that stays would leave no room for what it's about, so everything scrolls.
+  const large = useWindowDimensions().fontScale >= Tokens.layout.largeTextAtFontScale;
+
+  const said = useProblemInView(typing.ref);
+
+  const foot = (
+    <View style={styles.foot}>
+      {large ? <View onLayout={said.onProblem}>{problem}</View> : problem}
+      {action}
+    </View>
+  );
+
+  return (
+    <KeyboardRoom style={[styles.scene, { backgroundColor: color.hero }]}>
+      <StatusBar style="light" />
+      <View style={[styles.edge, { marginTop: insets.top }]}>
+        <SkyFade edge="top" />
+      </View>
+      {/* oxlint-disable-next-line studienbuch/require-registered-list-scroll -- the way in has no header or tab bar to scroll under. */}
+      <ScrollView
+        {...typing}
+        style={[
+          styles.sky,
+          extra === undefined || content.layout === undefined
+            ? null
+            : { height: content.layout.y + content.layout.height },
+        ]}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View role={inMain ? undefined : "main"} onLayout={content.onLayout} style={styles.column}>
+          {back ? <BackButton onPress={() => router.back()} /> : null}
+          {named ? <Named /> : null}
+          {title === undefined ? null : <Title>{title}</Title>}
+          {lead === undefined ? null : <SkyText style={styles.lead}>{lead}</SkyText>}
+          {children}
+          {large ? (
+            <View
+              onLayout={said.onFoot}
+              style={[styles.footInContent, { backgroundColor: color.canvas }]}
+            >
+              {foot}
+            </View>
+          ) : null}
+          {short || large ? (
+            <View style={styles.legalInContent}>
+              <Legal onSky />
+            </View>
+          ) : null}
+        </View>
+        {extra === undefined ? null : <View style={styles.column}>{extra}</View>}
+      </ScrollView>
+      <Way width={width} {...stretch}>
+        {walks ? <Drawing xml={DayArt.bag} size="100%" /> : null}
+      </Way>
+      <View
+        style={[
+          styles.ground,
+          {
+            backgroundColor: color.canvas,
+            paddingBottom: Math.max(insets.bottom, short ? Tokens.space.md : Tokens.space.xs),
+          },
+        ]}
+      >
+        <View style={styles.column}>
+          {large ? null : foot}
+          {short || large ? null : <Legal />}
+        </View>
+      </View>
+    </KeyboardRoom>
+  );
+}
+
+/**
+ * Where the foot scrolls along, a problem can appear below what the student sees, as after the keyboard
+ * sent a form. The scene then scrolls to it.
+ */
+export function useProblemInView(scroll: RefObject<ComponentRef<typeof ScrollView> | null>) {
+  const at = useRef({ foot: 0, height: 0 });
+  const still = useReducedMotion();
+
+  return {
+    onFoot: ({ nativeEvent }: LayoutChangeEvent) => {
+      at.current.foot = nativeEvent.layout.y;
+    },
+    onProblem: ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+      const appears = layout.height > at.current.height;
+      at.current.height = layout.height;
+
+      if (appears) scroll.current?.scrollTo({ y: at.current.foot, animated: !still });
+    },
+  };
+}
+
+/** Whether the screen is short, as a small phone's is or any phone's above its keyboard. */
+export const useShort = () => useRoomHeight() < shortBelow;
+
+/** How long a wait shows only the way, in ms. Most end sooner. */
+const patience = 400;
+
+/** Whether a wait has lasted long enough to say so. */
+export function useSaidWait() {
+  const [said, say] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => say(true), patience);
+
+    return () => clearTimeout(timer);
+  }, []);
+
+  return said;
+}
+
+/**
+ * What a gate shows while it reads what comes next: on the way in the way itself, so nothing goes blank
+ * between two steps, and nothing at the app's own start.
+ */
+export function SceneWait() {
+  return Walk.useUnderway() ? <Waits /> : null;
+}
+
+function Waits() {
+  const said = useSaidWait();
+
+  return <Scene title={said ? "Einen Moment …" : undefined} />;
+}
+
+/** White text on the green, of 19 points in heavy type, the smallest that stands there. */
+export function SkyText({ style, ...props }: Omit<React.ComponentProps<typeof Text>, "variant">) {
+  return <Text variant="sky" {...props} style={[styles.white, style]} />;
+}
+
+/** The step's title takes the focus as it arrives, so a screen reader announces the step. */
+function Title({ children }: { readonly children: string }) {
+  const focus = useFocusOnMount();
+  const { width } = useWindowDimensions();
+
+  return (
+    <View
+      ref={focus}
+      accessible
+      accessibilityRole="header"
+      accessibilityLabel={children}
+      tabIndex={-1}
+    >
+      <Text variant="step" style={[styles.title, width < narrow ? styles.narrowTitle : null]}>
+        {children}
+      </Text>
+    </View>
+  );
+}
+
+/** The app's icon and name, small. */
+function Named() {
+  return (
+    <View style={styles.named}>
+      <Image source={appIcon} accessibilityIgnoresInvertColors style={styles.icon} />
+      <SkyText>Studienbuch</SkyText>
+    </View>
+  );
+}
+
+/** The step's content, coming in from the right, as the way goes on there. */
+export function SceneBody({ children }: { readonly children: ReactNode }) {
+  return (
+    <Arrive from="side" duration={380} delay={60} style={styles.body}>
+      {children}
+    </Arrive>
+  );
+}
+
+/**
+ * Impressum and Datenschutz from the landing page. The browser opens them in a new tab, so a
+ * half-typed form stays where it was; the phones open them in the browser.
+ */
+function Legal({ onSky = false }: { readonly onSky?: boolean }) {
+  const { color } = Theme.useTheme();
+
+  return Links.legal.length === 0 ? null : (
+    <View style={styles.legal}>
+      {Links.legal.map((page) => (
+        <Press
+          key={page.path}
+          accessibilityRole="link"
+          {...Links.press(page.href)}
+          style={({ pressed }) => [styles.legalLink, pressed ? styles.pressed : null]}
+        >
+          {onSky ? (
+            <SkyText>{page.label}</SkyText>
+          ) : (
+            <Text variant="subhead" weight="bold" style={{ color: color.inkSoft }}>
+              {page.label}
+            </Text>
+          )}
+        </Press>
+      ))}
+    </View>
+  );
+}
+
+/** The round button back to the previous step, on iOS, which has no other way back. */
+function BackButton({ onPress }: { readonly onPress: () => void }) {
+  return (
+    <Press
+      accessibilityRole="button"
+      accessibilityLabel="Zurück"
+      hitSlop={8}
+      onPress={onPress}
+      style={styles.back}
+    >
+      <Icon name="back" color={Tokens.color.light.ink} size={24} />
+    </Press>
+  );
+}
+
+/** Below this height the button and the links would take a third of the screen. */
+const shortBelow = 700;
+
+/** Below this width a title of two words goes on two lines at its full size. */
+const narrow = 360;
+
+/** The content's width with its margins, as on the phone the scene is drawn for. */
+const column = 393;
+
+const styles = StyleSheet.create({
+  scene: { flex: 1 },
+  // As tall as its content where there is room, and it scrolls once the wave gave all it can.
+  sky: { flexGrow: 1, flexShrink: 1, flexBasis: "auto" },
+  content: { paddingTop: Tokens.space.lg },
+  // Over the scroll view's top. What scrolls away ends there, below the status bar's white signs.
+  edge: { height: 0, zIndex: 1, pointerEvents: "none" },
+  column: {
+    width: "100%",
+    maxWidth: column,
+    alignSelf: "center",
+    paddingHorizontal: Tokens.layout.margin,
+  },
+  // Its last line ends where the fade above the wave begins.
+  body: {
+    marginTop: Tokens.space.md,
+    gap: Tokens.space.md,
+    paddingBottom: Tokens.space.lg + Tokens.space.xs,
+  },
+  ground: { paddingTop: Tokens.space.sm },
+  white: { color: "#FFFFFF" },
+  // The drawing's spacing, with which "Was hast du gewählt?" is one line at 390 points.
+  title: { color: "#FFFFFF", letterSpacing: -0.8 },
+  narrowTitle: { fontSize: 26, lineHeight: 34 },
+  lead: { marginTop: Tokens.space.xs },
+  named: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Tokens.space.sm,
+    marginBottom: Tokens.space.md,
+  },
+  icon: { width: 28, height: 28, borderRadius: 7 },
+  legal: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    columnGap: Tokens.space.xl,
+  },
+  // A column's children shrink only when told, and a long problem gives the button no less room.
+  foot: { gap: Tokens.space.sm },
+  // Its own piece of ground, as nothing of the foot is readable on the green.
+  footInContent: {
+    marginBottom: Tokens.space.lg,
+    padding: Tokens.space.md,
+    borderRadius: 34,
+  },
+  // Ends where the fade above the wave begins.
+  legalInContent: { paddingBottom: Tokens.space.lg + Tokens.space.xs },
+  legalLink: { minHeight: Tokens.layout.minTarget, justifyContent: "center", cursor: "pointer" },
+  back: {
+    width: 44,
+    height: 44,
+    marginBottom: Tokens.space.md,
+    borderRadius: Tokens.radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#FFFFFF",
+  },
+  pressed: { opacity: 0.6 },
+});

@@ -72,7 +72,7 @@ function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
       <Lead>{AccessCode.describe(school)}</Lead>
       <Form>
         {/* The passkey is on this device already, and its account goes where a passkey's goes. */}
-        {unanswered ? null : <PublicComputerChoice />}
+        {unanswered ? null : <PublicComputerChoice onWhite />}
         {withPasskey ? (
           <PasskeyLead>
             Für Studienbuch brauchst du keine E-Mail-Adresse. Du meldest dich mit Face ID, deinem

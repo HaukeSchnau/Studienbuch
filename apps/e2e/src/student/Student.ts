@@ -109,7 +109,7 @@ export const signUp = async (page: Page, code: string, name: string): Promise<Ca
 };
 
 /**
- * Types `card` under "Mit Notfallkarte anmelden" on a signed-out device, from "Willkommen!" or from
+ * Types `card` with "Notfallkarte" picked under "Willkommen zurück!" on a signed-out device, from "Willkommen!" or from
  * the notice of a device whose session ended, which offers "Anmelden" as a button.
  */
 export const typeCard = async (page: Page, card: Card) => {
@@ -119,12 +119,12 @@ export const typeCard = async (page: Page, card: Card) => {
     .or(page.getByRole("button", { name: "Anmelden" }))
     .first()
     .click();
-  await page.getByRole("button", { name: "Mit Notfallkarte anmelden" }).click();
+  await page.getByRole("radio", { name: "Notfallkarte" }).click();
   await page.getByRole("textbox", { name: "Code von deiner Notfallkarte" }).fill(card);
-  await page.getByRole("button", { name: "Anmelden" }).click();
+  await page.getByRole("button", { name: "Anmelden", exact: true }).click();
 };
 
-/** "Mit Notfallkarte anmelden" on a signed-out device, which also opens the notebook. */
+/** The Notfallkarte signs in on a signed-out device, which also opens the notebook. */
 export const signInWithCard = async (page: Page, card: Card, name: string) => {
   await typeCard(page, card);
   await expect(page.getByRole("heading", { name: `Moin, ${name}!` })).toBeVisible();

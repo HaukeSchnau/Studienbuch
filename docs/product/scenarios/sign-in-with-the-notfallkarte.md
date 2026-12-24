@@ -25,7 +25,7 @@ server answered that this device holds no key.
 ## Example
 
 Given an account without an address made on `?device=a`, with its name set on the first start
-When the student types the card's code on `?device=b` under "Mit Notfallkarte anmelden"
+When the student types the card's code on `?device=b` with "Notfallkarte" picked under "Willkommen zurück!"
 Then device b greets the student by that name
 And a new card on device b that the student left before typing it back changes nothing
 And after a new card on device b that the student typed back, the old card is refused and device

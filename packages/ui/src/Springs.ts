@@ -42,6 +42,19 @@ export const springs = {
 
 export type SpringName = keyof typeof springs;
 
+/**
+ * Springs that take more than a second to settle, for what goes its way while the student reads on. Both
+ * platforms step them frame by frame, so `css` doesn't take them.
+ */
+export const slow = {
+  /** The backpack walks one stretch of the way in. */
+  walk: { stiffness: 46, damping: 12 },
+  /** What hangs on a ring swings out. */
+  swing: { stiffness: 46, damping: 1.5 },
+} as const satisfies Record<string, Spring>;
+
+export type SlowName = keyof typeof slow;
+
 /** How fast a spring calms down and how fast it swings. Each one of the table swings past its target. */
 function rates({ stiffness, damping }: Spring) {
   const decay = damping / 2;
