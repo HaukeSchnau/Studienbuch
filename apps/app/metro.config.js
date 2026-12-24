@@ -5,7 +5,7 @@ const { getDefaultConfig } = require("expo/metro-config");
 const config = getDefaultConfig(__dirname);
 
 // Store builds name the commit they bundle (BuildInfo.revision). Calder gives every step its commit
-// without keying the step on it, so a store build is reused until the app's files change.
+// without keying the step on it, so a push's store build is reused until its native fingerprint changes.
 if (process.env.CALDER_REVISION !== undefined) {
   process.env.EXPO_PUBLIC_REVISION ??= process.env.CALDER_REVISION;
 }
