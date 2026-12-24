@@ -2,7 +2,7 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import type { ReactNode } from "react";
 import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SheetRoom } from "./navigation/SheetRoom.ts";
 import { Grabber, SheetBody } from "./SheetBody.tsx";
@@ -44,6 +44,9 @@ const android = Platform.OS === "android";
 
 const top = Tokens.space.xl;
 
+// The window's own, as the insets inside iOS's tabs count the tab bar, which the sheet covers.
+const homeIndicator = initialWindowMetrics?.insets.bottom ?? 0;
+
 function Fitted({ footer, closing = false, onClose, children }: SheetProps) {
   const { color } = Theme.useTheme();
   const insets = useSafeAreaInsets();
@@ -65,16 +68,19 @@ function Fitted({ footer, closing = false, onClose, children }: SheetProps) {
   return (
     // The system lifts the sheet for the keyboard by what the screen has left above it. So its height
     // stays as it is, its inside makes do with what then shows, and the rest lies behind the keyboard.
-    <View style={[{ backgroundColor: color.sheet }, steady > 0 ? { height: steady } : null]}>
+    <View
+      // Kept as a view of its own, with the bar's room first in it: on iOS the system sheet stretches a
+      // scroll view it finds among its children, or first within them, over the footer.
+      collapsable={false}
+      style={[{ backgroundColor: color.sheet }, steady > 0 ? { height: steady } : null]}
+    >
       <View style={{ maxHeight: keyboard === 0 ? most : Math.min(most, above) }}>
-        {/* On iOS the system sheet takes a scroll view that comes first over its whole height, footer
-            and all. Something else has to stand before it. */}
         <View collapsable={false} style={styles.top}>
           {android ? <Grabber /> : null}
         </View>
         <SheetBody
           footer={footer}
-          below={Tokens.space.lg + (android ? 0 : insets.bottom)}
+          below={Tokens.space.lg + (android ? 0 : homeIndicator)}
           onContent={onContent}
           onFooter={onFooter}
         >
