@@ -56,6 +56,10 @@ const webUntisPassword = "Pfauenstein-1961";
 
 /** A student's address and display name, built from the invented teachers' names. */
 const email = "quendolin.amselreuter@example.test";
+
+/** The address the student changes to later, and one that has an account already. */
+const laterEmail = "waldtraut.hagebutte@example.test";
+const takenEmail = "ottokar.schlehdorn@example.test";
 const displayName = "Rodewald Brombeerhag";
 const password = "Brombeerhag-geheim-42";
 
@@ -131,7 +135,7 @@ const clientAddresses: Array<string> = [];
 const call = Effect.fnUntraced(function* (
   path: string,
   body: Readonly<Record<string, string>>,
-  reservation?: string,
+  sent: { readonly reservation?: string; readonly token?: string } = {},
 ) {
   const client = yield* HttpClient.HttpClient;
   const address = `10.${crypto.getRandomValues(new Uint8Array(3)).join(".")}`;
@@ -141,13 +145,15 @@ const call = Effect.fnUntraced(function* (
     headers: { "x-forwarded-for": address, origin: "http://localhost:3000" },
   });
 
-  if (reservation !== undefined) {
-    request = HttpClientRequest.setHeader(request, AccessApi.reservationHeader, reservation);
+  if (sent.reservation !== undefined) {
+    request = HttpClientRequest.setHeader(request, AccessApi.reservationHeader, sent.reservation);
   }
+
+  if (sent.token !== undefined) request = HttpClientRequest.bearerToken(request, sent.token);
 
   const response = yield* client.execute(HttpClientRequest.bodyJsonUnsafe(request, body));
 
-  return response.status;
+  return { status: response.status, token: response.headers["set-auth-token"] };
 });
 
 /**
@@ -260,18 +266,52 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
         const signedUp = yield* call(
           "/sign-up/email",
           { email, password, name: displayName },
-          reservation,
+          { reservation },
         );
 
         const confirmed = yield* call(
           "/email-otp/verify-email",
           { email, otp: yield* codeFor(email), password },
-          reservation,
+          { reservation },
         );
 
         const signedIn = yield* call("/sign-in/email", { email, password });
         const wrongPassword = yield* call("/sign-in/email", { email, password: `${password}x` });
         const unknown = yield* call("/sign-in/email", { email: `x${email}`, password });
+
+        // The account changes its address, tries a taken one, and takes its address off again.
+        const session = { token: signedIn.token ?? "" };
+
+        yield* sql`
+          insert into auth_user (id, name, email, "emailVerified")
+          values ('address-owner', '', ${takenEmail}, true)
+        `;
+
+        const change = (newEmail: string) =>
+          call(Accounts.requestAddressPath, { newEmail }, session);
+
+        const confirmChange = (newEmail: string, otp: string) =>
+          call(Accounts.confirmAddressPath, { newEmail, otp }, session);
+
+        const address = [
+          yield* change(takenEmail),
+          yield* change(laterEmail),
+          yield* confirmChange(laterEmail, "keiner"),
+          yield* confirmChange(laterEmail, yield* codeFor(laterEmail)),
+          yield* call(Accounts.removeAddressPath, {}, session),
+        ];
+
+        yield* sql`
+          insert into auth_account (id, "accountId", "providerId", "userId")
+          select 'address-card', 'digest', 'recovery-code', id from auth_user
+          where email = ${laterEmail}
+        `;
+        address.push(yield* call(Accounts.removeAddressPath, {}, session));
+        // The console's commands below name the account by its first address.
+        yield* sql`
+          update auth_user set email = ${email}, "emailVerified" = true
+          where id = (select "userId" from auth_account where id = 'address-card')
+        `;
 
         const typed = [
           yield* visit(`${Accounts.path}/${email}`),
@@ -399,6 +439,8 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           username,
           webUntisPassword,
           email,
+          laterEmail,
+          takenEmail,
           displayName,
           password,
           operator,
@@ -413,7 +455,8 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
         expect({
           outcomes,
           mistyped: mistyped._tag,
-          auth: [signedUp, confirmed, signedIn, wrongPassword, unknown],
+          auth: [signedUp, confirmed, signedIn, wrongPassword, unknown].map(({ status }) => status),
+          address: address.map(({ status }) => status),
           typed,
           pushed: pushed.outcomes.map((outcome) =>
             outcome._tag === "Rejected" ? outcome.reason._tag : outcome._tag,
@@ -431,6 +474,7 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           ],
           mistyped: "Failure",
           auth: [200, 200, 200, 401, 401],
+          address: [200, 200, 400, 200, 400, 200],
           typed: [404, 404],
           pushed: [
             "Enrollment.ClassRequired",

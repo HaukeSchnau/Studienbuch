@@ -1,8 +1,7 @@
 /**
- * The Notfallkarte's sign-in for an account without an address (pseudonymous-accounts.md, 4.3). A
- * card login is a Better Auth account row, so deleting the account deletes it, and its `accountId`
- * is the SHA-256 of the login the device derives from the card. The login carries the card's 128
- * bits, so a dump can't be searched for it, and the server can't derive the card from it.
+ * The Notfallkarte's sign-in for an account that signed up without an address, also after it added
+ * one (ADR 0050). A card login is a Better Auth account row, whose `accountId` is the SHA-256 of
+ * the login the device derives from the card's 128 bits, so a dump can't be searched for it.
  */
 import { Accounts } from "@stu/api/Accounts";
 import * as Crypto from "effect/Crypto";
@@ -71,15 +70,21 @@ export const signingIn = <A, E, R>(
     ),
   );
 
-/** Whether the account has an email address, rather than a placeholder for none. */
-export const hasAddress = Effect.fn("CardLogins.hasAddress")(function* (account: string) {
+/**
+ * Whether the account's Notfallkarte signs in: it has a card login, which an address added later
+ * leaves alone, or it has no address, so its first card gets one.
+ */
+export const signsIn = Effect.fn("CardLogins.signsIn")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [row] = yield* sql<{
-    readonly email: string;
-  }>`select email from auth_user where id = ${account}`;
+  const [row] = yield* sql<{ readonly email: string; readonly login: boolean }>`
+    select u.email, exists (
+      select 1 from auth_account a where a."userId" = u.id and a."providerId" = ${provider}
+    ) as login
+    from auth_user u where u.id = ${account}
+  `;
 
-  return row !== undefined && !Accounts.isPlaceholder(row.email);
+  return row !== undefined && (row.login || Accounts.isPlaceholder(row.email));
 });
 
 /** A session that ended, and the SHA-256 of its token, which a renewal keeps (`Keys.Ended`). */

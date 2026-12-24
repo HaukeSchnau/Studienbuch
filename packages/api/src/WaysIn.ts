@@ -33,7 +33,7 @@ export class Passkey extends Schema.Class<Passkey, { readonly brand: unique symb
 
 /** The account's Notfallkarte, beyond the wrappers `List.keys` lists. */
 export class Card extends Schema.Class<Card, { readonly brand: unique symbol }>("WaysIn.Card")({
-  /** Its login signs in, as the card of an account without an address does. */
+  /** Its login signs in, as the card of an account that signed up without an address does. */
   signsIn: Schema.Boolean,
   /** When a new device last opened the notebook with it (`Keys.fetchSeals`). */
   lastUsed: Schema.NullOr(Schema.DateTimeUtc),
@@ -66,7 +66,7 @@ export class Gone extends Schema.TaggedError<Gone, { readonly brand: unique symb
   {},
 ) {}
 
-/** An account without an address keeps at least one passkey or its card's login. */
+/** An account without an address and a password keeps at least one passkey or its card's login. */
 export class LastWayIn extends Schema.TaggedError<LastWayIn, { readonly brand: unique symbol }>()(
   "WaysIn.LastWayIn",
   {},

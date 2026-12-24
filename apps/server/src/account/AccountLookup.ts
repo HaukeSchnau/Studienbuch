@@ -166,7 +166,8 @@ export const find = Effect.fn("AccountLookup.find")(function* (named: Named) {
 
   return {
     id: found.id,
-    // A placeholder address has nothing to confirm. A confirmed one never goes back.
+    // A placeholder address has nothing to confirm. A confirmed one only ever gives way to
+    // another confirmed one or to a placeholder (`AccountAddress`).
     address: Accounts.isPlaceholder(found.email)
       ? "none"
       : found.confirmed

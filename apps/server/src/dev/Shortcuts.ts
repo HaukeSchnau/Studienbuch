@@ -1,7 +1,7 @@
 /**
  * The `Dev` RPC group: a fresh school per call and the caller's admission to it, for the Sync Lab
- * and E2E runs, and the console's lock and school exit for the accounts and schools those runs
- * make. Every server has the handlers, because one build serves every environment, and only
+ * and E2E runs, the console's lock and school exit for the accounts and schools those runs make,
+ * and the last mail to an address. Every server has the handlers, because one build serves every environment, and only
  * development and preview servers answer, to a signed-in account.
  */
 import { Dev } from "@stu/api/Dev";
@@ -22,6 +22,7 @@ import { Lockouts } from "../auth/Lockouts.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { DemoSchool } from "../demo/DemoSchool.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
+import { Mail } from "../infra/mail/Mail.ts";
 import { Access } from "../school/Access.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
 import { SchoolExit } from "../school/SchoolExit.ts";
@@ -236,6 +237,14 @@ export const handlers = Dev.Rpcs.toLayer(
         Effect.andThen(caller(headers), cancelExit(school)),
       "Dev.deleteSchool": ({ school }, { headers }) =>
         Effect.andThen(caller(headers), deleteSchool(school)),
+      "Dev.lastMail": ({ to }, { headers }) =>
+        Effect.andThen(
+          caller(headers),
+          Effect.flatMap(
+            Mail.lastTo(to),
+            Option.match({ onNone: () => Dev.NoMail.make(), onSome: Effect.succeed }),
+          ),
+        ),
     });
   }),
 ).pipe(Layer.provide(SyncServer.writers(Studienbuch.schema)));
