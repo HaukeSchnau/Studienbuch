@@ -93,7 +93,8 @@ export class EngineScope extends Context.Service<EngineScope, Scope.Scope>()(
 export const inEngineScope = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.flatMap(EngineScope, (scope) => Effect.flatMap(Effect.forkIn(effect, scope), Fiber.join));
 
-type Running = Layer.Success<ReturnType<typeof forApp>> | EngineScope;
+/** What an account's running engine offers: its rows, its secrets and its connection. */
+export type Running = Layer.Success<ReturnType<typeof forApp>> | EngineScope;
 
 type Failure = Layer.Error<ReturnType<typeof forApp>>;
 

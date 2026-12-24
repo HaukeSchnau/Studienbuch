@@ -1,0 +1,86 @@
+import { useAtom, useAtomValue } from "@effect/atom-react";
+import { Button } from "@stu/ui/Button";
+import { Text } from "@stu/ui/Text";
+import { Theme } from "@stu/ui/Theme";
+import { Tokens } from "@stu/ui/Tokens";
+import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
+import * as Option from "effect/Option";
+import { StyleSheet, View } from "react-native";
+
+import { GateShell } from "../../ui/AuthShell.tsx";
+import { EntriesState } from "../export/EntriesState.ts";
+import { ProblemBox } from "./AccountForm.tsx";
+import { AccountState } from "./AccountState.ts";
+import { Deletion } from "./Deletion.ts";
+
+/**
+ * The last step of an account that went with its school (`AccountState.heldAtSchoolEnd`): the
+ * entries this device still holds, as a PDF, and "Weiter", which wipes them. The PDF needs neither
+ * the server nor the notebook's key, because the device holds the rows opened.
+ */
+export function SchoolEndedScreen({ accountId }: { readonly accountId: string }) {
+  const { color } = Theme.useTheme();
+  const focus = useFocusOnMount();
+  const press = EntriesState.usePress(accountId);
+  const [leaving, leave] = useAtom(AccountState.leaveSchool);
+  const problem = useAtomValue(AccountState.deletionProblem);
+
+  return (
+    <GateShell>
+      <View style={styles.card}>
+        {/* The step takes the focus, so a screen reader announces it. */}
+        <View
+          ref={focus}
+          accessible
+          accessibilityRole="header"
+          aria-level={1}
+          tabIndex={-1}
+          style={styles.focusable}
+        >
+          <Text variant="title2" weight="bold">
+            Studienbuch ist an deiner Schule beendet.
+          </Text>
+        </View>
+        <Text variant="body" style={{ color: color.inkSoft }}>
+          Dein Konto wurde gelöscht. Sichere jetzt deine Einträge. Mit „Weiter“ werden sie von
+          diesem Gerät gelöscht.
+        </Text>
+        {Option.match(problem, {
+          onNone: () => null,
+          onSome: (reason) => <ProblemBox>{Deletion.sentence[reason]}</ProblemBox>,
+        })}
+        <View style={styles.buttons}>
+          <Button
+            kind="action"
+            icon="document"
+            label="Einträge sichern"
+            block
+            busy={press._tag === "Loading"}
+            onPress={() => {
+              if (press._tag !== "Loading") press.run();
+            }}
+          />
+          {press._tag === "Reload" ? (
+            <Text variant="footnote" style={{ color: color.inkSoft }}>
+              {EntriesState.reloads}
+            </Text>
+          ) : null}
+          <Button
+            kind="secondary"
+            label="Weiter"
+            block
+            busy={leaving.waiting}
+            onPress={() => leave(accountId)}
+          />
+        </View>
+      </View>
+    </GateShell>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { gap: Tokens.space.md },
+  // It can't be tabbed to, so a ring around it would mark nothing.
+  focusable: { outlineStyle: "solid", outlineWidth: 0 },
+  buttons: { gap: Tokens.space.sm, marginTop: Tokens.space.sm },
+});

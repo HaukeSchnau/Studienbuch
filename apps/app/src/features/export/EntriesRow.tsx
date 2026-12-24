@@ -1,10 +1,9 @@
-import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
 
 import { download } from "../../infra/device/download.ts";
-import { PdfFile } from "../../infra/pdf/PdfFile.ts";
 import { SettingsRow } from "../../ui/SettingsRow.tsx";
 import { AccountState } from "../account/AccountState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
@@ -19,10 +18,7 @@ const title = "Einträge sichern";
  */
 export function EntriesRow({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
-  const save = useAtomSet(EntriesState.save(accountId));
-  const source = useAtomValue(EntriesState.source(accountId));
-  const writer = useAtomValue(PdfFile.writer);
-  const reload = useAtomRefresh(PdfFile.writer);
+  const press = EntriesState.usePress(accountId);
   const status = useAtomValue(DeviceStatus.status(accountId));
   const keepsNothing = useAtomValue(AccountState.keepsNothing);
 
@@ -51,31 +47,18 @@ export function EntriesRow({ accountId }: { readonly accountId: string }) {
     );
   }
 
-  // A browser without the offline copy that opens Profil for the first time offline.
-  if (AsyncResult.isFailure(writer)) {
-    return (
-      <SettingsRow
-        {...row}
-        detail="Lädt erst mit Verbindung. Tippe, um es nochmal zu versuchen"
-        onPress={reload}
-      />
-    );
+  if (press._tag === "Reload") {
+    return <SettingsRow {...row} detail={EntriesState.reloads} onPress={press.run} />;
   }
 
-  // A press hands the file over at once, because a browser may refuse a download that comes later.
-  const ready =
-    status.readable &&
-    AsyncResult.isSuccess(keepsNothing) &&
-    AsyncResult.isSuccess(source) &&
-    Option.isSome(source.value) &&
-    AsyncResult.isSuccess(writer);
+  const ready = status.readable && AsyncResult.isSuccess(keepsNothing) && press._tag === "Save";
 
   return (
     <SettingsRow
       {...row}
       detail="Noten, Hausaufgaben und Fehlzeiten als PDF"
       pending={!ready}
-      {...(ready ? { onPress: () => save() } : { disabled: true as const })}
+      {...(ready ? { onPress: press.run } : { disabled: true as const })}
     />
   );
 }

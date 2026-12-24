@@ -1,7 +1,7 @@
 import { Stack } from "expo-router";
 import { Suspense } from "react";
 
-import { ForgetWhenDeleted } from "../features/account/AccountGates.tsx";
+import { ForgetWhenDeleted, SchoolEndedGate } from "../features/account/AccountGates.tsx";
 import { PublicComputerGuard } from "../features/account/PublicComputerGuard.tsx";
 import { StorageFailedScreen } from "../features/account/StorageFailedScreen.tsx";
 import { AppLockGate } from "../features/app-lock/AppLockGate.tsx";
@@ -19,8 +19,10 @@ export default function RootLayout() {
           <ForgetWhenDeleted />
           <PublicComputerGuard />
           <AppLockGate>
-            <KeyUpkeep />
-            <Stack screenOptions={{ headerShown: false }} />
+            <SchoolEndedGate>
+              <KeyUpkeep />
+              <Stack screenOptions={{ headerShown: false }} />
+            </SchoolEndedGate>
           </AppLockGate>
         </DeviceGate>
       </Suspense>

@@ -306,6 +306,40 @@ describe("Deletion", () => {
       }).pipe(Effect.provide(device)),
   );
 
+  // Lena's entries wait for her "Weiter". The server would say `accountDeleted` again at the next
+  // start or return, and a clock set back would then wipe them as any other deletion does.
+  it.effect("an account held at its school's end is never asked about, nor left", () =>
+    Effect.gen(function* () {
+      const store = yield* SessionStore.Service;
+      const asked = yield* Queue.unbounded<string>();
+      const { left, leave } = yield* leaving;
+
+      yield* Effect.gen(function* () {
+        yield* signIn("lena", "token-lena");
+        yield* store.holdAtSchoolEnd("lena");
+        yield* Effect.forkChild(Deletion.forgetWhenDeleted(leave), { startImmediately: true });
+        // Each time the watcher gets its turn, at the start and at the return.
+        yield* TestClock.adjust("1 second");
+        yield* comeBack({ foreground: false, online: true });
+        yield* TestClock.adjust("1 second");
+        const kept = yield* holder;
+
+        // The next holder's end is the first question.
+        yield* store.forget;
+        yield* signIn("tom", "token-tom");
+        yield* store.ended(Redacted.make("token-tom"));
+        const question = yield* Queue.take(asked);
+        yield* Stream.runHead(Stream.filter(store.changes, Option.isNone));
+
+        expect({ kept, question, left: yield* Ref.get(left) }).toEqual({
+          kept: Option.some("lena"),
+          question: "token-tom",
+          left: ["tom"],
+        });
+      }).pipe(Effect.provide(server(new Set(["token-lena", "token-tom"]), asked)));
+    }).pipe(Effect.provide(device)),
+  );
+
   it.effect("a question the server didn't answer is asked again until it answers", () =>
     Effect.gen(function* () {
       const store = yield* SessionStore.Service;
