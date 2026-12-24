@@ -1,4 +1,6 @@
 import { expect, it } from "@effect/vitest";
+import { CivilTime, Course, ExamSubjects, Grade, Notebook, Subject, Term } from "@stu/core";
+import { Sync } from "@stu/sync";
 import { SyncClient } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -7,11 +9,13 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Reactivity from "effect/reactivity/Reactivity";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
 import { GradesState } from "./GradesState.ts";
 
 const accountId = "grades-confirmed-lena";
@@ -97,5 +101,145 @@ it.effect("a confirmed grade keeps its place in what the device reads", () =>
 
     expect(saved).toEqual(Option.some(["g-a", "g-b", "g-c"]));
     expect(yield* ids(false)).toEqual(saved);
+  }).pipe(Effect.scoped),
+);
+
+const notebook = Notebook.Id.make("nb-lena");
+const date = Schema.decodeSync(CivilTime.PlainDate)("2026-11-05");
+const stored = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
+
+/** Lena took Mathe in the term, which is her P1, and holds one grade in it. */
+const pulled: ReadonlyArray<AccountEngineTesting.Pulled> = [
+  ["demo", "School", "demo", { name: "Demo", timeZone: "Europe/Berlin", state: "DE-NI" }],
+  [
+    notebook,
+    "Enrollment",
+    "2026-1",
+    { termId: "2026-1", gradeLevel: 13, classId: null, courseIds: ["ma"] },
+  ],
+  [
+    notebook,
+    "Grade",
+    stored,
+    { courseId: "ma", termId: "2026-1", kind: "Written", value: 9, date: "2026-09-10" },
+  ],
+  [notebook, "ExamSubjects", Sync.idIn(ExamSubjects.Row, notebook), { p1: "mathe" }],
+];
+
+const valid = { kind: "Written", value: 12, date, note: undefined, endOfTerm: undefined } as const;
+
+const closing: ReadonlyArray<
+  readonly [
+    change: string,
+    press: (accountId: string, engine: AccountEngineTesting.Offline) => void,
+  ]
+> = [
+  [
+    Grade.record.name,
+    (accountId, { pressAndClose }) =>
+      pressAndClose(GradesState.save(accountId), {
+        draft: "new-2026-1-ma",
+        save: GradesState.Save.Create({
+          notebook,
+          id: "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+          courseId: Course.Id.make("ma"),
+          termId: Term.Id.make("2026-1"),
+          valid,
+          touched: { kind: "Written", value: 12 },
+        }),
+      }),
+  ],
+  [
+    Grade.update.name,
+    (accountId, { pressAndClose }) =>
+      pressAndClose(GradesState.save(accountId), {
+        draft: stored,
+        save: GradesState.Save.Update({
+          notebook,
+          id: stored,
+          valid,
+          current: { kind: "Written", value: 9, date, note: undefined, endOfTerm: false },
+          touched: { value: 12 },
+        }),
+      }),
+  ],
+  [
+    Grade.delete.name,
+    (accountId, { pressAndClose }) =>
+      pressAndClose(GradesState.remove(accountId), { notebook, id: stored }),
+  ],
+  [
+    ExamSubjects.enterResult.name,
+    (accountId, { pressAndClose }) =>
+      pressAndClose(GradesState.enterExamResult(accountId), {
+        notebook,
+        subjectId: "mathe",
+        points: 11,
+      }),
+  ],
+  [
+    ExamSubjects.choose.name,
+    (accountId, { pressAndClose }) =>
+      pressAndClose(GradesState.markExamSubject(accountId), {
+        notebook,
+        subjectId: Subject.Id.make("deutsch"),
+        examSubject: 2,
+      }),
+  ],
+];
+
+// Closing a sheet resets its action, and the student believes the press was saved.
+it.effect.each(closing)("%s is kept when its screen closes with the press", ([change, press]) =>
+  Effect.gen(function* () {
+    const accountId = `grades-closed-${change}`;
+    const engine = yield* AccountEngineTesting.offline(accountId, pulled);
+
+    // The screen under the sheet has read the notebook. It keeps reading, so its
+    // first value is enough.
+    engine.registry.mount(GradesState.reading(accountId));
+    yield* AtomRegistry.getResult(engine.registry, GradesState.reading(accountId));
+
+    press(accountId, engine);
+
+    expect(yield* engine.waiting).toEqual([change]);
+  }).pipe(Effect.scoped),
+);
+
+// A draft left behind would stand in the sheet again, over the grade it was saved as.
+it.effect("an edit saved as its sheet closes leaves no draft behind", () =>
+  Effect.gen(function* () {
+    const accountId = "grades-closed-draft";
+    const engine = yield* AccountEngineTesting.offline(accountId, pulled);
+    const draft = GradesState.draft({ accountId, key: stored });
+    const touched = { value: 12 };
+
+    engine.registry.mount(GradesState.reading(accountId));
+    const leave = engine.registry.mount(draft);
+    yield* engine.result(draft);
+    engine.registry.set(draft, touched);
+
+    engine.pressAndClose(GradesState.save(accountId), {
+      draft: stored,
+      save: GradesState.Save.Update({
+        notebook,
+        id: stored,
+        valid,
+        current: { kind: "Written", value: 9, date, note: undefined, endOfTerm: false },
+        touched,
+      }),
+    });
+    leave();
+
+    expect(yield* engine.waiting).toEqual([Grade.update.name]);
+
+    // The sheet opened again.
+    engine.registry.mount(draft);
+
+    const emptied = yield* AtomRegistry.toStreamResult(engine.registry, draft).pipe(
+      Stream.filter((held) => Object.keys(held).length === 0),
+      Stream.runHead,
+    );
+
+    expect(emptied).toEqual(Option.some({}));
   }).pipe(Effect.scoped),
 );
