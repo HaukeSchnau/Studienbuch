@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { requireOptionalNativeModule } from "expo";
+import { Directory, Paths } from "expo-file-system";
 import * as SQLite from "expo-sqlite";
 import { Platform } from "react-native";
 
@@ -57,5 +58,25 @@ export const clearUrlCache = Effect.suspend(() =>
     ? Effect.try(() => native.value.clearUrlCache()).pipe(
         Effect.catch((error) => Effect.logWarning("The URL cache stays", error)),
       )
+    : Effect.void,
+);
+
+/**
+ * Deletes the PDFs iOS's print sheet wrote into the app's temporary directory for its share button
+ * (`download`): every entry, or the Notfallkarte's code, unencrypted. iOS deletes them as the sheet
+ * closes, but not when the app ends before that. Android's print spooler keeps its own copy and
+ * deletes it.
+ */
+export const clearPrinted = Effect.suspend(() =>
+  Platform.OS === "ios"
+    ? Effect.try(() => {
+        const temporary = new Directory(Paths.document.parentDirectory, "tmp");
+
+        if (!temporary.exists) return;
+
+        for (const entry of temporary.list()) {
+          if (entry.name === "PrintPreviewPDF" || entry.name.endsWith(".pdf")) entry.delete();
+        }
+      }).pipe(Effect.catch((error) => Effect.logWarning("Printed PDFs stay", error)))
     : Effect.void,
 );
