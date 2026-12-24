@@ -29,7 +29,7 @@ Nothing syncs, writes or signs in there, and only "Weiter" wipes the copy. The a
 the step, without its "Abmelden", which would delete the last copy for someone who can't unlock. A
 device learns from the server that the school's end was the reason, also one that was off since before
 the record; where the server didn't note it, the deletion day the device holds decides. One that
-can't ask or read at the moment asks again before it wipes. "Willkommen!" then says
+can't ask or read at the moment asks again before it wipes. "Moin!" then says
 that Studienbuch ended at the school and the account was deleted.
 
 These devices wipe their copy at once, without the step:
@@ -47,7 +47,7 @@ Given a student signed up to a school with its Zugangscode, signed in on device 
 When the operator records the school's exit
 Then device A still shows the student's overview and Profil, with "Einträge sichern"
 And device A's overview shows "Studienbuch endet an deiner Schule am" with the deletion day
-And the school's code on a new device's "Willkommen!" shows "Dieser Zugangscode passt nicht. Er ist
+And the school's code on a new device's "Moin!" shows "Dieser Zugangscode passt nicht. Er ist
 unbekannt, abgelaufen oder schon eingelöst."
 When the operator cancels the exit
 Then the same code leads to "Konto anlegen"
@@ -60,7 +60,7 @@ And device B, offline since before the record, shows it too when it comes back
 When the student presses "Einträge sichern"
 Then the device saves a PDF of the entries
 When the student presses "Weiter"
-Then device A shows "Willkommen!" with "Studienbuch ist an deiner Schule beendet, und dein Konto wurde
+Then device A shows "Moin!" with "Studienbuch ist an deiner Schule beendet, und dein Konto wurde
 gelöscht."
 
 ## Evidence contract
@@ -90,7 +90,7 @@ Checked by hand on a dev instance on 12.12.2026 at 390 px, on the web with two b
 two devices of one student: after `school exit record` both showed the banner with the day, after
 `cancel` neither did, after a record whose day had come both showed the ended wording, a device
 offline through `school exit delete --confirm` kept it until it reconnected, and each device then
-showed the sentence on "Willkommen!". The banner showed on an Android emulator and an iOS simulator
+showed the sentence on "Moin!". The banner showed on an Android emulator and an iOS simulator
 with the change's bundle against the same instance.
 
 The last step was checked by hand on 24.12.2026 with the console's `record` and `delete --confirm`,
@@ -105,7 +105,7 @@ the student saved.
 ## State
 
 Initial state: One student signed up to a fresh school, signed in on one device, online
-Final state: The school and the student's account deleted; the device on "Willkommen!"
+Final state: The school and the student's account deleted; the device on "Moin!"
 Side effects: The school's `school_exit` row stays as the record of the deletion
 
 ## Sources

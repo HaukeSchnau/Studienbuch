@@ -20,6 +20,12 @@ const entrances = {
     from: { opacity: 0, transform: [{ translateX: 90 }] },
     to: { opacity: 1, transform: [{ translateX: 0 }] },
   },
+  packed: {
+    from: { opacity: 0, transform: [{ translateY: -300 }, { scale: 1.5 }, { rotate: "-14deg" }] },
+    "20%": { opacity: 1 },
+    "85%": { opacity: 1 },
+    to: { opacity: 0, transform: [{ translateY: 6 }, { scale: 0.45 }, { rotate: "18deg" }] },
+  },
   above: {
     from: { opacity: 0, transform: [{ translateY: -6 }] },
     to: { opacity: 1, transform: [{ translateY: 0 }] },
@@ -53,13 +59,16 @@ const curves: Partial<Record<keyof typeof entrances, typeof settling>> = {
   // A little past its size and back, for joy.
   small: cubicBezier(0.2, 1.5, 0.4, 1),
   side: cubicBezier(0.2, 0.95, 0.3, 1.1),
+  packed: cubicBezier(0.45, 0, 0.6, 1),
+  stamp: cubicBezier(0.5, 0, 0.8, 0.6),
 };
 
 export interface ArriveProps {
   /**
    * "below" for a screen's parts, "above" for an error over its button, "here" for what fades in,
    * "line" for words that take another's place, "small" for what pops up for joy, "stamp", "laid" for
-   * paper put down, "sheet" for what a closing sheet throws up, "side" for a step of the way in.
+   * paper put down, "sheet" for what a closing sheet throws up, "side" for a step of the way in,
+   * "packed" for what drops into the backpack and is gone.
    */
   readonly from?:
     | "below"
@@ -70,7 +79,8 @@ export interface ArriveProps {
     | "stamp"
     | "laid"
     | "sheet"
-    | "side";
+    | "side"
+    | "packed";
   /** Milliseconds before it starts: 0 for the logo, 110 for the card, 220 for what follows. */
   readonly delay?: number;
   /** 620 milliseconds for a screen's parts, 480 for a confirmation, 320 for an error. */

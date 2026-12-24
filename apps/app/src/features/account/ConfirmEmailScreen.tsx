@@ -256,13 +256,13 @@ function PasskeyOffer({ email }: { readonly email: string }) {
           <Text>
             {offDevice
               ? "Mit einem Passkey auf deinem Handy oder einem Sicherheitsschlüssel meldest du dich künftig ohne Passwort an. Dieser Computer speichert ihn nicht."
-              : "Mit einem Passkey meldest du dich künftig mit Face ID, deinem Fingerabdruck oder der Geräte-PIN an. Ein Passwort brauchst du dann nicht mehr."}
+              : "Mit einem Passkey meldest du dich künftig mit Face ID, deinem Fingerabdruck oder der Geräte-PIN an. Dein Passwort brauchst du dann nur noch auf Geräten ohne diesen Passkey."}
           </Text>
           {/* A public computer starts no notebook key, so there is nothing to secure there yet. */}
           {offDevice ? null : (
             <Text variant="subhead">
-              Ohne Passkey hängt dein Notizbuch an diesem Gerät. Im nächsten Schritt sicherst du es
-              mit einer Notfallkarte.
+              Im nächsten Schritt bekommst du eine Notfallkarte. Sie öffnet dein Notizbuch auch,
+              wenn dieses Gerät weg ist.
             </Text>
           )}
         </Sheet>

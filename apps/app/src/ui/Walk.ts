@@ -1,6 +1,7 @@
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
+import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import { useFocusEffect } from "expo-router";
 import { use, useEffect, useState } from "react";
@@ -44,6 +45,43 @@ export function useStretch(step: Step | undefined) {
   return { from, to };
 }
 
+const got = Atom.make(Option.none<{ readonly art: string; readonly step: Step }>()).pipe(
+  Atom.keepAlive,
+);
+
+/**
+ * What the student gets now, as its sticker, for the backpack of the scene of `step`, or nothing after
+ * all. Given before the step comes, so its scene knows from its first frame.
+ */
+export const useGetting = () => {
+  const put = useAtomSet(got);
+
+  return {
+    gets: (art: string, step: Step) => put(Option.some({ art, step })),
+    getsNothing: () => put(Option.none()),
+  };
+};
+
+/** How long something takes to drop into the backpack, in ms. */
+export const packs = 640;
+
+/** What drops into the backpack in the scene of `step` now, once. Nothing does with reduced motion. */
+export function useGot(step: Step | undefined) {
+  const [getting, put] = useAtom(got);
+  const still = useReducedMotion();
+  const drops = Option.exists(getting, (each) => each.step === step);
+
+  useEffect(() => {
+    if (!drops) return;
+
+    const timer = setTimeout(() => put(Option.none()), still ? 0 : packs);
+
+    return () => clearTimeout(timer);
+  }, [drops, put, still]);
+
+  return drops && !still ? Option.map(getting, (each) => each.art) : Option.none<string>();
+}
+
 /** Whether a scene of the way in has shown and the app hasn't opened since. */
 export const useUnderway = () => Option.isSome(useAtomValue(reached));
 
@@ -54,5 +92,11 @@ export const useUnderway = () => Option.isSome(useAtomValue(reached));
 export function useArrived() {
   const registry = use(RegistryContext);
 
-  useFocusEffect(useStableCallback(() => registry.set(reached, Option.none())));
+  useFocusEffect(
+    useStableCallback(() => {
+      registry.set(reached, Option.none());
+      // What no scene showed any more would drop into the backpack of a later one.
+      registry.set(got, Option.none());
+    }),
+  );
 }
