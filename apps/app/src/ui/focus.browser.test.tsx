@@ -1,0 +1,215 @@
+import { RegistryProvider, useAtom } from "@effect/atom-react";
+import { expect, it } from "@effect/vitest";
+import { CivilTime } from "@stu/core";
+import { HomeworkForm } from "@stu/domain-ui/homework/HomeworkForm";
+import { AuthHeading } from "@stu/ui/AuthHeading";
+import { Button } from "@stu/ui/Button";
+import { Link } from "@stu/ui/Link";
+import { Text } from "@stu/ui/Text";
+import * as Atom from "effect/reactivity/Atom";
+import * as Schema from "effect/Schema";
+import { useRef, type ComponentRef } from "react";
+import { View } from "react-native";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import { render } from "../infra/testing/render.tsx";
+import { Sheet } from "./Sheet.tsx";
+import { useConfirm } from "./useConfirm.tsx";
+
+// The accessibility statement (/barrierefreiheit) says the focus is always visible. @stu/ui and
+// @stu/domain-ui have no browser runner, so their parts of it are tested here too.
+
+const step = Atom.make("");
+
+/** What takes the focus by script: a dialog's question and a new step's title. */
+function Openers() {
+  const confirm = useConfirm();
+  const [heading, setHeading] = useAtom(step);
+  const question = { title: "Hausaufgabe löschen?", paragraphs: [], proceed: "Löschen" };
+
+  return (
+    <>
+      <Button label="Hausaufgabe" onPress={() => void confirm.ask(question)} />
+      <Button label="Konto" onPress={() => setHeading("Konto erstellen")} />
+      {heading === "" ? null : <AuthHeading>{heading}</AuthHeading>}
+      {confirm.dialog}
+    </>
+  );
+}
+
+/** Whether the browser draws its ring on what has the focus. */
+const ringed = () => {
+  const { outlineStyle, outlineWidth } = getComputedStyle(document.activeElement ?? document.body);
+
+  return outlineStyle !== "none" && Number.parseFloat(outlineWidth) > 0;
+};
+
+it.each([
+  { opener: "Hausaufgabe", takes: "Hausaufgabe löschen?" },
+  { opener: "Konto", takes: "Konto erstellen" },
+])("$takes has a focus ring after a key and none after a click", async ({ opener, takes }) => {
+  for (const by of ["key", "click"] as const) {
+    await using view = await render(
+      <RegistryProvider>
+        <Openers />
+      </RegistryProvider>,
+    );
+
+    const button = view.getByRole("button", { name: opener });
+
+    await expect.element(button).toBeVisible();
+
+    if (by === "click") {
+      await userEvent.click(button);
+    } else {
+      while (document.activeElement !== button.element()) await userEvent.tab();
+      await userEvent.keyboard("{Enter}");
+    }
+
+    await expect.element(page.getByText(takes)).toBeVisible();
+    await expect.poll(() => document.activeElement?.textContent).toBe(takes);
+    expect(ringed()).toBe(by === "key");
+  }
+});
+
+const day = Schema.decodeUnknownSync(CivilTime.PlainDate);
+
+it("the month's name takes the focus from the arrow that reaches the last month", async () => {
+  await using view = await render(
+    <HomeworkForm
+      heading="Hausaufgabe hinzufügen"
+      values={{ courseId: null, title: "", description: "", dueOn: null }}
+      onChange={() => undefined}
+      choices={[]}
+      days={{ range: { start: day("2026-12-24"), end: day("2027-01-31") } }}
+      today={day("2026-12-24")}
+      canSave={false}
+      onSave={() => undefined}
+      onCancel={() => undefined}
+    />,
+  );
+
+  await userEvent.click(view.getByRole("button", { name: "Datum wählen, Abgabetermin" }));
+  await expect.element(view.getByText("Dezember 2026")).toBeVisible();
+  await userEvent.tab();
+  await expect.element(view.getByRole("button", { name: "Nächster Monat" })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+
+  await expect.element(view.getByText("Januar 2027")).toBeVisible();
+  await expect.poll(() => document.activeElement?.textContent).toBe("Januar 2027");
+  expect(ringed()).toBe(true);
+});
+
+const waiting = Atom.make(false);
+
+/** A button whose action runs until the test ends it. */
+function Waits({ action }: { readonly action: () => Promise<void> }) {
+  const [running, setRunning] = useAtom(waiting);
+
+  const run = async () => {
+    setRunning(true);
+    await action();
+    setRunning(false);
+  };
+
+  return <Button label="Speichern" busy={running} onPress={() => void run()} />;
+}
+
+it("a button takes the focus back once its action ends", async () => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+
+  await using view = await render(
+    <RegistryProvider>
+      <Waits action={() => promise} />
+    </RegistryProvider>,
+  );
+
+  const button = view.getByRole("button", { name: "Speichern" });
+
+  await expect.element(button).toBeVisible();
+  await userEvent.tab();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button).toBeDisabled();
+
+  resolve();
+
+  await expect.element(button).toBeEnabled();
+  await expect.element(button).toHaveFocus();
+});
+
+const sentAt = Atom.make(0);
+
+/** A link that waits after its action, beside the line that says it worked, as "Neuen Code schicken". */
+function Resend() {
+  const [sent, setSent] = useAtom(sentAt);
+  const told = useRef<ComponentRef<typeof View>>(null);
+
+  return (
+    <>
+      <Link
+        label={sent === 0 ? "Neuen Code schicken" : `Neuer Code in ${sent} s`}
+        disabled={sent > 0}
+        beside={told}
+        onPress={() => setSent(60)}
+      />
+      <Link label="Eine Sekunde" onPress={() => setSent(sent - 1)} />
+      <View ref={told} tabIndex={sent > 0 ? -1 : undefined}>
+        <Text>{sent > 0 ? "Neuer Code ist da." : ""}</Text>
+      </View>
+    </>
+  );
+}
+
+it("what a waiting link says takes its focus, and leaves it where the student goes next", async () => {
+  await using view = await render(
+    <RegistryProvider>
+      <Resend />
+    </RegistryProvider>,
+  );
+
+  await expect.element(view.getByRole("button", { name: "Neuen Code schicken" })).toBeVisible();
+  await userEvent.tab();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => document.activeElement?.textContent).toBe("Neuer Code ist da.");
+  expect(ringed()).toBe(true);
+
+  await userEvent.click(view.getByRole("button", { name: "Eine Sekunde" }));
+  await expect.element(view.getByText("Neuer Code in 59 s")).toBeVisible();
+  expect(document.activeElement?.textContent).toBe("Eine Sekunde");
+});
+
+const loaded = Atom.make(false);
+
+/** A sheet that shows a way out until its content is read, as the lesson's. */
+function Lesson() {
+  const [ready, setReady] = useAtom(loaded);
+
+  return (
+    <Sheet label="Stunde" onClose={() => undefined}>
+      {ready ? (
+        <Button label="Hausaufgabe eintragen" onPress={() => undefined} />
+      ) : (
+        <Link label="Schließen" onPress={() => setReady(true)} />
+      )}
+    </Sheet>
+  );
+}
+
+it("a sheet keeps the focus when its content replaces what had it", async () => {
+  await using _view = await render(
+    <RegistryProvider>
+      <Lesson />
+    </RegistryProvider>,
+  );
+
+  await expect.element(page.getByText("Schließen")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Schließen" })).toHaveFocus();
+  // Firefox draws rings only once someone used Tab, which stays on the sheet's one control.
+  await userEvent.tab();
+  await expect.element(page.getByRole("button", { name: "Schließen" })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+
+  await expect.element(page.getByText("Hausaufgabe eintragen")).toBeVisible();
+  await expect.poll(() => document.activeElement?.textContent).toBe("Hausaufgabe eintragen");
+  expect(ringed()).toBe(true);
+});
