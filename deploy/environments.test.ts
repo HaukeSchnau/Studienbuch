@@ -24,17 +24,18 @@ describe("Environments.of", () => {
     }
   });
 
-  it("lets a seventh preview wait for one of six running previews, but redeploys a running one", () => {
-    const stages = ["beta", "pr-3", "pr-4", "pr-5", "pr-6", "pr-7", "pr-9"];
+  it("lets a thirteenth preview wait for one of twelve running previews, but redeploys a running one", () => {
+    const running = Array.from({ length: 12 }, (_, index) => `pr-${index + 1}`);
+    const stages = ["beta", ...running];
 
     assert.deepStrictEqual(
-      Environments.noRoomFor("pr-12", stages),
+      Environments.noRoomFor("pr-20", stages),
       Option.some(
-        '6 running (pr-3, pr-4, pr-5, pr-6, pr-7, pr-9); rerun preview once one of them closes. A closed PR\'s stage goes nightly, or now with calder trigger studienbuch --inputs \'{"reconcile":"previews"}\'',
+        '12 running (pr-1, pr-2, pr-3, pr-4, pr-5, pr-6, pr-7, pr-8, pr-9, pr-10, pr-11, pr-12); rerun preview once one of them closes. A closed PR\'s stage goes nightly, or now with calder trigger studienbuch --inputs \'{"reconcile":"previews"}\'',
       ),
     );
     assert.isTrue(Option.isNone(Environments.noRoomFor("pr-7", stages)));
-    assert.isTrue(Option.isNone(Environments.noRoomFor("pr-12", stages.slice(0, 6))));
+    assert.isTrue(Option.isNone(Environments.noRoomFor("pr-20", stages.slice(0, 12))));
   });
 
   it("lets only the bundle's sources, the Nix that builds it and the stack start a preview", () => {

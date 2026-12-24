@@ -1,6 +1,6 @@
 # Previews are best effort
 
-Status: accepted 2026-12-10, amends [ADR 0007](0007-previews-on-srv-2-deployed-before-checks-finish.md)
+Status: accepted 2026-12-10, amends [ADR 0007](0007-previews-on-srv-2-deployed-before-checks-finish.md), its limit of six superseded by [ADR 0051](0051-twelve-previews-at-a-time.md)
 
 At most six previews run on srv-2. ADR 0007 gave every PR one, so a seventh PR's `preview` failed, its run failed with it, and Calder didn't merge it. A rerun then lost the slot that freed up to a newer PR. On 10.12. that held five PRs for hours with every check green.
 

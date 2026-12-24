@@ -13,14 +13,14 @@ export interface Environment {
   readonly hostName: string;
   /** Previews stay on the Tailnet. */
   readonly visibility: "public" | "tailnet";
-  /** The service's memory limit. At most six previews run at a time. */
+  /** The service's memory limit. At most twelve previews run at a time. */
   readonly memory: string;
   /** Only a preview's database goes with it; the host dumps it first. */
   readonly dropDatabase: boolean;
   /**
    * `DATABASE_CONNECTIONS`: what the database's role may hold, and the server's pools stay within.
-   * srv-2 shares 200 among every service's database (infra `hosts/srv-2/services.nix`): beta,
-   * prod and six previews hold 146 of them.
+   * srv-2 shares 200 among every service's database (fleet `hosts/srv-2/services.nix`): beta and
+   * twelve previews hold 172 of them. Prod gets a host of its own.
    */
   readonly databaseConnections: number;
   /**
@@ -128,8 +128,11 @@ export const of = (stage: string): Option.Option<Environment> => {
   return pr === undefined ? Option.none() : Option.some(preview(Number(pr)));
 };
 
-/** At most six previews run at a time (ADR 0007). */
-const maxPreviews = 6;
+/**
+ * At most twelve previews run at a time (ADR 0051). With beta they fill Studienbuch's grant on srv-2
+ * (fleet `hosts/srv-2/services.nix`), so more of them need a larger grant first.
+ */
+const maxPreviews = 12;
 
 /**
  * Why a new preview can't start beside the stages that have state, or none. A preview that runs

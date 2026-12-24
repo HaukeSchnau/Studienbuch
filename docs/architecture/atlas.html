@@ -517,7 +517,7 @@ svg .st { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
 
 <section id="system">
   <h2><span class="n">1</span>The whole system</h2>
-  <p>Everything runs as one Node process per environment. Beta and up to three previews live on srv-2 behind Caddy, each started by the service controller with its own Postgres database. A phone, a browser tab and the landing page all talk to that one origin. Calder builds and deploys; nobody changes srv-2 by hand.</p>
+  <p>Everything runs as one Node process per environment. Beta and up to twelve previews live on srv-2 behind Caddy, each started by the service controller with its own Postgres database. A phone, a browser tab and the landing page all talk to that one origin. Calder builds and deploys; nobody changes srv-2 by hand.</p>
   <p class="hint">Previews (<code>pr-N.studienbuch.schnau.dev</code>) are Tailnet only. Beta (<code>beta.studienbuch.app</code>) is public. Dev is the same server on localhost, proxying Vite and Metro.</p>
   <div class="dia wide" data-d="system"></div>
   <p class="scrollhint">Scroll the diagram sideways.</p>
@@ -756,7 +756,7 @@ svg .st { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
     <li><b>The profile mutator changed.</b>domain.md's <code>notebook.update(cohortId?, adult?, displayName?)</code> is <code>notebookProfile.update(notebook, displayName?, adult?)</code>. The server-written <code>Notebook</code> row and the separate <code>CourseOffering</code> table aren't in domain.md.<span class="src"><code>packages/core/src/notebook/</code></span></li>
     <li><b>Space keys live in SQLite.</b>encryption.md keeps them in a <code>space_key</code> table and deletes them from the keychain at logout. They are in <code>sync_space_key</code> in the account database.<span class="src"><code>packages/sync/src/client/EngineTables.ts</code></span></li>
     <li><b>architecture.md is ahead of the code.</b>It describes the WebUntis import and blobs in the present tense. The import publishes only IGS's school data, only on beta, since go 2 (D114), and no server has a blob bucket.<span class="src"><code>apps/server/src/main.ts</code></span></li>
-    <li><b>Hosting details drifted.</b>hosting.md gives every deployed environment an R2 bucket (none has one; blobs wait for M4 and an EU provider), removes previews after 7 idle days (only closing the PR does), lets the preview wait on the bundle (it waits on serverSmoke) and grants 6 services (4).<span class="src"><code>.calder/ci.ts</code>, <code>deploy/alchemy.run.ts</code></span></li>
+    <li><b>Hosting details drifted.</b>hosting.md gives every deployed environment an R2 bucket (none has one; blobs wait for M4 and an EU provider), removes previews after 7 idle days (only closing the PR does), lets the preview wait on the bundle (it waits on serverSmoke) and grants 6 services (13).<span class="src"><code>.calder/ci.ts</code>, <code>deploy/alchemy.run.ts</code></span></li>
   </ul>
 </section>
 
@@ -844,7 +844,7 @@ DIAGRAMS.system = {
     { id: "caddy", x: 470, y: 212, w: 180, h: 62, t: "Caddy", s: "TLS, reverse proxy\nTailnet only for previews", k: "wire" },
     { id: "ctrl", x: 700, y: 212, w: 180, h: 62, t: "Service controller", s: "Fleet.Service to systemd\nsecrets in /run/fleet", k: "infra" },
     { id: "beta", x: 470, y: 330, w: 190, h: 76, t: "studienbuch-beta", s: "one Bun server process\n1 GB, the whole product", k: "plain" },
-    { id: "prN", x: 690, y: 330, w: 190, h: 76, t: "studienbuch-pr-N", s: "a preview per open PR\n512 MB, at most 3", k: "plain" },
+    { id: "prN", x: 690, y: 330, w: 190, h: 76, t: "studienbuch-pr-N", s: "a preview per open PR\n512 MB, at most 12", k: "plain" },
     { id: "pg", x: 520, y: 470, w: 320, h: 66, t: "PostgreSQL 18", s: "one cluster, a database and role per service", k: "infra" },
 
     { id: "smtp", x: 940, y: 212, w: 220, h: 62, t: "Mail over SMTP", s: "beta sends codes\ndev and previews capture them", k: "infra" },
@@ -1458,13 +1458,13 @@ const INFO = {
 
   caddy: { t: "Caddy", k: "wire", d: ["srv-2's front door. It terminates TLS and proxies each hostname to the loopback port of its service. Preview routes answer 403 to anyone outside the Tailnet.", "The routes come from the service controller through infra's agent-service route sources."], a: [6, 7] },
 
-  ctrl: { t: "Service controller", k: "infra", d: ["The Fleet service controller from projects-sdk, on srv-2. Calder's Alchemy deploy declares a <code>Fleet.Service</code>, and the controller turns it into a systemd unit <code>fleet-service@&lt;name&gt;</code> with a dynamic user, a loopback port, <code>DATABASE_URL</code> and secrets as files under <code>/run/fleet</code>.", "Studienbuch's grant: 4 services, 4 GB."], f: ["deploy/platform/fleet.ts", "deploy/alchemy.run.ts"], a: [6] },
+  ctrl: { t: "Service controller", k: "infra", d: ["The Fleet service controller from projects-sdk, on srv-2. Calder's Alchemy deploy declares a <code>Fleet.Service</code>, and the controller turns it into a systemd unit <code>fleet-service@&lt;name&gt;</code> with a dynamic user, a loopback port, <code>DATABASE_URL</code> and secrets as files under <code>/run/fleet</code>.", "Studienbuch's grant: 13 services, 7 GB, which is beta and twelve previews (ADR 0051)."], f: ["deploy/platform/fleet.ts", "deploy/alchemy.run.ts"], a: [6] },
 
   beta: { t: "studienbuch-beta", k: "plain", d: ["One Bun process runs the whole product: the landing page, the console, the web app, RPC, auth and sync, from one architecture-independent bundle. It gets 1 GB.", "It sends real mail and holds the demo school with a review password. Its import reads IGS's WebUntis on schedule and publishes IGS's school data, which only accounts admitted to the school receive."], f: ["apps/server/src/main.ts", "nix/bundle.nix"], a: [3, 4, 5] },
 
-  prN: { t: "studienbuch-pr-N", k: "plain", d: ["A preview per open pull request, at 512 MB, with its own database, the demo school, an open access code and captured mail. Alchemy refuses a fourth.", "Closing the PR dumps and drops its database."], f: ["deploy/environments.ts", "deploy/alchemy.run.ts"], a: [7] },
+  prN: { t: "studienbuch-pr-N", k: "plain", d: ["A preview per open pull request, at 512 MB, with its own database, the demo school, an open access code and captured mail. While twelve run, the stack skips a new one.", "Closing the PR dumps and drops its database."], f: ["deploy/environments.ts", "deploy/alchemy.run.ts"], a: [7] },
 
-  pg: { t: "PostgreSQL 18", k: "infra", d: ["One cluster on srv-2, with a database and role per service. A role may hold 40 connections, a preview's 10, and the server divides them among <code>serve</code>, Better Auth's pool, <code>prepare</code> and the console. It stores accounts, keys, every synced row and the command log.", "Pokes travel on it too: writers call <code>pg_notify</code> inside their transaction, and every server process listens."], f: ["apps/server/src/infra/database/Database.ts", "packages/sync/src/server/Pokes.ts"], a: [12, 18, 19] },
+  pg: { t: "PostgreSQL 18", k: "infra", d: ["One cluster on srv-2, with a database and role per service. A role may hold 40 connections, a preview's 11, and the server divides them among <code>serve</code>, Better Auth's pool, <code>prepare</code> and the console. It stores accounts, keys, every synced row and the command log.", "Pokes travel on it too: writers call <code>pg_notify</code> inside their transaction, and every server process listens."], f: ["apps/server/src/infra/database/Database.ts", "packages/sync/src/server/Pokes.ts"], a: [12, 18, 19] },
 
   smtp: { t: "Mail", k: "infra", d: ["Beta sends the confirmation and reset codes over SMTP from <code>konto@studienbuch.app</code>, with the URL from SOPS. Dev and previews set <code>MAIL_URL=capture:</code> and keep each mail in the <code>captured_mail</code> table for the console.", "A mail's content never reaches a log, and no layer sends to an address under <code>.invalid</code>, which an account without an address carries."], f: ["apps/server/src/infra/mail/Mail.ts", "apps/web/src/features/mail/CapturedMail.tsx"] },
 
@@ -1841,7 +1841,7 @@ const INFO = {
 
   "c-smoke": { t: "serverSmoke", d: ["serverSmoke runs the bundle against PostgreSQL 18: prepare, verify, serve, readiness with the revision, pages and ETags, then SIGTERM. It is the only check a preview waits for.", "closureGuard, which fails when the bundle drags in other store paths, runs with the other checks; beta waits for it, a preview doesn't."], f: ["nix/server-smoke.nix", "nix/closure-guard.nix", ".calder/ci.ts"], a: [5, 7] },
 
-  "c-preview": { t: "Preview deploy", k: "wire", d: ["After serverSmoke only, not after all checks: Hauke can look at <code>pr-N.studienbuch.schnau.dev</code> while tests still run. <code>alchemy deploy --stage pr-N</code> declares the Fleet service.", "Best effort (ADR 0033): when six previews run, or the PR changes nothing the bundle or the stack reads (its files from Gitea), the stack exits with the step's skip code, and <code>preview</code> and <code>preview-url</code> end as skipped without failing the run."], f: ["deploy/alchemy.run.ts", "deploy/environments.ts"], a: [7] },
+  "c-preview": { t: "Preview deploy", k: "wire", d: ["After serverSmoke only, not after all checks: Hauke can look at <code>pr-N.studienbuch.schnau.dev</code> while tests still run. <code>alchemy deploy --stage pr-N</code> declares the Fleet service.", "Best effort (ADR 0033): when twelve previews run (ADR 0051), or the PR changes nothing the bundle or the stack reads (its files from Gitea), the stack exits with the step's skip code, and <code>preview</code> and <code>preview-url</code> end as skipped without failing the run."], f: ["deploy/alchemy.run.ts", "deploy/environments.ts"], a: [7] },
 
   "c-url": { t: "preview-url", k: "wire", d: ["Waits until readiness reports the new revision, then comments \"Preview: url\" on the PR."], f: [".calder/ci.ts"] },
 

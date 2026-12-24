@@ -571,7 +571,7 @@ const stack = {
 
 /**
  * Destroys the preview stage of every closed pull request, as `destroy-preview` does on the close.
- * Calder can miss a close (F54), and the stage then holds one of the six preview slots
+ * Calder can miss a close (F54), and the stage then holds one of the twelve preview slots
  * (`Environments.noRoomFor`). Remove it once Calder retries and catches up every closing.
  */
 const reconcilePreviews = Task.make("reconcile-previews", {
@@ -615,7 +615,7 @@ export default Environments.project({
   artifacts: { CALDER_BUNDLE: bundle, CALDER_BUN: bun },
   readiness: (outputs) => outputs.readiness,
   // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
-  // stack exits with the skip code (`noPreviewCode` in deploy/alchemy.run.ts) when six previews run
+  // stack exits with the skip code (`noPreviewCode` in deploy/alchemy.run.ts) when twelve previews run
   // or the pull request changes nothing a preview deploys, and the run passes without it (ADR 0033).
   previews: { url: (_pr, outputs) => outputs.url, after: [serverSmoke], skipCode: 75, then: e2e },
   environments: {
