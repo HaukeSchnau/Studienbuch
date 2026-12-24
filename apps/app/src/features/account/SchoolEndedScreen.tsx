@@ -29,14 +29,7 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
     <GateShell>
       <View style={styles.card}>
         {/* The step takes the focus, so a screen reader announces it. */}
-        <View
-          ref={focus}
-          accessible
-          accessibilityRole="header"
-          aria-level={1}
-          tabIndex={-1}
-          style={styles.focusable}
-        >
+        <View ref={focus} accessible accessibilityRole="header" aria-level={1} tabIndex={-1}>
           <Text variant="title2" weight="bold">
             Studienbuch ist an deiner Schule beendet.
           </Text>
@@ -80,7 +73,5 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
 
 const styles = StyleSheet.create({
   card: { gap: Tokens.space.md },
-  // It can't be tabbed to, so a ring around it would mark nothing.
-  focusable: { outlineStyle: "solid", outlineWidth: 0 },
   buttons: { gap: Tokens.space.sm, marginTop: Tokens.space.sm },
 });

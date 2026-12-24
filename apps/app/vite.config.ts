@@ -1,5 +1,6 @@
 import { playwright } from "vite-plus/test/browser-playwright";
 import { defineConfig, type Plugin } from "vite-plus";
+import type { BrowserCommand } from "vite-plus/test/node";
 
 // Logic tests run in Node. Code that needs a browser's own APIs (IndexedDB, WebCrypto keys, OPFS)
 // or renders components runs as `*.browser.test.ts(x)` through Playwright, with the browsers from
@@ -47,6 +48,10 @@ const metroForTheWeb: Plugin = {
     };
   },
 };
+
+/** `reduceMotion` in src/infra/testing asks for it: only Playwright can set a page's media features. */
+const emulateReducedMotion: BrowserCommand<[reduce: boolean]> = ({ page }, reduce) =>
+  page.emulateMedia({ reducedMotion: reduce ? "reduce" : "no-preference" });
 
 export default defineConfig({
   test: {
@@ -116,6 +121,7 @@ export default defineConfig({
                 ? [{ browser: "chromium" }, { browser: "firefox" }]
                 : [{ browser: "chromium" }],
             screenshotFailures: false,
+            commands: { emulateReducedMotion },
           },
         },
       },

@@ -80,9 +80,10 @@ const styles = StyleSheet.create({
   part: { gap: Tokens.space.sm },
   actions: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "flex-end",
     gap: Tokens.space.sm,
     marginTop: Tokens.space.xs,
   },
-  remove: { flex: 1, alignItems: "flex-start" },
+  remove: { flexGrow: 1, alignItems: "flex-start" },
 });

@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import { Platform } from "react-native";
 
 import { StackOptions } from "../../../ui/navigation/StackOptions.ts";
+import { AppStack } from "../../../ui/navigation/AppStack.tsx";
 
 // A link straight to /diagnose or /selbsttest still opens on top of Profil, so back leads somewhere.
 export const unstable_settings = { anchor: "profil" };
@@ -10,7 +11,9 @@ const { overHero } = StackOptions;
 
 export default function ProfileLayout() {
   return (
-    <Stack screenOptions={{ headerBackButtonDisplayMode: "minimal", headerShadowVisible: false }}>
+    <AppStack
+      screenOptions={{ headerBackButtonDisplayMode: "minimal", headerShadowVisible: false }}
+    >
       <Stack.Screen name="profil" options={{ title: "Profil", headerShown: false }} />
       <Stack.Screen name="diagnose" options={{ title: "Diagnose", ...overHero }} />
       <Stack.Screen name="geraete" options={{ title: "Geräte", ...overHero }} />
@@ -22,6 +25,6 @@ export default function ProfileLayout() {
         name="selbsttest"
         options={{ title: "Verschlüsselung", headerLargeTitle: Platform.OS === "ios" }}
       />
-    </Stack>
+    </AppStack>
   );
 }
