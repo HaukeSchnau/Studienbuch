@@ -41,8 +41,10 @@ export const keyOf: (line: Line) => string = Line.$match({
 export interface State {
   readonly scope: Scope;
   readonly shown: ReadonlyArray<Shown & { readonly key: string }>;
-  /** The homework ticked on this list, whose last one the list celebrates. */
+  /** The homework whose box was tapped on this list. */
   readonly mine: ReadonlySet<string>;
+  /** The row that follows the tapped one that left last, where a screen reader goes on. */
+  readonly next: string | undefined;
   readonly homework: ReadonlyArray<HomeworkItem.Source> | undefined;
   readonly today: CivilTime.PlainDate | undefined;
 }
@@ -51,6 +53,7 @@ export const initial = (scope: Scope): State => ({
   scope,
   shown: [],
   mine: new Set(),
+  next: undefined,
   homework: undefined,
   today: undefined,
 });
@@ -69,24 +72,40 @@ export const read = (
     : lay({ ...state, homework, today }, state.homework === undefined);
 
 /** The line of `key` has finished arriving or leaving. */
-export const settled = (state: State, key: string): State =>
-  lay(
+export const settled = (state: State, key: string): State => {
+  const at = state.shown.findIndex((each) => each.key === key);
+  const line = state.shown[at];
+
+  if (line === undefined) return state;
+
+  if (line.motion !== "leaves") {
+    return lay(
+      {
+        ...state,
+        shown: state.shown.map((each) => (each === line ? { ...each, motion: "none" } : each)),
+      },
+      false,
+    );
+  }
+
+  const isRow = (each: Shown) => each.line._tag === "Row" && each.motion !== "leaves";
+  const above = state.shown.slice(0, at);
+  const below = state.shown.slice(at + 1);
+  const tapped = line.line._tag === "Row" && state.mine.has(line.line.source.id);
+
+  return lay(
     {
       ...state,
-      shown: state.shown.flatMap((each) =>
-        each.key !== key
-          ? [each]
-          : each.motion === "leaves"
-            ? []
-            : [{ ...each, motion: "none" as const }],
-      ),
+      shown: [...above, ...below],
+      next: tapped ? (below.find(isRow) ?? above.findLast(isRow))?.key : state.next,
     },
     false,
-    state.shown.some((each) => each.key === key && each.motion === "leaves") ? key : undefined,
+    key,
   );
+};
 
-/** The student marks `id` done on this list. */
-export const ticked = (state: State, id: string): State => ({
+/** The student taps the box of `id` on this list. */
+export const tapped = (state: State, id: string): State => ({
   ...state,
   mine: new Set([...state.mine, id]),
 });

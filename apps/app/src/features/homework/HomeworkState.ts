@@ -29,6 +29,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
 
+import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
@@ -267,14 +268,15 @@ export class NotToggled extends Schema.TaggedError<NotToggled, { readonly brand:
 ) {}
 
 /**
- * The homework last marked done, for as long as "Rückgängig" offers to open it again: a few seconds,
- * and until the next change. The undo is `setDone` without a day.
+ * The homework last marked done, for as long as "Rückgängig" offers to open it again: until the next
+ * change, and for a few seconds only, unless a screen reader is on, which needs longer to get there.
+ * The undo is `setDone` without a day.
  */
 export const undoable = Atom.family((accountId: string) =>
   Atom.make((get) => {
     const last = get(lastDone(accountId));
 
-    if (Option.isSome(last)) {
+    if (Option.isSome(last) && !get(screenReaderOn)) {
       const timer = setTimeout(() => get.set(lastDone(accountId), Option.none()), undoStays);
 
       get.addFinalizer(() => clearTimeout(timer));
@@ -320,7 +322,7 @@ export const withAsked = (
           : { ...each, doneOn: asked.toggle.doneOn };
       });
 
-/** A device that rejoined numbers anew, and every read since holds what it did before. */
+/** The outbox gets a new client when the server no longer knows the old one, and numbers anew. */
 const isIn = (holds: Mark, change: Mark) =>
   holds.clientId !== change.clientId || holds.last >= change.last;
 

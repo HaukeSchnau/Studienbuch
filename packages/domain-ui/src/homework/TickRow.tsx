@@ -9,6 +9,7 @@ import { TickBox } from "@stu/ui/TickBox";
 import { Tokens } from "@stu/ui/Tokens";
 import { useChanged } from "@stu/ui/useChanged";
 import { useKeptFocus } from "@stu/ui/useKeptFocus";
+import { useReaderFocus } from "@stu/ui/useReaderFocus";
 import type { CivilTime } from "@stu/core";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
@@ -26,6 +27,8 @@ export interface TickRowProps {
   readonly group: HomeworkItem.Group;
   /** Whether that heading stands above it, as on homework's own page. */
   readonly headed: boolean;
+  /** A screen reader goes on at its box, since the row it stood on has left. */
+  readonly next: boolean;
   /** Its box was tapped, or the row swiped, with the box to throw confetti from. */
   readonly onTick: (item: HomeworkItem.Item, from: From) => void;
   /** A swipe passed the point that counts, or went back before it. */
@@ -39,9 +42,20 @@ export interface TickRowProps {
  * to the right marks it done: the tick and the line draw themselves and the sticker hops. A tap on
  * the rest opens the homework. The box of a done one opens it again.
  */
-export function TickRow({ source, today, group, headed, onTick, onPass, onOpen }: TickRowProps) {
+export function TickRow({
+  source,
+  today,
+  group,
+  headed,
+  next,
+  onTick,
+  onPass,
+  onOpen,
+}: TickRowProps) {
   const { color } = Theme.useTheme();
   const { control, item: row } = useKeptFocus(source.id);
+  useReaderFocus(control.ref, next);
+
   const { fontScale } = useWindowDimensions();
   // By the text alone, as a narrow screen still has room beside the sticker.
   const large = fontScale >= Tokens.layout.largeTextAtFontScale;
@@ -59,17 +73,21 @@ export function TickRow({ source, today, group, headed, onTick, onPass, onOpen }
 
   const tick = () => onTick(item, control.ref);
 
+  const sticker = (
+    <View style={item.done ? styles.dimmed : null}>
+      <Hop hops={hops}>
+        {item.mark.art === undefined ? (
+          <SubjectMarker mark={item.mark} size={art} light />
+        ) : (
+          <SubjectSticker art={item.mark.art} size={art} />
+        )}
+      </Hop>
+    </View>
+  );
+
   const words = (
     <>
-      <View style={[item.done ? styles.dimmed : null, large ? styles.besideBox : null]}>
-        <Hop hops={hops}>
-          {item.mark.art === undefined ? (
-            <SubjectMarker mark={item.mark} size={art} light />
-          ) : (
-            <SubjectSticker art={item.mark.art} size={art} />
-          )}
-        </Hop>
-      </View>
+      {large ? null : sticker}
       <View style={large ? null : styles.text}>
         <StruckText
           struck={item.done}
@@ -113,8 +131,8 @@ export function TickRow({ source, today, group, headed, onTick, onPass, onOpen }
       }
       style={{ backgroundColor: color.panel }}
     >
-      <View ref={row} style={[styles.row, large ? styles.top : null]}>
-        <View style={[styles.box, large ? styles.corner : null]}>
+      <View ref={row} style={[styles.row, large ? styles.lines : null]}>
+        <View style={styles.lead}>
           <TickBox
             checked={item.done}
             onChange={tick}
@@ -123,6 +141,7 @@ export function TickRow({ source, today, group, headed, onTick, onPass, onOpen }
             size={box}
             kept={control}
           />
+          {large ? sticker : null}
         </View>
         {onOpen === undefined ? (
           <View style={[styles.open, large ? styles.stacked : null]}>{words}</View>
@@ -163,12 +182,14 @@ const styles = StyleSheet.create({
     paddingLeft: start,
     paddingRight: Tokens.layout.margin,
   },
-  // As tall as the sticker, so both stand level where the row stacks.
-  box: { height: art, justifyContent: "center" },
-  // The words' button then spans the row, below the box, so every word of it opens the homework.
-  corner: { position: "absolute", top: Tokens.space.md, left: start, zIndex: 1 },
-  besideBox: { marginLeft: box + Tokens.space.md },
-  top: { alignItems: "flex-start", paddingVertical: Tokens.space.md },
+  // At large text the sticker stands beside the box, and the words take the whole width below.
+  lines: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: Tokens.space.xs,
+    paddingVertical: Tokens.space.md,
+  },
+  lead: { flexDirection: "row", alignItems: "center", gap: Tokens.space.md, height: art },
   open: {
     flex: 1,
     minHeight: Tokens.layout.minTarget,
@@ -179,8 +200,14 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radius.cell,
   },
   press: { cursor: "pointer" },
-  // At large text the words take the whole width below the sticker.
-  stacked: { flexDirection: "column", alignItems: "stretch", paddingVertical: 0 },
+  stacked: {
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: "auto",
+    flexDirection: "column",
+    alignItems: "stretch",
+    paddingVertical: 0,
+  },
   text: { flex: 1, minWidth: 0 },
   white: { color: white },
   due: {

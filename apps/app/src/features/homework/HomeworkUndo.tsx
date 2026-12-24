@@ -4,6 +4,7 @@ import { Press } from "@stu/ui/Press";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useAnnounceStatus } from "@stu/ui/useAnnounce";
 import * as Option from "effect/Option";
 import { useIsFocused } from "expo-router";
 import { StyleSheet, View } from "react-native";
@@ -32,6 +33,10 @@ export function HomeworkUndo({ accountId }: { readonly accountId: string }) {
 
   // The Übersicht stays mounted under homework's page, and both offer it.
   const focused = useIsFocused();
+  const shown = focused && readable ? undoable : Option.none();
+
+  // iOS knows no live region.
+  useAnnounceStatus(Option.isSome(shown) ? "Rückgängig" : undefined);
 
   return (
     <View
@@ -39,13 +44,13 @@ export function HomeworkUndo({ accountId }: { readonly accountId: string }) {
       pointerEvents="box-none"
       style={[styles.place, { bottom: floatingBottom(insets.bottom) }]}
     >
-      {Option.isNone(undoable) || !focused || !readable ? null : (
-        <Arrive key={undoable.value.id} duration={320}>
+      {Option.isNone(shown) ? null : (
+        <Arrive key={shown.value.id} duration={320}>
           <Press
             accessibilityRole="button"
             onPress={() => {
               haptic("light");
-              toggle({ ...undoable.value, doneOn: undefined });
+              toggle({ ...shown.value, doneOn: undefined });
             }}
             style={[styles.undo, { backgroundColor: color.ink, boxShadow: elevation.float }]}
           >

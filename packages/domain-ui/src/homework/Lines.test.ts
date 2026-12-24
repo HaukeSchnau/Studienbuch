@@ -82,12 +82,26 @@ describe("Lines", () => {
     expect(shown(read(locked, math))).toEqual(["open math"]);
   });
 
+  it("sends a screen reader on to the row after the one that left, or before it at the end", () => {
+    const tick = (state: Lines.State, id: string, ...sources: ReadonlyArray<HomeworkItem.Source>) =>
+      Lines.settled(read(Lines.tapped(state, id), ...sources), `open ${id}`);
+
+    const first = tick(list("open", bio, math, german), "bio", done(bio), math, german);
+    const last = tick(first, "german", done(bio), math, done(german));
+
+    expect([first.next, last.next]).toEqual(["open math", "open math"]);
+    // Another device ticked it, so nobody stood there.
+    expect(Lines.settled(read(list("open", bio, math), done(bio), math), "open bio").next).toBe(
+      undefined,
+    );
+  });
+
   it("drops a deleted homework at once", () => {
     expect(shown(read(list("open", bio, math), math))).toEqual(["open math"]);
   });
 
   it("says that all is done only after the last one was, and whether it was ticked here", () => {
-    const here = Lines.settled(read(Lines.ticked(list("open", bio), "bio"), done(bio)), "open bio");
+    const here = Lines.settled(read(Lines.tapped(list("open", bio), "bio"), done(bio)), "open bio");
 
     const elsewhere = Lines.settled(read(list("open", bio), done(bio)), "open bio");
 

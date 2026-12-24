@@ -67,7 +67,7 @@ function Page({
   const evening = useAtomValue(HomeworkState.evening(accountId));
   const onToggle = useToggle(accountId);
 
-  const { lines, layer, onTick, onPass } = useHomeworkList({
+  const { lines, next, layer, onTick, onPass } = useHomeworkList({
     homework: readable
       ? Option.getOrUndefined(Option.map(reading, ({ homework }) => homework))
       : undefined,
@@ -141,6 +141,7 @@ function Page({
               today={today}
               headed
               evening={evening}
+              next={key === next}
               onTick={onTick}
               onPass={onPass}
               onOpen={onOpen}

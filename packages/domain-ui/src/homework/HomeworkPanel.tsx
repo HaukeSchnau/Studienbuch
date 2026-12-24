@@ -69,7 +69,7 @@ export function HomeworkPanel({
   // Beside another part, as on a wide screen, the panel is narrower than the window.
   const { layout, onLayout } = useLayout();
 
-  const { lines, layer, onTick, onPass } = useHomeworkList({
+  const { lines, next, layer, onTick, onPass } = useHomeworkList({
     homework: locked ? undefined : homework,
     today,
     scope: "open",
@@ -130,6 +130,7 @@ export function HomeworkPanel({
                 today={today}
                 headed={false}
                 evening={evening}
+                next={key === next}
                 onTick={onTick}
                 onPass={onPass}
                 onOpen={onOpen}

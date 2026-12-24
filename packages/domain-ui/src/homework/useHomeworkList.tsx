@@ -94,11 +94,12 @@ export function useHomeworkList({
   }, []);
 
   const onTick = useStableCallback((item: HomeworkItem.Item, from: From) => {
+    setState((now) => Lines.tapped(now, item.id));
+
     if (item.done) {
       onFeel("light");
     } else {
       onFeel("success");
-      setState((now) => Lines.ticked(now, item.id));
       burst(from, { colors: [Tokens.subject[item.mark.slot].fill, ...paper] });
     }
 
@@ -126,7 +127,7 @@ export function useHomeworkList({
 
   const onPass = useStableCallback((past: boolean) => onFeel(past ? "firm" : "tick"));
 
-  return { lines: state.shown, layer, onTick, onPass };
+  return { lines: state.shown, next: state.next, layer, onTick, onPass };
 }
 
 /** Milliseconds a line takes to close or open. */
