@@ -152,6 +152,7 @@ export function HomeworkForm({
           </Press>
         </View>
       )}
+      {children}
       {form.calendar.open ? (
         <DueCalendar
           value={values.dueOn}
@@ -161,7 +162,6 @@ export function HomeworkForm({
           calendar={form.calendar}
         />
       ) : null}
-      {children}
     </View>
   );
 }
@@ -169,7 +169,7 @@ export function HomeworkForm({
 /**
  * When the homework is due and why it can't be saved, for the sheet's foot: right above the button, so
  * both stay in view while the student types. At large text they'd fill the screen there, and are the
- * form's last `children` instead.
+ * form's `children` instead, with the calendar below them.
  */
 export function HomeworkDue({
   values,

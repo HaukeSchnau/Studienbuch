@@ -36,8 +36,8 @@ export function useDueCalendar() {
 }
 
 /**
- * The month to pick a due date from. It opens above the choices, so they stay under the thumb, and
- * takes the focus, as it stands before the button that opened it.
+ * The month to pick a due date from. In a sheet's content it stands above the choices in the foot, so
+ * they stay under the thumb, and takes the focus, as it then comes before the button that opened it.
  */
 export function DueCalendar({
   value,

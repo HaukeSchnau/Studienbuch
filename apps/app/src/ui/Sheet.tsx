@@ -7,8 +7,7 @@ import { initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-
 import { SheetRoom } from "./navigation/SheetRoom.ts";
 import { Grabber, SheetBody } from "./SheetBody.tsx";
 import { useKeyboardHeight } from "./useKeyboardHeight.ts";
-import { useMeasured } from "./useMeasured.ts";
-import { useSteadyHeight } from "./useSteadyHeight.ts";
+import { useNaturalHeight } from "./useNaturalHeight.ts";
 import { useWhen } from "./useWhen.ts";
 
 export interface SheetProps {
@@ -52,16 +51,12 @@ function Fitted({ footer, closing = false, onClose, children }: SheetProps) {
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardHeight();
   const { height: window } = useWindowDimensions();
-  const room = SheetRoom.useHeight() ?? window - Tokens.space.sm;
-  const [content, onContent] = useMeasured();
-  const [foot, onFooter] = useMeasured();
+  // iOS keeps its sheets off the home indicator by itself, on top of their height.
+  const room = SheetRoom.useHeight() ?? window - Tokens.space.sm - homeIndicator;
   const most = room - insets.top;
-
   // Above the keyboard, whose height on Android leaves out the navigation bar below it.
   const above = window - keyboard - (android ? insets.bottom : 0) - insets.top;
-  const measured = content !== undefined && foot !== undefined;
-  const natural = measured ? Math.min(most, top + content + foot) : 0;
-  const steady = useSteadyHeight(natural, keyboard);
+  const { height, onContent, onFooter } = useNaturalHeight({ chrome: top, most, keyboard });
 
   useWhen(closing, onClose);
 
@@ -72,7 +67,7 @@ function Fitted({ footer, closing = false, onClose, children }: SheetProps) {
       // Kept as a view of its own, with the bar's room first in it: on iOS the system sheet stretches a
       // scroll view it finds among its children, or first within them, over the footer.
       collapsable={false}
-      style={[{ backgroundColor: color.sheet }, steady > 0 ? { height: steady } : null]}
+      style={[{ backgroundColor: color.sheet }, height === undefined ? null : { height }]}
     >
       <View style={{ maxHeight: keyboard === 0 ? most : Math.min(most, above) }}>
         <View collapsable={false} style={styles.top}>
@@ -80,7 +75,7 @@ function Fitted({ footer, closing = false, onClose, children }: SheetProps) {
         </View>
         <SheetBody
           footer={footer}
-          below={Tokens.space.lg + (android ? 0 : homeIndicator)}
+          below={Tokens.space.lg}
           onContent={onContent}
           onFooter={onFooter}
         >
