@@ -337,15 +337,15 @@ export function Datenschutz() {
         gelöschten Einträgen behalten wir 180&nbsp;Tage lang nur einen Vermerk ohne Inhalt: wo der
         Eintrag lag, seine Kennung und den Tag der Löschung. So löschen ihn auch Geräte, die so
         lange nicht abgeglichen haben. Löschen Sie etwas ohne Internetverbindung, erreicht uns die
-        Löschung erst, wenn sich Ihr Gerät wieder verbindet. Erst dann beginnen diese Fristen. Ihr
-        Konto können Sie jederzeit in der App löschen. Ein Konto, mit dem sich 13&nbsp;Monate lang
-        kein Gerät angemeldet oder abgeglichen hat, löschen wir mit seinen Daten auf unseren
-        Servern; vorher weist die App auf den Geräten des Kontos darauf hin, und Konten mit
-        bestätigter E-Mail-Adresse erhalten eine E-Mail, sofern es die Adresse noch gibt. Solange
-        ein Konto bei uns vollständig gesperrt ist, löschen wir es nicht wegen Inaktivität. Heben
-        wir die Sperre ganz oder teilweise auf, bleiben mindestens 30&nbsp;Tage, bevor wir es
-        deswegen löschen. Dafür speichern wir, wann wir die Sperre zuletzt aufgehoben haben, bis
-        sich wieder ein Gerät mit dem Konto anmeldet oder abgleicht. Für die Frist von
+        Löschung erst, wenn sich Ihr Gerät wieder verbindet. Erst dann beginnen die in diesem
+        Abschnitt genannten Fristen. Ihr Konto können Sie jederzeit in der App löschen. Ein Konto,
+        mit dem sich 13&nbsp;Monate lang kein Gerät angemeldet oder abgeglichen hat, löschen wir mit
+        seinen Daten auf unseren Servern; vorher weist die App auf den Geräten des Kontos darauf
+        hin, und Konten mit bestätigter E-Mail-Adresse erhalten eine E-Mail, sofern es die Adresse
+        noch gibt. Solange ein Konto bei uns vollständig gesperrt ist, löschen wir es nicht wegen
+        Inaktivität. Heben wir die Sperre ganz oder teilweise auf, bleiben mindestens 30&nbsp;Tage,
+        bevor wir es deswegen löschen. Dafür speichern wir, wann wir die Sperre zuletzt aufgehoben
+        haben, bis sich wieder ein Gerät mit dem Konto anmeldet oder abgleicht. Für die Frist von
         13&nbsp;Monaten speichern wir zu jedem Konto den Tag, an dem sich zuletzt eines seiner
         Geräte gemeldet hat, solange das Konto besteht. Geräte, die bei der Löschung noch angemeldet
         sind, löschen ihre Kopie, wenn sie sich innerhalb von 13&nbsp;Monaten wieder verbinden.
