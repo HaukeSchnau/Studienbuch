@@ -3,9 +3,11 @@ import { Sync } from "@stu/sync";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import { CivilTime } from "../civil-time/CivilTime.ts";
 import { CourseHistory } from "../notebook/CourseHistory.ts";
 import { Course } from "../school/Course.ts";
+import { Signature } from "../signatures/Signature.ts";
 import { Fixture } from "../testing/Fixture.ts";
 import type { MemoryTx } from "../testing/MemoryTx.ts";
 import type { Timetable } from "../timetable/Timetable.ts";
@@ -177,6 +179,155 @@ describe("absence.delete", () => {
 
       expect(stored(db)).toBeUndefined();
     }),
+  );
+});
+
+/** A signature by the last digit of its id, and of the one it was drawn under. */
+const signature = (digit: number, follows?: number): Signature.Drawn => {
+  const idOf = (last: number) =>
+    Signature.Id.make(`5c0d9f3e-1b2a-4c4d-8e5f-60718293a4b${String(last)}`);
+
+  const drawn = {
+    id: idOf(digit),
+    strokes: Signature.Strokes.make("M120 210l3 -2 4 1"),
+    signedOn: date("2026-11-19"),
+  };
+
+  return follows === undefined ? drawn : { ...drawn, follows: idOf(follows) };
+};
+
+type Signed = Pick<Absence.Row, "parentSignature" | "teacherSignature">;
+
+const decodeRow = Schema.decodeUnknownEffect(Absence.Row.codec);
+
+const status = (row: Signed, ofAge = false) =>
+  Absence.signers(row, ofAge).map((each) => `${each.signer} ${each.status}`);
+
+describe("absence.sign", () => {
+  const sign = (db: MemoryTx.Database, signer: Signature.Signer, drawn: Signature.Drawn | null) =>
+    Fixture.run(db, Absence.sign, { notebook, id, signer, signature: drawn });
+
+  it.effect("sets a signature, replaces it and removes it, and keeps the rest of the row", () =>
+    Effect.gen(function* () {
+      const db = yield* enrolled;
+
+      yield* Fixture.run(db, Absence.record, recorded);
+      const before = stored(db);
+
+      yield* sign(db, "parent", signature(1));
+      yield* sign(db, "teacher", signature(2, 1));
+      const both = stored(db);
+
+      yield* sign(db, "parent", signature(3));
+      yield* sign(db, "teacher", null);
+      const replaced = stored(db);
+
+      yield* sign(db, "parent", null);
+
+      const json = (digit: number) => ({
+        id: signature(digit).id,
+        strokes: "M120 210l3 -2 4 1",
+        signedOn: "2026-11-19",
+      });
+
+      expect(both).toEqual({
+        ...Object(before),
+        parentSignature: json(1),
+        teacherSignature: { ...json(2), follows: signature(1).id },
+      });
+      expect(replaced).toEqual({ ...Object(before), parentSignature: json(3) });
+      expect(stored(db)).toEqual(before);
+    }),
+  );
+
+  it.effect("refuses an absence that is gone, and writes nothing", () =>
+    Effect.gen(function* () {
+      const db = yield* enrolled;
+      const gone = yield* Effect.flip(sign(db, "parent", signature(1)));
+
+      expect(gone).toBeInstanceOf(Absence.NotFound);
+      expect(stored(db)).toBeUndefined();
+    }),
+  );
+});
+
+describe("Absence.signers", () => {
+  it.each<{
+    rule: string;
+    row: Signed;
+    minor: ReadonlyArray<string>;
+    ofAge: ReadonlyArray<string>;
+  }>([
+    {
+      rule: "nobody has signed",
+      row: {},
+      minor: ["parent Missing", "teacher Missing"],
+      ofAge: ["teacher Missing"],
+    },
+    {
+      rule: "the parent has signed",
+      row: { parentSignature: signature(1) },
+      minor: ["parent Signed", "teacher Missing"],
+      ofAge: ["parent Signed", "teacher Missing"],
+    },
+    {
+      rule: "the teacher has signed under the parent's signature",
+      row: { parentSignature: signature(1), teacherSignature: signature(2, 1) },
+      minor: ["parent Signed", "teacher Signed"],
+      ofAge: ["parent Signed", "teacher Signed"],
+    },
+    {
+      rule: "the parent's signature was replaced after the teacher's",
+      row: { parentSignature: signature(3), teacherSignature: signature(2, 1) },
+      minor: ["parent Signed", "teacher Again"],
+      ofAge: ["parent Signed", "teacher Signed"],
+    },
+    {
+      rule: "the parent's signature was removed after the teacher's",
+      row: { teacherSignature: signature(2, 1) },
+      minor: ["parent Missing", "teacher Again"],
+      ofAge: ["teacher Signed"],
+    },
+    {
+      rule: "only the teacher has signed",
+      row: { teacherSignature: signature(2) },
+      minor: ["parent Missing", "teacher Again"],
+      ofAge: ["teacher Signed"],
+    },
+  ])("says who is missing once $rule", ({ row, minor, ofAge }) => {
+    const excused = (each: ReadonlyArray<string>) => each.every((one) => one.endsWith("Signed"));
+
+    expect(status(row)).toEqual(minor);
+    expect(status(row, true)).toEqual(ofAge);
+    expect(Absence.excused(row, false)).toBe(excused(minor));
+    expect(Absence.excused(row, true)).toBe(excused(ofAge));
+  });
+
+  // One device replaces the parent's signature while the other adds the teacher's under the old one.
+  it.effect.each([{ first: "parent" as const }, { first: "teacher" as const }])(
+    "ends alike when the $first's signature arrives first",
+    ({ first }) =>
+      Effect.gen(function* () {
+        const db = yield* enrolled;
+
+        yield* Fixture.run(db, Absence.record, recorded);
+
+        const sign = (signer: Signature.Signer, drawn: Signature.Drawn) =>
+          Fixture.run(db, Absence.sign, { notebook, id, signer, signature: drawn });
+
+        yield* sign("parent", signature(1));
+
+        const replace = sign("parent", signature(3));
+        const confirm = sign("teacher", signature(2, 1));
+
+        yield* first === "parent"
+          ? Effect.andThen(replace, confirm)
+          : Effect.andThen(confirm, replace);
+
+        const row = yield* decodeRow(stored(db));
+
+        expect(status(row)).toEqual(["parent Signed", "teacher Again"]);
+      }),
   );
 });
 

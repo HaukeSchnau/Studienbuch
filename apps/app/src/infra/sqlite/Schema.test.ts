@@ -135,6 +135,8 @@ const released = {
     days: "json",
     reason: "text",
     courses: "json",
+    parentSignature: "json",
+    teacherSignature: "json",
   },
 } satisfies Record<string, Record<string, DeviceSchema.Kind>>;
 
