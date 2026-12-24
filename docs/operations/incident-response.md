@@ -17,17 +17,17 @@ available in the course of a commercial activity, paid or free (CRA Art. 3(22)).
 
 The examples name beta, which holds a school's data today. Production uses its own service name.
 The legacy app has [its own section](#the-legacy-app). Urbs UG's internal incident runbook, which
-is private, holds the contacts and the message templates this page refers to. The one decision still
-pending is [at the end](#pending-decisions).
+is private, holds the contacts and the message templates this page refers to.
 
 ## The first hour
 
 1. **Write down the time** you learned of it, how, and from whom or which alert. Every deadline
    below counts from that time. Put it in your message to the Geschäftsführer
    (step 2), and open the [incident record](#the-incident-record) with it.
-2. **Tell the Geschäftsführer of Urbs UG**, who decides. Urbs has no deputy. Send a message in a T3
-   thread, which pushes to their phone, and post in the fleet's Telegram alert chat. If there is no
-   answer, keep trying and note each attempt. The clocks still run, and a late notice still goes
+2. **Tell the Geschäftsführer of Urbs UG**, who decides. Urbs has no deputy. No notice goes to a
+   school without the Geschäftsführer, however long it takes (decided on 24 December 2026). Nobody
+   can approve one in their place. Send a message in a T3 thread, which pushes to their phone, and
+   post in the fleet's Telegram alert chat. If there is no answer, keep trying and note each attempt. The clocks still run, and a late notice still goes
    once they approve it, with its reasons (as Art. 33(1) asks of a late notification). Every write in this page
    needs the Geschäftsführer's go, as every change to srv-2 does (AGENTS.md, "The four ways to
    hurt yourself"). The incident's folder is the one exception: create it and write the record and
@@ -489,14 +489,3 @@ If the incident reaches today, the entries since midnight UTC are in the file wi
 `access-studienbuch-app.schnau.dev.log`, and in today's `…-<today>T*-size*` files. Copy those too.
 `cp` names a pattern that matches no file, such as a day without a size roll, and still copies
 the rest.
-
-## Pending decisions
-
-It waits on the Geschäftsführer of Urbs UG and says what the operator does until it is made.
-
-1. **A deputy for the first notice.** Decided on 24 December 2026: no notice goes to a school without
-   the Geschäftsführer, however long it takes. Keep trying under step 2, note each attempt, and send
-   the notice as soon as they approve it, with the reasons for the delay. Still pending: Urbs
-   recommends that the Geschäftsführer names one person in writing who may approve this first,
-   facts-only notice, and nothing else, once 12 hours have passed without an answer. Until someone
-   is named, nobody else can approve it.
