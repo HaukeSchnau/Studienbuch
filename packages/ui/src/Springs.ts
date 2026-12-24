@@ -49,6 +49,8 @@ export type SpringName = keyof typeof springs;
 export const slow = {
   /** The backpack walks one stretch of the way in. */
   walk: { stiffness: 46, damping: 12 },
+  /** The Notfallkarte turns over. */
+  turn: { stiffness: 120, damping: 14 },
   /** What hangs on a ring swings out. */
   swing: { stiffness: 46, damping: 1.5 },
 } as const satisfies Record<string, Spring>;

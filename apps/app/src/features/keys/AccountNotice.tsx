@@ -7,11 +7,11 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 
-import type { ServerCall } from "../../infra/api/ServerCall.ts";
 import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { Banner } from "../../ui/Banner.tsx";
 import { Dates } from "../../ui/Dates.ts";
 import { Links } from "../../ui/Links.ts";
+import { Walk } from "../../ui/Walk.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { InactivityNotice } from "../device-status/InactivityNotice.ts";
 import { Kept } from "../device-status/Kept.ts";
@@ -19,6 +19,7 @@ import { WaysInState } from "../ways-in/WaysInState.ts";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { OwnDeviceScreen } from "./OwnDeviceScreen.tsx";
+import { useOpensLater } from "./useOpensLater.ts";
 
 const support = Links.mail("Mein Notizbuch passt nicht zu meinem Konto");
 
@@ -38,16 +39,6 @@ const onTheOtherDevice = (restoredTo: Option.Option<DateTime.Utc>) => {
   });
 
   return `Wir mussten unseren Server auf ${state} zurücksetzen. Deine neuen Einträge warten auf diesem Gerät. Öffne Studienbuch auf dem anderen Gerät, das du ${used} benutzt hast, und bestätige dort kurz, welche Geräte dir gehören. Hast du es nicht mehr? Dann hol dir Hilfe.`;
-};
-
-/** Why the notebook hasn't opened here yet, while nobody knows whether it is locked. */
-const unopenedSentence: Record<ServerCall.Why | "not-stored", string> = {
-  offline: "Dein Notizbuch öffnet sich, sobald du Internet hast.",
-  busy: "Unser Server hat gerade sehr viel zu tun, deshalb ist dein Notizbuch noch nicht offen. Es ist nichts verloren.",
-  "server-error":
-    "Beim Server ist gerade etwas schiefgelaufen, deshalb ist dein Notizbuch noch nicht offen. Es ist nichts verloren.",
-  "not-stored":
-    "Dieses Gerät konnte den Schlüssel zu deinem Notizbuch gerade nicht speichern oder lesen.",
 };
 
 /**
@@ -93,13 +84,9 @@ function Notice({
 
   const status = useAtomValue(KeysState.status(accountId));
   const refused = useAtomValue(KeysState.signInProblem);
-  const unopened = NotebookKeys.unopened(status);
-  const retry = KeysState.useRetryStatus(accountId);
-  const slow = Option.contains(AsyncResult.value(useAtomValue(KeysState.slow(accountId))), true);
-
-  // The first try says so once it takes a while, and one the student asked for at once.
-  const opening =
-    status.waiting && (Option.isNone(AsyncResult.value(status)) ? slow : Option.isSome(unopened));
+  const later = useOpensLater(accountId);
+  // On the way in the scene says it (`OpeningNotebook`).
+  const underway = Walk.useUnderway();
 
   const notHere = Option.exists(AsyncResult.value(status), (now) => now._tag === "NotHere");
 
@@ -132,16 +119,13 @@ function Notice({
 
   if (notHere) return <OwnDeviceScreen />;
 
-  const opensLater = opening
-    ? { text: "Dein Notizbuch wird geöffnet. Das dauert gerade etwas länger.", quiet: true }
-    : Option.getOrUndefined(
-        Option.map(unopened, (why) => ({
-          text: unopenedSentence[why],
-          // Back online it tries again by itself (`KeysState.status`), but one lost request on a
-          // connection that lasts needs the student.
-          action: <Link label="Noch einmal versuchen" onPress={retry} />,
-        })),
-      );
+  const opensLater = Option.getOrUndefined(
+    Option.map(later, ({ text, opening, retry }) =>
+      opening
+        ? { text, quiet: true }
+        : { text, action: <Link label="Noch einmal versuchen" onPress={retry} /> },
+    ),
+  );
 
   const notice =
     inactive !== undefined
@@ -158,7 +142,9 @@ function Notice({
             action: <Link label="Anmelden" onPress={() => router.push("/anmelden")} />,
           }
         : opensLater !== undefined && !cardStep
-          ? opensLater
+          ? underway
+            ? undefined
+            : opensLater
           : NotebookKeys.locked(status) && !cardStep
             ? {
                 text: NotebookKeys.lockedSentence(status, refused),

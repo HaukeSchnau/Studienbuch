@@ -39,6 +39,12 @@ const entrances = {
     "60%": { opacity: 1, transform: [{ scale: 0.93 }, { rotate: "0deg" }] },
     to: { opacity: 1, transform: [{ scale: 1 }, { rotate: "0deg" }] },
   },
+  pack: {
+    from: { opacity: 0, transform: [{ translateY: 330 }, { scale: 0.2 }, { rotate: "-30deg" }] },
+    "15%": { opacity: 1 },
+    "72%": { transform: [{ translateY: -14 }, { scale: 1.03 }, { rotate: "3deg" }] },
+    to: { opacity: 1, transform: [{ translateY: 0 }, { scale: 1 }, { rotate: "0deg" }] },
+  },
   laid: {
     from: { transform: [{ translateY: 60 }, { rotate: "4.8deg" }] },
     "70%": { transform: [{ translateY: -6 }, { rotate: "-0.8deg" }] },
@@ -61,6 +67,7 @@ const curves: Partial<Record<keyof typeof entrances, typeof settling>> = {
   side: cubicBezier(0.2, 0.95, 0.3, 1.1),
   packed: cubicBezier(0.45, 0, 0.6, 1),
   stamp: cubicBezier(0.5, 0, 0.8, 0.6),
+  pack: cubicBezier(0.3, 0.9, 0.4, 1),
 };
 
 export interface ArriveProps {
@@ -68,7 +75,7 @@ export interface ArriveProps {
    * "below" for a screen's parts, "above" for an error over its button, "here" for what fades in,
    * "line" for words that take another's place, "small" for what pops up for joy, "stamp", "laid" for
    * paper put down, "sheet" for what a closing sheet throws up, "side" for a step of the way in,
-   * "packed" for what drops into the backpack and is gone.
+   * "packed" and "pack" for what goes into the backpack and out.
    */
   readonly from?:
     | "below"
@@ -80,7 +87,8 @@ export interface ArriveProps {
     | "laid"
     | "sheet"
     | "side"
-    | "packed";
+    | "packed"
+    | "pack";
   /** Milliseconds before it starts: 0 for the logo, 110 for the card, 220 for what follows. */
   readonly delay?: number;
   /** 620 milliseconds for a screen's parts, 480 for a confirmation, 320 for an error. */

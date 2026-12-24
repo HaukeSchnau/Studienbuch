@@ -1,7 +1,8 @@
 /**
  * A student of the run's school, made the way a student makes one on the web: an access code, then
  * the Notfallkarte, without an email address or a passkey. Headless Chromium has no platform
- * authenticator, so the app offers the card, as it does on a public computer.
+ * authenticator, so the app offers the card, as it does on a public computer. `signUpByEmail` is the
+ * other way, whose card opens the notebook but signs in nowhere.
  */
 import { expect, type Page } from "playwright/test";
 import { Mailbox } from "./Mailbox.ts";
@@ -43,10 +44,11 @@ export const shownCard = async (page: Page): Promise<Card> => {
 };
 
 /**
- * "Ich habe ihn gesichert", which the web says where it offers the card as a PDF, then "Später" for
+ * "PDF" picked, which the web offers, and "Ich habe ihn gesichert", then "Später" for
  * the passkey. "Einmal abtippen" follows.
  */
 export const cardSaved = async (page: Page) => {
+  await page.getByRole("radio", { name: "PDF" }).click();
   await page.getByRole("button", { name: "Ich habe ihn gesichert" }).click();
   await page.getByRole("button", { name: "Später" }).click();
 };
@@ -82,7 +84,7 @@ export const signUpByEmail = async (
   await page.getByRole("button", { name: "Später" }).click();
   await page.getByRole("button", { name: "Notfallkarte erstellen" }).click();
   const card = await shownCard(page);
-  await page.getByRole("button", { name: "Ich habe ihn gesichert" }).click();
+  await page.getByRole("button", { name: "Ich habe ihn aufgeschrieben" }).click();
   await firstStart(page, name);
 
   return card;
@@ -109,6 +111,26 @@ export const signUp = async (page: Page, code: string, name: string): Promise<Ca
   await firstStart(page, name);
 
   return card;
+};
+
+/** Signs in as `signUpByEmail` signed up, which leaves the notebook locked. */
+export const signInByEmail = async (
+  page: Page,
+  { email, password }: { readonly email: string; readonly password: string },
+) => {
+  await page.goto("/app/anmelden");
+  await page.getByRole("radio", { name: "E-Mail" }).click();
+  await page.getByRole("textbox", { name: "E-Mail-Adresse" }).fill(email);
+  await page.getByLabel("Passwort", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Anmelden", exact: true }).click();
+};
+
+/** Opens the locked notebook of a signed-in device with `card`, from the notice above the tabs. */
+export const unlockWithCard = async (page: Page, card: Card) => {
+  await page.getByRole("button", { name: "Entsperren" }).click();
+  await page.getByRole("button", { name: "Mit Notfallkarte" }).click();
+  await page.getByRole("textbox", { name: "Code von deiner Notfallkarte" }).fill(card);
+  await page.getByRole("button", { name: "Öffnen" }).click();
 };
 
 /**

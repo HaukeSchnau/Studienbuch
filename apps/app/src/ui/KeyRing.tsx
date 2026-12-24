@@ -3,8 +3,7 @@ import { Swing } from "@stu/ui/Swing";
 import { StyleSheet, View } from "react-native";
 
 import { useHaptics } from "../infra/haptics/useHaptics.ts";
-import { useRoomHeight } from "./KeyboardRoom.tsx";
-import { useShort } from "./Scene.tsx";
+import { useShort, useVeryShort } from "./Scene.tsx";
 import { WayArt } from "./WayArt.ts";
 
 /**
@@ -14,11 +13,10 @@ import { WayArt } from "./WayArt.ts";
 export function KeyRing() {
   const haptic = useHaptics();
   const scale = useShort() ? 0.5 : 1;
-  const room = useRoomHeight();
+  const gone = useVeryShort();
   const size = 128 * scale;
 
-  // As on a small phone with its display zoomed, 320 by 568 points.
-  if (room < 600) return null;
+  if (gone) return null;
 
   return (
     <View aria-hidden style={[styles.ring, { height: 178 * scale }]}>

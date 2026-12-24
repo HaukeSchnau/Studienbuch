@@ -1,4 +1,3 @@
-import { Press } from "@stu/ui/Press";
 import { Alert } from "@stu/ui/Alert";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
@@ -12,7 +11,6 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
-import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { ProblemBox } from "../account/AccountForm.tsx";
@@ -53,51 +51,6 @@ export function MethodTile({ glyph }: { readonly glyph: Glyph }) {
         <Icon name={glyph === "device" ? "phone" : "passkey"} color={color.accent} />
       )}
     </View>
-  );
-}
-
-export interface MethodRowProps {
-  readonly glyph: Glyph;
-  readonly title: string;
-  readonly detail: string;
-  /** A row that opens something shows a chevron. */
-  readonly onPress?: () => void;
-  readonly busy?: boolean;
-  readonly children?: ReactNode;
-}
-
-/** One way into the notebook: its tile, its name and a line about it. */
-export function MethodRow({ glyph, title, detail, onPress, busy = false }: MethodRowProps) {
-  const { color } = Theme.useTheme();
-
-  const content = (
-    <>
-      <MethodTile glyph={glyph} />
-      <View style={styles.grow}>
-        <Text variant="headline">{title}</Text>
-        <Text variant="subhead" style={{ color: color.inkSoft }}>
-          {detail}
-        </Text>
-      </View>
-      {onPress === undefined ? null : <Icon name="chevron" color={color.inkSoft} size={20} />}
-    </>
-  );
-
-  return onPress === undefined ? (
-    <View style={styles.row}>{content}</View>
-  ) : (
-    // Title and detail: with the title alone, seven rows "Chrome auf Linux" in Geräte sound the same.
-    // Without a label, TalkBack reads nothing but "busy" while the action runs (Button.tsx).
-    <Press
-      accessibilityRole="button"
-      accessibilityLabel={`${title}, ${detail}`}
-      aria-busy={busy}
-      disabled={busy}
-      onPress={onPress}
-      style={({ pressed }) => [styles.row, { opacity: pressed || busy ? 0.6 : 1 }]}
-    >
-      {content}
-    </Press>
   );
 }
 
@@ -196,12 +149,4 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Tokens.space.lg,
-    minHeight: Tokens.layout.minTarget,
-    paddingVertical: Tokens.space.md,
-  },
-  grow: { flex: 1, gap: Tokens.space.xxs },
 });

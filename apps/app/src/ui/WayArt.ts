@@ -29,6 +29,49 @@ export const mail = Sticker.svg([
   fill(color.red, circle(12, 13.4, 2)),
 ]);
 
+/** Writing the code down. */
+export const pencil = Sticker.svg([
+  fill(color.yellow, "M5.2 14.8 15.6 4.4l4 4L9.2 18.8Z"),
+  fill(color.wood, "M5.2 14.8l4 4-6 2Z"),
+  fill(color.navy, "M4 18.5l1.5 1.5-2.3.8Z"),
+  fill(color.coral, "M16.8 3.2a1.8 1.8 0 0 1 2.5 0l1.5 1.5a1.8 1.8 0 0 1 0 2.5l-1.2 1.2-4-4Z"),
+  stroke(color.yellowDark, 1.1, "M7.4 16.8 17.6 6.6"),
+]);
+
+/** The card as a PDF. */
+export const sheet = Sticker.svg([
+  fill(
+    color.white,
+    "M5 2.6h9l5 5v13a1.4 1.4 0 0 1-1.4 1.4H5a1.4 1.4 0 0 1-1.4-1.4V4A1.4 1.4 0 0 1 5 2.6Z",
+  ),
+  fill(color.mist, "M14 2.6l5 5h-3.6A1.4 1.4 0 0 1 14 6.2Z"),
+  stroke(color.blue, 1.5, "M6.6 9.4h5M6.600 12.600h8.600"),
+  stroke(color.red, 2, "M8.400 17.200l2 2 4-4.400"),
+]);
+
+/** The password manager: a safe. */
+export const safe = Sticker.svg([
+  fill(
+    color.blue,
+    "M4 3h16a1.6 1.6 0 0 1 1.6 1.6v13.2a1.6 1.6 0 0 1-1.6 1.6H4a1.6 1.6 0 0 1-1.6-1.6V4.6A1.6 1.6 0 0 1 4 3Z",
+  ),
+  fill(color.blueLight, "M5 5.6h14v11.2H5Z"),
+  stroke(color.navy, 1.5, circle(12, 11.2, 3)),
+  stroke(color.navy, 1.3, "M12 9.4v3.6M10.2 11.2h3.6"),
+  stroke(color.navy, 1.8, "M6 20.4v1M18 20.4v1"),
+]);
+
+/** The notebook's lock. */
+export const lock = Sticker.svg([
+  stroke("#56667C", 2.4, "M7.6 11V8a4.4 4.4 0 0 1 8.8 0v3"),
+  fill(
+    color.yellow,
+    "M5.4 10.2h13.2a1.8 1.8 0 0 1 1.8 1.8v7.6a1.8 1.8 0 0 1-1.8 1.8H5.4a1.8 1.8 0 0 1-1.8-1.8V12a1.8 1.8 0 0 1 1.8-1.8Z",
+  ),
+  fill(color.navy, circle(12, 14.8, 1.6)),
+  stroke(color.navy, 1.5, "M12 15.4v2.6"),
+]);
+
 /** The Notfallkarte. */
 export const card = Sticker.svg([
   fill(

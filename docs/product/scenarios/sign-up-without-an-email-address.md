@@ -32,8 +32,8 @@ the email sign-up.
 
 Given a computer without passkeys and the demo school's access code
 When the student presses "Notfallkarte erstellen", reloads the page, confirms the card ("Ich habe
-ihn gesichert" where the page offers the PDF, "Ich habe ihn aufgeschrieben" elsewhere), presses
-"Später", and types the code back
+ihn aufgeschrieben", or "Ich habe ihn gesichert" with "PDF" picked), presses "Später", and types the
+code back
 Then the same card showed before and after the reload
 And the first start asks "Wie soll die App dich nennen?"
 

@@ -7,6 +7,7 @@ import { RailStudent } from "../../features/profile/RailStudent.tsx";
 import { ApplyUpdates } from "../../infra/updates/ApplyUpdates.tsx";
 import { AppTabs } from "../../ui/navigation/AppTabs.tsx";
 import { useTabTick } from "../../ui/navigation/useTabTick.ts";
+import { InPlaceOfTabs } from "../../ui/InPlaceOfTabs.tsx";
 
 // Without a named start, a tab bar that comes back, as after the first start's steps, opens its first
 // tab by name: Noten.
@@ -19,12 +20,14 @@ export default function TabsLayout() {
     <SignedIn>
       <DeviceNaming />
       <UpdateNotice>
-        <AccountNotice>
-          <OnboardingGate>
-            <ApplyUpdates />
-            <AppTabs student={<RailStudent />} />
-          </OnboardingGate>
-        </AccountNotice>
+        <InPlaceOfTabs>
+          <AccountNotice>
+            <OnboardingGate>
+              <ApplyUpdates />
+              <AppTabs student={<RailStudent />} />
+            </OnboardingGate>
+          </AccountNotice>
+        </InPlaceOfTabs>
       </UpdateNotice>
     </SignedIn>
   );

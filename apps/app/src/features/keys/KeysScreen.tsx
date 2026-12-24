@@ -92,7 +92,7 @@ function Keys({ accountId }: { readonly accountId: string }) {
   );
 
   if (Option.isSome(replaced) && Option.isNone(screen.card)) {
-    return <SaveCardScreen accountId={accountId} card={replaced.value} />;
+    return <SaveCardScreen accountId={accountId} card={replaced.value} passed={false} />;
   }
 
   return Option.match(screen.card, {

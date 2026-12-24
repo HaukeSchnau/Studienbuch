@@ -1,24 +1,28 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
-import { Card } from "@stu/ui/Card";
+import { Button } from "@stu/ui/Button";
+import { Drawing } from "@stu/ui/Drawing";
+import { Press } from "@stu/ui/Press";
 import { Text } from "@stu/ui/Text";
-import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { Redirect, useRouter } from "expo-router";
+import { Redirect, Stack, useRouter } from "expo-router";
+import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
-import { passwordManager } from "../../infra/password-manager/platform.ts";
-import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { Scene, SceneBody, useShort } from "../../ui/Scene.tsx";
+import { WayArt } from "../../ui/WayArt.ts";
 import { Account } from "../account/Account.ts";
-import { ProblemText, reasonOf } from "../account/AccountForm.tsx";
+import { ProblemText, reasonOf, Sheet, SkyLink } from "../account/AccountForm.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
-import { KeyProblem, keyReasonOf, MethodRow } from "./KeysUi.tsx";
+import { OnboardingState } from "../onboarding/OnboardingState.ts";
+import { KeyProblemBox, keyReasonOf } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
+import { LockedNotebook } from "./LockedNotebook.tsx";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { ownDevice } from "./OwnDeviceScreen.tsx";
 
-/** "Notizbuch entsperren": the ways a signed-in device without the notebook's key gets it. */
+/** "Noch verschlossen": the ways a signed-in device without the notebook's key gets it. */
 export function UnlockScreen() {
   const account = KeysState.useAccountId();
 
@@ -30,87 +34,213 @@ export function UnlockScreen() {
 
 function Unlock({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
-  const { color } = Theme.useTheme();
   const status = useAtomValue(KeysState.status(accountId));
   const signInProblem = useAtomValue(KeysState.signInProblem);
   const [passkey, withPasskey] = useAtom(KeysState.withPasskey(accountId));
   const now = status.pipe(AsyncResult.value, Option.getOrUndefined);
   const current = now?._tag;
-
-  const nothingOpens =
-    now?._tag === "Locked" && Option.exists(now.opens, ({ passkey: any, card }) => !any && !card);
+  const known = current !== undefined;
+  const [helps, setHelps] = useHelp();
 
   // A device whose key the account renewed elsewhere holds one, and unlocks again here.
   const behind = Option.contains(KeysState.useHeld(accountId), "keys-behind");
 
-  if (current === "Unlocked" && !behind) return <Redirect href="/" />;
+  const { phase, name } = useOpening(
+    accountId,
+    known ? current === "Unlocked" && !behind : undefined,
+  );
+
+  if (phase === "open") return <Redirect href="/" />;
+
+  // What opens the notebook, once the server said. Without its answer both ways stay.
+  const opens = now?._tag === "Locked" ? now.opens : Option.none();
+  const byPasskey = Option.match(opens, { onNone: () => true, onSome: ({ passkey: any }) => any });
+  const byCard = Option.match(opens, { onNone: () => true, onSome: ({ card }) => card });
+  const refused = Option.orElse(keyReasonOf(passkey), () => signInProblem);
+  const passkeyFailed = Option.contains(refused, "passkey-no-match");
+
+  const missing =
+    byPasskey && byCard ? "Beides nicht da?" : byCard ? "Karte nicht da?" : "Passkey nicht da?";
 
   return (
-    <HeroScreen
-      title="Notizbuch entsperren"
-      subtitle="Du bist angemeldet. Deine Hausaufgaben sind verschlüsselt."
-      back="/"
+    <Scene
+      inMain
+      step="locked"
+      title={behind ? "Notizbuch entsperren" : "Noch verschlossen"}
+      // It names only what opens the notebook here.
+      lead={
+        byPasskey && byCard && !passkeyFailed
+          ? "Öffne dein Notizbuch mit deinem Passkey oder deiner Notfallkarte."
+          : byCard || (byPasskey && !passkeyFailed)
+            ? NotebookKeys.lockedSentence(status, refused)
+            : undefined
+      }
+      problem={
+        <>
+          <ProblemText reason={Option.map(reasonOf(passkey), Account.withoutPasskey("unlock"))} />
+          {/* What the last try ran into takes the place of the sign-in's reason. */}
+          {Option.isSome(reasonOf(passkey)) ? null : <KeyProblemBox reason={refused} />}
+        </>
+      }
+      // Not "Abmelden": at the place of every step's button a student would press it by habit.
+      action={
+        <Button large block label="Zurück zur Übersicht" onPress={() => router.dismissTo("/")} />
+      }
     >
-      <Card padded>
-        <View style={styles.rows}>
-          <MethodRow
-            glyph="passkey"
-            title="Mit Passkey"
-            detail="Face ID, Fingerabdruck oder Displaysperre"
-            busy={passkey.waiting}
-            onPress={() => withPasskey()}
-          />
-          <View style={[styles.rule, { backgroundColor: color.hairline }]} />
-          <MethodRow
-            glyph="code"
-            title="Mit der Notfallkarte"
-            detail={
-              Option.isSome(passwordManager)
-                ? "Den Code eintippen oder aus dem Passwortmanager holen"
-                : "Den Code von deiner Karte eintippen"
-            }
+      {/* The scene brings its own way back. */}
+      <Stack.Screen options={{ headerShown: false }} />
+      <SceneBody>
+        <LockedNotebook open={phase === "opening"} name={name} />
+        {byPasskey || byCard ? null : (
+          // The rest of `NotebookKeys.lockedSentence`, which has no room above the tabs. Words approved
+          // by the legal thread on 25.12.2026.
+          <Sheet>
+            <Text>
+              Öffne Studienbuch auf einem Gerät, auf dem dein Notizbuch noch offen ist, und erstell
+              dort eine Notfallkarte. Damit entsperrst du es hier. Gibt es kein solches Gerät mehr,
+              kann niemand deine Einträge öffnen, auch Studienbuch nicht. Stundenplan und Kurse
+              bleiben.
+            </Text>
+          </Sheet>
+        )}
+        <View style={styles.ways}>
+          {byPasskey ? (
+            <Way
+              label="Mit Passkey"
+              art={WayArt.key}
+              busy={passkey.waiting || phase === "opening"}
+              onPress={() => withPasskey()}
+            />
+          ) : null}
+          {/* Always there: a card made on another device since then opens the notebook too. */}
+          <Way
+            label="Mit Notfallkarte"
+            art={WayArt.card}
+            // Not with the passkey: a try on a slow connection leaves the card as the other way.
+            busy={phase === "opening"}
             onPress={() => router.push("/notfallkarte")}
           />
         </View>
-        <ProblemText reason={Option.map(reasonOf(passkey), Account.withoutPasskey("unlock"))} />
-        {/* What the last try ran into takes the place of the sign-in's reason. */}
-        {Option.isSome(reasonOf(passkey)) ? null : (
-          <KeyProblem reason={Option.orElse(keyReasonOf(passkey), () => signInProblem)} />
-        )}
         {now?._tag === "Unanswered" ? (
-          <Text variant="subhead" style={{ color: color.inkSoft }}>
-            {now.why === "offline"
-              ? "Zum Entsperren brauchst du einmal Internet."
-              : NotebookKeys.sentence[now.why]}
-          </Text>
+          <Sheet>
+            <Text>
+              {now.why === "offline"
+                ? "Zum Entsperren brauchst du einmal Internet."
+                : NotebookKeys.sentence[now.why]}
+            </Text>
+          </Sheet>
         ) : null}
         {current === "NotHere" ? (
-          <Text variant="subhead" style={{ color: color.inkSoft }}>
-            {ownDevice}
-          </Text>
+          <Sheet>
+            <Text>{ownDevice}</Text>
+          </Sheet>
         ) : null}
-      </Card>
-      <Text variant="subhead" style={[styles.note, { color: color.inkSoft }]}>
-        Studienbuch selbst hat keinen Schlüssel zu deinem Notizbuch. Nur deine Geräte, dein Passkey
-        und deine Notfallkarte können es öffnen.
+        {!byPasskey && !byCard ? null : helps ? (
+          // Legal's words (25.12.2026).
+          <Sheet>
+            <Text weight="bold">{missing}</Text>
+            <Text>
+              Dann leg auf einem Gerät, das dein Notizbuch noch öffnet, eine neue Notfallkarte an.
+              Studienbuch selbst hat keinen Schlüssel dazu.
+            </Text>
+          </Sheet>
+        ) : (
+          <View style={styles.centred}>
+            <SkyLink label={missing} onPress={() => setHelps(true)} />
+          </View>
+        )}
+        {/* Without a passkey or card the notebook stays shut, and the student needs a way out. */}
+        <View style={styles.centred}>
+          <SignOutButton link />
+        </View>
+      </SceneBody>
+    </Scene>
+  );
+}
+
+/** Whether what helps without a passkey and a card is unfolded. */
+export function useHelp() {
+  return useState(false);
+}
+
+/** How long the open notebook shows its name, in ms. */
+const shows = 1100;
+
+/** How the locked notebook opens: "opening" shows its name for a moment, then the app takes over. */
+type Opening = "unknown" | "locked" | "opening" | "open";
+
+/**
+ * Where the notebook stands as it opens, and its name once that could be read. `unlocked` is unknown
+ * until the device answered. A notebook that was open already doesn't wait.
+ */
+export function useOpening(accountId: string, unlocked: boolean | undefined) {
+  const reading = useAtomValue(OnboardingState.reading(accountId));
+  const [phase, setPhase] = useState<Opening>("unknown");
+
+  if (unlocked !== undefined && phase === "unknown") setPhase(unlocked ? "open" : "locked");
+
+  if (unlocked === true && phase === "locked") setPhase("opening");
+
+  useEffect(() => {
+    if (phase !== "opening") return;
+
+    const timer = setTimeout(() => setPhase("open"), shows);
+
+    return () => clearTimeout(timer);
+  }, [phase]);
+
+  return {
+    phase,
+    name:
+      AsyncResult.isSuccess(reading) && reading.value._tag === "Ready"
+        ? reading.value.snapshot.profile.displayName
+        : undefined,
+  };
+}
+
+/** One of the two things that open the notebook, on white. */
+function Way({
+  label,
+  art,
+  busy,
+  onPress,
+}: {
+  readonly label: string;
+  readonly art: string;
+  readonly busy: boolean;
+  readonly onPress: () => void;
+}) {
+  return (
+    <Press
+      gives="cell"
+      accessibilityRole="button"
+      aria-busy={busy}
+      disabled={busy}
+      onPress={onPress}
+      style={[styles.way, busy ? styles.busy : null]}
+    >
+      <Drawing xml={art} size={useShort() ? 54 : 70} />
+      <Text variant="sky" style={styles.wayLabel}>
+        {label}
       </Text>
-      {/* The rest of `NotebookKeys.lockedSentence`, which has no room above the tabs. Words approved
-          by the legal thread on 25.12.2026. */}
-      {nothingOpens ? (
-        <Text variant="subhead" style={[styles.note, { color: color.inkSoft }]}>
-          Öffne Studienbuch auf einem Gerät, auf dem dein Notizbuch noch offen ist, und erstell dort
-          eine Notfallkarte. Damit entsperrst du es hier. Gibt es kein solches Gerät mehr, kann
-          niemand deine Einträge öffnen, auch Studienbuch nicht. Stundenplan und Kurse bleiben.
-        </Text>
-      ) : null}
-      {/* Without a passkey or card the notebook stays shut, and the student needs a way out. */}
-      <SignOutButton />
-    </HeroScreen>
+    </Press>
   );
 }
 
 const styles = StyleSheet.create({
-  rows: { gap: 0 },
-  rule: { height: StyleSheet.hairlineWidth },
-  note: { paddingHorizontal: Tokens.space.lg },
+  ways: { flexDirection: "row", flexWrap: "wrap", gap: Tokens.space.md },
+  way: {
+    flexGrow: 1,
+    // Two in a row at 320 points too, where the longer label takes two lines.
+    flexBasis: 120,
+    alignItems: "center",
+    paddingVertical: Tokens.space.sm,
+    paddingHorizontal: Tokens.space.xs,
+    borderRadius: 22,
+    backgroundColor: "#FFFFFF",
+    cursor: "pointer",
+  },
+  wayLabel: { color: Tokens.color.light.ink, textAlign: "center" },
+  busy: { opacity: 0.6 },
+  centred: { alignItems: "center" },
 });

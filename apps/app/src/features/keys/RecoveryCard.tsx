@@ -52,6 +52,8 @@ export interface TypedCardProps {
   /** While its code is checked. */
   readonly readOnly: boolean;
   readonly invalid: boolean;
+  /** On the card under the code, such as a place for a stamp. */
+  readonly children?: ReactNode;
 }
 
 /**
@@ -65,6 +67,7 @@ export function TypedCard({
   onSubmitEditing,
   readOnly,
   invalid,
+  children,
 }: TypedCardProps) {
   const { color } = Theme.useTheme();
   const shown = TypedCode.cardShown(value);
@@ -138,6 +141,7 @@ export function TypedCard({
           ]}
         />
       </View>
+      {children}
     </CardBack>
   );
 }

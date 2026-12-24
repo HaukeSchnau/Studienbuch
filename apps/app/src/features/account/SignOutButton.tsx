@@ -15,7 +15,7 @@ import { HomeworkRoutes } from "../homework/HomeworkRoutes.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Account } from "./Account.ts";
-import { ProblemText, reasonOf } from "./AccountForm.tsx";
+import { ProblemText, reasonOf, SkyLink } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 
 /** The pages that show their area's refused changes at the top. */
@@ -32,14 +32,17 @@ const pageOf = (refusals: AccountEngine.Unsent["refusals"]) =>
 /**
  * "Abmelden": asks first unless nothing would be lost (`Account.signOutWarning`), then forgets this
  * device's account. `offerCard` is false where the card's screen can't open, as behind the app lock.
- * `offerRefusals` is for inside the tabs, and wins: Android's alert has room for one way out.
+ * `offerRefusals` is for inside the tabs, and wins: Android's alert has room for one way out. `link` is
+ * for the green, such as a scene's corner; a failure then shows below it, so the link stays put.
  */
 export function SignOutButton({
   offerCard = true,
   offerRefusals = false,
+  link = false,
 }: {
   readonly offerCard?: boolean;
   readonly offerRefusals?: boolean;
+  readonly link?: boolean;
 }) {
   const access = AccountState.useAccess();
   const account = KeysState.useAccountId();
@@ -49,7 +52,12 @@ export function SignOutButton({
   return Option.match(account, {
     onNone: () => null,
     onSome: (accountId) => (
-      <SignOut accountId={accountId} offerCard={offerCard} offerRefusals={offerRefusals} />
+      <SignOut
+        accountId={accountId}
+        offerCard={offerCard}
+        offerRefusals={offerRefusals}
+        link={link}
+      />
     ),
   });
 }
@@ -58,10 +66,12 @@ function SignOut({
   accountId,
   offerCard,
   offerRefusals,
+  link,
 }: {
   readonly accountId: string;
   readonly offerCard: boolean;
   readonly offerRefusals: boolean;
+  readonly link: boolean;
 }) {
   const router = useRouter();
   const registry = use(RegistryContext);
@@ -127,17 +137,24 @@ function SignOut({
     }
   };
 
+  const problem = <ProblemText reason={reasonOf(result)} />;
+
+  const pressed = () => {
+    if (!checked.waiting) void press();
+  };
+
   return (
     <>
-      <ProblemText reason={reasonOf(result)} />
+      {link ? null : problem}
       {/* Not `busy`: that disables the button, which then loses the focus the dialog returns. */}
-      <Button
-        kind="quiet"
-        label="Abmelden"
-        onPress={() => {
-          if (!checked.waiting) void press();
-        }}
-      />
+      {link ? (
+        <>
+          <SkyLink label="Abmelden" onPress={pressed} />
+          {problem}
+        </>
+      ) : (
+        <Button kind="quiet" label="Abmelden" onPress={pressed} />
+      )}
       {confirm.dialog}
     </>
   );
