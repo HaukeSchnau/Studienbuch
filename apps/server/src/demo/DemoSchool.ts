@@ -148,13 +148,13 @@ const timetable: ReadonlyArray<ReadonlyArray<ReadonlyArray<SubjectId>>> = [
   [["ma"], ["de"], ["bi", "ch"], ["sf"]],
   [["en"], ["ge"], ["sp"], ["de"]],
   [["de"], ["ma"], ["ku", "mu"], ["wn"]],
-  [["bi", "ch"], ["en"], ["ge"], ["ph"]],
+  [["bi", "ch"], ["en", "sf"], ["ge"], ["ph"]],
   [["ma"], [], ["ku", "mu"], ["pw"]],
 ];
 
 /**
  * What changes in the week: Monday's Biologie moves to another room, a substitute takes
- * Wednesday's Mathematik, and Thursday's Englisch is off.
+ * Wednesday's Mathematik, and Thursday's Englisch is off, with Seminarfach in its place.
  */
 const changes: ReadonlyArray<{
   readonly day: number;
@@ -195,11 +195,14 @@ const changes: ReadonlyArray<{
   {
     day: 3,
     block: 1,
-    change: (lesson) => ({
-      ...lesson,
-      status: "Cancelled",
-      change: { kind: "Cancelled", previousTeacherIds: [], previousRoomIds: [] },
-    }),
+    change: (lesson) =>
+      lesson.courseId === course("en")
+        ? {
+            ...lesson,
+            status: "Cancelled",
+            change: { kind: "Cancelled", previousTeacherIds: [], previousRoomIds: [] },
+          }
+        : { ...lesson, status: "Added" },
   },
 ];
 
