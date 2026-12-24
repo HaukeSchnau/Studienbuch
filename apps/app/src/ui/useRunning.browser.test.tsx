@@ -1,9 +1,9 @@
 import { RegistryContext, useAtomSet } from "@effect/atom-react";
 import { expect, it } from "@effect/vitest";
+import { Button } from "@stu/ui/Button";
 import * as Effect from "effect/Effect";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { Pressable, Text } from "react-native";
 
 import { render } from "../infra/testing/render.tsx";
 import { useRunning } from "./useRunning.ts";
@@ -22,14 +22,12 @@ function Save() {
   const running = useRunning(save);
 
   return (
-    <Pressable
-      accessibilityRole="button"
+    <Button
+      label="Speichern"
       onPress={() => {
         if (!running()) run("saved");
       }}
-    >
-      <Text>Speichern</Text>
-    </Pressable>
+    />
   );
 }
 
