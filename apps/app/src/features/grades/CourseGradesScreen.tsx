@@ -1,13 +1,16 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { GradeRules, Term } from "@stu/core";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
-import { ExamList, GradeList, StandRows } from "@stu/domain-ui/grade/CourseGrades";
-import { SubjectMarker } from "@stu/domain-ui/subject/SubjectMarker";
+import { CourseFigures, ExamList, GradeList } from "@stu/domain-ui/grade/CourseGrades";
+import { GradeCurve } from "@stu/domain-ui/grade/GradeCurve";
+import { Subject } from "@stu/domain-ui/grade/SubjectScale";
 import { Button } from "@stu/ui/Button";
 import { PillChoice } from "@stu/ui/PillChoice";
+import { Segments } from "@stu/ui/Segments";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLargeFont, useLargeText } from "@stu/ui/useLargeText";
 import * as Option from "effect/Option";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
@@ -31,7 +34,7 @@ export function CourseGradesScreen() {
   const { courseId, halbjahr } = useLocalSearchParams<{ courseId: string; halbjahr?: string }>();
 
   return Option.match(KeysState.useAccountId(), {
-    onNone: () => <HeroScreen title="Noten" back={GradesRoutes.tab} />,
+    onNone: () => <HeroScreen title="Noten" back={GradesRoutes.tab} bar={{}} />,
     onSome: (accountId) => (
       <AccountCourse accountId={accountId} courseId={courseId} termId={halbjahr} />
     ),
@@ -52,6 +55,9 @@ function AccountCourse({
   const status = useAtomValue(GradesState.screen(accountId));
   const refresh = DeviceStatus.useRefresh(accountId);
   const mark = useAtomSet(GradesState.markExamSubject(accountId));
+  const large = useLargeFont();
+  // Its six parts are too narrow for "Nein" on the narrowest phone too.
+  const ExamSubjectChoice = useLargeText() ? PillChoice : Segments;
 
   if (Option.isNone(status)) {
     return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
@@ -80,13 +86,31 @@ function AccountCourse({
     ),
   );
 
+  const enterable = Option.filter(
+    term,
+    () => Option.isSome(scale) && Option.exists(course, ({ chosen }) => chosen),
+  );
+
   return (
     <HeroScreen
       title={Option.match(course, { onNone: () => "Noten", onSome: (each) => each.subject })}
       subtitle={Option.getOrUndefined(Option.map(term, (each) => each.name))}
-      aside={Option.getOrUndefined(
-        Option.map(course, (each) => <SubjectMarker mark={each.mark} size={60} />),
+      leading={Option.getOrUndefined(
+        Option.map(course, (each) => (
+          <View aria-hidden>
+            <Subject mark={each.mark} size={76} />
+          </View>
+        )),
       )}
+      bar={{
+        action: Option.getOrUndefined(
+          Option.map(enterable, (book) => ({
+            label: "Note eintragen",
+            icon: "plus" as const,
+            onPress: () => router.push(GradesRoutes.add(courseId, book.id)),
+          })),
+        ),
+      }}
       back={GradesRoutes.tab}
       status={<OfflineChip offline={offline} />}
       refresh={refresh}
@@ -114,20 +138,29 @@ function AccountCourse({
         />
       ) : (
         <View style={styles.content}>
-          {Option.isSome(scale) ? (
-            <StandRows
-              standing={course.value.standing}
-              parts={course.value.parts}
-              slot={course.value.mark.slot}
-              today={today}
-            />
-          ) : null}
-          {course.value.exams.length > 0 ? (
-            <ExamList exams={course.value.exams} today={today} />
-          ) : null}
+          {Option.match(scale, {
+            onNone: () => null,
+            onSome: (each) => (
+              <>
+                <CourseFigures
+                  standing={course.value.standing}
+                  parts={course.value.parts}
+                  today={today}
+                />
+                {large ||
+                course.value.entries.every(({ otherScale }) => otherScale !== undefined) ? null : (
+                  <GradeCurve
+                    scale={each}
+                    grades={course.value.entries}
+                    dates={term.value.dates}
+                    slot={course.value.mark.slot}
+                  />
+                )}
+              </>
+            ),
+          })}
           <GradeList
             grades={course.value.entries}
-            slot={course.value.mark.slot}
             today={today}
             onOpen={
               Option.isSome(scale)
@@ -135,19 +168,19 @@ function AccountCourse({
                 : undefined
             }
           />
-          {Option.isSome(scale) && course.value.chosen ? (
-            <Button
-              kind="action"
-              icon="plus"
-              label="Note eintragen"
-              onPress={() => router.push(GradesRoutes.add(courseId, term.value.id))}
-            />
+          {course.value.exams.length > 0 ? (
+            <ExamList exams={course.value.exams} today={today} />
           ) : null}
           {Option.match(marking, {
             onNone: () => null,
             onSome: ({ notebook, subjectId, current }) => (
               <View style={styles.examSubject}>
-                <PillChoice
+                {ExamSubjectChoice === PillChoice ? null : (
+                  <Text variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
+                    Prüfungsfach
+                  </Text>
+                )}
+                <ExamSubjectChoice
                   label="Prüfungsfach"
                   options={examSubjects}
                   value={Option.some(current)}
@@ -184,7 +217,7 @@ const examSubjects: ReadonlyArray<{
 
 const styles = StyleSheet.create({
   blank: { flex: 1 },
-  content: { gap: Tokens.space.lg },
+  content: { gap: Tokens.space.xl },
   action: { alignItems: "flex-start", marginTop: Tokens.space.sm },
-  examSubject: { gap: Tokens.space.xs },
+  examSubject: { gap: Tokens.space.sm },
 });

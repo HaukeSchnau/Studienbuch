@@ -45,6 +45,7 @@
       "default": "./src/Press.web.tsx"
     },
     "./RevisionCard": "./src/RevisionCard.tsx",
+    "./Segments": "./src/Segments.tsx",
     "./Springs": "./src/Springs.ts",
     "./StackingRow": "./src/StackingRow.tsx",
     "./Sticker": "./src/Sticker.ts",

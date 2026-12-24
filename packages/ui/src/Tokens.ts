@@ -12,6 +12,11 @@ const light = {
   inkSoft: "#5B6B80",
   // Decoration only, never the only cue.
   hairline: "#E4E8EE",
+  // Between the rows of a list that stands on the canvas.
+  rule: "#DCE7DA",
+  // Under the choices of a switch, and the one chosen on it.
+  track: "#DDE9DB",
+  thumb: "#FFFFFF",
   // Light cards separate from the canvas by their shadow, dark cards by this border.
   cardEdge: "transparent",
   // Text green for text, icons and filled buttons. The brand green fails 4.5:1 with white (D50).
@@ -76,6 +81,9 @@ const dark = {
   ink: "#E7ECF2",
   inkSoft: "#A6AFBB",
   hairline: "#2C333D",
+  rule: "#22332A",
+  track: "#1C2C23",
+  thumb: "#33473B",
   cardEdge: "#2C333D",
   accent: "#65C55B",
   onAccent: "#06210A",

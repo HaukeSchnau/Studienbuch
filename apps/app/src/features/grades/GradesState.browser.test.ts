@@ -59,6 +59,16 @@ it.effect("a confirmed grade keeps its place in what the device reads", () =>
       { suspendOnWaiting: true },
     );
 
+    // The first screen that shows after a start already holds the notebook. One drawn while it is
+    // still being read would tell her that she has no courses.
+    const first = yield* AtomRegistry.toStream(registry, GradesState.screen(accountId)).pipe(
+      Stream.filter(Option.isSome),
+      Stream.runHead,
+      Effect.map(Option.flatten),
+    );
+
+    expect(Option.map(first, (shown) => Option.isSome(shown.reading))).toEqual(Option.some(true));
+
     const reading = GradesState.reading(accountId);
     registry.mount(reading);
 

@@ -10,6 +10,8 @@ export interface GlideProps {
   readonly x?: number;
   readonly y?: number;
   readonly spring: Springs.SpringName;
+  /** Milliseconds it waits before it leaves, for one of many that move together. */
+  readonly delay?: number;
   readonly style?: StyleProp<ViewStyle>;
   readonly children?: ReactNode;
 }
@@ -18,6 +20,6 @@ export interface GlideProps {
  * A view that springs to its new place when `x` or `y` changes, such as the tab bar's highlight or
  * the thumb of a switch. It starts where it is first drawn, so draw it once its place is measured.
  */
-export function Glide({ x = 0, y = 0, spring, style, children }: GlideProps) {
-  return <Animated.View style={[style, useGlide(x, y, spring)]}>{children}</Animated.View>;
+export function Glide({ x = 0, y = 0, spring, delay = 0, style, children }: GlideProps) {
+  return <Animated.View style={[style, useGlide(x, y, spring, delay)]}>{children}</Animated.View>;
 }

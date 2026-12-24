@@ -5,6 +5,7 @@ declare module "react-native" {
   interface ViewStyle {
     readonly transitionProperty?: string;
     readonly transitionDuration?: string;
+    readonly transitionDelay?: string;
     readonly transitionTimingFunction?: string;
   }
 }

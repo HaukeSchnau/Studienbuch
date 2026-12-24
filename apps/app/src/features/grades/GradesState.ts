@@ -224,7 +224,7 @@ export const reading = Atom.family((accountId: string) =>
 /** What every Noten screen shows: the device's status, today and the notebook's grades. */
 export interface Screen extends DeviceStatus.Status {
   readonly today: CivilTime.PlainDate;
-  /** `None` until the device has read the notebook, or when the account has none. */
+  /** `None` when the account has no notebook. */
   readonly reading: Option.Option<Reading>;
 }
 
@@ -247,22 +247,23 @@ const shown = (
     : { ...held, kept: [], grades: [], refusals: [] };
 
 /**
- * The device's status, today at the school and what the screens show of the notebook. Compared by
+ * The device's status, today at the school and what the screens show of the notebook. `None` until all
+ * of it is read, or a screen would say for a moment that there are no courses. Compared by
  * value, so the server confirming a save, which only ends its wait, draws nothing again online.
  */
 export const screen = Atom.family((accountId: string) =>
   Atom.make((get): Option.Option<Screen> => {
-    const held = get(reading(accountId)).pipe(AsyncResult.value, Option.flatten);
+    const held = AsyncResult.value(get(reading(accountId)));
     const today = get(DeviceStatus.today(accountId));
 
-    if (Option.isNone(today)) return Option.none();
+    if (Option.isNone(today) || Option.isNone(held)) return Option.none();
 
     const device = get(DeviceStatus.status(accountId));
 
     return Option.some({
       ...device,
       today: today.value,
-      reading: Option.map(held, (value) => shown(value, device)),
+      reading: Option.map(held.value, (value) => shown(value, device)),
     });
   }).pipe(Atom.withEquality(Equal.equals)),
 );

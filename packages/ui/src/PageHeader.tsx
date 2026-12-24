@@ -4,6 +4,7 @@ import { StyleSheet, View } from "react-native";
 import { Text } from "./Text.tsx";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
+import { useLargeFont } from "./useLargeText.ts";
 
 export interface PageHeaderProps {
   readonly title: string;
@@ -45,13 +46,14 @@ export function PageHeader({
   children,
 }: PageHeaderProps) {
   const { color } = Theme.useTheme();
+  const large = useLargeFont();
 
   return (
     <View style={[styles.column, { maxWidth, paddingTop: top }]}>
       {back === undefined ? null : <View style={styles.back}>{back}</View>}
-      <View style={styles.heading}>
+      <View style={[styles.heading, large && leading !== undefined ? styles.above : null]}>
         {leading}
-        <View style={styles.text}>
+        <View style={large && leading !== undefined ? null : styles.text}>
           <Text variant={dates ? "dates" : "screen"} accessibilityRole="header">
             {title}
           </Text>
@@ -77,6 +79,8 @@ const styles = StyleSheet.create({
   column: { width: "100%", alignSelf: "center", paddingHorizontal: Tokens.layout.margin },
   back: { flexDirection: "row", marginBottom: Tokens.space.sm },
   heading: { flexDirection: "row", alignItems: "center", gap: Tokens.space.lg },
+  // At large text a word of the title needs the whole width, so the art stands above it.
+  above: { flexDirection: "column", alignItems: "flex-start", gap: Tokens.space.sm },
   text: { flex: 1 },
   content: { marginTop: Tokens.space.lg, gap: Tokens.space.lg },
   grid: { marginHorizontal: Tokens.layout.gutter - Tokens.layout.margin },
