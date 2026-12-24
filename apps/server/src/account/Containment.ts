@@ -1,8 +1,8 @@
 /**
- * What an operator does from the console to contain an account in an incident (AVV § 7(2), GDPR
- * Art. 32): remove a lost device the student names, end its sessions, or lock it. Each makes its
- * key renewal due, which the student's device makes, so the console never picks a way in for the
- * student (ADR 0047).
+ * What an operator does from the console to contain an account in an incident (AVV Anlage 1 Nr. 11,
+ * GDPR Art. 32): remove a lost device the student names, end its sessions, or lock it. Each makes
+ * its key renewal due, which the student's device makes, so the console never picks a way in for
+ * the student (ADR 0047).
  */
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";

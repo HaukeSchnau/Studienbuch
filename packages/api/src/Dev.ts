@@ -80,6 +80,12 @@ export class DemoAccount extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Dev.DemoAccount", { school: Schema.String }) {}
 
+/** The caller is at another school, and an account is at one school at a time. */
+export class OtherSchool extends Schema.TaggedError<
+  OtherSchool,
+  { readonly brand: unique symbol }
+>()("Dev.OtherSchool", { school: Schema.String }) {}
+
 /** The server kept no mail to the address, or sends its mail instead of keeping it. */
 export class NoMail extends Schema.TaggedError<NoMail, { readonly brand: unique symbol }>()(
   "Dev.NoMail",
@@ -99,7 +105,7 @@ export const Rpcs = RpcGroup.make(
   Rpc.make("Dev.admit", {
     payload: { school: Schema.String },
     success: Admission,
-    error: Schema.Union([Unavailable, SignedOut, UnknownSchool, DemoAccount]),
+    error: Schema.Union([Unavailable, SignedOut, UnknownSchool, DemoAccount, OtherSchool]),
   }),
   /**
    * "Der Demo-Schule beitreten": admits the caller to the demo school as `Dev.admit` does, with a
@@ -108,7 +114,7 @@ export const Rpcs = RpcGroup.make(
    */
   Rpc.make("Dev.admitToDemoSchool", {
     success: Admission,
-    error: Schema.Union([Unavailable, SignedOut, UnknownSchool, DemoAccount]),
+    error: Schema.Union([Unavailable, SignedOut, UnknownSchool, DemoAccount, OtherSchool]),
   }),
   /**
    * Locks the caller's account as `accounts lock` does, which ends the session this call came in

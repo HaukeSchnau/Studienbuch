@@ -59,12 +59,17 @@ export const errors = {
     "Dev.SignedOut": "audited",
     "Dev.UnknownSchool": "audited",
     "Dev.DemoAccount": "audited",
+    "Dev.OtherSchool": { pr: 479, oldClients: "Never sent: they don't call `Dev.admit`." },
   },
   "Dev.admitToDemoSchool": {
     "Dev.Unavailable": "audited",
     "Dev.SignedOut": "audited",
     "Dev.UnknownSchool": "audited",
     "Dev.DemoAccount": "audited",
+    "Dev.OtherSchool": {
+      pr: 479,
+      oldClients: "Never sent: they don't call `Dev.admitToDemoSchool`.",
+    },
   },
   "Dev.lock": {
     "Dev.Unavailable": { pr: 420, oldClients: "Never sent: they don't call `Dev.lock`." },

@@ -92,6 +92,8 @@ export const admit = Effect.fn("Shortcuts.admit")(function* (
 
   if (refusal._tag === "Access.DemoAccount") return yield* Dev.DemoAccount.make({ school });
 
+  if (refusal._tag === "Access.OtherSchool") return yield* Dev.OtherSchool.make({ school });
+
   // The choice is what the school offers, which `enrollment.set` accepts.
   return yield* Effect.die(refusal);
 });

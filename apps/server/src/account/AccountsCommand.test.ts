@@ -132,7 +132,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
           `;
 
           yield* Access.admit("lena", amSee, Option.none(), Notebook.Id.make("nb-lena-see"));
-          yield* Access.admit("lena", imWald, Option.none(), Notebook.Id.make("nb-lena-wald"));
+          yield* SchoolTesting.alsoAt("lena", imWald, Notebook.Id.make("nb-lena-wald"));
 
           // Her browser holds the key. Her phone linked a passkey and then signed out.
           const browser = yield* signedIn("lena", 0);
@@ -230,9 +230,9 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
 
           yield* Access.admit("jona", anDerBucht, Option.none(), Notebook.Id.make("nb-jona"));
           yield* Access.admit("noah", anDerBucht, Option.none(), Notebook.Id.make("nb-noah-bucht"));
-          yield* Access.admit("noah", amBerg, Option.none(), Notebook.Id.make("nb-noah-berg"));
+          yield* SchoolTesting.alsoAt("noah", amBerg, Notebook.Id.make("nb-noah-berg"));
           yield* Access.admit("lio", anDerBucht, Option.none(), Notebook.Id.make("nb-lio-bucht"));
-          yield* Access.admit("lio", amMoor, Option.none(), Notebook.Id.make("nb-lio-moor"));
+          yield* SchoolTesting.alsoAt("lio", amMoor, Notebook.Id.make("nb-lio-moor"));
 
           yield* sql`
             update school_access set admitted_at = '2026-09-02T08:05:00Z'
@@ -662,10 +662,9 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
           `;
 
           for (const at of ["am-see", "im-tal"]) {
-            yield* Access.admit(
+            yield* SchoolTesting.alsoAt(
               "kim",
               School.Id.make(at),
-              Option.none(),
               Notebook.Id.make(`nb-kim-${at}`),
             );
           }
