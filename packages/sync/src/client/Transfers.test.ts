@@ -9,6 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { BlobCache } from "./BlobCache.ts";
 import { Devices } from "./fixture/Devices.ts";
+import { Outbox } from "./Outbox.ts";
 import { Ports } from "./Ports.ts";
 import { Transfers } from "./Transfers.ts";
 
@@ -190,6 +191,28 @@ describe("Transfers", () => {
       `;
       assert.isTrue(Option.isNone(yield* BlobCache.nextUpload));
     }).pipe(Effect.scoped, Effect.provide(provided)),
+  );
+
+  it.effect("a device that only reads drops a removed photo a week after its last command", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { hash, ct } = yield* photo("removed elsewhere");
+      yield* Outbox.start("client-a");
+      yield* BlobCache.keep({ hash, ct }, "made");
+
+      yield* sql`
+        insert into sync_settled_command (mutation_id, name, version, args, at, mode, settled_at)
+        values (1, 'note.attach', 1, ${`{"photo":"${hash}"}`}, 0, 'Seal', 0)
+      `;
+
+      const pullAt = (now: number) =>
+        Effect.andThen(Outbox.settle(0, [], now, new Set()), BlobCache.sweep);
+
+      yield* pullAt(Outbox.keepSettledFor);
+      assert.isTrue(yield* holds(hash));
+      yield* pullAt(Outbox.keepSettledFor + 1);
+      assert.isFalse(yield* holds(hash));
+    }).pipe(Effect.provide(provided)),
   );
 
   it.effect.each(Devices.drivers)("keeps a photo's bytes in %s as they came", (driver) =>

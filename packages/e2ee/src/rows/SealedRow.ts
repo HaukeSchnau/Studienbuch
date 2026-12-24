@@ -17,6 +17,7 @@
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
+import * as Struct from "effect/Struct";
 
 import { Bytes } from "../format/Bytes.ts";
 import { E2ee } from "../format/E2ee.ts";
@@ -34,13 +35,7 @@ export type Envelope = SealedRowWire.Envelope;
 
 /** `envelope` with the blobs the row names, which its AAD doesn't cover. */
 export const naming = (envelope: Envelope, blobs: ReadonlyArray<string>) =>
-  Envelope.make({
-    format: envelope.format,
-    suite: envelope.suite,
-    keyEpoch: envelope.keyEpoch,
-    author: envelope.author,
-    blobs,
-  });
+  Envelope.make(Struct.assign(envelope, { blobs }));
 
 /** Where a row lives. The server assigns its version later, so the AAD can't bind that. */
 export interface Location {

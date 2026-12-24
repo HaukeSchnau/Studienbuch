@@ -10,7 +10,9 @@ A blob goes 32 days after no row names it any more, in a daily run. A nightly ba
 
 The 32 days run from the time the command carries, which is when the student removed the photo by their device's clock, and not from when the server or the job noticed. A phone that was offline, and a device that sends a removal again after a restore of the server, would otherwise start the time over and pass the 35 days. The price: after a phone was offline for more than a day between a removal and its sync, a backup from in between can outlive the photo's file. A restore of that backup, once the device keeps the removal no longer (7 days, ADR 0021), shows the entry again with a photo that can't be loaded. The student had removed that photo, so we keep the promise about the file. A school's exit counts from its day for the same reason, so a deletion repeated after a restore doesn't start over.
 
-One gap stays open. A restore from a backup older than 7 days takes back removals that no device sends again, so those photos are in their entries again and keep their files until the student removes them again. Every change that old has this limit (ADR 0021).
+Two gaps stay open. The server can't know of a removal on a phone that is offline: if that lasts longer than the 32 days, the file goes in the first run after the phone is back. And a restore takes back the removals since its backup. Devices send those of their last 7 days again, but a phone that never comes back sends nothing, so an older or lost removal leaves the photo in its entry, with its file, until the student removes it again. Every change has this limit (ADR 0021).
+
+A server from before this decision drops the lists of the rows it stores, and a day later nothing names their photos. So once a released app writes photos, the server never goes back to such a release.
 
 A file without a row, as a restored database or an upload whose commit failed leaves it, takes its time from its upload, and stays at least two days once found. A server started on an empty or a wrong database finds every photo so, and those days are there to notice.
 

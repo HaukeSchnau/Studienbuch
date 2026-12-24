@@ -200,9 +200,9 @@ restored database doesn't know. A school deleted again with its original day kee
 In two cases a file can outlast the 35 days of the privacy notice. Tell the legal thread when either
 happens:
 
-- The backup is more than 7 days old. A photo removed after it and more than 7 days before the
-  restore is back in its entry, like any other change that old. Its file goes only once the student
-  removes it again.
+- A photo removed after the backup is back in its entry, when that was more than 7 days before the
+  restore or the phone that removed it never comes back. Any other change is lost the same way. The
+  file goes only once the student removes the photo again.
 - An account deleted more than two days before the restore is deleted again. Its photos' 32 days
   start over.
 
@@ -219,7 +219,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
 - **Keep a backup through a backup outage:** fix the cause, and after three weeks without a backup
   follow "When backups keep failing" in [What to check first](#what-to-check-first).
 - **Ship a fix or a revert:** a pull request to `main`. Beta deploys from every green push to
-  `main`, server first.
+  `main`, server first. Once a released app writes photos, never go back to a server from before
+  them ([ADR 0053](../adr/0053-photos-sync-as-encrypted-blobs.md)): it drops what keeps their files.
 - **Stop the WebUntis import:** `import pause --by <incident id>`, then `import resume --by
   <incident id>` once it is safe.
 - **Stop new sign-ups at a school:** `access code revoke --id <code id>` for each code that

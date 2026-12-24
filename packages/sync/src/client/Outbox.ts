@@ -500,6 +500,10 @@ export const settle = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
   const { clientId, settledMutationId } = yield* meta;
 
+  // Also on a device that only reads, whose old commands would keep a removed photo.
+  yield* sql`delete from sync_settled_command where settled_at < ${now - keepSettledFor}`;
+  yield* sql`delete from sync_earlier_command where settled_at < ${now - keepSettledFor}`;
+
   if (lastMutationId <= settledMutationId) {
     return { clientId, applied: [], refused: [] } satisfies Settled;
   }
@@ -552,8 +556,6 @@ export const settle = Effect.fnUntraced(function* (
     where mutation_id <= ${lastMutationId}
       and mutation_id not in (select value from json_each(${kept}))
   `;
-  yield* sql`delete from sync_settled_command where settled_at < ${now - keepSettledFor}`;
-  yield* sql`delete from sync_earlier_command where settled_at < ${now - keepSettledFor}`;
   yield* sql`update sync_meta set settled_mutation_id = ${lastMutationId} where id = 1`;
 
   return {
