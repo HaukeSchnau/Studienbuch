@@ -3,6 +3,7 @@ import * as Option from "effect/Option";
 import { Directory, File } from "expo-file-system";
 import { defaultDatabaseDirectory } from "expo-sqlite";
 
+import { excludeDatabases } from "../device/files.ts";
 import type { CrashReports } from "./CrashReports.ts";
 
 // Files beside the databases, which both platforms leave out of backups (`files.ts`), so no report
@@ -23,17 +24,24 @@ export const crashStorage: CrashReports.Storage = {
 
       return file.exists ? file.textSync() : null;
     })().pipe(Option.flatMap(Option.fromNullishOr)),
-  write: (entry, value) =>
-    Effect.runSync(
-      Effect.ignore(
-        Effect.try(() => {
-          const file = fileOf(entry);
+  write: (entry, value) => {
+    const file = fileOf(entry);
 
-          if (Option.isSome(value)) {
-            new Directory(directory).create({ intermediates: true, idempotent: true });
-            file.writeSync(value.value);
-          } else if (file.exists) file.delete();
+    const written = Option.match(value, {
+      onNone: () =>
+        Effect.try(() => {
+          if (file.exists) file.delete();
         }),
-      ),
-    ),
+      onSome: (text) =>
+        Effect.try(() =>
+          new Directory(directory).create({ intermediates: true, idempotent: true }),
+        ).pipe(
+          // Before the first sign-in no database has done it yet.
+          Effect.andThen(excludeDatabases),
+          Effect.andThen(Effect.try(() => file.writeSync(text))),
+        ),
+    });
+
+    Effect.runSync(Effect.ignore(written));
+  },
 };

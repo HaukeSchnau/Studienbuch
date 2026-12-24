@@ -91,6 +91,23 @@ describe("CrashSender", () => {
         offline: yield* after({ foreground: true, online: false }),
         back: yield* after({ foreground: true, online: true }),
       }).toEqual({ launch: [0, 1], background: [1, 1], offline: [1, 1], back: [1, 2] });
+
+      // The network goes and returns while the app waits, which starts the wait over.
+      const flicker = Effect.forEach(
+        [false, true, false, true],
+        (online) =>
+          Effect.andThen(
+            Queue.offer(states, { foreground: true, online }),
+            TestClock.adjust("9 seconds"),
+          ),
+        { concurrency: 1 },
+      );
+
+      yield* flicker;
+      const flickering = yield* Ref.get(sends);
+      yield* TestClock.adjust("51 seconds");
+
+      expect([flickering, yield* Ref.get(sends)]).toEqual([2, 3]);
     }),
   );
 });

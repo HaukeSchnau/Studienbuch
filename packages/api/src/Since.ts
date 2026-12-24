@@ -138,7 +138,7 @@ export const errors = {
   "Keys.ownSeal": { "Keys.SignedOut": "audited" },
   "Access.redeem": { "Access.CodeUnavailable": "audited", "Access.RateLimited": "audited" },
   "Crash.report": {
-    "Crash.RateLimited": { pr: 0, oldClients: "Never sent: they don't call `Crash.report`." },
+    "Crash.RateLimited": { pr: 475, oldClients: "Never sent: they don't call `Crash.report`." },
   },
   "AccountDeletion.delete": {
     "AccountDeletion.SignedOut": "audited",

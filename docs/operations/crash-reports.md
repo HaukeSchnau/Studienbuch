@@ -1,6 +1,6 @@
 # Crash reports
 
-The app reports its own JavaScript crashes ([ADR 0052](../adr/0052-crash-reports-hold-no-text-and-name-no-account.md)). Each report is one `Crash.reported` span of beta's or a preview's server, and srv-1 keeps it for 7 days. `ServiceVersion` is the revision of the server that took the report.
+The app reports its own JavaScript crashes ([ADR 0052](../adr/0052-crash-reports-hold-no-text-and-name-no-account.md)). Each report is one `Crash.reported` span of beta's or a preview's server, and srv-1 keeps it for 7 days. `service.version` is the revision of the server that took the report.
 
 The crashes of the last day, most frequent first:
 
@@ -10,6 +10,7 @@ ssh srv-1 'clickhouse client -q "
     SpanAttributes['"'crash.kind'"'] as kind, SpanAttributes['"'crash.tag'"'] as tag,
     SpanAttributes['"'crash.route'"'] as route, SpanAttributes['"'crash.platform'"'] as platform,
     SpanAttributes['"'crash.release.revision'"'] as revision,
+    ResourceAttributes['"'service.version'"'] as served,
     sum(toUInt32(SpanAttributes['"'crash.count'"'])) as times,
     SpanAttributes['"'crash.frames'"'] as frames
   from otel.otel_traces
@@ -48,7 +49,7 @@ bun run expo export --platform android --source-maps --output-dir /tmp/crash-out
 node $symbolicate /tmp/crash-out/_expo/static/js/android/index-*.map 1 4034602
 ```
 
-**A browser**, whose `file` is the hash in the script's name. Its report has no revision: `ServiceVersion` is the server's, which served the script unless the tab or its service worker is older. The export below names its scripts with the same hashes, so a hash that is missing means another revision:
+**A browser**, whose `file` is the hash in the script's name. Its report has no revision: `served` is the server's, which delivered the script unless the tab or its service worker is older. The export below names its scripts with the same hashes, so a hash that is missing means another revision:
 
 ```sh
 unset EXPO_PUBLIC_API_URL EXPO_PUBLIC_REVISION

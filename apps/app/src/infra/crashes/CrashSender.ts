@@ -56,7 +56,8 @@ export const deliver = Effect.fn("CrashSender.deliver")(
 
 /**
  * Sends `reports` at the launch and each time the network returns, 10 to 60 seconds later: the app
- * makes its signed-in calls at once, and a report among them would point at their account.
+ * makes its signed-in calls at once, and a report among them would point at their account. So a
+ * network that goes meanwhile ends the wait, and its return starts another.
  */
 export const run = Effect.fn("CrashSender.run")(function* (reports: CrashReports.CrashReports) {
   const lifecycle = yield* Ports.Lifecycle;
@@ -64,13 +65,14 @@ export const run = Effect.fn("CrashSender.run")(function* (reports: CrashReports
   yield* lifecycle.changes.pipe(
     Stream.map((state) => state.online),
     Stream.changes,
-    Stream.filter((online) => online),
-    Stream.runForEach(() =>
-      Effect.andThen(
-        Effect.flatMap(Random.nextIntBetween(10_000, 60_000), (delay) => Effect.sleep(delay)),
-        reports.send(deliver),
-      ),
+    Stream.switchMap((online) =>
+      online
+        ? Stream.fromEffect(
+            Effect.flatMap(Random.nextIntBetween(10_000, 60_000), (delay) => Effect.sleep(delay)),
+          )
+        : Stream.empty,
     ),
+    Stream.runForEach(() => reports.send(deliver)),
   );
 });
 

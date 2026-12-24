@@ -54,7 +54,7 @@ export const make = (options: {
   const { storage, now } = options;
   const listeners = new Set<() => void>();
   let holding = options.holding;
-  /** The account of a public computer's session. */
+  /** The account whose session a browser holds the reports of. */
   let owner: string | undefined;
   /** Counts the times everything went, so the answer to an earlier send settles nothing after. */
   let generation = 0;
@@ -132,16 +132,16 @@ export const make = (options: {
       segments = next;
     },
     /**
-     * Holds the reports where `next` says from now on, and nowhere else. Those of a public
-     * computer's session go with it, so whoever signs in next neither stores nor sees them, on a
-     * public computer again included: `account` tells the sessions apart.
+     * Holds the reports where `next` says from now on, and nowhere else. A session's go with it, so
+     * whoever signs in next neither stores nor sees them: `account` tells the sessions apart. So do
+     * those caught while "Öffentlicher Computer" was ticked.
      */
     hold: (next: Holding, account?: string) => {
-      if (next === "kept" && holding === "kept") return;
+      if (next === "kept" && holding === "kept" && owner === account) return;
 
       if (
-        holding === "public" &&
-        (next !== "public" || (owner !== undefined && owner !== account))
+        (owner !== undefined && owner !== account) ||
+        (holding === "public" && next !== "public")
       ) {
         forget();
         turned = Option.none();

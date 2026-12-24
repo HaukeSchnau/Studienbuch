@@ -78,7 +78,7 @@ describe("CrashReports", () => {
     device.caught("render", error(1));
     const beforeSignIn = held();
 
-    device.hold("kept");
+    device.hold("kept", "mia");
     const signedIn = { ...held(), restarted: counts(deviceOn(stored, "kept")) };
 
     device.hold("unknown");
@@ -112,9 +112,9 @@ describe("CrashReports", () => {
     }).toEqual({
       beforeSignIn: { stored: 0, counts: [1] },
       signedIn: { stored: 1, counts: [1], restarted: [1] },
-      signedOut: { stored: 0, counts: [1] },
-      publicComputer: { stored: 0, counts: [1, 1] },
-      lenas: { stored: 0, counts: [1, 1] },
+      signedOut: { stored: 0, counts: [] },
+      publicComputer: { stored: 0, counts: [1] },
+      lenas: { stored: 0, counts: [1] },
       left: { stored: 0, counts: [] },
       next: { on: true, counts: [] },
     });
