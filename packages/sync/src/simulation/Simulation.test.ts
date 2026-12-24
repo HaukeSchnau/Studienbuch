@@ -560,6 +560,19 @@ const cases = {
     ],
     reaches: ["settled b idle"],
   },
+  // a's first pin opens the notebook's epoch 0 under the account's first key, and b renews that key
+  // before the push commits. The server holds the account for the push, so the renewal waits, finds
+  // a sealed notebook its boxes don't cover, and b renews again. Without the lock nobody seals the
+  // epoch-0 key to the new root key, and b never opens the pin (soak of 13.12.).
+  "a renewal waits for a push under way": {
+    seed: 1,
+    steps: [
+      Simulation.Pin.make({ device: "a", course: "course-bio" }),
+      Simulation.RenewDuringPush.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Renew.make({ device: "b" }),
+    ],
+  },
   // b renews, and a restore of the server takes the renewal back. a renews on the restored chain,
   // which opens epoch 1 again with another key. b still holds its own epoch-1 key, whose box the
   // server no longer lists, and must not seal its pin under it: a could never open the pin.
