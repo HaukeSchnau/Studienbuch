@@ -57,6 +57,7 @@ export function Hero({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Disp
                   : `Die Kursseite ${Demo.courses[screen].name}, aus der Übersicht geöffnet.`
               }
               tab="today"
+              wave={screen === "today"}
             >
               {screen === "today" ? (
                 <TodayScreen onOpen={open} />

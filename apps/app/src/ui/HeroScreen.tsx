@@ -1,5 +1,6 @@
 import { Hero } from "@stu/ui/Hero";
 import { Icon } from "@stu/ui/Icon";
+import { PageHeader } from "@stu/ui/PageHeader";
 import { Pill } from "@stu/ui/Pill";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -14,7 +15,6 @@ import {
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-  useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -23,18 +23,19 @@ import { TopStatusBar } from "./TopStatusBar.tsx";
 
 export interface HeroScreenProps {
   readonly title: string;
-  /** Draws the hand-drawn line under the title, as under "Moin, Lena!". */
-  readonly underline?: boolean;
+  /**
+   * The green hero with the wave, and the hand-drawn line under the title. Only the Übersicht has
+   * it; every other screen's title stands on the canvas.
+   */
+  readonly wave?: boolean;
+  /** The title names dates, as Meine Woche's: smaller, on one line with `aside`. */
+  readonly dates?: boolean;
   readonly subtitle?: string | undefined;
-  /** Short facts in white pills under the subtitle, such as "KW 47". */
-  readonly chips?: ReadonlyArray<string>;
-  /** Buttons at the right of the toolbar row above the title, such as the week arrows. */
-  readonly actions?: ReactNode;
   /** The content column's widest, wider than the usual for the week's grid. */
   readonly maxWidth?: number;
   /** Under the subtitle, such as the sync status. */
   readonly status?: ReactNode;
-  /** Art at the right of the title, such as the app icon on the sign-in screens. */
+  /** At the right of the title, such as a subject's sticker or the week's arrows. */
   readonly aside?: ReactNode;
   /** Art at the left of the title, such as the student's initials on Profil. */
   readonly leading?: ReactNode;
@@ -48,9 +49,11 @@ export interface HeroScreenProps {
    * screen's bottom, and the bottom's overscroll takes its colour.
    */
   readonly footer?: { readonly color: string; readonly children: ReactNode };
+  /** A button that stays above the screen's bottom while the content scrolls, such as "Heute". */
+  readonly floating?: ReactNode;
   /**
-   * A screen above the tabs gets "Zurück" in the hero's toolbar row on the web and Android, and
-   * iOS its native header. Without a screen before it, as after a reload or a deep link, back
+   * A screen above the tabs gets "Zurück" above the title on the web and Android, and iOS its
+   * native header. Without a screen before it, as after a reload or a deep link, back
    * leads here.
    */
   readonly back?: Href;
@@ -58,21 +61,21 @@ export interface HeroScreenProps {
 }
 
 /**
- * A tab's root screen: the hero and the cards on its band. The hero is content, so it scrolls under
- * the native header and tab bar (design-language.md, section 3, rule 6).
+ * A tab's root screen, and most pages above one: its title and the content under it. The header is
+ * content, so it scrolls under the native header and tab bar (design-language.md, section 3, rule 6).
  */
 export function HeroScreen({
   title,
-  underline,
+  wave = false,
+  dates,
   subtitle,
-  chips,
-  actions,
   maxWidth,
   status,
   aside,
   leading,
   refresh,
   footer,
+  floating,
   back,
   children,
 }: HeroScreenProps) {
@@ -81,15 +84,9 @@ export function HeroScreen({
   const navigation = useNavigation();
   const route = useRoute();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const { overCanvas, onHeroEnd, onScroll } = useHeroCover(insets.top);
-
-  // A wide screen has room for the actions beside the title, so they need no row of their own.
-  const beside =
-    actions !== undefined &&
-    back === undefined &&
-    aside === undefined &&
-    width >= Tokens.layout.wideBreakpoint;
+  const cover = useHeroCover(insets.top);
+  const overCanvas = !wave || cover.overCanvas;
+  const top = heroTop(insets.top);
 
   const firstInStack = navigation.getState()?.routes[0]?.key === route.key;
 
@@ -107,7 +104,7 @@ export function HeroScreen({
                 hitSlop={12}
                 onPress={() => Navigate.back(router, back)}
               >
-                <Icon name="back" color="#FFFFFF" size={28} />
+                <Icon name="back" color={color.accent} size={28} />
               </Pressable>
             ),
           }}
@@ -115,7 +112,7 @@ export function HeroScreen({
       ) : null}
       <TopStatusBar style={overCanvas ? "auto" : "light"} />
       {/* Overscroll above the hero shows the hero's green, as it did in the legacy app. */}
-      <View style={[styles.overscroll, { backgroundColor: color.hero }]} />
+      {wave ? <View style={[styles.overscroll, { backgroundColor: color.hero }]} /> : null}
       {footer === undefined ? null : (
         <View style={[styles.underscroll, { backgroundColor: footer.color }]} />
       )}
@@ -126,55 +123,60 @@ export function HeroScreen({
         // Forms stay reachable above the keyboard, and a tap on a button doesn't only close it.
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
-        onScroll={onScroll}
+        onScroll={wave ? cover.onScroll : undefined}
         scrollEventThrottle={16}
         refreshControl={
           refresh === undefined || Platform.OS === "web" ? undefined : (
             <RefreshControl
               refreshing={refresh.refreshing}
               onRefresh={refresh.onRefresh}
-              tintColor="#FFFFFF"
+              tintColor={wave ? "#FFFFFF" : color.accent}
               colors={[color.accent]}
               progressBackgroundColor={color.surface}
             />
           )
         }
       >
-        <Hero
-          title={title}
-          underline={underline}
-          subtitle={subtitle}
-          chips={chips}
-          status={status}
-          aside={beside ? <View style={styles.actions}>{actions}</View> : aside}
-          leading={leading}
-          toolbar={
-            (back === undefined || Platform.OS === "ios") && (actions === undefined || beside)
-              ? undefined
-              : {
-                  start:
-                    back === undefined || Platform.OS === "ios" ? undefined : (
-                      <Pill
-                        icon="back"
-                        label="Zurück"
-                        onPress={() => Navigate.back(router, back)}
-                      />
-                    ),
-                  end: beside ? undefined : actions,
-                }
-          }
-          top={heroTop(insets.top)}
-          maxWidth={maxWidth}
-          onColourEnd={onHeroEnd}
-        >
-          {children}
-        </Hero>
+        {wave ? (
+          <Hero
+            title={title}
+            underline
+            subtitle={subtitle}
+            status={status}
+            aside={aside}
+            top={top}
+            onColourEnd={cover.onHeroEnd}
+          >
+            {children}
+          </Hero>
+        ) : (
+          <PageHeader
+            title={title}
+            dates={dates}
+            subtitle={subtitle}
+            status={status}
+            aside={aside}
+            leading={leading}
+            back={
+              back === undefined || Platform.OS === "ios" ? undefined : (
+                <Pill icon="back" label="Zurück" onPress={() => Navigate.back(router, back)} />
+              )
+            }
+            top={top}
+            maxWidth={maxWidth}
+          >
+            {children}
+          </PageHeader>
+        )}
         {footer === undefined ? (
-          <View style={styles.end} />
+          <View style={floating === undefined ? styles.end : styles.endBelowFloating} />
         ) : (
           <View style={[styles.footer, { backgroundColor: color.canvas }]}>{footer.children}</View>
         )}
       </ScrollView>
+      {floating === undefined ? null : (
+        <View style={[styles.floating, { bottom: floatingBottom(insets.bottom) }]}>{floating}</View>
+      )}
       {overCanvas && Platform.OS !== "web" ? (
         <View style={[styles.statusStrip, { height: insets.top, backgroundColor: color.canvas }]} />
       ) : null}
@@ -210,6 +212,13 @@ const heroTop = (statusBar: number) =>
     default: Tokens.space.lg,
   });
 
+// Only iOS draws its tab bar over the screen: 49 points above the home indicator's inset.
+const floatingBottom = (homeIndicator: number) =>
+  Platform.select({
+    ios: homeIndicator + 49 + Tokens.space.md,
+    default: Tokens.space.lg,
+  });
+
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   grow: { flexGrow: 1 },
@@ -217,6 +226,7 @@ const styles = StyleSheet.create({
   underscroll: { position: "absolute", bottom: 0, left: 0, right: 0, height: "50%" },
   footer: { flexGrow: 1, marginTop: Tokens.space.lg },
   end: { height: Tokens.space.xxl },
+  endBelowFloating: { height: Tokens.space.xxl + Tokens.space.xxxl },
+  floating: { position: "absolute", alignSelf: "center" },
   statusStrip: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0.94 },
-  actions: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm },
 });

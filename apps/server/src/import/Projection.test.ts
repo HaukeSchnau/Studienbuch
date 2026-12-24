@@ -23,7 +23,12 @@ import { Projection } from "./Projection.ts";
 import { SchoolImport } from "./SchoolImport.ts";
 import { RecordedWebUntis } from "../infra/webuntis/RecordedWebUntis.ts";
 
-const { profile } = TinySchool;
+// In a state whose holidays `ClosureName` knows.
+const profile = {
+  ...TinySchool.profile,
+  school: { ...TinySchool.profile.school, state: "DE-NI" },
+};
+
 const { list, object, planted } = NamedSchoolTesting;
 const toJson = Schema.decodeUnknownEffect(Schema.Json);
 const decodeLesson = Schema.decodeUnknownEffect(Lesson.Row.codec);
@@ -257,7 +262,7 @@ describe("Projection", () => {
       withLessons(school, [lesson("impossible", "ma-11", "2026-02-30", 8, [1])], {
         closures: [
           { id: "backwards", name: "Rückwärts", start: "2026-12-23", end: "2026-12-21" },
-          { id: "winter", name: "Weihnachtsferien", start: "2026-12-21", end: "2027-01-02" },
+          { id: "winter", name: "Ferien7", start: "2026-12-21", end: "2027-01-02" },
         ],
         weeks: [
           { week: "2026-W99", label: "A" },
@@ -269,7 +274,7 @@ describe("Projection", () => {
     assert.deepStrictEqual(
       {
         rejected,
-        closures: Object.keys(data.closures),
+        closures: Object.entries(data.closures).map(([id, { name }]) => ({ id, name })),
         weeks: Object.keys(data.weekLabels),
         lessons: Object.keys(data.lessons["ma-11"] ?? {}),
       },
@@ -279,7 +284,7 @@ describe("Projection", () => {
           { table: "WeekLabel", id: "2026-W99" },
           { table: "Lesson", id: "impossible" },
         ],
-        closures: ["winter"],
+        closures: [{ id: "winter", name: "Weihnachtsferien" }],
         weeks: ["2026-W47"],
         lessons: [],
       },

@@ -166,14 +166,12 @@ export const heading = (monday: CivilTime.PlainDate, days: number): string =>
 /** "A" as "A-Woche"; a longer label as the school writes it. */
 const labelled = (label: string) => (label.length <= 2 ? `${label}-Woche` : label);
 
-/** The hero's chips: "KW 47", and the school's label for the week, such as "A-Woche". */
-export const chips = (
-  monday: CivilTime.PlainDate,
-  label: string | undefined,
-): ReadonlyArray<string> => [
-  `KW ${String(PlainDateFns.weekOfYear(monday))}`,
-  ...(label === undefined ? [] : [labelled(label)]),
-];
+/** "KW 47, A-Woche": the week's number, and the school's label for it. */
+export const name = (monday: CivilTime.PlainDate, label: string | undefined): string =>
+  [
+    `KW ${String(PlainDateFns.weekOfYear(monday))}`,
+    ...(label === undefined ? [] : [labelled(label)]),
+  ].join(", ");
 
 /** A day of the week as the day list shows it at large text sizes: the Übersicht's card. */
 export interface DayList {

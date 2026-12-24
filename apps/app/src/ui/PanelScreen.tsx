@@ -1,5 +1,4 @@
 import { Icon, type IconName } from "@stu/ui/Icon";
-import { PanelWave } from "@stu/ui/PanelWave";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -36,10 +35,9 @@ export interface PanelRows<A> {
 }
 
 /**
- * Homework's own pages as the Flutter app drew them: a short blue header with legacy's darker wave,
- * the way back and the title in white, and a white sheet with round top corners over its bottom.
- * The header draws its own arrow on every platform, as Flutter did; the phones' back gestures work
- * as everywhere else.
+ * Homework's own pages as the Flutter app drew them: a short blue header, the way back and the title
+ * in white, and a white sheet with round top corners over its bottom. The header draws its own arrow
+ * on every platform, as Flutter did; the phones' back gestures work as everywhere else.
  */
 export function PanelScreen<A>({
   title,
@@ -82,7 +80,6 @@ export function PanelScreen<A>({
                 onHeroEnd(y + height - Tokens.radius.panel);
               }}
             >
-              <PanelWave color={color.panelFold} />
               <View style={[styles.column, styles.row]}>
                 <Glyph label="Zurück" icon="arrowBack" onPress={onBack} />
                 <Text variant="title2" accessibilityRole="header" style={styles.title}>

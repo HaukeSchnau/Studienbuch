@@ -44,7 +44,7 @@ export function Text({ variant = "body", weight, style, ...props }: TextProps) {
 
 const styles = StyleSheet.create(
   Record.map(Tokens.type, (token) => ({
-    fontFamily: Theme.fontFamily,
+    fontFamily: Theme.familyOf(token.weight),
     fontSize: token.size,
     lineHeight: token.line,
     fontWeight: token.weight,

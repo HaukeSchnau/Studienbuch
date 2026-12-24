@@ -10,6 +10,13 @@ export type Font = "regular" | "bold";
 /** How a paragraph of a flowing document looks: its font, size, colour and line height. */
 export type Style = "title" | "heading" | "subheading" | "body" | "note";
 
+/** Lines someone drew on a field of `width` by `height`: each stroke's points from its top left. */
+export interface Drawing {
+  readonly width: number;
+  readonly height: number;
+  readonly strokes: ReadonlyArray<ReadonlyArray<{ readonly x: number; readonly y: number }>>;
+}
+
 /**
  * A paragraph of a flowing document. It wraps at the page's width and breaks across pages, and a
  * heading stays on the page of the line that follows it. A line break in `text` starts a new line.
@@ -21,6 +28,8 @@ export interface Block {
   readonly indent?: number;
   /** Stays on the page of the next block's first line, as a heading does. */
   readonly keep?: boolean;
+  /** Drawn small under the text, on the same page as its last line. */
+  readonly drawing?: Drawing;
 }
 
 /** What a sheet draws, from the page's top left, in points. */
@@ -45,6 +54,13 @@ export type Mark = Data.TaggedEnum<{
     readonly top: number;
     readonly width: number;
     readonly height: number;
+  };
+  /** A drawing scaled to `width` points. */
+  Strokes: {
+    readonly left: number;
+    readonly top: number;
+    readonly width: number;
+    readonly drawing: Drawing;
   };
 }>;
 

@@ -28,6 +28,7 @@
     "./Icon": "./src/Icon.tsx",
     "./Link": "./src/Link.tsx",
     "./MarkerBlob": "./src/MarkerBlob.tsx",
+    "./PageHeader": "./src/PageHeader.tsx",
     "./PanelWave": "./src/PanelWave.tsx",
     "./Pill": "./src/Pill.tsx",
     "./PillChoice": "./src/PillChoice.tsx",
@@ -45,6 +46,10 @@
       "react-native": "./src/useFocusOnMount.ts",
       "default": "./src/useFocusOnMount.web.ts"
     },
+    "./useFocusPastDisabled": {
+      "react-native": "./src/useFocusPastDisabled.ts",
+      "default": "./src/useFocusPastDisabled.web.ts"
+    },
     "./useFocusWhenLost": {
       "react-native": "./src/useFocusWhenLost.ts",
       "default": "./src/useFocusWhenLost.web.ts"
@@ -56,6 +61,10 @@
     "./useLargeText": "./src/useLargeText.ts",
     "./useLayout": "./src/useLayout.ts",
     "./useLingeringOrder": "./src/useLingeringOrder.ts",
+    "./useReducedMotion": {
+      "react-native": "./src/useReducedMotion.ts",
+      "default": "./src/useReducedMotion.web.ts"
+    },
     "./useRefocus": {
       "react-native": "./src/useRefocus.ts",
       "default": "./src/useRefocus.web.ts"

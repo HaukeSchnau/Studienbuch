@@ -25,8 +25,8 @@ import { TimetableRoutes } from "./TimetableRoutes.ts";
 import { WeekState } from "./WeekState.ts";
 
 /**
- * "Meine Woche", the Flutter app's week: the grid of the shown week under the green hero, with
- * "KW 47" and the school's "A-Woche", and arrows between weeks. At large text sizes a day list with
+ * "Meine Woche", the Flutter app's week: the grid of the shown week under its dates, with
+ * "KW 47, A-Woche" and arrows between weeks. At large text sizes a day list with
  * a day switcher takes the grid's place. A lesson opens its sheet over the week. A school without a
  * timetable gets a card saying so.
  */
@@ -51,34 +51,34 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
   const { kw = "", tag } = useLocalSearchParams<{ kw?: string; tag?: string }>();
   const screen = useAtomValue(WeekState.screen({ accountId, requested: kw }));
   // The week it opens on stays read while the student browses, so stepping to another week never
-  // drops the hero, and the focus on its arrows, for a fresh read.
+  // drops the header, and the focus on its arrows, for a fresh read.
   useAtomMount(WeekState.screen({ accountId, requested: "" }));
 
   const show = (week: string | undefined) => router.setParams({ kw: week, tag: undefined });
   const open = (id: string) => router.push(TimetableRoutes.lesson(id));
 
-  // Until the timetable is read, the canvas alone, so the hero's line doesn't change as it appears.
+  // Until the timetable is read, the canvas alone, so the header's line doesn't change as it appears.
   if (Option.isNone(screen)) {
     return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
   }
 
-  const { week, current, heading, chips, offline, card } = screen.value;
+  const { week, current, heading, name, offline, card } = screen.value;
   const wide = width >= Tokens.layout.wideBreakpoint;
 
   return (
     <HeroScreen
-      title="Meine Woche"
-      subtitle={heading}
-      chips={chips}
+      title={heading}
+      dates
+      subtitle={name}
       maxWidth={Tokens.layout.weekMaxWidth}
       status={<OfflineChip offline={offline} />}
       refresh={refresh}
-      actions={
-        <>
+      floating={current ? undefined : <Pill label="Heute" onPress={() => show(undefined)} />}
+      aside={
+        <View style={styles.arrows}>
           <Pill icon="back" iconOnly label="Vorige Woche" onPress={() => show(week.previous)} />
-          {current ? null : <Pill label="Heute" onPress={() => show(undefined)} />}
           <Pill icon="chevron" iconOnly label="Nächste Woche" onPress={() => show(week.next)} />
-        </>
+        </View>
       }
     >
       <ArrowKeys left={() => show(week.previous)} right={() => show(week.next)} />
@@ -140,6 +140,7 @@ function NoTimetable() {
 
 const styles = StyleSheet.create({
   blank: { flex: 1 },
+  arrows: { flexDirection: "row", gap: Tokens.space.sm },
   band: { gap: Tokens.space.md },
   empty: {
     alignItems: "center",
