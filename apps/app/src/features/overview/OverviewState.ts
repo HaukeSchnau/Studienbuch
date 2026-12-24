@@ -7,6 +7,7 @@ import {
   Timetable,
 } from "@stu/core";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
+import { Shower } from "@stu/domain-ui/timetable/Shower";
 import { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import { DayLine } from "@stu/domain-ui/timetable/DayLine";
 import * as Option from "effect/Option";
@@ -134,6 +135,9 @@ export const heading = Atom.family((accountId: string) =>
     }),
   ),
 );
+
+/** The snow of the winter holidays. */
+export const shower = Atom.make<Shower.Shower>({ ...Shower.initial });
 
 /**
  * The Übersicht of the account, `None` until the device has read who the student is and its

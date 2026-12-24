@@ -56,6 +56,34 @@ export const wide: Swell = {
   sink: 8,
 };
 
+/** Downhill to the first lesson, for the holidays. */
+export const phoneDownhill: Swell = {
+  ...phone,
+  line: [
+    { x: [-24, 44, 104, 186], y: [52, 46, 72, 77] },
+    { x: [186, 268, 318, 417], y: [77, 82, 70, 86] },
+  ],
+  hill: [
+    { x: [-24, 70, 150, 232], y: [42, 4, 48, 24] },
+    { x: [232, 314, 350, 417], y: [24, 0, -14, 2] },
+  ],
+  above: 20,
+};
+
+export const wideDownhill: Swell = {
+  ...wide,
+  line: [
+    { x: [-10, 180, 330, 520], y: [92, 84, 120, 128] },
+    { x: [520, 710, 820, 980], y: [128, 136, 124, 146] },
+  ],
+  hill: [
+    { x: [-10, 200, 380, 600], y: [80, 26, 94, 54] },
+    { x: [600, 820, 860, 980], y: [54, 14, 2, 26] },
+  ],
+  above: 20,
+  floor: 164,
+};
+
 /** One of a swell's curves as SVG path data on a screen `width` wide, `down` points lower. */
 export const path = (swell: Swell, curves: "line" | "hill", width: number, down = 0) =>
   swell[curves]
@@ -94,7 +122,9 @@ const samples = 64;
 const sampled = ({ line, drawnFor }: Swell) =>
   Array.from({ length: samples + 1 }, (_, index) => heightOf(line, (index / samples) * drawnFor));
 
-const heights = new Map([phone, wide].map((swell) => [swell, sampled(swell)]));
+const heights = new Map(
+  [phone, wide, phoneDownhill, wideDownhill].map((swell) => [swell, sampled(swell)]),
+);
 
 /** The line's heights for `lineAt`, evenly from the screen's left edge to its right. */
 export const heightsOf = (swell: Swell): ReadonlyArray<number> =>
@@ -112,6 +142,15 @@ export function lineAt(share: number, line: ReadonlyArray<number>) {
   return left + ((line[index + 1] ?? left) - left) * (at - index);
 }
 
+/** How steep the line is there, in degrees, so that what rides on it lies on the slope. */
+export function slopeAt(x: number, width: number, line: ReadonlyArray<number>) {
+  "worklet";
+
+  return (
+    (Math.atan2(lineAt((x + 7) / width, line) - lineAt((x - 7) / width, line), 14) * 180) / Math.PI
+  );
+}
+
 /** The marker's own size, and the edge around its middle. */
 export const dot = { size: 26, edge: 7 };
 
@@ -125,6 +164,8 @@ export interface Crowd {
   readonly near: number;
   readonly push: number;
   readonly most: number;
+  /** How far it goes out of the way of a marker as large as itself: to the right, or the left below 0. */
+  readonly clear?: number;
 }
 
 /** The stickers of a phone's day whose lessons have `slot` points each. From six on they stand closer. */
@@ -150,6 +191,36 @@ export const wideCrowd = (slot: number): Crowd => ({
   most: 0,
 });
 
+/**
+ * The holidays' sticker number `index` of `count` at `x` on a wave `width` wide, which makes way for
+ * the sled or the sun: the first to the left, the others to the right, as far as the screen's edge and
+ * the next sticker let it.
+ */
+export const holidayCrowd = (
+  index: number,
+  count: number,
+  x: number,
+  width: number,
+  slot: number,
+  onWide: boolean,
+): Crowd => {
+  const size = onWide ? 108 : 84;
+  const rest = 0.5;
+  const grown = 0.7;
+  const half = (size * grown) / 2;
+  const way = size * 0.5;
+  const air = 4;
+
+  const clear =
+    index === 0
+      ? -Math.min(way, x - half - air)
+      : index === count - 1
+        ? Math.min(way, width - x - half - air)
+        : Math.min(way, slot - half - (size * rest) / 2 - air);
+
+  return { size, rest, grown, near: 34, push: 0, most: 0, clear };
+};
+
 /** The box of a sticker that stands on the line at `share` of the screen's width, centred in its slot. */
 export const standsAt = (share: number, swell: Swell, { size }: Crowd) => ({
   top: lineAt(share, heightsOf(swell)) - size + swell.sink,
@@ -159,13 +230,16 @@ export const standsAt = (share: number, swell: Swell, { size }: Crowd) => ({
 });
 
 /** How a sticker stands with the marker `away` points to its right: its size, and how far aside. */
-export function pose(away: number, { rest, grown, near, push, most }: Crowd) {
+export function pose(away: number, { rest, grown, near, push, most, clear = 0 }: Crowd) {
   "worklet";
 
   const close = Math.exp(-(away * away) / (2 * near * near));
   const aside = Math.min(most, push * Math.exp(-(away * away) / 9800) * (1 - close));
 
-  return { scale: rest + (grown - rest) * close, aside: away > 0 ? -aside : aside };
+  return {
+    scale: rest + (grown - rest) * close,
+    aside: (away > 0 ? -aside : aside) + clear * close,
+  };
 }
 
 /** Past its ends the marker follows the finger this much, and this far at most. */

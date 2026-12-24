@@ -2,6 +2,7 @@ import { Arrive } from "@stu/ui/Arrive";
 import { Text } from "@stu/ui/Text";
 import { TextWidth } from "@stu/ui/TextWidth";
 import { Tokens } from "@stu/ui/Tokens";
+import { Veil } from "@stu/ui/Veil";
 import { StyleSheet, View } from "react-native";
 
 import { DayLine } from "./DayLine.ts";
@@ -33,7 +34,9 @@ export function DayWords({
   // Room for now, every lesson and every break, so nothing below moves with the finger. The evening's
   // line may be a sentence; a day keeps no empty row for it, and it runs over the hill at the left,
   // where nothing stands while the finger is at the day's end.
-  const said = [day.rest, ...day.parts.slice(0, -1).map((part) => part.words)];
+  // The holidays end with their first lesson, which counts.
+  const told = day.holidays === undefined ? day.parts.slice(0, -1) : day.parts;
+  const said = [day.rest, ...told.map((part) => part.words)];
 
   const height =
     Math.max(0, ...said.map((each) => set(each.kicker ?? "").height)) +
@@ -42,6 +45,7 @@ export function DayWords({
 
   return (
     <View style={[styles.words, { height, paddingHorizontal: margin }]}>
+      {day.holidays?.winter === true ? <Veil /> : null}
       {words.kicker === undefined ? null : (
         // The minutes count down in place; other words roll in.
         <Arrive key={`kicker ${words.kicker.replace(/\d+ Minuten?/u, "")}`} {...roll(0)}>

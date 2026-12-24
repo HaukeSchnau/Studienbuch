@@ -23,6 +23,10 @@
       "react-native": "./src/Drawing.tsx",
       "default": "./src/Drawing.web.tsx"
     },
+    "./Fall": {
+      "react-native": "./src/Fall.tsx",
+      "default": "./src/Fall.web.tsx"
+    },
     "./Field": "./src/Field.tsx",
     "./Glide": {
       "react-native": "./src/Glide.tsx",
@@ -96,6 +100,7 @@
     "./useSettled": "./src/useSettled.ts",
     "./useStableCallback": "./src/useStableCallback.ts",
     "./memo-by-value": "./src/memo-by-value.ts",
+    "./Veil": "./src/Veil.tsx",
     "./wave": "./src/wave.ts",
     "./Vector": {
       "react-native": "./src/Vector.tsx",

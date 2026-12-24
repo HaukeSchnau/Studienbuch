@@ -10,6 +10,7 @@ import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 import { ExamLine } from "../exam/ExamLine.ts";
 import { SubjectMark } from "../subject/SubjectMark.ts";
 import { AgendaItem } from "./AgendaItem.ts";
+import { HolidayArt } from "./HolidayArt.ts";
 
 export * as DayLine from "./DayLine.ts";
 
@@ -54,8 +55,31 @@ export interface Part {
   /** Where it ends, as a share of the wave from 0 to 1. */
   readonly to: number;
   readonly words: Words;
-  /** The stop it belongs to, as an index into `stops`. A break or the day's end has none. */
+  /**
+   * The stop it belongs to, as an index into `stops`, or the day of the holidays. A break or the
+   * day's end has none.
+   */
   readonly stop?: number | undefined;
+}
+
+/** What stands on the wave at one of the holidays' days: a sticker, or the first lesson's own. */
+export type Sign = "tree" | "rocket" | "snowman" | "calendar" | SubjectMark.Mark;
+
+/** The holidays as a wave: from today to the first lesson, with the days worth a name between. */
+export interface Holidays {
+  /** Snow, firs and a sled. Other holidays have the sun. */
+  readonly winter: boolean;
+  readonly signs: ReadonlyArray<{
+    /** "Heute", "Silvester", "Schule" */
+    readonly name: string;
+    /** "24.", "11. Januar" */
+    readonly date: string;
+    /** "11.1.", where the date doesn't fit. */
+    readonly brief?: string;
+    readonly sign: Sign | undefined;
+  }>;
+  /** Where each day is, as a share of the wave: a key goes from one to the next. */
+  readonly days: ReadonlyArray<number>;
 }
 
 /** The sun on days off, the school bag where there is no plan. */
@@ -69,6 +93,8 @@ export interface Day {
   readonly at: number;
   /** The words while the marker rests. */
   readonly rest: Words;
+  /** On a day in the holidays, whose `parts` are the days up to the first lesson. */
+  readonly holidays?: Holidays | undefined;
   /** What stands on the wave of a day without lessons. */
   readonly alone?: Alone | undefined;
   /** "Morgen", "Montag": whose lessons these are, on any day but today. */
@@ -425,12 +451,152 @@ const bare = (rest: Words, alone: Alone): Day => ({
   alone,
 });
 
+type Closed = Extract<Timetable.Shown<AgendaItem.Source>, { readonly _tag: "Closed" }>;
+
+/** A single day off, such as Reformationstag. */
+const freeDay = ({ name, resumes, first }: Closed, today: CivilTime.PlainDate): Day => {
+  const when =
+    PlainDateFns.diffDays(today, resumes) === 1 ? "morgen" : `am ${DateText.long(resumes)},`;
+
+  const at = Option.match(first, {
+    onNone: () => "",
+    onSome: (lesson) => ` um ${clock(lesson.start)}`,
+  });
+
+  return bare(
+    {
+      kicker: "Heute frei",
+      title: name,
+      line: [{ text: `Weiter geht’s ${when}${at}`.replace(/,$/u, "") }],
+    },
+    "sun",
+  );
+};
+
+/** "11. Januar" */
+const dayAndMonth = (date: CivilTime.PlainDate) => `${String(date.day)}. ${DateText.month(date)}`;
+
+/** The winter holidays' days that have a name, by month and day. */
+const named = new Map([
+  ["12-24", "Heiligabend"],
+  ["12-25", "1. Weihnachtstag"],
+  ["12-26", "2. Weihnachtstag"],
+  ["12-31", "Silvester"],
+  ["1-1", "Neujahr"],
+]);
+
+const key = ({ month, day: of }: CivilTime.PlainDate) => `${String(month)}-${String(of)}`;
+
+/** The winter holidays' sticker for today: the tree up to Christmas, the rocket at New Year's Eve. */
+const winterSign = (date: CivilTime.PlainDate): Sign =>
+  key(date) === "12-31" ? "rocket" : date.month === 12 && date.day <= 26 ? "tree" : "snowman";
+
+/** The holidays count down to the first lesson, a part of the wave for each day. */
+const holidays = (
+  { name, since, until, resumes, first }: Closed,
+  names: AgendaItem.Names,
+  now: CivilTime.Moment,
+): Day => {
+  const today = now.date;
+  const winter = HolidayArt.isWinter(HolidayArt.of(name, since, until));
+  const count = PlainDateFns.diffDays(today, resumes);
+
+  const lesson = Option.getOrUndefined(
+    Option.map(first, (each) => {
+      const { subject, mark, room } = AgendaItem.lesson(each, names, now, []);
+
+      return { start: each.start, subject, mark, room: room?.now ?? "" };
+    }),
+  );
+
+  // Christmas Eve and New Year's Eve stand on the wave where they are still ahead.
+  const between = winter
+    ? Array.from({ length: Math.max(0, count - 1) }, (_, index) => index + 1).flatMap((after) => {
+        const date = CivilTime.addDays(today, after);
+
+        return key(date) === "12-24" || key(date) === "12-31"
+          ? [{ after, name: named.get(key(date)) ?? "", date, sign: winterSign(date) }]
+          : [];
+      })
+    : [];
+
+  const signs: ReadonlyArray<Holidays["signs"][number] & { readonly after: number }> = [
+    {
+      after: 0,
+      name: "Heute",
+      date: `${String(today.day)}.`,
+      sign: winter ? winterSign(today) : undefined,
+    },
+    ...between.map((each) => ({ ...each, date: `${String(each.date.day)}.` })),
+    {
+      after: count,
+      name: "Schule",
+      date: dayAndMonth(resumes),
+      brief: `${String(resumes.day)}.${String(resumes.month)}.`,
+      sign: lesson?.mark ?? "calendar",
+    },
+  ];
+
+  const share = (index: number) => (index + 0.5) / signs.length;
+
+  /** Where the day `after` days from now is, evenly between the signs around it. */
+  const placeOf = (after: number) => {
+    const next = signs.findIndex((sign) => after <= sign.after);
+    const to = signs[next];
+    const from = signs[next - 1];
+
+    if (to === undefined || from === undefined) return share(Math.max(0, next));
+
+    return share(next - 1) + (after - from.after) / (to.after - from.after) / signs.length;
+  };
+
+  const words = (after: number): Words => {
+    const date = CivilTime.addDays(today, after);
+    const left = count - after;
+
+    if (left === 0) {
+      return {
+        kicker: DateText.long(resumes),
+        title: "Wieder Schule",
+        line:
+          lesson === undefined
+            ? []
+            : [
+                {
+                  text: `Um ${clock(lesson.start)} ${lesson.subject}${lesson.room === "" ? "" : `, ${roomName(lesson.room)}`}`,
+                },
+              ],
+      };
+    }
+
+    return {
+      kicker: (winter ? named.get(key(date)) : undefined) ?? DateText.long(date),
+      title: `Noch ${String(left)} ${left === 1 ? "Tag" : "Tage"} frei`,
+      line: [{ text: `${name} bis ${dayAndMonth(until)}` }],
+    };
+  };
+
+  const days = Array.from({ length: count + 1 }, (_, after) => placeOf(after));
+
+  return {
+    stops: [],
+    parts: days.map((place, after) => ({
+      to: after === count ? 1 : (place + (days[after + 1] ?? 1)) / 2,
+      stop: after,
+      words: words(after),
+    })),
+    at: share(0),
+    rest: words(0),
+    holidays: { winter, signs, days },
+  };
+};
+
 /** A day the device holds no timetable for: its name and date. */
 export const unknown = (date: CivilTime.PlainDate): Day =>
   bare(
     {
       title: DateText.weekday(date),
-      line: [{ text: `${String(date.day)}. ${DateText.month(date)}` }],
+      line: [{ text: dayAndMonth(date) }],
     },
     "bag",
   );
@@ -484,24 +650,9 @@ export const day = (
         ? bare({ kicker: DateText.long(date), title: "Noch kein Plan", line }, "bag")
         : bare(outside(plan, now.date, shown, line), "sun");
     },
-    Closed: ({ name, until, resumes, first }) =>
-      bare(
-        {
-          kicker:
-            CivilTime.order(until, now.date) > 0 ? `Bis ${DateText.long(until)}` : "Heute frei",
-          title: name,
-          line: [
-            {
-              text: [
-                `Weiter geht’s ${PlainDateFns.diffDays(now.date, resumes) === 1 ? "morgen" : `am ${DateText.long(resumes)},`}`,
-                ...Option.toArray(first).map((lesson) => `um ${clock(lesson.start)}`),
-              ]
-                .join(" ")
-                .replace(/,$/u, ""),
-            },
-          ],
-        },
-        "sun",
-      ),
+    Closed: (closed) =>
+      CivilTime.order(closed.since, closed.until) === 0
+        ? freeDay(closed, now.date)
+        : holidays(closed, names, now),
     None: () => unknown(now.date),
   });

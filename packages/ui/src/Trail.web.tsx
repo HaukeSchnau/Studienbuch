@@ -7,7 +7,7 @@ import type { RiderProps, TrailProps } from "./Trail.tsx";
 import { TrailGround, TrailLine } from "./TrailGround.tsx";
 import { useReducedMotion } from "./useReducedMotion.ts";
 import { type Riders, standing, useRider, useTrail } from "./useTrail.web.ts";
-import { dot, heightsOf, lineAt, standsAt } from "./wave.ts";
+import { dot, heightsOf, lineAt, slopeAt, standsAt } from "./wave.ts";
 
 declare module "react-native" {
   // React Native for the web's CSS props that this file uses.
@@ -28,13 +28,27 @@ const Marker = createContext<Riders | undefined>(undefined);
 
 /** Trail.tsx on the web, with pointer events and frames of its own, so the web loads no Reanimated. */
 export function Trail(props: TrailProps) {
-  const { swell, width, height, rest, ends, part, bare = false, label, value, children } = props;
+  const {
+    snow = false,
+    rides,
+    swell,
+    width,
+    height,
+    rest,
+    ends,
+    part,
+    bare = false,
+    label,
+    value,
+    children,
+  } = props;
+
   const { color } = Theme.useTheme();
   const { wave, marker, gone, riders, handlers, keys } = useTrail(props);
 
   return (
     <View ref={wave} style={[styles.wave, { width, height }]} {...(bare ? null : handlers)}>
-      <TrailGround swell={swell} width={width} height={height} />
+      <TrailGround swell={swell} width={width} height={height} snow={snow} />
       {bare ? null : (
         <View ref={gone} style={[styles.gone, { width: rest }]}>
           <TrailLine swell={swell} width={width} color={color.heroEdge} />
@@ -53,17 +67,23 @@ export function Trail(props: TrailProps) {
           {...keys}
           style={[
             styles.marker,
+            rides === undefined ? null : styles.over,
             {
               transform: [
                 { translateX: rest },
                 { translateY: lineAt(rest / width, heightsOf(swell)) },
+                { rotate: `${slopeAt(rest, width, heightsOf(swell)).toFixed(2)}deg` },
               ],
             },
           ]}
         >
-          <View
-            style={[styles.dot, { backgroundColor: color.surface, borderColor: color.heroEdge }]}
-          />
+          {rides === undefined ? (
+            <View
+              style={[styles.dot, { backgroundColor: color.surface, borderColor: color.heroEdge }]}
+            />
+          ) : (
+            <View style={styles.ride}>{rides}</View>
+          )}
         </View>
       )}
       <Marker value={riders}>{children}</Marker>
@@ -136,6 +156,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     cursor: "pointer",
   },
+  over: { zIndex: 2 },
+  // Its foot a little below the line, and the slope turns it around the line itself.
+  ride: { position: "absolute", left: 0, right: 0, bottom: 16, alignItems: "center" },
   dot: {
     width: dot.size,
     height: dot.size,

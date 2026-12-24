@@ -177,29 +177,113 @@ describe("DayLine", () => {
     ]);
   });
 
-  it("stands without lessons in the holidays, before the plan is published, and without a timetable", () => {
+  it("counts the holidays down to the first lesson, a part of the wave for each day", () => {
     const holidays = {
       closures: [
         {
           name: "Weihnachtsferien",
-          dates: [{ start: date("2026-12-23"), end: date("2027-01-10") }],
+          dates: [{ start: date("2026-12-23"), end: date("2027-01-09") }],
         },
       ],
     };
 
     const back = lesson("2027-01-11", "ma", "8:00-9:30");
+    const eve = dayAt([back], "2026-12-24", "10:00", holidays);
+
+    expect(read(eve.rest)).toBe("Heiligabend | Noch 18 Tage frei | Weihnachtsferien bis 9. Januar");
+
+    expect(eve.parts).toHaveLength(19);
+
+    expect([1, 6, 7, 17, 18].map((day) => read(eve.parts[day]?.words ?? eve.rest))).toEqual([
+      "1. Weihnachtstag | Noch 17 Tage frei | Weihnachtsferien bis 9. Januar",
+      "Mittwoch, 30. Dezember | Noch 12 Tage frei | Weihnachtsferien bis 9. Januar",
+      "Silvester | Noch 11 Tage frei | Weihnachtsferien bis 9. Januar",
+      "Sonntag, 10. Januar | Noch 1 Tag frei | Weihnachtsferien bis 9. Januar",
+      "Montag, 11. Januar | Wieder Schule | Um 8:00 Mathematik, Raum A101",
+    ]);
+
+    const signs = (day: string, held = [back]) =>
+      dayAt(held, day, "10:00", holidays).holidays?.signs.map(({ name, date: on, sign }) => [
+        `${name} ${on}`,
+        sign,
+      ]);
+
+    const maths = expect.objectContaining({ art: "math" });
 
     expect([
-      read(dayAt([back], "2026-12-24", "10:00", holidays).rest),
-      read(dayAt([back], "2027-01-10", "10:00", holidays).rest),
-      read(dayAt([], "2026-12-24", "10:00", holidays).rest),
+      signs("2026-12-23"),
+      signs("2026-12-24"),
+      signs("2026-12-31"),
+      signs("2027-01-08", []),
+    ]).toEqual([
+      [
+        ["Heute 23.", "tree"],
+        ["Heiligabend 24.", "tree"],
+        ["Silvester 31.", "rocket"],
+        ["Schule 11. Januar", maths],
+      ],
+      [
+        ["Heute 24.", "tree"],
+        ["Silvester 31.", "rocket"],
+        ["Schule 11. Januar", maths],
+      ],
+      [
+        ["Heute 31.", "rocket"],
+        ["Schule 11. Januar", maths],
+      ],
+      [
+        ["Heute 8.", "snowman"],
+        ["Schule 11. Januar", "calendar"],
+      ],
+    ]);
+
+    // Each day lies in its own part, and a sign stands where its day is.
+    const { days = [] } = eve.holidays ?? {};
+
+    expect(days.map((at) => eve.parts.findIndex(({ to }) => at < to))).toEqual(
+      days.map((_, day) => day),
+    );
+    expect([days[0], days[7], days[18]].map((at = 0) => Math.round(at * 6))).toEqual([1, 3, 5]);
+  });
+
+  it("keeps the snow for the winter, and a single day off to one line", () => {
+    const off = (name: string, start: string, end: string, day: string, next: string) =>
+      dayAt([lesson(next, "ma", "8:00-9:30")], day, "10:00", {
+        closures: [{ name, dates: [{ start: date(start), end: date(end) }] }],
+      });
+
+    // A school that calls them only "Ferien": winter by their first day, to their last Saturday.
+    expect(
+      ["2026-12-23", "2027-01-04", "2027-01-09"].map(
+        (day) => off("Ferien", "2026-12-23", "2027-01-09", day, "2027-01-11").holidays?.winter,
+      ),
+    ).toEqual([true, true, true]);
+
+    expect(
+      off("Ferien", "2025-12-19", "2026-01-09", "2026-01-07", "2026-01-12").holidays?.winter,
+    ).toBe(true);
+
+    const easter = off("Osterferien", "2026-03-23", "2026-04-07", "2026-04-02", "2026-04-08");
+    const single = off("Reformationstag", "2025-10-31", "2025-10-31", "2025-10-31", "2025-11-03");
+
+    expect([easter.holidays?.winter, read(easter.rest)]).toEqual([
+      false,
+      "Donnerstag, 2. April | Noch 6 Tage frei | Osterferien bis 7. April",
+    ]);
+
+    expect([single.holidays, single.alone, read(single.rest)]).toEqual([
+      undefined,
+      "sun",
+      "Heute frei | Reformationstag | Weiter geht’s am Montag, 3. November, um 8:00",
+    ]);
+  });
+
+  it("stands without lessons before the plan is published, and without a timetable", () => {
+    expect([
       read(dayAt([german], wednesday, "10:00", { coveredUntil: date(wednesday) }).rest),
       read(dayAt([], wednesday, "10:00", { coveredUntil: date("2026-12-15") }).rest),
       read(dayAt([], wednesday, "10:00", { coveredUntil: undefined }).rest),
     ]).toEqual([
-      "Bis Sonntag, 10. Januar | Weihnachtsferien | Weiter geht’s am Montag, 11. Januar, um 8:00",
-      "Heute frei | Weihnachtsferien | Weiter geht’s morgen um 8:00",
-      "Bis Sonntag, 10. Januar | Weihnachtsferien | Weiter geht’s am Montag, 11. Januar",
       "Geschafft um 9:30 | Feierabend! | Für morgen ist noch nichts veröffentlicht.",
       "Mittwoch, 16. Dezember | Noch kein Plan | Für heute ist noch nichts veröffentlicht.",
       " | Mittwoch | 16. Dezember",

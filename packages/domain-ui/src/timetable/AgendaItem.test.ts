@@ -294,7 +294,13 @@ describe("AgendaItem", () => {
       first: Option.Option<AgendaItem.Source>,
     ) =>
       AgendaItem.agenda(
-        Timetable.Shown.Closed({ name, until: date(until), resumes: date(resumes), first }),
+        Timetable.Shown.Closed({
+          name,
+          since: date("2026-10-12"),
+          until: date(until),
+          resumes: date(resumes),
+          first,
+        }),
         names,
         moment(today, "09:00"),
         [],

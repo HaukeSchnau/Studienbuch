@@ -22,7 +22,14 @@ import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import type { NotebookSchool } from "../device-status/NotebookSchool.ts";
 import { KeysState } from "../keys/KeysState.ts";
-import { DayListOverview, DayOverview, useDayHeading, useWidePage } from "./DayOverview.tsx";
+import {
+  DayListOverview,
+  DaySnow,
+  useSnow,
+  DayOverview,
+  useDayHeading,
+  useWidePage,
+} from "./DayOverview.tsx";
 import { OverviewState } from "./OverviewState.ts";
 import { ProfileButton } from "./ProfileButton.tsx";
 
@@ -47,6 +54,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
   const listed = useLargeText();
   const wide = useWidePage() && !listed;
   const heading = useDayHeading(accountId);
+  const snows = useSnow(accountId);
   const toggle = useAtomSet(HomeworkState.setDone(accountId));
 
   // One identity, so a card renders again only when its homework changed.
@@ -77,6 +85,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
         title={Option.match(name, { onNone: () => "Moin!", onSome: (first) => `Moin, ${first}!` })}
         subtitle={heading}
         columns={wide}
+        sky={snows ? <DaySnow /> : undefined}
         day={listed ? undefined : <DayOverview accountId={accountId} />}
         status={<OfflineChip offline={offline} />}
         refresh={refresh}

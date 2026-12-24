@@ -5,6 +5,7 @@ import { Text } from "./Text.tsx";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
 import { Underline } from "./Underline.tsx";
+import { Veil } from "./Veil.tsx";
 import { useLastLine } from "./useLastLine.ts";
 
 export interface WaveHeroProps {
@@ -21,6 +22,8 @@ export interface WaveHeroProps {
   readonly onColourEnd?: ((y: number) => void) | undefined;
   /** What stands in the green and paints its own ground at the bottom, as `Trail` does. */
   readonly wave: ReactNode;
+  /** Behind everything on the green, such as snow. */
+  readonly sky?: ReactNode;
   /** Follows on the canvas, in the content column. */
   readonly children?: ReactNode;
 }
@@ -34,6 +37,7 @@ export function WaveHero({
   top,
   onColourEnd,
   wave,
+  sky,
   children,
 }: WaveHeroProps) {
   const { color } = Theme.useTheme();
@@ -46,7 +50,9 @@ export function WaveHero({
         style={{ backgroundColor: color.hero, paddingTop: top }}
         onLayout={(event) => onColourEnd?.(event.nativeEvent.layout.height - ground)}
       >
+        {sky}
         <View style={[styles.heading, margin]}>
+          {sky === undefined ? null : <Veil />}
           <View {...words.container} style={styles.title}>
             <Text
               {...words.text}
@@ -67,7 +73,12 @@ export function WaveHero({
           </View>
           {aside}
         </View>
-        {status === undefined ? null : <View style={margin}>{status}</View>}
+        {status === undefined ? null : (
+          <View style={margin}>
+            {sky === undefined ? null : <Veil />}
+            {status}
+          </View>
+        )}
         {wave}
       </View>
       {children === null ? null : <View style={styles.content}>{children}</View>}
@@ -87,8 +98,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: Tokens.space.lg,
-    minHeight: Tokens.layout.minTarget,
-    marginBottom: Tokens.space.sm,
+    minHeight: Tokens.layout.minTarget + Tokens.space.sm,
+    paddingBottom: Tokens.space.sm,
   },
   title: { flexShrink: 1 },
   onHero: { color: "#FFFFFF" },

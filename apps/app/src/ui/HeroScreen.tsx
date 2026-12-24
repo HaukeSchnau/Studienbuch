@@ -30,6 +30,8 @@ export interface HeroScreenProps {
    * screen's title stands on the canvas.
    */
   readonly day?: ReactNode;
+  /** Behind the day on the green, such as the holidays' snow. */
+  readonly sky?: ReactNode;
   /**
    * On a tablet and a wide page: the footer and the children side by side under the day, each as tall
    * as its content.
@@ -79,6 +81,7 @@ export interface HeroScreenProps {
 export function HeroScreen({
   title,
   day,
+  sky,
   columns = false,
   dates = false,
   fill = false,
@@ -174,6 +177,7 @@ export function HeroScreen({
             top={top}
             onColourEnd={cover.onHeroEnd}
             wave={day}
+            sky={sky}
           >
             {columns ? null : children}
           </WaveHero>

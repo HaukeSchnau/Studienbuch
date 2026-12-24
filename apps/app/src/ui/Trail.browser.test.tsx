@@ -126,10 +126,13 @@ it("follows the mouse on a wide page while it moves, and goes back as it leaves"
   await userEvent.hover(last);
   await expect.poll(() => seen).toEqual(["part 4"]);
 
-  // Its middle comes to rest under the mouse, in the middle of the last lesson.
-  await expect
-    .poll(() => marker.element().getBoundingClientRect().left + 24)
-    .toBeCloseTo(last.element().getBoundingClientRect().left + 40, 0);
+  const middle = (element: Element) => {
+    const { left, width } = element.getBoundingClientRect();
+
+    return left + width / 2;
+  };
+
+  await expect.poll(() => middle(marker.element())).toBeCloseTo(middle(last.element()), 0);
 
   await userEvent.hover(view.getByRole("button", { name: "Darunter" }));
   await expect.poll(() => seen).toEqual(["part 4", "back"]);

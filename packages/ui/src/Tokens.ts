@@ -40,6 +40,8 @@ const light = {
   heroEdge: "#3B7FD9",
   // The wave's line where the day is still ahead; what is over is `heroEdge`.
   waveAhead: "#A9CBFA",
+  // Snow under the wave in the winter holidays, with the light scheme's ink on it in both.
+  snowGround: "#F7FBFF",
   // The hand-drawn underline under a greeting on the hero.
   heroUnderline: "#CFE3FF",
   // Under the choices of a switch, such as the week's day buttons.
@@ -109,6 +111,7 @@ const dark = {
   hero: "#1F6D18",
   heroEdge: "#5B9AED",
   waveAhead: "#3F6187",
+  snowGround: "#C9D8E8",
   heroUnderline: "#A9CBFA",
   track: "#1C2C23",
   panel: "#1B3A63",

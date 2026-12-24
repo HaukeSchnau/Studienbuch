@@ -32,6 +32,10 @@ export interface TrailProps {
   readonly part: number;
   /** The mouse moves the marker without a press, on a page wide enough to pass over it. */
   readonly hovers?: boolean;
+  /** Snow on the ground, with firs. */
+  readonly snow?: boolean;
+  /** Rides on the line in the dot's place and before what stands there, such as a sled. */
+  readonly rides?: ReactNode;
   /** Leaves the marker out, as on a day without lessons. */
   readonly bare?: boolean;
   /** `Rider`s, and what stands under the line. */
@@ -63,14 +67,14 @@ const Marker = createContext<Moving | undefined>(undefined);
  * but for `onPart`. Up and down stay with the scroll view around it.
  */
 export function Trail(props: TrailProps) {
-  const { swell, width, height, bare = false, label, value, children } = props;
+  const { snow = false, rides, swell, width, height, bare = false, label, value, children } = props;
   const { color } = Theme.useTheme();
   const { pan, at, marker, gone, adjust } = useTrail(props);
 
   return (
     <GestureDetector gesture={pan}>
       <View style={{ width, height }}>
-        <TrailGround swell={swell} width={width} height={height} />
+        <TrailGround swell={swell} width={width} height={height} snow={snow} />
         {bare ? null : (
           <Animated.View style={[styles.gone, gone]}>
             <TrailLine swell={swell} width={width} color={color.heroEdge} />
@@ -86,11 +90,18 @@ export function Trail(props: TrailProps) {
             onAccessibilityAction={({ nativeEvent }: AccessibilityActionEvent) =>
               adjust(nativeEvent.actionName === "increment" ? 1 : -1)
             }
-            style={[styles.marker, marker]}
+            style={[styles.marker, rides === undefined ? null : styles.over, marker]}
           >
-            <View
-              style={[styles.dot, { backgroundColor: color.surface, borderColor: color.heroEdge }]}
-            />
+            {rides === undefined ? (
+              <View
+                style={[
+                  styles.dot,
+                  { backgroundColor: color.surface, borderColor: color.heroEdge },
+                ]}
+              />
+            ) : (
+              <View style={styles.ride}>{rides}</View>
+            )}
           </Animated.View>
         )}
         <Marker value={{ at, width, swell }}>{children}</Marker>
@@ -141,6 +152,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  over: { zIndex: 2 },
+  // Its foot a little below the line, and the slope turns it around the line itself.
+  ride: { position: "absolute", left: 0, right: 0, bottom: 16, alignItems: "center" },
   dot: {
     width: dot.size,
     height: dot.size,

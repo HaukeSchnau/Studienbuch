@@ -2,6 +2,7 @@
 import { type ComponentRef, useEffect, useLayoutEffect, useRef } from "react";
 import type { PointerEvent, View } from "react-native";
 
+import { elementOf } from "./element-of.web.ts";
 import { Springs } from "./Springs.ts";
 import type { TrailProps } from "./Trail.tsx";
 import { useReducedMotion } from "./useReducedMotion.ts";
@@ -13,6 +14,7 @@ import {
   nextStop,
   partAt,
   pose,
+  slopeAt,
   type Swell,
   within,
 } from "./wave.ts";
@@ -45,9 +47,6 @@ interface Drag {
   /** What still lies between the marker and the pointer, once the pointer took it. */
   gap: number | undefined;
 }
-
-const elementOf = (view: ComponentRef<typeof View> | null) =>
-  view instanceof HTMLElement ? view : undefined;
 
 /** How a rider stands with the marker `away` points to its right, as CSS. */
 export const standing = (away: number, crowd: Crowd) => {
@@ -98,7 +97,7 @@ export function useTrail({
     const over = elementOf(gone.current);
 
     if (dot !== undefined) {
-      dot.style.transform = `translateX(${x.toFixed(2)}px) translateY(${lineAt(x / width, line).toFixed(2)}px)`;
+      dot.style.transform = `translateX(${x.toFixed(2)}px) translateY(${lineAt(x / width, line).toFixed(2)}px) rotate(${slopeAt(x, width, line).toFixed(2)}deg)`;
     }
 
     if (over !== undefined) over.style.width = `${String(Math.max(0, x))}px`;
@@ -202,7 +201,7 @@ export function useTrail({
   const lift = (up: boolean) => {
     const dot = elementOf(marker.current);
 
-    if (dot !== undefined) dot.style.zIndex = up ? "1" : "";
+    if (dot !== undefined) dot.style.zIndex = up ? "3" : "";
   };
 
   const end = useStableCallback(() => {
@@ -352,7 +351,7 @@ const steps = new Map<string, 1 | -1>([
 /** The ref of a `Rider`, which then moves with the marker. */
 export function useRider(riders: Riders | undefined, x: number, crowd: Crowd) {
   const ref = useRef<ComponentRef<typeof View>>(null);
-  const { size, rest, grown, near, push, most } = crowd;
+  const { size, rest, grown, near, push, most, clear } = crowd;
   const add = riders?.add;
 
   // Before the trail's own layout effect, which paints every rider: children's effects run first.
@@ -361,8 +360,8 @@ export function useRider(riders: Riders | undefined, x: number, crowd: Crowd) {
 
     if (element === undefined || add === undefined) return;
 
-    return add(element, x, { size, rest, grown, near, push, most });
-  }, [add, x, size, rest, grown, near, push, most]);
+    return add(element, x, { size, rest, grown, near, push, most, clear });
+  }, [add, x, size, rest, grown, near, push, most, clear]);
 
   return ref;
 }

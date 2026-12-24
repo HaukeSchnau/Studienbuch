@@ -10,12 +10,15 @@ import {
   crowd as phoneCrowd,
   dot,
   heightsOf,
+  holidayCrowd,
   lineAt,
   phone,
+  phoneDownhill,
   pose,
   type Swell,
   wide as widePage,
   wideCrowd,
+  wideDownhill,
 } from "@stu/ui/wave";
 import { useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
@@ -26,6 +29,7 @@ import { DayLine } from "./DayLine.ts";
 import { DayStop, heightOf, labelOf, type Look } from "./DayStop.tsx";
 import { DayWords, endBefore } from "./DayWords.tsx";
 import { HolidayArt } from "./HolidayArt.ts";
+import { HolidaySign, signHeight } from "./HolidaySign.tsx";
 import { StandLine } from "./StandFoot.tsx";
 
 export interface DayWaveProps {
@@ -51,9 +55,15 @@ export function DayWave({ day, stand, wide = false, onOpen, onTake, onLesson }: 
   const { color } = Theme.useTheme();
   const margin = wide ? Tokens.layout.wideMargin : Tokens.layout.margin;
   const inner = width - 2 * margin;
-  const slot = inner / day.stops.length;
+  const { holidays } = day;
+  const count = holidays?.signs.length ?? day.stops.length;
+  const slot = inner / count;
   const across = (share: number) => margin + share * inner;
-  const swell = wide ? widePage : phone;
+  const snow = holidays?.winter ?? false;
+
+  const swell =
+    holidays === undefined ? (wide ? widePage : phone) : wide ? wideDownhill : phoneDownhill;
+
   const look: Look = wide ? "wide" : day.stops.length > 5 ? "close" : "usual";
   const usual = wide ? wideCrowd(slot) : phoneCrowd(slot, look === "close");
 
@@ -76,7 +86,12 @@ export function DayWave({ day, stand, wide = false, onOpen, onTake, onLesson }: 
 
   // The longest label sets the wave's height, so nothing below moves with the finger.
   const labels = stops.map(({ label }) => label);
-  const height = swell.floor + heightOf(labels, look, fontScale);
+
+  const height =
+    swell.floor +
+    (holidays === undefined
+      ? heightOf(labels, look, fontScale)
+      : signHeight(fontScale) + (snow ? bank : 0));
 
   return (
     <View onLayout={onLayout}>
@@ -84,20 +99,26 @@ export function DayWave({ day, stand, wide = false, onOpen, onTake, onLesson }: 
       <Trail
         swell={swell}
         hovers={wide}
+        snow={snow}
+        rides={
+          holidays === undefined ? undefined : (
+            <Drawing xml={HolidayArt.drawings[snow ? "sled" : "sun"]} size={wide ? 84 : 64} />
+          )
+        }
         width={width}
         height={height}
         rest={across(day.at)}
         from={margin - 8}
         to={width - margin + 11}
         ends={day.parts.map((part) => across(part.to))}
-        stops={stops.map(({ x }) => x)}
+        stops={holidays === undefined ? stops.map(({ x }) => x) : holidays.days.map(across)}
         onTake={(at) => {
           take(at);
           onTake?.();
         }}
         onPart={enter}
-        bare={day.stops.length === 0}
-        label="Der Tag"
+        bare={count === 0}
+        label={holidays === undefined ? "Der Tag" : "Die Ferien"}
         value={DayLine.spoken(shown)}
         part={part ?? resting(day)}
       >
@@ -120,6 +141,19 @@ export function DayWave({ day, stand, wide = false, onOpen, onTake, onLesson }: 
             </Rider>
           </View>
         )}
+        {holidays?.signs.map((sign, index) => (
+          <HolidaySign
+            key={sign.name}
+            sign={sign}
+            x={across((index + 0.5) / count)}
+            slot={slot}
+            top={swell.floor}
+            crowd={holidayCrowd(index, count, across((index + 0.5) / count), width, slot, wide)}
+            snow={snow}
+            scale={fontScale}
+            delay={120 + index * 75}
+          />
+        ))}
         {stops.map(({ stop, label, x, crowd }, index) => (
           <DayStop
             key={stop.id}
@@ -178,7 +212,7 @@ export function useShown(day: DayLine.Day, onLesson: (() => void) | undefined) {
   const [held, setHeld] = useState<{ readonly part: number; readonly of: string }>();
   const { layout, onLayout } = useLayout();
   const window = useWindowDimensions();
-  const of = day.stops.map((stop) => stop.id).join(" ");
+  const of = [...day.stops.map((stop) => stop.id), day.holidays?.days.length ?? ""].join(" ");
   const part = held?.of === of ? held.part : undefined;
 
   return {
@@ -208,6 +242,9 @@ const { ink } = Tokens.color.light;
 
 /** The one sticker on a wave without lessons, which no marker passes. */
 const alone: Crowd = { size: 84, rest: 0.8, grown: 0.8, near: 1, push: 0, most: 0 };
+
+/** The snow under the labels, down to the canvas. */
+const bank = 24;
 
 /** The flagpole's thickness. */
 const pole = 3;
