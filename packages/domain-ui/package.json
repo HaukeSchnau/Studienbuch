@@ -40,7 +40,8 @@
     "./timetable/DaySwitch": "./src/timetable/DaySwitch.tsx",
     "./timetable/LessonSheet": "./src/timetable/LessonSheet.tsx",
     "./timetable/WeekGrid": "./src/timetable/WeekGrid.tsx",
-    "./timetable/WeekItem": "./src/timetable/WeekItem.ts"
+    "./timetable/WeekItem": "./src/timetable/WeekItem.ts",
+    "./timetable/WideWeekGrid": "./src/timetable/WideWeekGrid.tsx"
   },
   "dependencies": {
     "@stu/core": "workspace:*",

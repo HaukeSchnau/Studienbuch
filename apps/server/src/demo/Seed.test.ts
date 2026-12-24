@@ -494,10 +494,10 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
         const thursday = yield* lessons;
         yield* TestClock.adjust("2 days");
 
-        // 23 lessons a week, and on a weekend up to the next week, which Meine Woche shows then.
+        // 24 lessons a week, and on a weekend up to the next week, which Meine Woche shows then.
         expect({ thursday, saturday: yield* lessons }).toEqual({
-          thursday: { days: 22, from: "1969-12-04", to: "1970-01-02", all: 101 },
-          saturday: { days: 25, from: "1969-12-08", to: "1970-01-09", all: 115 },
+          thursday: { days: 22, from: "1969-12-04", to: "1970-01-02", all: 106 },
+          saturday: { days: 25, from: "1969-12-08", to: "1970-01-09", all: 120 },
         });
       }),
     );

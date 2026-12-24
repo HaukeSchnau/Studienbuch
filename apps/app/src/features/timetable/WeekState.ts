@@ -39,7 +39,7 @@ export interface Screen {
   readonly week: { readonly previous: string; readonly next: string };
   /** The week opened by default: this one, or the next on Saturday and Sunday. */
   readonly current: boolean;
-  /** "16.–20. November" */
+  /** "16. bis 20. November" */
   readonly heading: string;
   /** "KW 47, A-Woche" */
   readonly name: string;
