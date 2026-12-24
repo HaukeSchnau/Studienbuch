@@ -9,6 +9,8 @@ import { useLastLine } from "./useLastLine.ts";
 
 export interface WaveHeroProps {
   readonly title: string;
+  /** On a tablet and a wide page: their wider margins. */
+  readonly wide?: boolean;
   /** Under the title, such as the sync status. */
   readonly status?: ReactNode;
   /** At the right of the title, such as the way to Profil. */
@@ -23,9 +25,10 @@ export interface WaveHeroProps {
   readonly children?: ReactNode;
 }
 
-/** The Übersicht's green top on a phone: the greeting, and the day on its wave. */
+/** The Übersicht's green top: the greeting, and the day on its wave. */
 export function WaveHero({
   title,
+  wide = false,
   status,
   aside,
   top,
@@ -35,6 +38,7 @@ export function WaveHero({
 }: WaveHeroProps) {
   const { color } = Theme.useTheme();
   const words = useLastLine();
+  const margin = { paddingHorizontal: wide ? Tokens.layout.wideMargin : Tokens.layout.margin };
 
   return (
     <View>
@@ -42,7 +46,7 @@ export function WaveHero({
         style={{ backgroundColor: color.hero, paddingTop: top }}
         onLayout={(event) => onColourEnd?.(event.nativeEvent.layout.height - ground)}
       >
-        <View style={styles.heading}>
+        <View style={[styles.heading, margin]}>
           <View {...words.container} style={styles.title}>
             <Text
               {...words.text}
@@ -63,10 +67,10 @@ export function WaveHero({
           </View>
           {aside}
         </View>
-        {status === undefined ? null : <View style={styles.status}>{status}</View>}
+        {status === undefined ? null : <View style={margin}>{status}</View>}
         {wave}
       </View>
-      <View style={styles.content}>{children}</View>
+      {children === null ? null : <View style={styles.content}>{children}</View>}
     </View>
   );
 }
@@ -84,12 +88,9 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: Tokens.space.lg,
     minHeight: Tokens.layout.minTarget,
-    paddingHorizontal: Tokens.layout.margin,
     marginBottom: Tokens.space.sm,
   },
   title: { flexShrink: 1 },
-  // No space of its own below: it draws nothing while the device is online.
-  status: { paddingHorizontal: Tokens.layout.margin },
   onHero: { color: "#FFFFFF" },
   content: {
     paddingHorizontal: Tokens.layout.margin,

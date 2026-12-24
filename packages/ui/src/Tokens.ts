@@ -318,6 +318,8 @@ export const layout = {
   gutter: space.lg,
   // The new look's left and right margin, for a screen's title and everything under it.
   margin: space.lg + space.xs,
+  // The same on a tablet and a wide page, where the Übersicht has room (new look, round three).
+  wideMargin: space.xxl + space.xs,
   // From a card's edge to its content, as legacy's cards.
   cardPadding: space.lg,
   // The larger of Apple's 44 pt and Android's 48 dp, on every platform.

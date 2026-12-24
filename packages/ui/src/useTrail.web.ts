@@ -6,13 +6,25 @@ import { Springs } from "./Springs.ts";
 import type { TrailProps } from "./Trail.tsx";
 import { useReducedMotion } from "./useReducedMotion.ts";
 import { useStableCallback } from "./useStableCallback.ts";
-import { type Crowd, lineAt, nextStop, partAt, pose, within } from "./wave.ts";
+import {
+  type Crowd,
+  heightsOf,
+  lineAt,
+  nextStop,
+  partAt,
+  pose,
+  type Swell,
+  within,
+} from "./wave.ts";
 
 /** The pointer goes this far sideways before it takes the marker, so a click or a scroll never does. */
 const grip = 8;
 
 /** The marker stays where the pointer left it for this long, in ms. */
 const stays = 900;
+
+/** A frame that took longer, as in a tab that was hidden, moves the marker only this many ms on. */
+const longest = 34;
 
 /** Where the marker comes in from. */
 const outside = -10;
@@ -21,6 +33,7 @@ const outside = -10;
 export interface Riders {
   readonly rest: number;
   readonly width: number;
+  readonly swell: Swell;
   /** Moves this element with the marker, until the returned function is called. */
   readonly add: (element: HTMLElement, x: number, crowd: Crowd) => () => void;
 }
@@ -48,16 +61,19 @@ export const standing = (away: number, crowd: Crowd) => {
  * writes the styles itself, so a drag draws nothing again.
  */
 export function useTrail({
+  swell,
   width,
   rest,
   from,
   to,
   ends,
   stops,
+  hovers = false,
   bare = false,
   onTake,
   onPart,
 }: TrailProps) {
+  const line = heightsOf(swell);
   const wave = useRef<ComponentRef<typeof View>>(null);
   const marker = useRef<ComponentRef<typeof View>>(null);
   const gone = useRef<ComponentRef<typeof View>>(null);
@@ -70,17 +86,19 @@ export function useTrail({
   const drag = useRef<Drag>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const frame = useRef<number>(undefined);
+  const speed = useRef(0);
+  const pull = useRef<Springs.Spring>(Springs.springs.marker);
   // The student moved the marker, and it hasn't returned yet.
   const away = useRef(false);
 
-  // Stable, because the steps of a movement go on when the width changes under them.
+  // Stable, because the steps of a movement go on when the width or the swell changes under them.
   const paint = useStableCallback((x: number) => {
     place.current = x;
     const dot = elementOf(marker.current);
     const over = elementOf(gone.current);
 
     if (dot !== undefined) {
-      dot.style.transform = `translateX(${x.toFixed(2)}px) translateY(${lineAt(x / width).toFixed(2)}px)`;
+      dot.style.transform = `translateX(${x.toFixed(2)}px) translateY(${lineAt(x / width, line).toFixed(2)}px)`;
     }
 
     if (over !== undefined) over.style.width = `${String(Math.max(0, x))}px`;
@@ -96,29 +114,46 @@ export function useTrail({
     if (frame.current !== undefined) cancelAnimationFrame(frame.current);
 
     frame.current = undefined;
+    speed.current = 0;
   };
 
-  const go = (to: number) => {
-    stop();
+  // Steps the spring itself, because the mouse sets a new target in the middle of the way: what runs
+  // then goes on to it, with the marker's speed.
+  const go = (to: number, spring: "marker" | "mouse" = "marker") => {
+    clearTimeout(timer.current);
     target.current = to;
+    pull.current = Springs.springs[spring];
 
-    const start = place.current ?? to;
-
-    if (still || Math.abs(to - start) < 0.5) {
+    if (still || place.current === undefined) {
+      stop();
       paint(to);
 
       return;
     }
 
-    let began: number | undefined;
+    if (frame.current !== undefined) return;
+
+    let before: number | undefined;
 
     const step = (now: number) => {
-      began ??= now;
-      const share = Springs.position(Springs.springs.marker, (now - began) / 1000);
-      const done = now - began > 1200;
+      const passed = Math.min(longest, now - (before ?? now)) / 1000;
+      const goal = target.current ?? to;
+      const { stiffness, damping } = pull.current;
+      let x = place.current ?? goal;
 
-      paint(done ? to : start + (to - start) * share);
-      frame.current = done ? undefined : requestAnimationFrame(step);
+      before = now;
+
+      for (let part = 0; part < 4; part++) {
+        speed.current += ((goal - x) * stiffness - speed.current * damping) * (passed / 4);
+        x += speed.current * (passed / 4);
+      }
+
+      const there = passed > 0 && Math.abs(goal - x) < 0.3 && Math.abs(speed.current) < 6;
+
+      paint(there ? goal : x);
+
+      if (there) stop();
+      else frame.current = requestAnimationFrame(step);
     };
 
     frame.current = requestAnimationFrame(step);
@@ -185,14 +220,17 @@ export function useTrail({
 
     drag.current = undefined;
 
-    if (held.gap !== undefined) timer.current = setTimeout(back, stays);
+    // A mouse that still lies on a wide wave holds the marker, and leaving takes it back.
+    if (held.gap !== undefined && !(hovers && nativeEvent.pointerType === "mouse")) {
+      timer.current = setTimeout(back, stays);
+    }
   };
 
   return {
     wave,
     marker,
     gone,
-    riders: { rest, width, add },
+    riders: { rest, width, swell, add },
     handlers: {
       onPointerDown: ({ nativeEvent: event }: PointerEvent) => {
         if (event.button !== 0 || drag.current?.gap !== undefined) return;
@@ -208,6 +246,21 @@ export function useTrail({
         const { nativeEvent: event } = moved;
         const held = drag.current;
         const element = elementOf(wave.current);
+
+        if (
+          hovers &&
+          held === undefined &&
+          event.pointerType === "mouse" &&
+          element !== undefined
+        ) {
+          const x = event.clientX - element.getBoundingClientRect().left;
+
+          away.current = true;
+          go(within(x, from, to), "mouse");
+          enter(within(x, from, to));
+
+          return;
+        }
 
         if (held === undefined || held.pointer !== event.pointerId || element === undefined) return;
 
@@ -253,6 +306,9 @@ export function useTrail({
       },
       onPointerUp: release,
       onPointerCancel: release,
+      onPointerLeave: ({ nativeEvent }: PointerEvent) => {
+        if (hovers && nativeEvent.pointerType === "mouse" && drag.current === undefined) back();
+      },
     },
     keys: {
       onKeyDown: (event: {
@@ -296,7 +352,7 @@ const steps = new Map<string, 1 | -1>([
 /** The ref of a `Rider`, which then moves with the marker. */
 export function useRider(riders: Riders | undefined, x: number, crowd: Crowd) {
   const ref = useRef<ComponentRef<typeof View>>(null);
-  const { rest, grown, push, most } = crowd;
+  const { size, rest, grown, near, push, most } = crowd;
   const add = riders?.add;
 
   // Before the trail's own layout effect, which paints every rider: children's effects run first.
@@ -305,8 +361,8 @@ export function useRider(riders: Riders | undefined, x: number, crowd: Crowd) {
 
     if (element === undefined || add === undefined) return;
 
-    return add(element, x, { rest, grown, push, most });
-  }, [add, x, rest, grown, push, most]);
+    return add(element, x, { size, rest, grown, near, push, most });
+  }, [add, x, size, rest, grown, near, push, most]);
 
   return ref;
 }

@@ -7,7 +7,7 @@ import type { RiderProps, TrailProps } from "./Trail.tsx";
 import { TrailGround, TrailLine } from "./TrailGround.tsx";
 import { useReducedMotion } from "./useReducedMotion.ts";
 import { type Riders, standing, useRider, useTrail } from "./useTrail.web.ts";
-import { dot, lineAt, sink, sticker } from "./wave.ts";
+import { dot, heightsOf, lineAt, standsAt } from "./wave.ts";
 
 declare module "react-native" {
   // React Native for the web's CSS props that this file uses.
@@ -28,16 +28,16 @@ const Marker = createContext<Riders | undefined>(undefined);
 
 /** Trail.tsx on the web, with pointer events and frames of its own, so the web loads no Reanimated. */
 export function Trail(props: TrailProps) {
-  const { width, height, rest, ends, part, bare = false, label, value, children } = props;
+  const { swell, width, height, rest, ends, part, bare = false, label, value, children } = props;
   const { color } = Theme.useTheme();
   const { wave, marker, gone, riders, handlers, keys } = useTrail(props);
 
   return (
     <View ref={wave} style={[styles.wave, { width, height }]} {...(bare ? null : handlers)}>
-      <TrailGround width={width} height={height} />
+      <TrailGround swell={swell} width={width} height={height} />
       {bare ? null : (
         <View ref={gone} style={[styles.gone, { width: rest }]}>
-          <TrailLine width={width} color={color.heroEdge} />
+          <TrailLine swell={swell} width={width} color={color.heroEdge} />
         </View>
       )}
       {bare ? null : (
@@ -53,7 +53,12 @@ export function Trail(props: TrailProps) {
           {...keys}
           style={[
             styles.marker,
-            { transform: [{ translateX: rest }, { translateY: lineAt(rest / width) }] },
+            {
+              transform: [
+                { translateX: rest },
+                { translateY: lineAt(rest / width, heightsOf(swell)) },
+              ],
+            },
           ]}
         >
           <View
@@ -80,7 +85,7 @@ export function Rider({ x, crowd, delay, children }: RiderProps) {
       style={[
         styles.rider,
         {
-          top: lineAt(x / riders.width) - sticker + sink,
+          ...standsAt(x / riders.width, riders.swell, crowd),
           transform: standing(riders.rest - x, crowd),
         },
       ]}
@@ -112,9 +117,6 @@ const styles = StyleSheet.create({
   rider: {
     position: "absolute",
     left: "50%",
-    marginLeft: -sticker / 2,
-    width: sticker,
-    height: sticker,
     transformOrigin: "50% 100%",
     pointerEvents: "none",
   },

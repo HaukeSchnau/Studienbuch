@@ -6,9 +6,10 @@ import Animated, { type SharedValue } from "react-native-reanimated";
 import { TrailGround, TrailLine } from "./TrailGround.tsx";
 import { Theme } from "./Theme.ts";
 import { useRider, useTrail } from "./useTrail.ts";
-import { type Crowd, dot, lineAt, sink, sticker } from "./wave.ts";
+import { type Crowd, dot, type Swell, standsAt } from "./wave.ts";
 
 export interface TrailProps {
+  readonly swell: Swell;
   readonly width: number;
   /** From the wave's top, where the words end, to the bottom of what stands under its line. */
   readonly height: number;
@@ -29,6 +30,8 @@ export interface TrailProps {
   readonly label: string;
   readonly value: string;
   readonly part: number;
+  /** The mouse moves the marker without a press, on a page wide enough to pass over it. */
+  readonly hovers?: boolean;
   /** Leaves the marker out, as on a day without lessons. */
   readonly bare?: boolean;
   /** `Rider`s, and what stands under the line. */
@@ -41,13 +44,14 @@ export interface RiderProps {
   readonly crowd: Crowd;
   /** Milliseconds before it lands on the wave. */
   readonly delay: number;
-  /** Drawn `sticker` points large. */
+  /** Drawn as large as `crowd` says. */
   readonly children: ReactNode;
 }
 
 interface Moving {
   readonly at: SharedValue<number>;
   readonly width: number;
+  readonly swell: Swell;
 }
 
 const Marker = createContext<Moving | undefined>(undefined);
@@ -59,17 +63,17 @@ const Marker = createContext<Moving | undefined>(undefined);
  * but for `onPart`. Up and down stay with the scroll view around it.
  */
 export function Trail(props: TrailProps) {
-  const { width, height, bare = false, label, value, children } = props;
+  const { swell, width, height, bare = false, label, value, children } = props;
   const { color } = Theme.useTheme();
   const { pan, at, marker, gone, adjust } = useTrail(props);
 
   return (
     <GestureDetector gesture={pan}>
       <View style={{ width, height }}>
-        <TrailGround width={width} height={height} />
+        <TrailGround swell={swell} width={width} height={height} />
         {bare ? null : (
           <Animated.View style={[styles.gone, gone]}>
-            <TrailLine width={width} color={color.heroEdge} />
+            <TrailLine swell={swell} width={width} color={color.heroEdge} />
           </Animated.View>
         )}
         {bare ? null : (
@@ -89,7 +93,7 @@ export function Trail(props: TrailProps) {
             />
           </Animated.View>
         )}
-        <Marker value={{ at, width }}>{children}</Marker>
+        <Marker value={{ at, width, swell }}>{children}</Marker>
       </View>
     </GestureDetector>
   );
@@ -108,11 +112,12 @@ export function Rider({ x, crowd, delay, children }: RiderProps) {
 
 function Riding({ moving, x, crowd, delay, children }: RiderProps & { readonly moving: Moving }) {
   const pose = useRider(moving.at, x, crowd, delay);
+  const { width, swell } = moving;
 
   return (
     <Animated.View
       pointerEvents="none"
-      style={[styles.rider, { top: lineAt(x / moving.width) - sticker + sink }, pose]}
+      style={[styles.rider, standsAt(x / width, swell, crowd), pose]}
     >
       {children}
     </Animated.View>
@@ -124,9 +129,6 @@ const styles = StyleSheet.create({
   rider: {
     position: "absolute",
     left: "50%",
-    marginLeft: -sticker / 2,
-    width: sticker,
-    height: sticker,
     transformOrigin: "50% 100%",
   },
   // As large as a finger needs, around the dot.

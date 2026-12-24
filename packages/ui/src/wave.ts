@@ -1,8 +1,5 @@
-// The Übersicht's wave: its shape, and how what stands on it makes room for the marker, apart from
+// The Übersicht's wave: its swell, and how what stands on it makes room for the marker, apart from
 // what draws and moves it. Trail.tsx runs these on the phones' UI thread, Trail.web.tsx in the browser.
-
-/** The phone the wave is drawn for. Its curves stretch sideways with the screen and keep their height. */
-const drawnFor = 393;
 
 /** Cubic curves from left to right: each one's points, x in the drawing and y under the wave's top. */
 type Curves = ReadonlyArray<{
@@ -10,27 +7,61 @@ type Curves = ReadonlyArray<{
   readonly y: readonly [number, number, number, number];
 }>;
 
-/** The line the day stands on. */
-export const line: Curves = [
-  { x: [-24, 54, 112, 184], y: [86, 96, 84, 72] },
-  { x: [184, 256, 318, 417], y: [72, 60, 72, 46] },
-];
+/** A wave as it is drawn. Its curves stretch sideways with the screen and keep their height. */
+export interface Swell {
+  /** The width it is drawn for. */
+  readonly drawnFor: number;
+  /** The line the day stands on, and how thick it is. */
+  readonly line: Curves;
+  readonly thick: number;
+  /** The paler hill behind it, and how far it reaches above the wave's top. */
+  readonly hill: Curves;
+  readonly above: number;
+  /** Below the line's lowest point, where what stands under it starts. */
+  readonly floor: number;
+  /** How far a sticker stands in the line, so it doesn't float on its edge. */
+  readonly sink: number;
+}
 
-/** The paler hill behind it, which reaches above the wave's top. */
-export const hill: Curves = [
-  { x: [-24, 70, 150, 232], y: [42, -6, 42, 6] },
-  { x: [232, 314, 350, 417], y: [6, -30, -44, -24] },
-];
+export const phone: Swell = {
+  drawnFor: 393,
+  line: [
+    { x: [-24, 54, 112, 184], y: [86, 96, 84, 72] },
+    { x: [184, 256, 318, 417], y: [72, 60, 72, 46] },
+  ],
+  thick: 7,
+  hill: [
+    { x: [-24, 70, 150, 232], y: [42, -6, 42, 6] },
+    { x: [232, 314, 350, 417], y: [6, -30, -44, -24] },
+  ],
+  above: 48,
+  floor: 100,
+  sink: 4,
+};
 
-/** How far the hill reaches above the wave's top. */
-export const above = 48;
+/** On a tablet and a wide page. */
+export const wide: Swell = {
+  drawnFor: 964,
+  line: [
+    { x: [-10, 180, 330, 520], y: [102, 114, 78, 74] },
+    { x: [520, 710, 820, 980], y: [74, 70, 70, 42] },
+  ],
+  thick: 8,
+  hill: [
+    { x: [-10, 200, 380, 600], y: [66, -28, 78, 12] },
+    { x: [600, 820, 860, 980], y: [12, -54, -58, -48] },
+  ],
+  above: 60,
+  floor: 120,
+  sink: 8,
+};
 
-/** The curves as SVG path data on a screen `width` wide, `down` points lower. */
-export const path = (curves: Curves, width: number, down = 0) =>
-  curves
+/** One of a swell's curves as SVG path data on a screen `width` wide, `down` points lower. */
+export const path = (swell: Swell, curves: "line" | "hill", width: number, down = 0) =>
+  swell[curves]
     .map(({ x, y }, index) => {
       const at = (point: 0 | 1 | 2 | 3) =>
-        `${((x[point] / drawnFor) * width).toFixed(1)} ${String(y[point] + down)}`;
+        `${((x[point] / swell.drawnFor) * width).toFixed(1)} ${String(y[point] + down)}`;
 
       return `${index === 0 ? `M${at(0)}` : ""}C${at(1)} ${at(2)} ${at(3)}`;
     })
@@ -60,52 +91,81 @@ const heightOf = (curves: Curves, x: number) => {
 
 const samples = 64;
 
-const heights = Array.from({ length: samples + 1 }, (_, index) =>
-  heightOf(line, (index / samples) * drawnFor),
-);
+const sampled = ({ line, drawnFor }: Swell) =>
+  Array.from({ length: samples + 1 }, (_, index) => heightOf(line, (index / samples) * drawnFor));
+
+const heights = new Map([phone, wide].map((swell) => [swell, sampled(swell)]));
+
+/** The line's heights for `lineAt`, evenly from the screen's left edge to its right. */
+export const heightsOf = (swell: Swell): ReadonlyArray<number> =>
+  heights.get(swell) ?? sampled(swell);
 
 /** How far under the wave's top the line is at `share` of the screen's width, from 0 to 1. */
-export function lineAt(share: number) {
+export function lineAt(share: number, line: ReadonlyArray<number>) {
   "worklet";
 
-  const at = Math.min(samples, Math.max(0, share * samples));
-  const index = Math.min(samples - 1, Math.floor(at));
-  const left = heights[index] ?? 0;
+  const last = line.length - 1;
+  const at = Math.min(last, Math.max(0, share * last));
+  const index = Math.min(last - 1, Math.floor(at));
+  const left = line[index] ?? 0;
 
-  return left + ((heights[index + 1] ?? left) - left) * (at - index);
-}
-
-/** How the stickers of a day stand: how large away from the marker and at it, and how they give way. */
-export interface Crowd {
-  readonly rest: number;
-  readonly grown: number;
-  readonly push: number;
-  readonly most: number;
+  return left + ((line[index + 1] ?? left) - left) * (at - index);
 }
 
 /** The marker's own size, and the edge around its middle. */
 export const dot = { size: 26, edge: 7 };
 
-/** How far a sticker stands in the line, so it doesn't float on its edge. */
-export const sink = 4;
+/** How the stickers of a day stand: how large away from the marker and at it, and how they give way. */
+export interface Crowd {
+  /** The size a sticker is drawn at, which it has at the marker on a day with room. */
+  readonly size: number;
+  readonly rest: number;
+  readonly grown: number;
+  /** How far around the marker a sticker grows. */
+  readonly near: number;
+  readonly push: number;
+  readonly most: number;
+}
 
-/** The size a sticker is drawn at, which it has at the marker on a day with room. */
-export const sticker = 84;
-
-/** The stickers of a day whose lessons have `slot` points each. From six on they stand closer. */
+/** The stickers of a phone's day whose lessons have `slot` points each. From six on they stand closer. */
 export const crowd = (slot: number, close: boolean): Crowd =>
   close
-    ? { rest: Math.min(0.44, (slot * 0.9) / sticker), grown: 0.84, push: 30, most: 22 }
-    : { rest: 0.52, grown: 1, push: 14, most: 12 };
+    ? {
+        size: 84,
+        rest: Math.min(0.44, (slot * 0.9) / 84),
+        grown: 0.84,
+        near: 34,
+        push: 30,
+        most: 22,
+      }
+    : { size: 84, rest: 0.52, grown: 1, near: 34, push: 14, most: 12 };
+
+/** The stickers on the `wide` wave, which stay where they are and grow no larger than their slots. */
+export const wideCrowd = (slot: number): Crowd => ({
+  size: 108,
+  rest: Math.min(0.55, (slot * 0.75) / 108),
+  grown: Math.min(1, (slot * 1.2) / 108),
+  near: Math.min(90, slot * 0.45),
+  push: 0,
+  most: 0,
+});
+
+/** The box of a sticker that stands on the line at `share` of the screen's width, centred in its slot. */
+export const standsAt = (share: number, swell: Swell, { size }: Crowd) => ({
+  top: lineAt(share, heightsOf(swell)) - size + swell.sink,
+  marginLeft: -size / 2,
+  width: size,
+  height: size,
+});
 
 /** How a sticker stands with the marker `away` points to its right: its size, and how far aside. */
-export function pose(away: number, { rest, grown, push, most }: Crowd) {
+export function pose(away: number, { rest, grown, near, push, most }: Crowd) {
   "worklet";
 
-  const near = Math.exp(-(away * away) / 2312);
-  const aside = Math.min(most, push * Math.exp(-(away * away) / 9800) * (1 - near));
+  const close = Math.exp(-(away * away) / (2 * near * near));
+  const aside = Math.min(most, push * Math.exp(-(away * away) / 9800) * (1 - close));
 
-  return { scale: rest + (grown - rest) * near, aside: away > 0 ? -aside : aside };
+  return { scale: rest + (grown - rest) * close, aside: away > 0 ? -aside : aside };
 }
 
 /** Past its ends the marker follows the finger this much, and this far at most. */

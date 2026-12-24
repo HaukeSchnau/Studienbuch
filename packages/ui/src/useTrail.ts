@@ -12,7 +12,7 @@ import type { TrailProps } from "./Trail.tsx";
 import { useReducedMotion } from "./useReducedMotion.ts";
 import { useSpring } from "./useSpring.ts";
 import { useStableCallback } from "./useStableCallback.ts";
-import { type Crowd, lineAt, nextStop, partAt, pose, within } from "./wave.ts";
+import { type Crowd, heightsOf, lineAt, nextStop, partAt, pose, within } from "./wave.ts";
 
 /** The finger goes this far sideways before it takes the marker, so a tap or a scroll never does. */
 const grip = 8;
@@ -28,6 +28,7 @@ const outside = -10;
 
 /** Moves `Trail`'s marker: the gesture, its place, and what a screen reader's swipes do. */
 export function useTrail({
+  swell,
   width,
   rest,
   from,
@@ -38,6 +39,7 @@ export function useTrail({
   onTake,
   onPart,
 }: TrailProps) {
+  const line = heightsOf(swell);
   const spring = useSpring();
   const still = useReducedMotion();
   const at = useSharedValue(still ? rest : outside);
@@ -131,7 +133,7 @@ export function useTrail({
     pan,
     at,
     marker: useAnimatedStyle(() => ({
-      transform: [{ translateX: at.get() }, { translateY: lineAt(at.get() / width) }],
+      transform: [{ translateX: at.get() }, { translateY: lineAt(at.get() / width, line) }],
     })),
     gone: useAnimatedStyle(() => ({ width: Math.max(0, at.get()) })),
     /** To the next stop on the right for 1, on the left for -1. */

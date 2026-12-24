@@ -13,16 +13,22 @@ export function DayWords({
   day,
   room,
   scale,
+  wide,
 }: {
   readonly words: DayLine.Words;
   /** The day they belong to, whose longest words set the height. */
   readonly day: DayLine.Day;
   readonly room: number;
   readonly scale: number;
+  readonly wide: boolean;
 }) {
-  const title = largeSet(words.title, room, scale);
-  const kicker = small(words.kicker ?? "", room, scale);
-  const line = small(DayLine.written(words.line), room, scale);
+  const look = wide ? looks.wide : looks.phone;
+  const { margin } = look;
+  const title = largeSet(words.title, look, room, scale);
+
+  const set = (text: string) => small(text, look, room, scale);
+  const kicker = set(words.kicker ?? "");
+  const line = set(DayLine.written(words.line));
 
   // Room for now, every lesson and every break, so nothing below moves with the finger. The evening's
   // line may be a sentence; a day keeps no empty row for it, and it runs over the hill at the left,
@@ -30,12 +36,12 @@ export function DayWords({
   const said = [day.rest, ...day.parts.slice(0, -1).map((part) => part.words)];
 
   const height =
-    Math.max(0, ...said.map((each) => small(each.kicker ?? "", room, scale).height)) +
-    Math.max(...said.map((each) => largeSet(each.title, room, scale).height)) +
-    Math.max(0, ...said.map((each) => small(DayLine.written(each.line), room, scale).height));
+    Math.max(0, ...said.map((each) => set(each.kicker ?? "").height)) +
+    Math.max(...said.map((each) => largeSet(each.title, look, room, scale).height)) +
+    Math.max(0, ...said.map((each) => set(DayLine.written(each.line)).height));
 
   return (
-    <View style={[styles.words, { height }]}>
+    <View style={[styles.words, { height, paddingHorizontal: margin }]}>
       {words.kicker === undefined ? null : (
         // The minutes count down in place; other words roll in.
         <Arrive key={`kicker ${words.kicker.replace(/\d+ Minuten?/u, "")}`} {...roll(0)}>
@@ -81,12 +87,12 @@ export function DayWords({
 const smallest = 19;
 
 /** How the title is set: as large as fits one line, and from 19 points down in lines of that size. */
-const largeSet = (text: string, room: number, scale: number) => {
-  const { size } = TextWidth.fit({ texts: [text] }, "900", { size: 42 * scale, room });
+const largeSet = (text: string, { title: usual }: Look, room: number, scale: number) => {
+  const { size } = TextWidth.fit({ texts: [text] }, "900", { size: usual.size * scale, room });
 
   if (size >= smallest) {
-    const height = titleLine.taken * scale;
-    const own = titleLine.own * scale;
+    const height = usual.taken * scale;
+    const own = usual.own * scale;
 
     return {
       height,
@@ -103,47 +109,64 @@ const largeSet = (text: string, room: number, scale: number) => {
 };
 
 /** Whether the words end left of `x`, measured from their own left edge, so a sticker there is clear. */
-export const endBefore = (words: DayLine.Words, x: number, room: number, scale: number) => {
+export const endBefore = (
+  words: DayLine.Words,
+  x: number,
+  room: number,
+  scale: number,
+  wide: boolean,
+) => {
+  const look = wide ? looks.wide : looks.phone;
   const line = DayLine.written(words.line);
 
   const within = (text: string, weight: "800" | "900", size: number) =>
     text === "" || TextWidth.fitting([text], weight, { size, room: x })?.size === size;
 
   return (
-    within(words.title, "900", largeSet(words.title, room, scale).style.fontSize) &&
-    within(line, "800", small(line, room, scale).style?.fontSize ?? 0)
+    within(words.title, "900", largeSet(words.title, look, room, scale).style.fontSize) &&
+    within(line, "800", small(line, look, room, scale).style?.fontSize ?? 0)
   );
 };
 
 /** How a line above or under the title is set: at its size, down to 19 points to fit, then wrapped. */
-const small = (text: string, room: number, scale: number) => {
+const small = (text: string, { small: usual }: Look, room: number, scale: number) => {
   if (text === "") return { height: 0, style: null };
 
   const size = Math.max(
     smallest,
-    TextWidth.fitting([text], "800", { size: smallest * scale, room })?.size ?? 0,
+    TextWidth.fitting([text], "800", { size: usual.size * scale, room })?.size ?? 0,
   );
 
   const rows = TextWidth.wrap(text, "800", { size, room, most: 9 }).lines.length;
+  const lineHeight = usual.line * scale;
 
-  return { height: rows * 24 * scale, style: { fontSize: size, lineHeight: 24 * scale } };
+  return { height: rows * lineHeight, style: { fontSize: size, lineHeight } };
 };
 
 /**
- * The title's line: the font's own height at 42 points, and what it takes between its neighbours. A
- * line lower than the font's own pushes the letters up on iOS and nowhere else.
+ * The words' sizes. A title's `own` is the font's height at that size, and `taken` what it takes
+ * between its neighbours: a line lower than the font's own pushes the letters up on iOS and nowhere else.
  */
-const titleLine = { own: 58, taken: 47 };
+const looks = {
+  phone: {
+    small: { size: 19, line: 24 },
+    title: { size: 42, own: 58, taken: 47 },
+    margin: Tokens.layout.margin,
+  },
+  wide: {
+    small: { size: 21, line: 26 },
+    title: { size: 56, own: 77, taken: 62 },
+    margin: Tokens.layout.wideMargin,
+  },
+};
+
+type Look = (typeof looks)[keyof typeof looks];
 
 /** How a line of words comes in, the lower ones a little later. */
 const roll = (row: number) => ({ from: "line", duration: 260, delay: row * 22 }) as const;
 
 const styles = StyleSheet.create({
-  words: {
-    marginTop: Tokens.space.xs,
-    marginBottom: Tokens.space.xs,
-    paddingHorizontal: Tokens.layout.margin,
-  },
+  words: { marginTop: Tokens.space.xs, marginBottom: Tokens.space.xs },
   quiet: { color: "#FFFFFF" },
   title: { color: "#FFFFFF", letterSpacing: -0.6 },
   start: { alignSelf: "flex-start" },

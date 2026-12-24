@@ -7,7 +7,7 @@ import { TextWidth } from "@stu/ui/TextWidth";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { Rider } from "@stu/ui/Trail";
-import { type Crowd, sticker } from "@stu/ui/wave";
+import type { Crowd } from "@stu/ui/wave";
 import { StyleSheet, View, type ViewStyle } from "react-native";
 
 import { ExamLine } from "../exam/ExamLine.ts";
@@ -20,11 +20,17 @@ import { Struck } from "./Struck.tsx";
 /** Around the word on a note or an exam's pill. */
 const paper = Tokens.space.xs + Tokens.space.xxs;
 
-/** Where the labels start under the wave's top, below the line's lowest point. */
-export const labelsAt = 100;
+/**
+ * How a day's labels are written: with room for the room, on a crowded day without, and on a wide page
+ * with the subject's whole name and the time and room on one line.
+ */
+const looks = {
+  usual: { name: 14.5, line: 13, note: 12.5, leading: { name: 18, line: 16 } },
+  close: { name: 13, line: 12.5, note: 12.5, leading: { name: 18, line: 16 } },
+  wide: { name: 17, line: 15, note: 13, leading: { name: 22, line: 20 } },
+};
 
-/** The height of a label's name and of each line under it, a note's paper included. */
-const lines = { name: 20, each: 16 };
+export type Look = keyof typeof looks;
 
 /** A line under a sticker: the time, the room, what changed on the yellow note, an exam's pill. */
 interface LabelLine extends TextWidth.Fitted {
@@ -39,30 +45,33 @@ export interface Label {
   readonly exam: boolean;
 }
 
-/** How far down from the wave's top the lowest of `labels` reaches. */
-export const bottomOf = (labels: ReadonlyArray<Label>, scale: number) =>
-  labelsAt +
-  scale * Math.max(0, ...labels.map((label) => lines.name + label.lines.length * lines.each));
+/** How high the tallest of `labels` is, with a note's paper. */
+export const heightOf = (labels: ReadonlyArray<Label>, look: Look, scale: number) => {
+  const { name, line } = looks[look].leading;
+
+  return scale * Math.max(0, ...labels.map(({ lines }) => name + lines.length * line + 2));
+};
 
 /** What stands under a stop: on a crowded day its name and time, else its room and changes too. */
-export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, close: boolean): Label => {
+export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: Look): Label => {
   const room = slot - 2;
+  const sizes = looks[look];
 
   const line = (kind: LabelLine["kind"], text: string): LabelLine => ({
     kind,
     ...TextWidth.fit({ texts: [text] }, kind === "plain" ? "700" : "800", {
-      size: (close || kind !== "plain" ? 12.5 : 13) * scale,
+      size: (kind === "plain" ? sizes.line : sizes.note) * scale,
       room: kind === "note" || kind === "exam" ? room - 2 * paper : room,
     }),
   });
 
   const name = (texts: readonly [string, ...ReadonlyArray<string>]) =>
-    TextWidth.fit({ texts }, "800", { size: (close ? 13 : 14.5) * scale, room });
+    TextWidth.fit({ texts }, "800", { size: sizes.name * scale, room });
 
   // A time is never shortened. On the most crowded days it gets as small as its slot: fitted at twice
   // the size, because `fit` abbreviates what would go below 11.
   const clock = TextWidth.fit({ texts: [DayLine.clock(stop.start)] }, "700", {
-    size: (close ? 25 : 26) * scale,
+    size: 2 * sizes.line * scale,
     room: 2 * slot,
   });
 
@@ -77,7 +86,7 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, close: 
   const { letters } = stop.mark;
   const named = name(room < 36 && letters !== "" ? [stop.short, letters] : [stop.short]);
 
-  if (close) {
+  if (look === "close") {
     return {
       name: named,
       lines: [time],
@@ -89,8 +98,35 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, close: 
   const moved = place?.was !== undefined && place.now !== "";
   const taught = teacher?.was !== undefined && teacher.now !== "";
 
+  // The whole name while it stays about as large as its neighbours', else the short one.
+  const fitted = TextWidth.fitting([stop.subject], "900", { size: sizes.name * scale, room });
+  const whole = fitted !== undefined && fitted.size >= 14 * scale ? fitted : undefined;
+
+  // A wide page has room for the whole name, and for the time and the room on one line, unless the day
+  // is full.
+  const both = `${DayLine.clock(stop.start)}, ${place?.now ?? ""}`;
+
+  const fits =
+    TextWidth.fitting([both], "700", { size: sizes.line * scale, room })?.size ===
+    sizes.line * scale;
+
+  if (look === "wide" && off === undefined && place !== undefined && place.now !== "" && fits) {
+    return {
+      name: whole ?? named,
+      changed: false,
+      exam: false,
+      lines: [
+        line("plain", both),
+        ...(taught ? [line("note", teacher.now)] : []),
+        ...(moved ? [line("note", "neuer Raum")] : []),
+        ...(note === undefined || moved || taught ? [] : [line("note", note)]),
+        ...(exam === undefined ? [] : [line("exam", ExamLine.short(exam))]),
+      ],
+    };
+  }
+
   return {
-    name: named,
+    name: look === "wide" ? (whole ?? named) : named,
     changed: false,
     exam: false,
     lines: [
@@ -117,7 +153,9 @@ export function DayStop({
   x,
   slot,
   height,
+  look,
   crowd,
+  top,
   scale,
   delay,
   onOpen,
@@ -129,12 +167,16 @@ export function DayStop({
   readonly x: number;
   readonly slot: number;
   readonly height: number;
+  readonly look: Look;
   readonly crowd: Crowd;
+  /** Where the label starts under the wave's top. */
+  readonly top: number;
   readonly scale: number;
   readonly delay: number;
   readonly onOpen: (id: string) => void;
 }) {
   const { color } = Theme.useTheme();
+  const { leading } = looks[look];
   const place = [styles.slot, { left: x - slot / 2, width: slot, height }];
 
   const off = stop.kind === "lesson" && stop.off !== undefined;
@@ -143,7 +185,7 @@ export function DayStop({
   const content = (
     <>
       <Rider x={x} crowd={crowd} delay={delay}>
-        <Art stop={stop} />
+        <Art stop={stop} size={crowd.size} />
         {stop.kind === "lesson" && stop.homework === true ? (
           <Badge icon="book" fill={color.homework} glyph={color.onHomework} style={styles.book} />
         ) : null}
@@ -160,7 +202,7 @@ export function DayStop({
           />
         ) : null}
       </Rider>
-      <View style={styles.label}>
+      <View style={[styles.label, { top }]}>
         <Struck by={off ? 2 * scale : undefined} color={color.inkSoft}>
           <Text
             allowFontScaling={false}
@@ -169,7 +211,7 @@ export function DayStop({
             style={{
               color: quiet ? color.inkSoft : color.ink,
               fontSize: label.name.size,
-              lineHeight: 18 * scale,
+              lineHeight: leading.name * scale,
             }}
           >
             {label.name.text}
@@ -200,7 +242,7 @@ export function DayStop({
                         ? color.danger
                         : color.inkSoft,
                 fontSize: size,
-                lineHeight: 16 * scale,
+                lineHeight: leading.line * scale,
               }}
             >
               {text}
@@ -233,10 +275,10 @@ export function DayStop({
 }
 
 /** What stands on the line, drawn at a sticker's full size. */
-function Art({ stop }: { readonly stop: DayLine.Stop }) {
+function Art({ stop, size }: { readonly stop: DayLine.Stop; readonly size: number }) {
   const { color, subject } = Theme.useTheme();
 
-  if (stop.kind === "free") return <Drawing xml={DayArt.free} size={sticker} />;
+  if (stop.kind === "free") return <Drawing xml={DayArt.free} size={size} />;
 
   const { mark, off } = stop;
 
@@ -247,10 +289,10 @@ function Art({ stop }: { readonly stop: DayLine.Stop }) {
       tint={off === undefined ? subject[mark.slot].tint : color.hairline}
       ink={off === undefined ? subject[mark.slot].text : color.inkSoft}
       seed={mark.seed}
-      size={sticker}
+      size={size}
     />
   ) : (
-    <SubjectSticker art={mark.art} size={sticker} grey={off !== undefined} />
+    <SubjectSticker art={mark.art} size={size} grey={off !== undefined} />
   );
 }
 
@@ -276,7 +318,7 @@ function Badge({
 const styles = StyleSheet.create({
   slot: { position: "absolute", top: 0 },
   pressable: { cursor: "pointer" },
-  label: { position: "absolute", top: labelsAt, left: 0, right: 0, alignItems: "center" },
+  label: { position: "absolute", left: 0, right: 0, alignItems: "center" },
   note: {
     marginTop: 1,
     paddingHorizontal: paper,

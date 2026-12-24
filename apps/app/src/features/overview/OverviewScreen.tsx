@@ -5,6 +5,7 @@ import { Arrive } from "@stu/ui/Arrive";
 import { Link } from "@stu/ui/Link";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLargeText } from "@stu/ui/useLargeText";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
 import { useRouter } from "expo-router";
@@ -21,7 +22,7 @@ import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import type { NotebookSchool } from "../device-status/NotebookSchool.ts";
 import { KeysState } from "../keys/KeysState.ts";
-import { DayList, DayOverview, useDayHeading, useDayListed } from "./DayOverview.tsx";
+import { DayList, DayOverview, useDayHeading, useWidePage } from "./DayOverview.tsx";
 import { OverviewState } from "./OverviewState.ts";
 import { ProfileButton } from "./ProfileButton.tsx";
 
@@ -43,7 +44,8 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
   const refresh = DeviceStatus.useRefresh(accountId);
   const { color } = Theme.useTheme();
   const overview = useAtomValue(OverviewState.overview(accountId));
-  const listed = useDayListed();
+  const listed = useLargeText();
+  const wide = useWidePage() && !listed;
   const heading = useDayHeading(accountId);
   const toggle = useAtomSet(HomeworkState.setDone(accountId));
 
@@ -75,6 +77,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
         wave
         title={Option.match(name, { onNone: () => "Moin!", onSome: (first) => `Moin, ${first}!` })}
         subtitle={heading}
+        columns={wide}
         day={listed ? undefined : <DayOverview accountId={accountId} />}
         status={<OfflineChip offline={offline} />}
         refresh={refresh}

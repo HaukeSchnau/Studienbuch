@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { AgendaCard } from "@stu/domain-ui/timetable/AgendaCard";
 import { DayWave } from "@stu/domain-ui/timetable/DayWave";
 import { Tokens } from "@stu/ui/Tokens";
-import { useLargeText } from "@stu/ui/useLargeText";
 import * as Option from "effect/Option";
 import { useRouter } from "expo-router";
 import { useWindowDimensions } from "react-native";
@@ -15,6 +14,7 @@ import { OverviewState } from "./OverviewState.ts";
 export function DayOverview({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
   const haptic = useHaptics();
+  const wide = useWidePage();
   const agenda = useAtomValue(OverviewState.agenda(accountId));
 
   return Option.match(agenda, {
@@ -23,6 +23,7 @@ export function DayOverview({ accountId }: { readonly accountId: string }) {
       <DayWave
         day={day}
         stand={stand}
+        wide={wide}
         onOpen={(id) => router.push(TimetableRoutes.lesson(id))}
         onTake={() => haptic("light")}
         onLesson={() => haptic("tick")}
@@ -31,7 +32,7 @@ export function DayOverview({ accountId }: { readonly accountId: string }) {
   });
 }
 
-/** The same day as a list on a card, at large text sizes and on wide screens. */
+/** The same day as a list on a card, at large text sizes. */
 export function DayList({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
   const agenda = useAtomValue(OverviewState.agenda(accountId));
@@ -47,11 +48,14 @@ export function DayList({ accountId }: { readonly accountId: string }) {
   );
 }
 
-/** Whether the day is a list: at large text sizes, and from 768 points on, which has no wave yet. */
-export const useDayListed = () => {
-  const { width } = useWindowDimensions();
+/**
+ * Whether the Übersicht has the room of a tablet or a wide page: a larger wave, and two columns. Larger
+ * text needs more of it.
+ */
+export const useWidePage = () => {
+  const { width, fontScale } = useWindowDimensions();
 
-  return useLargeText() || width >= Tokens.layout.wideBreakpoint;
+  return width >= Tokens.layout.wideBreakpoint * Math.max(1, fontScale);
 };
 
 /** The list's heading in the hero, "Das steht heute an:". */

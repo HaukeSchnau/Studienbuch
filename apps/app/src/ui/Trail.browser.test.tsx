@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Press } from "@stu/ui/Press";
 import { Rider, Trail } from "@stu/ui/Trail";
-import { crowd } from "@stu/ui/wave";
+import { crowd, phone } from "@stu/ui/wave";
 import { StyleSheet, View } from "react-native";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -13,9 +13,11 @@ import { render } from "../infra/testing/render.tsx";
 const stops = [60, 160, 260];
 
 /** Three lessons on a wave 320 wide, with a break of 20 between two, and the marker on the first. */
-function Day({ seen }: { readonly seen: Array<string> }) {
+function Day({ seen, hovers }: { readonly seen: Array<string>; readonly hovers?: boolean }) {
   return (
     <Trail
+      swell={phone}
+      hovers={hovers}
       width={320}
       height={150}
       rest={60}
@@ -105,4 +107,30 @@ it("goes back to now when a click takes the focus from the marker", async () => 
   await expect.poll(() => seen).toEqual(["part 2"]);
   await userEvent.click(view.getByRole("button", { name: "Stunde 260" }));
   await expect.poll(() => seen).toEqual(["part 2", "back", "open 260"]);
+});
+
+it("follows the mouse on a wide page while it moves, and goes back as it leaves", async () => {
+  const seen: Array<string> = [];
+
+  await using view = await render(
+    <View>
+      <Day seen={seen} hovers />
+      <View role="button" aria-label="Darunter" style={{ height: 40 }} />
+    </View>,
+  );
+
+  const marker = view.getByRole("slider", { name: "Der Tag" });
+  const last = view.getByRole("button", { name: "Stunde 260" });
+
+  await expect.element(last).toBeVisible();
+  await userEvent.hover(last);
+  await expect.poll(() => seen).toEqual(["part 4"]);
+
+  // Its middle comes to rest under the mouse, in the middle of the last lesson.
+  await expect
+    .poll(() => marker.element().getBoundingClientRect().left + 24)
+    .toBeCloseTo(last.element().getBoundingClientRect().left + 40, 0);
+
+  await userEvent.hover(view.getByRole("button", { name: "Darunter" }));
+  await expect.poll(() => seen).toEqual(["part 4", "back"]);
 });

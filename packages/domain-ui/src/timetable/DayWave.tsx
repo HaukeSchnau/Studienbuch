@@ -5,14 +5,25 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { Rider, Trail } from "@stu/ui/Trail";
 import { useLayout } from "@stu/ui/useLayout";
-import { type Crowd, crowd, dot, lineAt, pose, sink, sticker } from "@stu/ui/wave";
+import {
+  type Crowd,
+  crowd as phoneCrowd,
+  dot,
+  heightsOf,
+  lineAt,
+  phone,
+  pose,
+  type Swell,
+  wide as widePage,
+  wideCrowd,
+} from "@stu/ui/wave";
 import { useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import type { AgendaItem } from "./AgendaItem.ts";
 import { DayArt } from "./DayArt.ts";
 import { DayLine } from "./DayLine.ts";
-import { bottomOf, DayStop, labelOf } from "./DayStop.tsx";
+import { DayStop, heightOf, labelOf, type Look } from "./DayStop.tsx";
 import { DayWords, endBefore } from "./DayWords.tsx";
 import { HolidayArt } from "./HolidayArt.ts";
 import { StandLine } from "./StandFoot.tsx";
@@ -21,6 +32,8 @@ export interface DayWaveProps {
   readonly day: DayLine.Day;
   /** The Stand under the wave, once it is old. */
   readonly stand?: AgendaItem.Stand | undefined;
+  /** On a tablet and a wide page: larger, across all of it, and the mouse moves the marker. */
+  readonly wide?: boolean;
   readonly onOpen: (id: string) => void;
   /** The finger took the marker, and it came to another lesson. */
   readonly onTake?: (() => void) | undefined;
@@ -32,48 +45,49 @@ export interface DayWaveProps {
  * with the marker at now. Dragging along the wave shows any other moment of the day; a tap opens the
  * lesson. It stands in the hero's green and paints its own ground.
  */
-export function DayWave({ day, stand, onOpen, onTake, onLesson }: DayWaveProps) {
+export function DayWave({ day, stand, wide = false, onOpen, onTake, onLesson }: DayWaveProps) {
   const { shown, part, reached, width, onLayout, take, enter } = useShown(day, onLesson);
   const { fontScale } = useWindowDimensions();
+  const margin = wide ? Tokens.layout.wideMargin : Tokens.layout.margin;
   const inner = width - 2 * margin;
   const slot = inner / day.stops.length;
-  const close = day.stops.length > 5;
   const across = (share: number) => margin + share * inner;
-
-  const usual = crowd(slot, close);
+  const swell = wide ? widePage : phone;
+  const look: Look = wide ? "wide" : day.stops.length > 5 ? "close" : "usual";
+  const usual = wide ? wideCrowd(slot) : phoneCrowd(slot, look === "close");
 
   /** A sticker at `x` as `usual`, but no higher than the words above it if they reach that far. */
   const crowdAt = (x: number, words: DayLine.Words): Crowd => {
-    const clear = lineAt(x / width) + sink;
-    const left = x - margin - (sticker * usual.grown) / 2;
+    const clear = lineAt(x / width, heightsOf(swell)) + swell.sink;
+    const left = x - margin - (usual.size * usual.grown) / 2;
 
-    return clear >= sticker * usual.grown || endBefore(words, left, inner, fontScale)
+    return clear >= usual.size * usual.grown || endBefore(words, left, inner, fontScale, wide)
       ? usual
-      : { ...usual, grown: Math.max(usual.rest, Math.min(usual.grown, clear / sticker)) };
+      : { ...usual, grown: Math.max(usual.rest, Math.min(usual.grown, clear / usual.size)) };
   };
 
   const stops = day.stops.map((stop, index) => {
     const x = across((index + 0.5) / day.stops.length);
     const words = day.parts.find((each) => each.stop === index)?.words ?? day.rest;
 
-    return { stop, x, label: labelOf(stop, slot, fontScale, close), crowd: crowdAt(x, words) };
+    return { stop, x, label: labelOf(stop, slot, fontScale, look), crowd: crowdAt(x, words) };
   });
 
   // The longest label sets the wave's height, so nothing below moves with the finger.
-  const height = bottomOf(
-    stops.map(({ label }) => label),
-    fontScale,
-  );
+  const labels = stops.map(({ label }) => label);
+  const height = swell.floor + heightOf(labels, look, fontScale);
 
   return (
     <View onLayout={onLayout}>
-      <DayWords words={shown} day={day} room={inner} scale={fontScale} />
+      <DayWords words={shown} day={day} room={inner} scale={fontScale} wide={wide} />
       <Trail
+        swell={swell}
+        hovers={wide}
         width={width}
         height={height}
         rest={across(day.at)}
         from={margin - 8}
-        to={width - 9}
+        to={width - margin + 11}
         ends={day.parts.map((part) => across(part.to))}
         stops={stops.map(({ x }) => x)}
         onTake={(at) => {
@@ -90,8 +104,9 @@ export function DayWave({ day, stand, onOpen, onTake, onLesson }: DayWaveProps) 
           <Flag
             word={day.other}
             scale={fontScale}
-            foot={lineAt(margin / width)}
-            over={stops[0] === undefined ? undefined : standing(stops[0], width)}
+            left={margin}
+            foot={lineAt(margin / width, heightsOf(swell))}
+            over={stops[0] === undefined ? undefined : standing(stops[0], margin, width, swell)}
           />
         )}
         {day.alone === undefined ? null : (
@@ -99,12 +114,12 @@ export function DayWave({ day, stand, onOpen, onTake, onLesson }: DayWaveProps) 
             <Rider x={width * 0.74} crowd={alone} delay={120}>
               <Drawing
                 xml={day.alone === "sun" ? HolidayArt.drawings.sun : DayArt.bag}
-                size={sticker}
+                size={alone.size}
               />
             </Rider>
           </View>
         )}
-        {stops.map(({ stop, label, x, crowd: each }, index) => (
+        {stops.map(({ stop, label, x, crowd }, index) => (
           <DayStop
             key={stop.id}
             stop={stop}
@@ -113,7 +128,9 @@ export function DayWave({ day, stand, onOpen, onTake, onLesson }: DayWaveProps) 
             x={x}
             slot={slot}
             height={height}
-            crowd={each}
+            look={look}
+            crowd={crowd}
+            top={swell.floor}
             scale={fontScale}
             delay={120 + index * 75}
             onOpen={onOpen}
@@ -125,15 +142,20 @@ export function DayWave({ day, stand, onOpen, onTake, onLesson }: DayWaveProps) 
   );
 }
 
-/** The first sticker's left edge and top beside the marker that waits at the start of the wave. */
+/** A sticker's left edge and top while the marker waits at `rest`. */
 const standing = (
   { x, crowd: each }: { readonly x: number; readonly crowd: Crowd },
+  rest: number,
   width: number,
+  swell: Swell,
 ) => {
-  const { scale, aside } = pose(margin - x, each);
-  const size = sticker * scale;
+  const { scale, aside } = pose(rest - x, each);
+  const size = each.size * scale;
 
-  return { left: x + aside - size / 2, top: lineAt(x / width) + sink - size };
+  return {
+    left: x + aside - size / 2,
+    top: lineAt(x / width, heightsOf(swell)) + swell.sink - size,
+  };
 };
 
 /** The part of the wave the marker rests in. */
@@ -177,12 +199,10 @@ export function useShown(day: DayLine.Day, onLesson: (() => void) | undefined) {
 
 const isOver = (stop: DayLine.Stop) => (stop.kind === "free" ? stop.over : stop.phase === "past");
 
-const margin = Tokens.layout.margin;
-
 const { ink } = Tokens.color.light;
 
 /** The one sticker on a wave without lessons, which no marker passes. */
-const alone = { rest: 0.8, grown: 0.8, push: 0, most: 0 };
+const alone: Crowd = { size: 84, rest: 0.8, grown: 0.8, near: 1, push: 0, most: 0 };
 
 /** The flagpole's thickness. */
 const pole = 3;
@@ -198,11 +218,13 @@ const reach = 78;
 function Flag({
   word,
   scale,
+  left,
   foot,
   over,
 }: {
   readonly word: string;
   readonly scale: number;
+  readonly left: number;
   /** The height of the line it stands on. */
   readonly foot: number;
   readonly over: { readonly left: number; readonly top: number } | undefined;
@@ -211,7 +233,7 @@ function Flag({
 
   const size = 14 * scale;
   const line = 18 * scale;
-  const beside = (over?.left ?? 0) - margin - pole - 2 * Tokens.space.sm;
+  const beside = (over?.left ?? 0) - left - pole - 2 * Tokens.space.sm;
 
   const clear =
     over === undefined || TextWidth.fitting([word], "900", { size, room: beside })?.size === size;
@@ -223,7 +245,7 @@ function Flag({
       accessible
       accessibilityLabel={word}
       // From the marker's top up.
-      style={[styles.flag, { top, height: foot - dot.size / 2 - top }]}
+      style={[styles.flag, { left: left - pole / 2, top, height: foot - dot.size / 2 - top }]}
     >
       <View style={[styles.pole, { backgroundColor: color.heroEdge }]} />
       <View style={styles.paper}>
@@ -242,12 +264,7 @@ function Flag({
 const styles = StyleSheet.create({
   alone: { position: "absolute", top: 0, width: 0 },
   // A row, because a phone gives a box placed absolutely no more width than the box around it has.
-  flag: {
-    position: "absolute",
-    left: margin - pole / 2,
-    flexDirection: "row",
-    alignItems: "flex-start",
-  },
+  flag: { position: "absolute", flexDirection: "row", alignItems: "flex-start" },
   pole: { width: pole, height: "100%", borderRadius: pole / 2 },
   paper: {
     backgroundColor: "#FFFFFF",
