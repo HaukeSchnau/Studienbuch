@@ -1,4 +1,4 @@
-import { CivilTime, type HomeworkDates, type School, Timetable } from "@stu/core";
+import { type HomeworkDates, type School, Timetable } from "@stu/core";
 import { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -9,7 +9,7 @@ import { NotebookSchool } from "../device-status/NotebookSchool.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
 import { Onboarding } from "../onboarding/Onboarding.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
-import { TimetableState } from "../timetable/TimetableState.ts";
+import { TimetableState } from "../school-timetable/TimetableState.ts";
 
 // What the Übersicht shows, put together from the account's atoms, so its screen only draws.
 
@@ -66,9 +66,7 @@ export const overview = Atom.family((accountId: string) =>
     }
 
     const { today, reading, disconnected } = current.value;
-    // The week's lessons decide its free periods, so the read starts on its Monday.
-    const monday = CivilTime.addDays(today, 1 - CivilTime.dayOfWeek(today));
-    const timetable = get(TimetableState.reading({ accountId, from: CivilTime.format(monday) }));
+    const timetable = get(TimetableState.thisWeek(accountId, today));
 
     if (AsyncResult.isInitial(timetable)) return Option.none();
 

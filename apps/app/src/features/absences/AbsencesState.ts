@@ -29,7 +29,7 @@ import * as Struct from "effect/Struct";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
-import { TimetableState } from "../timetable/TimetableState.ts";
+import { TimetableState } from "../school-timetable/TimetableState.ts";
 import type { AbsenceBook } from "./AbsenceBook.ts";
 import { AbsenceInput } from "./AbsenceInput.ts";
 

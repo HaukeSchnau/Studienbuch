@@ -8,7 +8,7 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { HomeworkState } from "../homework/HomeworkState.ts";
 import { LessonReport } from "./LessonReport.ts";
-import { TimetableState } from "./TimetableState.ts";
+import { TimetableState } from "../school-timetable/TimetableState.ts";
 
 // What the lesson sheet shows, put together from the lesson and the notebook's homework, so its
 // screen only draws.
