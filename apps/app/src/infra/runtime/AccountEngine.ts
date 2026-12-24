@@ -111,6 +111,15 @@ export class MoreUnsent extends Schema.TaggedError<MoreUnsent, { readonly brand:
 ) {}
 
 /**
+ * The device holds the last copy of an account whose school ended (`SessionStore.holdAtSchoolEnd`).
+ * `Engines.forget` deletes it only with `lastCopy`, so a sign-out never does.
+ */
+export class LastCopy extends Schema.TaggedError<LastCopy, { readonly brand: unique symbol }>()(
+  "AccountEngine.LastCopy",
+  {},
+) {}
+
+/**
  * The device's running engines. An account's engine starts with the device when it holds the
  * account's session, or once a new session is kept, or else at its first use, and runs until
  * sign-out stops it, because its database may be open only once, and only a closed one can be
@@ -133,7 +142,12 @@ export class Engines extends Context.Service<
       accountId: string,
       unsent: Option.Option<Unsent>,
       erase: Effect.Effect<void, E, R>,
-    ) => Effect.Effect<void, E | MoreUnsent | SqlError.SqlError | Keychain.Unavailable, R>;
+      lastCopy?: boolean,
+    ) => Effect.Effect<
+      void,
+      E | MoreUnsent | LastCopy | SqlError.SqlError | Keychain.Unavailable,
+      R
+    >;
     /**
      * Keeps a new session (`Forgetting.Service`): `session` runs in a turn of its own, after the
      * sign-outs the device left unfinished, so no sign-out deletes what it stores. Then the engine
@@ -293,15 +307,22 @@ export const engines = Layer.effect(Engines)(
             return context;
           }),
         ),
-      forget: (accountId, unsent, erase) =>
+      forget: (accountId, unsent, erase, lastCopy = false) =>
         turns.withPermit(
           Effect.gen(function* () {
             const known = running.get(accountId);
 
-            const kept = Option.exists(
+            const held = Option.filter(
               yield* sessions.current,
-              (signed) => signed.accountId === accountId && !signed.publicComputer,
+              (signed) => signed.accountId === accountId,
             );
+
+            // In the turn, as the end may have come while the sign-out waited for it.
+            if (!lastCopy && Option.exists(held, (signed) => signed.schoolEnded)) {
+              return yield* LastCopy.make();
+            }
+
+            const kept = Option.exists(held, (signed) => !signed.publicComputer);
 
             const leave = Effect.gen(function* () {
               if (known !== undefined && Option.isSome(unsent)) {
@@ -370,13 +391,14 @@ export const forget = <E, R>(
   accountId: string,
   unsent: Option.Option<Unsent>,
   erase: Effect.Effect<void, E, R>,
-) => Effect.flatMap(Engines, (each) => each.forget(accountId, unsent, erase));
+  lastCopy?: boolean,
+) => Effect.flatMap(Engines, (each) => each.forget(accountId, unsent, erase, lastCopy));
 
 /**
  * Forgets `accountId` without asking about its unsent commands, but only if the device still holds
  * it when the turn comes (`Engines.forget`): a late answer about an account never touches the one
  * that holds the device by then, and one the device no longer holds left with everything it had.
- * `forgotten` runs before the session goes.
+ * It deletes a last copy too. `forgotten` runs before the session goes.
  */
 export const forgetIfHeld = <E, R>(accountId: string, forgotten: Effect.Effect<void, E, R>) =>
   forget(
@@ -394,4 +416,5 @@ export const forgetIfHeld = <E, R>(accountId: string, forgotten: Effect.Effect<v
 
       yield* Layers.endSignOut(accountId, signedOut);
     }),
+    true,
   );

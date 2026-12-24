@@ -14,7 +14,6 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as RpcClient from "effect/rpc/RpcClient";
-import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { useEffect } from "react";
@@ -410,6 +409,8 @@ export const signOut = runtime
       );
     }).pipe(
       Effect.catchTags({
+        // Only "Weiter" deletes it (`leaveSchool`), and its screen shows by now.
+        "AccountEngine.LastCopy": () => failed,
         "Forgetting.Unfinished": () => failed,
         "Keychain.Unavailable": () => failed,
         SqlError: () => failed,
@@ -497,6 +498,7 @@ const wipeNow = Effect.fn("AccountState.wipeNow")(function* (accountId: string, 
     Effect.catchTags({
       // `Engines.forget` fails with these before it writes the note, its point of no return.
       "AccountEngine.MoreUnsent": () => unchanged,
+      "AccountEngine.LastCopy": () => unchanged,
       "Keychain.Unavailable": () => unchanged,
       SqlError: () => unchanged,
       "Forgetting.Unfinished": () =>
@@ -571,33 +573,37 @@ const canSave = Effect.fn("AccountState.canSave")(
   Effect.orElseSucceed(() => true),
 );
 
-/** A database or keychain that fails once may answer a moment later. */
-const readAgain = { schedule: Schedule.exponential("1 second"), times: 3 };
-
 /**
  * Leaves an account the server ended while the student was away. One that went with its school
  * keeps its entries for its last step (`SessionStore.holdAtSchoolEnd`), and `leaveSchool` wipes
- * them; any other end wipes at once, as `leaveDeleted` does.
+ * them; any other end wipes at once, as `leaveDeleted` does. A device that can't read whether the
+ * school ended changes nothing yet, since a wipe can't be taken back (`Deletion.leaving`).
  */
 export const leaveEnded = Effect.fn("AccountState.leaveEnded")(function* (
   accountId: string,
   why: AccountDeletion.Ending,
 ) {
-  const wipe = yield* wipeOf(accountId, why).pipe(
-    Effect.retry(readAgain),
-    Effect.orElseSucceed((): Wipe => why),
-  );
-
-  const registry = yield* AtomRegistry.AtomRegistry;
-  const byStudent = registry.get(askedToDelete);
-
-  if (wipe !== "schoolEnded" || byStudent || !(yield* canSave(accountId))) {
-    return yield* wipeNow(accountId, wipe);
-  }
-
-  // The step shows why its own "Weiter" failed, and not an earlier "Konto löschen".
-  registry.set(deletionProblem, Option.none());
   const store = yield* SessionStore.Service;
+  const registry = yield* AtomRegistry.AtomRegistry;
+  const shown = Option.exists(yield* store.current, (signed) => signed.schoolEnded);
+
+  // A step the student already sees stays, whatever the device's clock says by now.
+  if (!shown) {
+    const wipe = yield* wipeOf(accountId, why).pipe(
+      // The engine is off: the device holds the account no more, or began to wipe it.
+      Effect.catchTags({ "AccountEngine.SignedOut": () => Effect.succeed<Wipe>(why) }),
+      Effect.catch(() => unchanged),
+    );
+
+    const byStudent = registry.get(askedToDelete);
+
+    if (wipe !== "schoolEnded" || byStudent || !(yield* canSave(accountId))) {
+      return yield* wipeNow(accountId, wipe);
+    }
+
+    // The step shows why its own "Weiter" failed, and not an earlier "Konto löschen".
+    registry.set(deletionProblem, Option.none());
+  }
 
   // In a turn of its own, so no sign-out under way leaves the note behind.
   yield* Effect.flatMap(AccountEngine.Engines, (engines) =>

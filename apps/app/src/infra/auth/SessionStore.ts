@@ -70,7 +70,8 @@ export class Service extends Context.Service<
     /**
      * Holds the account at its school's end, also after a restart, until `forget`: without a
      * session, and for the one screen that saves its entries. Nothing if the device holds another
-     * account or none.
+     * account or none. When the keychain refuses, this run holds it already, and a second call
+     * keeps it for the next start.
      */
     readonly holdAtSchoolEnd: (accountId: string) => Effect.Effect<void, Keychain.Unavailable>;
     /** Forgets the account, at sign-out, and answers its token for the server to end. */
@@ -156,8 +157,6 @@ export const layer = Layer.effect(Service)(
 
         if (!Option.exists(current, (signed) => signed.accountId === accountId)) return;
 
-        // Kept before any screen shows it, so a crash in between comes back to it too.
-        yield* sessions.holdAtSchoolEnd(accountId);
         yield* SubscriptionRef.set(
           ref,
           Option.map(current, (signed) => ({
@@ -166,6 +165,7 @@ export const layer = Layer.effect(Service)(
             schoolEnded: true,
           })),
         );
+        yield* sessions.holdAtSchoolEnd(accountId);
       }),
       forget: Effect.flatMap(SubscriptionRef.get(ref), (current) =>
         Option.match(current, {

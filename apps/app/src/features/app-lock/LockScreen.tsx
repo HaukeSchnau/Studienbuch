@@ -1,4 +1,4 @@
-import { useAtom, useAtomMount } from "@effect/atom-react";
+import { useAtom, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { Button } from "@stu/ui/Button";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -10,6 +10,7 @@ import { StyleSheet, View } from "react-native";
 import type { DeviceOwner } from "../../infra/device-owner/DeviceOwner.ts";
 import { GateShell } from "../../ui/AuthShell.tsx";
 import { ProblemBox } from "../account/AccountForm.tsx";
+import { AccountState } from "../account/AccountState.ts";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { AppLockState } from "./AppLockState.ts";
 
@@ -24,11 +25,12 @@ const sentence: Record<Exclude<DeviceOwner.Refused["reason"], "cancelled">, stri
  * What the app shows while the lock is closed: no tab, no route, nothing of the account. It asks
  * for the owner as it appears, and again on "Entsperren". A student who can't unlock signs out,
  * which deletes this device's copy after the usual question; the notebook's keys elsewhere are
- * untouched.
+ * untouched. An account at its school's end has no copy elsewhere, so only its owner gets past.
  */
 export function LockScreen() {
   const { color } = Theme.useTheme();
   const [result, unlock] = useAtom(AppLockState.unlock);
+  const lastCopy = Option.isSome(useAtomValue(AccountState.heldAtSchoolEnd));
 
   useAtomMount(AppLockState.askOnShow);
 
@@ -39,9 +41,11 @@ export function LockScreen() {
   return (
     <GateShell
       below={
-        <View style={styles.signOut}>
-          <SignOutButton offerCard={false} />
-        </View>
+        lastCopy ? null : (
+          <View style={styles.signOut}>
+            <SignOutButton offerCard={false} />
+          </View>
+        )
       }
     >
       <View style={styles.card}>

@@ -4,6 +4,7 @@ import { Ports, SyncClient } from "@stu/sync/client";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -11,6 +12,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Redacted from "effect/Redacted";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -20,6 +22,7 @@ import RootLayout from "../../app/_layout.tsx";
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Names } from "../../infra/device/Names.ts";
+import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Layers } from "../../infra/runtime/Layers.ts";
@@ -235,6 +238,97 @@ it.effect("the step comes back after a restart with everything, and its wipe lea
   }),
 );
 
+/** What the keychain refuses now, by the start of an entry's name. */
+class Refusing extends Context.Service<
+  Refusing,
+  Ref.Ref<{ readonly get: string; readonly set: string }>
+>()("@stu/app/features/account/SchoolEndedScreen.browser.test/Refusing") {}
+
+const nothing = { get: "nothing", set: "nothing" };
+
+/** `device` whose keychain refuses what `Refusing` says. */
+const refusingDevice = (name: string) =>
+  AccountEngine.engines.pipe(
+    Layer.provideMerge(SessionStore.layer),
+    // Fresh, or it would be the build below, which reads the platform's keychain.
+    Layer.provideMerge(Layer.fresh(DeviceSessions.layer)),
+    Layer.provideMerge(
+      Layer.effect(Keychain.Store)(
+        Effect.gen(function* () {
+          const store = yield* Keychain.Store;
+          const refusing = yield* Refusing;
+
+          const unless = <A,>(
+            operation: "get" | "set",
+            entry: string,
+            run: Effect.Effect<A, Keychain.Unavailable>,
+          ) =>
+            Effect.flatMap(Ref.get(refusing), (now) =>
+              entry.startsWith(now[operation])
+                ? Effect.fail(Keychain.Unavailable.make({ operation, cause: "locked" }))
+                : run,
+            );
+
+          return Keychain.Store.of({
+            ...store,
+            get: (entry) => unless("get", entry, store.get(entry)),
+            set: (entry, value) => unless("set", entry, store.set(entry, value)),
+          });
+        }),
+      ),
+    ),
+    Layer.provideMerge(Layers.device({ name })),
+    Layer.provideMerge(Layer.effect(Refusing)(Ref.make(nothing))),
+    Layer.provideMerge(AuthApiTesting.layer({ signOut: () => Effect.void })),
+    Layer.provideMerge(AtomRegistry.layer),
+  );
+
+// A wipe can't be taken back, so a device that can't open its rows asks itself again rather than
+// guess. One that can't keep the note shows the step already, and a clock set back changes neither.
+it.effect("a keychain that refuses for a while neither wipes the entries nor opens the app", () =>
+  Effect.gen(function* () {
+    const name = "last-step-refusing";
+    const accountId = "refusing-lena";
+    yield* afterTheDay;
+
+    yield* Effect.andThen(
+      signIn(accountId),
+      seed(accountId, { endsOn: passed, opened: true }),
+    ).pipe(Effect.provide(device(name)));
+
+    const seen = yield* Effect.gen(function* () {
+      const refusing = yield* Refusing;
+      const leave = Effect.exit(AccountState.leaveEnded(accountId, "accountDeleted"));
+
+      const tried = Effect.map(
+        Effect.all([leave, holding], { concurrency: 1 }),
+        ([exit, held]) => ({
+          done: Exit.isSuccess(exit),
+          held,
+        }),
+      );
+
+      yield* Ref.set(refusing, { ...nothing, get: "database." });
+      const unread = yield* tried;
+      yield* Ref.set(refusing, { ...nothing, set: "school-ended." });
+      const unkept = yield* tried;
+      yield* Ref.set(refusing, nothing);
+      yield* TestClock.setTime(0);
+
+      return { unread, unkept, kept: yield* tried };
+    }).pipe(Effect.provide(refusingDevice(name)));
+
+    const restarted = yield* Effect.provide(holding, device(name));
+
+    expect({ ...seen, restarted }).toEqual({
+      unread: { done: false, held: Option.some(false) },
+      unkept: { done: false, held: Option.some(true) },
+      kept: { done: true, held: Option.some(true) },
+      restarted: Option.some(true),
+    });
+  }),
+);
+
 /** The next file the page hands to the browser, as `download.web.ts` does. */
 const nextDownload = Effect.fn("Test.nextDownload")(function* () {
   const file = Promise.withResolvers<{ readonly name: string; readonly bytes: Uint8Array }>();
@@ -348,6 +442,14 @@ it.effect("the step stands in for the app, saves the entries without a session, 
     yield* Effect.promise(() => save.click());
     const { name, bytes } = yield* file;
 
+    // A sign-out confirmed just before the end came, which would delete the last copy.
+    registry.mount(AccountState.signOut);
+    registry.set(AccountState.signOut, Option.none());
+    yield* Effect.exit(
+      AtomRegistry.getResult(registry, AccountState.signOut, { suspendOnWaiting: true }),
+    );
+    yield* Effect.promise(() => expect.element(save).toBeVisible());
+
     yield* Effect.promise(async () => {
       await view.getByRole("button", { name: "Weiter" }).click();
       await expect.element(app).toBeVisible();
@@ -373,11 +475,9 @@ it.effect("the step stands in for the app, saves the entries without a session, 
   }).pipe(Effect.scoped),
 );
 
-// The step offers every entry as a file, so whoever holds the phone must unlock it first.
-it.effect.each([
-  { on: true, shown: "Studienbuch ist gesperrt" },
-  { on: false, shown: "Studienbuch ist an deiner Schule beendet." },
-])("the app lock stands before the step: on $on", ({ on, shown }) =>
+// The step offers every entry as a file, so whoever holds the phone must unlock it first, and
+// "Abmelden" there would let whoever can't delete the last copy.
+it.effect("the app lock stands before the step, and opens on it", () =>
   Effect.gen(function* () {
     // A phone with a screen lock, which a browser never has.
     const registry = AtomRegistry.make({
@@ -388,12 +488,13 @@ it.effect.each([
 
     yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
     registry.mount(AppLockState.method);
-    const accountId = `lock-${String(on)}`;
+    const accountId = "locked-lena";
     yield* heldHere(registry, accountId);
+
     // As the switch on Profil keeps it (`AppLockState.turn`).
     yield* here(
       registry,
-      keptIn(accountId, (store) => store.set("app-lock", json(on))),
+      keptIn(accountId, (store) => store.set("app-lock", json(true))),
     );
 
     const view = yield* Effect.acquireDisposable(
@@ -410,13 +511,22 @@ it.effect.each([
       ),
     );
 
-    const headings = () =>
-      view
-        .getByRole("heading")
-        .elements()
-        .map((each) => each.textContent);
+    const shown = () =>
+      ["heading", "button"].flatMap((role) =>
+        view
+          .getByRole(role)
+          .elements()
+          .map((each) => each.textContent),
+      );
 
-    yield* Effect.promise(() => expect.poll(headings).toEqual([shown]));
-    yield* Effect.promise(() => expect.element(view.getByText("Moin!")).not.toBeInTheDocument());
+    yield* Effect.promise(() =>
+      expect.poll(shown).toEqual(["Studienbuch ist gesperrt", "Entsperren"]),
+    );
+    registry.set(AppLockState.on(accountId), false);
+    yield* Effect.promise(() =>
+      expect
+        .poll(shown)
+        .toEqual(["Studienbuch ist an deiner Schule beendet.", "Einträge sichern", "Weiter"]),
+    );
   }).pipe(Effect.scoped),
 );
