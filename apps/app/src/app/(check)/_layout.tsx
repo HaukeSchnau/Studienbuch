@@ -3,8 +3,8 @@ import { Platform } from "react-native";
 
 import { SignedOut } from "../../features/account/AccountGates.tsx";
 
-// The passkey device check (PasskeyCheckScreen.tsx) keeps the hero screens, outside the sign-in
-// card. On iOS the header only adds a back button over the hero, as before.
+// The passkey device check (PasskeyCheckScreen.tsx) stays outside the sign-in card. On iOS
+// the header only adds a back button above its title.
 export default function CheckLayout() {
   return (
     <SignedOut>
@@ -13,7 +13,6 @@ export default function CheckLayout() {
           headerShown: Platform.OS === "ios",
           headerTransparent: true,
           headerTitle: "",
-          headerTintColor: "#FFFFFF",
           headerBackButtonDisplayMode: "minimal",
         }}
       />

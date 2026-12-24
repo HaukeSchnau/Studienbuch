@@ -21,7 +21,8 @@ const fonts = [
 ].join("\n");
 
 /**
- * The CSS variables behind `Theme.useTheme()`, the font, and the browser's bar in the hero's green.
+ * The CSS variables behind `Theme.useTheme()`, the font, and the browser's bar in the canvas's
+ * colour, which every screen but the Übersicht has at its top.
  * React hoists all of it into the document's head.
  */
 export function WebStyles() {
@@ -33,12 +34,12 @@ export function WebStyles() {
       <meta
         name="theme-color"
         media="(prefers-color-scheme: light)"
-        content={Tokens.color.light.hero}
+        content={Tokens.color.light.canvas}
       />
       <meta
         name="theme-color"
         media="(prefers-color-scheme: dark)"
-        content={Tokens.color.dark.hero}
+        content={Tokens.color.dark.canvas}
       />
     </>
   );

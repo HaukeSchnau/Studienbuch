@@ -373,10 +373,14 @@
   justify-content: space-between;
   height: 54px;
   padding: 8px 30px 0 40px;
-  color: #ffffff;
+  color: var(--color-ink);
   font-size: 17px;
   font-weight: 600;
   pointer-events: none;
+}
+
+.phone-status[data-wave="true"] {
+  color: #ffffff;
 }
 
 .phone-status-icons {

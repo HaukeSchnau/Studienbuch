@@ -240,6 +240,9 @@ export const fontFamily = "Nunito";
 // scales `sp` by itself. The weights are a step calmer than design-language.md's, after Hauke found
 // them too bold on the landing page's phones (m1-screens.md, "Type").
 export const type = {
+  // A screen's title on the canvas, and the shown week's dates in its place.
+  screen: { size: 32, line: 40, weight: "900", ios: "largeTitle" },
+  dates: { size: 24, line: 28, weight: "900", ios: "title2" },
   display: { size: 34, line: 41, weight: "700", ios: "largeTitle" },
   title1: { size: 28, line: 34, weight: "700", ios: "title1" },
   title2: { size: 22, line: 28, weight: "700", ios: "title2" },
@@ -261,6 +264,8 @@ export const space = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xx
 export const layout = {
   // From the screen's edge to a card's, and the hero's title, so both share one left edge.
   gutter: space.lg,
+  // The new look's left and right margin, for a screen's title and everything under it.
+  margin: space.lg + space.xs,
   // From a card's edge to its content, as legacy's cards.
   cardPadding: space.lg,
   // The larger of Apple's 44 pt and Android's 48 dp, on every platform.
