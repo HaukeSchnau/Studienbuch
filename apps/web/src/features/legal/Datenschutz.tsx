@@ -253,12 +253,13 @@ export function Datenschutz() {
         Ansicht ohne ihre Inhalte, außerdem, wie oft der Fehler auftrat und an welchem Tag und in
         welcher Stunde zum ersten Mal. Der Bericht enthält keine Fehlertexte, keine Inhalte Ihrer
         Einträge und keine Kennung Ihres Kontos oder Geräts. Ihre IP-Adresse speichern wir dabei
-        nicht. Bis zum Senden liegen die Berichte höchstens 7&nbsp;Tage auf Ihrem Gerät, im Modus
-        „Öffentlicher Computer“ nur im Arbeitsspeicher; unter Profil → Diagnose sehen Sie sie und
-        können das Senden abschalten. Auf unserem Server löschen wir sie nach höchstens
-        10&nbsp;Tagen. Die Berichte dienen allein dazu, Fehler der App zu beheben; das Speichern auf
-        dem Gerät ist dafür unbedingt erforderlich (§&nbsp;25 Absatz&nbsp;2 Nummer&nbsp;2 TDDDG).
-        Wir verarbeiten sie im Auftrag Ihrer Schule.
+        nicht. Bis zum Senden liegen die Berichte auf Ihrem Gerät, im Modus „Öffentlicher Computer“
+        nur im Arbeitsspeicher; nach 7&nbsp;Tagen sendet die App sie nicht mehr und löscht sie beim
+        nächsten Start. Unter Profil → Diagnose sehen Sie sie und können das Senden abschalten. Auf
+        unserem Server löschen wir sie nach höchstens 10&nbsp;Tagen. Die Berichte dienen allein
+        dazu, Fehler der App zu beheben; das Speichern auf dem Gerät ist dafür unbedingt
+        erforderlich (§&nbsp;25 Absatz&nbsp;2 Nummer&nbsp;2 TDDDG). Wir verarbeiten sie im Auftrag
+        Ihrer Schule.
       </p>
 
       <h3>Minderjährige</h3>

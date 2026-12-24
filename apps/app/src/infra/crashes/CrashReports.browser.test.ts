@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import type { Crash } from "@stu/api/Crash";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
@@ -235,6 +236,39 @@ describe("CrashReports", () => {
       );
 
       expect(counts(device)).toEqual([1]);
+    }),
+  );
+
+  // The privacy notice says so: a phone that stayed closed for long sends nothing of that time.
+  it.effect("a start deletes reports past their 7 days before anything is sent", () =>
+    Effect.gen(function* () {
+      const stored = new Map<CrashReports.Entry, string>();
+      const clock = { now: 0 };
+
+      deviceOn(stored, "kept", clock).caught("js-fatal", error(1));
+
+      clock.now = 6 * day;
+      deviceOn(stored, "kept", clock).caught("js-fatal", error(2));
+
+      clock.now = 7 * day;
+      const started = deviceOn(stored, "kept", clock);
+      const left = stored.get("queue");
+      const sent: Array<Crash.Payload> = [];
+
+      yield* started.send((payload) =>
+        Effect.sync(() => {
+          sent.push(payload);
+
+          return "answered" as const;
+        }),
+      );
+
+      const columns = sent.flatMap(({ reports }) => reports.map(({ frames }) => frames[0]?.col));
+
+      expect({ stored: [left?.includes('"col":1'), left?.includes('"col":2')], columns }).toEqual({
+        stored: [false, true],
+        columns: [2],
+      });
     }),
   );
 });
