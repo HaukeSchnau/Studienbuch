@@ -272,7 +272,7 @@ function ReadBack({
 
 /**
  * The read-back's field and "Prüfen" (D97 Q7): `readBack` for the new account's card here,
- * `confirmCard` for a new card on "Notizbuch-Schlüssel". `onChecked` follows a code that checked out.
+ * `confirmCard` for a new card on "Geräte und Schlüssel". `onChecked` follows a code that checked out.
  */
 export function ReadBackForm({
   action,

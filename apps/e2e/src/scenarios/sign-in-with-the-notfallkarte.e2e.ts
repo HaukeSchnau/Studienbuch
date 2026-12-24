@@ -9,7 +9,7 @@ import { RunSchool } from "../school/RunSchool.ts";
 import { Student } from "../student/Student.ts";
 
 // The key device b sends after the card is lost on the way, every time, until the app starts again
-// straight on "Notizbuch-Schlüssel", outside the tabs. From there it goes again.
+// straight on "Geräte und Schlüssel", outside the tabs. From there it goes again.
 RunSchool.test(
   "a key lost on the way after the card goes again from whatever screen the app starts on",
   async ({ page: a, browser, baseURL, locale, timezoneId, school }) => {
@@ -22,7 +22,7 @@ RunSchool.test(
     await expect.poll(lost).toBeGreaterThan(0);
 
     const started = await Device.restart(b, "/app/notizbuch-schluessel");
-    await expect(started.getByText("Dieses Gerät", { exact: true })).toBeVisible();
+    await Device.keyListed(started);
 
     await context.close();
   },

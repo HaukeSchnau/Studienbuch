@@ -96,7 +96,7 @@ export function HeroScreen({
   return (
     <View style={[styles.screen, { backgroundColor: color.canvas }]}>
       {/* iOS's header has a back button only above another screen of the same stack, so the
-          first screen of a group, as Notizbuch-Schlüssel above the tabs, brings its own. */}
+          first screen of a group, as Geräte und Schlüssel above the tabs, brings its own. */}
       {back !== undefined && Platform.OS === "ios" && firstInStack ? (
         <Stack.Screen
           options={{

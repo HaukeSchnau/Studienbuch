@@ -608,6 +608,59 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
     );
     // QA P7: a card-only account's new card retired the old one before the student had typed it
     // back once, so a code never written down lost the account.
+    // ADR 0050: the account signed up with its card, so the card goes on signing in beside the
+    // address, and a new card has to retire the old one's login.
+    it.effect(
+      "a new card of an account that added an address is staged, or at once from an older app, and retires the old card's login",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* withoutAddress("rosa");
+          const rosa = yield* firstDevice("rosa", 220);
+          const session = yield* signedIn("rosa", 0);
+          const first = Option.some({ wrapper: rosa.device, session });
+          yield* sql.withTransaction(KeyStore.publishFirst("rosa", rosa.record, first));
+
+          const add = (fill: number) =>
+            Effect.flatMap(cardFrom(`rosa-card-${fill}`, fill, rosa.keys), (wrapper) =>
+              KeyStore.addWrapper("rosa", session, wrapper, Option.some(loginOf(fill))),
+            );
+
+          const signsIn = Effect.forEach(
+            [224, 225, 226],
+            (fill) => Effect.map(CardLogins.owner(loginOf(fill)), Option.isSome),
+            { concurrency: 1 },
+          );
+
+          yield* add(224);
+          yield* sql`
+            update auth_user set email = 'rosa@example.test', "emailVerified" = true where id = 'rosa'
+          `;
+          yield* add(225);
+          const older = yield* signsIn;
+
+          // The device renewed the key after the old card went.
+          yield* sql`delete from key_renewal where account_id = 'rosa'`;
+
+          const waiting = yield* KeyStore.newCard(
+            "rosa",
+            session,
+            yield* cardFrom("rosa-card-226", 226, rosa.keys),
+            loginOf(226),
+          );
+
+          const before = yield* signsIn;
+          yield* KeyStore.confirmCard("rosa", session, loginOf(226));
+
+          expect({ older, waiting, before, after: yield* signsIn }).toEqual({
+            older: [false, true, false],
+            waiting: "staged",
+            before: [false, true, false],
+            after: [false, false, true],
+          });
+        }),
+    );
+
     it.effect(
       "a new card of an account without an address changes nothing until its read-back confirms it, and an email account's counts at once",
       () =>

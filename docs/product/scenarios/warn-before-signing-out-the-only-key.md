@@ -28,7 +28,7 @@ And after a Notfallkarte, "Abmelden" signs out without asking
 | Outcome                         | Executable evidence                                                                                 |
 | ------------------------------- | --------------------------------------------------------------------------------------------------- |
 | The only key asks first         | After "Später", "Abmelden" shows the question with "Notfallkarte erstellen" and no sign-out yet     |
-| The safer way leads to the card | "Notfallkarte erstellen" opens Notizbuch-Schlüssel, still signed in                                 |
+| The safer way leads to the card | "Notfallkarte erstellen" opens Geräte und Schlüssel, still signed in                                |
 | The student decides             | "Trotzdem abmelden" signs out and the device shows "Willkommen!"                                    |
 | One question for both losses    | Offline with unsent changes, the question names the notebook check and the changes, once            |
 | Nothing to lose asks nothing    | With a Notfallkarte, or on a second device that is still locked, "Abmelden" signs out at once       |

@@ -266,6 +266,120 @@ describe("SyncClient.mutate", () => {
   );
 });
 
+describe("SyncClient.mutateAll", () => {
+  const note = (id: string, title: string, notebook = "nb-lena") =>
+    SyncClient.call(Notes.create, { notebook, id: Notes.NoteId.make(id), title });
+
+  it.effect("a failure in the third command queues none of them", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        const sql = yield* SqlClient.SqlClient;
+        const reactivity = yield* Reactivity.Reactivity;
+        const refreshed: Array<string> = [];
+
+        for (const key of ["Note", SyncClient.keys.outbox]) {
+          reactivity.registerUnsafe([key], () => refreshed.push(key));
+        }
+
+        const nothingQueued = Effect.gen(function* () {
+          expect(yield* overlay, driver).toEqual([]);
+          expect(yield* Outbox.pending, driver).toEqual([]);
+          expect((yield* Outbox.meta).lastMutationId, driver).toBe(0);
+          expect((yield* sync.status.get).waiting, driver).toBe(0);
+          expect(refreshed, driver).toEqual([]);
+        });
+
+        const withThird = (third: ReturnType<typeof note>) =>
+          sync.mutateAll([note("n1", "Mathe"), note("n2", "Deutsch"), third, note("n4", "Kunst")]);
+
+        for (const [third, tag] of [
+          [note("n1", "Mathe"), "Tx.RowExists"],
+          [note("t1", "Mathe", "nb-tom"), "Sync.NotMember"],
+          [note("t1", "Mathe", ""), "Sync.InvalidArgs"],
+        ] as const) {
+          expect(yield* outcome(withThird(third)), driver).toBe(tag);
+          yield* nothingQueued;
+        }
+
+        yield* sql`
+          create trigger outbox_full before insert on sync_outbox when new.mutation_id = 3
+          begin select raise(abort, 'disk full'); end
+        `;
+
+        const exit = yield* Effect.exit(withThird(note("n3", "Kunst")));
+
+        expect(Exit.isFailure(exit), driver).toBe(true);
+        yield* nothingQueued;
+      }),
+    ),
+  );
+
+  it.effect("each command runs on the rows before it, and the screens refresh once", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        const reactivity = yield* Reactivity.Reactivity;
+        const refreshes: Record<string, number> = {};
+
+        for (const key of ["Note", "Pin", SyncClient.keys.outbox]) {
+          reactivity.registerUnsafe([key], () => (refreshes[key] = (refreshes[key] ?? 0) + 1));
+        }
+
+        const id = Notes.NoteId.make("n1");
+        yield* create("n0", "Kunst");
+
+        const queued = yield* sync.mutateAll([
+          note("n1", "Vokabeln"),
+          SyncClient.call(Notes.rename, { notebook: "nb-lena", id, title: "Vokabeln 2" }),
+          SyncClient.call(Notes.pin, {
+            notebook: "nb-lena",
+            id: Notes.PinId.make("p1"),
+            title: "Mathe",
+          }),
+          SyncClient.call(Notes.rename, { notebook: "nb-lena", id, title: "Vokabeln 3" }),
+          // The note's own command still waits, from before this call.
+          SyncClient.call(Notes.rename, {
+            notebook: "nb-lena",
+            id: Notes.NoteId.make("n0"),
+            title: "Kunst 2",
+          }),
+        ]);
+
+        expect(
+          queued.map((mutation) => mutation.mutationId),
+          driver,
+        ).toEqual([2, 3, 4, 5, 6]);
+        expect(
+          (yield* Outbox.pending).map((command) => [
+            command.mutationId,
+            command.name,
+            command.writes?.map((write) => write.base),
+          ]),
+          driver,
+        ).toEqual([
+          [1, "note.create", [Command.Absent.make({})]],
+          [2, "note.create", [Command.Absent.make({})]],
+          [3, "note.rename", [Command.AfterMutation.make({ mutationId: 2 })]],
+          [4, "pin.create", [Command.Absent.make({})]],
+          [5, "note.rename", [Command.AfterMutation.make({ mutationId: 3 })]],
+          [6, "note.rename", [Command.AfterMutation.make({ mutationId: 1 })]],
+        ]);
+        expect(
+          (yield* notes).map((row) => row.title),
+          driver,
+        ).toEqual(["Kunst 2", "Vokabeln 3"]);
+        // Once for the note before, once for the whole call.
+        expect(refreshes, driver).toEqual({ Note: 2, Pin: 1, [SyncClient.keys.outbox]: 2 });
+        expect((yield* sync.status.get).waiting, driver).toBe(6);
+
+        expect(yield* sync.mutateAll([]), driver).toEqual([]);
+        expect(yield* mutationIds, driver).toEqual([1, 2, 3, 4, 5, 6]);
+      }),
+    ),
+  );
+});
+
 const NoteRow = Schema.Struct({
   space: Schema.String,
   id: Schema.String,
