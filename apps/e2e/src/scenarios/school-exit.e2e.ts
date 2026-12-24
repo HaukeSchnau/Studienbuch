@@ -1,7 +1,7 @@
 /**
  * docs/product/scenarios/school-exit.md, through the `Dev` RPCs, on a school of the test's own: the
  * rows on ended codes, a refusal that names no exit, the window with its PDF row, and the last step
- * of a device that was offline while its account went.
+ * of a device that was offline while its account went, and of one that never learned of the exit.
  */
 import { expect, type Page } from "playwright/test";
 import { Device } from "../device/Device.ts";
@@ -30,8 +30,15 @@ RunSchool.test(
   "once the exit is recorded the school's codes are refused as a revoked code is, a cancelled exit makes them work again, and a device offline on the deletion day saves its entries before it wipes itself",
   async ({ page: a, browser, baseURL, locale, timezoneId }) => {
     const school = await RunSchool.create();
-    await Student.signUp(a, school.code, "Ben");
+    const card = await Student.signUp(a, school.code, "Ben");
     await Homework.add(a, entry);
+
+    // Ben's tablet stays in a drawer from before the school gives notice until after its end.
+    const drawer = await browser.newContext({ baseURL, locale, timezoneId });
+    const b = await drawer.newPage();
+    await Student.signInWithCard(b, card, "Ben");
+    await expect(Homework.rows(b, entry)).toHaveCount(1);
+    await drawer.setOffline(true);
 
     await Operator.recordExit(school);
 
@@ -80,6 +87,12 @@ RunSchool.test(
       again.getByText(/^Studienbuch ist an deiner Schule beendet, und dein Konto wurde gelöscht/),
     ).toBeVisible();
 
+    await drawer.setOffline(false);
+    await expect(lastStep(b)).toBeVisible();
+    await b.getByRole("button", { name: "Weiter" }).click();
+    await expect(b.getByRole("heading", { name: "Willkommen!" })).toBeVisible();
+
     await other.close();
+    await drawer.close();
   },
 );

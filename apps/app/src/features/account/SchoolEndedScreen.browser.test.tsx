@@ -126,10 +126,14 @@ const holding = Effect.map(
 
 // Only the school's end holds the wipe back, and only where the student can still save something.
 it.effect.each([
-  { name: "ended", held: true },
-  { name: "not-yet", endsOn: "2099-07-31", wiped: "accountDeleted" },
-  { name: "no-notice", endsOn: undefined, wiped: "accountDeleted" },
-  { name: "removed", why: "deviceRemoved", wiped: "deviceRemoved" },
+  { name: "told", held: true },
+  // The server didn't note why, so the day the device holds decides.
+  { name: "ended", why: "perhapsSchoolEnded", endsOn: passed, held: true },
+  { name: "not-yet", why: "perhapsSchoolEnded", endsOn: "2099-07-31", wiped: "accountDeleted" },
+  { name: "no-notice", why: "perhapsSchoolEnded", wiped: "accountDeleted" },
+  // The device missed that the exit was cancelled, and the student deleted the account elsewhere.
+  { name: "own", why: "accountDeleted", endsOn: passed, wiped: "accountDeleted" },
+  { name: "removed", why: "deviceRemoved", endsOn: passed, wiped: "deviceRemoved" },
   { name: "never-opened", opened: false, wiped: "schoolEnded" },
   { name: "public", publicComputer: true, wiped: "schoolEnded" },
 ] as const)("the entries wait for the last step only at the school's end: $name", (row) =>
@@ -140,13 +144,13 @@ it.effect.each([
 
     yield* signIn(accountId, "publicComputer" in row);
     yield* seed(accountId, {
-      endsOn: "endsOn" in row ? row.endsOn : passed,
+      endsOn: "endsOn" in row ? row.endsOn : undefined,
       opened: !("opened" in row),
     });
 
     // "Konto löschen" failed here before, and the account stood.
     registry.set(AccountState.deletionProblem, Option.some("not-fresh"));
-    const why = "why" in row && row.why !== undefined ? row.why : "accountDeleted";
+    const why = "why" in row && row.why !== undefined ? row.why : "schoolEnded";
     yield* AccountState.leaveEnded(accountId, why);
 
     const now = { held: yield* holding, wiped: registry.get(AccountState.wiped) };
@@ -206,7 +210,7 @@ it.effect("the step comes back after a restart with everything, and its wipe lea
       yield* signIn(accountId);
       yield* seed(accountId, { endsOn: passed, opened: true });
       yield* keptIn(accountId, (store) => store.set("homework-new", "Ein Entwurf"));
-      yield* AccountState.leaveEnded(accountId, "accountDeleted");
+      yield* AccountState.leaveEnded(accountId, "perhapsSchoolEnded");
     }).pipe(inRun);
 
     const restarted = yield* Effect.gen(function* () {
@@ -298,7 +302,7 @@ it.effect("a keychain that refuses for a while neither wipes the entries nor ope
 
     const seen = yield* Effect.gen(function* () {
       const refusing = yield* Refusing;
-      const leave = Effect.exit(AccountState.leaveEnded(accountId, "accountDeleted"));
+      const leave = Effect.exit(AccountState.leaveEnded(accountId, "perhapsSchoolEnded"));
 
       const tried = Effect.map(
         Effect.all([leave, holding], { concurrency: 1 }),
@@ -379,32 +383,6 @@ const heldHere = Effect.fn("Test.heldHere")(function* (
     Effect.flatMap(SessionStore.Service, (store) => store.holdAtSchoolEnd(accountId)),
   );
 });
-
-// "Konto löschen" never heard from the server, which had deleted the account. The student asked for
-// the wipe, so it comes without the school's step.
-it.effect("a deletion the student asked for wipes at once, though the school ended", () =>
-  Effect.gen(function* () {
-    const registry = AtomRegistry.make();
-    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-    const accountId = "asked-lena";
-    yield* here(registry, signIn(accountId));
-    yield* here(registry, seed(accountId, { endsOn: passed, opened: true }));
-
-    // This page's server answers no RPC, which counts as unreachable.
-    registry.mount(AccountState.deleteAccount);
-    registry.set(AccountState.deleteAccount, undefined);
-    yield* Effect.exit(
-      AtomRegistry.getResult(registry, AccountState.deleteAccount, { suspendOnWaiting: true }),
-    );
-    const problem = registry.get(AccountState.deletionProblem);
-    yield* here(registry, AccountState.leaveEnded(accountId, "accountDeleted"));
-
-    expect({ problem, wiped: registry.get(AccountState.wiped) }).toEqual({
-      problem: Option.some("offline"),
-      wiped: Option.some("schoolEnded"),
-    });
-  }).pipe(Effect.scoped),
-);
 
 it.effect("the step stands in for the app, saves the entries without a session, then wipes", () =>
   Effect.gen(function* () {

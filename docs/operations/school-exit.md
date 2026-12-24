@@ -169,9 +169,8 @@ both files deleted once the school confirms receipt.
       reads.
    3. Each account, one at a time:
       - An account at no other school is deleted as "Konto löschen" deletes it. Its devices that
-        are still signed in at the deletion learn it when they next connect within 13 months. One
-        that knows the deletion day first offers the entries as a PDF and wipes itself after
-        "Weiter"; any other wipes itself at once.
+        are still signed in at the deletion learn it when they next connect within 13 months. They
+        first offer the entries as a PDF and wipe themselves after "Weiter".
       - An account kept at another school loses its access, its memberships and its notebook at
         this school, and its uses of this school's codes no longer name it. Its devices drop them
         at their next sync, those online at once. Its command log keeps no readable arguments for
@@ -240,7 +239,7 @@ Copies outside the database run out on fixed clocks, which the Löschbestätigun
 - Backups within 35 days.
 - The mail provider's logs of earlier account mails, on its own retention (M5.20).
 - Copies on students' devices: devices still signed in at the deletion remove them when they
-  next connect, and the rest are not in Urbs's possession.
+  next connect and the student has seen the last step, and the rest are not in Urbs's possession.
 
 **Roll beta back no further than this release for 90 days after a deletion.** An older release
 logs a kept student's queued Kurswahl for the school, which the server refuses, with its readable
