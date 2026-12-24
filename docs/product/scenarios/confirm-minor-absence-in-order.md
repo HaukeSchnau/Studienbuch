@@ -1,35 +1,40 @@
 # Confirm a minor's absence in order
 
 Status: accepted
-Platforms: Android, iOS
+Platforms: Android, iOS, Web
 Confidence: established
 
 ## Rule
 
-A minor's absence requires parent confirmation before teacher confirmation, and it is fully excused
-only after both signatures are saved.
+A minor's absence needs the parent's signature, then the teacher's, both drawn on the student's
+device, and it is excused only while both are there. A teacher's signature counts only under the
+parent's signature it was drawn under. Either one can be removed again. Nothing in the app says that
+a signature proves who drew it.
 
 ## Example
 
 Given a minor has one unconfirmed absence
 When a parent signs it and the teacher then signs it
 Then the available confirmation action advances from parent to teacher
-And the absence moves to the excused collection only after the teacher signature
+And the absence shows as excused only after the teacher signature
+When the parent's signature is removed or replaced
+Then the absence is no longer excused, and the teacher has to sign again
 
 ## Evidence contract
 
-| Outcome                                   | Executable evidence                                                                                                |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Parent confirmation comes first           | The initial status shows parent and teacher pending, and the signature screen identifies `Unterschrift der Eltern` |
-| Parent confirmation alone is insufficient | After the parent signature, teacher remains pending and the absence remains in the unexcused collection            |
-| Teacher confirmation is next              | The next signature screen identifies the seeded teacher as signer                                                  |
-| Both signatures complete the journey      | The absence is absent from unexcused count and visible in the excused collection after relaunch                    |
+| Outcome                                   | Executable evidence                                                                                            |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Parent confirmation comes first           | The list shows `Eltern` and `Lehrkraft` as missing, and the signatures page asks for `Unterschrift der Eltern` |
+| Parent confirmation alone is insufficient | After the parent signature the list shows only `Lehrkraft` as missing                                          |
+| Teacher confirmation is next              | The signatures page shows the parent's signature and asks for `Unterschrift der Lehrkraft`                     |
+| Both signatures complete the journey      | The list shows `Entschuldigt` after a relaunch, and both signatures can be seen                                |
+| A changed parent signature reopens it     | Once the parent's signature is removed, the teacher's counts no more, also when two devices did both at once   |
 
 ## State
 
-Initial state: A configured minor has one absence with neither confirmation and deterministic signer data
-Final state: The absence is parent-confirmed, teacher-confirmed, and durably excused
-Side effects: Creates parent and teacher signature files; restore the fixture before another run
+Initial state: A configured minor has one absence without a signature
+Final state: The absence has both signatures and is excused on every device of the account
+Side effects: Remove both signatures before another run
 
 ## Sources
 
