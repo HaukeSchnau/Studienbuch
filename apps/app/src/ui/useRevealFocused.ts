@@ -14,6 +14,15 @@ export function useRevealFocused() {
   const content = useRef<ComponentRef<typeof View>>(null);
   const room = useRef(0);
   const whole = useRef(0);
+  // Where this scrolled to last, until the finger scrolls elsewhere.
+  const at = useRef<number>(undefined);
+
+  const go = (y: number) => {
+    at.current = y;
+    scroll.current?.scrollTo({ y, animated: true });
+  };
+
+  const end = () => Math.max(0, whole.current - room.current);
 
   const reveal = () => {
     const field = TextInput.State.currentlyFocusedInput();
@@ -24,12 +33,14 @@ export function useRevealFocused() {
     field.measureLayout(
       content.current,
       (_left, top, _width, height) =>
-        scroll.current?.scrollTo({
-          y: revealed({ field: { top, height }, content: whole.current, room: room.current }),
-          animated: true,
-        }),
+        go(revealed({ field: { top, height }, content: whole.current, room: room.current })),
       () => undefined,
     );
+  };
+
+  // iOS leaves the content scrolled past its end when a closing keyboard gives it more room.
+  const settle = () => {
+    if (at.current !== undefined && at.current > end()) go(end());
   };
 
   return {
@@ -37,17 +48,29 @@ export function useRevealFocused() {
       ref: scroll,
       onLayout: ({ nativeEvent }: LayoutChangeEvent) => {
         room.current = nativeEvent.layout.height;
-        reveal();
+
+        if (isTyping()) reveal();
+        else settle();
       },
       onContentSizeChange: (_width: number, height: number) => {
         const grew = whole.current > 0 && height > whole.current;
 
         whole.current = height;
 
-        if (TextInput.State.currentlyFocusedInput() !== null) reveal();
-        else if (grew) scroll.current?.scrollToEnd({ animated: true });
+        if (isTyping()) reveal();
+        else if (grew) go(end());
+        else settle();
+      },
+      onScrollBeginDrag: () => {
+        at.current = undefined;
       },
     },
     content: { ref: content, onFocus: reveal },
   };
 }
+
+const isTyping = () => {
+  const field = TextInput.State.currentlyFocusedInput();
+
+  return field !== null && field !== undefined;
+};
