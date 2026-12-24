@@ -20,15 +20,21 @@ const fonts = [
   ),
 ].join("\n");
 
+// react-native-web's Modal fades and its Switch slides whatever the browser asks for, so no motion
+// is the rule for the whole document. A length of 0 still ends an animation, which Modal waits for.
+// The spinner of ActivityIndicator keeps turning, as the only sign that something runs.
+const reducedMotion =
+  '@media (prefers-reduced-motion:reduce){:not([role="progressbar"] *){animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important;transition-delay:0s!important}}';
+
 /**
- * The CSS variables behind `Theme.useTheme()`, the font, and the browser's bar in the hero's green.
- * React hoists all of it into the document's head.
+ * The CSS variables behind `Theme.useTheme()`, the font, no motion for who asks for less, and the
+ * browser's bar in the hero's green. React hoists all of it into the document's head.
  */
 export function WebStyles() {
   return (
     <>
       <style href="studienbuch-theme" precedence="default">
-        {`${fonts}\n${Theme.css}`}
+        {`${fonts}\n${Theme.css}\n${reducedMotion}`}
       </style>
       <meta
         name="theme-color"

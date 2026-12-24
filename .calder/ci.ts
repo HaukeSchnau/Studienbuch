@@ -18,6 +18,8 @@ import { flake } from "./flake.ts";
 const shell = flake.devShells.ci;
 /** Every check on main, and the reconcile of previews, run nightly. */
 const nightly = "0 3 * * *";
+/** The store builds' refresh has a schedule of its own, because a run on `nightly` reuses nothing. */
+const nightlyRefresh = "30 5 * * *";
 const install = Bun.install({ shell });
 /** The dependencies for tasks on an x86_64 Linux agent, such as the tower or dev-hauke. */
 const x86Install = Bun.install({ shell, platform: "x86_64-linux", name: "install-x86_64" });
@@ -479,20 +481,11 @@ const importEvalSyntheticGate = Action.make(
   },
 );
 
-// The native app, from the TestFlight and Play internal builds of every push to main that changes it.
+// The native app: its TestFlight and Play internal builds, and its over-the-air updates.
 
 /** The native layer's fingerprint on each platform (apps/app/fingerprint.config.js). */
 const runtimeIos = Expo.runtimeVersion("ios", { ...app, shell, setup: install });
 const runtimeAndroid = Expo.runtimeVersion("android", { ...app, shell, setup: install });
-
-/**
- * The store builds are keyed by the fingerprint and by everything the app bundles too, so new
- * JavaScript still reaches testers as a new build while over-the-air updates prove themselves on beta
- * (M5.16). Once an update has reached a TestFlight build, drop `inputs` so only a native change
- * rebuilds. A push that leaves the key as the last upload's takes that result and uploads nothing; any
- * other key, a revert's included, builds and uploads.
- */
-const store = { ...app, shell, inputs: Files.workspace("apps/app") };
 
 /** Urbs UG's App Store Connect key: the project's secret, and its identifiers. */
 const appStoreConnect = {
@@ -501,35 +494,86 @@ const appStoreConnect = {
   issuerId: "e4b59e5f-0f40-4b1b-996e-b7a01664676a",
 };
 
-/** The store builds wait until beta runs this commit, so a tester's build never meets an older server. */
-const storeBuilds = (ready: Step.Any) => [
-  Expo.testflight({
+/**
+ * What the native bundles are made of: every file the routes and the app config import, the npm packages
+ * and Metro's config. The import graph follows no platform suffix, so the `.native.tsx` files are named.
+ */
+const appFiles = Files.union(
+  Files.imports([
+    "apps/app/index.ts",
+    "apps/app/app.config.ts",
+    "apps/app/src/app/**",
+    "apps/app/src/**/*.native.tsx",
+  ]),
+  Files.of("bun.lock", "patches", "apps/app/metro.config.js", "apps/app/metro.transformer.js"),
+);
+
+/**
+ * The TestFlight and Play internal builds, once `ready` says beta runs this commit, so a tester's build
+ * never meets an older server. Each is keyed by its platform's native fingerprint, `app.env`, its command
+ * and the dev shell: a push that changes only JavaScript takes the last upload's result, and phones get
+ * the JavaScript over the air (ADR 0041). Any other key, a revert's included, builds and uploads.
+ *
+ * A `refresh` is also keyed by `appFiles`, so it uploads when the app changed since the last refresh.
+ * Should the update path break, testers are a day behind at most. It has steps of its own: a store build
+ * takes only its own step's newest result, so under the push's names its key would make the next push
+ * build again.
+ */
+const storeBuilds = (ready: Step.Any, options: { readonly refresh?: true } = {}) => {
+  const suffix = options.refresh ? "-refresh" : "";
+
+  const store = {
+    ...app,
+    shell,
     packageManager: "bun",
-    ...store,
-    runtime: runtimeIos,
-    appId: "6751515035",
-    appStoreConnect,
     after: [ready],
-  }).pipe(Step.timeout("90 minutes")),
-  // On dev-hauke, whose agent takes it as too large for the tower's (Calder #234, fleet #331); both
-  // hosts' default-branch jobs have the Android SDK, a JDK and gplay.
-  Expo.playInternal({
-    packageManager: "bun",
-    ...store,
-    runtime: runtimeAndroid,
-    keystore: "play-upload-keystore",
-    password: "play-upload-password",
-    serviceAccount: "play-service-account",
-    // A Play build takes about 18 minutes on dev-hauke (16 to 40 on the tower), longer than main stays
-    // still on a busy day, so a superseded run's build uploads and the newest waiting run builds next
-    // (11.12.: stopping them left Play without an upload from 13:21 to 16:00).
-    finishesWhenSuperseded: true,
-    // Play requires `changesNotSentForReview: true` while the live "IGS Lilienthal" record has a
-    // rejected change, and refuses it otherwise. Before setting it again, read the record's Publishing
-    // overview and ask Hauke (D106).
-    after: [ready],
-  }).pipe(Step.timeout("90 minutes")),
-];
+    ...(options.refresh ? { inputs: appFiles } : {}),
+  } as const;
+
+  return [
+    Expo.testflight({
+      ...store,
+      name: `testflight${suffix}`,
+      runtime: runtimeIos,
+      appId: "6751515035",
+      appStoreConnect,
+    }).pipe(Step.timeout("90 minutes")),
+    // On dev-hauke, whose agent takes it as too large for the tower's (Calder #234, fleet #331); both
+    // hosts' default-branch jobs have the Android SDK, a JDK and gplay.
+    Expo.playInternal({
+      ...store,
+      name: `play${suffix}`,
+      runtime: runtimeAndroid,
+      keystore: "play-upload-keystore",
+      password: "play-upload-password",
+      serviceAccount: "play-service-account",
+      // A Play build takes about 18 minutes on dev-hauke (16 to 40 on the tower), longer than main stays
+      // still on a busy day, so a superseded run's build uploads and the newest waiting run builds next
+      // (11.12.: stopping them left Play without an upload from 13:21 to 16:00).
+      finishesWhenSuperseded: true,
+      // Play requires `changesNotSentForReview: true` while the live "IGS Lilienthal" record has a
+      // rejected change, and refuses it otherwise. Before setting it again, read the record's Publishing
+      // overview and ask Hauke (D106).
+    }).pipe(Step.timeout("90 minutes")),
+  ];
+};
+
+/**
+ * Whether beta runs this commit, for the refresh, which no deploy precedes. Beta deploys only what passed
+ * main's checks, so while main's head is red the refresh is skipped, naming the revision beta runs.
+ */
+const betaCurrent = Task.make("beta-current", {
+  shell,
+  reuse: "never",
+  skipCode: 75,
+  run: cmd`bash -c ${[
+    "set -euo pipefail",
+    `revision=$(node -e 'fetch(process.argv[1]).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status + " from " + r.url)))).then((b) => { if (typeof b.revision !== "string") throw new Error("no revision in " + JSON.stringify(b)); console.log(b.revision) })' https://${betaHost}/api/health/ready)`,
+    '[ "$revision" = "$CALDER_REVISION" ] || { echo "beta runs $revision, not $CALDER_REVISION"; exit 75; }',
+  ].join("\n")}`,
+});
+
+const refreshedStoreBuilds = storeBuilds(betaCurrent, { refresh: true });
 
 /**
  * Beta's over-the-air updates (ADR 0041): the native export on the tower, where hermesc runs, with the
@@ -631,6 +675,10 @@ export default Environments.project({
     On.pullRequest([importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
     On.schedule(nightly, { reuse: "none" }, [simulationSoak, testClockAhead]),
     On.manual({ inputs: { nightly: Schema.Literal("clock-ahead") } }, [testClockAhead]),
+    On.schedule(nightlyRefresh, { reuse: "all" }, refreshedStoreBuilds),
+    // Builds whether or not anything changed, such as when a TestFlight build expires after 90 days:
+    // calder trigger studienbuch --inputs '{"store":"refresh"}'
+    On.manual({ inputs: { store: Schema.Literal("refresh") } }, refreshedStoreBuilds),
     On.push("main", [importEvalSynthetic, importEvalSyntheticGate]),
     On.schedule(nightly, [reconcilePreviews]),
     On.manual({ inputs: { reconcile: Schema.Literal("previews") } }, [reconcilePreviews]),

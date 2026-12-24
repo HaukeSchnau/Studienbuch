@@ -41,7 +41,11 @@ const keyServer = KeyServer.layer.pipe(
   ),
 );
 
-const runtime = Atom.family((accountId: string) =>
+/**
+ * The account's runtime for key steps. "Geräte und Schlüssel" runs its removals on it too, so they
+ * take the same permit as every other key step (`NotebookKeys.Guard`).
+ */
+export const runtime = Atom.family((accountId: string) =>
   Atom.runtime(
     Layer.mergeAll(keyServer, NotebookKeys.keyring, NotebookKeys.guard, authenticator).pipe(
       Layer.provideMerge(AccountEngine.app(accountId)),
@@ -80,8 +84,11 @@ const ofAccount =
   <A extends { readonly accountId: string }>(offered: Option.Option<A>) =>
     Option.filter(offered, (each) => each.accountId === accountId);
 
-/** Whether the account's engine reaches the server, for a key status that waits for it. */
-const connected = Atom.family((accountId: string) =>
+/**
+ * Whether the account's engine reaches the server, for a key status that waits for it, and for
+ * "Geräte und Schlüssel", which reads its list again once the device is back online.
+ */
+export const connected = Atom.family((accountId: string) =>
   runtime(accountId).atom(
     Stream.unwrap(Effect.map(SyncClient.Service, (sync) => sync.status.changes)).pipe(
       Stream.map((status) => status.connection === "online"),
@@ -174,7 +181,7 @@ export const reconciled = Atom.family((accountId: string) =>
 
       if (!online || !Option.contains(get(holdsKey(accountId)), true)) return;
 
-      // What a try sent, such as this device's own wrapper, shows on "Notizbuch-Schlüssel".
+      // What a try sent, such as this device's own wrapper, shows on "Geräte und Schlüssel".
       const flag = (stands: NotebookKeys.Reconciled) =>
         Effect.sync(() => {
           get.set(mismatch, stands === "mismatch");
@@ -261,7 +268,7 @@ export const useHeld = (accountId: string) => {
   return renewedElsewhere ? Option.some("keys-behind" as const) : engine;
 };
 
-/** "Notizbuch-Schlüssel": the methods the server holds, and whether one survives this device. */
+/** "Geräte und Schlüssel": the methods the server holds, and whether one survives this device. */
 export const summary = Atom.family((accountId: string) =>
   // After the status, which starts a new account's key when this screen is the first to ask.
   runtime(accountId).atom((get) =>
@@ -518,7 +525,7 @@ export const readBack = Atom.family((accountId: string) =>
 );
 
 /**
- * The read-back of a new card on "Notizbuch-Schlüssel" for an account without an address: only now
+ * The read-back of a new card on "Geräte und Schlüssel" for an account without an address: only now
  * does it count (`NotebookKeys.confirmCard`).
  */
 export const confirmCard = Atom.family((accountId: string) =>

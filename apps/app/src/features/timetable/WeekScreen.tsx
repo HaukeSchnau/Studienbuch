@@ -16,6 +16,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
 import { ArrowKeys } from "../../ui/ArrowKeys.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
@@ -32,7 +33,11 @@ import { WeekState } from "./WeekState.ts";
 export function WeekScreen() {
   return Option.match(KeysState.useAccountId(), {
     onNone: () => <HeroScreen title="Meine Woche" />,
-    onSome: (accountId) => <AccountWeek accountId={accountId} />,
+    onSome: (accountId) => (
+      <FirstScreen.Tab>
+        <AccountWeek accountId={accountId} />
+      </FirstScreen.Tab>
+    ),
   });
 }
 

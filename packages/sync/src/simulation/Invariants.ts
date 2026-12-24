@@ -25,6 +25,7 @@ export * as Invariants from "./Invariants.ts";
 
 export type Name =
   | "replay"
+  | "all-or-none"
   | "gapless"
   | "cursors"
   | "membership"
@@ -99,7 +100,7 @@ const replayed = Effect.fn("Invariants.replayed")(function* (
     yield* Effect.provideService(invocation.run, Tx.Service, tx);
 
     if (command.mode !== "Seal") return;
-    yield* Sealing.drafts(definition, written(), () => Effect.succeedNone);
+    yield* Sealing.drafts(definition, written(), Outbox.noWriters());
   });
 
   // One transaction, so the engine running beside the check commits nothing between the reads.

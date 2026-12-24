@@ -21,12 +21,9 @@ let
     hash = "sha256-T6nv1OwZtPgYGOslHZl6OmfVvFk5JAofCcpPKD/rEsk=";
   };
 
-  # EXTENSION_FUNCTIONS_URL in the Makefile, which also checks its SHA3.
-  extensionFunctions = pkgs.fetchurl {
-    url = "https://www.sqlite.org/contrib/download/extension-functions.c?get=25";
-    name = "extension-functions.c";
-    hash = "sha256-mRtA/osnme3CFfcmC4kPFKgzUSydmJaqCAiRMw/+QFI=";
-  };
+  # EXTENSION_FUNCTIONS_URL in the Makefile, checked in byte for byte because sqlite.org answers
+  # fetchers with a proof-of-work page. The Makefile checks its SHA3.
+  extensionFunctions = ./extension-functions.c;
 
   files = [
     "mc-wa-sqlite.mjs"

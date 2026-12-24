@@ -915,7 +915,9 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
           yield* sql`
           insert into auth_verification (id, identifier, value, "expiresAt") values
             ('code-a-under-b', 'email-verification-otp-a_b@example.org', 'hash:0', now() + interval '1 hour'),
-            ('code-a-x-b', 'email-verification-otp-axb@example.org', 'hash:0', now() + interval '1 hour')
+            ('code-a-x-b', 'email-verification-otp-axb@example.org', 'hash:0', now() + interval '1 hour'),
+            ('code-a-under-b-change', 'change-email-otp-a_b@example.org-neu@example.org', 'hash:0', now() + interval '1 hour'),
+            ('code-a-x-b-change', 'change-email-otp-axb@example.org-neu@example.org', 'hash:0', now() + interval '1 hour')
         `;
 
           yield* Deletion.run("a-under-b");
@@ -924,7 +926,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
           select id from auth_verification where id like 'code-a-%' order by id
         `;
 
-          expect(codes.map((row) => row.id)).toEqual(["code-a-x-b"]);
+          expect(codes.map((row) => row.id)).toEqual(["code-a-x-b", "code-a-x-b-change"]);
         }),
     );
 

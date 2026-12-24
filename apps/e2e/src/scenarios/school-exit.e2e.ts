@@ -71,10 +71,14 @@ RunSchool.test(
     await a.context().setOffline(false);
     await expect(lastStep(a)).toBeVisible();
 
-    // Neither a restart without network nor another address leads past the step.
+    // Neither a restart without network nor another address leads past the step. The last one is what
+    // the browser was left with, where a restored tab starts.
+    const left = a.url();
     const again = await Device.restartOffline(a);
     await expect(lastStep(again)).toBeVisible();
     await again.goto("/app/hausaufgaben");
+    await expect(lastStep(again)).toBeVisible();
+    await again.goto(left);
     await expect(lastStep(again)).toBeVisible();
     await expect(Homework.rows(again, entry)).toHaveCount(0);
 

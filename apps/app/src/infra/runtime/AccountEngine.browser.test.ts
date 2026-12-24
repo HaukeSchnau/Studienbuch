@@ -528,14 +528,21 @@ it.effect("fails a write that reaches the engine after sign-out stopped it", () 
 
     yield* engines.forget("lena", Option.some(yield* shown), erase("lena"));
 
-    const late = yield* Effect.exit(nameLena(sync));
+    const profile = { notebook, displayName: lena, adult: false };
 
-    assert.isTrue(
-      Exit.findDefect(late).pipe(
-        Result.map(isSignedOut),
-        Result.getOrElse(() => false),
-      ),
-    );
+    for (const write of [
+      Effect.asVoid(nameLena(sync)),
+      Effect.asVoid(sync.mutateAll([SyncClient.call(NotebookProfile.set, profile)])),
+    ]) {
+      const late = yield* Effect.exit(write);
+
+      assert.isTrue(
+        Exit.findDefect(late).pipe(
+          Result.map(isSignedOut),
+          Result.getOrElse(() => false),
+        ),
+      );
+    }
   }).pipe(Effect.provide(engines("engines-late-write"))),
 );
 

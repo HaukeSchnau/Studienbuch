@@ -287,6 +287,7 @@ export const engines = Layer.effect(Engines)(
                 SyncClient.Service.of({
                   ...sync,
                   mutate: (mutator, args) => gated(sync.mutate(mutator, args)),
+                  mutateAll: (calls) => gated(sync.mutateAll(calls)),
                   redo: (rejected) => gated(sync.redo(rejected)),
                   unlock: (keys, records) => gated(sync.unlock(keys, records)),
                 }),

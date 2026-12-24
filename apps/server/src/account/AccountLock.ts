@@ -31,6 +31,12 @@ const advisory = Effect.fn("AccountLock.advisory")(function* (account: string, m
     : sql`select pg_advisory_xact_lock_shared(hashtextextended(${key}, 0))`;
 });
 
+/**
+ * The advisory lock alone, exclusive, for a path that locks rows between it and the account's own,
+ * which `hold` then takes (`AccountAddress`).
+ */
+export const alone = (account: string) => advisory(account, "update");
+
 const logins = Effect.fn("AccountLock.logins")(function* (account: string, mode: Mode) {
   const sql = yield* SqlClient.SqlClient;
 

@@ -2,9 +2,13 @@
 import { useEffect, useRef, type ComponentRef } from "react";
 import type { View } from "react-native";
 
+import { focusInView } from "./focus-in-view.web.ts";
+
 /**
  * useFocusOnMount.ts on the web: the view's element takes the keyboard focus, so a screen reader
- * reads it and Tab continues from there. Give the view `tabIndex={-1}`.
+ * reads it and Tab continues from there. On a page that just loaded, nobody pressed anything yet: a
+ * screen reader starts at the top by itself, and the browser would draw its focus ring even for a
+ * mouse, so the focus stays where it is. Give the view `tabIndex={-1}`.
  */
 export function useFocusOnMount() {
   const ref = useRef<ComponentRef<typeof View>>(null);
@@ -12,7 +16,9 @@ export function useFocusOnMount() {
   useEffect(() => {
     const element: unknown = ref.current;
 
-    if (element instanceof HTMLElement) element.focus({ preventScroll: true });
+    if (navigator.userActivation.hasBeenActive && element instanceof HTMLElement) {
+      focusInView(element);
+    }
   }, []);
 
   return ref;
