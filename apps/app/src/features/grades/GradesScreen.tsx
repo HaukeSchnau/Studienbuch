@@ -15,6 +15,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
@@ -34,7 +35,11 @@ import { GradesState } from "./GradesState.ts";
 export function GradesScreen() {
   return Option.match(KeysState.useAccountId(), {
     onNone: () => <HeroScreen title="Noten" underline />,
-    onSome: (accountId) => <AccountGrades accountId={accountId} />,
+    onSome: (accountId) => (
+      <FirstScreen.Tab>
+        <AccountGrades accountId={accountId} />
+      </FirstScreen.Tab>
+    ),
   });
 }
 

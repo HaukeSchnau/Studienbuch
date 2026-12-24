@@ -11,6 +11,7 @@ import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { Links } from "../../ui/Links.ts";
+import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
 import { useShownOnce } from "../../ui/navigation/useShownOnce.ts";
 import { SettingsGroup, SettingsRow, type SettingsRowProps } from "../../ui/SettingsRow.tsx";
 import { Account } from "../account/Account.ts";
@@ -34,7 +35,11 @@ import { Profile } from "./Profile.ts";
 export function ProfileScreen() {
   return Option.match(KeysState.useAccountId(), {
     onNone: () => <HeroScreen title="Profil" />,
-    onSome: (accountId) => <AccountProfile accountId={accountId} />,
+    onSome: (accountId) => (
+      <FirstScreen.Tab>
+        <AccountProfile accountId={accountId} />
+      </FirstScreen.Tab>
+    ),
   });
 }
 
