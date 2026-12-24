@@ -51,6 +51,13 @@ const light = {
   // Navy, the homework panel's colour on a card: the "Hausaufgabe offen" pill on a lesson.
   homework: "#203755",
   onHomework: "#FFFFFF",
+  // The picture across days without school: the sky, two hills under snow or in summer, and the firs.
+  sky: "#CFE3FF",
+  snowFar: "#E6F1FF",
+  snow: "#FFFFFF",
+  meadowFar: "#A9DCA2",
+  meadow: "#7CC775",
+  fir: "#6FA9A0",
   // The decorative blobs, drawn at 45 % opacity. Landing page, onboarding and empty states only.
   blobGreen: "#6DB868",
   blobBlue: "#76A6E5",
@@ -101,6 +108,12 @@ const dark = {
   panelFold: "#163051",
   homework: "#2A6FC7",
   onHomework: "#FFFFFF",
+  sky: "#1C3350",
+  snowFar: "#697B93",
+  snow: "#728192",
+  meadowFar: "#52736F",
+  meadow: "#406B5E",
+  fir: "#3C606E",
   blobGreen: "#1F5A1B",
   blobBlue: "#1E4170",
   fieldFill: "rgba(255, 255, 255, 0.07)",
@@ -135,10 +148,13 @@ export const androidChrome = {
 } as const;
 
 // Course colours, chosen by subject (D49). `fill` carries white labels at 6:1 or more in both schemes;
-// `tint` and `text` are for list rows and badges.
+// `tint` and `text` are for list rows and badges; `cell` and `onCell` for a lesson in the week that
+// isn't today's, a step stronger because the canvas is tinted too. Dark has one pair for both.
 export const subject = {
   red: {
     fill: "#BF2424",
+    cell: "#FCD5D1",
+    onCell: "#981B1B",
     tint: "#FEEBE9",
     text: "#BA3535",
     tintDark: "#4D2623",
@@ -146,6 +162,8 @@ export const subject = {
   },
   rust: {
     fill: "#A84403",
+    cell: "#FCDCCB",
+    onCell: "#843503",
     tint: "#FEECE4",
     text: "#AD4601",
     tintDark: "#4C2817",
@@ -153,6 +171,8 @@ export const subject = {
   },
   amber: {
     fill: "#8D5703",
+    cell: "#FBDFB8",
+    onCell: "#6F4402",
     tint: "#FEEDDA",
     text: "#8F5B05",
     tintDark: "#462D0B",
@@ -160,6 +180,8 @@ export const subject = {
   },
   olive: {
     fill: "#4B6D01",
+    cell: "#DDEDC0",
+    onCell: "#3A5501",
     tint: "#EBF5DB",
     text: "#557003",
     tintDark: "#2C3813",
@@ -167,6 +189,8 @@ export const subject = {
   },
   green: {
     fill: "#037233",
+    cell: "#CBEFD2",
+    onCell: "#035A29",
     tint: "#E0F7E4",
     text: "#047735",
     tintDark: "#193B22",
@@ -174,6 +198,8 @@ export const subject = {
   },
   teal: {
     fill: "#006F66",
+    cell: "#C2EFE8",
+    onCell: "#00574F",
     tint: "#D7F8F3",
     text: "#04746B",
     tintDark: "#013C37",
@@ -181,6 +207,8 @@ export const subject = {
   },
   cyan: {
     fill: "#016B8C",
+    cell: "#C6EAF9",
+    onCell: "#01546E",
     tint: "#DEF5FE",
     text: "#01708F",
     tintDark: "#01394A",
@@ -188,6 +216,8 @@ export const subject = {
   },
   blue: {
     fill: "#255DCA",
+    cell: "#D3E2FD",
+    onCell: "#1B459A",
     tint: "#E8F1FF",
     text: "#2264C1",
     tintDark: "#1F3351",
@@ -195,6 +225,8 @@ export const subject = {
   },
   indigo: {
     fill: "#5E51C9",
+    cell: "#DBDDFE",
+    onCell: "#4635A4",
     tint: "#EDEFFF",
     text: "#5B59C3",
     tintDark: "#2D2F51",
@@ -202,6 +234,8 @@ export const subject = {
   },
   violet: {
     fill: "#883FBB",
+    cell: "#E9D8F8",
+    onCell: "#6D2E98",
     tint: "#F4ECFE",
     text: "#834AB8",
     tintDark: "#3A2A4B",
@@ -209,6 +243,8 @@ export const subject = {
   },
   magenta: {
     fill: "#AA2E8F",
+    cell: "#FAD3F0",
+    onCell: "#882270",
     tint: "#FEE9F9",
     text: "#A73895",
     tintDark: "#45263F",
@@ -216,6 +252,8 @@ export const subject = {
   },
   slate: {
     fill: "#4D657F",
+    cell: "#D8E4F1",
+    onCell: "#3A4E64",
     tint: "#E9F1FA",
     text: "#506982",
     tintDark: "#29343F",
@@ -224,6 +262,9 @@ export const subject = {
 } as const;
 
 export type SubjectSlot = keyof typeof subject;
+
+// How much of its colour a past lesson's cell keeps over the canvas, with `inkSoft` on it at 4.5:1.
+export const pastLesson = 0.4;
 
 // Nunito for everything we draw (D47); native chrome keeps the system font. Native registers the font
 // under this name, and `Theme.fontFamily` maps it to the web font stack.
@@ -246,7 +287,14 @@ export const type = {
   callout: { size: 16, line: 22, weight: "400", ios: "callout" },
   subhead: { size: 15, line: 20, weight: "500", ios: "subheadline" },
   footnote: { size: 13, line: 18, weight: "600", ios: "footnote" },
-  // Week grid cells only: the subject, and the teacher and room under it.
+  // A lesson in the week's grid: its subject, its room under it, and the note of a change. The grid
+  // fits each word to its column (TextWidth.ts), down to 11.
+  lesson: { size: 14.5, line: 18, weight: "900", ios: "caption1" },
+  lessonRoom: { size: 13, line: 16, weight: "700", ios: "caption1" },
+  lessonNote: { size: 12.5, line: 16, weight: "800", ios: "caption1" },
+  // The day of the month over its column.
+  dayNumber: { size: 20, line: 24, weight: "900", ios: "title3" },
+  // The week's cells from 768 points on: the subject, and the teacher and room under it.
   caption: { size: 12, line: 16, weight: "700", ios: "caption1", maxScale: 1.3 },
   caption2: { size: 11, line: 14, weight: "600", ios: "caption2", maxScale: 1.3 },
   figure: { size: 34, line: 38, weight: "700", ios: "largeTitle" },
@@ -277,7 +325,15 @@ export const layout = {
 } as const;
 
 // Nested shapes subtract the padding: a card of 28 with padding 8 holds an inner shape of 20.
-export const radius = { cell: 10, field: 16, tile: 20, card: 28, panel: 36, pill: 999 } as const;
+export const radius = {
+  cell: 10,
+  lesson: 16,
+  field: 16,
+  tile: 20,
+  card: 28,
+  panel: 36,
+  pill: 999,
+} as const;
 
 // React Native 0.88 `boxShadow` strings, identical on iOS, Android and the web.
 const elevationLight = {

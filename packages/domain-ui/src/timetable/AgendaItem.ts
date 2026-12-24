@@ -93,9 +93,21 @@ const notes: Readonly<Record<Timetable.NoteKind, string>> = {
   Other: "Geändert",
 };
 
+const offs = { Cancelled: "Entfall", Released: "Freisetzung" };
+
+const shorts = new Map([
+  [notes.Added, "Zusatz"],
+  [notes.Substitution, "Vertr."],
+  [notes.Supervised, "Aufsicht"],
+  [offs.Released, "Frei"],
+]);
+
+/** A change's word for the narrow columns of a phone's week. */
+export const shortChange = (word: string) => shorts.get(word) ?? word;
+
 /** What a change is called on the lesson, as the note or beside the struck name. */
 export const changeText = Timetable.Change.$match({
-  Off: ({ kind }) => (kind === "Cancelled" ? "Entfall" : "Freisetzung"),
+  Off: ({ kind }) => offs[kind],
   Note: ({ kind, text }) => text ?? notes[kind],
 });
 

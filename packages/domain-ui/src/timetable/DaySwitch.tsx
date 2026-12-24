@@ -31,7 +31,7 @@ export function DaySwitch({ days, selected, onSelect }: DaySwitchProps) {
           <Press
             key={day.id}
             accessibilityRole="tab"
-            accessibilityLabel={`${day.long}, ${day.date}`}
+            accessibilityLabel={`${day.long}, ${String(day.date)}.`}
             aria-selected={chosen}
             onPress={() => onSelect(index)}
             style={({ pressed }) => [
@@ -59,7 +59,7 @@ export function DaySwitch({ days, selected, onSelect }: DaySwitchProps) {
               adjustsFontSizeToFit
               style={{ color: chosen ? color.onAccent : color.ink }}
             >
-              {day.date}
+              {`${String(day.date)}.`}
             </Text>
           </Press>
         );

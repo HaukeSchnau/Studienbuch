@@ -41,6 +41,10 @@ const over = (color: string, background: string) => {
   return `#${mix(r, 1)}${mix(g, 3)}${mix(b, 5)}`;
 };
 
+/** `#RRGGBB` at an opacity, as `over` reads it. */
+const faded = (hex: string, opacity: number) =>
+  `rgba(${[1, 3, 5].map((offset) => String(Number.parseInt(hex.slice(offset, offset + 2), 16))).join(", ")}, ${String(opacity)})`;
+
 // Body text needs 4.5:1. Text of at least 24 px, or 19 px bold, needs 3:1, and so does the edge
 // that shows where a control is (WCAG 1.4.11).
 const body = 4.5;
@@ -69,6 +73,7 @@ const pairs = (palette: Tokens.Palette, scheme: Tokens.Scheme) =>
     ["warning on warningTint", palette.warning, palette.warningTint, body],
     // A banner's way out, such as "Anmelden".
     ["action on warningTint", palette.action, palette.warningTint, body],
+    ["ink on sky", palette.ink, palette.sky, body],
     ["noteInk on note", palette.noteInk, palette.note, body],
     ["onHomework on homework", palette.onHomework, palette.homework, body],
     // A field fills with the canvas and sits on a card.
@@ -82,10 +87,19 @@ const pairs = (palette: Tokens.Palette, scheme: Tokens.Scheme) =>
     ["danger on surface", palette.danger, palette.surface, edge],
     ["danger on fieldFill", palette.danger, over(palette.fieldFill, palette.surface), edge],
     ...Object.entries(Tokens.subject).flatMap(([slot, colors]) => {
-      const [text, tint] =
-        scheme === "light" ? [colors.text, colors.tint] : [colors.textDark, colors.tintDark];
+      const [text, tint, onCell, cell] =
+        scheme === "light"
+          ? [colors.text, colors.tint, colors.onCell, colors.cell]
+          : [colors.textDark, colors.tintDark, colors.textDark, colors.tintDark];
 
       return [
+        [`onCell on the ${slot} cell`, onCell, cell, body],
+        [
+          `inkSoft on a past ${slot} cell`,
+          palette.inkSoft,
+          over(faded(cell, Tokens.pastLesson), palette.canvas),
+          body,
+        ],
         [`${slot} text on ${slot} tint`, text, tint, body],
         [`${slot} text on surface`, text, palette.surface, body],
       ] as const;
