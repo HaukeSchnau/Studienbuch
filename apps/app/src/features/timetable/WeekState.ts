@@ -23,7 +23,7 @@ export interface Grid {
   readonly stand: AgendaItem.Stand | undefined;
 }
 
-/** What the card under the hero shows. */
+/** What the card under the header shows. */
 export type Card = Data.TaggedEnum<{
   /** The device is still reading a week before the one it opens. */
   Reading: {};
@@ -39,10 +39,10 @@ export interface Screen {
   readonly week: { readonly previous: string; readonly next: string };
   /** The week opened by default: this one, or the next on Saturday and Sunday. */
   readonly current: boolean;
-  /** "16.–20. November" */
+  /** "16. bis 20. November" */
   readonly heading: string;
-  /** "KW 47", "A-Woche" */
-  readonly chips: ReadonlyArray<string>;
+  /** "KW 47, A-Woche" */
+  readonly name: string;
   readonly offline: DeviceStatus.Status["offline"];
   readonly card: Card;
 }
@@ -51,7 +51,7 @@ export interface Screen {
  * Meine Woche of the account for `requested`, an ISO week such as `2026-W48`, or the week it opens
  * by default for anything else. `None` until the device has read the notebook and the timetable
  * from the week it opens on, so the screen doesn't change as it appears. A week before that one
- * reads from its own Monday, and while it does, the hero stays and the card waits.
+ * reads from its own Monday, and while it does, the header stays and the card waits.
  */
 export const screen = Atom.family(
   ({ accountId, requested }: { readonly accountId: string; readonly requested: string }) =>
@@ -126,7 +126,7 @@ export const screen = Atom.family(
         },
         current: CivilTime.order(monday, opening) === 0,
         heading: WeekItem.heading(monday, days),
-        chips: WeekItem.chips(monday, Option.getOrUndefined(label)),
+        name: WeekItem.name(monday, Option.getOrUndefined(label)),
         offline,
         card,
       });

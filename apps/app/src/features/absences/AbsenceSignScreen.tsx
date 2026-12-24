@@ -13,17 +13,17 @@ import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
-import { Tokens } from "@stu/ui/Tokens";
 import * as Arr from "effect/Array";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams, useNavigation, usePreventRemove, useRouter } from "expo-router";
-import { useState, type ReactNode } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { useState } from "react";
+import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { FieldPage } from "../../ui/FieldPage.tsx";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
 import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
@@ -97,7 +97,7 @@ function AccountSign({
       <TopStatusBar style="auto" />
       {Option.match(Option.all({ page, signer }), {
         onNone: () => (
-          <Words>
+          <FieldPage>
             {Option.exists(status, (current) => current.locked) ? (
               <Notice {...locked("Deine Fehlzeiten")} />
             ) : null}
@@ -115,7 +115,7 @@ function AccountSign({
               label="Schließen"
               onPress={() => Navigate.back(router, AbsencesRoutes.signatures(id))}
             />
-          </Words>
+          </FieldPage>
         ),
         // Another device can replace the parent's signature while a teacher draws. The key then
         // empties the field, so nobody's drawing counts under a signature it wasn't given for.
@@ -141,19 +141,6 @@ export function useOwnSave() {
   const [saves, setSaves] = useState(false);
 
   return { saves, setSaves };
-}
-
-/**
- * The page's words, which scroll at large text. The field stays outside: Android's scroll view
- * takes a fast stroke that starts in it before JavaScript can keep it.
- */
-function Words({ children }: { readonly children: ReactNode }) {
-  return (
-    // oxlint-disable-next-line studienbuch/require-registered-list-scroll -- the page has no header or tab bar to scroll under.
-    <ScrollView style={styles.text} contentContainerStyle={styles.about}>
-      {children}
-    </ScrollView>
-  );
 }
 
 function Signing({
@@ -225,7 +212,21 @@ function Signing({
 
   return (
     <>
-      <Words>
+      <FieldPage
+        field={
+          <SignatureForm
+            drawing={drawing}
+            problem={Option.getOrUndefined(problem)}
+            onSave={(strokes) => {
+              if (running()) return;
+
+              onSaving(true);
+              void save(strokes);
+            }}
+            onBack={back}
+          />
+        }
+      >
         <View>
           <Text variant="title2" accessibilityRole="header" style={{ color: color.accent }}>
             {SignatureText.of(whose)}
@@ -237,20 +238,7 @@ function Signing({
         <Card padded>
           <AbsenceFacts absence={line} today={today} />
         </Card>
-      </Words>
-      <View style={styles.form}>
-        <SignatureForm
-          drawing={drawing}
-          problem={Option.getOrUndefined(problem)}
-          onSave={(strokes) => {
-            if (running()) return;
-
-            onSaving(true);
-            void save(strokes);
-          }}
-          onBack={back}
-        />
-      </View>
+      </FieldPage>
       {confirm.dialog}
     </>
   );
@@ -264,12 +252,4 @@ const discardQuestion: Question = {
 
 const styles = StyleSheet.create({
   page: { flex: 1, alignItems: "center" },
-  text: { flexGrow: 0, flexShrink: 1, width: "100%", maxWidth: Tokens.layout.contentMaxWidth },
-  about: { padding: Tokens.layout.gutter, gap: Tokens.space.lg },
-  form: {
-    width: "100%",
-    maxWidth: Tokens.layout.contentMaxWidth,
-    paddingHorizontal: Tokens.layout.gutter,
-    paddingBottom: Tokens.space.lg,
-  },
 });

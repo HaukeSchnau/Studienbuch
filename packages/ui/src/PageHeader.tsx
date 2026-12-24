@@ -1,0 +1,156 @@
+import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
+
+import { LinePill, type LinePillProps, linePillWidth } from "./LinePill.tsx";
+import { Text } from "./Text.tsx";
+import { TextWidth } from "./TextWidth.ts";
+import { Theme } from "./Theme.ts";
+import { Tokens } from "./Tokens.ts";
+
+export interface PageHeaderProps {
+  readonly title: string;
+  /**
+   * The title names Meine Woche's dates: smaller, on one line in `room` points where the text is
+   * `fontScale` times its size, with a quieter line under it. The grid below reaches a little past the
+   * margin, because its columns need the room.
+   */
+  readonly dates?: { readonly room: number; readonly fontScale?: number } | undefined;
+  /** The content takes the rest of the parent's height, from one edge of the screen to the other. */
+  readonly fill?: boolean | undefined;
+  readonly subtitle?: string | undefined;
+  /**
+   * A button behind the subtitle, such as "Heute" behind the week's name. The subtitle leaves its room
+   * free while it isn't `shown` too, so nothing moves when it comes.
+   */
+  readonly action?: HeaderAction | undefined;
+  /** Under the subtitle, such as the sync status. */
+  readonly status?: ReactNode;
+  /** At the right of the title, such as a subject's sticker or the week's arrows. */
+  readonly aside?: ReactNode;
+  /** At the left of the title, such as the student's initials on Profil. */
+  readonly leading?: ReactNode;
+  /** Our own way back above the title. iOS has its native header for it. */
+  readonly back?: ReactNode;
+  /** The space above it all: the status bar and the native toolbar row. */
+  readonly top: number;
+  /** The content column's widest, `Tokens.layout.contentMaxWidth` unless a screen needs more. */
+  readonly maxWidth?: number | undefined;
+  readonly children?: ReactNode;
+}
+
+export interface HeaderAction extends LinePillProps {
+  readonly shown: boolean;
+}
+
+/**
+ * The header of every screen but the Übersicht, whose wave is `Hero`: the title on the canvas, and
+ * the screen's content below it on the same margin.
+ */
+export function PageHeader({
+  title,
+  dates,
+  fill = false,
+  subtitle,
+  action,
+  status,
+  aside,
+  leading,
+  back,
+  top,
+  maxWidth = Tokens.layout.contentMaxWidth,
+  children,
+}: PageHeaderProps) {
+  const { color } = Theme.useTheme();
+
+  const besideAction =
+    dates === undefined || action === undefined || subtitle === undefined
+      ? undefined
+      : besideSize(subtitle, action.label, dates);
+
+  return (
+    <View style={[styles.column, fill ? styles.grow : null, { maxWidth, paddingTop: top }]}>
+      {back === undefined ? null : <View style={styles.back}>{back}</View>}
+      <View style={[styles.heading, dates === undefined ? null : styles.close]}>
+        {leading}
+        <View style={styles.text}>
+          <Text
+            variant={dates === undefined ? "screen" : "dates"}
+            accessibilityRole="header"
+            style={dates === undefined ? null : { fontSize: datesSize(title, dates) }}
+          >
+            {title}
+          </Text>
+          {subtitle === undefined ? null : (
+            <View style={[styles.line, besideAction === undefined ? styles.wrap : null]}>
+              <Text
+                variant={dates === undefined ? "headline" : "subhead"}
+                weight="bold"
+                style={[
+                  { color: color.inkSoft },
+                  besideAction === undefined ? null : { fontSize: besideAction },
+                ]}
+              >
+                {subtitle}
+              </Text>
+              {action?.shown === true ? (
+                <View style={besideAction === undefined ? null : styles.inLine}>
+                  <LinePill label={action.label} onPress={action.onPress} />
+                </View>
+              ) : null}
+            </View>
+          )}
+          {status}
+        </View>
+        {aside}
+      </View>
+      <View
+        style={[
+          styles.content,
+          fill ? [styles.grow, styles.full] : dates === undefined ? null : styles.grid,
+        ]}
+      >
+        {children}
+      </View>
+    </View>
+  );
+}
+
+type Dates = NonNullable<PageHeaderProps["dates"]>;
+
+const datesSize = (title: string, { room, fontScale = 1 }: Dates) => {
+  const frame = { size: Tokens.type.dates.size, room: room / fontScale };
+  const { size } = TextWidth.fit({ texts: [title] }, "900", frame);
+
+  // At large text sizes, two lines keep the dates larger than the week's name under them.
+  return size < Tokens.type.footnote.size
+    ? TextWidth.wrap(title, "900", { ...frame, most: 2 }).size
+    : size;
+};
+
+// The size at which the week's name shares its line with the button. `undefined` where even the
+// smallest doesn't, as at large text sizes: it keeps its size, and the button wraps under it.
+const besideSize = (name: string, action: string, { room, fontScale = 1 }: Dates) => {
+  const left = room - linePillWidth(action, fontScale) - Tokens.space.sm;
+
+  return TextWidth.fitting([name], "700", {
+    size: Tokens.type.subhead.size,
+    room: left / fontScale,
+  })?.size;
+};
+
+const styles = StyleSheet.create({
+  column: { width: "100%", alignSelf: "center", paddingHorizontal: Tokens.layout.margin },
+  back: { flexDirection: "row", marginBottom: Tokens.space.sm },
+  heading: { flexDirection: "row", alignItems: "center", gap: Tokens.space.lg },
+  close: { gap: Tokens.space.xs },
+  text: { flex: 1 },
+  line: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm },
+  // Not beside `inLine`: React Native ignores its margins as it centres a row that may wrap.
+  wrap: { flexWrap: "wrap" },
+  // The button's 44 points don't make the line higher.
+  inLine: { marginTop: -Tokens.space.lg - Tokens.space.xs, marginBottom: -Tokens.space.xs },
+  content: { marginTop: Tokens.space.lg, gap: Tokens.space.lg },
+  grid: { marginHorizontal: Tokens.layout.gutter - Tokens.layout.margin },
+  grow: { flexGrow: 1 },
+  full: { marginTop: Tokens.space.xs, marginHorizontal: -Tokens.layout.margin },
+});

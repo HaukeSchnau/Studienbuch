@@ -49,7 +49,6 @@ function AccountSignatures({ accountId, id }: { readonly accountId: string; read
   return (
     <HeroScreen
       title="Unterschriften"
-      underline
       status={<OfflineChip offline={offline} />}
       back={AbsencesRoutes.list}
     >
