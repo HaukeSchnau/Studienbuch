@@ -22,7 +22,7 @@ import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import type { NotebookSchool } from "../device-status/NotebookSchool.ts";
 import { KeysState } from "../keys/KeysState.ts";
-import { DayList, DayOverview, useDayHeading, useWidePage } from "./DayOverview.tsx";
+import { DayListOverview, DayOverview, useDayHeading, useWidePage } from "./DayOverview.tsx";
 import { OverviewState } from "./OverviewState.ts";
 import { ProfileButton } from "./ProfileButton.tsx";
 
@@ -33,7 +33,7 @@ import { ProfileButton } from "./ProfileButton.tsx";
  */
 export function OverviewScreen() {
   return Option.match(KeysState.useAccountId(), {
-    onNone: () => <HeroScreen wave title="Moin!" subtitle="Schön, dass du da bist." />,
+    onNone: () => <HeroScreen title="Moin!" subtitle="Schön, dass du da bist." />,
     onSome: (accountId) => <AccountOverview accountId={accountId} />,
   });
 }
@@ -74,14 +74,15 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
     <Banner notice={Option.getOrUndefined(notice)}>
       <FirstScreen.Shown />
       <HeroScreen
-        wave
         title={Option.match(name, { onNone: () => "Moin!", onSome: (first) => `Moin, ${first}!` })}
         subtitle={heading}
         columns={wide}
         day={listed ? undefined : <DayOverview accountId={accountId} />}
         status={<OfflineChip offline={offline} />}
         refresh={refresh}
-        aside={<ProfileButton name={name} onPress={() => router.navigate("/profil")} />}
+        aside={
+          <ProfileButton name={name} onCanvas={listed} onPress={() => router.navigate("/profil")} />
+        }
         footer={{
           color: color.panelFold,
           children: (
@@ -100,7 +101,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
         }}
       >
         <Arrive delay={110} style={styles.band}>
-          {listed ? <DayList accountId={accountId} /> : null}
+          {listed ? <DayListOverview accountId={accountId} /> : null}
           {Option.match(reading, {
             onNone: () => null,
             onSome: (reading) => (

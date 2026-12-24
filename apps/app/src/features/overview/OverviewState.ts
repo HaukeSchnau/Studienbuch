@@ -121,10 +121,17 @@ export const agenda = Atom.family((accountId: string) =>
   }),
 );
 
-/** The list's heading, which changes with the day and not with the minute. */
+/**
+ * The list's heading when it shows another day than today, "Das steht morgen an:". Today's list needs
+ * none. It changes with the day and not with the minute.
+ */
 export const heading = Atom.family((accountId: string) =>
   Atom.make((get) =>
-    Option.getOrUndefined(Option.map(get(agenda(accountId)), (shown) => shown.heading)),
+    Option.match(get(agenda(accountId)), {
+      onNone: () => undefined,
+      onSome: ({ heading: named, day }) =>
+        day.stops.length > 0 && day.other === undefined ? undefined : named,
+    }),
   ),
 );
 

@@ -1,5 +1,4 @@
 import { Press } from "@stu/ui/Press";
-import { Hero } from "@stu/ui/Hero";
 import { Icon } from "@stu/ui/Icon";
 import { type HeaderAction, PageHeader } from "@stu/ui/PageHeader";
 import { Pill } from "@stu/ui/Pill";
@@ -27,11 +26,9 @@ import { TopStatusBar } from "./TopStatusBar.tsx";
 export interface HeroScreenProps {
   readonly title: string;
   /**
-   * The green hero with the wave, and the hand-drawn line under the title. Only the Übersicht has
-   * it; every other screen's title stands on the canvas.
+   * The day on the green hero's wave, in place of the subtitle. Only the Übersicht has it; every other
+   * screen's title stands on the canvas.
    */
-  readonly wave?: boolean;
-  /** The day on the wave, in place of the subtitle and the plain wave. */
   readonly day?: ReactNode;
   /**
    * On a tablet and a wide page: the footer and the children side by side under the day, each as tall
@@ -81,7 +78,6 @@ export interface HeroScreenProps {
  */
 export function HeroScreen({
   title,
-  wave = false,
   day,
   columns = false,
   dates = false,
@@ -98,6 +94,7 @@ export function HeroScreen({
   children,
 }: HeroScreenProps) {
   const { color } = Theme.useTheme();
+  const wave = day !== undefined;
   const router = useRouter();
   const navigation = useNavigation();
   const route = useRoute();
@@ -168,7 +165,7 @@ export function HeroScreen({
           )
         }
       >
-        {day !== undefined ? (
+        {wave ? (
           <WaveHero
             title={title}
             wide={columns}
@@ -180,18 +177,6 @@ export function HeroScreen({
           >
             {columns ? null : children}
           </WaveHero>
-        ) : wave ? (
-          <Hero
-            title={title}
-            underline
-            subtitle={subtitle}
-            status={status}
-            aside={aside}
-            top={top}
-            onColourEnd={cover.onHeroEnd}
-          >
-            {children}
-          </Hero>
         ) : (
           <PageHeader
             title={title}

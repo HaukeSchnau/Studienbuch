@@ -54,9 +54,12 @@ const unknown = 900;
 // The font moves some letters apart, as in "rt", which makes a word up to a hundredth wider.
 const kerning = 1.01;
 
-/** The width of `text` at a font size of 1. A non-breaking space is as wide as any other. */
+/**
+ * The width of `text` at a font size of 1. A non-breaking space is as wide as any other, and a word
+ * joiner takes no room.
+ */
 export const width = (text: string, weight: Weight) =>
-  Array.from(text.replaceAll("\u00A0", " ")).reduce(
+  Array.from(text.replaceAll("\u00A0", " ").replaceAll("\u2060", "")).reduce(
     (sum, glyph) => sum + (advances[weight][glyphs.indexOf(glyph)] ?? unknown),
     0,
   ) *

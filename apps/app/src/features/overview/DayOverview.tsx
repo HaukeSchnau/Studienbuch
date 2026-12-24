@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AgendaCard } from "@stu/domain-ui/timetable/AgendaCard";
+import { DayList } from "@stu/domain-ui/timetable/DayList";
 import { DayWave } from "@stu/domain-ui/timetable/DayWave";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
@@ -32,14 +32,14 @@ export function DayOverview({ accountId }: { readonly accountId: string }) {
   });
 }
 
-/** The same day as a list on a card, at large text sizes. */
-export function DayList({ accountId }: { readonly accountId: string }) {
+/** The same day as a list, at large text sizes. */
+export function DayListOverview({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
   const agenda = useAtomValue(OverviewState.agenda(accountId));
   const { card, stand } = Option.getOrUndefined(agenda) ?? {};
 
   return card === undefined ? null : (
-    <AgendaCard
+    <DayList
       items={card.items}
       notice={card.notice}
       stand={stand}
@@ -58,5 +58,5 @@ export const useWidePage = () => {
   return width >= Tokens.layout.wideBreakpoint * Math.max(1, fontScale);
 };
 
-/** The list's heading in the hero, "Das steht heute an:". */
+/** Whose day the list shows when it isn't today's: "Das steht morgen an:". */
 export const useDayHeading = (accountId: string) => useAtomValue(OverviewState.heading(accountId));

@@ -42,6 +42,8 @@ const light = {
   waveAhead: "#A9CBFA",
   // The hand-drawn underline under a greeting on the hero.
   heroUnderline: "#CFE3FF",
+  // Under the choices of a switch, such as the week's day buttons.
+  track: "#DDE9DB",
   // The homework panel. White text on it reads 4.7:1, so "Alle" can be small.
   panel: "#3674C7",
   panelCard: "#203755",
@@ -108,6 +110,7 @@ const dark = {
   heroEdge: "#5B9AED",
   waveAhead: "#3F6187",
   heroUnderline: "#A9CBFA",
+  track: "#1C2C23",
   panel: "#1B3A63",
   panelCard: "#0E1B2D",
   panelTitle: "#65C55B",

@@ -174,8 +174,11 @@ export const week = (
 export const heading = (monday: CivilTime.PlainDate, days: number): string =>
   DateText.span(monday, CivilTime.addDays(monday, days - 1));
 
-/** "A" as "A-Woche"; a longer label as the school writes it. */
-const labelled = (label: string) => (label.length <= 2 ? `${label}-Woche` : label);
+/**
+ * "A" as "A-Woche"; a longer label as the school writes it. A word joiner keeps its line from breaking
+ * after the hyphen, because Nunito has no non-breaking one.
+ */
+const labelled = (label: string) => (label.length <= 2 ? `${label}-\u2060Woche` : label);
 
 /** "KW 47, A-Woche": the week's number, and the school's label for it. */
 export const name = (monday: CivilTime.PlainDate, label: string | undefined): string =>
@@ -186,6 +189,8 @@ export const name = (monday: CivilTime.PlainDate, label: string | undefined): st
 
 /** A day of the week as the day list shows it at large text sizes: the Übersicht's card. */
 export interface DayList {
+  /** "16. Dezember" */
+  readonly date: string;
   readonly items: ReadonlyArray<AgendaItem.Item>;
   readonly notice?: AgendaItem.Notice;
 }
@@ -200,13 +205,16 @@ export const day = (
 ): DayList => {
   const column = shown.columns[index];
 
-  if (column === undefined) return { items: [] };
+  if (column === undefined) return { date: "", items: [] };
+
+  const date = `${String(column.date.day)}. ${DateText.month(column.date)}`;
 
   return Timetable.Column.$match(column, {
     Open: ({ lessons }) =>
       lessons.length === 0
-        ? { items: [], notice: { lines: ["Kein Unterricht."] } }
+        ? { date, items: [], notice: { lines: ["Kein Unterricht."] } }
         : {
+            date,
             items: AgendaItem.items(
               Timetable.day(
                 lessons.map(({ lesson }) => lesson),
@@ -218,14 +226,17 @@ export const day = (
             ),
           },
     Closed: ({ name, until }) => ({
+      date,
       items: [],
       notice: { title: name, lines: [`bis ${DateText.medium(until)}`] },
     }),
-    Unpublished: ({ date }) => ({
+    Unpublished: () => ({
+      date,
       items: [],
-      notice: AgendaItem.unpublished(DateText.weekday(date)),
+      notice: AgendaItem.unpublished(DateText.weekday(column.date)),
     }),
     Expired: () => ({
+      date,
       items: [],
       notice: { lines: ["Ältere Stunden hebt Studienbuch nicht auf."] },
     }),

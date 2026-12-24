@@ -10,8 +10,7 @@ The Übersicht's day shows an empty lesson slot between two lessons as a free pe
 "Frei", which opens nothing. A slot is a time at which the week's published lessons start, so a break
 such as lunch, which starts no lesson, shows none. A finished lesson is quieter than the ones ahead, but
 it still opens its lesson sheet, because the sheet holds the course's homework, which the student may
-want after the lesson. In the list at large text sizes the free period reads "Freistunde", and a finished
-lesson carries a tick in place of the arrow.
+want after the lesson. In the list at large text sizes the free period reads "Freistunde".
 
 ## Example
 
@@ -38,7 +37,7 @@ Side effects: Navigation state only
 ## Sources
 
 - `packages/domain-ui/src/timetable/DayWave.tsx`
-- `packages/domain-ui/src/timetable/AgendaCard.tsx`
+- `packages/domain-ui/src/timetable/DayList.tsx`
 - `packages/domain-ui/src/timetable/Spoken.ts`
 - `flutter:Stubu-legacy-flutter/apps/flutter/lib/features/agenda/agenda.dart:49`
 - `flutter:Stubu-legacy-flutter/apps/flutter/lib/features/agenda/agenda_entry_view.dart:88`, where

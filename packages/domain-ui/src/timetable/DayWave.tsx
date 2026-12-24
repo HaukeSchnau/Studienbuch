@@ -48,6 +48,7 @@ export interface DayWaveProps {
 export function DayWave({ day, stand, wide = false, onOpen, onTake, onLesson }: DayWaveProps) {
   const { shown, part, reached, width, onLayout, take, enter } = useShown(day, onLesson);
   const { fontScale } = useWindowDimensions();
+  const { color } = Theme.useTheme();
   const margin = wide ? Tokens.layout.wideMargin : Tokens.layout.margin;
   const inner = width - 2 * margin;
   const slot = inner / day.stops.length;
@@ -137,7 +138,11 @@ export function DayWave({ day, stand, wide = false, onOpen, onTake, onLesson }: 
           />
         ))}
       </Trail>
-      {stand === undefined ? null : <StandLine stand={stand} />}
+      {stand === undefined ? null : (
+        <View style={{ paddingHorizontal: margin, backgroundColor: color.canvas }}>
+          <StandLine stand={stand} />
+        </View>
+      )}
     </View>
   );
 }

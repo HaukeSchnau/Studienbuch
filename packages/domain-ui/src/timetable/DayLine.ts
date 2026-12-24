@@ -90,7 +90,7 @@ const midnight = 24 * 60 * minute;
 
 export const clock = AgendaItem.clock;
 
-const roomName = AgendaItem.roomName;
+export const roomName = AgendaItem.roomName;
 
 /** A teacher or a room in a line of words, with the one it replaced struck before it. */
 const pieces = (named: AgendaItem.Named | undefined, write = (name: string) => name) =>
