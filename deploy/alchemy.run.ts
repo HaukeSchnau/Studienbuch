@@ -81,7 +81,7 @@ const changedPaths = Effect.fn(
 /**
  * Skips a new preview whose pull request changes nothing it deploys, or while six others run
  * (ADR 0033). A running preview always redeploys, so it never shows what its pull request reverted.
- * srv-2's grant caps Studienbuch's services as well, but its refusal can't say which previews take
+ * srv-2's grant caps the previews as well, but its refusal can't say which previews take
  * the room. A destroyed stage leaves no state.
  */
 const previewOrSkip = Effect.fn(function* (stage: string) {
