@@ -5,6 +5,7 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import * as Option from "effect/Option";
+import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { GateShell } from "../../ui/AuthShell.tsx";
@@ -20,6 +21,7 @@ import { Deletion } from "./Deletion.ts";
  */
 export function SchoolEndedScreen({ accountId }: { readonly accountId: string }) {
   const { color } = Theme.useTheme();
+  const router = useRouter();
   const focus = useFocusOnMount();
   const press = EntriesState.usePress(accountId);
   const [leaving, leave] = useAtom(AccountState.leaveSchool);
@@ -63,7 +65,12 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
             label="Weiter"
             block
             busy={leaving.waiting}
-            onPress={() => leave(accountId)}
+            onPress={() => {
+              // As this step took the routes away, the router left the browser an address none of them
+              // has. A tab reloaded since would go on to "Seite nicht gefunden".
+              router.replace("/");
+              leave(accountId);
+            }}
           />
         </View>
       </View>
