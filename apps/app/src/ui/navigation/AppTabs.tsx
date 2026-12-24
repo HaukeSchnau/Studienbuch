@@ -1,12 +1,18 @@
 import { Tokens } from "@stu/ui/Tokens";
 import { NativeTabs } from "expo-router/native-tabs";
+import type { FC, ReactNode } from "react";
 import { useColorScheme } from "react-native";
+
+export interface AppTabsProps {
+  /** Who is signed in, at the foot of the wide web page's rail. The bars leave it out. */
+  readonly student: ReactNode;
+}
 
 /**
  * iOS's own tab bar, in Liquid Glass. Brand colour marks the selected tab only. Android and the web
  * have ours (BarTabs.tsx).
  */
-export function AppTabs() {
+export const AppTabs: FC<AppTabsProps> = () => {
   const scheme = useColorScheme() === "dark" ? "dark" : "light";
 
   return (
@@ -29,4 +35,4 @@ export function AppTabs() {
       </NativeTabs.Trigger>
     </NativeTabs>
   );
-}
+};

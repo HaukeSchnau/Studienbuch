@@ -1,6 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Card } from "@stu/ui/Card";
-import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -26,6 +25,7 @@ import { KeysState } from "../keys/KeysState.ts";
 import { keyReasonOf } from "../keys/KeysUi.tsx";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
+import { Avatar } from "./Avatar.tsx";
 import { Feedback } from "./Feedback.ts";
 import { Profile } from "./Profile.ts";
 
@@ -61,7 +61,7 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
     <HeroScreen
       title={Option.getOrElse(facts.name, () => "Profil")}
       subtitle={Option.getOrUndefined(Profile.placement(facts))}
-      leading={<Avatar name={facts.name} />}
+      leading={<Avatar name={facts.name} size="large" />}
     >
       <FactsCard facts={facts} />
       {Option.isSome(facts.name) ? (
@@ -101,24 +101,6 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
         <DeleteAccountButton />
       </View>
     </HeroScreen>
-  );
-}
-
-/** The initials in a blue circle, as legacy's profile had them, or a person without a name. */
-function Avatar({ name }: { readonly name: Option.Option<string> }) {
-  const { subject } = Theme.useTheme();
-
-  return (
-    <View aria-hidden style={[styles.avatar, { backgroundColor: subject.blue.fill }]}>
-      {Option.match(name, {
-        onNone: () => <Icon name="person" color="#FFFFFF" size={30} />,
-        onSome: (found) => (
-          <Text variant="title2" maxFontSizeMultiplier={1} style={styles.initials}>
-            {Profile.initials(found)}
-          </Text>
-        ),
-      })}
-    </View>
   );
 }
 
@@ -278,15 +260,6 @@ function keyRow(
 
 const styles = StyleSheet.create({
   blank: { flex: 1 },
-  avatar: {
-    width: 64,
-    height: 64,
-    borderRadius: Tokens.radius.pill,
-    alignItems: "center",
-    justifyContent: "center",
-    boxShadow: "0 6px 14px rgba(0, 40, 0, 0.25)",
-  },
-  initials: { color: "#FFFFFF" },
   facts: {
     flexDirection: "row",
     flexWrap: "wrap",

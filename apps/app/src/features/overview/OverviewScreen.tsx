@@ -12,6 +12,7 @@ import { StyleSheet, View } from "react-native";
 import { Banner } from "../../ui/Banner.tsx";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
+import { useArrangement } from "../../ui/navigation/useArrangement.ts";
 import { AbsenceOverview } from "../absences/AbsenceOverview.tsx";
 import { HomeworkOverview } from "../homework/HomeworkOverview.tsx";
 import { HomeworkRefusals } from "../homework/HomeworkRefusals.tsx";
@@ -51,6 +52,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
   const overview = useAtomValue(OverviewState.overview(accountId));
   const listed = useLargeText();
   const wide = useWidePage() && !listed;
+  const railed = useArrangement() !== "bar";
   const heading = useDayHeading(accountId);
   const snows = useSnow(accountId);
 
@@ -73,6 +75,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
         title={Option.match(name, { onNone: () => "Moin!", onSome: (first) => `Moin, ${first}!` })}
         subtitle={heading}
         columns={wide}
+        unseen={railed}
         sky={snows ? <DaySnow /> : undefined}
         day={listed ? undefined : <DayOverview accountId={accountId} />}
         status={<OfflineChip offline={offline} onWave={!listed} />}

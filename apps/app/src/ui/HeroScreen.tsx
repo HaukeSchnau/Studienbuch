@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { HeaderBack } from "./navigation/HeaderBack.tsx";
 import { Navigate } from "./navigation/Navigate.ts";
+import { useTabScroll } from "./navigation/useTabScroll.ts";
 import { PageBar, type PageBarProps } from "./PageBar.tsx";
 import { TopStatusBar } from "./TopStatusBar.tsx";
 
@@ -37,6 +38,11 @@ export interface HeroScreenProps {
    * as its content.
    */
   readonly columns?: boolean;
+  /**
+   * With a day beside the rail, which shows the name and leads to Profil: the title is only for
+   * screen readers, and `aside` stays out.
+   */
+  readonly unseen?: boolean;
   /** The title names dates, as Meine Woche's: smaller, on one line with `aside`. */
   readonly dates?: boolean;
   /**
@@ -88,6 +94,7 @@ export function HeroScreen({
   day,
   sky,
   columns = false,
+  unseen = false,
   dates = false,
   fill = false,
   subtitle,
@@ -107,6 +114,7 @@ export function HeroScreen({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const cover = useHeroCover(insets.top);
+  const scroll = useTabScroll();
   const overCanvas = !wave || cover.overCanvas;
   const window = useWindowDimensions();
   // A banner above the tabs makes the screen lower than the window.
@@ -125,6 +133,7 @@ export function HeroScreen({
         <View style={[styles.underscroll, { backgroundColor: footer.color }]} />
       )}
       <ScrollView
+        ref={scroll}
         style={styles.screen}
         onLayout={fill ? frame.onLayout : undefined}
         contentContainerStyle={[
@@ -156,10 +165,11 @@ export function HeroScreen({
         {wave ? (
           <WaveHero
             title={title}
+            unseen={unseen}
             wide={columns}
             status={status}
             aside={aside}
-            top={top}
+            top={unseen ? top + Tokens.space.lg : top}
             onColourEnd={cover.onHeroEnd}
             wave={day}
             sky={sky}
