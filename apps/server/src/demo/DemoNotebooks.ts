@@ -228,7 +228,7 @@ interface Missed {
   readonly weekday: number;
   readonly length?: number;
   readonly reason: string;
-  /** Excused: a parent signed two days after it, and the teacher the day after that. */
+  /** Excused: a parent signed two days after it, and each course's teacher the day after that. */
   readonly signed?: true;
   /** Sorted by course, as `absence.record` keeps them. */
   readonly courses: Arr.NonEmptyReadonlyArray<{
@@ -237,13 +237,15 @@ interface Missed {
   }>;
 }
 
-/** Two invented scrawls, which spell nobody's name. */
+/** Invented scrawls, which spell nobody's name. */
 const scrawls = {
   parent:
     "M250 60l23 1 5 5 -15 17 -61 55 -18 29 -4 18 2 17 13 20 19 14 22 9 -5 0M130 150l48 -28 25 -10 36 -7 24 1 24 6 25 10 48 28M300 240l-3 -1 -3 -9 11 -36 21 -26 16 -10 8 -1 14 3 10 12 6 17 1 17 -5 21 -14 12 -11 -5 2 -8 7 -5 19 -7 32 -6 19 1 7 5 1 7 -11 14 -7 2 -6 -4 4 -25 18 -27 16 -14 17 -8 21 4 9 12 2 8 1 17 -3 16 -10 16 -8 4 -8 -4 -2 -6 3 -6 8 -5 17 -3 47 6 9 6 -6 8 -16 0 0 -12 6 -12 27 -25 26 -10 20 5 9 17 -1 14 -8 17 -8 6 -7 0 -5 -7 4 -12 8 -6 12 -3 21 1 25 9 12 10 -5 6 -16 0 -3 -4 2 -6 28 -19 33 -9 18 4 7 12 -4 14 -14 8M720 226l34 -30 21 -4 27 14 48 46",
-  teacher:
+  teachers: [
     "M315 106l-14 -16 -16 -12 -19 -8 -20 -2 -19 3 -18 8 -22 20 -11 18 -6 19 0 41 6 19 10 17 21 18 17 8 26 2 24 -8 26 -24 8 -16 5 -36 -10 -34 -16 -19 -28 -14M330 225l-6 -8 9 -31 17 -28 22 -19 20 -4 12 6 16 26 4 15 0 24 -6 11 -13 6 -11 -3 -1 -10 24 -32 36 -32 36 -17 18 5 5 12 -1 17 -17 43 -14 13 -10 1 -4 -9 6 -16 17 -8 25 1 50 10 3 4 -1 5 -11 10 -14 1 -2 -7 1 -11 12 -23 28 -32 16 -10 16 -5 13 3 11 9 8 20 1 16 -2 14 -7 16 -14 9 -14 -3 1 -8 16 -12 39 -19 26 -8 19 0 7 5 1 14 -11 20 -16 9M250 275l109 -14 137 -8 165 8 109 14",
-};
+    "M210 70l16 21 4 13 -1 7 -7 14 -28 35 -4 13 7 21 28 35 5 13 0 7 -12 21M260 235l-3 -1 -3 -11 10 -27 15 -17 17 -9 17 3 15 20 1 18 -4 14 -12 9 -7 -3 0 -10 8 -6 13 -3 16 0 23 5 9 5 2 5 -4 4 -8 2 -8 -4 1 -8 8 -10 24 -14 19 -5 15 3 8 8 -2 18 -12 11 -7 -3 -1 -5 6 -20 21 -17 17 -3 15 5 13 17 -1 17 -6 6 -8 1 -6 -3 0 -4 18 -7 46 3 8 5 -3 4 -14 1 -4 -4 1 -4 20 -16 27 -7 15 1 12 11 1 5 -4 8 -12 5 -6 -7 3 -10 10 -8 15 -5 24 2 17 11 3 11 -9 5 -8 0 -5 -4 23 -5 39 1 11 3 -1 3 -14 1 -5 -5 10 -8 31 -7 28 4 5 6 -2 5 -11 4M180 95l33 13 33 5 33 -5 78 -29 33 -1",
+  ],
+} as const;
 
 /**
  * Invented absences on the persona's lessons of the demo timetable's weekdays, dropped when they
@@ -541,12 +543,29 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
             strokes: scrawls.parent,
             signedOn: yield* encodeDate(CivilTime.addDays(last, 2)),
           };
-          fields.teacherSignature = {
-            id: yield* entryId(notebook, `${place}-teacher`),
-            strokes: scrawls.teacher,
-            signedOn: yield* encodeDate(CivilTime.addDays(last, 3)),
-            follows: parent,
-          };
+
+          const signedOn = yield* encodeDate(CivilTime.addDays(last, 3));
+
+          const teachers = yield* Effect.forEach(
+            absence.courses,
+            ({ courseId }, at) =>
+              Effect.map(
+                entryId(notebook, `${place}-${courseId}`),
+                (id) =>
+                  [
+                    courseId,
+                    {
+                      id,
+                      strokes: scrawls.teachers[at % 2 === 0 ? 0 : 1],
+                      signedOn,
+                      follows: parent,
+                    },
+                  ] as const,
+              ),
+            { concurrency: 1 },
+          );
+
+          fields.teacherSignatures = Object.fromEntries(teachers);
         }
 
         return {

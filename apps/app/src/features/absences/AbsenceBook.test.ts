@@ -53,11 +53,14 @@ describe("AbsenceBook.terms", () => {
       ],
       courses: new Map(),
       ofAge: false,
+      codes: new Map(),
       absences: [
         {
           ...absence("a", "2026-1", "2026-09-07", "2026-09-07", ["2026-09-07", "2026-09-07"]),
           parentSignature: signature(1),
-          teacherSignature: { ...signature(2), follows: signature(1).id },
+          teacherSignatures: {
+            [Course.Id.make("ma-1")]: { ...signature(2), follows: signature(1).id },
+          },
         },
         absence("b", "2026-1", "2026-11-16", "2026-11-20", [
           "2026-11-16",
@@ -96,6 +99,7 @@ describe("AbsenceBook.terms", () => {
       ],
       courses: new Map(),
       ofAge: false,
+      codes: new Map(),
       absences: [absence("a", "2025-2", "2026-03-02", "2026-03-02", ["2026-03-02"])],
     });
 
@@ -103,4 +107,38 @@ describe("AbsenceBook.terms", () => {
       { id: "2025-2", courseIds: [] },
     ]);
   });
+});
+
+it("names the teachers by course after the parent, with the code of two that share a subject", () => {
+  const missed = (id: string) => ({
+    courseId: Course.Id.make(id),
+    lessons: [date("2026-09-07")] as const,
+  });
+
+  const { signers } = AbsenceBook.line(
+    {
+      ...absence("a", "2026-1", "2026-09-07", "2026-09-07", ["2026-09-07"]),
+      courses: [missed("sp"), missed("de-2"), missed("de-1")],
+    },
+    {
+      ofAge: false,
+      courses: new Map([
+        ["de-1", "Deutsch"],
+        ["de-2", "Deutsch"],
+        ["sp", "Sport"],
+      ]),
+      codes: new Map([
+        ["de-1", "DE-1"],
+        ["de-2", "DE-2"],
+        ["sp", "SP-1"],
+      ]),
+    },
+  );
+
+  expect(signers.map(({ whose }) => whose)).toEqual([
+    "parent",
+    { course: "Deutsch (DE-1)" },
+    { course: "Deutsch (DE-2)" },
+    { course: "Sport" },
+  ]);
 });

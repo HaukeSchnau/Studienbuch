@@ -1,23 +1,20 @@
-import type { Signature } from "@stu/core";
-
 // How the screens name who signs. No text says or suggests that a drawing proves who drew it.
 
 export * as SignatureText from "./SignatureText.ts";
 
-const signers = {
-  parent: { short: "Eltern", of: "Unterschrift der Eltern", hand: "deinen Eltern" },
-  teacher: { short: "Lehrkraft", of: "Unterschrift der Lehrkraft", hand: "deiner Lehrkraft" },
-} as const satisfies Record<Signature.Signer, Readonly<Record<string, string>>>;
+/** Who signs: the parents, or the teacher of the course with that name. */
+export type Whose = "parent" | { readonly course: string };
 
-/** "Eltern", "Lehrkraft". */
-export const short = (signer: Signature.Signer) => signers[signer].short;
+/** "Eltern", "Lehrkraft für Deutsch". */
+export const short = (whose: Whose) =>
+  whose === "parent" ? "Eltern" : `Lehrkraft für ${whose.course}`;
 
-/** "Unterschrift der Eltern", "Unterschrift der Lehrkraft". */
-export const of = (signer: Signature.Signer) => signers[signer].of;
+/** "Unterschrift der Eltern", "Unterschrift der Lehrkraft für Deutsch". */
+export const of = (whose: Whose) => `Unterschrift der ${short(whose)}`;
 
 /** What the student does before someone signs. */
-export const handOver = (signer: Signature.Signer) =>
-  `Gib das Gerät jetzt ${signers[signer].hand}.`;
+export const handOver = (whose: Whose) =>
+  `Gib das Gerät jetzt ${whose === "parent" ? "deinen Eltern" : "deiner Lehrkraft"}.`;
 
 /** Over printed signatures. The legal thread's wording (D139). */
 export const unverified =

@@ -122,6 +122,7 @@ const source: Entries.Source = {
     kept: [{ termId: earlier.id, gradeLevel: 11, courseIds: [Course.Id.make("ma-0")] }],
     courses: new Map(),
     ofAge: false,
+    codes: new Map(),
     absences: [
       {
         id: Absence.Id.make("1b4e28ba-2fa1-41d2-883f-0016d3cca427"),
@@ -139,11 +140,13 @@ const source: Entries.Source = {
           strokes: Signature.Strokes.make("M120 210l40 0"),
           signedOn: date("2026-11-25"),
         },
-        teacherSignature: {
-          id: Signature.Id.make("6d1e0a4f-2c3b-4d5e-9f60-718293a4b5c6"),
-          strokes: Signature.Strokes.make("M500 100l0 50"),
-          signedOn: date("2026-11-26"),
-          follows: parentSignature,
+        teacherSignatures: {
+          [Course.Id.make("ma-1")]: {
+            id: Signature.Id.make("6d1e0a4f-2c3b-4d5e-9f60-718293a4b5c6"),
+            strokes: Signature.Strokes.make("M500 100l0 50"),
+            signedOn: date("2026-11-26"),
+            follows: parentSignature,
+          },
         },
         waiting: false,
       },
@@ -196,7 +199,7 @@ it("holds the profile, each Halbjahr's courses with their grades, the Prüfungsf
     at("Unterschriften sind gezeichnet und nicht geprüft. Ob eine Fehlzeit entschuldigt ist"),
     at("Unterschrift der Eltern vom 25. November 2026"),
   );
-  assert.include(lines, "Unterschrift der Lehrkraft vom 26. November 2026");
+  assert.include(lines, "Unterschrift der Lehrkraft für Mathematik vom 26. November 2026");
   // A Halbjahr without absences doesn't list itself under Fehlzeiten.
   assert.strictEqual(lines.filter((line) => line.startsWith("2. Halbjahr 2025/26")).length, 1);
 });

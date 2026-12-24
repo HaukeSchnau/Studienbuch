@@ -3,8 +3,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Signature } from "./Signature.ts";
 
-const onBox = (strokes: ReadonlyArray<ReadonlyArray<Signature.Point>>, pad = Signature.box) =>
-  Option.getOrUndefined(Signature.fromPoints(strokes, pad));
+const stored = (strokes: ReadonlyArray<ReadonlyArray<Signature.Point>>) =>
+  Option.getOrUndefined(Signature.fromPoints(strokes, Signature.maxLength));
 
 const decode = Schema.decodeOption(Signature.Strokes);
 
@@ -46,33 +46,24 @@ describe("Signature.fromPoints", () => {
       is: "M990 300l10 50",
     },
   ])("keeps $rule", ({ strokes, is }) => {
-    expect(onBox(strokes)).toBe(is);
-  });
-
-  it("scales another pad onto the box, centred and undistorted", () => {
-    const drawn = [
-      [
-        { x: 0, y: 0 },
-        { x: 100, y: 100 },
-      ],
-    ];
-
-    expect(Option.getOrUndefined(Signature.fromPoints(drawn, { width: 100, height: 100 }))).toBe(
-      "M325 0l350 350",
-    );
+    expect(stored(strokes)).toBe(is);
   });
 
   it("is none without a stroke", () => {
-    expect(onBox([])).toBeUndefined();
-    expect(onBox([[]])).toBeUndefined();
+    expect(stored([])).toBeUndefined();
+    expect(stored([[]])).toBeUndefined();
   });
 
-  it("fits as many scribbles as the pad takes, simplifying more the more there is", () => {
-    const few = onBox([scribble(0)]) ?? "";
-    const most = onBox(Array.from({ length: Signature.maxStrokes }, (_, seed) => scribble(seed)));
+  it("fits as many scribbles as the pad takes into the room, simplifying more the less there is", () => {
+    const most = Array.from({ length: Signature.maxStrokes }, (_, seed) => scribble(seed));
 
-    expect(few.length).toBeGreaterThan(1000);
-    expect(most?.split("M")).toHaveLength(Signature.maxStrokes + 1);
+    const [large, small] = [Signature.maxLength, 720].map((room) =>
+      Option.getOrThrow(Signature.fromPoints(most, room)),
+    );
+
+    expect(large?.length).toBeGreaterThan(small?.length ?? 0);
+    expect(small?.length).toBeLessThanOrEqual(720);
+    expect(small?.split("M")).toHaveLength(Signature.maxStrokes + 1);
   });
 });
 

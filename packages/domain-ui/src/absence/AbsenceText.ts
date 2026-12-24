@@ -23,3 +23,11 @@ export const open = (count: number) =>
     : count === 1
       ? "1 Fehlzeit ist noch nicht entschuldigt."
       : `${String(count)} Fehlzeiten sind noch nicht entschuldigt.`;
+
+/** "Lehrkraft" of one course, "Lehrkräfte", or "2 von 4 Lehrkräften" once some have signed. */
+export const teachers = (signed: number, all: number) =>
+  all === 1
+    ? "Lehrkraft"
+    : signed === 0 || signed === all
+      ? "Lehrkräfte"
+      : `${String(signed)} von ${String(all)} Lehrkräften`;

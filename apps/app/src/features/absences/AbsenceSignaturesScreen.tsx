@@ -1,10 +1,10 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import type { CivilTime, Signature } from "@stu/core";
-import { AbsenceSignatures, type Signed } from "@stu/domain-ui/absence/AbsenceSignatures";
+import type { CivilTime } from "@stu/core";
+import type { SignerLine } from "@stu/domain-ui/absence/AbsenceFacts";
+import { AbsenceSignatures } from "@stu/domain-ui/absence/AbsenceSignatures";
 import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
 import { Button } from "@stu/ui/Button";
 import { Theme } from "@stu/ui/Theme";
-import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
@@ -20,7 +20,7 @@ import { AbsencesState } from "./AbsencesState.ts";
 
 /**
  * One absence's signatures, as its line of the paper Studienbuch: what is signed, each with a way
- * to remove it, and the way to the page the next person signs on.
+ * to remove it, and the ways to the page the next person signs on.
  */
 export function AbsenceSignaturesScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -80,7 +80,7 @@ function AccountSignatures({ accountId, id }: { readonly accountId: string; read
   );
 }
 
-/** The absence's signatures, and the way to the next one. */
+/** The absence's signatures, and the ways to the next ones. */
 function Signatures({
   accountId,
   absence,
@@ -93,51 +93,43 @@ function Signatures({
   readonly today: CivilTime.PlainDate;
 }) {
   const router = useRouter();
-  const sign = useAtomSet(AbsencesState.sign(accountId), { mode: "promiseExit" });
+  const unsign = useAtomSet(AbsencesState.unsign(accountId), { mode: "promiseExit" });
   const confirm = useConfirm();
 
-  const line = AbsenceBook.line(absence, reading);
-  const drawn = { parent: absence.parentSignature, teacher: absence.teacherSignature };
+  const askToRemove = async ({ signer, whose, drawn }: SignerLine) => {
+    if (drawn === undefined) return;
 
-  const signed = line.signers.flatMap((signing): ReadonlyArray<Signed> => {
-    const signature = drawn[signing.signer];
+    const others =
+      signer._tag === "Parent" && !reading.ofAge && absence.teacherSignatures !== undefined;
 
-    return signature === undefined ? [] : [{ ...signing, drawn: signature }];
-  });
-
-  const askToRemove = async (signer: Signature.Signer) => {
-    if ((await confirm.ask(removeQuestion(signer))) === "proceed") {
-      await sign({ notebook: reading.notebook, id: absence.id, signer, signature: null });
+    if ((await confirm.ask(removeQuestion(whose, others))) === "proceed") {
+      await unsign({ notebook: reading.notebook, id: absence.id, signer, signature: drawn.id });
     }
   };
 
   return (
-    <View style={styles.content}>
+    <>
       <AbsenceSignatures
-        absence={line}
-        signed={signed}
+        absence={AbsenceBook.line(absence, reading)}
         today={today}
+        onSign={(signer) => router.push(AbsencesRoutes.sign(absence.id, signer))}
         onRemove={(signer) => void askToRemove(signer)}
       />
-      {line.excused ? null : (
-        <Button
-          kind="action"
-          label="Unterschreiben lassen"
-          onPress={() => router.push(AbsencesRoutes.sign(absence.id))}
-        />
-      )}
       {confirm.dialog}
-    </View>
+    </>
   );
 }
 
-const removeQuestion = (signer: Signature.Signer): Question => ({
-  title: `${SignatureText.of(signer)} entfernen?`,
-  paragraphs: ["Sie verschwindet auf allen deinen Geräten."],
+/** `others` when removing the parent's signature makes the teachers' stop counting. */
+const removeQuestion = (whose: SignatureText.Whose, others: boolean): Question => ({
+  title: `${SignatureText.of(whose)} entfernen?`,
+  paragraphs: [
+    "Sie verschwindet auf allen deinen Geräten.",
+    ...(others ? ["Auch die Unterschriften der Lehrkräfte zählen dann nicht mehr."] : []),
+  ],
   proceed: "Entfernen",
 });
 
 const styles = StyleSheet.create({
   blank: { flex: 1 },
-  content: { gap: Tokens.space.lg },
 });

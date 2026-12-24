@@ -8,6 +8,13 @@ import { SignatureText } from "../signature/SignatureText.ts";
 import { StatusSticker } from "../status/StatusSticker.tsx";
 import { AbsenceText } from "./AbsenceText.ts";
 
+/** One signer of an absence, with the name of a teacher's course. */
+export interface SignerLine extends Absence.Signing {
+  readonly whose: SignatureText.Whose;
+  /** They are up next (`Absence.due`). */
+  readonly due: boolean;
+}
+
 /** One absence as the list and its signatures' page show it. */
 export interface AbsenceLine {
   readonly id: string;
@@ -17,8 +24,8 @@ export interface AbsenceLine {
   readonly lessons: number;
   /** The names of the courses it missed, such as "Mathematik". */
   readonly courses: ReadonlyArray<string>;
-  /** Who has signed it and who still has to (`Absence.signers`). */
-  readonly signers: ReadonlyArray<Absence.Signing>;
+  /** Who has signed it and who still has to: the parent, then the teachers by course name. */
+  readonly signers: ReadonlyArray<SignerLine>;
   /** Everyone who has to sign has. */
   readonly excused: boolean;
   /** This device hasn't sent it yet. */
@@ -27,7 +34,7 @@ export interface AbsenceLine {
 
 /**
  * What an absence says: its days, its lessons, its reason and its courses, as legacy's Fehlzeiten
- * cards showed them, and "Entschuldigt" or whose signature is there and whose is missing.
+ * cards showed them, and "Entschuldigt" or how far its signatures are.
  */
 export function AbsenceFacts({
   absence,
@@ -60,33 +67,42 @@ export function AbsenceFacts({
         {absence.courses.join(", ")}
       </Text>
       <View style={styles.signers}>
-        {absence.excused ? (
-          <Signer done text="Entschuldigt" />
-        ) : (
-          absence.signers.map(({ signer, status }) => (
-            <Signer
-              key={signer}
-              done={status === "Signed"}
-              text={
-                status === "Again"
-                  ? `${SignatureText.short(signer)} muss neu unterschreiben`
-                  : SignatureText.short(signer)
-              }
-              spoken={
-                status === "Again"
-                  ? undefined
-                  : `${SignatureText.of(signer)}${status === "Signed" ? "" : " fehlt"}`
-              }
-            />
-          ))
-        )}
+        {absence.excused ? <Mark done text="Entschuldigt" /> : <Marks signers={absence.signers} />}
       </View>
     </View>
   );
 }
 
+/** A mark for the parents and one for the teachers together, as an absence can miss ten courses. */
+function Marks({ signers }: { readonly signers: ReadonlyArray<SignerLine> }) {
+  const parent = signers.find(({ whose }) => whose === "parent");
+  const teachers = signers.filter(({ whose }) => whose !== "parent");
+  const missing = teachers.filter(({ status }) => status !== "Signed");
+
+  return (
+    <>
+      {parent === undefined ? null : (
+        <Mark
+          done={parent.status === "Signed"}
+          text={SignatureText.short("parent")}
+          spoken={`${SignatureText.of("parent")}${parent.status === "Signed" ? "" : " fehlt"}`}
+        />
+      )}
+      <Mark
+        done={missing.length === 0}
+        text={AbsenceText.teachers(teachers.length - missing.length, teachers.length)}
+        spoken={
+          missing.length === 0
+            ? undefined
+            : `Es fehlt noch: ${missing.map(({ whose }) => SignatureText.short(whose)).join(", ")}`
+        }
+      />
+    </>
+  );
+}
+
 /** A tick or a cross with its words. `spoken` says to a screen reader what the sticker shows. */
-function Signer({
+function Mark({
   done,
   text,
   spoken,

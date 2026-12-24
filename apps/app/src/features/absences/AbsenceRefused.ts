@@ -1,11 +1,11 @@
-import { Absence, CivilTime, Signature } from "@stu/core";
+import { Absence, CivilTime } from "@stu/core";
 import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
 import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
 import type { Outbox } from "@stu/sync/client";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import type { AbsenceBook } from "./AbsenceBook.ts";
+import { AbsenceBook } from "./AbsenceBook.ts";
 
 // What a refused absence change was, in one line for its card, built from the command's stored
 // arguments and what the device still holds (sync.md, "Refusals stay visible").
@@ -20,7 +20,7 @@ const decodeArgs = Schema.decodeUnknownOption(
     Schema.Struct({
       id: Schema.optional(Schema.String),
       days: Schema.optional(CivilTime.DateRange),
-      signer: Schema.optional(Signature.Signer),
+      signer: Schema.optional(Absence.Signer),
     }),
   ),
 );
@@ -36,7 +36,7 @@ const verbs: ReadonlyMap<string, string> = new Map([
  */
 export const change = (
   rejected: Pick<Outbox.Rejected, "name" | "args">,
-  held: Pick<AbsenceBook.Source, "absences">,
+  held: Pick<AbsenceBook.Source, "absences" | "courses" | "codes">,
   today: CivilTime.PlainDate,
 ): string => {
   const args = Option.getOrElse(decodeArgs(rejected.args), () => ({
@@ -45,11 +45,16 @@ export const change = (
     signer: undefined,
   }));
 
-  const verb = args.signer === undefined ? verbs.get(rejected.name) : SignatureText.of(args.signer);
+  const absence = held.absences.find((each) => each.id === args.id);
+
+  const verb =
+    args.signer === undefined
+      ? verbs.get(rejected.name)
+      : SignatureText.of(AbsenceBook.whose(args.signer, absence?.courses ?? [], held));
 
   if (verb === undefined) return "Eine Änderung";
 
-  const days = args.days ?? held.absences.find((each) => each.id === args.id)?.days;
+  const days = args.days ?? absence?.days;
 
   if (days === undefined) return `${verb}: eine Fehlzeit`;
 

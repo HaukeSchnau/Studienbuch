@@ -6,7 +6,7 @@ Confidence: established
 
 ## Rule
 
-An adult student's absence needs only the teacher's signature to become excused. Whether the student
+An adult student's absence needs only its courses' teachers' signatures to become excused. Whether the student
 is an adult is their own answer in the profile.
 
 ## Example
@@ -18,11 +18,11 @@ And the absence becomes fully excused after the teacher signature
 
 ## Evidence contract
 
-| Outcome                                    | Executable evidence                                       |
-| ------------------------------------------ | --------------------------------------------------------- |
-| Adult registration skips the parent        | The new absence shows only `Lehrkraft` as missing         |
-| The teacher is the requested signer        | The signatures page asks for `Unterschrift der Lehrkraft` |
-| Teacher confirmation completes the absence | The absence shows `Entschuldigt` after relaunch           |
+| Outcome                                    | Executable evidence                                                        |
+| ------------------------------------------ | -------------------------------------------------------------------------- |
+| Adult registration skips the parent        | The new absence shows only `Lehrkraft` as missing                          |
+| The teacher is the requested signer        | The signing page is titled `Unterschrift der Lehrkraft für` and the course |
+| Teacher confirmation completes the absence | The absence shows `Entschuldigt` after relaunch                            |
 
 ## State
 

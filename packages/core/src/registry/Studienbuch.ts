@@ -81,6 +81,7 @@ export const mutators = [
   CourseHistory.remove,
   Absence.record,
   Absence.sign,
+  Absence.unsign,
   Absence.delete,
   ExamSubjects.enterResult,
 ] as const;
@@ -113,6 +114,7 @@ const refusalAreas = {
   [CourseHistory.remove.name]: "grades",
   [Absence.record.name]: "absences",
   [Absence.sign.name]: "absences",
+  [Absence.unsign.name]: "absences",
   [Absence.delete.name]: "absences",
 } satisfies Record<(typeof mutators)[number]["name"], RefusalArea>;
 

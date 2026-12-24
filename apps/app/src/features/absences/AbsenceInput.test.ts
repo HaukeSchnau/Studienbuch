@@ -36,6 +36,7 @@ const books = AbsenceBook.terms({
     ["bi-1", "Biologie"],
   ]),
   ofAge: false,
+  codes: new Map(),
   absences: [
     {
       id: "a",

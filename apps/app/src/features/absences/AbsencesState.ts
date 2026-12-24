@@ -137,6 +137,7 @@ const read = Effect.gen(function* () {
           .subject,
       ]),
     ),
+    codes: new Map(courses.map((course) => [course.id, course.name])),
   });
 });
 
@@ -325,17 +326,30 @@ export const discard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()((termId, get) => dropDraft(accountId, termId, get)),
 );
 
-/** Sets or removes a signer's signature on this device at once; the engine sends it later. */
+/** Adds a signer's signature on this device at once; the engine sends it later. */
 export const sign = Atom.family((accountId: string) =>
   runtime(accountId).fn<{
     readonly notebook: Notebook.Id;
     readonly id: string;
-    readonly signer: Signature.Signer;
-    /** `null` removes it. */
-    readonly signature: Signature.Drawn | null;
+    readonly signer: Absence.Signer;
+    readonly signature: Signature.Drawn;
   }>()(({ id, ...args }) =>
     Effect.flatMap(SyncClient.Service, (sync) =>
       sync.mutate(Absence.sign, { ...args, id: Absence.Id.make(id) }),
+    ).pipe(Effect.mapError(unsaved)),
+  ),
+);
+
+/** Removes a signature on this device at once; the engine sends it later. */
+export const unsign = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{
+    readonly notebook: Notebook.Id;
+    readonly id: string;
+    readonly signer: Absence.Signer;
+    readonly signature: Signature.Id;
+  }>()(({ id, ...args }) =>
+    Effect.flatMap(SyncClient.Service, (sync) =>
+      sync.mutate(Absence.unsign, { ...args, id: Absence.Id.make(id) }),
     ).pipe(Effect.mapError(unsaved)),
   ),
 );

@@ -8,6 +8,7 @@ import {
   type School,
   Signature,
 } from "@stu/core";
+import type { SignerLine } from "@stu/domain-ui/absence/AbsenceFacts";
 import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
 import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
@@ -246,18 +247,26 @@ const homework = (source: Source): ReadonlyArray<Pdf.Block> => {
   ];
 };
 
-const signature = (signer: Signature.Signer, drawn: Signature.Drawn | undefined) =>
-  drawn === undefined
+// One that no longer counts stays out: on paper nothing would tell it from one that does.
+const signature = ({ whose, drawn, status }: SignerLine) =>
+  drawn === undefined || status === "Again"
     ? []
     : [
         {
-          ...block("note", `${SignatureText.of(signer)} vom ${date(drawn.signedOn)}`, 1),
+          ...block("note", `${SignatureText.of(whose)} vom ${date(drawn.signedOn)}`, 1),
           drawing: { ...Signature.box, strokes: Signature.points(drawn.strokes) },
         },
       ];
 
 const absences = (source: Source): ReadonlyArray<Pdf.Block> => {
   const held = source.absences;
+  const courses = [...source.courses];
+
+  const names = {
+    ofAge: held.ofAge,
+    courses: new Map(courses.map(([id, { subject }]) => [id, subject])),
+    codes: new Map(courses.map(([id, { code }]) => [id, code])),
+  };
 
   const terms = AbsenceBook.terms({
     ...held,
@@ -293,8 +302,7 @@ const absences = (source: Source): ReadonlyArray<Pdf.Block> => {
             .join(", "),
           1,
         ),
-        ...signature("parent", absence.parentSignature),
-        ...signature("teacher", absence.teacherSignature),
+        ...AbsenceBook.line(absence, names).signers.flatMap(signature),
       ]),
     ]),
   ];

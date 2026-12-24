@@ -1,4 +1,4 @@
-import { type Absence, type CivilTime, DateText, type Signature } from "@stu/core";
+import { type Absence, type CivilTime, DateText } from "@stu/core";
 import { Card } from "@stu/ui/Card";
 import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
@@ -8,24 +8,19 @@ import { StyleSheet, View } from "react-native";
 
 import { SignatureText } from "../signature/SignatureText.ts";
 import { SignatureView } from "../signature/SignatureView.tsx";
-import { AbsenceFacts, type AbsenceLine } from "./AbsenceFacts.tsx";
-
-/** One signature an absence has. */
-export interface Signed extends Absence.Signing {
-  readonly drawn: Signature.Drawn;
-}
+import { AbsenceFacts, type AbsenceLine, type SignerLine } from "./AbsenceFacts.tsx";
 
 export interface AbsenceSignaturesProps {
   readonly absence: AbsenceLine;
-  /** The signatures it has, in the order they are drawn. */
-  readonly signed: ReadonlyArray<Signed>;
   readonly today: CivilTime.PlainDate;
+  /** "Unterschreiben lassen", for each signer who is up next. */
+  readonly onSign: (signer: Absence.Signer) => void;
   /** "Entfernen", which asks first. */
-  readonly onRemove: (signer: Signature.Signer) => void;
+  readonly onRemove: (signer: SignerLine) => void;
 }
 
-/** An absence with each signature under it, as on its line of the paper Studienbuch. */
-export function AbsenceSignatures({ absence, signed, today, onRemove }: AbsenceSignaturesProps) {
+/** An absence with a line for everyone who signs it, as in the paper Studienbuch. */
+export function AbsenceSignatures({ absence, today, onSign, onRemove }: AbsenceSignaturesProps) {
   const { color } = Theme.useTheme();
 
   return (
@@ -38,34 +33,72 @@ export function AbsenceSignatures({ absence, signed, today, onRemove }: AbsenceS
           </Text>
         ) : null}
       </View>
-      {signed.map(({ signer, status, drawn }) => (
-        <View key={signer} style={[styles.signature, { borderColor: color.hairline }]}>
-          <View style={styles.head}>
-            <View style={styles.text}>
-              <Text variant="subhead" weight="bold" accessibilityRole="header" aria-level={2}>
-                {SignatureText.of(signer)}
-              </Text>
-              <Text variant="footnote" style={{ color: color.inkSoft }}>
-                {DateText.short(drawn.signedOn, today)}
-              </Text>
+      {absence.signers.map((line) => {
+        const { signer, whose, drawn, due, status } = line;
+        const name = SignatureText.short(whose);
+
+        const sign = due ? (
+          <Link
+            label="Unterschreiben lassen"
+            variant="subhead"
+            aria-label={`Unterschreiben lassen: ${name}`}
+            onPress={() => onSign(signer)}
+          />
+        ) : null;
+
+        const under =
+          drawn !== undefined
+            ? DateText.short(drawn.signedOn, today)
+            : whose === "parent"
+              ? "Zuerst die Eltern, dann die Lehrkräfte"
+              : undefined;
+
+        return (
+          <View
+            // Two courses can have one name, as two the device no longer holds.
+            key={signer._tag === "Parent" ? "parent" : signer.courseId}
+            style={[styles.signature, { borderColor: color.hairline }]}
+          >
+            <View style={styles.head}>
+              <View style={styles.text}>
+                <Text variant="subhead" weight="bold" accessibilityRole="header" aria-level={2}>
+                  {name}
+                </Text>
+                {under === undefined ? null : (
+                  <Text variant="footnote" style={{ color: color.inkSoft }}>
+                    {under}
+                  </Text>
+                )}
+              </View>
+              {drawn === undefined ? (
+                sign
+              ) : (
+                <Link
+                  label="Entfernen"
+                  tone="danger"
+                  variant="subhead"
+                  aria-label={`${SignatureText.of(whose)} entfernen`}
+                  onPress={() => onRemove(line)}
+                />
+              )}
             </View>
-            <Link
-              label="Entfernen"
-              tone="danger"
-              variant="subhead"
-              aria-label={`${SignatureText.of(signer)} entfernen`}
-              onPress={() => onRemove(signer)}
-            />
+            {drawn === undefined ? null : (
+              <View style={styles.drawn}>
+                <SignatureView strokes={drawn.strokes} />
+              </View>
+            )}
+            {status === "Again" ? (
+              <>
+                <Text variant="footnote" style={{ color: color.danger }}>
+                  Die Unterschrift der Eltern wurde danach geändert oder entfernt. Darum zählt diese
+                  nicht mehr.
+                </Text>
+                <View style={styles.again}>{sign}</View>
+              </>
+            ) : null}
           </View>
-          {status === "Again" ? (
-            <Text variant="footnote" style={{ color: color.danger }}>
-              Die Unterschrift der Eltern wurde danach geändert oder entfernt. Darum zählt diese
-              nicht mehr.
-            </Text>
-          ) : null}
-          <SignatureView strokes={drawn.strokes} />
-        </View>
-      ))}
+        );
+      })}
     </Card>
   );
 }
@@ -75,4 +108,7 @@ const styles = StyleSheet.create({
   signature: { borderTopWidth: 1, paddingTop: Tokens.space.md, gap: Tokens.space.xs },
   head: { flexDirection: "row", alignItems: "center", gap: Tokens.space.md },
   text: { flex: 1 },
+  // About as large as on paper, so an absence's many signatures stay on one screen.
+  drawn: { width: 200 },
+  again: { flexDirection: "row" },
 });

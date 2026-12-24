@@ -1,3 +1,5 @@
+import type { Absence } from "@stu/core";
+
 // Where the Fehlzeiten screens live in the Übersicht's and Meine Woche's stacks, so every link to
 // one names it the same. The list and the sheet take the term as their `halbjahr` param.
 
@@ -14,5 +16,8 @@ export const add = (termId?: string) => ({
 /** An absence's signatures. */
 export const signatures = (id: string) => `/fehlzeiten/${id}/unterschriften` as const;
 
-/** The page the next signer signs on, over the whole screen. */
-export const sign = (id: string) => `/fehlzeiten/${id}/unterschreiben` as const;
+/** The page a signer signs on, over the whole screen: the parent, or the teacher of `kurs`. */
+export const sign = (id: string, signer: Absence.Signer) => ({
+  pathname: "/fehlzeiten/[id]/unterschreiben" as const,
+  params: signer._tag === "Parent" ? { id } : { id, kurs: signer.courseId },
+});

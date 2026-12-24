@@ -1,37 +1,28 @@
 /**
  * Unterschriften: a line someone draws on the student's device, and the day they drew it, as in the
  * paper Studienbuch. A drawing proves nothing about who drew it, so nothing here says so. The row
- * that is signed keeps its signatures as optional fields and is sealed with them (ADR 0050).
+ * that is signed keeps its signatures as optional fields and is sealed with them (ADR 0052).
  */
 import * as Arr from "effect/Array";
-import type * as Option from "effect/Option";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { CivilTime } from "../civil-time/CivilTime.ts";
 
 export * as Signature from "./Signature.ts";
-
-export interface Size {
-  readonly width: number;
-  readonly height: number;
-}
 
 export interface Point {
   readonly x: number;
   readonly y: number;
 }
 
-/** Who signs beside the student: a parent or guardian, or a teacher. */
-export const Signer = Schema.Literals(["parent", "teacher"]);
-
-export type Signer = typeof Signer.Type;
-
 /** The box every signature is drawn on, as wide for its height as the pad on a phone. */
-export const box = { width: 1000, height: 350 } as const satisfies Size;
+export const box = { width: 1000, height: 350 } as const;
 
-/** The pad takes no stroke after this many, so the two ends of each always fit {@link Strokes}. */
-export const maxStrokes = 300;
+/** The most characters of {@link Strokes}. A row with many signatures gives each less room. */
+export const maxLength = 6144;
 
-const maxLength = 6144;
+/** The pad takes no stroke after this many, whose two ends each fit 720 characters. */
+export const maxStrokes = 36;
 
 /**
  * SVG path data on {@link box}: per stroke an absolute move, then relative lines in whole units,
@@ -65,17 +56,8 @@ export type Drawn = typeof Drawn.Type;
 
 const clamp = (value: number, most: number) => Math.min(Math.max(Math.round(value), 0), most);
 
-/** Fits what was drawn on `pad` into the box, centred and undistorted, in whole units. */
-const onBox = (pad: Size) => {
-  const scale = Math.min(box.width / pad.width, box.height / pad.height);
-  const left = (box.width - pad.width * scale) / 2;
-  const top = (box.height - pad.height * scale) / 2;
-
-  return ({ x, y }: Point): Point => ({
-    x: clamp(left + x * scale, box.width),
-    y: clamp(top + y * scale, box.height),
-  });
-};
+/** In whole units, inside the box. */
+const onBox = ({ x, y }: Point): Point => ({ x: clamp(x, box.width), y: clamp(y, box.height) });
 
 /** How far `point` lies from the line between `start` and `end`. */
 const distance = (point: Point, start: Point, end: Point) => {
@@ -159,18 +141,21 @@ const tolerances = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048];
 const decode = Schema.decodeUnknownOption(Strokes);
 
 /**
- * The strokes drawn on a pad of that size as {@link Strokes}, simplified as little as the length
- * allows. `None` without a stroke, or with more than {@link maxStrokes} that don't fit.
+ * Strokes drawn on {@link box} as they are stored, simplified as little as `room`, the most
+ * characters, allows. `None` without a stroke, or if not even each one's two ends fit.
  */
 export const fromPoints = (
   strokes: ReadonlyArray<ReadonlyArray<Point>>,
-  pad: Size,
+  room: number,
 ): Option.Option<Strokes> => {
   const drawn = strokes.flatMap((stroke) =>
-    Arr.isReadonlyArrayNonEmpty(stroke) ? [Arr.map(stroke, onBox(pad))] : [],
+    Arr.isReadonlyArrayNonEmpty(stroke) ? [Arr.map(stroke, onBox)] : [],
   );
 
   return Arr.findFirst(tolerances, (tolerance) =>
-    decode(drawn.map((stroke) => path(simplify(stroke, tolerance))).join("")),
+    Option.filter(
+      decode(drawn.map((stroke) => path(simplify(stroke, tolerance))).join("")),
+      (fitting) => fitting.length <= room,
+    ),
   );
 };
