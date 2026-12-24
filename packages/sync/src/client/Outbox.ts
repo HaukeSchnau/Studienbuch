@@ -197,36 +197,52 @@ export const meta = Effect.gen(function* () {
   } satisfies Meta;
 });
 
-const insert = Effect.fnUntraced(function* (command: Command) {
+/** One statement however many commands, which on the web is one message to SQLite's worker. */
+const insert = Effect.fnUntraced(function* (commands: ReadonlyArray<Command>) {
   const sql = yield* SqlClient.SqlClient;
-  const args = yield* Effect.fromResult(CanonicalJson.encode(command.args));
-  const writes = command.writes === null ? null : yield* Effect.orDie(encodeDrafts(command.writes));
 
-  const failure =
-    command.failure === null ? null : yield* Effect.orDie(encodeReason(command.failure));
-
-  const sealed = command.sealed === null ? null : yield* Effect.orDie(encodeSealed(command.sealed));
+  const rows = yield* Effect.forEach(
+    commands,
+    Effect.fnUntraced(function* ({ args, writes, failure, sealed, ...command }) {
+      return {
+        ...command,
+        args: yield* Effect.fromResult(CanonicalJson.encode(args)),
+        writes: writes === null ? null : yield* Effect.orDie(encodeDrafts(writes)),
+        failure: failure === null ? null : yield* Effect.orDie(encodeReason(failure)),
+        sealed: sealed === null ? null : yield* Effect.orDie(encodeSealed(sealed)),
+      };
+    }),
+    { concurrency: 1 },
+  );
 
   yield* sql`
     insert into sync_outbox (mutation_id, name, version, args, at, mode, writes, failure, sealed)
-    values (${command.mutationId}, ${command.name}, ${command.version}, ${args}, ${command.at},
-      ${command.mode}, ${writes}, ${failure}, ${sealed})
+    select value ->> '$.mutationId', value ->> '$.name', value ->> '$.version', value ->> '$.args',
+      value ->> '$.at', value ->> '$.mode', value ->> '$.writes', value ->> '$.failure',
+      value ->> '$.sealed'
+    from json_each(${yield* Effect.fromResult(CanonicalJson.encode(rows))})
   `;
 });
 
-/** Queues a command under the next mutation id, and returns that id with the client's. */
-export const append = Effect.fnUntraced(function* (entry: Omit<Command, "mutationId">) {
+/**
+ * Queues commands under the next mutation ids, in their order, and returns the client id and the
+ * first of those ids.
+ */
+export const append = Effect.fnUntraced(function* (
+  entries: ReadonlyArray<Omit<Command, "mutationId">>,
+) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [next] = yield* sql<{ readonly client_id: string; readonly last_mutation_id: number }>`
-    update sync_meta set last_mutation_id = last_mutation_id + 1 where id = 1
+  const [meta] = yield* sql<{ readonly client_id: string; readonly last_mutation_id: number }>`
+    update sync_meta set last_mutation_id = last_mutation_id + ${entries.length} where id = 1
     returning client_id, last_mutation_id
   `;
 
-  if (next === undefined) return yield* Effect.die("The device's meta row is missing");
-  yield* insert({ ...entry, mutationId: next.last_mutation_id });
+  if (meta === undefined) return yield* Effect.die("The device's meta row is missing");
+  const first = meta.last_mutation_id - entries.length + 1;
+  yield* insert(entries.map((entry, index) => ({ ...entry, mutationId: first + index })));
 
-  return { clientId: next.client_id, mutationId: next.last_mutation_id };
+  return { clientId: meta.client_id, first };
 });
 
 /** The commands waiting for the server, oldest first. */
@@ -363,16 +379,60 @@ export const forgetSealedAfter = Effect.fnUntraced(function* (lastMutationId: nu
   return forgotten.length > 0;
 });
 
-/** The newest waiting command whose rows include `id` in `space`. */
-export const lastWriter = Effect.fnUntraced(function* (space: string, id: string) {
-  const sql = yield* SqlClient.SqlClient;
+/** The command that last wrote each sealed row, of the commands in question. */
+export interface Writers {
+  /** Remembers that a command wrote the rows, after every command before. */
+  readonly wrote: (mutationId: number, rows: ReadonlyArray<Pick<Draft, "space" | "id">>) => void;
+  readonly last: (space: string, id: string) => Option.Option<number>;
+}
 
-  const [row] = yield* sql<{ readonly mutation_id: number | null }>`
-    select max(outbox.mutation_id) as mutation_id from sync_outbox as outbox, json_each(outbox.writes)
-    where json_each.value ->> '$.space' = ${space} and json_each.value ->> '$.id' = ${id}
+/** Before any command wrote a row. */
+export const noWriters = (): Writers => {
+  const last = new Map<string, number>();
+  const key = (space: string, id: string) => JSON.stringify([space, id]);
+
+  return {
+    wrote: (mutationId, rows) => {
+      for (const { space, id } of rows) last.set(key(space, id), mutationId);
+    },
+    last: (space, id) => Option.fromUndefinedOr(last.get(key(space, id))),
+  };
+};
+
+const encodeRowIds = Schema.encodeEffect(
+  Schema.Struct({ space: Schema.String, id: Schema.String }).pipe(
+    Schema.Array,
+    Schema.fromJsonString,
+  ),
+);
+
+/** The waiting commands that last wrote `written`. */
+export const writers = Effect.fnUntraced(function* (
+  written: ReadonlyArray<Pick<Draft, "space" | "id">>,
+) {
+  const writers = noWriters();
+
+  if (written.length === 0) return writers;
+  const sql = yield* SqlClient.SqlClient;
+  const wanted = yield* Effect.orDie(encodeRowIds(written));
+
+  const rows = yield* sql<{
+    readonly space: string;
+    readonly id: string;
+    readonly mutation_id: number;
+  }>`
+    select json_each.value ->> '$.space' as space, json_each.value ->> '$.id' as id,
+      max(outbox.mutation_id) as mutation_id
+    from sync_outbox as outbox, json_each(outbox.writes)
+    where (json_each.value ->> '$.space', json_each.value ->> '$.id') in (
+      select value ->> '$.space', value ->> '$.id' from json_each(${wanted})
+    )
+    group by 1, 2
   `;
 
-  return Option.fromNullishOr(row?.mutation_id);
+  for (const row of rows) writers.wrote(row.mutation_id, [row]);
+
+  return writers;
 });
 
 const decodeSettling = decodeRows(
@@ -556,13 +616,15 @@ export const renumber = Effect.fnUntraced(function* (
   `;
   yield* sql`delete from sync_earlier_command where client_id = ${clientId}`;
 
-  for (const [index, each] of [...first, ...commands].entries()) {
-    // The arguments were stored canonical, so they encode again. A sealed command seals again
-    // under its new id, which the server hasn't seen.
-    yield* insert({ ...each, mutationId: after + index + 1, sealed: null }).pipe(
-      Effect.catchTags({ "CanonicalJson.Unrepresentable": Effect.die }),
-    );
-  }
+  // The arguments were stored canonical, so they encode again. A sealed command seals again under
+  // its new id, which the server hasn't seen.
+  yield* insert(
+    [...first, ...commands].map((each, index) => ({
+      ...each,
+      mutationId: after + index + 1,
+      sealed: null,
+    })),
+  ).pipe(Effect.catchTags({ "CanonicalJson.Unrepresentable": Effect.die }));
 
   yield* sql`
     update sync_meta set client_id = ${clientId},
