@@ -237,6 +237,8 @@ Copies outside the database run out on fixed clocks, which the Löschbestätigun
 - Command-log entries of accounts kept at another school, without readable arguments, 90 days
   after the server processed them.
 - Backups within 35 days.
+- Hashes of the ended sessions' tokens, with the reason and the time and no id of an account or the
+  school, within 13 months, so that a device that comes back learns why (ADR 0031).
 - The mail provider's logs of earlier account mails, on its own retention (M5.20).
 - Copies on students' devices: devices still signed in at the deletion remove them when they
   next connect and the student has seen the last step, and the rest are not in Urbs's possession.
