@@ -298,7 +298,7 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           yield* change(laterEmail),
           yield* confirmChange(laterEmail, "keiner"),
           yield* confirmChange(laterEmail, yield* codeFor(laterEmail)),
-          yield* call(Accounts.removeAddressPath, {}, session),
+          yield* call(Accounts.removeAddressPath, { email: laterEmail }, session),
         ];
 
         yield* sql`
@@ -306,7 +306,7 @@ describe.skipIf(Postgres18.socket === null)("Telemetry", () => {
           select 'address-card', 'digest', 'recovery-code', id from auth_user
           where email = ${laterEmail}
         `;
-        address.push(yield* call(Accounts.removeAddressPath, {}, session));
+        address.push(yield* call(Accounts.removeAddressPath, { email: laterEmail }, session));
         // The console's commands below name the account by its first address.
         yield* sql`
           update auth_user set email = ${email}, "emailVerified" = true

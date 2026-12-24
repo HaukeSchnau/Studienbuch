@@ -1226,7 +1226,13 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
       accountAddress: AccountAddress.make({
         run,
         session: sessionOf,
-        mayMail: (address, now) => mayMail(`${Accounts.requestAddressPath} ${address}`, now),
+        codeMails: {
+          take: (address, now) => mayMail(`${Accounts.requestAddressPath} ${address}`, now),
+          giveBack: (address, now) => {
+            cooldowns.giveBack(`${Accounts.requestAddressPath} ${address}`, now);
+            mails.giveBack(`${Accounts.requestAddressPath} ${address}`, now);
+          },
+        },
         impressum: `${settings.publicUrl}/impressum`,
       }),
       // Better Auth formats its messages itself, and they can quote a request's values, such as a

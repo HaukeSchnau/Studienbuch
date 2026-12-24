@@ -49,7 +49,7 @@ const options = Auth.options(
     accountAddress: AccountAddress.make({
       run: () => Promise.race([]),
       session: () => Promise.resolve(null),
-      mayMail: () => false,
+      codeMails: { take: () => false, giveBack: () => {} },
       impressum: "http://localhost:3000/impressum",
     }),
   },

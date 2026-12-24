@@ -38,8 +38,12 @@ export interface Callbacks {
     effect: Effect.Effect<A, E, SqlClient.SqlClient | Mail.Service>,
   ) => Promise<A>;
   readonly session: Requests.Session;
-  /** Counts a code mail to the address, or answers false for one too many (`Auth`'s limits). */
-  readonly mayMail: (address: string, now: number) => boolean;
+  /** `Auth`'s caps on code mails per address. */
+  readonly codeMails: {
+    /** Counts one to the address, or answers false for one too many. */
+    readonly take: (address: string, now: number) => boolean;
+    readonly giveBack: (address: string, now: number) => void;
+  };
   /** Where a mail sends whoever didn't ask for the change. */
   readonly impressum: string;
 }
@@ -70,17 +74,17 @@ const rateLimited = {
   message: "Too many requests. Please try again later.",
 };
 
-const decodeNewEmail = Schema.decodeUnknownOption(Schema.Struct({ newEmail: Accounts.Address }));
-
-/** The address a request names, as Better Auth stores it. */
-const newAddress = (body: { readonly newEmail?: unknown } | undefined) =>
+/** The address a request names, as Better Auth stores it. A placeholder is none. */
+const named = (address: Option.Option<string>) =>
   Option.match(
-    Option.filter(decodeNewEmail(body), ({ newEmail }) => !Accounts.isPlaceholder(newEmail)),
+    Option.filter(address, (each) => Accounts.isAddress(each) && !Accounts.isPlaceholder(each)),
     {
       onNone: () => Requests.refused("BAD_REQUEST", Requests.invalidEmail),
-      onSome: ({ newEmail }) => Effect.succeed(newEmail.toLowerCase()),
+      onSome: (each) => Effect.succeed(each.toLowerCase()),
     },
   );
+
+const RemovalBody = Schema.toStandardSchemaV1(Schema.Struct({ email: Schema.String }));
 
 /**
  * What Better Auth hashes and compares as the code of a change. It keeps the code under
@@ -118,12 +122,12 @@ const mayRemove = Effect.fn("AccountAddress.mayRemove")(function* (account: stri
 });
 
 /**
- * Holds the account to change its address, and deletes the codes for the one it has. Answers that
- * address, or none once the account is gone. The codes come before the account's rows, as in
- * Better Auth's password reset (`docs/internals/sign-up-locks.md`): a reset that spent its code
- * first finishes first, and one that comes later finds none.
+ * Holds the account to take `address` off it, and deletes the codes for it. Answers false, and
+ * deletes nothing, once the account has another address or is gone. The codes come before the
+ * account's rows, as in Better Auth's password reset (`docs/internals/sign-up-locks.md`): a reset
+ * that spent its code first finishes first, and one that comes later finds none.
  */
-const hold = Effect.fn("AccountAddress.hold")(function* (account: string) {
+const hold = Effect.fn("AccountAddress.hold")(function* (account: string, address: string) {
   const sql = yield* SqlClient.SqlClient;
 
   yield* AccountLock.alone(account);
@@ -132,12 +136,12 @@ const hold = Effect.fn("AccountAddress.hold")(function* (account: string) {
     select email from auth_user where id = ${account}
   `;
 
-  if (user === undefined) return Option.none<string>();
+  if (user?.email !== address) return false;
 
-  yield* EmailCodes.drop(user.email);
+  yield* EmailCodes.drop(address);
   yield* AccountLock.hold(account, "update");
 
-  return Option.some(user.email);
+  return true;
 });
 
 const codeMail = (to: string, code: string): Mail.Message => ({
@@ -204,6 +208,9 @@ export const make = (callbacks: Callbacks) => {
   const changes = new WeakMap<Request, Change>();
   // A signed-in account could otherwise mail codes to any number of addresses.
   const asked = Limits.make("1 hour");
+  // What takes back the counts of a request that Better Auth then refuses, as it does an address
+  // `Accounts.Address` lets through.
+  const counted = new WeakMap<Request, () => void>();
 
   /**
    * Hands the old address its notice, as the last step of the transaction that takes the address
@@ -242,7 +249,7 @@ export const make = (callbacks: Callbacks) => {
       .withTransaction(
         Effect.gen(function* () {
           // Another device changed the address or took it off since, and its password with it.
-          if (!Option.contains(yield* hold(account), current)) return false;
+          if (!(yield* hold(account, current))) return false;
 
           if (Option.isSome(password)) {
             yield* sql`
@@ -288,7 +295,7 @@ export const make = (callbacks: Callbacks) => {
         }
 
         yield* Requests.fresh(account, session);
-        const next = yield* newAddress(ctx.body);
+        const next = yield* named(Requests.textOf(ctx.body?.newEmail));
 
         if (next === address) return yield* Requests.refused("BAD_REQUEST", sameAddress);
 
@@ -301,9 +308,17 @@ export const make = (callbacks: Callbacks) => {
         // As for every code mail, one within the cooldown answers alike and mails nothing. A code
         // for another address stays valid meanwhile, or a student who goes back to the first
         // address within its cooldown would wait for a mail that never comes.
-        if (!callbacks.mayMail(next, now)) return { success: true };
+        if (!callbacks.codeMails.take(next, now)) return { success: true };
 
         asked.add(account, now);
+
+        if (ctx.request !== undefined) {
+          counted.set(ctx.request, () => {
+            callbacks.codeMails.giveBack(next, now);
+            asked.giveBack(account, now);
+          });
+        }
+
         const sql = yield* SqlClient.SqlClient;
         const [taken] = yield* sql`select 1 from auth_user where email = ${next}`;
 
@@ -325,6 +340,12 @@ export const make = (callbacks: Callbacks) => {
     ),
   );
 
+  const requested = createAuthMiddleware((ctx) => {
+    if (ctx.request !== undefined && isAPIError(ctx.context.returned)) counted.get(ctx.request)?.();
+
+    return Promise.resolve();
+  });
+
   const confirming = createAuthMiddleware((ctx) =>
     run(
       Effect.gen(function* () {
@@ -333,7 +354,7 @@ export const make = (callbacks: Callbacks) => {
           ctx.headers,
         );
 
-        const next = yield* newAddress(ctx.body);
+        const next = yield* named(Requests.textOf(ctx.body?.newEmail));
 
         // A retry after a lost answer: the code confirmed the address already.
         if (next === current) return { success: true };
@@ -385,7 +406,7 @@ export const make = (callbacks: Callbacks) => {
 
   const removeAddress = createAuthEndpoint(
     Accounts.removeAddressPath,
-    { method: "POST", requireHeaders: true },
+    { method: "POST", body: RemovalBody, requireHeaders: true },
     (ctx) =>
       run(
         Effect.gen(function* () {
@@ -396,16 +417,12 @@ export const make = (callbacks: Callbacks) => {
             return yield* Requests.refused("FORBIDDEN", Requests.demoRefused);
           }
 
+          const address = yield* named(Option.some(ctx.body.email));
+
           yield* sql.withTransaction(
             Effect.gen(function* () {
-              const address = yield* hold(account);
-
-              if (Option.isNone(address)) {
-                return yield* Requests.refused("UNAUTHORIZED", Requests.signedOut);
-              }
-
-              // A retry after a lost answer.
-              if (Accounts.isPlaceholder(address.value)) return;
+              // A retry after a lost answer, which leaves an address added since alone.
+              if (!(yield* hold(account, address))) return;
 
               // Under the lock, so a reset that ended the session meanwhile counts.
               yield* Requests.fresh(account, session);
@@ -425,7 +442,7 @@ export const make = (callbacks: Callbacks) => {
                 where id = ${account}
               `;
 
-              yield* notify(address.value, "entfernt");
+              yield* notify(address, "entfernt");
             }),
           );
 
@@ -474,6 +491,10 @@ export const make = (callbacks: Callbacks) => {
           },
         ],
         after: [
+          {
+            matcher: (context) => context.path === Accounts.requestAddressPath,
+            handler: requested,
+          },
           {
             matcher: (context) => context.path === Accounts.confirmAddressPath,
             handler: confirmed,

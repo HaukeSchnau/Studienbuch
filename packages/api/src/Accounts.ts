@@ -81,8 +81,9 @@ export const requestAddressPath = "/email-otp/request-email-change";
 export const confirmAddressPath = "/email-otp/change-email";
 
 /**
- * Takes the account's address off, and its password with it, after a sign-in as recent as a new
- * passkey needs. An account that has no address any more answers the same, so a retry is safe.
+ * Takes the address in `email` off the caller's account, and its password with it, after a sign-in
+ * as recent as a new passkey needs. An account that has another address or none answers the same
+ * and keeps what it has, so a retry is safe.
  */
 export const removeAddressPath = "/address/remove";
 

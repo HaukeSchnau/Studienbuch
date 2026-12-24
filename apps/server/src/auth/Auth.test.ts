@@ -649,8 +649,8 @@ const addAddress = Effect.fnUntraced(function* (token: string, newEmail: string)
   );
 });
 
-const removeAddress = (token: string) =>
-  call("POST", Accounts.removeAddressPath, { token, body: {} });
+const removeAddress = (token: string, email: string) =>
+  call("POST", Accounts.removeAddressPath, { token, body: { email } });
 
 /** An answer's status, and the refusal's code. */
 const refusal = (answer: { readonly status: number; readonly json: unknown }) =>
@@ -3381,15 +3381,18 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
             yield* signedInAgo(token, 11);
             const stale = yield* requestAddress(token, email);
-            const staleRemoval = yield* removeAddress(token);
+            const staleRemoval = yield* removeAddress(token, email);
             yield* signedInAgo(token, 0);
 
             const refused = {
               signedOut: yield* requestAddress("no-token", email),
               stale,
               demo: yield* requestAddress(demo.token, email),
-              demoRemoval: yield* removeAddress(demo.token),
+              demoRemoval: yield* removeAddress(demo.token, email),
               malformed: yield* requestAddress(token, "keine-adresse"),
+              // Better Auth takes no umlaut, and its refusal doesn't start the cooldown either.
+              umlaut: yield* requestAddress(token, "jürgen@example.org"),
+              umlautAgain: yield* requestAddress(token, "jürgen@example.org"),
               placeholder: yield* requestAddress(token, "x@konto.placeholder.invalid"),
             };
 
@@ -3411,6 +3414,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                   ["demo", "403 DEMO_ACCOUNT"],
                   ["demoRemoval", "403 DEMO_ACCOUNT"],
                   ["malformed", "400 INVALID_EMAIL"],
+                  ["umlaut", "400 INVALID_EMAIL"],
+                  ["umlautAgain", "400 INVALID_EMAIL"],
                   ["placeholder", "400 INVALID_EMAIL"],
                 ],
                 staleRemoval: 200,
@@ -3591,6 +3596,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             const account = (yield* userOf(old))?.id ?? "";
             const before = yield* standing(account);
             yield* requestAddress(token, next);
+            // A detour to another address, and back within the cooldown, which mails nothing: the first
+            // code is still the one that works.
+            yield* requestAddress(token, "umweg@example.org");
+            yield* requestAddress(token, next);
+            const mailed = yield* mailCount(next);
             const same = yield* requestAddress(token, old);
             const confirmed = yield* confirmAddress(token, next);
             const after = yield* standing(account);
@@ -3603,6 +3613,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             assert.deepStrictEqual(
               {
                 same: refusal(same),
+                mailed,
                 confirmed: confirmed.status,
                 after,
                 ways,
@@ -3610,6 +3621,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               },
               {
                 same: "400 EMAIL_IS_THE_SAME",
+                mailed: 1,
                 confirmed: 200,
                 after: { ...before, email: next },
                 ways: [
@@ -3632,7 +3644,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             const email = "geht.wieder@example.org";
             const token = yield* signUp(email);
             const account = (yield* userOf(email))?.id ?? "";
-            const last = yield* removeAddress(token);
+            const last = yield* removeAddress(token, email);
             yield* addPasskey(token);
             const before = yield* standing(account);
             yield* call("POST", "/email-otp/request-password-reset", { body: { email } });
@@ -3640,11 +3652,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             yield* requestAddress(token, "doch.nicht@example.org");
 
             yield* signedInAgo(token, 11);
-            const stale = yield* removeAddress(token);
+            const stale = yield* removeAddress(token, email);
             yield* signedInAgo(token, 0);
-            const removed = yield* removeAddress(token);
+            const removed = yield* removeAddress(token, email);
             // The answer was lost, and the device sends it again.
-            const again = yield* removeAddress(token);
+            const again = yield* removeAddress(token, email);
 
             const reset = yield* call("POST", "/email-otp/reset-password", {
               body: { email, otp: code, password: "nach-dem-ende-1" },
@@ -3684,6 +3696,28 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
       );
 
       it.effect(
+        "a late retry of a removal leaves an address added since, and its code, alone",
+        () =>
+          Effect.gen(function* () {
+            const old = "schon.weg@example.org";
+            const next = "gerade.neu@example.org";
+            const { token, account } = yield* cardSignUp(72);
+            yield* addAddress(token, old);
+            yield* removeAddress(token, old);
+            yield* requestAddress(token, next);
+            const waiting = yield* removeAddress(token, old);
+            const confirmed = yield* confirmAddress(token, next, { password });
+            const late = yield* removeAddress(token, old);
+            const after = yield* standing(account);
+
+            assert.deepStrictEqual(
+              [[waiting, confirmed, late].map(refusal), after.email, after.logins],
+              [["200", "200", "200"], next, ["credential", "recovery-code"]],
+            );
+          }),
+      );
+
+      it.effect(
         "keeps an address whose notice can't go out, and takes one off that takes no mail",
         () =>
           Effect.gen(function* () {
@@ -3699,7 +3733,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                   const afterChange = (yield* standing(account)).email;
                   // The code is still good for a second try.
                   const retried = yield* confirmAddress(token, changed);
-                  const removal = yield* removeAddress(token);
+                  const afterRetry = (yield* standing(account)).email;
+                  const removal = yield* removeAddress(token, afterRetry);
 
                   return [
                     refusal(change),
@@ -3747,7 +3782,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               }),
               refusal,
             ),
-            Effect.map(removeAddress(token), refusal),
+            Effect.map(removeAddress(token, email), refusal),
           );
 
           const after = yield* standing(account);
