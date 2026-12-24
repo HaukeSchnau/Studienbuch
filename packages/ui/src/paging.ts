@@ -1,6 +1,12 @@
 // When a pager turns and how it follows the finger (roadmap design/new-look.md, "Motion"), apart from
 // what moves it: Pager.tsx runs these on the phones' UI thread, Pager.web.tsx in the browser.
 
+/**
+ * The finger goes this many points sideways before it takes the pages, so a tap or a scroll never
+ * does: as far as iOS lets a finger shake in a tap.
+ */
+export const grip = 10;
+
 /** A page turns once the finger has gone this share of its width. */
 const turnsAfter = 0.24;
 
@@ -9,6 +15,22 @@ const carry = 0.16;
 
 /** Past the first or last page the pages follow the finger this much. */
 const resistance = 0.25;
+
+/** A turn has come to rest after this many milliseconds, to within a point. */
+export const turning = 400;
+
+/**
+ * The pages to draw while `page` shows and `settled` is the last one that came to rest: that one with
+ * its neighbours, and on the way to another page that one and the page it comes past. Pages are built
+ * and removed only between two turns, because either holds up a phone.
+ */
+export const drawn = (page: number, settled: number, { before, after }: Ends) => {
+  const past = page + Math.sign(settled - page);
+
+  return Array.from(new Set([settled - 1, settled, settled + 1, past, page]))
+    .filter((each) => (each >= page || before) && (each <= page || after))
+    .sort((a, b) => a - b);
+};
 
 export interface Ends {
   /** Whether a page lies before the shown one. */

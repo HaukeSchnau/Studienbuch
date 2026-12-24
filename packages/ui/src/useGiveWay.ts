@@ -1,6 +1,11 @@
 import { useState } from "react";
 import type { GestureResponderEvent, PressableProps } from "react-native";
-import { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import {
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 
 import { Tokens } from "./Tokens.ts";
 import { useReducedMotion } from "./useReducedMotion.ts";
@@ -24,7 +29,11 @@ export function useGiveWay(
         const { scale, duration } = Tokens.motion.press;
 
         setPressed(true);
-        size.set(still ? scale[gives] : withTiming(scale[gives], { duration }));
+        size.set(
+          still
+            ? scale[gives]
+            : withTiming(scale[gives], { duration, reduceMotion: ReduceMotion.Never }),
+        );
         onPressIn?.(event);
       },
       onPressOut: (event: GestureResponderEvent) => {

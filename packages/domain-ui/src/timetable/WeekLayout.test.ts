@@ -109,6 +109,35 @@ describe("WeekLayout.of", () => {
     expect(placed(cells)).toEqual(expected);
   });
 
+  it("hides no lesson of a full day, not even several in a few minutes", () => {
+    const cells = [0, 1, 2].map((lane) =>
+      cell("08:00-08:15", { id: String(lane), lanes: 3, lane }),
+    );
+
+    const layout = WeekLayout.of({ hours, cells }, 1, true);
+
+    expect(layout.place(layout.height, () => true).slots.map((slot) => slot.kind)).toEqual([
+      "lesson",
+      "lesson",
+      "lesson",
+    ]);
+  });
+
+  it("draws every lesson of a grown day, in the same height", () => {
+    const cells = [0, 1, 2].map((lane) =>
+      cell("13:50-14:35", { id: String(lane), lanes: 3, lane }),
+    );
+
+    const layout = WeekLayout.of({ hours, cells }, 1);
+    const { slots } = layout.place(layout.height, (day) => day === 0);
+
+    expect(slots.map((slot) => slot.kind)).toEqual(["lesson", "lesson", "lesson"]);
+    expect(Math.min(...slots.map(({ height }) => height))).toBeGreaterThanOrEqual(30);
+    expect(
+      slots.reduce((end, { top, height }) => Math.max(end, top + height), 0),
+    ).toBeLessThanOrEqual(layout.height);
+  });
+
   it.each([
     { name: "a single period", cells: [cell("13:50-14:35")], least: 54 },
     {

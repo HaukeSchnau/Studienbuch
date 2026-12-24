@@ -1,26 +1,36 @@
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { Glide } from "./Glide.tsx";
 import { LinePill, type LinePillProps, linePillWidth } from "./LinePill.tsx";
 import { Text } from "./Text.tsx";
 import { TextWidth } from "./TextWidth.ts";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
 
+declare module "react-native" {
+  // What React Native for the web passes on to the browser.
+  interface ViewProps {
+    readonly inert?: boolean;
+  }
+}
+
 export interface PageHeaderProps {
   readonly title: string;
   /**
    * The title names Meine Woche's dates: smaller, on one line in `room` points where the text is
-   * `fontScale` times its size, with a quieter line under it. The grid below reaches a little past the
-   * margin, because its columns need the room.
+   * `fontScale` times its size, with a quieter line under it, or beside it on a `wide` screen. The
+   * grid below reaches a little past the margin, because its columns need the room.
    */
-  readonly dates?: { readonly room: number; readonly fontScale?: number } | undefined;
+  readonly dates?:
+    | { readonly room: number; readonly fontScale?: number; readonly wide?: boolean }
+    | undefined;
   /** The content takes the rest of the parent's height, from one edge of the screen to the other. */
   readonly fill?: boolean | undefined;
   readonly subtitle?: string | undefined;
   /**
-   * A button behind the subtitle, such as "Heute" behind the week's name. The subtitle leaves its room
-   * free while it isn't `shown` too, so nothing moves when it comes.
+   * A button behind the subtitle, such as "Heute" behind the week's name. It springs in when `shown`
+   * turns true, and out again. The subtitle leaves its room free all the time, so nothing else moves.
    */
   readonly action?: HeaderAction | undefined;
   /** Under the subtitle, such as the sync status. */
@@ -72,11 +82,11 @@ export function PageHeader({
       {back === undefined ? null : <View style={styles.back}>{back}</View>}
       <View style={[styles.heading, dates === undefined ? null : styles.close]}>
         {leading}
-        <View style={styles.text}>
+        <View style={[styles.text, dates?.wide === true ? styles.beside : null]}>
           <Text
             variant={dates === undefined ? "screen" : "dates"}
             accessibilityRole="header"
-            style={dates === undefined ? null : { fontSize: datesSize(title, dates) }}
+            style={dates === undefined ? null : datesType(title, dates)}
           >
             {title}
           </Text>
@@ -92,11 +102,25 @@ export function PageHeader({
               >
                 {subtitle}
               </Text>
-              {action?.shown === true ? (
-                <View style={besideAction === undefined ? null : styles.inLine}>
-                  <LinePill label={action.label} onPress={action.onPress} />
+              {/* On a line of its own, it takes that line only while it's shown. */}
+              {action === undefined || (besideAction === undefined && !action.shown) ? null : (
+                <View
+                  // A view of its own, so hiding it from screen readers builds nothing anew.
+                  collapsable={false}
+                  aria-hidden={!action.shown}
+                  inert={!action.shown}
+                  pointerEvents={action.shown ? "box-none" : "none"}
+                  style={besideAction === undefined ? null : styles.inLine}
+                >
+                  <Glide spring="tab" scale={action.shown ? 1 : 0}>
+                    <LinePill
+                      label={action.label}
+                      focusable={action.shown}
+                      onPress={action.onPress}
+                    />
+                  </Glide>
                 </View>
-              ) : null}
+              )}
             </View>
           )}
           {status}
@@ -117,14 +141,19 @@ export function PageHeader({
 
 type Dates = NonNullable<PageHeaderProps["dates"]>;
 
-const datesSize = (title: string, { room, fontScale = 1 }: Dates) => {
-  const frame = { size: Tokens.type.dates.size, room: room / fontScale };
-  const { size } = TextWidth.fit({ texts: [title] }, "900", frame);
+const datesType = (title: string, { room, fontScale = 1, wide = false }: Dates) => {
+  const { size, line } = wide ? { size: 29, line: 36 } : Tokens.type.dates;
+  const frame = { size, room: room / fontScale };
+  const fitted = TextWidth.fit({ texts: [title] }, "900", frame).size;
 
-  // At large text sizes, two lines keep the dates larger than the week's name under them.
-  return size < Tokens.type.footnote.size
-    ? TextWidth.wrap(title, "900", { ...frame, most: 2 }).size
-    : size;
+  return {
+    // At large text sizes, two lines keep the dates larger than the week's name under them.
+    fontSize:
+      fitted < Tokens.type.footnote.size
+        ? TextWidth.wrap(title, "900", { ...frame, most: 2 }).size
+        : fitted,
+    lineHeight: line,
+  };
 };
 
 // The size at which the week's name shares its line with the button. `undefined` where even the
@@ -144,6 +173,12 @@ const styles = StyleSheet.create({
   heading: { flexDirection: "row", alignItems: "center", gap: Tokens.space.lg },
   close: { gap: Tokens.space.xs },
   text: { flex: 1 },
+  beside: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    columnGap: Tokens.space.lg,
+  },
   line: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm },
   // Not beside `inLine`: React Native ignores its margins as it centres a row that may wrap.
   wrap: { flexWrap: "wrap" },
