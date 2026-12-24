@@ -10,7 +10,7 @@ import { useSideDrag } from "./useSideDrag.web.ts";
 
 declare module "react-native" {
   interface ViewStyle {
-    readonly touchAction?: "pan-y";
+    touchAction?: string;
     readonly visibility?: "hidden" | "visible";
   }
 }

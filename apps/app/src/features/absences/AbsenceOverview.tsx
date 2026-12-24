@@ -31,7 +31,7 @@ export function AbsenceOverview({ accountId }: { readonly accountId: string }) {
               counted={
                 readable
                   ? Option.match(Term.shown(AbsenceBook.terms(reading), today, undefined), {
-                      onNone: () => ({ absences: 0, days: 0, lessons: 0 }),
+                      onNone: () => ({ absences: 0, days: 0, lessons: 0, open: 0 }),
                       onSome: (term) => term.counted,
                     })
                   : undefined

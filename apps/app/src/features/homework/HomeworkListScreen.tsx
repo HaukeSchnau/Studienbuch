@@ -89,7 +89,10 @@ function Page({
         style={styles.screen}
         // On iOS the content then ends above the tab bar, and starts below the status bar.
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={[styles.content, { paddingTop: heroTop(insets.top) }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: heroTop(insets.top, Tokens.space.lg) },
+        ]}
         ListHeaderComponent={
           <View style={styles.column}>
             <View style={styles.bar}>

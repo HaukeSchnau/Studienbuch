@@ -67,6 +67,7 @@
       "default": "./src/SwipeRow.web.tsx"
     },
     "./Text": "./src/Text.tsx",
+    "./TextWidth": "./src/TextWidth.ts",
     "./Theme": "./src/Theme.ts",
     "./TickBox": "./src/TickBox.tsx",
     "./Tokens": "./src/Tokens.ts",
@@ -76,6 +77,10 @@
     "./useFocusOnMount": {
       "react-native": "./src/useFocusOnMount.ts",
       "default": "./src/useFocusOnMount.web.ts"
+    },
+    "./useFocusPastDisabled": {
+      "react-native": "./src/useFocusPastDisabled.ts",
+      "default": "./src/useFocusPastDisabled.web.ts"
     },
     "./useFocusWhenLost": {
       "react-native": "./src/useFocusWhenLost.ts",
@@ -89,6 +94,10 @@
     "./useLayout": "./src/useLayout.ts",
     "./useLingeringOrder": "./src/useLingeringOrder.ts",
     "./useReaderFocus": "./src/useReaderFocus.ts",
+    "./useReducedMotion": {
+      "react-native": "./src/useReducedMotion.ts",
+      "default": "./src/useReducedMotion.web.ts"
+    },
     "./useRefocus": {
       "react-native": "./src/useRefocus.ts",
       "default": "./src/useRefocus.web.ts"

@@ -11,7 +11,7 @@ declare module "react-native" {
   }
 
   interface ViewStyle {
-    readonly touchAction?: "pan-y";
+    touchAction?: string;
   }
 }
 

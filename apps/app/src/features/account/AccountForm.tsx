@@ -61,7 +61,6 @@ export function Done({
         accessibilityRole="header"
         accessibilityLabel={title}
         tabIndex={-1}
-        style={styles.focusable}
       >
         <Text variant="title1" style={[styles.doneTitle, { color: color.accent }]}>
           {title}
@@ -103,7 +102,7 @@ function Problem({ children }: { readonly children: string }) {
       <View
         ref={focus}
         tabIndex={-1}
-        style={[styles.problem, styles.focusable, { backgroundColor: color.dangerTint }]}
+        style={[styles.problem, { backgroundColor: color.dangerTint }]}
       >
         <Alert announcement={children}>
           <Text variant="subhead" style={[styles.problemText, { color: color.danger }]}>
@@ -262,8 +261,6 @@ const styles = StyleSheet.create({
   // mt-4, text-base, centred
   lead: { marginTop: Tokens.space.lg, fontSize: 16, lineHeight: 24, textAlign: "center" },
   done: { alignItems: "center" },
-  // The focus moves here by script, so the browser's ring would only flash.
-  focusable: { outlineStyle: "solid", outlineWidth: 0 },
   // text-3xl
   doneTitle: {
     marginTop: Tokens.space.lg,

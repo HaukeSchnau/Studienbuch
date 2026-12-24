@@ -4,8 +4,10 @@
   "license": "BUSL-1.1",
   "type": "module",
   "exports": {
+    "./absence/AbsenceFacts": "./src/absence/AbsenceFacts.tsx",
     "./absence/AbsenceForm": "./src/absence/AbsenceForm.tsx",
     "./absence/AbsenceList": "./src/absence/AbsenceList.tsx",
+    "./absence/AbsenceSignatures": "./src/absence/AbsenceSignatures.tsx",
     "./absence/AbsenceSummary": "./src/absence/AbsenceSummary.tsx",
     "./absence/AbsenceText": "./src/absence/AbsenceText.ts",
     "./calendar/Pickable": "./src/calendar/Pickable.ts",
@@ -28,6 +30,9 @@
     "./homework/useHomeworkList": "./src/homework/useHomeworkList.tsx",
     "./refusal/RefusalCard": "./src/refusal/RefusalCard.tsx",
     "./refusal/RefusalText": "./src/refusal/RefusalText.ts",
+    "./signature/SignatureForm": "./src/signature/SignatureForm.tsx",
+    "./signature/SignatureText": "./src/signature/SignatureText.ts",
+    "./signature/useSignatureDrawing": "./src/signature/useSignatureDrawing.ts",
     "./status/StatusSticker": "./src/status/StatusSticker.tsx",
     "./subject/SubjectArt": "./src/subject/SubjectArt.ts",
     "./subject/SubjectMark": "./src/subject/SubjectMark.ts",
@@ -38,7 +43,8 @@
     "./timetable/DaySwitch": "./src/timetable/DaySwitch.tsx",
     "./timetable/LessonSheet": "./src/timetable/LessonSheet.tsx",
     "./timetable/WeekGrid": "./src/timetable/WeekGrid.tsx",
-    "./timetable/WeekItem": "./src/timetable/WeekItem.ts"
+    "./timetable/WeekItem": "./src/timetable/WeekItem.ts",
+    "./timetable/WideWeekGrid": "./src/timetable/WideWeekGrid.tsx"
   },
   "dependencies": {
     "@stu/core": "workspace:*",

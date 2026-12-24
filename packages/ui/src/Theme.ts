@@ -9,9 +9,14 @@ import { Tokens } from "./Tokens.ts";
 // any script runs.
 export * as Theme from "./Theme.ts";
 
-/** A subject's colours in the current scheme: `fill` carries white labels, `tint` and `text` go together. */
+/**
+ * A subject's colours in the current scheme: `fill` carries white labels, `cell` carries `onCell`, and
+ * `tint` carries `text`.
+ */
 export interface SubjectColors {
   readonly fill: string;
+  readonly cell: string;
+  readonly onCell: string;
   readonly tint: string;
   readonly text: string;
 }
@@ -44,9 +49,17 @@ const subjects: Record.ReadonlyRecord<
   Tokens.Scheme,
   Record.ReadonlyRecord<Tokens.SubjectSlot, SubjectColors>
 > = {
-  light: Record.map(Tokens.subject, ({ fill, tint, text }) => ({ fill, tint, text })),
+  light: Record.map(Tokens.subject, ({ fill, cell, onCell, tint, text }) => ({
+    fill,
+    cell,
+    onCell,
+    tint,
+    text,
+  })),
   dark: Record.map(Tokens.subject, ({ fill, tintDark, textDark }) => ({
     fill,
+    cell: tintDark,
+    onCell: textDark,
     tint: tintDark,
     text: textDark,
   })),
