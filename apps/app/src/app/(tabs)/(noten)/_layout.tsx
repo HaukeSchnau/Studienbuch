@@ -1,6 +1,7 @@
 import { Stack } from "expo-router";
 
 import { StackOptions } from "../../../ui/navigation/StackOptions.ts";
+import { AppStack } from "../../../ui/navigation/AppStack.tsx";
 
 // A link straight to a course or a grade still opens on top of Noten, so back leads somewhere.
 export const unstable_settings = { anchor: "noten/index" };
@@ -13,7 +14,9 @@ export default function GradesLayout() {
   const sheet = StackOptions.useSheet();
 
   return (
-    <Stack screenOptions={{ headerBackButtonDisplayMode: "minimal", headerShadowVisible: false }}>
+    <AppStack
+      screenOptions={{ headerBackButtonDisplayMode: "minimal", headerShadowVisible: false }}
+    >
       <Stack.Screen name="noten/index" options={{ title: "Noten", headerShown: false }} />
       <Stack.Screen
         name="noten/[courseId]/index"
@@ -22,6 +25,6 @@ export default function GradesLayout() {
       <Stack.Screen name="noten/[courseId]/neu" options={sheet("Note eintragen")} />
       <Stack.Screen name="noten/[courseId]/[id]" options={sheet("Note bearbeiten")} />
       <Stack.Screen name="noten/pruefung/[subjectId]" options={sheet("Prüfungsergebnis")} />
-    </Stack>
+    </AppStack>
   );
 }

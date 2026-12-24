@@ -93,7 +93,7 @@ function Dialog({
           {/* oxlint-disable-next-line studienbuch/require-registered-list-scroll -- the dialog's own scroll, so a short or zoomed window doesn't cut the question off; it sits above any header */}
           <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
             {/* The question takes the focus, so a screen reader reads it before the choices. */}
-            <View ref={title} tabIndex={-1} style={styles.focusable}>
+            <View ref={title} tabIndex={-1}>
               <Text variant="title2" nativeID={titleId} accessibilityRole="header" aria-level={2}>
                 {question.title}
               </Text>
@@ -142,7 +142,6 @@ const styles = StyleSheet.create({
   },
   scroll: { flexGrow: 0, flexShrink: 1 },
   content: { gap: Tokens.space.lg, padding: Tokens.layout.cardPadding },
-  focusable: { outlineStyle: "solid", outlineWidth: 0 },
   text: { gap: Tokens.space.md },
   choices: { gap: Tokens.space.md },
 });

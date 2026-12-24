@@ -36,7 +36,6 @@ function Title({ children }: AuthHeadingProps) {
         accessibilityRole="header"
         accessibilityLabel={children}
         tabIndex={-1}
-        style={styles.focusable}
       >
         <View {...words.container}>
           <Text {...words.text} variant="title1" style={[styles.title, { color: color.accent }]}>
@@ -57,6 +56,4 @@ const styles = StyleSheet.create({
   heading: { alignSelf: "center", marginHorizontal: -Tokens.space.sm },
   // The old web's text-3xl, Nunito Bold.
   title: { fontSize: 30, lineHeight: 36, fontWeight: "700", textAlign: "center" },
-  // The focus moves here by script, so the browser's ring would only flash.
-  focusable: { outlineStyle: "solid", outlineWidth: 0 },
 });

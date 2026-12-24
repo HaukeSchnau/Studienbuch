@@ -7,7 +7,7 @@ import { useAnnounceStatus } from "@stu/ui/useAnnounce";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 
 import { focusOutline, useFocused } from "@stu/ui/Field";
@@ -170,6 +170,7 @@ export function ResendCode({ result, send, onSent, hidden = false }: ResendCodeP
   const { color } = Theme.useTheme();
   const wait = useResendWait();
   const sent = AsyncResult.isSuccess(result);
+  const told = useRef<ComponentRef<typeof View>>(null);
 
   const status = sent
     ? "Wir haben dir einen neuen Code geschickt. Der vorige gilt nicht mehr."
@@ -187,6 +188,7 @@ export function ResendCode({ result, send, onSent, hidden = false }: ResendCodeP
           label={wait.seconds > 0 ? `Neuer Code in ${wait.seconds} s` : "Neuen Code schicken"}
           busy={result.waiting}
           disabled={wait.seconds > 0}
+          beside={told}
           onPress={() =>
             void send().then((went) => {
               if (!went) return;
@@ -196,14 +198,17 @@ export function ResendCode({ result, send, onSent, hidden = false }: ResendCodeP
             })
           }
         />
-        <Text
-          variant="footnote"
-          weight="regular"
-          accessibilityLiveRegion="polite"
-          style={[styles.status, { color: color.inkSoft }]}
-        >
-          {status}
-        </Text>
+        {/* The link waits a minute now, so the good news takes the keyboard focus from it. */}
+        <View ref={told} tabIndex={sent && !result.waiting ? -1 : undefined}>
+          <Text
+            variant="footnote"
+            weight="regular"
+            accessibilityLiveRegion="polite"
+            style={[styles.status, { color: color.inkSoft }]}
+          >
+            {status}
+          </Text>
+        </View>
       </View>
       <ProblemText reason={reasonOf(result)} />
     </>

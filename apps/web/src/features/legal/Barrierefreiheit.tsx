@@ -1,7 +1,7 @@
 import { LegalPage } from "./LegalPage.tsx";
 import { Operator } from "./Operator.ts";
 
-const created = "24. Dezember 2026";
+const created = "25. Dezember 2026";
 
 /**
  * The accessibility statement, in the legal thread's wording. It describes the version and the
@@ -29,9 +29,9 @@ export function Barrierefreiheit() {
       <h2>Was schon funktioniert</h2>
       <ul>
         <li>
-          Alle Funktionen der Web-App lassen sich mit der Tastatur bedienen. Der Fokus ist immer
-          sichtbar, und Dialoge geben ihn beim Schließen an die Stelle zurück, von der sie geöffnet
-          wurden.
+          Alle Funktionen der Web-App lassen sich mit der Tastatur bedienen, außer dem Zeichnen
+          einer Unterschrift. Der Fokus ist immer sichtbar, und Dialoge geben ihn beim Schließen an
+          die Stelle zurück, von der sie geöffnet wurden.
         </li>
         <li>
           Schaltflächen, Auswahlfelder, Häkchen und die Stunden im Wochenplan haben Namen und
@@ -39,8 +39,9 @@ export function Barrierefreiheit() {
         </li>
         <li>Die Web-App lässt sich auf 400 % vergrößern, ohne dass man seitlich scrollen muss.</li>
         <li>
-          Wer in den Einstellungen weniger Bewegung wählt, sieht keine Animationen in der App, außer
-          der drehenden Ladeanzeige.
+          Wer in den Einstellungen weniger Bewegung wählt, sieht in der App keine Animationen.
+          Ausnahmen sind die drehende Ladeanzeige und unter iOS kurze Übergänge von Apples eigenen
+          Bedienelementen, etwa der Tab-Leiste und der Rückfragen.
         </li>
         <li>
           Die Farben der Fächer und die Texte darauf erreichen mindestens ein Kontrastverhältnis von
@@ -52,11 +53,15 @@ export function Barrierefreiheit() {
       <ul>
         <li>
           Auf der Website bewegt sich ein dekoratives Band mit Fächern ohne eigenen Pause-Knopf. Es
-          hält an, wenn im Betriebssystem „Bewegung reduzieren" eingestellt ist (WCAG 2.2.2).
+          hält an, wenn im Betriebssystem „Bewegung reduzieren“ eingestellt ist (WCAG 2.2.2).
         </li>
         <li>
-          Auf dem iPhone lesen Screenreader „Kopiert" möglicherweise nicht von selbst vor (WCAG
+          Auf dem iPhone lesen Screenreader „Kopiert“ möglicherweise nicht von selbst vor (WCAG
           4.1.3).
+        </li>
+        <li>
+          Eine Unterschrift zu einer Fehlzeit lässt sich nur mit Finger, Stift oder Maus zeichnen
+          (WCAG 2.1.1). Wer das nicht kann, kann die Entschuldigung wie bisher auf Papier abgeben.
         </li>
       </ul>
       <p>Wir beheben diese Punkte bis zum 28. Februar 2027.</p>
@@ -64,10 +69,11 @@ export function Barrierefreiheit() {
       <h2>Erstellung dieser Erklärung</h2>
       <p>
         Diese Erklärung wurde am {created} erstellt. Grundlage ist eine Selbstbewertung vom 11. und
-        12. Dezember 2026: eine automatische Prüfung aller Bildschirme mit axe-core im hellen und
-        dunklen Modus und eine Prüfung von Hand mit Tastatur, Bildschirmvergrößerung, den größten
-        Schriftgrößen von iOS und Android und den Bedienungshilfen beider Systeme. Wir überprüfen
-        diese Erklärung mindestens einmal im Jahr und nach jeder Behebung.
+        12. Dezember 2026, ergänzt am 24. und 25. Dezember 2026: eine automatische Prüfung der
+        wichtigsten Bildschirme mit axe-core im hellen und dunklen Modus und eine Prüfung von Hand
+        mit Tastatur, Bildschirmvergrößerung, den größten Schriftgrößen von iOS und Android und den
+        Bedienungshilfen beider Systeme. Wir überprüfen diese Erklärung mindestens einmal im Jahr
+        und nach jeder Behebung.
       </p>
 
       <h2>Feedback und Kontakt</h2>

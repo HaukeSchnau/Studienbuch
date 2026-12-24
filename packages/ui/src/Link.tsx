@@ -1,9 +1,11 @@
-import { Pressable, StyleSheet, type PressableProps } from "react-native";
+import type { ComponentRef, RefObject } from "react";
+import { Pressable, StyleSheet, type PressableProps, type View } from "react-native";
 
 import { Icon, type IconName } from "./Icon.tsx";
 import { Text, type Variant } from "./Text.tsx";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
+import { useFocusPastDisabled } from "./useFocusPastDisabled.ts";
 
 declare module "react-native" {
   interface PressableProps {
@@ -22,6 +24,8 @@ export interface LinkProps extends Omit<PressableProps, "children" | "style"> {
   readonly icon?: IconName;
   /** While its action runs, such as sending a code again. */
   readonly busy?: boolean;
+  /** What takes the keyboard focus on the web when a press leaves the link disabled for a while. */
+  readonly beside?: RefObject<ComponentRef<typeof View> | null>;
   /** The size of the text around it, such as "subhead" after "Noch kein Konto?". */
   readonly variant?: Variant;
 }
@@ -38,13 +42,16 @@ export function Link({
   busy = false,
   variant = "headline",
   disabled,
+  beside,
   ...pressable
 }: LinkProps) {
   const { color } = Theme.useTheme();
+  const ref = useFocusPastDisabled(busy || disabled === true, beside);
   const foreground = tone === "danger" ? color.danger : color.action;
 
   return (
     <Pressable
+      ref={ref}
       role={pressable.href === undefined ? "button" : "link"}
       aria-busy={busy}
       {...pressable}
