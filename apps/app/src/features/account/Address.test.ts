@@ -112,7 +112,7 @@ describe("Address", () => {
 
         const added = [yield* shown, yield* Ref.get(accounts)];
 
-        yield* Address.remove;
+        yield* Address.remove(email);
 
         return { before, waiting, wrong, added, removed: [yield* shown, yield* Ref.get(accounts)] };
       }).pipe(run, Effect.provide(layer));
@@ -257,6 +257,57 @@ describe("Address", () => {
       }).pipe(run, Effect.provide(slow));
 
       assert.deepStrictEqual(now, [email, "nothing waits"]);
+    }),
+  );
+
+  // The student cancels while the code is on a slow network, and starts over with another address.
+  it.effect("lets no late answer bring back a wait the student ended", () =>
+    Effect.gen(function* () {
+      const run = yield* device;
+      const asked = yield* Deferred.make<void>();
+      const answer = yield* Deferred.make<void>();
+      const other = "noa@example.com";
+
+      const slow = AuthApiTesting.layer({
+        requestAddress: (_, to) =>
+          to === other
+            ? Effect.void
+            : Effect.andThen(Deferred.succeed(asked, undefined), Deferred.await(answer)),
+      });
+
+      const now = yield* Effect.gen(function* () {
+        yield* signIn("noa");
+        yield* Address.request(other);
+
+        const late = yield* Effect.forkChild(Address.request(email));
+
+        yield* Deferred.await(asked);
+        yield* Address.cancel;
+        yield* Deferred.succeed(answer, undefined);
+        yield* Fiber.join(late);
+
+        return yield* shown;
+      }).pipe(run, Effect.provide(slow));
+
+      assert.deepStrictEqual(now, ["Unread", "nothing waits"]);
+    }),
+  );
+
+  // Another device changed the address while this one asked "E-Mail-Adresse entfernen?" for the old.
+  it.effect("removes only the address the student agreed to", () =>
+    Effect.gen(function* () {
+      const run = yield* device;
+      const newer = { ...noa, email: "neu@example.org", password: "noas-passwort-123" };
+      const { accounts, layer } = yield* AuthServerTesting.make([newer]);
+
+      const now = yield* Effect.gen(function* () {
+        yield* signIn("noa");
+        yield* Address.remove(email);
+
+        return [yield* shown, yield* Ref.get(accounts)];
+      }).pipe(run, Effect.provide(layer));
+
+      assert.deepStrictEqual(now, [["neu@example.org", "nothing waits"], [newer]]);
     }),
   );
 

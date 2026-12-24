@@ -340,14 +340,17 @@ export const read = Effect.gen(function* () {
 
 /**
  * Mails a code to `email`, to add it to the account or to change the account's address to it. The
- * address then waits for `confirm`, and until then the account stays as it was. An address the
- * account has already needs no code: then nothing waits, and the device knows it.
+ * address then waits for `confirm`, and until then the account stays as it was. An answer that
+ * comes after the student ended the wait or began another changes neither. An address the account
+ * has already needs no code: then nothing waits, and the device knows it.
  */
 export const request = Effect.fn("Address.request")(function* (typed: string) {
-  const { toItsEnd } = yield* Service;
+  const { standing, toItsEnd } = yield* Service;
   const email = typed.trim();
 
   if (!Accounts.isAddress(email)) return yield* Problem.make({ reason: "invalid-email" });
+
+  const before = yield* SubscriptionRef.get(standing);
 
   yield* toItsEnd(
     Effect.gen(function* () {
@@ -364,18 +367,15 @@ export const request = Effect.fn("Address.request")(function* (typed: string) {
         Effect.mapError(problem),
       );
 
-      yield* change(account, (now) =>
-        has
-          ? learned(Option.some(email.toLowerCase()))(now)
-          : {
-              ...now,
-              waiting: Option.some({
-                email,
-                sentAt,
-                setsPassword: now.known._tag !== "Confirmed",
-              }),
-            },
-      );
+      yield* change(account, (now) => {
+        if (has) return learned(Option.some(email.toLowerCase()))(now);
+
+        if (!Equal.equals(now.waiting, before.waiting)) return now;
+
+        const setsPassword = now.known._tag !== "Confirmed";
+
+        return { ...now, waiting: Option.some({ email, sentAt, setsPassword }) };
+      });
     }),
   );
 });
@@ -416,25 +416,26 @@ export const confirm = Effect.fn("Address.confirm")(function* (
   );
 });
 
-/** Takes the account's address and its password off. Codes on their way to it stop working. */
-export const remove = Effect.gen(function* () {
-  const { standing, toItsEnd } = yield* Service;
-  const { known } = yield* SubscriptionRef.get(standing);
-
-  if (known._tag !== "Confirmed") return yield* Problem.make({ reason: "failed" });
+/**
+ * Takes `email`, which the student agreed to, and the account's password off. Codes on their way to
+ * it stop working. The server answers alike when another device changed the address since and
+ * nothing went, so it is asked what the address is now.
+ */
+export const remove = Effect.fn("Address.remove")(function* (email: string) {
+  const { toItsEnd } = yield* Service;
 
   yield* toItsEnd(
     Effect.gen(function* () {
       const api = yield* AuthApi.Service;
       const { account, token } = yield* caller;
 
-      yield* api.removeAddress(token, known.email).pipe(Effect.mapError(problem));
+      yield* api.removeAddress(token, email).pipe(Effect.mapError(problem));
 
-      yield* change(account, (now) => ({
-        ...now,
-        known: Known.Missing(),
-        waiting: Option.none(),
-      }));
+      const left = yield* api
+        .address(token)
+        .pipe(Effect.orElseSucceed(() => Option.none<string>()));
+
+      yield* change(account, (now) => ({ ...learned(left)(now), waiting: Option.none() }));
     }),
   );
 });

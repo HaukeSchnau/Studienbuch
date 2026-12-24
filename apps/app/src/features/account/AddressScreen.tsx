@@ -66,9 +66,12 @@ export function useTypedAddress() {
   };
 }
 
-/** What a step runs again once "Kurz bestätigen" made the sign-in fresh, in its memory only. */
-export function useAfterSignIn<Step extends string>() {
-  return useState(Option.none<Step>());
+/**
+ * What a step runs again once "Kurz bestätigen" made the sign-in fresh, in its memory only: its name,
+ * or the address whose removal the student agreed to.
+ */
+export function useAfterSignIn<Again extends string>() {
+  return useState(Option.none<Again>());
 }
 
 type Typed = ReturnType<typeof useTypedAddress>;
@@ -312,15 +315,18 @@ function WaitingForCode({
 
     Keyboard.dismiss();
 
+    // What this run sends, not what the field holds once the answer comes.
+    const sent = Option.getOrElse(unanswered.sent, () => password);
+
     const exit = await confirm({
       code: code.value,
-      password: asksPassword ? Option.some(password) : Option.none(),
+      password: asksPassword ? Option.some(sent) : Option.none(),
     });
 
     const reason = reasonOfExit(exit);
 
     if (Option.contains(reason, "offline") || Option.contains(reason, "server-error")) {
-      unanswered.keep(password);
+      unanswered.keep(sent);
     } else unanswered.settle();
 
     if (signInFirst(exit)) setAfter(Option.some("confirm"));
@@ -383,7 +389,7 @@ function WaitingForCode({
                 forget();
                 setPassword(text);
               }}
-              readOnly={Option.isSome(unanswered.sent)}
+              readOnly={result.waiting || Option.isSome(unanswered.sent)}
               autoComplete="new-password"
               textContentType="newPassword"
               passwordRules={`minlength: ${Accounts.minPasswordLength};`}
@@ -460,10 +466,10 @@ function Confirmed({
 }) {
   const confirm = useConfirm();
   const [removed, remove] = useAtom(AddressState.remove, { mode: "promiseExit" });
-  const [after, setAfter] = useAfterSignIn<"remove">();
+  const [after, setAfter] = useAfterSignIn<string>();
 
-  const run = async () => {
-    if (signInFirst(await remove())) setAfter(Option.some("remove"));
+  const run = async (agreed: string) => {
+    if (signInFirst(await remove(agreed))) setAfter(Option.some(agreed));
   };
 
   const press = async () => {
@@ -475,7 +481,7 @@ function Confirmed({
       proceed: "Entfernen",
     });
 
-    if (answer === "proceed") await run();
+    if (answer === "proceed") await run(email);
   };
 
   return (
@@ -511,7 +517,7 @@ function Confirmed({
           why={why.remove}
           onConfirmed={() => {
             setAfter(Option.none());
-            void run();
+            void run(after.value);
           }}
         />
       ) : null}

@@ -70,8 +70,9 @@ export const confirm = runtime.fn<{
   Effect.tap(Address.confirm(code, password), () => waysChanged(get)),
 );
 
-export const remove = runtime.fn<void>()((_, get) =>
-  Effect.tap(Address.remove, () => waysChanged(get)),
+/** "Entfernen", for the address its question named. */
+export const remove = runtime.fn<string>()((email, get) =>
+  Effect.tap(Address.remove(email), () => waysChanged(get)),
 );
 
 export const cancel = runtime.fn<void>()(() => Address.cancel);
