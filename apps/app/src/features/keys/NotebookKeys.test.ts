@@ -802,7 +802,7 @@ describe("NotebookKeys", () => {
   );
 
   it.effect(
-    "Notizbuch-Schlüssel counts only what the server holds and the newest generation endorses",
+    "Geräte und Schlüssel counts only what the server holds and the newest generation endorses",
     () =>
       Effect.gen(function* () {
         const server = yield* fakeServer;
@@ -1314,6 +1314,65 @@ describe("NotebookKeys", () => {
             sends: 2,
             stands: "current",
             holdsNewest: true,
+          },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  // ADR 0043: "Gerät entfernen" renews with the list the student confirmed, minus what they
+  // ticked and the passkey links no kept device made.
+  it.effect(
+    "a removal that renews seals to exactly the ways in the list kept, and this device keeps the new key",
+    () =>
+      Effect.gen(function* () {
+        const server = yield* fakeServer;
+        const phone = yield* device(server);
+        const laptop = yield* device(server);
+        yield* phone.run(NotebookKeys.status);
+        const code = Redacted.value(yield* phone.run(createCard));
+        yield* laptop.run(NotebookKeys.unlockWithCode(code));
+        yield* laptop.run(NotebookKeys.reconcile);
+        const state = yield* server.server.state;
+        const listed = state.wrappers.map(({ statement }) => statement.id);
+        // The laptop's own wrapper and the card, as ticked rows.
+        const dropped = new Set(listed.slice(1));
+        const sent = yield* Ref.make<ReadonlyArray<string>>([]);
+        yield* Ref.set(server.due, true);
+
+        // As `WaysIn.remove`, which deletes the removed ways in before it renews.
+        const send = (rotation: Keys.Rotation) =>
+          Effect.gen(function* () {
+            yield* Ref.set(
+              sent,
+              rotation.wrappers.map(({ statement }) => statement.id),
+            );
+            yield* Ref.set(server.unbound, [...dropped]);
+            yield* server.server.rotate(rotation);
+          });
+
+        // Dropping every way in reaches no server and says what to do first.
+        const refused = yield* reasonOf(
+          phone.run(NotebookKeys.removeRenewing(state, new Set(listed), () => Effect.die("sent"))),
+        );
+
+        yield* phone.run(NotebookKeys.removeRenewing(state, dropped, send));
+
+        const newest = (yield* Ref.get(server.stored)).records.at(-1);
+        const held = (yield* Ref.get(phone.unlocked)).at(-1);
+
+        assert.deepStrictEqual(
+          {
+            listed: listed.length,
+            refused,
+            sent: yield* Ref.get(sent),
+            holdsNew:
+              held !== undefined && newest !== undefined && AccountKey.matches(held, newest),
+          },
+          {
+            listed: 3,
+            refused: "no-way-in",
+            sent: listed.slice(0, 1),
+            holdsNew: true,
           },
         );
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),

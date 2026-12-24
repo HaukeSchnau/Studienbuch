@@ -21,6 +21,8 @@ export class Passkey extends Schema.Class<Passkey, { readonly brand: unique symb
   credentialId: Schema.String,
   /** The authenticator's AAGUID, which names a password manager. Apple's are all zeros. */
   aaguid: Schema.NullOr(Schema.String),
+  /** The password manager the AAGUID names, by Better Auth's short list, such as "1Password". */
+  provider: Schema.NullOr(Schema.String),
   /** WebAuthn's `singleDevice` or `multiDevice`. */
   deviceType: Schema.String,
   backedUp: Schema.Boolean,
@@ -55,6 +57,8 @@ export class List extends Schema.Class<List, { readonly brand: unique symbol }>(
   card: Schema.NullOr(Card),
   added: Schema.Array(Added),
   keys: Keys.State,
+  /** The asking session signed in at most `Keys.freshSignInMinutes` ago, as `remove` needs. */
+  fresh: Schema.Boolean,
 }) {}
 
 /**
