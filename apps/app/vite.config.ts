@@ -48,6 +48,19 @@ const metroForTheWeb: Plugin = {
   },
 };
 
+const firefox = playwright({
+  launchOptions: {
+    // Vitest turns this on for `importMapMocks`, and with it Firefox now and then crashes a page that
+    // is still loading (`!ModuleIsLinked(module)`). It can go back on once Firefox fixes that
+    // assertion, or if we ever need those mocks.
+    firefoxUserPrefs: { "dom.multiple_import_maps.enabled": false },
+    // Firefox commits its OPFS bookkeeping to disk, three syncs each time, whenever a file handle is
+    // made, opened or closed. A busy CI host answers its jobs' syncs last, and tests that open many
+    // databases ran past their timeout. A test's profile outlives no power cut, so nothing is synced.
+    env: { ...process.env, LD_PRELOAD: process.env.LIBEATMYDATA },
+  },
+});
+
 export default defineConfig({
   test: {
     // Firefox serves every page's storage from its parent process, where pages queue: at 12 pages
@@ -113,7 +126,7 @@ export default defineConfig({
             // only: each browser adds workers, and agents share a host. `CI=true` adds Firefox locally.
             instances:
               process.env.CI === "true"
-                ? [{ browser: "chromium" }, { browser: "firefox" }]
+                ? [{ browser: "chromium" }, { browser: "firefox", provider: firefox }]
                 : [{ browser: "chromium" }],
             screenshotFailures: false,
           },
