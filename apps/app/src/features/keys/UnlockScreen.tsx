@@ -10,6 +10,7 @@ import { Redirect, Stack, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { ToTabs } from "../../ui/navigation/ToTabs.tsx";
 import { Scene, SceneBody, useShort } from "../../ui/Scene.tsx";
 import { WayArt } from "../../ui/WayArt.ts";
 import { Account } from "../account/Account.ts";
@@ -50,7 +51,7 @@ function Unlock({ accountId }: { readonly accountId: string }) {
     known ? current === "Unlocked" && !behind : undefined,
   );
 
-  if (phase === "open") return <Redirect href="/" />;
+  if (phase === "open") return <ToTabs />;
 
   // What opens the notebook, once the server said. Without its answer both ways stay.
   const opens = now?._tag === "Locked" ? now.opens : Option.none();
