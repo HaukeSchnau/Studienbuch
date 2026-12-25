@@ -1,4 +1,3 @@
-import type { AccountDeletion } from "@stu/api/AccountDeletion";
 import { Ports } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -56,7 +55,7 @@ export const isFinal = (reason: Reason) =>
  */
 export type Leave<R> = (
   accountId: string,
-  why: AccountDeletion.Ending,
+  why: DeletionServer.Ending,
 ) => Effect.Effect<void, Problem | Unchanged, R>;
 
 /** A server that can't be reached, or a keychain that refuses, is asked again, at most every five minutes. */
@@ -74,10 +73,6 @@ export const leaving = <R>(leave: Effect.Effect<void, Problem | Unchanged, R>) =
       "Deletion.Unchanged": () => Effect.fail(Problem.make({ reason: "not-forgotten" })),
     }),
   );
-
-/** Whether the server may have deleted the account, though "Konto löschen" failed with `reason`. */
-export const mayBeDeleted = (reason: Reason) =>
-  reason === "offline" || reason === "not-forgotten" || reason === "forget-failed";
 
 export const sentence: Record<Reason, string> = {
   offline:
@@ -120,7 +115,7 @@ export const deleteAccount = Effect.fn("Deletion.deleteAccount")(function* <R>(
     if (Option.isNone(token)) return yield* Problem.make({ reason: "signed-out" });
 
     const why = yield* server.delete(token.value).pipe(
-      Effect.as<AccountDeletion.Ending>("accountDeleted"),
+      Effect.as<DeletionServer.Ending>("accountDeleted"),
       Effect.catchTags({
         "DeletionServer.Unreachable": () => Effect.fail(Problem.make({ reason: "offline" })),
         "AccountDeletion.NotFresh": () => Effect.fail(Problem.make({ reason: "not-fresh" })),

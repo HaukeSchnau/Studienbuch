@@ -152,6 +152,8 @@ export const errors = {
   },
   "AccountDeletion.deleted": { "AccountDeletion.Unavailable": "audited" },
   "AccountDeletion.endedBy": { "AccountDeletion.Unavailable": "audited" },
+  // No app before this question asks it.
+  "AccountDeletion.whyEnded": { "AccountDeletion.Unavailable": "audited" },
   "Devices.list": { "Devices.SignedOut": "audited" },
   "Devices.remove": {
     "Devices.SignedOut": "audited",
@@ -277,6 +279,7 @@ export const answers = {
   },
   "Access.redeem.kind": { student: "audited" },
   "AccountDeletion.endedBy": { accountDeleted: "audited", deviceRemoved: "audited" },
+  "AccountDeletion.whyEnded.ending": { accountDeleted: "audited", deviceRemoved: "audited" },
 } as const satisfies {
   readonly [Key in AnswerPositions["key"]]: {
     readonly [Name in Extract<AnswerPositions, { readonly key: Key }>["members"]]: Member;

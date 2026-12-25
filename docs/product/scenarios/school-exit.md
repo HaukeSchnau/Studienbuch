@@ -21,19 +21,19 @@ one and no other school admitted them meanwhile. On the deletion day, an account
 other school is deleted as "Konto löschen" deletes it, and each of its devices that is still signed
 in learns it when it next connects within 13 months.
 
-A device that holds the deletion day keeps its copy for one last step: "Studienbuch ist an deiner
+Each keeps its copy for one last step: "Studienbuch ist an deiner
 Schule beendet. Dein Konto wurde gelöscht. Sichere jetzt deine Einträge. Mit „Weiter“ werden sie von
 diesem Gerät gelöscht." The step stands in place of the whole app and comes back
 after a restart, a crash or in flight mode. "Einträge sichern" makes the PDF without the server.
 Nothing syncs, writes or signs in there, and only "Weiter" wipes the copy. The app lock stands before
 the step, without its "Abmelden", which would delete the last copy for someone who can't unlock. A
-device that can't read its rows for a moment asks itself again before it wipes. "Willkommen!" then says
+device learns from the server that the school's end was the reason, also one that was off since before
+the record; where the server didn't note it, the deletion day the device holds decides. One that
+can't ask or read at the moment asks again before it wipes. "Willkommen!" then says
 that Studienbuch ended at the school and the account was deleted.
 
 These devices wipe their copy at once, without the step:
 
-- a device that never learned the deletion day, because it didn't sync between the record and the
-  deletion
 - a public computer, which may not save a file and holds its copy only in the tab's memory
 - a device on which the notebook was never opened, which holds no entry it can read
 - the device on which the student pressed "Konto löschen", and a device removed from the account
@@ -56,6 +56,7 @@ When the operator records the exit again, and device A shows that the day has co
 And the operator deletes the school, and device A comes back online
 Then device A shows "Studienbuch ist an deiner Schule beendet." with "Einträge sichern" and "Weiter"
 And after a restart without network it shows the same
+And device B, offline since before the record, shows it too when it comes back
 When the student presses "Einträge sichern"
 Then the device saves a PDF of the entries
 When the student presses "Weiter"
@@ -76,7 +77,8 @@ gelöscht."
 | The window keeps the app working, with the PDF   | `school-exit.e2e.ts`: the overview and "Einträge sichern" in Profil after the record, without waiting for the day to reach the device, and not the PDF itself                                                                                                                                                                                                                                                                  |
 | Devices show the day until a cancel              | `NotebookSchool.browser.test.ts`: "the device holds the shown school's end from its record until its cancel", and its rows for the day the wording changes                                                                                                                                                                                                                                                                     |
 | The wiped device says the school ended           | `AccountState.browser.test.tsx`: "the start says why the account went", one row per ending                                                                                                                                                                                                                                                                                                                                     |
-| Only the school's end gets the last step         | `SchoolEndedScreen.browser.test.tsx`: "the entries wait for the last step only at the school's end", one row per case; "a deletion the student asked for wipes at once, …"                                                                                                                                                                                                                                                     |
+| A device that never learned the day gets it too  | `Deletion.test.ts` (server): "only a session a school's exit ended learns that the school was the reason"; `SchoolExit.test.ts`: "deletes the school on its day: …"; `DeletionServer.test.ts` (app): "the device hears why its session ended, and never a guess"; `school-exit.e2e.ts`                                                                                                                                         |
+| Only the school's end gets the last step         | `SchoolEndedScreen.browser.test.tsx`: "the entries wait for the last step only at the school's end", one row per case                                                                                                                                                                                                                                                                                                          |
 | Only "Weiter" leads past the step                | `SchoolEndedScreen.browser.test.tsx`: "the step comes back after a restart with everything, and its wipe leaves nothing", "a keychain that refuses for a while neither wipes the entries nor opens the app"; `Deletion.test.ts` (app): "an account held at its school's end is never asked about, nor left"; `Account.test.ts`: "refuses another account while the device holds one whose session ended"; `school-exit.e2e.ts` |
 | The step saves the entries without a session     | `SchoolEndedScreen.browser.test.tsx`: "the step stands in for the app, saves the entries without a session, then wipes"; `school-exit.e2e.ts`                                                                                                                                                                                                                                                                                  |
 | The app lock stands before the step              | `SchoolEndedScreen.browser.test.tsx`: "the app lock stands before the step, and opens on it"                                                                                                                                                                                                                                                                                                                                   |

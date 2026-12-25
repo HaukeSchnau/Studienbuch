@@ -107,9 +107,9 @@ const server = (
         calls.endedBy?.(token) ??
           Effect.succeed(
             gone.has(Redacted.value(token))
-              ? Option.some<AccountDeletion.Ending>("accountDeleted")
+              ? Option.some<DeletionServer.Ending>("accountDeleted")
               : removed.has(Redacted.value(token))
-                ? Option.some<AccountDeletion.Ending>("deviceRemoved")
+                ? Option.some<DeletionServer.Ending>("deviceRemoved")
                 : Option.none(),
           ),
       ),
@@ -127,10 +127,10 @@ const signIn = (accountId: string, token: string) =>
  */
 const leaving = Effect.gen(function* () {
   const left = yield* Ref.make<ReadonlyArray<string>>([]);
-  const why = yield* Ref.make<ReadonlyArray<AccountDeletion.Ending>>([]);
+  const why = yield* Ref.make<ReadonlyArray<DeletionServer.Ending>>([]);
   const reported = yield* Ref.make<ReadonlyArray<Deletion.Reason>>([]);
 
-  const leave = (accountId: string, ending: AccountDeletion.Ending) =>
+  const leave = (accountId: string, ending: DeletionServer.Ending) =>
     Effect.gen(function* () {
       const store = yield* SessionStore.Service;
       yield* Ref.update(left, (accounts) => [...accounts, accountId]);
@@ -256,7 +256,7 @@ describe("Deletion", () => {
 
         const slow = server(new Set(), asked, {
           endedBy: () =>
-            Effect.as(Deferred.await(answer), Option.some<AccountDeletion.Ending>("deviceRemoved")),
+            Effect.as(Deferred.await(answer), Option.some<DeletionServer.Ending>("deviceRemoved")),
         });
 
         yield* Effect.gen(function* () {
@@ -355,7 +355,7 @@ describe("Deletion", () => {
             (n) =>
               n < 3
                 ? Effect.fail(DeletionServer.Unreachable.make())
-                : Effect.succeedSome<AccountDeletion.Ending>("accountDeleted"),
+                : Effect.succeedSome<DeletionServer.Ending>("accountDeleted"),
           ),
       });
 
@@ -420,7 +420,7 @@ describe("Deletion", () => {
       const deletes = yield* Ref.make(0);
       const refused = yield* Ref.make(false);
 
-      const refusesOnce = (accountId: string, why: AccountDeletion.Ending) =>
+      const refusesOnce = (accountId: string, why: DeletionServer.Ending) =>
         Effect.flatMap(Ref.getAndSet(refused, true), (before) =>
           before ? leave(accountId, why) : Effect.fail(Deletion.Unchanged.make()),
         );
@@ -465,10 +465,7 @@ describe("Deletion", () => {
           delete: () =>
             Effect.andThen(Deferred.succeed(deleting, undefined), Deferred.await(answer)),
           endedBy: () =>
-            Effect.as(
-              Deferred.await(answer),
-              Option.some<AccountDeletion.Ending>("accountDeleted"),
-            ),
+            Effect.as(Deferred.await(answer), Option.some<DeletionServer.Ending>("accountDeleted")),
         });
 
         yield* Effect.gen(function* () {

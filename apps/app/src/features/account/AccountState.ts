@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
+import type * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -41,32 +41,9 @@ import { PasskeyCheck } from "./PasskeyCheck.ts";
 
 export * as AccountState from "./AccountState.ts";
 
-const bearer = (token: Redacted.Redacted) => ({
-  headers: { authorization: `Bearer ${Redacted.value(token)}` },
-});
-
-const unreachable = Effect.fail(DeletionServer.Unreachable.make());
-
 /** `DeletionServer` over HTTP to `Ports.Server`, with the token each call names. */
 const deletionServer = Layer.effect(DeletionServer.Service)(
-  Effect.gen(function* () {
-    const client = yield* RpcClient.make(AccountDeletion.Rpcs);
-
-    return DeletionServer.Service.of({
-      delete: (token) =>
-        client["AccountDeletion.delete"](undefined, bearer(token)).pipe(
-          Effect.catchTags({ RpcClientError: () => unreachable }),
-        ),
-      endedBy: (token) =>
-        client["AccountDeletion.endedBy"](undefined, bearer(token)).pipe(
-          Effect.map(Option.fromNullishOr),
-          Effect.catchTags({
-            RpcClientError: () => unreachable,
-            "AccountDeletion.Unavailable": () => unreachable,
-          }),
-        ),
-    });
-  }),
+  RpcClient.make(AccountDeletion.Rpcs).pipe(Effect.map(DeletionServer.over)),
 ).pipe(Layer.provide(ApiProtocol.authenticated(Effect.succeedNone)));
 
 const runtime = Atom.runtime(
@@ -424,7 +401,7 @@ export const signOut = runtime
  * another device removed it ("Gerät entfernen"), the account was deleted, or it was deleted because
  * Studienbuch ended at the school.
  */
-export type Wipe = AccountDeletion.Ending | "schoolEnded";
+export type Wipe = Exclude<DeletionServer.Ending, "perhapsSchoolEnded">;
 
 /** The device's last `Wipe`. Memory only, like `signedOut`: the next sign-out or a reload clears it. */
 export const wiped = Atom.make(Option.none<Wipe>()).pipe(Atom.keepAlive);
@@ -451,16 +428,15 @@ const onEngine = <A, E>(accountId: string, effect: Effect.Effect<A, E, AccountEn
   );
 
 /**
- * Why the server ended `accountId`, read before the device wipes it: a deleted account whose
- * school's end has come went with the school (`NotebookSchool.ended`). The server says only
- * `accountDeleted`, as an app one release back must understand it.
+ * Why the server ended `accountId`. Where it can't tell a deletion at the school's end from another,
+ * the device reads before the wipe whether its school's end has come (`NotebookSchool.ended`).
  */
-const wipeOf = (accountId: string, why: AccountDeletion.Ending) =>
-  why === "deviceRemoved"
-    ? Effect.succeed<Wipe>(why)
-    : Effect.map(onEngine(accountId, NotebookSchool.ended), (ended): Wipe =>
-        ended ? "schoolEnded" : why,
-      );
+const wipeOf = (accountId: string, why: DeletionServer.Ending) =>
+  why === "perhapsSchoolEnded"
+    ? Effect.map(onEngine(accountId, NotebookSchool.ended), (ended): Wipe =>
+        ended ? "schoolEnded" : "accountDeleted",
+      )
+    : Effect.succeed<Wipe>(why);
 
 /**
  * The session a removed device signed in with while it asked why its old one ended, read in the
@@ -520,9 +496,10 @@ const unchanged = Effect.fail(Deletion.Unchanged.make());
  */
 export const leaveDeleted = Effect.fn("AccountState.leaveDeleted")(function* (
   accountId: string,
-  why: AccountDeletion.Ending,
+  why: DeletionServer.Ending,
 ) {
-  yield* wipeNow(accountId, yield* Effect.orElseSucceed(wipeOf(accountId, why), (): Wipe => why));
+  const wipe = yield* Effect.orElseSucceed(wipeOf(accountId, why), (): Wipe => "accountDeleted");
+  yield* wipeNow(accountId, wipe);
 });
 
 /**
@@ -531,25 +508,13 @@ export const leaveDeleted = Effect.fn("AccountState.leaveDeleted")(function* (
  */
 export const deletionProblem = memory(Option.none<Deletion.Reason>());
 
-/**
- * Whether the student pressed "Konto löschen" here and the server may have done it, so an end of
- * the account is theirs and not the school's.
- */
-const askedToDelete = memory(false);
-
 /** "Konto löschen" (`Deletion.deleteAccount`), which leaves its reason in `deletionProblem`. */
 export const deleteAccount = runtime
   .fn<void>()((_, get) =>
     Effect.andThen(
-      Effect.sync(() => {
-        get.set(deletionProblem, Option.none());
-        get.set(askedToDelete, true);
-      }),
+      Effect.sync(() => get.set(deletionProblem, Option.none())),
       Deletion.deleteAccount(leaveDeleted, (reason) =>
-        Effect.sync(() => {
-          get.set(deletionProblem, Option.some(reason));
-          get.set(askedToDelete, Deletion.mayBeDeleted(reason));
-        }),
+        Effect.sync(() => get.set(deletionProblem, Option.some(reason))),
       ),
     ),
   )
@@ -581,7 +546,7 @@ const canSave = Effect.fn("AccountState.canSave")(
  */
 export const leaveEnded = Effect.fn("AccountState.leaveEnded")(function* (
   accountId: string,
-  why: AccountDeletion.Ending,
+  why: DeletionServer.Ending,
 ) {
   const store = yield* SessionStore.Service;
   const registry = yield* AtomRegistry.AtomRegistry;
@@ -591,13 +556,13 @@ export const leaveEnded = Effect.fn("AccountState.leaveEnded")(function* (
   if (!shown) {
     const wipe = yield* wipeOf(accountId, why).pipe(
       // The engine is off: the device holds the account no more, or began to wipe it.
-      Effect.catchTags({ "AccountEngine.SignedOut": () => Effect.succeed<Wipe>(why) }),
+      Effect.catchTags({
+        "AccountEngine.SignedOut": () => Effect.succeed<Wipe>("accountDeleted"),
+      }),
       Effect.catch(() => unchanged),
     );
 
-    const byStudent = registry.get(askedToDelete);
-
-    if (wipe !== "schoolEnded" || byStudent || !(yield* canSave(accountId))) {
+    if (wipe !== "schoolEnded" || !(yield* canSave(accountId))) {
       return yield* wipeNow(accountId, wipe);
     }
 
