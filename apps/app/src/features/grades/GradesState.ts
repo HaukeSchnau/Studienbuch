@@ -27,7 +27,7 @@ import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
@@ -271,14 +271,18 @@ export const screen = Atom.family((accountId: string) =>
 /** "Nochmal versuchen": runs a refused change again from its stored arguments. */
 export const redo = Atom.family((accountId: string) =>
   runtime(accountId).fn<Outbox.Rejected>()((rejected) =>
-    Effect.flatMap(SyncClient.Service, (sync) => sync.redo(rejected)),
+    Effect.flatMap(SyncClient.Service, (sync) => sync.redo(rejected)).pipe(
+      AccountEngine.inEngineScope,
+    ),
   ),
 );
 
 /** "Verwerfen": lets a refused change go. */
 export const dismiss = Atom.family((accountId: string) =>
   runtime(accountId).fn<Outbox.Rejected>()((rejected) =>
-    Effect.flatMap(SyncClient.Service, (sync) => sync.dismiss(rejected)),
+    Effect.flatMap(SyncClient.Service, (sync) => sync.dismiss(rejected)).pipe(
+      AccountEngine.inEngineScope,
+    ),
   ),
 );
 
@@ -339,10 +343,14 @@ export type Saved = Data.TaggedEnum<{ Done: {}; Kept: {} }>;
 
 export const Saved = Data.taggedEnum<Saved>();
 
-/** Saves the sheet on this device at once; the engine sends it later. */
+/**
+ * Saves the sheet on this device at once; the engine sends it later. It runs in the engine's scope
+ * like every write here, so a sheet that closes right after the press neither loses the grade nor
+ * leaves its draft behind.
+ */
 export const save = Atom.family((accountId: string) =>
   runtime(accountId).fn<{ readonly save: Save; readonly draft: string }>()(
-    ({ save, draft: key }, get) =>
+    ({ save, draft: key }, { registry }) =>
       Effect.gen(function* () {
         const sync = yield* SyncClient.Service;
 
@@ -364,7 +372,6 @@ export const save = Atom.family((accountId: string) =>
               })
               .pipe(Effect.mapError(unsaved));
 
-        const registry = yield* AtomRegistry.AtomRegistry;
         const now = AsyncResult.value(registry.get(draft({ accountId, key })));
 
         const changed = Option.exists(
@@ -374,10 +381,10 @@ export const save = Atom.family((accountId: string) =>
 
         if (changed && save._tag === "Update") return Saved.Kept();
 
-        if (!changed) yield* dropDraft(accountId, key, get);
+        if (!changed) yield* dropDraft(accountId, key, registry);
 
         return Saved.Done();
-      }),
+      }).pipe(AccountEngine.inEngineScope),
   ),
 );
 
@@ -394,7 +401,7 @@ export const markExamSubject = Atom.family((accountId: string) =>
         subjectId: Subject.Id.make(subjectId),
         examSubject,
       }),
-    ).pipe(Effect.mapError(unsaved)),
+    ).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
   ),
 );
 
@@ -411,29 +418,35 @@ export const enterExamResult = Atom.family((accountId: string) =>
         subjectId: Subject.Id.make(subjectId),
         points,
       }),
-    ).pipe(Effect.mapError(unsaved)),
+    ).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
   ),
 );
 
 /** "Abbrechen": drops the sheet's draft. */
 export const discard = Atom.family((accountId: string) =>
-  runtime(accountId).fn<string>()((key, get) => dropDraft(accountId, key, get)),
+  runtime(accountId).fn<string>()((key, { registry }) =>
+    AccountEngine.inEngineScope(dropDraft(accountId, key, registry)),
+  ),
 );
 
 // From the store itself, not through the draft atom, which writes through an atom of its own that
 // the sheet closing right after would interrupt (as homework's sheet does).
-const dropDraft = (accountId: string, key: string, get: Atom.FnContext) =>
+const dropDraft = (accountId: string, key: string, registry: AtomRegistry.AtomRegistry) =>
   Effect.flatMap(KeyValueStore.KeyValueStore, (store) => store.remove(draftKey(key))).pipe(
     Effect.ignore,
-    Effect.andThen(Effect.sync(() => get.set(draft({ accountId, key }), {}))),
+    Effect.andThen(Effect.sync(() => registry.set(draft({ accountId, key }), {}))),
   );
 
 /** Deletes a grade on this device at once, and its edit's draft; the engine sends it later. */
 export const remove = Atom.family((accountId: string) =>
   runtime(accountId).fn<{ readonly notebook: Notebook.Id; readonly id: string }>()(
-    ({ notebook, id }, get) =>
+    ({ notebook, id }, { registry }) =>
       Effect.flatMap(SyncClient.Service, (sync) =>
         sync.mutate(Grade.delete, { notebook, id: Grade.Id.make(id) }),
-      ).pipe(Effect.mapError(unsaved), Effect.andThen(dropDraft(accountId, id, get))),
+      ).pipe(
+        Effect.mapError(unsaved),
+        Effect.andThen(dropDraft(accountId, id, registry)),
+        AccountEngine.inEngineScope,
+      ),
   ),
 );

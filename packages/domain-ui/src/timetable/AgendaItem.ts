@@ -20,6 +20,12 @@ import { SubjectMark } from "../subject/SubjectMark.ts";
 
 export * as AgendaItem from "./AgendaItem.ts";
 
+/** "8:00", as a time reads in a sentence. */
+export const clock = (time: number) => DateText.time(time).replace(/^0/u, "");
+
+/** "Raum A101", never broken between the two, but "Sporthalle", which says itself what it is. */
+export const roomName = (name: string) => (/\d/u.test(name) ? `Raum\u00A0${name}` : name);
+
 /** A teacher or a room, with what it was before a change. */
 export interface Named {
   /** "Vogt", or "" when the change left none. */
@@ -89,13 +95,24 @@ const notes: Readonly<Record<Timetable.NoteKind, string>> = {
   Supervised: "Betreuung",
   RoomChange: "Raumänderung",
   Moved: "Verlegt",
-  Added: "Zusätzlich",
+  Added: "Extra",
   Other: "Geändert",
 };
 
+const offs = { Cancelled: "Entfall", Released: "Freisetzung" };
+
+const shorts = new Map([
+  [notes.Substitution, "Vertr."],
+  [notes.Supervised, "Aufsicht"],
+  [offs.Released, "Frei"],
+]);
+
+/** A change's word for the narrow columns of a phone's week. */
+export const shortChange = (word: string) => shorts.get(word) ?? word;
+
 /** What a change is called on the lesson, as the note or beside the struck name. */
 export const changeText = Timetable.Change.$match({
-  Off: ({ kind }) => (kind === "Cancelled" ? "Entfall" : "Freisetzung"),
+  Off: ({ kind }) => offs[kind],
   Note: ({ kind, text }) => text ?? notes[kind],
 });
 
@@ -254,7 +271,7 @@ export const items = (
   );
 
 /** "heute", "morgen", "Montag" within the week, else "Mo, 11.1.". */
-const dayWord = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
+export const dayWord = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
   const days = PlainDateFns.diffDays(today, date);
 
   if (days === 0) return "heute";
@@ -303,14 +320,14 @@ export const agenda = (
         const { subject } = SubjectMark.named(each.course, each.subject);
         const room = named(each.roomIds, [], names.rooms)?.now ?? "";
 
-        return `Um ${DateText.time(each.start)} mit ${subject}${room === "" ? "" : ` in ${room}`}.`;
+        return `Um ${clock(each.start)} mit ${subject}${room === "" ? "" : `, ${roomName(room)}`}.`;
       });
 
       return {
         heading: undefined,
         card: {
           items: [],
-          notice: { title, lines: [`Weiter geht's ${back}.`, ...Option.toArray(firstLesson)] },
+          notice: { title, lines: [`Weiter geht’s ${back}.`, ...Option.toArray(firstLesson)] },
         },
       };
     },

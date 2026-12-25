@@ -408,6 +408,9 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
             absences: [lena, tom, mia].map(
               (rows) => rows.filter((row) => row.startsWith("Absence")).length,
             ),
+            lenasLastYear: lena
+              .filter((row) => row.startsWith("Absence") && row.includes("de-10a"))
+              .map((row) => /"termId":"([^"]+)"/.exec(row)?.[1]),
             lenasSigned: lena.filter((row) => row.includes('"follows"')).length,
             histories: [lena, tom].map((rows) =>
               rows.filter((row) => row.startsWith("CourseHistory")),
@@ -451,7 +454,9 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
             tomsAbsence: [
               'Absence {"courses":[{"courseId":"de-1","lessons":["1969-12-24"]},{"courseId":"ma-1","lessons":["1969-12-24"]}],"days":{"end":"1969-12-24","start":"1969-12-24"},"reason":"Arzttermin","termId":"1969-1"}',
             ],
-            absences: [2, 1, 0],
+            absences: [3, 1, 0],
+            // In Jahrgang 10, so the class teacher is the one who still has to sign.
+            lenasLastYear: ["1968-2"],
             // A parent signed Lena's earlier absence, and its courses' teachers after them.
             lenasSigned: 1,
             // Last school year, Lena was in 10a and Tom in Jahrgang 11.
@@ -494,10 +499,10 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
         const thursday = yield* lessons;
         yield* TestClock.adjust("2 days");
 
-        // 23 lessons a week, and on a weekend up to the next week, which Meine Woche shows then.
+        // 24 lessons a week, and on a weekend up to the next week, which Meine Woche shows then.
         expect({ thursday, saturday: yield* lessons }).toEqual({
-          thursday: { days: 22, from: "1969-12-04", to: "1970-01-02", all: 101 },
-          saturday: { days: 25, from: "1969-12-08", to: "1970-01-09", all: 115 },
+          thursday: { days: 22, from: "1969-12-04", to: "1970-01-02", all: 106 },
+          saturday: { days: 25, from: "1969-12-08", to: "1970-01-09", all: 120 },
         });
       }),
     );

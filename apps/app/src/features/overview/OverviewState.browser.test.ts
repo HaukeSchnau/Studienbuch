@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { CivilTime, Homework, Notebook, NotebookProfile } from "@stu/core";
+import { CivilTime, DateText, Homework, Notebook, NotebookProfile } from "@stu/core";
 import { SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -13,8 +13,10 @@ import * as Stream from "effect/Stream";
 
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
+import { OverviewState } from "./OverviewState.ts";
 
 // The home reads the first start's query for the name and the homework query for the panel. Each
 // runs again for a write to what it reads and for nothing else, on the app's own engine.
@@ -76,29 +78,34 @@ const counted = <A, E>(query: SyncQuery.SyncQuery<void, A, E>) => {
   return { runs, query: each };
 };
 
+/** A device signed in as `account`, on a public computer, so its engine keeps the data in memory. */
+const device = Effect.fnUntraced(function* (account: string) {
+  const registry = AtomRegistry.make();
+  yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+  yield* AtomRegistry.getResult(
+    registry,
+    Atom.runtime(AccountEngine.device).atom(
+      Effect.flatMap(SessionStore.Service, (store) =>
+        store.signedIn({ accountId: account, token: Redacted.make("token"), demo: false }, true),
+      ),
+    ),
+  );
+
+  const runtime = Atom.runtime(AccountEngine.app(account));
+  registry.mount(runtime);
+
+  const onEngine = <A, E>(effect: Effect.Effect<A, E, SyncClient.Service | SqlClient.SqlClient>) =>
+    AtomRegistry.getResult(registry, runtime.atom(effect), { suspendOnWaiting: true });
+
+  yield* onEngine(seed);
+
+  return { registry, runtime, onEngine };
+});
+
 it.effect("the home's queries run again for writes to what they read, and only for those", () =>
   Effect.gen(function* () {
-    const registry = AtomRegistry.make();
-    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-
-    // Signed in on a public computer, so the engine keeps its data in memory.
-    yield* AtomRegistry.getResult(
-      registry,
-      Atom.runtime(AccountEngine.device).atom(
-        Effect.flatMap(SessionStore.Service, (store) =>
-          store.signedIn({ accountId, token: Redacted.make("token"), demo: false }, true),
-        ),
-      ),
-    );
-
-    const runtime = Atom.runtime(AccountEngine.app(accountId));
-    registry.mount(runtime);
-
-    const onEngine = <A, E>(
-      effect: Effect.Effect<A, E, SyncClient.Service | SqlClient.SqlClient>,
-    ) => AtomRegistry.getResult(registry, runtime.atom(effect), { suspendOnWaiting: true });
-
-    yield* onEngine(seed);
+    const { registry, runtime, onEngine } = yield* device(accountId);
 
     const onboarding = counted(OnboardingState.query);
     const homework = counted(HomeworkState.query);
@@ -172,4 +179,47 @@ it.effect("the home's queries run again for writes to what they read, and only f
 
     yield* until(panel, (now) => now.pipe(Option.some, refusalsOf).length === 0);
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a timetable the device can't read leaves the day its name, and the rest of the home",
+  () =>
+    Effect.gen(function* () {
+      const { registry, onEngine } = yield* device("reads-tom");
+
+      // A lesson row that lacks what every lesson has.
+      yield* onEngine(
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) => sql`
+          insert into base_row (space, tbl, id, version, data)
+          values ('demo', 'Lesson', 'broken', 1, '{"date":"2026-11-16"}')
+        `,
+        ),
+      );
+
+      yield* AtomRegistry.toStream(registry, OverviewState.overview("reads-tom")).pipe(
+        Stream.filter(Option.isSome),
+        Stream.runHead,
+      );
+
+      const now = registry.get(DeviceStatus.now("reads-tom"));
+
+      expect(Option.isSome(now)).toBe(true);
+      expect(
+        Option.map(registry.get(OverviewState.agenda("reads-tom")), ({ card, day }) => ({
+          card,
+          stops: day.stops,
+          alone: day.alone,
+          title: day.rest.title,
+        })),
+      ).toEqual(
+        Option.map(now, ({ date }) => ({
+          card: undefined,
+          stops: [],
+          alone: "bag",
+          title: DateText.weekday(date),
+        })),
+      );
+    }).pipe(Effect.scoped),
 );

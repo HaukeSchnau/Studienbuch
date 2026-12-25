@@ -10,7 +10,7 @@ import { useState } from "react";
 import { Keyboard } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
-import { useRunning } from "../account/AccountForm.tsx";
+import { useRunning } from "../../ui/useRunning.ts";
 import { useForgetAnswer } from "../account/CodeField.tsx";
 import { CardCodeField } from "./CardCodeField.tsx";
 import { KeyProblem, keyReasonOf } from "./KeysUi.tsx";

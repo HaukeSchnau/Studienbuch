@@ -12,6 +12,7 @@ import { Redirect, useRouter } from "expo-router";
 import { Keyboard, StyleSheet } from "react-native";
 
 import { publicComputer } from "../../infra/device/public-computer.ts";
+import { useRunning } from "../../ui/useRunning.ts";
 import { Account } from "./Account.ts";
 import {
   Done,
@@ -23,7 +24,6 @@ import {
   reasonOfExit,
   Strong,
   useCredentials,
-  useRunning,
 } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 import { CodeField, ResendCode, useCode, useForgetAnswer, useUnanswered } from "./CodeField.tsx";

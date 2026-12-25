@@ -43,6 +43,7 @@ import type { Connections } from "../server/Connections.ts";
 import { Fixture } from "../testing/Fixture.ts";
 import { Listener } from "../server/Listener.ts";
 import { Ports } from "../server/Ports.ts";
+import { Pokes } from "../server/Pokes.ts";
 import { Rekey } from "../server/Rekey.ts";
 import { ServerDatabase } from "../testing/ServerDatabase.ts";
 import { Spaces } from "../server/Spaces.ts";
@@ -207,8 +208,11 @@ export interface Stopped {
   readonly inTransaction: boolean;
 }
 
-/** How many scheduler turns `quiet` waits for the database: a minute or so on a loaded machine. */
-const patientTurns = 5_000_000;
+/** How many scheduler turns `quiet` waits for the database: 30 s on an idle machine, or longer. */
+const patientTurns = 50_000_000;
+
+/** What a fence's payload starts with, which no poke's JSON does. */
+const fencePrefix = "fence ";
 
 /** A UUIDv4 from `Random`, so a seeded run names everything the same way. */
 export const uuid = Effect.gen(function* () {
@@ -676,13 +680,35 @@ export const make = Effect.gen(function* () {
     reason: SqlError.ConnectionError.make({ cause: "the simulation dropped it" }),
   });
 
+  // PostgreSQL delivers a commit's pokes after the commit, on the listener's own connection, which
+  // no SQL in flight shows. It keeps the order of commits, so once the listener hears a fence, it
+  // has heard every poke before it.
+  const fence = { listening: false, sent: 0, heard: 0, after: 0 };
+
   const lossy = Listener.Service.of({
     listen: Effect.fn("World.listen")(function* (channel: string) {
       const lost = yield* PubSub.subscribe(losses);
       const payloads = yield* listener.listen(channel);
 
+      // A fence sent to a listener that lost its connection is never heard.
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          fence.listening = true;
+          fence.heard = fence.sent;
+        }),
+        () =>
+          Effect.sync(() => {
+            fence.listening = false;
+          }),
+      );
+
       return Stream.merge(
-        payloads,
+        Stream.filter(payloads, (payload) => {
+          if (!payload.startsWith(fencePrefix)) return true;
+          fence.heard = Number(payload.slice(fencePrefix.length));
+
+          return false;
+        }),
         Stream.fromSubscription(lost).pipe(
           Stream.take(1),
           Stream.flatMap(() => Stream.fail(lostListen)),
@@ -818,6 +844,28 @@ export const make = Effect.gen(function* () {
     return true;
   });
 
+  /** Whether a space is below an epoch a renewal had opened (`KeyStore.belowResent`). */
+  const belowKept = Effect.fnUntraced(
+    function* (account: Account) {
+      const sql = yield* SqlClient.SqlClient;
+
+      for (const { kept } of operations.get(account) ?? []) {
+        for (const box of (yield* decodeKept(kept.operation)).boxes) {
+          const below = yield* sql`
+            select 1 from space s join space_member m on m.space_id = s.id
+            where s.id = ${box.space} and m.account_id = ${account} and s.key_epoch < ${box.keyEpoch}
+          `;
+
+          if (below.length > 0) return true;
+        }
+      }
+
+      return false;
+    },
+    Effect.provide(server),
+    Effect.orDie,
+  );
+
   // Checks records outside the server, whose tracer would log each check into its lines.
   const verifier = yield* Layer.build(NobleCrypto.layer("verifier"));
 
@@ -884,6 +932,23 @@ export const make = Effect.gen(function* () {
   );
 
   const scope = yield* Effect.scope;
+  const database = yield* SqlClient.SqlClient;
+  // PGlite delivers a commit's pokes with the commit.
+  const concurrent = database.driver !== "pglite";
+
+  /** Sends a fence if the server ran anything since the last one. */
+  const sendFence = Effect.suspend(() => {
+    const ran = recorder.lines().length;
+
+    if (!concurrent || !fence.listening || ran === fence.after) return Effect.succeed(false);
+    fence.after = ran;
+    fence.sent += 1;
+
+    return database`select pg_notify(${Pokes.channel}, ${`${fencePrefix}${fence.sent}`})`.pipe(
+      Effect.orDie,
+      Effect.as(true),
+    );
+  });
 
   return {
     devices: new Map(all.map((device) => [device.id, device])),
@@ -897,20 +962,24 @@ export const make = Effect.gen(function* () {
     /** Every line the server logged and every span it ended so far. */
     serverLines: recorder.lines,
     /** Whether the database serves more than one connection at once, as PostgreSQL does. */
-    concurrent: (yield* SqlClient.SqlClient).driver !== "pglite",
+    concurrent,
     /** `text` with the database's system identifier replaced, so runs on two databases compare. */
     normalized: (text: string) =>
       system === undefined ? text : text.replaceAll(system.id, "<system identifier>"),
     /**
-     * Waits until no server SQL is in flight, and says whether that came. A real database answers
-     * in real time, which the simulated clock must not run ahead of, or a slow machine would see
-     * timeouts a fast one doesn't. A database that never answers gives up after many turns.
+     * Waits until no server SQL is in flight and every poke was heard, and says whether that came.
+     * A real database answers in real time, which the simulated clock must not run ahead of, or a
+     * slow machine would see timeouts and missed pokes a fast one doesn't. A database that never
+     * answers gives up after many turns.
      */
     quiet: Effect.gen(function* () {
       for (let calm = 0, turns = 0; calm < 3; turns++) {
         if (turns > patientTurns) return false;
         yield* Effect.yieldNow;
-        calm = recorder.sqlInFlight() === 0 ? calm + 1 : 0;
+        const waits = recorder.sqlInFlight() > 0 || (fence.listening && fence.heard < fence.sent);
+        calm = waits ? 0 : calm + 1;
+
+        if (calm === 3 && (yield* sendFence)) calm = 0;
       }
 
       return true;
@@ -992,7 +1061,7 @@ export const make = Effect.gen(function* () {
         Effect.flatMap(SqlClient.SqlClient, (sql) =>
           sql.withTransaction(
             Effect.gen(function* () {
-              const epochs = yield* Rekey.lock(account);
+              const { epochs } = yield* Rekey.lock(account);
 
               if (!(yield* listsBasis(account, renewal.basis))) return false;
               yield* Rekey.open(account, epochs, renewal.boxes, next.record);
@@ -1008,15 +1077,17 @@ export const make = Effect.gen(function* () {
       chains.set(account, [...(chains.get(account) ?? []), next.record]);
       keys.set(account, next.keys);
       made.set(madeId(next.record), next.keys);
-      due.delete(account);
+
+      if (yield* belowKept(account)) due.add(account);
+      else due.delete(account);
 
       return yield* keep(account, { record: next.record, ...renewal });
     }),
     /**
-     * Takes renewals a device sends again after a restore took them back, oldest first, as
-     * `Keys.resend` does (M5.35): each needs its receipt and must follow the newest record. Each
-     * box whose basis the server still lists opens its space's next epoch; a sealed space left
-     * without one makes a renewal due. Answers how each went, up to the first that didn't.
+     * Takes renewals a device sends again, oldest first, as `Keys.resend` does (M5.35), up to the
+     * first it doesn't, and answers how each went. A box opens its space's next epoch where the
+     * server lists its basis, or its own where the space has none. A sealed space left without one,
+     * or `belowKept`, makes a renewal due.
      */
     resend: Effect.fn("World.resend")(function* (
       account: Account,
@@ -1045,7 +1116,11 @@ export const make = Effect.gen(function* () {
           Effect.flatMap(SqlClient.SqlClient, (sql) =>
             sql.withTransaction(
               Effect.gen(function* () {
-                const epochs = yield* Rekey.lock(account);
+                const { epochs, unopened } = yield* Rekey.lock(
+                  account,
+                  operation.boxes.map((box) => box.space),
+                );
+
                 const opening = new Map<string, number>();
                 const boxes: Array<SpaceKey.KeyBox> = [];
 
@@ -1053,7 +1128,10 @@ export const make = Effect.gen(function* () {
                   const basis = operation.basis.filter((item) => item.space === box.space);
                   const epoch = epochs.get(box.space);
 
-                  if (
+                  if (unopened.has(box.space)) {
+                    opening.set(box.space, box.keyEpoch - 1);
+                    boxes.push(box);
+                  } else if (
                     epoch !== undefined &&
                     basis.length === 1 &&
                     basis.every((item) => item.epoch === epoch) &&
@@ -1066,7 +1144,7 @@ export const make = Effect.gen(function* () {
 
                 if (boxes.length > 0) yield* Rekey.open(account, opening, boxes, record);
 
-                return epochs.size - opening.size;
+                return [...epochs.keys()].filter((space) => !opening.has(space)).length;
               }),
             ),
           ),
@@ -1077,10 +1155,10 @@ export const make = Effect.gen(function* () {
         keys.set(account, recordKeys);
         yield* keep(account, operation);
 
-        if (left > 0) due.add(account);
+        if (left > 0 || (yield* belowKept(account))) due.add(account);
         else due.delete(account);
 
-        answers.push(left > 0 ? "taken, a renewal is due" : "taken");
+        answers.push(due.has(account) ? "taken, a renewal is due" : "taken");
       }
 
       return answers;
