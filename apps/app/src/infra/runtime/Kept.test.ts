@@ -222,15 +222,50 @@ it.effect(
       const put = (value: typeof Draft.Type) =>
         draft.put(registry, value).pipe(Effect.provide(services));
 
+      registry.mount(draft.unkept);
       yield* put({ title: "kurz" });
       assert.isTrue(yield* held);
 
       assert.strictEqual((yield* Effect.flip(put({ title: "lang" })))._tag, "KeyValueStoreError");
       assert.isTrue(yield* held);
+      assert.deepStrictEqual(registry.get(draft.unkept), Option.some("SqlError"));
 
       yield* put({});
       assert.isUndefined(yield* held);
+      assert.deepStrictEqual(registry.get(draft.unkept), Option.none());
     }).pipe(Effect.scoped),
+);
+
+it.effect("a form opened again while two writes wait has the later one", () =>
+  Effect.gen(function* () {
+    const reached = yield* Deferred.make<void>();
+    const open = yield* Deferred.make<void>();
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+    const runtime = gated((value) =>
+      value.includes("Erster")
+        ? Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(open))
+        : Effect.void,
+    ).pipe(Layer.merge(engine), Atom.runtime);
+
+    const draft = Kept.atom({ runtime, key: "draft", schema: Draft, empty: {} });
+
+    registry.mount(runtime);
+    const close = registry.mount(draft);
+    yield* AtomRegistry.getResult(registry, draft);
+    registry.set(draft, { title: "Erster" });
+    yield* Deferred.await(reached);
+    registry.set(draft, { title: "Zweiter" });
+    close();
+    yield* waitFor(() => assert.isFalse(registry.getNodes().has(draft)));
+
+    registry.mount(draft);
+    yield* Effect.yieldNow;
+    yield* Deferred.succeed(open, undefined);
+
+    assert.deepStrictEqual(yield* AtomRegistry.getResult(registry, draft), { title: "Zweiter" });
+  }).pipe(Effect.scoped),
 );
 
 const typedIn = { title: "Aufsatz" };

@@ -29,6 +29,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { EngineScope } from "../../infra/runtime/EngineScope.ts";
 import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
@@ -444,7 +445,7 @@ export const save = Atom.family((accountId: string) =>
           return Saved.Moved({ id: save.id });
         }
 
-        yield* dropDraft(accountId, key, registry);
+        yield* draft({ accountId, key }).drop(registry);
 
         return Saved.Done();
       }).pipe(AccountEngine.inEngineScope),
@@ -454,14 +455,9 @@ export const save = Atom.family((accountId: string) =>
 /** "Abbrechen": drops the sheet's draft. */
 export const discard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()((key, { registry }) =>
-    AccountEngine.inEngineScope(dropDraft(accountId, key, registry)),
+    AccountEngine.inEngineScope(draft({ accountId, key }).drop(registry)),
   ),
 );
-
-// The homework is saved by then, so a store that fails here leaves a stale draft rather than a save
-// that looks refused.
-const dropDraft = (accountId: string, key: string, registry: AtomRegistry.AtomRegistry) =>
-  Effect.ignore(draft({ accountId, key }).put(registry, {}));
 
 // The add sheet's draft goes only once the new homework's edit holds all of it, so neither a failed
 // write nor what is typed while it moves loses a word.
@@ -481,7 +477,14 @@ const moveDraft = Effect.fnUntraced(
       yield* draft({ accountId, key: to }).put(registry, moved);
     } while (!Equal.equals(typed(), moved));
 
-    yield* dropDraft(accountId, from, registry);
+    // Not waited for: what is typed into the emptied sheet before it gives way goes nowhere.
+    yield* Effect.forkIn(
+      draft({ accountId, key: from }).drop(registry),
+      yield* EngineScope.Service,
+      {
+        startImmediately: true,
+      },
+    );
   },
   (moving) => Effect.ignore(moving),
 );

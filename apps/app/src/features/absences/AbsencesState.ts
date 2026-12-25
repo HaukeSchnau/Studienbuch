@@ -24,7 +24,6 @@ import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
@@ -291,10 +290,6 @@ export class Unsaved extends Schema.TaggedError<Unsaved, { readonly brand: uniqu
 
 const unsaved = (refused: { readonly _tag: string }) => Unsaved.make({ reason: refused._tag });
 
-// The absence is saved by then, as homework's sheet explains.
-const dropDraft = (accountId: string, termId: string, registry: AtomRegistry.AtomRegistry) =>
-  Effect.ignore(draft({ accountId, termId }).put(registry, {}));
-
 /**
  * Notes the absence on this device at once; the engine sends it later. The draft goes only if
  * nothing changed since the press, so a change made meanwhile stays for the next sheet. It runs in
@@ -320,7 +315,7 @@ export const save = Atom.family((accountId: string) =>
       const now = AsyncResult.value(registry.get(draft({ accountId, termId: valid.termId })));
 
       if (!Option.exists(now, (each) => !AbsenceInput.unchangedSince(touched, each))) {
-        yield* dropDraft(accountId, valid.termId, registry);
+        yield* draft({ accountId, termId: valid.termId }).drop(registry);
       }
     }).pipe(AccountEngine.inEngineScope),
   ),
@@ -329,7 +324,7 @@ export const save = Atom.family((accountId: string) =>
 /** "Abbrechen": drops the term's draft. */
 export const discard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()((termId, { registry }) =>
-    AccountEngine.inEngineScope(dropDraft(accountId, termId, registry)),
+    AccountEngine.inEngineScope(draft({ accountId, termId }).drop(registry)),
   ),
 );
 

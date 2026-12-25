@@ -697,3 +697,51 @@ it.effect("a draft the new homework's edit can't take stays in the add sheet", (
     assert.deepStrictEqual(yield* result(adding), typed);
   }),
 );
+
+// Until the save answers, the add sheet stays open with its fields emptied, and what the student
+// types there doesn't reach the new homework's edit.
+it.effect("a save that moved the draft answers without waiting for the old one to go", () =>
+  Effect.gen(function* () {
+    const accountId = "moved-while-busy";
+    const { registry, result } = yield* notebookAccount(accountId);
+    const engine = Atom.runtime(AccountEngine.app(accountId));
+    const adding = HomeworkState.draft({ accountId, key: "new" });
+    const save = HomeworkState.save(accountId);
+    const release = yield* Deferred.make<void>();
+    const touched = { title: "Gedicht lernen" };
+    const typed = { ...touched, description: "Strophe 1" };
+
+    const pull = engine.atom(
+      Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(Deferred.await(release))),
+    );
+
+    registry.mount(engine);
+    registry.mount(adding);
+    registry.mount(save);
+    yield* result(adding);
+    registry.set(adding, touched);
+    registry.set(save, {
+      draft: "new",
+      save: HomeworkState.Save.Create({
+        notebook,
+        id: homeworkA,
+        valid: {
+          courseId: Course.Id.make("c-1"),
+          title: Homework.Title.make("Gedicht lernen"),
+          description: undefined,
+          dueOn,
+        },
+        touched,
+      }),
+    });
+    registry.set(adding, typed);
+    // The store is asked right after the sheet empties, so the pull gets the database first.
+    registry.subscribe(adding, (now) => {
+      if (Object.keys(AsyncResult.getOrElse(now, () => typed)).length === 0) registry.mount(pull);
+    });
+
+    assert.deepStrictEqual(yield* result(save), HomeworkState.Saved.Moved({ id: homeworkA }));
+    assert.isTrue(registry.getNodes().has(pull));
+    yield* Deferred.succeed(release, undefined);
+  }),
+);

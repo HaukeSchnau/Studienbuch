@@ -27,7 +27,6 @@ import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
@@ -391,7 +390,7 @@ export const save = Atom.family((accountId: string) =>
           return Saved.Kept();
         }
 
-        if (!changed) yield* dropDraft(accountId, key, registry);
+        if (!changed) yield* draft({ accountId, key }).drop(registry);
 
         return Saved.Done();
       }).pipe(AccountEngine.inEngineScope),
@@ -435,13 +434,9 @@ export const enterExamResult = Atom.family((accountId: string) =>
 /** "Abbrechen": drops the sheet's draft. */
 export const discard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()((key, { registry }) =>
-    AccountEngine.inEngineScope(dropDraft(accountId, key, registry)),
+    AccountEngine.inEngineScope(draft({ accountId, key }).drop(registry)),
   ),
 );
-
-// The grade is saved by then, as homework's sheet explains.
-const dropDraft = (accountId: string, key: string, registry: AtomRegistry.AtomRegistry) =>
-  Effect.ignore(draft({ accountId, key }).put(registry, {}));
 
 /** Deletes a grade on this device at once, and its edit's draft; the engine sends it later. */
 export const remove = Atom.family((accountId: string) =>
@@ -451,7 +446,7 @@ export const remove = Atom.family((accountId: string) =>
         sync.mutate(Grade.delete, { notebook, id: Grade.Id.make(id) }),
       ).pipe(
         Effect.mapError(unsaved),
-        Effect.andThen(dropDraft(accountId, id, registry)),
+        Effect.andThen(draft({ accountId, key: id }).drop(registry)),
         AccountEngine.inEngineScope,
       ),
   ),
