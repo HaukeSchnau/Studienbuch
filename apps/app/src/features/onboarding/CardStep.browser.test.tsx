@@ -1,5 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import { expect, it, vi } from "@effect/vitest";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -38,7 +39,7 @@ const unknown = AsyncResult.initial<NotebookKeys.Summary>();
  */
 const cardStep = (
   summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>,
-  { privateWindow = false, newPassword = false, passkey = false } = {},
+  { privateWindow = false, newPassword = false, passkey = false, waysInFail = false } = {},
 ) => {
   const registry = AtomRegistry.make({
     initialValues: [
@@ -55,7 +56,12 @@ const cardStep = (
             : Option.none(),
         ),
       ],
-      [KeysState.waysIn(accountId), AsyncResult.success({ password: true, passkey, card: false })],
+      [
+        KeysState.waysIn(accountId),
+        waysInFail
+          ? AsyncResult.failure(Cause.die("no answer"))
+          : AsyncResult.success({ password: true, passkey, card: false }),
+      ],
       ...(privateWindow
         ? [[StoragePersistence.state(false), AsyncResult.success("memory only")] as const]
         : []),
@@ -143,4 +149,12 @@ it("the card can wait while a reset password can't add one, unless a passkey con
 
   await view.getByText("Ich riskiere den Verlust").click();
   await expect.element(view.getByText(/Dein Browser kann Studienbuch von selbst/u)).toBeVisible();
+});
+
+// Nothing asks again while the step shows, so one lost request would hold the student up for a day.
+it("the card can wait after a reset when nobody can say what else confirms", async () => {
+  using _ = answers(refused);
+  await using view = await cardStep(onlyThisDevice, { newPassword: true, waysInFail: true });
+
+  await expect.element(view.getByText("Ich riskiere den Verlust")).toBeVisible();
 });

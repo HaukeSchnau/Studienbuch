@@ -142,13 +142,18 @@ export const shown = Atom.family((accountId: string) =>
 );
 
 /**
- * The list for the notices above the tabs. It asks the server for it only when no passkey and no
- * card opens the notebook, and not while `OnboardingGate` shows the first start, which offers the
- * Notfallkarte itself.
+ * The list for the notice above the tabs and the Übersicht's warning. It asks the server for it only
+ * when no passkey and no card opens the notebook, and not while `OnboardingGate` shows the first
+ * start, which offers the Notfallkarte itself. The server opens a demo account's on every device.
  */
 const unsecured = Atom.family((accountId: string) =>
   Atom.make((get) =>
     get(KeysState.onlyDevices) &&
+    !get(AccountState.current).pipe(
+      AsyncResult.value,
+      Option.flatten,
+      Option.exists((signed) => signed.demo),
+    ) &&
     AsyncResult.match(get(OnboardingState.reading(accountId)), {
       onInitial: () => false,
       onFailure: () => true,

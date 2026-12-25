@@ -251,20 +251,22 @@ Each lever writes to production and needs the Geschäftsführer's go.
   it, the student's own included (ADR 0047). A passkey the student signs in with afterwards links
   itself again.
   - **Count first.** Run `accounts show --account <id>` for each account you mean to contain, count
-    those whose "card" line says "none", and give the Geschäftsführer that number with the request
-    for their go. Count an account too when "unconfirmed" on that line equals the number of cards
-    under "listed": the student may not have that card's code. No command counts them across accounts
-    yet.
+    those whose "card" line says "none" or "doesn't open the notebook", and give the Geschäftsführer
+    that number with the request for their go. Count an account too when "unconfirmed" on that line
+    equals the number of cards under "listed": the student may not have that card's code. No command
+    counts them across accounts yet.
   - **What such a student has left.** After a lock or `sessions end --account`, whoever signs in with
-    the passkey keeps it as a way in, also with no device left. Whoever signs in with the password
+    the passkey keeps it as a way in, also with no device left, unless the app stops before the
+    renewal or renews more than ten minutes after the sign-in. Whoever signs in with the password
     has only that device, if it kept its copy; without one, the notebook stays locked until the
     passkey is used. Another device that kept its copy shows its own entries, and what the student
     writes there waits on it. After `accounts remove`, the device that stays signed in opens the
     notebook, and a new one only once the passkey was used on the first. Once the last way in is
     lost, nobody can open the notebook, Studienbuch included.
   - **What saves the notebook.** Tell each of them, via the school, to sign in with the passkey and not
-    with the password. Whoever used the password makes a Notfallkarte on the device that opens the
-    notebook, or uses the passkey there once, and must not sign out there before.
+    with the password if they are signed out, and then, also after `accounts remove`, to open "Geräte
+    und Schlüssel" on the device that opens the notebook. If it doesn't say "Abgesichert", they make a
+    Notfallkarte there or use the passkey there once, and must not sign out there before.
   - `sessions end --school` and `--all` renew no key and cut off no passkey.
 - **Contain one account** whose phone was stolen, or whose password, passkey or Notfallkarte someone
   else may hold. The student reports it through the school. Only the student can tell their ways

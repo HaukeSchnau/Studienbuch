@@ -129,9 +129,19 @@ it("the Übersicht warns of a browser that may delete the only way in", () => {
     onlyDevices = true,
     passkeys = [] as typeof signsInOnly.rows.passkeys,
     reading = Onboarding.Reading.NoSchool() as Onboarding.Reading,
+    demo = false,
   }) => {
+    const signed = {
+      accountId,
+      token: Option.none(),
+      demo,
+      publicComputer: false,
+      schoolEnded: false,
+    };
+
     const registry = AtomRegistry.make({
       initialValues: [
+        [AccountState.current, AsyncResult.success(Option.some(signed)), { skipInitialRun: true }],
         [AccountState.keepsNothing, AsyncResult.success(false), { skipInitialRun: true }],
         [StoragePersistence.state(false), AsyncResult.success(state), { skipInitialRun: true }],
         [KeysState.onlyDevices, onlyDevices],
@@ -163,6 +173,8 @@ it("the Übersicht warns of a browser that may delete the only way in", () => {
       cardOrPasskeyOpensIt: warns({ onlyDevices: false }),
       saidAboveTheTabs: warns({ passkeys: signsInOnly.rows.passkeys }),
       firstStart: warns({ reading: Onboarding.Reading.Waiting() }),
+      // The server derives a persona's key again at every sign-in.
+      demoAccount: warns({ demo: true }),
     },
     {
       mayBeDeleted: true,
@@ -171,6 +183,7 @@ it("the Übersicht warns of a browser that may delete the only way in", () => {
       cardOrPasskeyOpensIt: false,
       saidAboveTheTabs: false,
       firstStart: false,
+      demoAccount: false,
     },
   );
 });
