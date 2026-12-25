@@ -18,6 +18,7 @@
     "./Button": "./src/Button.tsx",
     "./Card": "./src/Card.tsx",
     "./Checkable": "./src/Checkable.tsx",
+    "./Chips": "./src/Chips.tsx",
     "./Checkbox": "./src/Checkbox.tsx",
     "./Dial": {
       "react-native": "./src/Dial.tsx",
@@ -70,6 +71,7 @@
       "react-native": "./src/Shake.tsx",
       "default": "./src/Shake.web.tsx"
     },
+    "./SheetHeading": "./src/SheetHeading.tsx",
     "./Springs": "./src/Springs.ts",
     "./StackingRow": "./src/StackingRow.tsx",
     "./StandOut": {

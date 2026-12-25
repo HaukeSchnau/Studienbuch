@@ -25,6 +25,7 @@
     "./grade/GradeMarker": "./src/grade/GradeMarker.tsx",
     "./grade/GradeOverview": "./src/grade/GradeOverview.tsx",
     "./grade/GradeText": "./src/grade/GradeText.ts",
+    "./grade/SameDayChoice": "./src/grade/SameDayChoice.tsx",
     "./grade/SubjectScale": "./src/grade/SubjectScale.tsx",
     "./grade/useGradeForm": "./src/grade/useGradeForm.ts",
     "./homework/BlueNote": "./src/homework/BlueNote.tsx",

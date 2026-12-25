@@ -20,6 +20,7 @@ import { Sync } from "@stu/sync";
 import { DeviceDatabase, DeviceSchema, type Outbox, SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Arr from "effect/Array";
 import * as Data from "effect/Data";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
@@ -122,6 +123,7 @@ const read = Effect.gen(function* () {
             date: row.date,
             note: row.note,
             endOfTerm: row.endOfTerm === true,
+            enteredAt: row.enteredAt,
             scale: row.scale,
             waiting: waiting.has(row.id),
           },
@@ -309,6 +311,8 @@ export type Save = Data.TaggedEnum<{
     readonly courseId: string;
     readonly termId: string;
     readonly valid: GradeInput.Valid;
+    /** The grades of the same day and kind that the student chose to replace. */
+    readonly replaces: ReadonlyArray<string>;
     /** The draft as it was at the press. */
     readonly touched: GradeInput.Draft;
   };
@@ -356,12 +360,14 @@ export const save = Atom.family((accountId: string) =>
 
         yield* save._tag === "Create"
           ? sync
-              .mutate(Grade.record, {
+              .mutate(Grade.add, {
                 notebook: save.notebook,
                 id: Grade.Id.make(save.id),
                 courseId: Course.Id.make(save.courseId),
                 termId: Term.Id.make(save.termId),
                 ...save.valid,
+                enteredAt: yield* DateTime.now,
+                replaces: save.replaces.map((id) => Grade.Id.make(id)),
               })
               .pipe(Effect.mapError(unsaved))
           : sync

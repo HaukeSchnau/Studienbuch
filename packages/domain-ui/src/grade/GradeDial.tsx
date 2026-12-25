@@ -30,12 +30,14 @@ export function GradeDial({ scale, value, halves, onChange, onTick }: GradeDialP
   const { color } = Theme.useTheme();
   const whole = value === null ? null : Math.floor(value);
   const half = value !== null && value !== whole;
+  // Beside the number, the word would run out of the sheet at large text.
+  const large = useLargeFont();
   const takesHalf = halves && whole !== null && GradeRules.accepts(scale, "Oral", whole + 0.5);
 
   return (
     <View>
       <View style={styles.value}>
-        <Value scale={scale} value={value} beside={halves} />
+        <Value scale={scale} value={value} beside={halves && !large} />
         {halves ? (
           <Checkable
             kind="checkbox"
@@ -47,7 +49,11 @@ export function GradeDial({ scale, value, halves, onChange, onTick }: GradeDialP
 
               if (whole !== null) onChange(half ? whole : whole + 0.5);
             }}
-            style={() => [styles.half, { backgroundColor: half ? color.chosen : color.sheetField }]}
+            style={() => [
+              styles.half,
+              large ? styles.below : styles.right,
+              { backgroundColor: half ? color.chosen : color.sheetField },
+            ]}
           >
             <Text variant="headline" weight="black" style={half ? styles.white : null}>
               +½
@@ -145,13 +151,12 @@ const styles = StyleSheet.create({
   loose: { lineHeight: undefined },
   narrow: { fontSize: 64, lineHeight: 80 },
   half: {
-    position: "absolute",
-    right: 0,
-    width: halfWidth,
     borderRadius: Tokens.radius.pill,
     alignItems: "center",
     justifyContent: "center",
   },
+  right: { position: "absolute", right: 0, width: halfWidth },
+  below: { alignSelf: "center", paddingHorizontal: Tokens.space.lg },
   white: { color: "#FFFFFF" },
   // To the sheet's edges, where its numbers fade.
   dial: { marginHorizontal: -Tokens.layout.margin },

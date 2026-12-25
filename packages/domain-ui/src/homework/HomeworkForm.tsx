@@ -2,10 +2,10 @@ import { Homework, type CivilTime } from "@stu/core";
 import { Icon } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
 import { Shake } from "@stu/ui/Shake";
+import { SheetHeading } from "@stu/ui/SheetHeading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import { WritingField } from "@stu/ui/WritingField";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
@@ -88,7 +88,6 @@ export function HomeworkForm({
   children,
 }: HomeworkFormProps) {
   const { color } = Theme.useTheme();
-  const title = useFocusOnMount();
 
   const pick = (change: () => void) => () => {
     onFeel("tick");
@@ -106,21 +105,7 @@ export function HomeworkForm({
 
   return (
     <View>
-      <View style={styles.head}>
-        {/* It takes the first focus, which would otherwise be on the word that drops a kept draft. */}
-        <View ref={title} tabIndex={-1} style={styles.heading}>
-          <Text variant="dates" accessibilityRole="header">
-            {heading}
-          </Text>
-        </View>
-        {leave === undefined ? null : (
-          <Press accessibilityRole="button" onPress={leave.onPress} style={styles.leave}>
-            <Text variant="subhead" weight="heavy" style={{ color: color.inkSoft }}>
-              {leave.label}
-            </Text>
-          </Press>
-        )}
-      </View>
+      <SheetHeading heading={heading} leave={leave} />
       <Shake times={form.shakes.course}>
         <SubjectRail
           choices={choices}
@@ -252,27 +237,7 @@ export function NoCourses() {
 const descriptionLimit = 500;
 
 const styles = StyleSheet.create({
-  // As tall with the word beside it as without, so nothing moves with the first letter.
-  head: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: Tokens.space.md,
-    minHeight: Tokens.layout.minTarget,
-  },
-  heading: { flexShrink: 1, borderRadius: Tokens.radius.cell },
   none: { gap: Tokens.space.md, paddingTop: Tokens.space.sm },
-  // Its text stands on the margin, its target reaches past it.
-  leave: {
-    minWidth: Tokens.layout.minTarget,
-    minHeight: Tokens.layout.minTarget,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: Tokens.space.md,
-    marginRight: -Tokens.space.md,
-    borderRadius: Tokens.radius.pill,
-    cursor: "pointer",
-  },
   line: { marginTop: Tokens.space.xs, gap: Tokens.space.md },
   more: { flexDirection: "row", gap: Tokens.space.lg, marginVertical: Tokens.space.xxs },
   moreButton: {

@@ -26,6 +26,8 @@ export const Draft = Schema.Struct({
   note: Schema.optionalKey(Schema.String),
   endOfTerm: Schema.optionalKey(Schema.Boolean),
   base: DraftBase.Base,
+  /** The grades of the same day and kind the student chose to replace, by id (`replaced`). */
+  replaces: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
 export type Draft = typeof Draft.Type;
@@ -90,7 +92,7 @@ export const values = (
     readonly firstDay: CivilTime.PlainDate;
   },
 ): Values => {
-  const { scale: picked, value, ...fields } = Struct.omit(touched, ["base"]);
+  const { scale: picked, value, ...fields } = Struct.omit(touched, ["base", "replaces"]);
 
   const held: Values = {
     ...(current === undefined
@@ -115,7 +117,57 @@ export const values = (
 export const texts = (current: Current | undefined): DraftBase.Texts | undefined =>
   current === undefined ? undefined : { note: current.note ?? "" };
 
-/** Values that decode, ready for `grade.record` or `grade.update`. */
+/**
+ * The course's grades that a new one would share its day and kind with. The student then keeps both
+ * or replaces them. One on another scale doesn't count in the term, so it isn't in question.
+ */
+export const sameDay = <Entry extends Current & { readonly otherScale: Graded | undefined }>(
+  { kind, date, endOfTerm }: Pick<Values, "kind" | "date" | "endOfTerm">,
+  entries: ReadonlyArray<Entry>,
+): ReadonlyArray<Entry> =>
+  kind === null || date === null
+    ? []
+    : entries.filter(
+        (entry) =>
+          entry.otherScale === undefined &&
+          Grade.alike(entry, { kind, date, endOfTerm: kind === "Overall" && endOfTerm }),
+      );
+
+/**
+ * The draft with `changes`. An edit keeps the text it began from. The choice to replace belongs to the
+ * day and kind `shown`: once those change, the student chooses anew, and keeping both is the default
+ * again. Tapping the same ones changes nothing.
+ */
+export const change = (
+  touched: Draft,
+  changes: Omit<Draft, "replaces" | "scale" | "base">,
+  shown: Values,
+  current: Current | undefined,
+): Draft => {
+  const { kind, date, endOfTerm } = shown;
+
+  const stays =
+    kind !== null &&
+    date !== null &&
+    Grade.alike({ kind, date, endOfTerm }, { kind, date, endOfTerm, ...changes });
+
+  return DraftBase.touch(
+    stays ? touched : Struct.omit(touched, ["replaces"]),
+    changes,
+    texts(current),
+  );
+};
+
+/**
+ * Whether the student chose to replace `found`. The choice holds for the grades they saw, so one that
+ * another device adds to the day asks again.
+ */
+export const isReplacing = (
+  { replaces = [] }: Draft,
+  found: ReadonlyArray<{ readonly id: string }>,
+) => found.length > 0 && found.every(({ id }) => replaces.includes(id));
+
+/** Values that decode, ready for `grade.add` or `grade.update`. */
 export interface Valid {
   readonly kind: GradeRules.Kind;
   readonly value: number;
