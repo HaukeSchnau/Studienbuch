@@ -1,1 +1,0 @@
-ALTER TABLE "auth_account" ADD COLUMN "used" boolean;

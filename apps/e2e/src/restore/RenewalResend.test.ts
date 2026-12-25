@@ -2,8 +2,10 @@ import { describe, expect, layer } from "@effect/vitest";
 import type { Keys } from "@stu/api/Keys";
 import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
 import { WaysInServer } from "@stu/app/src/features/ways-in/WaysInServer.ts";
+import { Homework } from "@stu/core";
 import { KeyStore } from "@stu/server/src/keys/KeyStore.ts";
 import { KeyStoreTesting } from "@stu/server/src/keys/KeyStoreTesting.ts";
+import { Ports, SyncClient } from "@stu/sync/client";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -28,13 +30,21 @@ const stored = (notebook: string, id: string) =>
     `,
   ).pipe(Effect.map((rows) => rows.length));
 
+const nothing = { sessions: [], passkeys: [], card: false };
+
 /**
  * The soak's sequence of 21.12.: the backup is from before the notebook's first entry. Then the
- * laptop writes homework and removes a phone, which renews the key, and the server goes back. The
- * tablet has been offline since the backup, or since it saw the renewal when `tabletSaw`, and the
- * laptop is offline at the end.
+ * laptop writes homework, unless `laptopWrote` is false, and removes a phone, which renews the key,
+ * and the server goes back. The tablet has been offline since the backup, or since it saw the
+ * renewal when `tabletSaw`, and the laptop is offline at the end.
  */
-const wentBack = Effect.fnUntraced(function* (account: string, tabletSaw: boolean) {
+const wentBack = Effect.fnUntraced(function* (
+  account: string,
+  {
+    tabletSaw = false,
+    laptopWrote = true,
+  }: { readonly tabletSaw?: boolean; readonly laptopWrote?: boolean } = {},
+) {
   const sql = yield* SqlClient.SqlClient;
   yield* KeyStoreTesting.neverRestored;
   const notebook = yield* AppServerTesting.student(account);
@@ -73,9 +83,9 @@ const wentBack = Effect.fnUntraced(function* (account: string, tabletSaw: boolea
     AppServerTesting.decodeHomework({ notebook, id, courseId: "MA23", title, dueOn: "2027-01-11" });
 
   const first = yield* homework("7f0f1f0e-5f0a-4d3c-8b1a-2f6d1c9e4a55", "Seite 42, Nummer 3");
-  yield* laptop.write(first);
+
+  if (laptopWrote) yield* laptop.write(first);
   yield* laptop.settled;
-  const nothing = { sessions: [], passkeys: [], card: false };
 
   yield* laptop.run(
     Effect.flatMap(WaysInServer.Service, (ways) => ways.remove({ ...nothing, sessions: [phone] })),
@@ -105,13 +115,31 @@ const wentBack = Effect.fnUntraced(function* (account: string, tabletSaw: boolea
 
   expect({ before, renewed, due, restored: yield* server }).toEqual({
     before: { laptop: "current", tablet: "current" },
-    renewed: { stored: 1, phone: false },
+    renewed: { stored: laptopWrote ? 1 : 0, phone: false },
     due: false,
     restored: { stored: 0, phone: true },
   });
 
-  return { laptop, tablet, server, homework, nothing };
+  return { laptop, tablet, notebook, server, homework };
 });
+
+/** "Ja, das gehört alles mir", as `WaysInState.remove` sends it. */
+const review = Effect.gen(function* () {
+  const ways = yield* WaysInServer.Service;
+  const { keys, fresh } = yield* ways.list;
+  const send = (rotation: Keys.Rotation) => ways.removeRenewing(nothing, rotation);
+  expect(fresh).toBe(true);
+  yield* NotebookKeys.removeRenewing(keys, new Set(), send);
+  yield* NotebookKeys.renewReviewed(
+    new Set(keys.wrappers.map(({ statement }) => statement.id)),
+    send,
+  );
+});
+
+/** Whether the line above the tabs asks for the other device, once `reconcile` found keys missing. */
+const entryWaits = Effect.flatMap(SyncClient.Service, (sync) =>
+  Effect.flatMap(sync.status.get, (status) => NotebookKeys.entryWaits(sync, status)),
+);
 
 describe.skipIf((Postgres18.socket ?? null) === null)("A server that went back to a backup", () => {
   layer(AppServerTesting.server, { excludeTestServices: true })((it) => {
@@ -121,7 +149,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A server that went back t
       "gets homework back that was written before a key renewal the backup doesn't have, on the student's other device too, and the removed phone stays out",
       () =>
         Effect.gen(function* () {
-          const { laptop, tablet, server: holds } = yield* wentBack("lena", false);
+          const { laptop, tablet, server: holds } = yield* wentBack("lena");
           yield* laptop.latch(false);
           const stands = yield* laptop.settled;
           yield* tablet.latch(false);
@@ -160,7 +188,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A server that went back t
       "a phone removed after the backup is signed in again, unless another device saw the removal: $tabletSaw",
       ({ account, tabletSaw, phone }) =>
         Effect.gen(function* () {
-          const { tablet, server: holds } = yield* wentBack(account, tabletSaw);
+          const { tablet, server: holds } = yield* wentBack(account, { tabletSaw });
           yield* tablet.latch(false);
           const stands = yield* tablet.settled;
 
@@ -175,13 +203,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A server that went back t
       "asks the student once where another device wrote first, even right after a sign-in, and then both devices hold everything",
       () =>
         Effect.gen(function* () {
-          const {
-            laptop,
-            tablet,
-            server: holds,
-            homework,
-            nothing,
-          } = yield* wentBack("mia", false);
+          const { laptop, tablet, server: holds, homework } = yield* wentBack("mia");
 
           yield* tablet.latch(false);
           yield* tablet.settled;
@@ -201,36 +223,28 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A server that went back t
             server: yield* holds,
           };
 
-          // "Ja, das gehört alles mir", as `WaysInState.remove` sends it.
-          const review = Effect.gen(function* () {
-            const ways = yield* WaysInServer.Service;
-            const { keys, fresh } = yield* ways.list;
-            const send = (rotation: Keys.Rotation) => ways.removeRenewing(nothing, rotation);
-            expect(fresh).toBe(true);
-            yield* NotebookKeys.removeRenewing(keys, new Set(), send);
-            yield* NotebookKeys.renewReviewed(
-              new Set(keys.wrappers.map(({ statement }) => statement.id)),
-              send,
-            );
-          });
-
           // As if the tablet were lost: the laptop can't confirm in its place, and shows its homework.
           const alone = {
             refused: yield* Effect.flip(laptop.run(review)),
             homework: yield* laptop.homework,
           };
 
-          // The tablet could confirm, but its connection broke off in the middle of the snapshot.
+          // The tablet could confirm, but its connection broke off in the middle of the snapshot: the
+          // first page moved the cursor, and the rows after it are from before.
           yield* tablet.latch(true);
-          yield* tablet.run(
-            Effect.flatMap(SqlClient.SqlClient, (sql) =>
-              Effect.andThen(
-                sql`update sync_space set version = null`,
-                sql`update base_row set version = 0`,
-              ),
-            ),
+
+          const cutOff = yield* tablet.run(
+            Effect.gen(function* () {
+              const sql = yield* SqlClient.SqlClient;
+              yield* sql`update sync_space set synced_at = null`;
+              yield* sql`update base_row set version = 0`;
+              const refused = yield* Effect.flip(review);
+              yield* sql`update sync_space set version = null`;
+
+              return refused;
+            }),
           );
-          const cutOff = yield* Effect.flip(tablet.run(review));
+
           yield* tablet.latch(false);
 
           yield* tablet.run(review);
@@ -266,6 +280,62 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A server that went back t
             server: { stored: 1, phone: false },
             laptop: both,
             tablet: both,
+          });
+        }),
+    );
+
+    // Sync alone brings the laptop the key after the review. Its last `reconcile` still says that
+    // keys are missing, and offline no other one follows.
+    it.effect.each([
+      { entry: "its own entry", account: "nele", laptopWrote: true, seals: true },
+      { entry: "an entry that arrived", account: "ole", laptopWrote: false, seals: true },
+      // As a public computer: the renewal doesn't reach it, and it asks to be unlocked again.
+      { entry: "one without a seal of its own", account: "pia", laptopWrote: false, seals: false },
+    ])(
+      "$entry waits for the key only the other device holds, and nothing does after its review",
+      ({ account, laptopWrote, seals }) =>
+        Effect.gen(function* () {
+          const { laptop, tablet, notebook, homework } = yield* wentBack(account, { laptopWrote });
+          const id = "1f0f1f0e-5f0a-4d3c-8b1a-2f6d1c9e4a55";
+          yield* tablet.latch(false);
+          yield* tablet.settled;
+          yield* tablet.write(yield* homework(id, "Vokabeln Unit 4"));
+
+          // Then nothing the tablet wrote stays closed on the laptop.
+          if (laptopWrote) {
+            yield* tablet.run(
+              Effect.flatMap(SyncClient.Service, (sync) =>
+                sync.mutate(Homework.delete, { notebook, id: Homework.Id.make(id) }),
+              ),
+            );
+          }
+
+          yield* tablet.settled;
+
+          yield* laptop.latch(false);
+          const before = { stands: yield* laptop.settled, waits: yield* laptop.run(entryWaits) };
+          yield* tablet.settled;
+          yield* tablet.run(review);
+
+          if (!seals) {
+            yield* laptop.run(
+              Effect.flatMap(Ports.DeviceSecrets, (secrets) => secrets.remove("device-seed")),
+            );
+          }
+
+          yield* laptop.run(Effect.flatMap(SyncClient.Service, (sync) => sync.refresh));
+          yield* laptop.latch(true);
+
+          yield* laptop.write(
+            yield* homework("2f0f1f0e-5f0a-4d3c-8b1a-2f6d1c9e4a55", "Nach dem Bestätigen"),
+          );
+
+          expect({
+            before,
+            after: { waiting: yield* laptop.waiting, waits: yield* laptop.run(entryWaits) },
+          }).toEqual({
+            before: { stands: "keys-missing", waits: true },
+            after: { waiting: 1, waits: false },
           });
         }),
     );

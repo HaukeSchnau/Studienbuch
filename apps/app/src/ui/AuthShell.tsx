@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { Arrive } from "@stu/ui/Arrive";
 import { AuthBackdrop } from "@stu/ui/AuthBackdrop";
 import { AuthCard } from "@stu/ui/AuthCard";
@@ -9,7 +10,7 @@ import { useCanGoBack, useRouter } from "expo-router";
 import { HeaderShownContext } from "expo-router/react-navigation";
 import { StatusBar } from "expo-status-bar";
 import { type ReactNode, use } from "react";
-import { Image, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Image, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import appIcon from "../../assets/icon.png";
@@ -81,6 +82,49 @@ export function AuthShell({ children, overTabs = false }: AuthShellProps) {
   );
 }
 
+/**
+ * The same card for a screen that stands in place of the app's routes, such as the app lock. No
+ * route is mounted then, so it has no way back and no scroll view of a stack to register.
+ */
+export function GateShell({
+  children,
+  below,
+}: {
+  readonly children: ReactNode;
+  readonly below?: ReactNode;
+}) {
+  const insets = useSafeAreaInsets();
+
+  return (
+    <AuthBackdrop>
+      <StatusBar style="auto" />
+      {/* oxlint-disable-next-line studienbuch/require-registered-list-scroll -- a gate has no header or tab bar to scroll under. */}
+      <ScrollView
+        contentContainerStyle={[
+          styles.gate,
+          {
+            paddingTop: insets.top + Tokens.space.xxxl,
+            paddingBottom: insets.bottom + Tokens.space.xxxl,
+          },
+        ]}
+      >
+        <View role="main" style={styles.column}>
+          <AuthCard
+            above={
+              <View style={styles.wordmark}>
+                <Wordmark />
+              </View>
+            }
+            below={below}
+          >
+            {children}
+          </AuthCard>
+        </View>
+      </ScrollView>
+    </AuthBackdrop>
+  );
+}
+
 /** The app's icon and name above the card, as the old web's Wordmark. */
 export function Wordmark() {
   const { color, elevation } = Theme.useTheme();
@@ -109,7 +153,7 @@ function Legal() {
   return Links.legal.length === 0 ? null : (
     <View style={styles.legal}>
       {Links.legal.map((page) => (
-        <Pressable
+        <Press
           key={page.path}
           accessibilityRole="link"
           {...Links.press(page.href)}
@@ -118,7 +162,7 @@ function Legal() {
           <Text variant="subhead" style={[styles.legalText, { color: color.inkSoft }]}>
             {page.label}
           </Text>
-        </Pressable>
+        </Press>
       ))}
     </View>
   );
@@ -129,7 +173,7 @@ function BackButton({ top, onPress }: { readonly top: number; readonly onPress: 
   const { color, elevation } = Theme.useTheme();
 
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel="Zurück"
       onPress={onPress}
@@ -140,7 +184,7 @@ function BackButton({ top, onPress }: { readonly top: number; readonly onPress: 
       ]}
     >
       <Icon name="back" color={color.ink} size={24} />
-    </Pressable>
+    </Press>
   );
 }
 
@@ -151,6 +195,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Tokens.layout.gutter,
     paddingVertical: Tokens.space.xxl,
   },
+  gate: { flexGrow: 1, justifyContent: "center", paddingHorizontal: Tokens.layout.gutter },
   // max-w-md
   column: { width: "100%", maxWidth: 448, alignSelf: "center" },
   wordmark: { alignItems: "center", marginBottom: Tokens.space.xl },

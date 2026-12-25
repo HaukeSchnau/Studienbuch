@@ -111,7 +111,7 @@ function Dialog({
               )}
               <Button
                 label={question.proceed}
-                kind="danger"
+                kind={question.harmless === true ? "filled" : "danger"}
                 block
                 onPress={() => onAnswer("proceed")}
               />

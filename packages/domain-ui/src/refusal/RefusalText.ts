@@ -77,7 +77,15 @@ const retired = {
     "Dieser Kurs ist nicht mehr in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
 };
 
-const byTag: ReadonlyMap<string, string> = new Map(Object.entries({ ...retired, ...sentences }));
+// No command ends with it: this device's own database failed, as when its storage is full.
+const device = {
+  SqlError:
+    "Dieses Gerät konnte die Änderung nicht speichern. Vielleicht ist sein Speicher voll. Schaff Platz und versuch es noch einmal.",
+};
+
+const byTag: ReadonlyMap<string, string> = new Map(
+  Object.entries({ ...retired, ...device, ...sentences }),
+);
 
 /** The sentence for a refusal's tag. */
 export const sentence = (reason: { readonly _tag: string }): string =>

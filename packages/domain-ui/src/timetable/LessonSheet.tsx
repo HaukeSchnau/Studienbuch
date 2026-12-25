@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { Button } from "@stu/ui/Button";
 import { Icon } from "@stu/ui/Icon";
 import { Link, type LinkProps } from "@stu/ui/Link";
@@ -7,7 +8,7 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLargeText } from "@stu/ui/useLargeText";
 import { useLingeringOrder } from "@stu/ui/useLingeringOrder";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { HomeworkItem } from "../homework/HomeworkItem.ts";
 import { HomeworkRow } from "../homework/HomeworkRow.tsx";
@@ -53,14 +54,14 @@ export function LessonSheet({
       <StackingRow
         lead={<SubjectMarker mark={lesson.mark} size={44} />}
         trail={
-          <Pressable
+          <Press
             accessibilityRole="button"
             accessibilityLabel="Schließen"
             onPress={onClose}
             style={({ pressed }) => [styles.close, pressed ? styles.pressed : null]}
           >
             <Icon name="cross" color={color.inkSoft} />
-          </Pressable>
+          </Press>
         }
       >
         <Text variant="title2" accessibilityRole="header">

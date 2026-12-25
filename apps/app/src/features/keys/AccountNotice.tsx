@@ -14,11 +14,14 @@ import { Dates } from "../../ui/Dates.ts";
 import { Links } from "../../ui/Links.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { InactivityNotice } from "../device-status/InactivityNotice.ts";
+import { WaysInState } from "../ways-in/WaysInState.ts";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { OwnDeviceScreen } from "./OwnDeviceScreen.tsx";
 
 const support = Links.mail("Mein Notizbuch passt nicht zu meinem Konto");
+
+const stopped = Links.mail("Meine neuen Einträge gleichen sich nicht ab");
 
 /**
  * Only another device can confirm. With the day of the backup where the server knows it. Words
@@ -64,10 +67,13 @@ export function AccountNotice({ children }: { readonly children: ReactNode }) {
   });
 }
 
+const passkeySignsInOnly = "Dein Passkey meldet dich an, öffnet dein Notizbuch aber nicht.";
+
 /**
  * A deletion for inactivity or an ended session leads to "Anmelden", a notebook without its key
  * here to "Notizbuch entsperren", a renewal that waits for the student's review to the list (before
- * the older notebook key it leaves), a key the account doesn't know or an older one to support.
+ * the older notebook key it leaves), a key the account doesn't know, an older one or a change this
+ * build can't run to support.
  */
 function Notice({
   accountId,
@@ -109,7 +115,12 @@ function Notice({
     AsyncResult.value(useAtomValue(KeysState.restoredTo(accountId))),
   );
 
-  const waits = Option.contains(AsyncResult.value(useAtomValue(KeysState.waits(accountId))), true);
+  const entryWaits = Option.contains(
+    AsyncResult.value(useAtomValue(KeysState.entryWaits(accountId))),
+    true,
+  );
+
+  const unlinkedPasskey = useAtomValue(WaysInState.unlinkedPasskey(accountId));
   // `KeyUpkeep` mounts it, so a refresh runs it again.
   const republish = useAtomRefresh(KeysState.republish(accountId));
 
@@ -163,7 +174,7 @@ function Notice({
                     />
                   ),
                 }
-              : stands === "keys-missing" && waits
+              : entryWaits
                 ? {
                     text: onTheOtherDevice(restoredTo),
                     action: <Link label="Hilfe holen" {...Links.press(support)} />,
@@ -199,11 +210,31 @@ function Notice({
                               />
                             ),
                           }
-                        : privateWindow
+                        : held === "no-verdict"
                           ? {
-                              text: "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.",
+                              // Words approved by the legal thread on 25.12.2026.
+                              text: "Eine Änderung hält deine neuen Einträge auf diesem Gerät auf. Meist hilft ein Update der App. Sichere deine Einträge bis dahin als PDF.",
+                              action: <Link label="Hilfe holen" {...Links.press(stopped)} />,
                             }
-                          : undefined;
+                          : Option.isSome(unlinkedPasskey)
+                            ? {
+                                // Words approved by the legal thread on 25.12.2026.
+                                text:
+                                  unlinkedPasskey.value === "this-device"
+                                    ? `${passkeySignsInOnly} Geht dieses Gerät verloren oder kaputt, sind deine Einträge weg.`
+                                    : passkeySignsInOnly,
+                                action: (
+                                  <Link
+                                    label="Notizbuch absichern"
+                                    onPress={() => router.push("/notizbuch-schluessel")}
+                                  />
+                                ),
+                              }
+                            : privateWindow
+                              ? {
+                                  text: "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.",
+                                }
+                              : undefined;
 
   return <Banner notice={notice}>{children}</Banner>;
 }

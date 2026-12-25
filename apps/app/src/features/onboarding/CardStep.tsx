@@ -16,6 +16,7 @@ import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
 import { KeyProblemBox, keyReasonOf, keyReasonOfExit } from "../keys/KeysUi.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
+import { WithoutCard } from "../keys/WithoutCard.ts";
 
 export interface CardStepProps {
   readonly accountId: string;
@@ -131,30 +132,20 @@ function Offer({
   );
 }
 
-/** What the student keeps without a card, as the server last said. */
-type Left = "this-device" | "passkey" | "unknown";
-
-const leftWith = (summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>): Left =>
+const leftWith = (
+  summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>,
+): WithoutCard.Left =>
   Option.match(AsyncResult.value(summary), {
     onNone: () => "unknown",
     onSome: (held) => (NotebookKeys.opensWithPasskey(held) ? "passkey" : "this-device"),
   });
-
-const risk: Record<Left, string> = {
-  "this-device":
-    "Dann hängt dein Notizbuch an diesem Gerät. Geht es verloren oder kaputt, sind deine Einträge weg. Niemand kann sie zurückholen, auch Studienbuch nicht. Stundenplan und Kurse kommen zurück, deine Einträge nicht.",
-  passkey:
-    "Dann ist dein Passkey dein einziger Weg zurück. Verlierst du ihn oder das Konto, in dem er liegt, sind deine Einträge weg. Niemand kann sie zurückholen, auch Studienbuch nicht.",
-  unknown:
-    "Dann kommst du nur mit diesem Gerät oder einem Passkey wieder an dein Notizbuch. Gehen beide verloren, sind deine Einträge weg. Niemand kann sie zurückholen, auch Studienbuch nicht.",
-};
 
 function Decline({
   left,
   onBack,
   onDecline,
 }: {
-  readonly left: Left;
+  readonly left: WithoutCard.Left;
   readonly onBack: () => void;
   readonly onDecline: () => void;
 }) {
@@ -163,7 +154,7 @@ function Decline({
   return (
     <>
       <AuthHeading>Ohne Notfallkarte weiter?</AuthHeading>
-      <Lead>{risk[left]}</Lead>
+      <Lead>{WithoutCard.risk[left]}</Lead>
       <Form>
         <Button kind="action" label="Notfallkarte sichern" block onPress={onBack} />
         <Button kind="danger" label="Ich riskiere den Verlust" block onPress={onDecline} />

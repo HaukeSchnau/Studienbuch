@@ -80,10 +80,13 @@ export const handlers = Keys.Rpcs.toLayer(
         Effect.catchTags({ SqlError: Effect.die }),
       ),
       "Keys.newCard": Effect.fn("KeyCalls.newCard")(
-        function* ({ wrapper, login, confirms }, { headers }) {
+        function* ({ wrapper, login, confirms, signsIn }, { headers }) {
           const { accountId, sessionId } = yield* caller(headers);
 
-          return yield* KeyStore.newCard(accountId, sessionId, wrapper, login, { confirms });
+          return yield* KeyStore.newCard(accountId, sessionId, wrapper, login, {
+            confirms,
+            signsIn,
+          });
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),

@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, expect, it } from "@effect/vitest";
 import { Ports } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -84,6 +84,46 @@ describe("SessionStore", () => {
         [Option.some(true), Option.none(), Option.some(false)],
       );
       assert.deepStrictEqual(tokenOf(yield* restarted(current)), Option.some("token-2"));
+    }).pipe(Effect.provide(MemoryKeychain.layer())),
+  );
+
+  // The step at the school's end comes back after a crash or a restart in flight mode, where nothing
+  // but the device can say that the account is gone. A session would let the app sync again.
+  it.effect("holds an account at its school's end across restarts, without a session", () =>
+    Effect.gen(function* () {
+      const inRun = <A, E>(use: (store: SessionStore.Service["Service"]) => Effect.Effect<A, E>) =>
+        restarted(Effect.flatMap(SessionStore.Service, use));
+
+      const shown = Option.map((signed: SessionStore.Signed) => [
+        signed.accountId,
+        Option.isSome(signed.token),
+        signed.schoolEnded,
+      ]);
+
+      yield* inRun((store) => store.signedIn(lena, false));
+      // A late answer about an account the device no longer holds.
+      yield* inRun((store) => store.holdAtSchoolEnd("tom"));
+      const before = yield* inRun((store) => store.current);
+
+      const held = yield* inRun((store) =>
+        Effect.andThen(store.holdAtSchoolEnd("lena"), store.current),
+      );
+
+      const afterRestart = yield* inRun((store) => store.current);
+      yield* inRun((store) => store.forget);
+      yield* inRun((store) => store.signedIn(lena, false));
+
+      expect({
+        before: shown(before),
+        held: shown(held),
+        afterRestart: shown(afterRestart),
+        signedInAfresh: shown(yield* inRun((store) => store.current)),
+      }).toEqual({
+        before: Option.some(["lena", true, false]),
+        held: Option.some(["lena", false, true]),
+        afterRestart: Option.some(["lena", false, true]),
+        signedInAfresh: Option.some(["lena", true, false]),
+      });
     }).pipe(Effect.provide(MemoryKeychain.layer())),
   );
 

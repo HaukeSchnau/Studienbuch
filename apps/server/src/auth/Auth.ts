@@ -80,7 +80,9 @@ export type Proven = "proven" | "other password" | "gone";
 /** How Better Auth hashes a password and checks one against a stored hash. */
 export type Hasher = Pick<AuthContext["password"], "hash" | "verify">;
 
-type KeyStep = (account: string) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
+type KeyStep<A = void> = (
+  account: string,
+) => Effect.Effect<A, SqlError.SqlError, SqlClient.SqlClient>;
 
 /** A key step that also hears the SHA-256 of each ended session's token. */
 type EndedStep = (
@@ -89,14 +91,20 @@ type EndedStep = (
 ) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
 
 /**
- * What a change to the account's ways in does to its keys, as `KeyStore` names it. Keys may import
- * auth but not the reverse, so `main.ts` hands them in.
+ * What a change to the account's ways in does to its keys or asks of them, as `KeyStore` names it.
+ * Keys may import auth but not the reverse, so `main.ts` hands them in.
  */
 export interface KeySteps {
   /** Devices that ended may hold the root key, so a renewal is due, which keeps their token hashes. */
   readonly removed: EndedStep;
   /** Every passkey of the account went, so its passkey links go too, in the caller's transaction. */
   readonly passkeysDeleted: KeyStep;
+  /** What opens the notebook besides the account's devices, once it `started` a key. */
+  readonly openedBy: KeyStep<{
+    readonly started: boolean;
+    readonly card: boolean;
+    readonly passkey: boolean;
+  }>;
   /** A device replaced its session `from` with `to`, both live, and keeps the links it made. */
   readonly sessionReplaced: (
     account: string,
@@ -1322,9 +1330,9 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
             : run(
                 keys
                   .sessionReplaced(old.userId, { from: old.id, to: next.id })
-                  // The sign-out goes on: the links then go with the next removal, as before.
+                  // The sign-out fails with it, so the old session lives on and keeps its links.
                   .pipe(
-                    Effect.catchCause((cause) =>
+                    Effect.tapCause((cause) =>
                       Effect.logWarning("A replaced session's links didn't move", cause),
                     ),
                   ),
@@ -1345,6 +1353,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
           },
         },
         impressum: `${settings.publicUrl}/impressum`,
+        openedBy: keys.openedBy,
       }),
       // Better Auth formats its messages itself, and they can quote a request's values, such as a
       // callback URL with an address in it. Only that it logged reaches the logs.

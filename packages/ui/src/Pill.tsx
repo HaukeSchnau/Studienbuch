@@ -1,6 +1,8 @@
-import { Pressable, StyleSheet } from "react-native";
+import type { ComponentRef, Ref } from "react";
+import { StyleSheet, type View } from "react-native";
 
 import { Icon, type IconName } from "./Icon.tsx";
+import { Press } from "./Press.tsx";
 import { Text } from "./Text.tsx";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
@@ -15,6 +17,8 @@ export interface PillProps {
   /** The glyph on the canvas without the white, as the arrows beside the week's dates. */
   readonly bare?: boolean;
   readonly disabled?: boolean;
+  /** For `useRefocus`. */
+  readonly ref?: Ref<ComponentRef<typeof View>>;
 }
 
 /**
@@ -28,23 +32,24 @@ export function Pill({
   iconOnly = false,
   bare = false,
   disabled = false,
+  ref,
 }: PillProps) {
   const { color, elevation } = Theme.useTheme();
 
   return (
-    <Pressable
+    <Press
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={disabled}
       hitSlop={4}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.pill,
         icon === undefined ? styles.text : styles.withIcon,
         iconOnly ? styles.round : null,
         bare ? styles.bare : { backgroundColor: color.surface, boxShadow: elevation.float },
         disabled ? styles.disabled : styles.pressable,
-        pressed ? styles.pressed : null,
       ]}
     >
       {icon === undefined ? null : (
@@ -55,7 +60,7 @@ export function Pill({
           {label}
         </Text>
       )}
-    </Pressable>
+    </Press>
   );
 }
 
@@ -73,5 +78,4 @@ const styles = StyleSheet.create({
   bare: { width: 44, height: 44 },
   pressable: { cursor: "pointer" },
   disabled: { opacity: 0.45 },
-  pressed: { transform: [{ scale: Tokens.motion.press.scale }] },
 });

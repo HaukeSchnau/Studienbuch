@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { outOfTabOrder } from "../../ui/out-of-tab-order.ts";
 import { Demo } from "./Demo.ts";
 
-type Tab = "today" | "week";
+type Tab = "today" | "week" | "grades";
 
 const tabs = [
   {
@@ -17,8 +17,13 @@ const tabs = [
     icon: "M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM4 10h16M8 3v4M16 3v4",
   },
   {
+    id: "grades",
+    label: "Noten",
+    icon: "M12 3a5.5 5.5 0 1 1 0 11a5.5 5.5 0 0 1 0-11zM9 13.2 7.8 21 12 18.6 16.2 21 15 13.2",
+  },
+  {
     id: "profile",
-    label: "Mein Profil",
+    label: "Profil",
     icon: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5",
   },
 ] as const;

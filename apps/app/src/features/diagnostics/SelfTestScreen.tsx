@@ -25,7 +25,7 @@ const statusOf: Record<CryptoSelfTest.Outcome["status"], Status> = {
 /** Every check of the crypto self-test, with what it proved and how long it took. */
 export function SelfTestScreen() {
   const { color } = Theme.useTheme();
-  const outcomes = AsyncResult.value(useAtomValue(CryptoSelfTest.outcomes));
+  const outcomes = AsyncResult.value(CryptoSelfTest.useOutcomes());
   const replay = useAtomValue(SqliteSelfTest.replay);
   const accountDatabase = useAtomValue(SqliteSelfTest.accountDatabase);
 
@@ -48,7 +48,7 @@ export function SelfTestScreen() {
         Implementierung: {provider}
       </Text>
       {Option.match(outcomes, {
-        onNone: () => <ActivityIndicator color={color.inkSoft} />,
+        onNone: () => <ActivityIndicator accessibilityLabel="Lädt" color={color.inkSoft} />,
         onSome: (all) => (
           <Card>
             {all.map((outcome, index) => (

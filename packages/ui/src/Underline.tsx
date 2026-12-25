@@ -1,6 +1,6 @@
 import { StyleSheet } from "react-native";
 
-import type { Line } from "./useLastLine.ts";
+import type { Line } from "./useTextLines.ts";
 import { Vector } from "./Vector.tsx";
 import { Wipe } from "./Wipe.tsx";
 

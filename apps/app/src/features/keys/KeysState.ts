@@ -1,4 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import type { Keys } from "@stu/api/Keys";
 import { Ports, SyncClient } from "@stu/sync/client";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -70,6 +71,9 @@ export const useAccountId = (): Option.Option<string> =>
  * encrypted changes wait for the student's review ("Kurz bestätigen").
  */
 export const stands = AccountState.memory<NotebookKeys.Reconciled>("current");
+
+/** No passkey and no card opens the notebook, as `reconciled` last found it. */
+export const onlyDevices = AccountState.memory(false);
 
 /**
  * Why the passkey or the card of the last sign-in couldn't open the notebook, for "Notizbuch
@@ -177,12 +181,17 @@ export const status = Atom.family((accountId: string) =>
           : found;
 
       get.set(cardProblem, settled.card);
-      get.set(
-        signInProblem,
-        now._tag === "Locked"
-          ? Option.firstSomeOf([passkeyProblem, settled.passkey, settled.card])
-          : Option.none(),
+
+      // A card signed in, so an older passkey that still waited here isn't to blame.
+      const problem = Option.firstSomeOf(
+        Option.isSome(card)
+          ? [settled.card, passkeyProblem, settled.passkey]
+          : [passkeyProblem, settled.passkey, settled.card],
       );
+
+      // A later run finds nothing left of the sign-in, so it leaves the reason standing.
+      if (now._tag !== "Locked") get.set(signInProblem, Option.none());
+      else if (Option.isSome(problem)) get.set(signInProblem, problem);
 
       // What went offline waits on the device, and goes out from here too. A busy server is
       // connected already, so there the student asks again (`AccountNotice`).
@@ -248,11 +257,18 @@ export const reconciled = Atom.family((accountId: string) =>
           get.registry.refresh(pendingCard(accountId));
         });
 
+      const count = (state: Keys.State) =>
+        NotebookKeys.opensOnNewDevice(state).pipe(
+          // A keychain that doesn't answer leaves what was known.
+          Effect.flatMap((opens) => Effect.sync(() => get.set(onlyDevices, !opens))),
+          Effect.ignore,
+        );
+
       // Each try runs in the engine's scope, so a refresh of this atom never cuts a renewal off
       // between the server's commit and the device keeping the new key. A try the server didn't
       // answer goes again, since an engine that stays online runs this atom for nothing else.
       const once = NotebookKeys.untilAnswered(
-        AccountEngine.inEngineScope(NotebookKeys.upkeep(flag)),
+        AccountEngine.inEngineScope(NotebookKeys.upkeep(flag, count)),
       ).pipe(Effect.option);
 
       const holds = get(retrying(accountId));
@@ -269,8 +285,9 @@ export const reconciled = Atom.family((accountId: string) =>
 
 /**
  * Why the engine holds this account's encrypted changes back: the server has no key record for
- * it (`no-key-record`), the account's key is newer than this device's (`keys-behind`), or the
- * server lists an older notebook key than this device holds (`old-epoch`).
+ * it (`no-key-record`), the account's key is newer than this device's (`keys-behind`), this device
+ * lacks the notebook's key (`key-missing`), the server lists an older one than it holds
+ * (`old-epoch`), or this build can't run the first of them (`no-verdict`).
  */
 export const held = Atom.family((accountId: string) =>
   runtime(accountId).atom(
@@ -286,13 +303,21 @@ const awake = Atom.map(AppLifecycle.state, (state) =>
   Option.exists(AsyncResult.value(state), (now) => now.foreground),
 );
 
-/** Runs `reconciled` again if another device left it work (`NotebookKeys.unsettled`). */
+/**
+ * Runs `reconciled` again if another device left it work (`NotebookKeys.unsettled`), and wherever
+ * only devices opened the notebook: another one may have linked a passkey or made a card since.
+ */
 const recheck = (accountId: string, get: Atom.AtomContext) =>
-  NotebookKeys.unsettled.pipe(
-    Effect.orElseSucceed(() => false),
-    Effect.flatMap((found) =>
-      found ? Effect.sync(() => get.registry.refresh(reconciled(accountId))) : Effect.void,
+  Effect.sync(() => get.registry.refresh(reconciled(accountId))).pipe(
+    Effect.when(
+      // Asked at each repeat of `watched`.
+      Effect.suspend(() =>
+        get.once(onlyDevices)
+          ? Effect.succeed(true)
+          : Effect.orElseSucceed(NotebookKeys.unsettled, () => false),
+      ),
     ),
+    Effect.asVoid,
   );
 
 /**
@@ -320,13 +345,22 @@ export const restoredTo = Atom.family((accountId: string) =>
   ),
 );
 
-/** Whether changes of this device wait for the server. */
-export const waits = Atom.family((accountId: string) =>
-  runtime(accountId).atom(
-    Stream.unwrap(Effect.map(SyncClient.Service, (sync) => sync.status.changes)).pipe(
-      Stream.map((status) => status.waiting > 0),
-      Stream.changes,
-    ),
+/**
+ * `NotebookKeys.entryWaits` while the last `reconciled` found keys missing. That may be minutes
+ * old, and the engine knows at once when the key came from the other device.
+ */
+export const entryWaits = Atom.family((accountId: string) =>
+  runtime(accountId).atom((get) =>
+    get(stands) === "keys-missing"
+      ? Stream.unwrap(
+          Effect.map(SyncClient.Service, (sync) =>
+            sync.status.changes.pipe(
+              Stream.mapEffect((status) => NotebookKeys.entryWaits(sync, status)),
+              Stream.changes,
+            ),
+          ),
+        )
+      : Stream.succeed(false),
   ),
 );
 
@@ -442,7 +476,13 @@ export const withPasskey = Atom.family((accountId: string) =>
         );
 
         // Also after a failure: an output the device kept opens the notebook once it's back.
-        yield* NotebookKeys.usePasskey(used.credentialId, used.prf);
+        yield* NotebookKeys.usePasskey(used.credentialId, used.prf).pipe(
+          Effect.tapErrorTag("NotebookKeys.Problem", ({ reason }) =>
+            NotebookKeys.isUnanswered(reason)
+              ? Effect.void
+              : Effect.sync(() => get.registry.set(signInProblem, Option.some(reason))),
+          ),
+        );
 
         return {
           credentialId: used.credentialId,
@@ -551,19 +591,24 @@ export const newPasswordUntil = Atom.family((accountId: string) =>
   ),
 );
 
-/** How "Kurz bestätigen" can confirm the account (`AuthApi.waysIn`), asked when it shows. */
+/**
+ * How "Kurz bestätigen" can confirm the account (`AuthApi.waysIn`), asked each time it shows: a step
+ * between two of them may have given the account's card its login.
+ */
 export const waysIn = Atom.family((accountId: string) =>
-  runtime(accountId).atom(
-    Effect.gen(function* () {
-      const store = yield* SessionStore.Service;
-      const api = yield* AuthApi.Service;
-      const token = Option.flatMap(yield* store.current, (signed) => signed.token);
+  runtime(accountId)
+    .atom(
+      Effect.gen(function* () {
+        const store = yield* SessionStore.Service;
+        const api = yield* AuthApi.Service;
+        const token = Option.flatMap(yield* store.current, (signed) => signed.token);
 
-      if (Option.isNone(token)) return yield* NotebookKeys.Problem.make({ reason: "signed-out" });
+        if (Option.isNone(token)) return yield* NotebookKeys.Problem.make({ reason: "signed-out" });
 
-      return yield* api.waysIn(token.value);
-    }),
-  ),
+        return yield* api.waysIn(token.value);
+      }),
+    )
+    .pipe(Atom.setIdleTTL(0)),
 );
 
 /**
@@ -574,6 +619,16 @@ export const waysIn = Atom.family((accountId: string) =>
 export const createRecoveryCode = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()((_, get) =>
     NotebookKeys.replaceCard.pipe(Effect.ensuring(refresh(accountId, get))),
+  ),
+);
+
+/**
+ * The new card before the account's address goes (`NotebookKeys.replaceCardToSignIn`), as
+ * `createRecoveryCode`.
+ */
+export const createSignInCard = Atom.family((accountId: string) =>
+  runtime(accountId).fn<void>()((_, get) =>
+    NotebookKeys.replaceCardToSignIn.pipe(Effect.ensuring(refresh(accountId, get))),
   ),
 );
 
@@ -728,7 +783,7 @@ export const readBack = Atom.family((accountId: string) =>
 );
 
 /**
- * The read-back of a new card on "Geräte und Schlüssel" for an account without an address: only now
+ * The read-back of a new card on "Geräte und Schlüssel" for an account whose card signs in: only now
  * does it count (`NotebookKeys.confirmCard`).
  */
 export const confirmCard = Atom.family((accountId: string) =>
@@ -740,6 +795,12 @@ export const confirmCard = Atom.family((accountId: string) =>
 
 /** What a new passkey can do for the notebook. */
 export type NewPasskey = "opens" | "signs-in-only";
+
+/** The passkey the student used in a prompt. */
+export interface UsedPasskey {
+  readonly credentialId: string;
+  readonly can: NewPasskey;
+}
 
 /**
  * "Passkey hinzufügen": registers a passkey and, when it has PRF, a wrapper for it. An
@@ -772,11 +833,12 @@ export const addPasskey = Atom.family((accountId: string) =>
   ),
 );
 
-/** "Als PDF sichern": the card's text as a PDF made on the device, dated today (`PdfFile.save`). */
-export const cardPdf = Logging.runtime.fn((text: Redacted.Redacted, get) =>
-  Effect.flatMap(DateTime.now, (now) =>
-    PdfFile.save(get, CardPdf.fileName, CardPdf.document(text, Dates.day(now))),
-  ),
+/** "Als PDF sichern": the card as a PDF made on the device, dated today (`PdfFile.save`). */
+export const cardPdf = Logging.runtime.fn(
+  ({ text, signsIn }: { readonly text: Redacted.Redacted; readonly signsIn: boolean }, get) =>
+    Effect.flatMap(DateTime.now, (now) =>
+      PdfFile.save(get, CardPdf.fileName, CardPdf.document(text, Dates.day(now), signsIn)),
+    ),
 );
 
 const store = Effect.fromOption(passwordManager, () => PasswordManager.Unavailable.make());

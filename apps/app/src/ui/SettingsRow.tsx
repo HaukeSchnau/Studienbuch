@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { Card } from "@stu/ui/Card";
 import { Checkable } from "@stu/ui/Checkable";
 import { Icon, type IconName } from "@stu/ui/Icon";
@@ -7,8 +8,9 @@ import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import type { ReactNode } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Switch, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Switch, View } from "react-native";
 
+import { ForShow } from "./ForShow.tsx";
 import type { Links } from "./Links.ts";
 
 export interface SettingsGroupProps {
@@ -72,7 +74,7 @@ export function SettingsRow({
   const ink = attention ? color.warning : color.ink;
 
   return (
-    <Pressable
+    <Press
       {...target}
       accessibilityRole={"href" in target ? "link" : "button"}
       style={({ pressed }) => [
@@ -86,7 +88,7 @@ export function SettingsRow({
         lead={<Glyph icon={icon} tint={tint} seed={seed} attention={attention} />}
         trail={
           pending ? (
-            <ActivityIndicator color={color.inkSoft} />
+            <ActivityIndicator accessibilityLabel="Lädt" color={color.inkSoft} />
           ) : "disabled" in target ? null : (
             <Icon name="chevron" color={attention ? ink : color.inkSoft} size={22} />
           )
@@ -94,7 +96,7 @@ export function SettingsRow({
       >
         <Lines title={title} detail={detail} attention={attention} />
       </StackingRow>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -142,15 +144,14 @@ export function SettingsSwitch({
       <StackingRow
         lead={<Glyph icon={icon} tint={tint} seed={seed} attention={false} />}
         trail={
-          // The row takes the press and speaks for it.
-          <View pointerEvents="none" aria-hidden>
+          <ForShow>
             <Switch
               value={value}
               disabled={disabled}
               trackColor={{ true: color.accent }}
               focusable={false}
             />
-          </View>
+          </ForShow>
         }
       >
         <Lines title={title} detail={detail} attention={false} />

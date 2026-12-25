@@ -18,6 +18,12 @@ export const Ending = Schema.Literals([
 
 export type Ending = typeof Ending.Type;
 
+export const WhyEnded = Schema.Struct({
+  ending: Ending,
+  /** `null` for a deletion by a release that didn't note it. */
+  schoolEnded: Schema.NullOr(Schema.Boolean),
+});
+
 /** The request carries no valid session. */
 export class SignedOut extends Schema.TaggedError<SignedOut, { readonly brand: unique symbol }>()(
   "AccountDeletion.SignedOut",
@@ -61,4 +67,10 @@ export const Rpcs = RpcGroup.make(
    * an expiry, a sign-out or any other end, after which the device keeps its data (D27).
    */
   Rpc.make("AccountDeletion.endedBy", { success: Schema.NullOr(Ending), error: Unavailable }),
+  /**
+   * `endedBy` with whether the end of Studienbuch at the account's school was the reason, so the
+   * device offers the entries before it wipes itself. A call of its own, because an app before it
+   * can't read a new `Ending`. It names neither the school nor the account.
+   */
+  Rpc.make("AccountDeletion.whyEnded", { success: Schema.NullOr(WhyEnded), error: Unavailable }),
 );

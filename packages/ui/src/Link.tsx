@@ -1,5 +1,6 @@
 import type { ComponentRef, RefObject } from "react";
-import { Pressable, StyleSheet, type PressableProps, type View } from "react-native";
+import { Press } from "./Press.tsx";
+import { StyleSheet, type PressableProps, type View } from "react-native";
 
 import { Icon, type IconName } from "./Icon.tsx";
 import { Text, type Variant } from "./Text.tsx";
@@ -50,9 +51,11 @@ export function Link({
   const foreground = tone === "danger" ? color.danger : color.action;
 
   return (
-    <Pressable
+    <Press
       ref={ref}
       role={pressable.href === undefined ? "button" : "link"}
+      // Said outright, as in Button.tsx.
+      accessibilityLabel={label}
       aria-busy={busy}
       {...pressable}
       disabled={busy || disabled === true}
@@ -68,7 +71,7 @@ export function Link({
       <Text variant={variant} weight="bold" style={{ color: foreground }}>
         {label}
       </Text>
-    </Pressable>
+    </Press>
   );
 }
 

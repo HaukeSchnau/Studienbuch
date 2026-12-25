@@ -1,1 +1,0 @@
-ALTER TABLE "key_wrapper" ADD COLUMN "unconfirmed_login" text;

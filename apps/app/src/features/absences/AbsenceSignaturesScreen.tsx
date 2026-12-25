@@ -4,12 +4,15 @@ import type { SignerLine } from "@stu/domain-ui/absence/AbsenceFacts";
 import { AbsenceSignatures } from "@stu/domain-ui/absence/AbsenceSignatures";
 import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
 import { Button } from "@stu/ui/Button";
+import { Link } from "@stu/ui/Link";
 import { Theme } from "@stu/ui/Theme";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
@@ -51,6 +54,7 @@ function AccountSignatures({ accountId, id }: { readonly accountId: string; read
       title="Unterschriften"
       status={<OfflineChip offline={offline} />}
       back={AbsencesRoutes.list}
+      bar={{}}
     >
       {status.value.locked ? (
         <Notice {...locked("Deine Fehlzeiten")} />
@@ -93,42 +97,84 @@ function Signatures({
 }) {
   const router = useRouter();
   const unsign = useAtomSet(AbsencesState.unsign(accountId), { mode: "promiseExit" });
+  const remove = useAtomSet(AbsencesState.remove(accountId), { mode: "promiseExit" });
   const confirm = useConfirm();
+
+  const line = AbsenceBook.line(absence, reading);
 
   const askToRemove = async ({ signer, whose, drawn }: SignerLine) => {
     if (drawn === undefined) return;
 
-    const others =
-      signer._tag === "Parent" && !reading.ofAge && absence.teacherSignatures !== undefined;
+    const teachers =
+      whose === "parent" && !reading.ofAge
+        ? line.signers.filter((each) => each.whose !== "parent" && each.status === "Signed")
+        : [];
 
-    if ((await confirm.ask(removeQuestion(whose, others))) === "proceed") {
+    if ((await confirm.ask(removeQuestion(whose, teachers))) === "proceed") {
       await unsign({ notebook: reading.notebook, id: absence.id, signer, signature: drawn.id });
     }
+  };
+
+  const askToDelete = async () => {
+    if ((await confirm.ask(deleteQuestion(AbsenceBook.signed(absence)))) !== "proceed") return;
+
+    const exit = await remove({ notebook: reading.notebook, id: absence.id });
+
+    if (Exit.isSuccess(exit)) Navigate.back(router, AbsencesRoutes.list);
   };
 
   return (
     <>
       <AbsenceSignatures
-        absence={AbsenceBook.line(absence, reading)}
+        absence={line}
         today={today}
         onSign={(signer) => router.push(AbsencesRoutes.sign(absence.id, signer))}
         onRemove={(signer) => void askToRemove(signer)}
       />
+      <View style={styles.delete}>
+        <Link
+          variant="callout"
+          icon="delete"
+          tone="danger"
+          label="Fehlzeit löschen"
+          onPress={() => void askToDelete()}
+        />
+      </View>
       {confirm.dialog}
     </>
   );
 }
 
-/** `others` when removing the parent's signature makes the teachers' stop counting. */
-const removeQuestion = (whose: SignatureText.Whose, others: boolean): Question => ({
+// It names no day: the phones' system alert, which the app can't close, would otherwise keep it
+// on screen after the notebook locks.
+const deleteQuestion = (signed: boolean): Question => ({
+  title: "Fehlzeit löschen?",
+  paragraphs: [
+    `Sie verschwindet auf allen deinen Geräten${signed ? ", mit den Unterschriften" : ""}.`,
+  ],
+  proceed: "Löschen",
+});
+
+/** `teachers` are those whose signatures stop counting once the parent's is gone. */
+const removeQuestion = (
+  whose: SignatureText.Whose,
+  teachers: ReadonlyArray<SignerLine>,
+): Question => ({
   title: `${SignatureText.of(whose)} entfernen?`,
   paragraphs: [
     "Sie verschwindet auf allen deinen Geräten.",
-    ...(others ? ["Auch die Unterschriften der Lehrkräfte zählen dann nicht mehr."] : []),
+    ...(teachers.length === 0
+      ? []
+      : [
+          teachers.every((each) => each.whose === "classTeacher")
+            ? "Auch die Unterschrift der Klassenlehrkraft zählt dann nicht mehr."
+            : "Auch die Unterschriften der Lehrkräfte zählen dann nicht mehr.",
+        ]),
   ],
   proceed: "Entfernen",
 });
 
 const styles = StyleSheet.create({
   blank: { flex: 1 },
+  delete: { flexDirection: "row" },
 });

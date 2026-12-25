@@ -1,7 +1,8 @@
 import { Icon } from "@stu/ui/Icon";
+import { Press } from "@stu/ui/Press";
 import { Theme } from "@stu/ui/Theme";
 import { type Href, Stack, useNavigation, useRoute, useRouter } from "expo-router";
-import { Platform, Pressable } from "react-native";
+import { Platform } from "react-native";
 
 import { Navigate } from "./Navigate.ts";
 
@@ -23,14 +24,14 @@ export function HeaderBack({ to }: { readonly to: Href }) {
     <Stack.Screen
       options={{
         headerLeft: () => (
-          <Pressable
+          <Press
             accessibilityRole="button"
             accessibilityLabel="Zurück"
             hitSlop={12}
             onPress={() => Navigate.back(router, to)}
           >
             <Icon name="back" color={color.accent} size={28} />
-          </Pressable>
+          </Press>
         ),
       }}
     />

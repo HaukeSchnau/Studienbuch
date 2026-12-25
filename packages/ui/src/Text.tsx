@@ -6,7 +6,14 @@ import { Tokens } from "./Tokens.ts";
 
 export type Variant = keyof typeof Tokens.type;
 
-const weights = { regular: "400", medium: "500", semibold: "600", bold: "700" } as const;
+const weights = {
+  regular: "400",
+  medium: "500",
+  semibold: "600",
+  bold: "700",
+  heavy: "800",
+  black: "900",
+} as const;
 
 export type Weight = keyof typeof weights;
 
@@ -44,7 +51,7 @@ export function Text({ variant = "body", weight, style, ...props }: TextProps) {
 
 const styles = StyleSheet.create(
   Record.map(Tokens.type, (token) => ({
-    fontFamily: Theme.familyOf(token.weight),
+    fontFamily: Theme.fontFamily,
     fontSize: token.size,
     lineHeight: token.line,
     fontWeight: token.weight,

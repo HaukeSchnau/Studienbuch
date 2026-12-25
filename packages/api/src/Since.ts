@@ -167,6 +167,9 @@ export const errors = {
     "Access.RateLimited": "audited",
     "Busy.TryAgain": busy,
   },
+  "Crash.report": {
+    "Crash.RateLimited": { pr: 475, oldClients: "Never sent: they don't call `Crash.report`." },
+  },
   "AccountDeletion.delete": {
     "AccountDeletion.SignedOut": "audited",
     "AccountDeletion.NotFresh": "audited",
@@ -175,6 +178,8 @@ export const errors = {
   },
   "AccountDeletion.deleted": { "AccountDeletion.Unavailable": "audited" },
   "AccountDeletion.endedBy": { "AccountDeletion.Unavailable": "audited" },
+  // No app before this question asks it.
+  "AccountDeletion.whyEnded": { "AccountDeletion.Unavailable": "audited" },
   "Devices.list": { "Devices.SignedOut": "audited", "Busy.TryAgain": busy },
   "Devices.remove": {
     "Devices.SignedOut": "audited",
@@ -304,6 +309,7 @@ export const answers = {
   },
   "Access.redeem.kind": { student: "audited" },
   "AccountDeletion.endedBy": { accountDeleted: "audited", deviceRemoved: "audited" },
+  "AccountDeletion.whyEnded.ending": { accountDeleted: "audited", deviceRemoved: "audited" },
 } as const satisfies {
   readonly [Key in AnswerPositions["key"]]: {
     readonly [Name in Extract<AnswerPositions, { readonly key: Key }>["members"]]: Member;

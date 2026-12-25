@@ -22,9 +22,9 @@ import { NewPasswordWait } from "./NewPasswordWait.ts";
 
 /**
  * "Kurz bestätigen": a new sign-in before a step that needs a fresh one
- * (`Keys.freshSignInMinutes`). `why` says which step and why it asks. It offers only the ways the
- * account has (`AuthApi.waysIn`): an account without a password has no address, and its
- * Notfallkarte signs it in.
+ * (`Keys.freshSignInMinutes`). `why` says which step and why it asks. It offers every way the
+ * account has (`AuthApi.waysIn`), the first of them as the filled button. A Notfallkarte that signs
+ * in shows beside a password too, as for an account that added an address later.
  */
 export function ConfirmSignIn({
   accountId,
@@ -44,7 +44,7 @@ export function ConfirmSignIn({
       <Text variant="subhead">{why}</Text>
       {Option.match(ways, {
         onNone: () => null,
-        onSome: ({ passkey, password }) => (
+        onSome: ({ passkey, password, card }) => (
           <>
             {passkey ? <WithPasskey accountId={accountId} onConfirmed={onConfirmed} /> : null}
             {password ? (
@@ -54,13 +54,14 @@ export function ConfirmSignIn({
                 passkey={passkey}
                 onConfirmed={onConfirmed}
               />
-            ) : (
+            ) : null}
+            {card ? (
               <ConfirmByCard
                 accountId={accountId}
-                kind={passkey ? "quiet" : "filled"}
+                kind={passkey || password ? "quiet" : "filled"}
                 onConfirmed={onConfirmed}
               />
-            )}
+            ) : null}
           </>
         ),
       })}
@@ -68,13 +69,15 @@ export function ConfirmSignIn({
   );
 }
 
-// While the server is asked, nothing shows. If it can't say, both ways show, as before it could.
+// While the server is asked, nothing shows. If it can't say, every way shows.
 const waysOf = (
   result: AsyncResult.AsyncResult<AuthApi.WaysIn, unknown>,
 ): Option.Option<AuthApi.WaysIn> =>
   AsyncResult.isInitial(result)
     ? Option.none()
-    : Option.some(AsyncResult.getOrElse(result, () => ({ passkey: true, password: true })));
+    : Option.some(
+        AsyncResult.getOrElse(result, () => ({ passkey: true, password: true, card: true })),
+      );
 
 const confirmedBy = (onConfirmed: () => void) => (exit: Exit.Exit<unknown, unknown>) => {
   if (Exit.isSuccess(exit)) onConfirmed();
@@ -114,7 +117,11 @@ function PasswordOrWait({
 }: Parameters<typeof WithPassword>[0] & { readonly purpose: NewPasswordWait.Purpose }) {
   const waits = useAtomValue(KeysState.newPasswordUntil(props.accountId));
 
+  if (purpose === "signs-in") return <WithPassword {...props} />;
+
   if (AsyncResult.isInitial(waits)) return null;
+
+  const help = helpWith[purpose];
 
   return waits.pipe(
     AsyncResult.value,
@@ -124,14 +131,20 @@ function PasswordOrWait({
       onSome: (wait) => (
         <>
           <Text variant="subhead">{NewPasswordWait.sentence(purpose, wait, props.passkey)}</Text>
-          {purpose === "removes" ? <Link label="Hilfe holen" {...Links.press(support)} /> : null}
+          {help === undefined ? null : (
+            <Link label="Hilfe holen" {...Links.press(Links.mail(help))} />
+          )}
         </>
       ),
     }),
   );
 }
 
-const support = Links.mail("Ich kann gerade keinen Weg in mein Notizbuch entfernen");
+/** The mail "Hilfe holen" starts, for the steps a thief may be ahead in. */
+const helpWith: Partial<Record<NewPasswordWait.Purpose, string>> = {
+  removes: "Ich kann gerade keinen Weg in mein Notizbuch entfernen",
+  address: "Ich kann meine E-Mail-Adresse gerade nicht ändern oder entfernen",
+};
 
 function WithPassword({
   accountId,

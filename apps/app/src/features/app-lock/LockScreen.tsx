@@ -1,19 +1,16 @@
-import { useAtom, useAtomMount } from "@effect/atom-react";
-import { AuthBackdrop } from "@stu/ui/AuthBackdrop";
-import { AuthCard } from "@stu/ui/AuthCard";
+import { useAtom, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { Button } from "@stu/ui/Button";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { StatusBar } from "expo-status-bar";
-import { ScrollView, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { StyleSheet, View } from "react-native";
 
 import type { DeviceOwner } from "../../infra/device-owner/DeviceOwner.ts";
-import { Wordmark } from "../../ui/AuthShell.tsx";
+import { GateShell } from "../../ui/AuthShell.tsx";
 import { ProblemBox } from "../account/AccountForm.tsx";
+import { AccountState } from "../account/AccountState.ts";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { AppLockState } from "./AppLockState.ts";
 
@@ -28,12 +25,12 @@ const sentence: Record<Exclude<DeviceOwner.Refused["reason"], "cancelled">, stri
  * What the app shows while the lock is closed: no tab, no route, nothing of the account. It asks
  * for the owner as it appears, and again on "Entsperren". A student who can't unlock signs out,
  * which deletes this device's copy after the usual question; the notebook's keys elsewhere are
- * untouched.
+ * untouched. An account at its school's end has no copy elsewhere, so only its owner gets past.
  */
 export function LockScreen() {
   const { color } = Theme.useTheme();
-  const insets = useSafeAreaInsets();
   const [result, unlock] = useAtom(AppLockState.unlock);
+  const lastCopy = Option.isSome(useAtomValue(AccountState.heldAtSchoolEnd));
 
   useAtomMount(AppLockState.askOnShow);
 
@@ -42,62 +39,40 @@ export function LockScreen() {
   );
 
   return (
-    <AuthBackdrop>
-      <StatusBar style="auto" />
-      {/* oxlint-disable-next-line studienbuch/require-registered-list-scroll -- the lock screen has no header or tab bar to scroll under. */}
-      <ScrollView
-        contentContainerStyle={[
-          styles.scroll,
-          {
-            paddingTop: insets.top + Tokens.space.xxxl,
-            paddingBottom: insets.bottom + Tokens.space.xxxl,
-          },
-        ]}
-      >
-        <View style={styles.column}>
-          <AuthCard
-            above={
-              <View style={styles.wordmark}>
-                <Wordmark />
-              </View>
-            }
-            below={
-              <View style={styles.signOut}>
-                <SignOutButton offerCard={false} />
-              </View>
-            }
-          >
-            <View style={styles.card}>
-              <Text variant="title2" weight="bold" accessibilityRole="header" aria-level={1}>
-                Studienbuch ist gesperrt
-              </Text>
-              <Text variant="body" style={{ color: color.inkSoft }}>
-                Entsperre es, um deinen Plan und dein Notizbuch zu sehen.
-              </Text>
-              {Option.match(problem, {
-                onNone: () => null,
-                onSome: (text) => <ProblemBox>{text}</ProblemBox>,
-              })}
-              <Button
-                kind="action"
-                icon="lock"
-                label="Entsperren"
-                block
-                busy={result.waiting}
-                onPress={() => unlock()}
-              />
-            </View>
-          </AuthCard>
-        </View>
-      </ScrollView>
-    </AuthBackdrop>
+    <GateShell
+      below={
+        lastCopy ? null : (
+          <View style={styles.signOut}>
+            <SignOutButton offerCard={false} />
+          </View>
+        )
+      }
+    >
+      <View style={styles.card}>
+        <Text variant="title2" weight="bold" accessibilityRole="header" aria-level={1}>
+          Studienbuch ist gesperrt
+        </Text>
+        <Text variant="body" style={{ color: color.inkSoft }}>
+          Entsperre es, um deinen Plan und dein Notizbuch zu sehen.
+        </Text>
+        {Option.match(problem, {
+          onNone: () => null,
+          onSome: (text) => <ProblemBox>{text}</ProblemBox>,
+        })}
+        <Button
+          kind="action"
+          icon="lock"
+          label="Entsperren"
+          block
+          busy={result.waiting}
+          onPress={() => unlock()}
+        />
+      </View>
+    </GateShell>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 1, justifyContent: "center", paddingHorizontal: Tokens.layout.gutter },
-  column: { width: "100%", maxWidth: 448, alignSelf: "center" },
-  wordmark: { alignItems: "center", marginBottom: Tokens.space.xl },
   card: { gap: Tokens.space.md },
   signOut: { marginTop: Tokens.space.lg },
 });

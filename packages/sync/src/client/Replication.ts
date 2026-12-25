@@ -114,6 +114,8 @@ type Step =
   | "forgotten"
   | "keys-behind"
   | "key-missing"
+  | "old-epoch"
+  | "no-verdict"
   | "retry"
   | "revoked?"
   | "renumber-after-pull"
@@ -121,12 +123,20 @@ type Step =
   | Exclude<Outcome, "idle" | "retry">;
 
 /**
- * Why `Seal`s wait: the account has no key record on the server (`no-key-record`), the server and
- * the device hold different newest generations (`keys-behind`), the server asked for them later
- * (`retry`), it lists an older key epoch than the device holds (`old-epoch`, `Sealing.Blocked`), or
- * the device rejoined the server's chain and waits for the student's review (`rejoined`).
+ * Why `Seal`s wait. `retry`: the server asked for them later. `key-missing` and `old-epoch`: see
+ * `Sealing.Blocked`. `rejoined`: the student reviews them first, as the device rejoined the chain.
+ * `no-verdict`: this build gives the first of them none (`Rebase.replay`).
  */
-export type Held = "no-key-record" | "keys-behind" | "retry" | "old-epoch" | "rejoined";
+export type Held =
+  /** The account has no key record on the server. */
+  | "no-key-record"
+  /** The server and the device hold different newest generations. */
+  | "keys-behind"
+  | "retry"
+  | "key-missing"
+  | "old-epoch"
+  | "rejoined"
+  | "no-verdict";
 
 /** Where a round's push stands: what the server confirmed, and the generation it asked for. */
 interface Fence {
@@ -427,15 +437,16 @@ export const make = (device: Device) => {
       }
 
       if (commands.length === 0) {
-        // No step of the device's brings the newer epoch back or ends the review, so the student
-        // learns why.
-        if (Option.contains(blocked, "old-epoch")) yield* hold(Option.some("old-epoch"));
-
+        // No step of the device's ends the review, so the student learns why.
         if (Option.contains(blocked, "rejoined")) yield* hold(Option.some("rejoined"));
 
         if (snapshot) return "snapshot";
+        const reason = Option.getOrUndefined(blocked);
 
-        return Option.contains(blocked, "key-missing") ? "key-missing" : "retry";
+        // Newer rows or another build give the command a verdict. Everything after it waits too.
+        if (reason === "held") return "no-verdict";
+
+        return reason === "key-missing" || reason === "old-epoch" ? reason : "retry";
       }
 
       const result = yield* Effect.result(
@@ -876,10 +887,23 @@ export const make = (device: Device) => {
         return "retry";
       }
 
-      // A key counts once the server lists its box, as a renewal's own keys do after the pull that
-      // brings its boxes back. Then the push goes on at once rather than after a backoff.
-      if (pushed === "key-missing") {
-        if (pulled === "done" && !(yield* Keyring.keyMissing)) continue;
+      // The pull may have brought what the push waited for: the box of the key, as a renewal's own
+      // keys count only once listed, the newer epoch, or rows that give the command its verdict.
+      // Then the push goes on at once rather than after a backoff.
+      if (pushed === "key-missing" || pushed === "old-epoch" || pushed === "no-verdict") {
+        const waits =
+          pushed === "key-missing"
+            ? yield* Keyring.keyMissing
+            : pushed === "old-epoch"
+              ? (yield* Keyring.takenBack).size > 0
+              : yield* Outbox.undrafted;
+
+        if (pulled === "done" && !waits) {
+          yield* hold(Option.none());
+          continue;
+        }
+
+        yield* hold(Option.some(pushed));
 
         return "retry";
       }

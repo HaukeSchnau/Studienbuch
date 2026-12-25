@@ -4,7 +4,7 @@ import { assert, describe, layer } from "@effect/vitest";
 import { Access } from "@stu/api/Access";
 import { Accounts } from "@stu/api/Accounts";
 import { School, Studienbuch } from "@stu/core";
-import { Wrapper } from "@stu/e2ee";
+import { CryptoSuite, Wrapper } from "@stu/e2ee";
 import { Ports, SyncServer } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
 import { desc, eq } from "drizzle-orm";
@@ -50,6 +50,7 @@ import { Expiry } from "./Expiry.ts";
 import { FreshSignIn } from "./FreshSignIn.ts";
 import { Lockouts } from "./Lockouts.ts";
 import { KeyStore } from "../keys/KeyStore.ts";
+import { KeyStoreTesting } from "../keys/KeyStoreTesting.ts";
 
 const publicUrl = "http://localhost:3000";
 
@@ -1725,7 +1726,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           const email = "lena.weicht@example.org";
           const next = "lena.neu@example.org";
           const own = yield* addPasskey(yield* signUp(email));
-          const account = yield* holdsKey(email);
+          const account = (yield* userOf(email))?.id ?? "";
           yield* call("POST", "/email-otp/request-password-reset", { body: { email } });
 
           yield* call("POST", "/email-otp/reset-password", {
@@ -1776,19 +1777,31 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           const { token, account } = yield* cardSignUp(120);
           yield* addAddress(token, email);
 
-          yield* sql`
-            insert into key_wrapper (account_id, id, kind, credential_id, statement, unconfirmed_login)
-            select ${account}, 'karte', ${Wrapper.kindByte.code}, '', '{}', "accountId"
-            from auth_account where "userId" = ${account} and "providerId" = 'recovery-code'
+          const [session] = yield* sql<{ readonly id: string }>`
+            select id from auth_session where "userId" = ${account}
           `;
+
+          const id = session?.id ?? "";
+          const first = yield* KeyStoreTesting.firstDevice(account, 121);
+
+          yield* sql.withTransaction(
+            KeyStore.publishFirst(
+              account,
+              first.record,
+              Option.some({ wrapper: first.device, session: id }),
+            ),
+          );
+
+          const card = yield* KeyStoreTesting.cardFrom("karte", 120, first.keys);
+          yield* KeyStore.newCard(account, id, card, loginOf(120), { confirms: true });
           const waiting = yield* removeAddress(token, email);
-          yield* sql`update key_wrapper set unconfirmed_login = null where account_id = ${account}`;
+          yield* KeyStore.confirmCard(account, id, loginOf(120));
 
           assert.deepStrictEqual(
             [refusal(waiting), refusal(yield* removeAddress(token, email))],
-            ["400 LAST_WAY_IN", "200"],
+            ["400 NEW_CARD_FIRST", "200"],
           );
-        }),
+        }).pipe(Effect.provide(CryptoSuite.layer)),
       );
 
       it.effect("a changed password adds a way in at once, as before", () =>
@@ -3804,7 +3817,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           assert.deepStrictEqual(
             [answers, yield* Effect.forEach(addresses, mailCount, { concurrency: 1 })],
             [
-              ["200", "200", "200", "200", "200", "429 RATE_LIMITED"],
+              ["200", "200", "200", "200", "200", "429 TOO_MANY_CODES"],
               [1, 1, 1, 1, 1, 0],
             ],
           );
@@ -3889,6 +3902,34 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           }),
       );
 
+      // The app says so under "Neuen Code schicken".
+      it.effect("ends an address's code with the next one mailed to it", () =>
+        Effect.gen(function* () {
+          const email = "zweiter.code@example.org";
+          const { token } = yield* cardSignUp(91);
+
+          const confirmWith = (otp: string) =>
+            call("POST", Accounts.confirmAddressPath, {
+              token,
+              body: { newEmail: email, otp, password },
+            });
+
+          yield* requestAddress(token, email);
+          const first = yield* codeFor(email);
+
+          yield* TestClock.adjust("1 minute");
+          yield* requestAddress(token, email);
+          const second = yield* codeFor(email);
+          const older = yield* confirmWith(first);
+          const newer = yield* confirmWith(second);
+
+          assert.deepStrictEqual(
+            [yield* mailCount(email), refusal(older), newer.status],
+            [2, "400 INVALID_OTP", 200],
+          );
+        }),
+      );
+
       it.effect(
         "takes an address off with its password and its codes, but never the last way in",
         () =>
@@ -3945,6 +3986,108 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               },
             );
           }),
+      );
+
+      // The card of an email account opens the notebook and signs in nowhere (D60), and a passkey
+      // without PRF output signs in and opens nothing. Without the address, such a student ends up
+      // outside the account or the notebook.
+      it.effect.each([
+        { left: "a card that only opens", passkey: "none", card: "opens", goes: false, fill: 100 },
+        {
+          left: "that card and a passkey",
+          passkey: "opens",
+          card: "opens",
+          goes: false,
+          fill: 104,
+        },
+        {
+          left: "a passkey that only signs in",
+          passkey: "signs in",
+          card: "none",
+          goes: false,
+          fill: 108,
+        },
+        { left: "nothing but the devices", passkey: "none", card: "none", goes: false, fill: 112 },
+        { left: "a passkey that opens too", passkey: "opens", card: "none", goes: true, fill: 116 },
+        // Nobody may have the code of a card the student hasn't confirmed.
+        { left: "a card nobody confirmed", passkey: "none", card: "waits", goes: false, fill: 130 },
+        {
+          left: "a card that signs in, beside a newer one nobody confirmed",
+          passkey: "none",
+          card: "signs in, and one waits",
+          goes: true,
+          fill: 134,
+        },
+      ])(
+        "an address goes only if account and notebook stay in reach: $left",
+        ({ passkey, card, goes, fill }) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const email = `rest.${fill}@example.org`;
+            const token = yield* signUp(email);
+            const account = (yield* userOf(email))?.id ?? "";
+
+            const [session] = yield* sql<{ readonly id: string }>`
+            select id from auth_session where "userId" = ${account}
+          `;
+
+            const id = session?.id ?? "";
+            const first = yield* KeyStoreTesting.firstDevice(account, fill);
+
+            yield* sql.withTransaction(
+              KeyStore.publishFirst(
+                account,
+                first.record,
+                Option.some({ wrapper: first.device, session: id }),
+              ),
+            );
+
+            if (passkey !== "none") yield* addPasskey(token);
+
+            if (passkey === "opens") {
+              const [row] = yield* sql<{ readonly credential: string }>`
+              select "credentialID" as credential from auth_passkey where "userId" = ${account}
+            `;
+
+              const link = yield* KeyStoreTesting.passkey(
+                "link",
+                row?.credential ?? "",
+                fill + 2,
+                first.keys,
+              );
+
+              yield* KeyStore.addWrapper(account, id, link, Option.none());
+            }
+
+            const signsIn = card === "signs in, and one waits";
+
+            if (card !== "none") {
+              const wrapper = yield* KeyStoreTesting.cardFrom("card", fill + 3, first.keys);
+
+              yield* KeyStore.newCard(account, id, wrapper, loginOf(fill + 3), {
+                confirms: card !== "opens",
+                signsIn,
+              });
+            }
+
+            if (signsIn) {
+              yield* KeyStore.confirmCard(account, id, loginOf(fill + 3));
+              yield* sql`delete from key_renewal where account_id = ${account}`;
+              const newer = yield* KeyStoreTesting.cardFrom("newer", fill + 2, first.keys);
+              yield* KeyStore.newCard(account, id, newer, loginOf(fill + 2), { confirms: true });
+            }
+
+            const before = yield* standing(account);
+            const answer = yield* removeAddress(token, email);
+            const after = yield* standing(account);
+
+            assert.deepStrictEqual(
+              [refusal(answer), after.email, after.logins, (yield* subjectsTo(email)).length],
+              goes
+                ? ["200", "none", signsIn ? ["recovery-code"] : [], 2]
+                : ["400 NEW_CARD_FIRST", before.email, before.logins, 1],
+            );
+          }).pipe(Effect.provide(CryptoSuite.layer)),
       );
 
       it.effect(

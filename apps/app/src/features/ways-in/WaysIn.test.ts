@@ -3,7 +3,7 @@ import { Devices } from "@stu/api/Devices";
 import { Keys } from "@stu/api/Keys";
 import { WaysIn as Api } from "@stu/api/WaysIn";
 import { DeviceName, Notebook } from "@stu/core";
-import { Wrapper } from "@stu/e2ee/schemas";
+import { AccountKey, Wrapper } from "@stu/e2ee/schemas";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
@@ -92,6 +92,18 @@ const listOf = (ways: typeof added) =>
   });
 
 const list = listOf(added);
+
+/** The account started its notebook's key. Only that it did counts here. */
+const record = AccountKey.Record.make({
+  format: 1,
+  suite: 1,
+  accountId: "lena",
+  generation: 0,
+  reset: false,
+  signingKey: new Uint8Array(1),
+  sealingKey: new Uint8Array(1),
+  signature: new Uint8Array(1),
+});
 
 const names: WaysIn.Names = {
   here: "iPad",
@@ -217,6 +229,185 @@ describe("WaysIn", () => {
     );
   });
 
+  it("says before a removal when nothing but this device opens the notebook after it", () => {
+    const only = (kept: "passkey" | "card" | "both" | "nothing"): WaysIn.Rows => ({
+      devices: rows.devices.filter((row) => row.current),
+      passkeys: rows.passkeys
+        .filter((row) => row.passkey === "pk-1pw")
+        .map((row) => ({
+          ...row,
+          wrappers: kept === "card" || kept === "nothing" ? [] : ["thief"],
+        })),
+      card: kept === "card" || kept === "both" ? rows.card : Option.none(),
+      waiting: Option.none(),
+      unknown: [],
+    });
+
+    const warns = (all: WaysIn.Rows, ...drops: ReadonlyArray<string>) =>
+      Option.isSome(WaysIn.lastWayElsewhere(all, new Set(drops)));
+
+    assert.deepStrictEqual(
+      {
+        // The passkey that stays only signs in, so it's no way back.
+        onlyCard: warns(only("card"), "card"),
+        // "Nur noch dieses Gerät" would be wrong.
+        cardWithOtherDevice: warns({ ...only("card"), devices: rows.devices }, "card"),
+        onlyPasskey: warns(only("passkey"), "thief"),
+        cardOfTwo: warns(only("both"), "card"),
+        bothAtOnce: warns(only("both"), "card", "thief"),
+        // A passkey that only signs in: nothing else opened the notebook before either.
+        nothingBefore: warns(only("nothing")),
+        // Signed in, but its notebook is locked, so it's no way back.
+        lockedOtherDevice: warns(
+          {
+            ...only("card"),
+            devices: rows.devices.map((row) => (row.current ? row : { ...row, wrappers: [] })),
+          },
+          "card",
+        ),
+        lastOtherDevice: warns(
+          { ...only("nothing"), devices: rows.devices },
+          "iphone-device",
+          "laptop-device",
+        ),
+      },
+      {
+        onlyCard: true,
+        cardWithOtherDevice: false,
+        onlyPasskey: true,
+        cardOfTwo: false,
+        bothAtOnce: true,
+        nothingBefore: false,
+        lockedOtherDevice: true,
+        lastOtherDevice: true,
+      },
+    );
+    assert.deepStrictEqual(WaysIn.removalWarning(Option.none(), "card"), {
+      paragraphs: [WaysIn.unchecked("dieses Gerät")],
+      offerCard: false,
+    });
+  });
+
+  it("says on a locked device when it removes the last other device that opens the notebook", () => {
+    const here = { ...rows, passkeys: [], card: Option.none<WaysIn.Card>() };
+
+    const warns = (all: WaysIn.Rows, ...ticks: ReadonlyArray<string>) =>
+      Option.isSome(WaysIn.review(list, all, "iphone", new Set(ticks), true).last);
+
+    assert.deepStrictEqual(
+      {
+        laptopStays: warns(here),
+        laptopGoesToo: warns(here, "device:laptop"),
+        cardStays: warns({ ...here, card: rows.card }, "device:laptop"),
+        passkeyOnlySignsIn: warns(
+          { ...here, passkeys: rows.passkeys.map((row) => ({ ...row, wrappers: [] })) },
+          "device:laptop",
+        ),
+      },
+      { laptopStays: false, laptopGoesToo: true, cardStays: false, passkeyOnlySignsIn: true },
+    );
+  });
+
+  it("asks to secure the notebook until something really opens it, not once a passkey signed in", () => {
+    const passkey = (wrappers: ReadonlyArray<string>, lastUsed: string | null = null) =>
+      rows.passkeys.slice(0, 1).map((row) => ({
+        ...row,
+        wrappers,
+        facts: lastUsed === null ? row.facts : `zuletzt benutzt am ${lastUsed}`,
+      }));
+
+    const here: WaysIn.Rows = {
+      devices: rows.devices.filter((row) => row.current),
+      passkeys: [],
+      card: Option.none(),
+      waiting: Option.none(),
+      unknown: [],
+    };
+
+    const unlinked = (
+      all: Partial<WaysIn.Rows>,
+      { devicesOnly = false, takesNew = true }: Partial<WaysIn.Listed> = {},
+    ) => WaysIn.passkeyUnlinked({ rows: { ...here, ...all }, devicesOnly, takesNew });
+
+    assert.deepStrictEqual(
+      {
+        signsInOnly: unlinked({ passkeys: passkey([]) }),
+        // Locked, or behind a renewal: nothing can be linked before it opens.
+        notOpenHere: unlinked({ passkeys: passkey([]) }, { devicesOnly: true }),
+        // The list leaves out a link that still opens the notebook, as after an operator's lock.
+        renewalDue: unlinked({ passkeys: passkey([]) }, { takesNew: false }),
+        usedHereAndSignsInOnly: unlinked({
+          passkeys: passkey([], "25.12.2026"),
+        }),
+        linked: unlinked({ passkeys: passkey(["new"]) }),
+        card: unlinked({ passkeys: passkey([]), card: rows.card }),
+        otherDevice: unlinked({
+          passkeys: passkey([]),
+          devices: rows.devices,
+        }),
+        otherDeviceAndLinked: unlinked({
+          passkeys: passkey(["new"]),
+          devices: rows.devices,
+        }),
+        noPasskey: unlinked({}),
+      },
+      {
+        signsInOnly: Option.some("this-device"),
+        notOpenHere: Option.none(),
+        renewalDue: Option.none(),
+        usedHereAndSignsInOnly: Option.some("this-device"),
+        linked: Option.none(),
+        card: Option.none(),
+        // A second phone, or an installation that is gone and still listed.
+        otherDevice: Option.some("other-device"),
+        otherDeviceAndLinked: Option.none(),
+        noPasskey: Option.none(),
+      },
+    );
+  });
+
+  it("says that a passkey opens the notebook only as long as the one used here does", () => {
+    const step = (links: Readonly<Record<string, ReadonlyArray<string>>>, used?: string) =>
+      WaysIn.linkStep(
+        {
+          rows: {
+            ...rows,
+            card: Option.none(),
+            passkeys: rows.passkeys.slice(0, 1).flatMap((row) =>
+              Object.entries(links).map(([credentialId, wrappers]) => ({
+                ...row,
+                credentialId,
+                wrappers,
+              })),
+            ),
+          },
+          devicesOnly: false,
+          takesNew: true,
+        },
+        Option.fromUndefinedOr(used),
+      );
+
+    assert.deepStrictEqual(
+      {
+        before: step({ mine: [] }),
+        used: step({ mine: ["new"] }, "mine"),
+        // The student then removes it on the same page, or a removal elsewhere cuts its link.
+        removed: step({}, "mine"),
+        removedBesideAnother: step({ another: ["other"] }, "mine"),
+        linkCut: step({ mine: [] }, "mine"),
+        linkedElsewhere: step({ mine: ["new"] }),
+      },
+      {
+        before: "ask",
+        used: "linked",
+        removed: "nothing",
+        removedBesideAnother: "nothing",
+        linkCut: "ask",
+        linkedElsewhere: "nothing",
+      },
+    );
+  });
+
   it("tells a passkey that lost its link from one that never opened the notebook", () => {
     const having = (wrappers: ReadonlyArray<string>): WaysIn.Rows => ({
       ...rows,
@@ -238,8 +429,27 @@ describe("WaysIn", () => {
           having(["thief", "new"]),
           { ...rows, passkeys: [] },
         ].map((now) => before && WaysIn.linkSince(before, now)),
+        // Right after a removal that took the link, the list on screen is from before it, or none.
+        toLink: [
+          Option.none(),
+          ...[["thief"], [], ["new"]].map((now) => Option.some(having(now))),
+        ].map((now) =>
+          [true, false].map(
+            (dropped) =>
+              WaysIn.toLinkAgain(before === undefined ? [] : [before], now, dropped).length,
+          ),
+        ),
       },
-      { neverLinked: [], since: ["kept", "lost", "again", "kept", "gone"] },
+      {
+        neverLinked: [],
+        since: ["kept", "lost", "again", "kept", "gone"],
+        toLink: [
+          [1, 0],
+          [1, 0],
+          [1, 1],
+          [0, 0],
+        ],
+      },
     );
   });
 
@@ -329,6 +539,72 @@ describe("WaysIn", () => {
         marked: ["passkey:pk-own", "passkey:pk-1pw", "unknown:gone"],
       },
     );
+  });
+
+  // What the question before "E-Mail-Adresse entfernen" goes by.
+  it("lets an address go only where a card or a passkey leads to account and notebook", () => {
+    const { devices, passkeys, card, added, fresh } = list;
+
+    const signInOnly = [passkey("pk-new", "cred-unlinked", null)];
+    const cardLoginOnly = Api.Card.make({ signsIn: true, lastUsed: null });
+    const signsInToo = Api.Card.make({ signsIn: true, lastUsed: null });
+
+    const without = (
+      left: Partial<Pick<Api.List, "card" | "passkeys">>,
+      records: ReadonlyArray<AccountKey.Record> = [record],
+      /** The card's wrapper, or both of a card that counts and a newer one that waits. */
+      cards: "counts" | "waits" | "both" = "counts",
+    ) => {
+      // A restore can take a card's wrapper and leave its login.
+      const code = left.card === null || left.card === cardLoginOnly;
+
+      const keys = Keys.State.make({
+        records,
+        wrappers: [
+          ...list.keys.wrappers.filter(
+            ({ statement }) =>
+              statement.kind !== Wrapper.kindByte.code || (!code && cards !== "waits"),
+          ),
+          ...(cards === "counts" ? [] : [wrapper("next", "code", "", false)]),
+        ],
+        renewal: false,
+        staged: [],
+        newPasswordUntil: null,
+        droppedCard: false,
+        restoredTo: null,
+      });
+
+      return WaysIn.withoutAddress(
+        Api.List.make({ devices, passkeys, card, added, keys, fresh, ...left }),
+      );
+    };
+
+    expect({
+      cardThatOpens: without({}),
+      cardThatSignsIn: without({ card: Api.Card.make({ signsIn: true, lastUsed: null }) }),
+      cardThatOpensNoMore: without({ card: cardLoginOnly, passkeys: signInOnly }),
+      passkeyThatOpens: without({ card: null }),
+      passkeyThatSignsIn: without({ card: null, passkeys: signInOnly }),
+      devicesOnly: without({ card: null, passkeys: [] }),
+      noNotebookYet: without({ card: null, passkeys: signInOnly }, []),
+      nothing: without({ card: null, passkeys: [] }, []),
+      // Nobody may have the code of a card that waits, also of one whose login signs in already.
+      onlyAWaitingCard: without({ passkeys: [] }, [record], "waits"),
+      waitingCardWithALogin: without({ card: signsInToo, passkeys: [] }, [record], "waits"),
+      besideTheOneThatCounts: without({ card: signsInToo, passkeys: [] }, [record], "both"),
+    }).toEqual({
+      cardThatOpens: "new-card",
+      cardThatSignsIn: "card",
+      cardThatOpensNoMore: "first-card",
+      passkeyThatOpens: "passkey",
+      passkeyThatSignsIn: "first-card",
+      devicesOnly: "first-card",
+      noNotebookYet: "passkey",
+      nothing: "none",
+      onlyAWaitingCard: "first-card",
+      waitingCardWithALogin: "first-card",
+      besideTheOneThatCounts: "card",
+    });
   });
 
   it("names the button after the lost device and counts the rest", () => {

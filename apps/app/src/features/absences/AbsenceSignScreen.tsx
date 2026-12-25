@@ -23,6 +23,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { FieldPage } from "../../ui/FieldPage.tsx";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
@@ -39,23 +40,23 @@ import { AbsencesState } from "./AbsencesState.ts";
  * to the absence's signatures, so the student has the device again before the next person signs.
  */
 export function AbsenceSignScreen() {
-  const { id, kurs } = useLocalSearchParams<{ id: string; kurs?: string }>();
+  const { id, wer } = useLocalSearchParams<{ id: string; wer?: string }>();
 
   return Option.match(KeysState.useAccountId(), {
     onNone: () => null,
-    onSome: (accountId) => <AccountSign accountId={accountId} id={id} courseId={kurs} />,
+    onSome: (accountId) => <AccountSign accountId={accountId} id={id} asked={wer} />,
   });
 }
 
 function AccountSign({
   accountId,
   id,
-  courseId,
+  asked,
 }: {
   readonly accountId: string;
   readonly id: string;
-  /** The course whose teacher signs, or none for the parent. */
-  readonly courseId: string | undefined;
+  /** Whose field to show (`AbsencesRoutes.asked`). */
+  readonly asked: string | undefined;
 }) {
   const router = useRouter();
   const { color } = Theme.useTheme();
@@ -81,9 +82,7 @@ function AccountSign({
       line.signers,
       (each) =>
         (each.due || (each.status === "Signed" && own.saves)) &&
-        (each.signer._tag === "Parent"
-          ? courseId === undefined
-          : each.signer.courseId === courseId),
+        AbsencesRoutes.asked(each.signer) === asked,
     ),
   );
 
@@ -121,7 +120,7 @@ function AccountSign({
         // empties the field, so nobody's drawing counts under a signature it wasn't given for.
         onSome: ({ page: shown, signer: signs }) => (
           <Signing
-            key={courseId === undefined ? "parent" : shown.absence.parentSignature?.id}
+            key={signs.whose === "parent" ? "parent" : shown.absence.parentSignature?.id}
             accountId={accountId}
             {...shown}
             signer={signs}
@@ -168,6 +167,7 @@ function Signing({
   const running = useRunning(AbsencesState.sign(accountId));
   const drawing = useSignatureDrawing(Absence.strokesRoom(absence));
   const confirm = useConfirm();
+  const haptic = useHaptics();
 
   const back = () => Navigate.back(router, AbsencesRoutes.signatures(absence.id));
 
@@ -196,12 +196,15 @@ function Signing({
       signer,
       // A teacher signs under the parent's signature.
       signature:
-        signer._tag === "Teacher" && parent !== undefined
-          ? { ...drawn, follows: parent.id }
-          : drawn,
+        signer._tag !== "Parent" && parent !== undefined ? { ...drawn, follows: parent.id } : drawn,
     });
 
     if (Exit.isFailure(exit)) onSaving(false);
+    // After the last one, the stamp on the list has it.
+    else if (
+      line.signers.filter(({ status }) => status !== "Signed" && status !== "Void").length > 1
+    )
+      haptic("success");
 
     if (Exit.isFailure(exit) || !navigation.isFocused()) return;
 

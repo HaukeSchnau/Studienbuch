@@ -197,6 +197,8 @@ describe("AgendaItem", () => {
       word({ status: "Added", change: changed("Other", {}).change }),
       word(changed("Other", {}, "Exkursion")),
       word(changed("Other", {})),
+      word({ teacherIds: [], ...changed("Other", { teachers: ["bra"] }) }),
+      word({ teacherIds: [], ...changed("Other", { teachers: ["bra"] }, "EVA") }),
     ]).toEqual([
       "- / -",
       "- / Entfall",
@@ -206,9 +208,11 @@ describe("AgendaItem", () => {
       "Betreuung / -",
       "Raumänderung / -",
       "Verlegt / -",
-      "Zusätzlich / -",
+      "Extra / -",
       "Exkursion / -",
       "Geändert / -",
+      "Vertretung offen / -",
+      "EVA / -",
     ]);
   });
 
@@ -294,7 +298,13 @@ describe("AgendaItem", () => {
       first: Option.Option<AgendaItem.Source>,
     ) =>
       AgendaItem.agenda(
-        Timetable.Shown.Closed({ name, until: date(until), resumes: date(resumes), first }),
+        Timetable.Shown.Closed({
+          name,
+          since: date("2026-10-12"),
+          until: date(until),
+          resumes: date(resumes),
+          first,
+        }),
         names,
         moment(today, "09:00"),
         [],
@@ -310,7 +320,10 @@ describe("AgendaItem", () => {
         items: [],
         notice: {
           title: "Herbstferien bis Freitag, 30. Oktober",
-          lines: ["Weiter geht's am Montag, 2. November.", "Um 08:00 mit Mathematik in A101."],
+          lines: [
+            "Weiter geht’s am Montag, 2. November.",
+            "Um 8:00 mit Mathematik, Raum\u00A0A101.",
+          ],
         },
       },
     });
@@ -330,7 +343,7 @@ describe("AgendaItem", () => {
         items: [],
         notice: {
           title: "Buß- und Bettag",
-          lines: ["Weiter geht's morgen.", "Um 09:50 mit Mathematik."],
+          lines: ["Weiter geht’s morgen.", "Um 9:50 mit Mathematik."],
         },
       },
     });
@@ -341,7 +354,7 @@ describe("AgendaItem", () => {
         ?.notice,
     ).toEqual({
       title: "Weihnachtsferien bis Freitag, 8. Januar",
-      lines: ["Weiter geht's am Montag, 11. Januar."],
+      lines: ["Weiter geht’s am Montag, 11. Januar."],
     });
   });
 
@@ -365,11 +378,11 @@ describe("AgendaItem", () => {
       { title: "Stand: heute, 07:40", hint: "Neuere Vertretungen fehlen vielleicht." },
       {
         title: "Stand: gestern, 15:05",
-        hint: "Neuere Vertretungen siehst du, sobald du wieder online bist.",
+        hint: "Neuere Vertretungen siehst du erst, wenn du wieder online bist.",
       },
       {
         title: "Stand: Fr, 13.11., 06:30",
-        hint: "Neuere Vertretungen siehst du, sobald du wieder online bist.",
+        hint: "Neuere Vertretungen siehst du erst, wenn du wieder online bist.",
       },
     ]);
   });

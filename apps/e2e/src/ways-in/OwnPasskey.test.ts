@@ -142,30 +142,176 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
           }),
       );
 
-      /** The session the student's own passkey link belongs to, if the server still has the link. */
+      it.effect(
+        "a passkey counts as a way in once it opened the notebook, not once it signed in",
+        () =>
+          Effect.gen(function* () {
+            const account = "lea";
+            yield* AppServerTesting.student(account);
+            yield* AppServerTesting.passkeyRow(account, "own");
+
+            const laptop = yield* AppServerTesting.device(
+              account,
+              yield* KeyStoreTesting.signedIn(account, 0),
+            );
+
+            yield* laptop.online;
+            yield* laptop.run(NotebookKeys.settle);
+            yield* laptop.settled;
+
+            /** What the notice above the tabs goes by: the key state the device's own steps read. */
+            const opensNew = Effect.gen(function* () {
+              let answer = Option.none<boolean>();
+
+              yield* laptop.run(
+                NotebookKeys.upkeep(
+                  () => Effect.void,
+                  (state) =>
+                    NotebookKeys.opensOnNewDevice(state).pipe(
+                      Effect.map((opens) => {
+                        answer = Option.some(opens);
+                      }),
+                      Effect.orDie,
+                    ),
+                ),
+              );
+
+              return answer;
+            });
+
+            const use = (output: Option.Option<Redacted.Redacted<Uint8Array>>) =>
+              laptop.run(NotebookKeys.usePasskey(`${account}-cred-own`, output));
+
+            const before = yield* opensNew;
+            yield* use(Option.none());
+            const signedIn = yield* opensNew;
+            yield* use(Option.some(prf(7)));
+            const linked = yield* opensNew;
+
+            expect({ before, signedIn, linked }).toEqual({
+              before: Option.some(false),
+              signedIn: Option.some(false),
+              linked: Option.some(true),
+            });
+          }),
+      );
+
+      it.effect.each([
+        { account: "oda", passkey: false, warns: true, after: "locked" },
+        // The phone linked the passkey, and that link stays until a device renews the key.
+        { account: "nea", passkey: true, warns: false, after: "opened" },
+      ])(
+        "a locked device says when it removes the last thing that opens the notebook: a passkey is left $passkey",
+        ({ account, passkey, warns, after }) =>
+          Effect.gen(function* () {
+            yield* AppServerTesting.student(account);
+            const lost = yield* KeyStoreTesting.signedIn(account, 1);
+            const phone = yield* AppServerTesting.device(account, lost);
+            yield* phone.online;
+            yield* phone.run(NotebookKeys.settle);
+            yield* phone.settled;
+            const own = `${account}-cred-own`;
+
+            if (passkey) {
+              yield* AppServerTesting.passkeyRow(account, "own");
+              yield* phone.run(NotebookKeys.addPasskeyWrapper(own, prf(7)));
+            }
+
+            const laptop = yield* AppServerTesting.device(
+              account,
+              yield* KeyStoreTesting.signedIn(account, 0),
+            );
+
+            yield* laptop.online;
+
+            const read = Effect.gen(function* () {
+              const list = yield* Effect.flatMap(WaysInServer.Service, (ways) => ways.list);
+
+              return { list, rows: Rows.rows(list, names, yield* DateTime.now) };
+            });
+
+            const { list, rows } = yield* laptop.run(read);
+            const step = Rows.review(list, rows, lost, new Set(), true);
+
+            yield* laptop.run(
+              Effect.flatMap(WaysInServer.Service, (ways) =>
+                ways.remove({ sessions: [...step.choice.sessions], passkeys: [], card: false }),
+              ),
+            );
+
+            const opens = yield* laptop.run(
+              NotebookKeys.usePasskey(own, passkey ? Option.some(prf(7)) : Option.none()).pipe(
+                Effect.as("opened"),
+                Effect.catchTags({ "NotebookKeys.Problem": () => Effect.succeed("locked") }),
+              ),
+            );
+
+            const left = yield* laptop.run(read);
+
+            expect({
+              before: Rows.opensElsewhere(rows),
+              warns: Option.isSome(step.last),
+              after: opens,
+              phoneListed: left.rows.devices.some((row) => row.session === lost),
+              elsewhere: Rows.opensElsewhere(left.rows),
+            }).toEqual({
+              before: true,
+              warns,
+              after,
+              phoneListed: false,
+              elsewhere: passkey,
+            });
+          }),
+      );
+
+      /** The session the student's own passkey link belongs to, and whether it lives. */
       const linkOf = (account: string) =>
         Effect.flatMap(
           SqlClient.SqlClient,
-          (sql) => sql<{ readonly session: string }>`
-          select created_by_session as session from key_wrapper
-          where account_id = ${account} and kind = ${Wrapper.kindByte.prf}
+          (sql) => sql<{ readonly session: string; readonly lives: boolean }>`
+          select created_by_session as session,
+            created_by_session in (select id from auth_session) as lives
+          from key_wrapper where account_id = ${account} and kind = ${Wrapper.kindByte.prf}
         `,
-        ).pipe(Effect.map((rows) => rows.map(({ session }) => session)));
+        ).pipe(Effect.map(([link]) => link));
+
+      /** Runs `effect` while the database takes no change to the account's wrappers. */
+      const withoutMoves = <A, E, R>(account: string, effect: Effect.Effect<A, E, R>) =>
+        Effect.flatMap(SqlClient.SqlClient, (sql) =>
+          Effect.acquireUseRelease(
+            Effect.andThen(
+              sql.unsafe(`create function no_move() returns trigger language plpgsql
+                as $$ begin raise exception 'no move'; end $$`),
+              sql.unsafe(`create trigger no_move before update on key_wrapper for each row
+                when (new.account_id = '${account}') execute function no_move()`),
+            ),
+            () => effect,
+            () => Effect.orDie(sql`drop function no_move cascade`),
+          ),
+        );
 
       it.effect.each([
-        { account: "eli", names: "the new session", link: ["eli-0"] },
+        { account: "eli", names: "the new session", link: "eli-0", lives: true },
         // The answer was lost, and the device sends it again.
-        { account: "fay", names: "the new session, twice", link: ["fay-0"] },
+        { account: "fay", names: "the new session, twice", link: "fay-0", lives: true },
         // The request was lost. The old session lives on with its link.
-        { account: "gus", names: "nothing, as it never arrived", link: ["gus-1"] },
+        { account: "gus", names: "nothing, as it never arrived", link: "gus-1", lives: true },
         // The app one release back, or someone with a stolen old token alone.
-        { account: "hal", names: "no session", link: ["hal-1"] },
-        { account: "ida", names: "another account's session", link: ["ida-1"] },
-        { account: "jan", names: "a token that is no session", link: ["jan-1"] },
-        { account: "kai", names: "a session that ended", link: ["kai-1"] },
+        { account: "hal", names: "no session", link: "hal-1", lives: false },
+        { account: "ida", names: "another account's session", link: "ida-1", lives: false },
+        { account: "jan", names: "a token that is no session", link: "jan-1", lives: false },
+        { account: "kai", names: "a session that ended", link: "kai-1", lives: false },
+        { account: "leo", names: "a token no header carries", link: "leo-1", lives: false },
+        // The link would go with the old session, so the sign-out fails, and that session lives on.
+        {
+          account: "mio",
+          names: "the new session, but the move fails",
+          link: "mio-1",
+          lives: true,
+        },
       ])(
         "a sign-out that names $names moves the link of its own device only",
-        ({ account, names, link }) =>
+        ({ account, names, link, lives }) =>
           Effect.gen(function* () {
             yield* AppServerTesting.student(account);
             yield* AppServerTesting.passkeyRow(account, "own");
@@ -200,7 +346,13 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
                 });
                 break;
               case "a token that is no session":
-                yield* AppServerTesting.signOut(old, { replacedBy: "made up" });
+                yield* AppServerTesting.signOut(old, { replacedBy: "made-up" });
+                break;
+              case "a token no header carries":
+                yield* AppServerTesting.signOut(old, { replacedBy: "€" });
+                break;
+              case "the new session, but the move fails":
+                yield* withoutMoves(account, AppServerTesting.signOut(old, { replacedBy: next }));
                 break;
               case "a session that ended":
                 yield* AppServerTesting.signOut(`${account}-0`, {});
@@ -209,7 +361,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
               default:
             }
 
-            expect(yield* linkOf(account)).toEqual(link);
+            expect(yield* linkOf(account)).toEqual({ session: link, lives });
           }),
       );
     });

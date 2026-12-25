@@ -16,21 +16,22 @@ import { useShownOnce } from "../../ui/navigation/useShownOnce.ts";
 import { SettingsGroup, SettingsRow, type SettingsRowProps } from "../../ui/SettingsRow.tsx";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
+import { AddressRow } from "../account/AddressRow.tsx";
 import { DeleteAccountButton } from "../account/DeleteAccountButton.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { AppLockRow } from "../app-lock/AppLockRow.tsx";
 import { EntriesRow } from "../export/EntriesRow.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { keyReasonOf } from "../keys/KeysUi.tsx";
-import type { NotebookKeys } from "../keys/NotebookKeys.ts";
+import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { Feedback } from "./Feedback.ts";
 import { Profile } from "./Profile.ts";
 
 /**
  * "Profil", D83's slim profile: who the student is and the way to change it, the notebook's key,
- * the app lock and the app's own pages (about, feedback, diagnostics), and signing out or deleting
- * the account. Settings that have no feature yet stay out.
+ * the account's email address, the app lock and the app's own pages (about, feedback, diagnostics),
+ * and signing out or deleting the account. Settings that have no feature yet stay out.
  */
 export function ProfileScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -71,6 +72,9 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
         <NotebookKeyRow accountId={accountId} />
         <EntriesRow accountId={accountId} />
       </SettingsGroup>
+      <SettingsGroup title="Konto">
+        <AddressRow accountId={accountId} />
+      </SettingsGroup>
       <SettingsGroup title="App">
         <AppLockRow accountId={accountId} />
         <SettingsRow
@@ -92,7 +96,7 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
         <DiagnosticsRow accountId={accountId} />
       </SettingsGroup>
       <View style={styles.actions}>
-        <SignOutButton />
+        <SignOutButton offerRefusals />
         <DeleteAccountButton />
       </View>
     </HeroScreen>
@@ -255,11 +259,14 @@ function keyRow(summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>)
         ? { title, detail: "Gesperrt", attention: true }
         : { title, detail: "Nicht geprüft" },
     onSuccess: ({ value }) =>
-      value.secured
+      value.securedBy === "card-or-passkey"
         ? { title, detail: "Abgesichert, auch ohne dieses Gerät" }
         : {
             title: "Notizbuch nicht abgesichert",
-            detail: "Geht dieses Gerät verloren, sind deine Noten und Hausaufgaben weg.",
+            detail:
+              value.securedBy === "devices"
+                ? NotebookKeys.onlyDevicesOpen
+                : "Geht dieses Gerät verloren, sind deine Noten und Hausaufgaben weg.",
             attention: true,
           },
   });

@@ -1,5 +1,4 @@
 import { type Absence, type CivilTime, DateText } from "@stu/core";
-import { Card } from "@stu/ui/Card";
 import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -9,6 +8,7 @@ import { StyleSheet, View } from "react-native";
 import { SignatureText } from "../signature/SignatureText.ts";
 import { SignatureView } from "../signature/SignatureView.tsx";
 import { AbsenceFacts, type AbsenceLine, type SignerLine } from "./AbsenceFacts.tsx";
+import { AbsenceText } from "./AbsenceText.ts";
 
 export interface AbsenceSignaturesProps {
   readonly absence: AbsenceLine;
@@ -23,13 +23,17 @@ export interface AbsenceSignaturesProps {
 export function AbsenceSignatures({ absence, today, onSign, onRemove }: AbsenceSignaturesProps) {
   const { color } = Theme.useTheme();
 
+  const byClassTeacher = absence.signers.some(
+    ({ whose, status }) => whose === "classTeacher" && status !== "Void",
+  );
+
   return (
-    <Card padded>
+    <View style={styles.page}>
       <View style={styles.facts}>
         <AbsenceFacts absence={absence} today={today} />
         {absence.excused ? (
           <Text variant="footnote" style={{ color: color.inkSoft }}>
-            Ob das als Entschuldigung genügt, entscheidet deine Schule.
+            {AbsenceText.schoolDecides}
           </Text>
         ) : null}
       </View>
@@ -50,14 +54,14 @@ export function AbsenceSignatures({ absence, today, onSign, onRemove }: AbsenceS
           drawn !== undefined
             ? DateText.short(drawn.signedOn, today)
             : whose === "parent"
-              ? "Zuerst die Eltern, dann die Lehrkräfte"
+              ? `Zuerst die Eltern, dann die ${byClassTeacher ? "Klassenlehrkraft" : "Lehrkräfte"}`
               : undefined;
 
         return (
           <View
             // Two courses can have one name, as two the device no longer holds.
-            key={signer._tag === "Parent" ? "parent" : signer.courseId}
-            style={[styles.signature, { borderColor: color.hairline }]}
+            key={signer._tag === "Teacher" ? signer.courseId : signer._tag}
+            style={[styles.signature, { borderColor: color.rule }]}
           >
             <View style={styles.head}>
               <View style={styles.text}>
@@ -87,7 +91,7 @@ export function AbsenceSignatures({ absence, today, onSign, onRemove }: AbsenceS
                 <SignatureView strokes={drawn.strokes} />
               </View>
             )}
-            {status === "Again" ? (
+            {status === "Again" || status === "Void" ? (
               <>
                 <Text variant="footnote" style={{ color: color.danger }}>
                   Die Unterschrift der Eltern wurde danach geändert oder entfernt. Darum zählt diese
@@ -99,11 +103,12 @@ export function AbsenceSignatures({ absence, today, onSign, onRemove }: AbsenceS
           </View>
         );
       })}
-    </Card>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  page: { gap: Tokens.space.lg },
   facts: { gap: Tokens.space.xs },
   signature: { borderTopWidth: 1, paddingTop: Tokens.space.md, gap: Tokens.space.xs },
   head: { flexDirection: "row", alignItems: "center", gap: Tokens.space.md },

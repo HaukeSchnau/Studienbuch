@@ -36,15 +36,24 @@ describe("NewPasswordWait", () => {
     );
   });
 
-  it("names the passkey as the faster way to delete only where the account has one", () => {
+  it("names the passkey as the faster way only where the account has one", () => {
     const wait = { until: at("2026-12-26T13:30:00Z"), now: at("2026-12-25T13:30:00Z") };
 
-    const sentence =
-      "Dein Passwort ist neu. Zur Sicherheit kannst du damit erst ab morgen, 14:30 Uhr, dein Konto löschen.";
+    const until =
+      "Dein Passwort ist neu. Zur Sicherheit kannst du damit erst ab morgen, 14:30 Uhr,";
+
+    const sooner = "Mit einem Passkey geht es sofort.";
 
     assert.deepStrictEqual(
-      [false, true].map((passkey) => NewPasswordWait.sentence("deletes", wait, passkey)),
-      [sentence, `${sentence} Mit einem Passkey geht es sofort.`],
+      (["deletes", "address"] as const).flatMap((purpose) =>
+        [false, true].map((passkey) => NewPasswordWait.sentence(purpose, wait, passkey)),
+      ),
+      [
+        `${until} dein Konto löschen.`,
+        `${until} dein Konto löschen. ${sooner}`,
+        `${until} deine E-Mail-Adresse ändern oder entfernen.`,
+        `${until} deine E-Mail-Adresse ändern oder entfernen. ${sooner}`,
+      ],
     );
   });
 });

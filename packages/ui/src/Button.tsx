@@ -1,4 +1,5 @@
-import { ActivityIndicator, Pressable, StyleSheet } from "react-native";
+import { Press } from "./Press.tsx";
+import { ActivityIndicator, StyleSheet } from "react-native";
 
 import { Icon, type IconName } from "./Icon.tsx";
 import { steadyPress } from "./steady-press.ts";
@@ -93,16 +94,19 @@ export function Button({
         }[kind];
 
   return (
-    <Pressable
+    <Press
       ref={ref}
       accessibilityRole="button"
+      // Said outright, because TalkBack reads nothing but "busy" for a busy button named by its text,
+      // and VoiceOver would add the spinner to the name.
+      accessibilityLabel={label}
       aria-busy={busy}
       disabled={busy || disabled}
       hitSlop={
         small || kind === "secondary" ? (Tokens.layout.minTarget - smallHeight) / 2 : undefined
       }
       {...steadyPress(onPress, busy || disabled)}
-      style={({ pressed }) => [
+      style={[
         styles.button,
         small ? styles.small : null,
         kind === "secondary" ? styles.secondary : null,
@@ -113,12 +117,11 @@ export function Button({
           backgroundColor: look.background,
           borderColor: look.edge,
           boxShadow: look.shadow,
-          transform: [{ scale: pressed ? Tokens.motion.press.scale : 1 }],
         },
       ]}
     >
       {busy ? (
-        <ActivityIndicator color={look.foreground} />
+        <ActivityIndicator aria-hidden color={look.foreground} />
       ) : icon === undefined ? null : (
         <Icon name={icon} color={look.foreground} size={small ? 18 : 20} />
       )}
@@ -129,7 +132,7 @@ export function Button({
       >
         {label}
       </Text>
-    </Pressable>
+    </Press>
   );
 }
 

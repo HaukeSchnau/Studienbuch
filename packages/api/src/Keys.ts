@@ -265,15 +265,16 @@ export const Rpcs = RpcGroup.make(
   }),
   /**
    * "Notfallkarte erstellen", within a fresh sign-in and with no renewal due. An `added` card opens
-   * the notebook, and with `confirms` it counts and retires the others only from `Keys.confirmCard`
-   * on. The app one release back sends none, so its card counts at once. A card that takes over
-   * another's sign-in is `staged`, and opens nothing until then.
+   * the notebook, and counts only from `Keys.confirmCard` on, or at once without `confirms`, as the
+   * app one release back sends it. One that takes over another's sign-in, or `signsIn` from now on,
+   * is `staged` and does nothing until then.
    */
   Rpc.make("Keys.newCard", {
     payload: {
       wrapper: Sealed,
       login: Accounts.Login,
       confirms: Schema.optional(Schema.Boolean),
+      signsIn: Schema.optional(Schema.Boolean),
     },
     success: Schema.Literals(["added", "staged"]),
     error: Schema.Union([SignedOut, Invalid, Stale, NotFresh]),

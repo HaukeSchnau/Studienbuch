@@ -17,7 +17,7 @@ import { Form, Lead, PasskeyLead, ProblemText, reasonOf } from "../account/Accou
 import { AccountState } from "../account/AccountState.ts";
 import { CardPdfButton, useCardPdf } from "./CardPdfButton.tsx";
 import { CardCodeField } from "./CardCodeField.tsx";
-import { CardCode, KeyProblemBox, keyReasonOf, newCardLead } from "./KeysUi.tsx";
+import { CardCode, KeyProblemBox, keyReasonOf, newCardLead, signInCardLead } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
@@ -145,11 +145,7 @@ function ShowCard({
     <>
       <AuthHeading>Deine Notfallkarte</AuthHeading>
       {/* A card-first sign-up's card is its account; any other opens the notebook. */}
-      <Lead>
-        {card.endsAtSaved
-          ? newCardLead
-          : "Mit diesem Code kommst du in dein Konto und an dein Notizbuch, auch auf einem neuen Gerät. Wer ihn hat, kommt auch hinein."}
-      </Lead>
+      <Lead>{card.endsAtSaved ? newCardLead : signInCardLead}</Lead>
       <Form>
         <CardCode text={card.text} />
         <Text variant="subhead" style={[styles.center, { color: color.inkSoft }]}>

@@ -15,8 +15,11 @@ import { Offline } from "./Offline.ts";
  */
 export function OfflineChip({
   offline,
+  onWave = false,
 }: {
   readonly offline: Option.Option<{ readonly waiting: number }>;
+  /** Above the words on the Übersicht's wave, which stand closer than another screen's content. */
+  readonly onWave?: boolean;
 }) {
   const { color, elevation } = Theme.useTheme();
 
@@ -33,7 +36,11 @@ export function OfflineChip({
         onNone: () => null,
         onSome: (text) => (
           <View
-            style={[styles.chip, { backgroundColor: color.surface, boxShadow: elevation.float }]}
+            style={[
+              styles.chip,
+              onWave ? styles.onWave : null,
+              { backgroundColor: color.surface, boxShadow: elevation.float },
+            ]}
           >
             <Icon name="cloudOff" color={color.warning} size={20} />
             <Text variant="subhead" weight="bold">
@@ -59,4 +66,5 @@ const styles = StyleSheet.create({
     paddingRight: Tokens.space.md + Tokens.space.xxs,
     paddingVertical: Tokens.space.xs,
   },
+  onWave: { marginBottom: Tokens.space.sm },
 });

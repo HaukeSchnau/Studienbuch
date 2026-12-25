@@ -228,8 +228,15 @@ interface Missed {
   readonly weekday: number;
   readonly length?: number;
   readonly reason: string;
-  /** Excused: a parent signed two days after it, and each course's teacher the day after that. */
-  readonly signed?: true;
+  /**
+   * Who signed: a parent two days after it, and the day after that each course's teacher, or only the
+   * first course's.
+   */
+  readonly signed?: "all" | "first";
+  /** The Klausuren it missed, none sorted out yet. */
+  readonly exams?: Arr.NonEmptyReadonlyArray<{ readonly courseId: string; readonly on: number }>;
+  /** The days on which the persona was at another lesson. */
+  readonly inPart?: Arr.NonEmptyReadonlyArray<number>;
   /** Sorted by course, as `absence.record` keeps them. */
   readonly courses: Arr.NonEmptyReadonlyArray<{
     readonly courseId: string;
@@ -269,12 +276,26 @@ const absences: Readonly<Record<Demo.Persona, ReadonlyArray<Missed>>> = {
       weekday: 4,
       length: 2,
       reason: "krank",
-      signed: true,
+      signed: "all",
+      exams: [{ courseId: "ma-1", on: 1 }],
+      inPart: [1],
       courses: [
         { courseId: "bi-1", on: [0] },
         { courseId: "ge-1", on: [0] },
         { courseId: "ku-1", on: [1] },
         { courseId: "ma-1", on: [1] },
+      ],
+    },
+    {
+      weeksAgo: 3,
+      weekday: 1,
+      reason: "krank",
+      signed: "first",
+      inPart: [0],
+      courses: [
+        { courseId: "bi-1", on: [0] },
+        { courseId: "de-1", on: [0] },
+        { courseId: "ma-1", on: [0] },
       ],
     },
   ],
@@ -283,6 +304,7 @@ const absences: Readonly<Record<Demo.Persona, ReadonlyArray<Missed>>> = {
       weeksAgo: 1,
       weekday: 3,
       reason: "Arzttermin",
+      inPart: [0],
       courses: [
         { courseId: "de-1", on: [0] },
         { courseId: "ma-1", on: [0] },
@@ -431,6 +453,46 @@ interface Row {
 }
 
 /**
+ * One absence in the persona's Jahrgang 10 last school year, in every course they had then, where
+ * the class teacher signs (`DemoSchool`'s limit). Only a parent has, so testers can go on.
+ */
+const absenceInTenth = Effect.fn("DemoNotebooks.absenceInTenth")(function* (
+  notebook: Notebook.Id,
+  past: ReadonlyArray<DemoSchool.PastTerm>,
+  choices: ReadonlyArray<Schools.Choice>,
+) {
+  const choice = choices.findLast(({ gradeLevel }) => gradeLevel === 10);
+  const term = past.find((each) => each.id === choice?.termId);
+  const [first, ...more] = choice?.courseIds ?? [];
+
+  if (term === undefined || first === undefined) return [];
+
+  const day = CivilTime.addDays(Timetable.schoolWeek(term.half.dates.start), 72);
+  const on = yield* encodeDate(day);
+  const missedOn = (courseId: string) => ({ courseId, lessons: [on] as const });
+
+  const parentSignature = {
+    id: yield* entryId(notebook, "absence-tenth-parent"),
+    strokes: scrawls.parent,
+    signedOn: yield* encodeDate(CivilTime.addDays(day, 1)),
+  };
+
+  return [
+    {
+      table: Absence.Row.name,
+      id: yield* entryId(notebook, "absence-tenth"),
+      json: yield* json(Absence.Row, {
+        termId: term.id,
+        days: { start: on, end: on },
+        reason: "krank",
+        courses: [missedOn(first), ...more.map(missedOn)],
+        parentSignature,
+      }),
+    },
+  ];
+});
+
+/**
  * The persona's profile, Prüfungsfächer, homework, grades and absences in `term`, its grades in
  * `past` terms, and the copy of its Kurswahlen, as rows a device's run would write.
  */
@@ -535,7 +597,27 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
           })),
         };
 
-        if (absence.signed === true) {
+        if (absence.exams !== undefined) {
+          fields.exams = yield* Effect.forEach(
+            absence.exams,
+            ({ courseId, on }) =>
+              Effect.map(encodeDate(CivilTime.addDays(first, on)), (date) => ({
+                courseId,
+                date,
+                kind: "Klausur",
+                settled: false,
+              })),
+            { concurrency: 1 },
+          );
+        }
+
+        if (absence.inPart !== undefined) {
+          fields.partDays = Arr.map(absence.inPart, (on) =>
+            CivilTime.format(CivilTime.addDays(first, on)),
+          );
+        }
+
+        if (absence.signed !== undefined) {
           const parent = yield* entryId(notebook, `${place}-parent`);
 
           fields.parentSignature = {
@@ -547,7 +629,7 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
           const signedOn = yield* encodeDate(CivilTime.addDays(last, 3));
 
           const teachers = yield* Effect.forEach(
-            absence.courses,
+            absence.signed === "all" ? absence.courses : [absence.courses[0]],
             ({ courseId }, at) =>
               Effect.map(
                 entryId(notebook, `${place}-${courseId}`),
@@ -577,6 +659,8 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
     { concurrency: 1 },
   );
 
+  const lastYear = yield* absenceInTenth(notebook, past, choices);
+
   const history = {
     table: CourseHistory.Row.name,
     id: Sync.idIn(CourseHistory.Row, notebook),
@@ -587,7 +671,7 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
 
   const earlier = yield* pastGrades(persona, past, choices);
 
-  return [profile, ...exams, ...entries, ...marks, ...earlier, ...missed, history];
+  return [profile, ...exams, ...entries, ...marks, ...earlier, ...missed, ...lastYear, history];
 }, Effect.orDie);
 
 /**

@@ -85,7 +85,7 @@ export function ConfirmWaysIn({
     });
 
     if (Exit.isSuccess(exit)) return;
-    const refusal = refusalOf(exit.cause);
+    const refusal = refusalOf(exit.cause, false);
 
     // The list reads again after each try, and asks for the sign-in where it's too old by now.
     if (refusal._tag !== "NotFresh") state.setSaid(Option.some(refusal.text));

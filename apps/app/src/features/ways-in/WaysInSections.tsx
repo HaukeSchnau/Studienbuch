@@ -49,9 +49,18 @@ const question = (row: WaysIn.Passkey | WaysIn.Card, waits: boolean) =>
 export function WaysInSections({
   accountId,
   opened,
+  asksAbove,
+  onCard,
 }: {
   readonly accountId: string;
   readonly opened: ReturnType<typeof useOpenedBefore>;
+  /** The page speaks about the passkey above (`LinkPasskey`), so the list doesn't ask as well. */
+  readonly asksAbove: boolean;
+  /**
+   * "Notfallkarte erstellen", which the question offers when nothing else would open the notebook.
+   * None while the server takes no card.
+   */
+  readonly onCard: (() => void) | undefined;
 }) {
   const router = useRouter();
   const { color } = Theme.useTheme();
@@ -59,6 +68,7 @@ export function WaysInSections({
   const shown = useAtomValue(WaysInState.shown(accountId));
   const readAgain = useAtomRefresh(WaysInState.listed(accountId));
   const [removal, remove] = useAtom(WaysInState.remove(accountId), { mode: "promiseExit" });
+  const [checking, check] = useAtom(WaysInState.check(accountId), { mode: "promiseExit" });
   const state = useSectionsState();
 
   if (AsyncResult.isFailure(shown)) {
@@ -76,11 +86,16 @@ export function WaysInSections({
   const { list, rows, devicesOnly } = shown.value;
 
   const ask = async (row: WaysIn.Passkey | WaysIn.Card) => {
+    const warning = WaysIn.removalWarning(Exit.getSuccess(await check()), row.key);
+
     const answer = await confirm.ask({
       title: `${row.title} entfernen?`,
-      paragraphs: question(row, Option.isSome(rows.waiting)),
+      paragraphs: [...question(row, Option.isSome(rows.waiting)), ...warning.paragraphs],
       proceed: "Entfernen",
+      instead: warning.offerCard && onCard !== undefined ? "Notfallkarte erstellen" : undefined,
     });
+
+    if (answer === "instead") return onCard?.();
 
     if (answer !== "proceed") return;
     state.setSaid(Option.none());
@@ -90,7 +105,7 @@ export function WaysInSections({
     const exit = await remove({ list, choice, dropped, renew: true });
 
     if (Exit.isSuccess(exit)) return;
-    const refusal = refusalOf(exit.cause);
+    const refusal = refusalOf(exit.cause, onCard !== undefined);
 
     if (refusal._tag === "NotFresh") return state.setWaiting(true);
 
@@ -101,7 +116,14 @@ export function WaysInSections({
 
   const removable = (row: WaysIn.Passkey | WaysIn.Card) =>
     devicesOnly ? null : (
-      <RemoveLink row={row} busy={removal.waiting} onPress={() => void ask(row)} />
+      <RemoveLink
+        row={row}
+        busy={removal.waiting}
+        // Not `busy` while it checks: a disabled link loses the focus the dialog returns.
+        onPress={() => {
+          if (!checking.waiting) void ask(row);
+        }}
+      />
     );
 
   return (
@@ -184,7 +206,9 @@ export function WaysInSections({
           </Alert>
         ),
       })}
-      <ReconnectPasskeys accountId={accountId} passkeys={opened.passkeys} whose="Dein Passkey" />
+      {asksAbove ? null : (
+        <ReconnectPasskeys accountId={accountId} passkeys={opened.passkeys} whose="Dein Passkey" />
+      )}
       {confirm.dialog}
     </>
   );

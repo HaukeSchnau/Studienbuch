@@ -45,11 +45,13 @@ export class Service extends Context.Service<
     >;
     /**
      * "Notfallkarte erstellen": the card counts from `confirmCard` on, and `staged` says that the
-     * student types it back first (`Keys.newCard`).
+     * student types it back first (`Keys.newCard`). `signsIn` asks for that where the account's card
+     * doesn't sign in yet, and only `staged` says that the server took it so.
      */
     readonly newCard: (
       wrapper: Keys.Sealed,
       login: Redacted.Redacted,
+      signsIn: boolean,
     ) => Effect.Effect<
       "added" | "staged",
       Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale | Keys.NotFresh
@@ -103,10 +105,13 @@ export const layer = Layer.effect(Service)(
           wrapper,
           login: Option.getOrUndefined(Option.map(login, Redacted.value)),
         }).pipe(answered),
-      newCard: (wrapper, login) =>
-        client["Keys.newCard"]({ wrapper, login: Redacted.value(login), confirms: true }).pipe(
-          answered,
-        ),
+      newCard: (wrapper, login, signsIn) =>
+        client["Keys.newCard"]({
+          wrapper,
+          login: Redacted.value(login),
+          confirms: true,
+          signsIn,
+        }).pipe(answered),
       confirmCard: (login) =>
         client["Keys.confirmCard"]({ login: Redacted.value(login) }).pipe(answered),
       fetchSeals: (method) => client["Keys.fetchSeals"]({ method }).pipe(answered),

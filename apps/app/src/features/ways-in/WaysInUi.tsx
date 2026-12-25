@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { Devices } from "@stu/api/Devices";
 import { Keys } from "@stu/api/Keys";
 import { WaysIn as Api } from "@stu/api/WaysIn";
@@ -10,7 +11,7 @@ import * as Data from "effect/Data";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { type Glyph, MethodTile } from "../keys/KeysUi.tsx";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
@@ -71,10 +72,10 @@ export function RemoveLink({
   const { color } = Theme.useTheme();
 
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={`${row.title} entfernen`}
-      accessibilityState={{ busy }}
+      aria-busy={busy}
       disabled={busy}
       onPress={onPress}
       style={({ pressed }) => [styles.target, { opacity: pressed || busy ? 0.6 : 1 }]}
@@ -82,7 +83,7 @@ export function RemoveLink({
       <Text variant="headline" style={{ color: color.danger }}>
         Entfernen
       </Text>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -132,16 +133,22 @@ export type Refusal = Data.TaggedEnum<{
 
 export const Refusal = Data.taggedEnum<Refusal>();
 
-/** How a failed removal reads; a fresh sign-in shows its own step instead. */
-export const refusalOf = (cause: Cause.Cause<unknown>): Refusal => {
+/** The list the student decided on is out of date. */
+export const changed = Refusal.Changed({
+  text: "Inzwischen hat sich etwas geändert, zum Beispiel auf einem anderen Gerät. Prüf die Liste noch einmal.",
+});
+
+/**
+ * How a failed removal reads; a fresh sign-in shows its own step instead. `takesNew`: whether the
+ * server takes a new passkey or card now (`WaysInState.takesNew`).
+ */
+export const refusalOf = (cause: Cause.Cause<unknown>, takesNew: boolean): Refusal => {
   const error = Option.getOrUndefined(Cause.findErrorOption(cause));
 
   if (isNotFresh(error)) return Refusal.NotFresh();
 
   if (isChanged(error) || (isProblem(error) && error.reason === "stale")) {
-    return Refusal.Changed({
-      text: "Inzwischen hat sich etwas geändert, zum Beispiel auf einem anderen Gerät. Prüf die Liste noch einmal.",
-    });
+    return changed;
   }
 
   if (isUnreachable(error) && error.why === "offline") {
@@ -150,7 +157,9 @@ export const refusalOf = (cause: Cause.Cause<unknown>): Refusal => {
 
   return Refusal.Said({
     text: isLastWayIn(error)
-      ? "Ohne E-Mail-Adresse meldest du dich nur mit einem Passkey oder deiner Notfallkarte an. Einen davon behältst du, oder du erstellst zuerst einen neuen."
+      ? takesNew
+        ? "Ohne E-Mail-Adresse meldest du dich nur mit einem Passkey oder deiner Notfallkarte an. Einen davon behältst du, oder du erstellst zuerst einen neuen."
+        : "Ohne E-Mail-Adresse meldest du dich nur mit einem Passkey oder deiner Notfallkarte an. Einen davon behältst du. Einen neuen kannst du erstellen, sobald du hier fertig bist."
       : isSignedOut(error)
         ? "Deine Anmeldung ist abgelaufen. Melde dich neu an, dann kannst du hier etwas entfernen."
         : isDemoAccount(error)

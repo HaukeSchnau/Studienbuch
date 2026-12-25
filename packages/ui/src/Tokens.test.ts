@@ -66,15 +66,23 @@ const pairs = (palette: Tokens.Palette, scheme: Tokens.Scheme) =>
     ["onAction on action", palette.onAction, palette.action, body],
     ["white on hero", white, palette.hero, scheme === "light" ? large : body],
     ["white on panel", white, palette.panel, body],
-    ["panelTitle on panelCard", palette.panelTitle, palette.panelCard, body],
-    ["panelDue on panelCard", palette.panelDue, palette.panelCard, body],
-    ["panelSoft on panelCard", palette.panelSoft, palette.panelCard, body],
+    ["white on panelBand", white, palette.panelBand, body],
+    ["panelMark on panel", palette.panelMark, palette.panel, edge],
     ["danger on dangerTint", palette.danger, palette.dangerTint, body],
     ["warning on warningTint", palette.warning, palette.warningTint, body],
     // A banner's way out, such as "Anmelden".
     ["action on warningTint", palette.action, palette.warningTint, body],
     ["ink on sky", palette.ink, palette.sky, body],
     ["noteInk on note", palette.noteInk, palette.note, body],
+    ["onExam on exam", palette.onExam, palette.exam, body],
+    ["paperInk on paper", palette.paperInk, palette.paper, body],
+    ["paperSoft on paper", palette.paperSoft, palette.paper, body],
+    ["paperAccent on paper", palette.paperAccent, palette.paper, body],
+    ["white on examMark", white, palette.examMark, body],
+    // "Geklärt" on a missed exam's sheet.
+    ["white on paperAccent", white, palette.paperAccent, body],
+    // The snow under the wave keeps the light ink in both schemes.
+    ["light ink on snowGround", Tokens.color.light.ink, palette.snowGround, body],
     ["onHomework on homework", palette.onHomework, palette.homework, body],
     // A field fills with the canvas and sits on a card.
     ["fieldEdge on surface", palette.fieldEdge, palette.surface, edge],

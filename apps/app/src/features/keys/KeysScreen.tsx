@@ -8,7 +8,6 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
-import type * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Redirect, useRouter } from "expo-router";
 import { useState } from "react";
@@ -22,11 +21,21 @@ import { CardCode, KeyProblem, keyReasonOf, keyReasonOfExit, newCardLead } from 
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
-import { ReadBackForm, SaveCardScreen } from "./SaveCardScreen.tsx";
+import { ReadBackCard } from "./ReadBackCard.tsx";
+import { SaveCardScreen } from "./SaveCardScreen.tsx";
 import { ConfirmWaysIn } from "../ways-in/ConfirmWaysIn.tsx";
+import { LinkPasskey, useUsedHere } from "../ways-in/LinkPasskey.tsx";
 import { useOpenedBefore } from "../ways-in/ReconnectPasskeys.tsx";
 import { WaysInSections } from "../ways-in/WaysInSections.tsx";
+import { WaysIn } from "../ways-in/WaysIn.ts";
 import { WaysInState } from "../ways-in/WaysInState.ts";
+
+const securedText: Record<NotebookKeys.SecuredBy, string> = {
+  "card-or-passkey": "Du kommst auch ohne dieses Gerät an dein Notizbuch.",
+  devices: NotebookKeys.onlyDevicesOpen,
+  "this-device":
+    "Dein Notizbuch hängt an diesem Gerät. Geht es verloren, sind deine Noten und Hausaufgaben weg. Niemand kann sie zurückholen, auch Studienbuch nicht.",
+};
 
 /**
  * "Geräte und Schlüssel": what happens if this device is gone, every way into the notebook by
@@ -92,6 +101,7 @@ function Keys({ accountId }: { readonly accountId: string }) {
         <ReadBackCard
           accountId={accountId}
           text={card.text}
+          then="Deine alte gilt dann nicht mehr, und deine anderen Geräte werden abgemeldet."
           onDone={() => screen.setCard(Option.none())}
         />
       ) : (
@@ -118,8 +128,17 @@ function Overview({
   const router = useRouter();
   const { color } = Theme.useTheme();
   const summary = useAtomValue(KeysState.summary(accountId));
-  const unreviewed = useAtomValue(KeysState.stands) === "unreviewed";
+  const takesNew = useAtomValue(WaysInState.takesNew(accountId));
+  const whyNotNew = useAtomValue(WaysInState.whyNotNew(accountId));
   const opened = useOpenedBefore();
+
+  const used = useUsedHere();
+
+  // From the list this page shows, which is newer than the last key check behind the notice.
+  const step = Option.match(AsyncResult.value(useAtomValue(WaysInState.shown(accountId))), {
+    onNone: () => "nothing" as const,
+    onSome: (listed) => WaysIn.linkStep(listed, used.credentialId),
+  });
 
   const [created, createCard] = useAtom(KeysState.createRecoveryCode(accountId), {
     mode: "promiseExit",
@@ -166,6 +185,27 @@ function Overview({
     Option.exists(NotebookKeys.isUnheard),
   );
 
+  // Where the student has to act, "Notfallkarte erstellen" stands with the reason at the top.
+  const cardAbove =
+    step === "ask" || (AsyncResult.isSuccess(summary) && summary.value.securedBy === "devices");
+
+  const confirmAbove = cardAbove && Option.contains(screen.waiting, "code");
+
+  const cardProblem = Option.filter(keyReasonOf(created), (reason) => reason !== "not-fresh");
+
+  const cardButton = (
+    <Button
+      label="Notfallkarte erstellen"
+      block
+      busy={created.waiting}
+      onPress={() => void newCard()}
+    />
+  );
+
+  const confirmation = (
+    <ConfirmSignIn accountId={accountId} purpose="adds" why={whyAdds} onConfirmed={retry} />
+  );
+
   return (
     <HeroScreen
       title="Geräte und Schlüssel"
@@ -173,8 +213,29 @@ function Overview({
       back="/profil"
     >
       {unheard ? <UnheardCard accountId={accountId} replaces={screen.replaces} /> : null}
-      {/* A review comes before "Abgesichert", which would say that all is well. */}
+      {/* A review comes before "Abgesichert", which would say that all is well, and before a new way
+          in, which the server takes only after it. */}
       <ConfirmWaysIn accountId={accountId} opened={opened}>
+        {Option.isSome(whyNotNew) &&
+        AsyncResult.isSuccess(summary) &&
+        summary.value.securedBy !== "card-or-passkey" ? (
+          <Card padded title="Notizbuch absichern">
+            <Text variant="subhead">{NotebookKeys.sentence[whyNotNew.value]}</Text>
+          </Card>
+        ) : null}
+        {!takesNew ? null : confirmAbove ? (
+          // The confirmation shows where the student pressed.
+          confirmation
+        ) : (
+          <LinkPasskey
+            accountId={accountId}
+            step={step}
+            used={used}
+            creating={created.waiting}
+            cardProblem={cardProblem}
+            onCard={() => void newCard()}
+          />
+        )}
         {AsyncResult.match(summary, {
           onInitial: () => null,
           onFailure: () => (
@@ -193,45 +254,53 @@ function Overview({
               ) : null}
             </Card>
           ),
-          onSuccess: ({ value }) => (
-            <>
-              <Card padded>
-                <View style={styles.status}>
-                  <StatusSticker status={value.secured ? "confirmed" : "attention"} size={32} />
-                  <View style={styles.grow}>
-                    <Text
-                      variant="title2"
-                      style={{ color: value.secured ? color.accent : color.warning }}
-                    >
-                      {value.secured ? "Abgesichert" : "Nicht abgesichert"}
-                    </Text>
-                    <Text variant="subhead" style={{ color: color.inkSoft }}>
-                      {value.secured
-                        ? "Du kommst auch ohne dieses Gerät an dein Notizbuch."
-                        : "Dein Notizbuch hängt an diesem Gerät. Geht es verloren, sind deine Noten und Hausaufgaben weg. Niemand kann sie zurückholen, auch Studienbuch nicht."}
-                    </Text>
-                  </View>
+          onSuccess: ({ value: { securedBy } }) => (
+            <Card padded>
+              <View style={styles.status}>
+                <StatusSticker
+                  status={securedBy === "card-or-passkey" ? "confirmed" : "attention"}
+                  size={32}
+                />
+                <View style={styles.grow}>
+                  <Text
+                    variant="title2"
+                    style={{
+                      color: securedBy === "card-or-passkey" ? color.accent : color.warning,
+                    }}
+                  >
+                    {securedBy === "card-or-passkey" ? "Abgesichert" : "Nicht abgesichert"}
+                  </Text>
+                  <Text variant="subhead" style={{ color: color.inkSoft }}>
+                    {securedText[securedBy]}
+                  </Text>
                 </View>
-              </Card>
-            </>
+              </View>
+              {securedBy === "devices" && step !== "ask" && !confirmAbove && takesNew ? (
+                <>
+                  <KeyProblem reason={cardProblem} />
+                  {cardButton}
+                </>
+              ) : null}
+            </Card>
           ),
         })}
         {/* Also where the notebook is locked here, which removes devices only. */}
-        <WaysInSections accountId={accountId} opened={opened} />
+        <WaysInSections
+          accountId={accountId}
+          opened={opened}
+          asksAbove={step !== "nothing" && takesNew}
+          onCard={takesNew ? () => void newCard() : undefined}
+        />
       </ConfirmWaysIn>
-      {/* The actions need the device's key, which the summary waits for, and the server takes no new
-          way in before the student's review (`ConfirmWaysIn`). */}
-      {!AsyncResult.isSuccess(summary) || unreviewed ? null : Option.isSome(screen.waiting) ? (
-        <ConfirmSignIn accountId={accountId} purpose="adds" why={whyAdds} onConfirmed={retry} />
+      {/* The actions need the device's key, which the summary waits for. */}
+      {!AsyncResult.isSuccess(summary) || !takesNew ? null : Option.isSome(screen.waiting) ? (
+        confirmAbove ? null : (
+          confirmation
+        )
       ) : (
         <View style={styles.actions}>
-          <Button
-            label="Notfallkarte erstellen"
-            block
-            busy={created.waiting}
-            onPress={() => void newCard()}
-          />
-          {AsyncResult.isSuccess(summary) && NotebookKeys.holdsCard(summary.value) ? (
+          {cardAbove ? null : cardButton}
+          {!cardAbove && NotebookKeys.holdsCard(summary.value) ? (
             <Text variant="subhead" style={{ color: color.inkSoft }}>
               Deine alte Notfallkarte gilt, bis du die neue bestätigt hast.
             </Text>
@@ -251,9 +320,8 @@ function Overview({
             </Text>
           ) : null}
           <KeyProblem
-            reason={keyReasonOf(created).pipe(
-              Option.orElse(() => keyReasonOf(added)),
-              Option.filter((reason) => reason !== "not-fresh"),
+            reason={Option.orElse(cardAbove ? Option.none() : cardProblem, () =>
+              Option.filter(keyReasonOf(added), (reason) => reason !== "not-fresh"),
             )}
           />
           {Option.contains(reasonOf(added), "passkey-registered") ? (
@@ -418,76 +486,7 @@ function NewCard({
   );
 }
 
-/** Where a new card that waits for its read-back is: its code, or typing it back. */
-export function useReadBackStep() {
-  return useState<"card" | "read-back">("card");
-}
-
-/**
- * A new card of an account without an address: the code, then typed back once (D97 Q7). Only the
- * read-back makes it count, retires the old card and signs out the other devices
- * (`NotebookKeys.confirmCard`). Leaving before that changes nothing, and the old card works on.
- */
-function ReadBackCard({
-  accountId,
-  text,
-  onDone,
-}: {
-  readonly accountId: string;
-  readonly text: Redacted.Redacted;
-  readonly onDone: () => void;
-}) {
-  const { color } = Theme.useTheme();
-  const [step, setStep] = useReadBackStep();
-  const pdf = useCardPdf();
-
-  if (step === "read-back") {
-    return (
-      <HeroScreen
-        title="Einmal abtippen"
-        subtitle="Tipp den Code von deiner neuen Karte ab."
-        back="/profil"
-      >
-        <Card padded>
-          <Text variant="subhead" style={{ color: color.inkSoft }}>
-            So weißt du, dass du ihn richtig aufgeschrieben hast. Erst dann gilt die neue Karte.
-            Deine alte gilt dann nicht mehr, und deine anderen Geräte werden abgemeldet.
-          </Text>
-          <ReadBackForm action={KeysState.confirmCard(accountId)} onChecked={onDone} />
-        </Card>
-        <View style={styles.again}>
-          <Link label="Code noch einmal zeigen" variant="subhead" onPress={() => setStep("card")} />
-        </View>
-      </HeroScreen>
-    );
-  }
-
-  return (
-    <HeroScreen title="Deine Notfallkarte" subtitle={newCardLead} back="/profil">
-      <Card padded>
-        <CardCode text={text} />
-      </Card>
-      <Text variant="subhead" style={[styles.note, { color: color.inkSoft }]}>
-        Schreib ihn ab und heb ihn bei deinen Zeugnissen auf. Kein Screenshot: Fotos sieht jeder,
-        der dein entsperrtes Gerät hat. Bis du ihn gleich einmal abgetippt hast, gilt deine alte
-        Notfallkarte weiter.
-      </Text>
-      <View style={styles.actions}>
-        <SaveToPasswordManager text={text} />
-        <CardPdfButton text={text} />
-        {/* The student says so either way: a download the browser asked about may not have happened. */}
-        <Button
-          label={pdf ? "Ich habe ihn gesichert" : "Ich habe ihn aufgeschrieben"}
-          block
-          onPress={() => setStep("read-back")}
-        />
-      </View>
-    </HeroScreen>
-  );
-}
-
 const styles = StyleSheet.create({
-  again: { alignItems: "center" },
   status: { flexDirection: "row", gap: Tokens.space.md, alignItems: "flex-start" },
   grow: { flex: 1, gap: Tokens.space.xs },
   actions: { gap: Tokens.space.md },

@@ -734,6 +734,33 @@ const passkeysDeleted = Effect.fn("KeyStore.passkeysDeleted")(function* (account
 });
 
 /**
+ * What opens the account's notebook besides its devices: a Notfallkarte the student confirmed, or a
+ * passkey it still has. Nobody may have the code of a card that waits.
+ * An account that hasn't `started` a key has nothing to open yet.
+ */
+const openedBy = Effect.fn("KeyStore.openedBy")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const wrappers = yield* listed(account);
+  const [key] = yield* sql`select 1 from account_key where account_id = ${account} limit 1`;
+
+  const passkeys = yield* sql<{ readonly credentialId: string }>`
+    select "credentialID" as "credentialId" from auth_passkey where "userId" = ${account}
+  `;
+
+  const has = new Set(passkeys.map(({ credentialId }) => credentialId));
+
+  return {
+    started: key !== undefined,
+    card: wrappers.some(
+      ({ statement, confirmed }) => confirmed && statement.kind === Wrapper.kindByte.code,
+    ),
+    passkey: wrappers.some(
+      ({ statement }) => statement.kind === Wrapper.kindByte.prf && has.has(statement.credentialId),
+    ),
+  };
+}, Effect.provide(CryptoSuite.layer));
+
+/**
  * Moves the passkey links and card the device added under its session `from` to `to`, which
  * replaced it there. So they stay tied to a device "Geräte" lists, and go when it is removed (ADR
  * 0043). `Auth` checked that one request held both tokens. A removal that came first ended `from`,
@@ -760,8 +787,8 @@ const sessionReplaced = Effect.fn("KeyStore.sessionReplaced")(function* (
   );
 });
 
-/** What `Auth`'s changes to ways in do to the keys, handed to it by `main.ts` (`Auth.KeySteps`). */
-export const authSteps = { removed, passkeysDeleted, sessionReplaced };
+/** What `Auth`'s changes to ways in need of the keys, handed to it by `main.ts` (`Auth.KeySteps`). */
+export const authSteps = { removed, passkeysDeleted, sessionReplaced, openedBy };
 
 /**
  * Takes the account (`AccountLock.hold`) and the caller's session (`holdSession`) in the caller's
@@ -989,19 +1016,25 @@ export const addWrapper = Effect.fn("KeyStore.addWrapper")(function* (
 export interface NewCard {
   /** It says later that the student has the card (`confirmCard`). The app one release back doesn't. */
   readonly confirms?: boolean | undefined;
+  /**
+   * The card shall sign in from now on, as before the account's address goes. Only a staged card gets
+   * its login (`confirmCard`), so it is staged whatever else holds.
+   */
+  readonly signsIn?: boolean | undefined;
 }
 
 /**
  * "Notfallkarte erstellen" (`Keys.newCard`). A card the app `confirms` opens the notebook beside the
- * others and counts from `confirmCard` on (ADR 0055). One that takes over a card's sign-in opens and
- * retires nothing until then: it is staged for the session, in place of an earlier one (ADR 0035).
+ * others and counts from `confirmCard` on (ADR 0055). One that takes over a card's sign-in, or shall
+ * sign in from now on (`signsIn`), opens and retires nothing until then: it is staged for the
+ * session, in place of an earlier one (ADR 0035).
  */
 export const newCard = Effect.fn("KeyStore.newCard")(function* (
   account: string,
   session: string,
   wrapper: Keys.Sealed,
   login: string,
-  { confirms = false }: NewCard = {},
+  { confirms = false, signsIn = false }: NewCard = {},
 ) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -1015,21 +1048,25 @@ export const newCard = Effect.fn("KeyStore.newCard")(function* (
       yield* verify(account, wrapper);
 
       const digest = yield* CardLogins.digest(login);
-      const signsIn = yield* CardLogins.signsIn(account);
+      const takesOver = yield* CardLogins.signsIn(account);
 
-      if (!signsIn && !confirms) {
+      if (!signsIn && !takesOver && !confirms) {
         yield* store(account, session, wrapper, Option.none(), false);
+        // One the session staged before waits for no read-back any more, or renewals would go on
+        // sealing to it.
+        yield* sql`delete from pending_card where session_id = ${session}`;
 
         return "added" as const;
       }
 
-      if (confirms && (!signsIn || (yield* noneCounts(account, digest)))) {
+      if (!signsIn && confirms && (!takesOver || (yield* noneCounts(account, digest)))) {
         // Another account's card login can't become this one's.
-        if (signsIn && !(yield* CardLogins.add(account, digest))) {
+        if (takesOver && !(yield* CardLogins.add(account, digest))) {
           return yield* Keys.Invalid.make({ reason: "statement" });
         }
 
         yield* insertWrapper(account, wrapper, session, digest);
+        yield* sql`delete from pending_card where session_id = ${session}`;
 
         return "added" as const;
       }
