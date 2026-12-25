@@ -170,12 +170,12 @@ describe("HomeworkInput.typedSince", () => {
     [
       "typed on after the press",
       { ...submitted, title: "Versuchsprotokoll, mit Skizze" },
-      { title: "Versuchsprotokoll, mit Skizze" },
+      { title: "Versuchsprotokoll, mit Skizze", base: { title: "Versuchsprotokoll" } },
     ],
     [
       "touched another field after the press",
       { ...submitted, description: "Skizze" },
-      { description: "Skizze" },
+      { description: "Skizze", base: { description: "" } },
     ],
     [
       "picked another date",

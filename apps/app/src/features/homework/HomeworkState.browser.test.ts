@@ -360,9 +360,9 @@ it.effect("a save keeps only what was typed after its press, in the add sheet an
     assert.deepStrictEqual(yield* result(save), HomeworkState.Saved.Moved({ id: homeworkA }));
     // The edit sheet opens after the move, and reads its draft then.
     leave.push(registry.mount(editing));
-    assert.deepStrictEqual(yield* result(editing), { description: "Strophe 1" });
+    const typedAtEdit = { description: "Strophe 1", base: { description: "" } };
+    assert.deepStrictEqual(yield* result(editing), typedAtEdit);
 
-    const typedAtEdit = { description: "Strophe 1" };
     registry.set(save, {
       draft: homeworkA,
       save: HomeworkState.Save.Update({
@@ -373,10 +373,17 @@ it.effect("a save keeps only what was typed after its press, in the add sheet an
         touched: typedAtEdit,
       }),
     });
-    registry.set(editing, { ...typedAtEdit, title: "Gedicht auswendig lernen" });
+    registry.set(editing, {
+      ...typedAtEdit,
+      title: "Gedicht auswendig lernen",
+      base: { ...typedAtEdit.base, title: "Gedicht lernen" },
+    });
 
     assert.deepStrictEqual(yield* result(save), HomeworkState.Saved.Kept());
-    assert.deepStrictEqual(yield* result(editing), { title: "Gedicht auswendig lernen" });
+    assert.deepStrictEqual(yield* result(editing), {
+      title: "Gedicht auswendig lernen",
+      base: { title: "Gedicht lernen" },
+    });
 
     for (const each of leave) each();
   }),
@@ -472,5 +479,47 @@ it.effect("a retry refused again fails with the new reason, and its card stays",
     assert.deepStrictEqual(failed, HomeworkState.RetryFailed.make({ reason: "Homework.NotFound" }));
     assert.lengthOf(yield* result(engine.atom(SyncClient.refusals.run())), 1);
     leave();
+  }),
+);
+
+// A write goes on once its form has gone, so several can be under way. The last one typed stays, and
+// one that "Abbrechen" follows doesn't come back.
+it.effect("quick typing ends in the last text, and a dropped draft stays dropped", () =>
+  Effect.gen(function* () {
+    const accountId = "typed-quickly";
+    const { registry, result } = yield* notebookAccount(accountId);
+
+    const store = Atom.runtime(
+      KeyValueStore.layerSql().pipe(Layer.provideMerge(AccountEngine.app(accountId))),
+    );
+
+    const draft = HomeworkState.draft({ accountId, key: homeworkA });
+    const discard = HomeworkState.discard(accountId);
+
+    const stored = Effect.suspend(() =>
+      result(
+        store.atom(
+          Effect.flatMap(KeyValueStore.KeyValueStore, (each) =>
+            each.get(`homework-touched-${homeworkA}`),
+          ),
+        ),
+      ),
+    );
+
+    registry.mount(draft);
+    yield* result(draft);
+
+    for (let typed = 1; typed <= 30; typed++) {
+      registry.set(draft, { title: "Aufsatz".padEnd(7 + typed, "!") });
+    }
+
+    const last = yield* stored;
+
+    registry.set(draft, { title: "Weg damit" });
+    registry.set(discard, homeworkA);
+    yield* result(discard);
+
+    assert.include(last, "!".repeat(30));
+    assert.notInclude((yield* stored) ?? "", "Weg damit");
   }),
 );

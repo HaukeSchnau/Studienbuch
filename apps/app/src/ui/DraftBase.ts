@@ -78,12 +78,13 @@ export const keep = <D extends Based>(draft: D, field: Field, now: Texts | undef
   base: { ...draft.base, [field]: now?.[field] ?? "" },
 });
 
-/** The base of what was `typed` after a save: what the save wrote, else what the field began from. */
+/**
+ * The base of what was `typed` after a save: what the save wrote, else what the field began from,
+ * which in a new entry was nothing.
+ */
 export const since = (submitted: Based, now: Based, typed: Texts): { readonly base?: Texts } => {
   const base = pick((field) =>
-    typed[field] === undefined || now.base?.[field] === undefined
-      ? undefined
-      : (submitted[field] ?? now.base[field]),
+    typed[field] === undefined ? undefined : (submitted[field] ?? now.base?.[field] ?? ""),
   );
 
   return Object.keys(base).length === 0 ? {} : { base };

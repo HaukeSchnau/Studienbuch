@@ -35,6 +35,7 @@ import * as Struct from "effect/Struct";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
+import { DraftBase } from "../../ui/DraftBase.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import type { Gradebook } from "./Gradebook.ts";
 import { GradeInput } from "./GradeInput.ts";
@@ -378,7 +379,17 @@ export const save = Atom.family((accountId: string) =>
           (each) => !GradeInput.unchangedSince(save.touched, each),
         );
 
-        if (changed && save._tag === "Update") return Saved.Kept();
+        if (changed && save._tag === "Update") {
+          // The saved note is the student's own now, not another device's.
+          Option.map(now, (each) =>
+            registry.set(draft({ accountId, key }), {
+              ...each,
+              ...DraftBase.since(save.touched, each, each),
+            }),
+          );
+
+          return Saved.Kept();
+        }
 
         if (!changed) yield* dropDraft(accountId, key, registry);
 

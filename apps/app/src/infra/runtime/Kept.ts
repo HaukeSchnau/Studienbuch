@@ -5,6 +5,8 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as Schema from "effect/Schema";
 
+import { EngineScope } from "./EngineScope.ts";
+
 // What a form keeps across a restart, in the account's own store.
 
 export * as Kept from "./Kept.ts";
@@ -15,7 +17,7 @@ export * as Kept from "./Kept.ts";
  * and wrote it over what was typed.
  */
 export const atom = <A, I, E>(options: {
-  readonly runtime: Atom.AtomRuntime<KeyValueStore.KeyValueStore, E>;
+  readonly runtime: Atom.AtomRuntime<KeyValueStore.KeyValueStore | EngineScope.Service, E>;
   readonly key: string;
   readonly schema: Schema.Codec<A, I>;
   readonly empty: NoInfer<A>;
@@ -30,7 +32,10 @@ export const atom = <A, I, E>(options: {
     .atom(Effect.flatMap(store, (each) => each.get(key)))
     .pipe(Atom.setIdleTTL(0));
 
-  const write = runtime.fn<A>()((value) => Effect.flatMap(store, (each) => each.set(key, value)));
+  // A database busy with a pull may take the write only once the form has gone.
+  const write = runtime.fn<A>()((value) =>
+    EngineScope.run(Effect.flatMap(store, (each) => each.set(key, value))),
+  );
 
   const read = <F>(result: AsyncResult.AsyncResult<Option.Option<A>, F>) =>
     AsyncResult.map(result, (found) => Option.getOrElse(found, () => empty));

@@ -57,6 +57,22 @@ describe("a draft over an entry that changes", () => {
     });
   });
 
+  // The saved homework opens for editing with what was typed during its save.
+  it("gives a new entry's draft a base once it was saved", () => {
+    const submitted: Draft = { title: "Aufsatz", description: "Einleitung" };
+    const now: Draft = { title: "Aufsatz", description: "Einleitung, Schluss" };
+
+    assert.deepStrictEqual(
+      DraftBase.since(submitted, now, { description: "Einleitung, Schluss" }),
+      {
+        base: { description: "Einleitung" },
+      },
+    );
+    assert.deepStrictEqual(DraftBase.since({ title: "Aufsatz" }, now, { description: "Neu" }), {
+      base: { description: "" },
+    });
+  });
+
   it("has nothing to compare for a new entry, or a draft an older app kept", () => {
     assert.deepStrictEqual(DraftBase.touch(empty, { title: "Neu" }, undefined), { title: "Neu" });
     assert.deepStrictEqual(DraftBase.newer({ ...empty, title: "Alt" }, began), {});
