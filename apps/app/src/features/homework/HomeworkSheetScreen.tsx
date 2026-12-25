@@ -24,6 +24,7 @@ import { StyleSheet, View } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
+import { DraftBase } from "../../ui/DraftBase.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { useRoomToPin } from "../../ui/useRoomToPin.ts";
 import { useRunning } from "../../ui/useRunning.ts";
@@ -195,7 +196,10 @@ function Entry({
   const discard = useAtomSet(HomeworkState.discard(accountId));
   const { touched, closing, send, close } = useEntered(draft);
   const pinned = useRoomToPin();
+  // The form still shows what was typed, but closing it would lose it.
+  const unkept = useAtomValue(HomeworkState.draft({ accountId, key: draftKey }).unkept);
   const isNew = current === undefined;
+  const texts = HomeworkInput.texts(current);
   const values = HomeworkInput.values(current, touched, offer);
   const context = { today, offered: offer.courses.map((choice) => choice.id), current };
   const next = HomeworkInput.nextLesson(offer, values);
@@ -205,7 +209,9 @@ function Entry({
   const problem = AsyncResult.error(saved).pipe(
     Option.filter(() => !saved.waiting),
     Option.filter(Schema.is(HomeworkState.Unsaved)),
-    Option.map((unsaved) => RefusalText.sentence({ _tag: unsaved.reason })),
+    Option.map((unsaved) => unsaved.reason),
+    Option.orElse(() => unkept),
+    Option.map((reason) => RefusalText.sentence({ _tag: reason })),
     Option.orElse(() => Option.fromNullishOr(stale)),
   );
 
@@ -284,7 +290,7 @@ function Entry({
   }
 
   const onChange = (changes: Change) =>
-    change(HomeworkInput.touch(touched, changes, values, isNew));
+    change(HomeworkInput.touch(touched, changes, values, current));
 
   const due = (
     <HomeworkDue
@@ -328,6 +334,9 @@ function Entry({
         }
         values={values}
         onChange={onChange}
+        newer={DraftBase.newer(touched, texts)}
+        onTake={(field) => change(DraftBase.take(touched, field))}
+        onKeep={(field) => change(DraftBase.keep(touched, field, texts))}
         choices={offer.courses}
         days={HomeworkInput.dueDays(today, current)}
         today={today}

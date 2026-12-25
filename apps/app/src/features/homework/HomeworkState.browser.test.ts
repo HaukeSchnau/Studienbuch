@@ -2,12 +2,13 @@ import { assert, it, vi } from "@effect/vitest";
 import { CivilTime, Course, Homework, type Lesson, Notebook, type Timetable } from "@stu/core";
 import { Refusal } from "@stu/sync";
 import { type Outbox, SyncClient } from "@stu/sync/client";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
@@ -16,7 +17,7 @@ import * as Stream from "effect/Stream";
 
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
-import { HomeworkInput } from "./HomeworkInput.ts";
+import type { HomeworkInput } from "./HomeworkInput.ts";
 import { HomeworkState } from "./HomeworkState.ts";
 import { Refused } from "./Refused.ts";
 
@@ -150,40 +151,6 @@ it("a list knows of no homework, not even that there is none, before it is read 
   assert.isUndefined(screen(true, Option.none()));
   assert.isUndefined(screen(false, Option.some(held)));
   assert.deepStrictEqual(screen(true, Option.some(held)), held.homework);
-});
-
-/** A store in memory whose writes to the new homework's draft fail, as a full disk would. */
-const fullForCreated = Layer.effect(
-  KeyValueStore.KeyValueStore,
-  Effect.map(KeyValueStore.KeyValueStore, (store) =>
-    KeyValueStore.make({
-      ...store,
-      set: (key, value) =>
-        key === "homework-touched-created"
-          ? Effect.fail(
-              new KeyValueStore.KeyValueStoreError({ message: "full", method: "set", key }),
-            )
-          : store.set(key, value),
-    }),
-  ),
-).pipe(Layer.provide(KeyValueStore.layerMemory));
-
-it.layer(fullForCreated)((it) => {
-  it.effect("a draft the new homework's edit can't take stays in the add sheet", () =>
-    Effect.gen(function* () {
-      const drafts = KeyValueStore.toSchemaStore(
-        yield* KeyValueStore.KeyValueStore,
-        HomeworkInput.Draft,
-      );
-
-      const typed = { title: "Referat vorbereiten", description: "Folien bis Freitag" };
-
-      yield* drafts.set("homework-touched-new", typed);
-      yield* Effect.ignore(HomeworkState.moveStored("new", "created", typed));
-
-      assert.deepStrictEqual(yield* drafts.get("homework-touched-new"), Option.some(typed));
-    }),
-  );
 });
 
 it("a refusal about homework another device deleted keeps its card without a retry, and none shows while locked", () => {
@@ -477,9 +444,9 @@ it.effect("a save keeps only what was typed after its press, in the add sheet an
     assert.deepStrictEqual(yield* result(save), HomeworkState.Saved.Moved({ id: homeworkA }));
     // The edit sheet opens after the move, and reads its draft then.
     leave.push(registry.mount(editing));
-    assert.deepStrictEqual(yield* result(editing), { description: "Strophe 1" });
+    const typedAtEdit = { description: "Strophe 1", base: { description: "" } };
+    assert.deepStrictEqual(yield* result(editing), typedAtEdit);
 
-    const typedAtEdit = { description: "Strophe 1" };
     registry.set(save, {
       draft: homeworkA,
       save: HomeworkState.Save.Update({
@@ -490,10 +457,17 @@ it.effect("a save keeps only what was typed after its press, in the add sheet an
         touched: typedAtEdit,
       }),
     });
-    registry.set(editing, { ...typedAtEdit, title: "Gedicht auswendig lernen" });
+    registry.set(editing, {
+      ...typedAtEdit,
+      title: "Gedicht auswendig lernen",
+      base: { ...typedAtEdit.base, title: "Gedicht lernen" },
+    });
 
     assert.deepStrictEqual(yield* result(save), HomeworkState.Saved.Kept());
-    assert.deepStrictEqual(yield* result(editing), { title: "Gedicht auswendig lernen" });
+    assert.deepStrictEqual(yield* result(editing), {
+      title: "Gedicht auswendig lernen",
+      base: { title: "Gedicht lernen" },
+    });
 
     for (const each of leave) each();
   }),
@@ -589,5 +563,302 @@ it.effect("a retry refused again fails with the new reason, and its card stays",
     assert.deepStrictEqual(failed, HomeworkState.RetryFailed.make({ reason: "Homework.NotFound" }));
     assert.lengthOf(yield* result(engine.atom(SyncClient.refusals.run())), 1);
     leave();
+  }),
+);
+
+// A write goes on once its form has gone, so several can be under way. The last one typed stays, and
+// one that "Abbrechen" follows doesn't come back.
+it.effect("quick typing ends in the last text, and a dropped draft stays dropped", () =>
+  Effect.gen(function* () {
+    const accountId = "typed-quickly";
+    const { registry, result } = yield* notebookAccount(accountId);
+
+    const store = Atom.runtime(
+      KeyValueStore.layerSql().pipe(Layer.provideMerge(AccountEngine.app(accountId))),
+    );
+
+    const draft = HomeworkState.draft({ accountId, key: homeworkA });
+    const discard = HomeworkState.discard(accountId);
+
+    const stored = Effect.suspend(() =>
+      result(
+        store.atom(
+          Effect.flatMap(KeyValueStore.KeyValueStore, (each) =>
+            each.get(`homework-touched-${homeworkA}`),
+          ),
+        ),
+      ),
+    );
+
+    registry.mount(draft);
+    yield* result(draft);
+
+    for (let typed = 1; typed <= 30; typed++) {
+      registry.set(draft, { title: "Aufsatz".padEnd(7 + typed, "!") });
+    }
+
+    const last = yield* stored;
+
+    registry.set(draft, { title: "Weg damit" });
+    registry.set(discard, homeworkA);
+    yield* result(discard);
+
+    assert.include(last, "!".repeat(30));
+    assert.notInclude((yield* stored) ?? "", "Weg damit");
+  }),
+);
+
+// The list shows the homework once it is saved, while the store still drops the draft. What the
+// student types from then on is a new draft, not the one that goes.
+it.effect("text typed while a save drops its draft stays", () =>
+  Effect.gen(function* () {
+    const accountId = "typed-while-dropped";
+    const { registry, result } = yield* notebookAccount(accountId);
+    const adding = HomeworkState.draft({ accountId, key: "new" });
+    const reading = HomeworkState.reading(accountId);
+    const save = HomeworkState.save(accountId);
+    const touched = { title: "Gedicht lernen" };
+    const later = { title: "Gedicht lernen, Strophe 2" };
+
+    registry.mount(reading);
+    registry.mount(adding);
+    registry.mount(save);
+    yield* result(adding);
+    // A stream that keeps reading, so its first value is enough.
+    yield* AtomRegistry.getResult(registry, reading);
+    registry.set(adding, touched);
+
+    let typed = false;
+
+    registry.subscribe(reading, (now) => {
+      const saved = AsyncResult.value(now).pipe(
+        Option.flatten,
+        Option.exists((held) => held.homework.some((each) => each.id === homeworkA)),
+      );
+
+      if (typed || !saved) return;
+      typed = true;
+      registry.set(adding, later);
+    });
+
+    registry.set(save, {
+      draft: "new",
+      save: HomeworkState.Save.Create({
+        notebook,
+        id: homeworkA,
+        valid: {
+          courseId: Course.Id.make("c-1"),
+          title: Homework.Title.make("Gedicht lernen"),
+          description: undefined,
+          dueOn,
+        },
+        touched,
+      }),
+    });
+    yield* result(save);
+
+    assert.isTrue(typed);
+    assert.deepStrictEqual(yield* result(adding), later);
+
+    // And on the disk, for after a restart.
+    const store = Atom.runtime(
+      KeyValueStore.layerSql().pipe(Layer.provideMerge(AccountEngine.app(accountId))),
+    );
+
+    const stored = yield* result(
+      store.atom(
+        Effect.flatMap(KeyValueStore.KeyValueStore, (each) => each.get("homework-touched-new")),
+      ),
+    );
+
+    assert.include(stored, later.title);
+  }),
+);
+
+// A long pull holds the database. The write waits for it, and so does the read of a sheet opened
+// again meanwhile, behind the write.
+it.effect("a sheet opened again while the database is busy has what was typed", () =>
+  Effect.gen(function* () {
+    const accountId = "typed-while-busy";
+    const { registry, result } = yield* notebookAccount(accountId);
+    const engine = Atom.runtime(AccountEngine.app(accountId));
+    const draft = HomeworkState.draft({ accountId, key: homeworkA });
+    const holding = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+
+    const pull = engine.atom(
+      Effect.flatMap(SqlClient.SqlClient, (sql) =>
+        sql.withTransaction(
+          Effect.andThen(Deferred.succeed(holding, undefined), Deferred.await(release)),
+        ),
+      ),
+    );
+
+    const close = registry.mount(draft);
+    yield* result(draft);
+    registry.mount(pull);
+    yield* Deferred.await(holding);
+
+    registry.set(draft, { title: "Aufsatz" });
+    close();
+    yield* Effect.promise(() => vi.waitFor(() => assert.isFalse(registry.getNodes().has(draft))));
+    registry.mount(draft);
+    yield* Deferred.succeed(release, undefined);
+
+    assert.deepStrictEqual(yield* result(draft), { title: "Aufsatz" });
+  }),
+);
+
+// The new homework's edit sheet opens with what was typed during the save, also with what came while
+// the draft moved there.
+it.effect("text typed while a save moves the draft goes along", () =>
+  Effect.gen(function* () {
+    const accountId = "typed-while-moved";
+    const { registry, result } = yield* notebookAccount(accountId);
+    const adding = HomeworkState.draft({ accountId, key: "new" });
+    const reading = HomeworkState.reading(accountId);
+    const save = HomeworkState.save(accountId);
+    const touched = { title: "Gedicht lernen" };
+
+    registry.mount(reading);
+    registry.mount(adding);
+    registry.mount(save);
+    yield* result(adding);
+    // A stream that keeps reading, so its first value is enough.
+    yield* AtomRegistry.getResult(registry, reading);
+    registry.set(adding, touched);
+
+    let typed = false;
+
+    registry.subscribe(reading, (now) => {
+      const saved = AsyncResult.value(now).pipe(
+        Option.flatten,
+        Option.exists((held) => held.homework.some((each) => each.id === homeworkA)),
+      );
+
+      if (typed || !saved) return;
+      typed = true;
+      registry.set(adding, { ...touched, description: "Strophe 1 und 2" });
+    });
+
+    registry.set(save, {
+      draft: "new",
+      save: HomeworkState.Save.Create({
+        notebook,
+        id: homeworkA,
+        valid: {
+          courseId: Course.Id.make("c-1"),
+          title: Homework.Title.make("Gedicht lernen"),
+          description: undefined,
+          dueOn,
+        },
+        touched,
+      }),
+    });
+    registry.set(adding, { ...touched, description: "Strophe 1" });
+    yield* result(save);
+
+    const editing = HomeworkState.draft({ accountId, key: homeworkA });
+    registry.mount(editing);
+
+    assert.isTrue(typed);
+    assert.strictEqual((yield* result(editing)).description, "Strophe 1 und 2");
+    assert.deepStrictEqual(yield* result(adding), {});
+  }),
+);
+
+it.effect("a draft the new homework's edit can't take stays in the add sheet", () =>
+  Effect.gen(function* () {
+    const accountId = "move-refused";
+    const { registry, result } = yield* notebookAccount(accountId);
+    const adding = HomeworkState.draft({ accountId, key: "new" });
+    const save = HomeworkState.save(accountId);
+    const touched = { title: "Referat vorbereiten" };
+
+    registry.mount(adding);
+    registry.mount(save);
+    yield* result(adding);
+
+    // As a full disk does, for the new homework's draft alone.
+    yield* result(
+      Atom.runtime(AccountEngine.app(accountId)).atom(
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) =>
+            sql`create trigger full before insert on effect_key_value_store when new.id like ${sql.literal(`'%${homeworkA}'`)} begin select raise(abort, 'full'); end`,
+        ),
+      ),
+    );
+
+    registry.set(adding, touched);
+    registry.set(save, {
+      draft: "new",
+      save: HomeworkState.Save.Create({
+        notebook,
+        id: homeworkA,
+        valid: {
+          courseId: Course.Id.make("c-1"),
+          title: Homework.Title.make("Referat vorbereiten"),
+          description: undefined,
+          dueOn,
+        },
+        touched,
+      }),
+    });
+
+    const typed = { ...touched, description: "Folien bis Freitag" };
+
+    registry.set(adding, typed);
+    yield* result(save);
+
+    assert.deepStrictEqual(yield* result(adding), typed);
+  }),
+);
+
+// Until the save answers, the add sheet stays open with its fields emptied, and what the student
+// types there doesn't reach the new homework's edit.
+it.effect("a save that moved the draft answers without waiting for the old one to go", () =>
+  Effect.gen(function* () {
+    const accountId = "moved-while-busy";
+    const { registry, result } = yield* notebookAccount(accountId);
+    const engine = Atom.runtime(AccountEngine.app(accountId));
+    const adding = HomeworkState.draft({ accountId, key: "new" });
+    const save = HomeworkState.save(accountId);
+    const release = yield* Deferred.make<void>();
+    const touched = { title: "Gedicht lernen" };
+    const typed = { ...touched, description: "Strophe 1" };
+
+    const pull = engine.atom(
+      Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(Deferred.await(release))),
+    );
+
+    registry.mount(engine);
+    registry.mount(adding);
+    registry.mount(save);
+    yield* result(adding);
+    registry.set(adding, touched);
+    registry.set(save, {
+      draft: "new",
+      save: HomeworkState.Save.Create({
+        notebook,
+        id: homeworkA,
+        valid: {
+          courseId: Course.Id.make("c-1"),
+          title: Homework.Title.make("Gedicht lernen"),
+          description: undefined,
+          dueOn,
+        },
+        touched,
+      }),
+    });
+    registry.set(adding, typed);
+    // The store is asked right after the sheet empties, so the pull gets the database first.
+    registry.subscribe(adding, (now) => {
+      if (Object.keys(AsyncResult.getOrElse(now, () => typed)).length === 0) registry.mount(pull);
+    });
+
+    assert.deepStrictEqual(yield* result(save), HomeworkState.Saved.Moved({ id: homeworkA }));
+    assert.isTrue(registry.getNodes().has(pull));
+    yield* Deferred.succeed(release, undefined);
   }),
 );

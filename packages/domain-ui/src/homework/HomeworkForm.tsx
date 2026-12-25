@@ -12,6 +12,7 @@ import { StyleSheet, View } from "react-native";
 
 import type { Pickable } from "../calendar/Pickable.ts";
 import { FormProblem } from "../refusal/FormProblem.tsx";
+import { NewerText } from "../refusal/NewerText.tsx";
 import type { SubjectMark } from "../subject/SubjectMark.ts";
 import { DueCalendar, DueChoice, type DueChoiceProps } from "./DueChoice.tsx";
 import { SubjectRail } from "./SubjectRail.tsx";
@@ -43,6 +44,8 @@ export interface CourseChoice {
   readonly mark: SubjectMark.Mark;
 }
 
+type TextField = "title" | "description";
+
 export interface HomeworkFormProps {
   /** "Hausaufgabe", or "Bearbeiten". */
   readonly heading: string;
@@ -55,6 +58,10 @@ export interface HomeworkFormProps {
   /** The due dates the calendar offers. */
   readonly days: Pickable.Days;
   readonly today: CivilTime.PlainDate;
+  /** Texts another device changed since the student began typing, by field (`NewerText`). */
+  readonly newer?: { readonly [field in TextField]?: string } | undefined;
+  readonly onTake?: ((field: TextField) => void) | undefined;
+  readonly onKeep?: ((field: TextField) => void) | undefined;
   /** `useHomeworkForm`'s, whose button stands below the form. */
   readonly form: ReturnType<typeof useHomeworkForm>["form"];
   readonly onFeel: Feel;
@@ -73,6 +80,9 @@ export function HomeworkForm({
   choices,
   days,
   today,
+  newer = {},
+  onTake,
+  onKeep,
   form,
   onFeel,
   children,
@@ -84,6 +94,15 @@ export function HomeworkForm({
     onFeel("tick");
     change();
   };
+
+  const newerText = (field: TextField) =>
+    newer[field] === undefined ? null : (
+      <NewerText
+        text={newer[field]}
+        onTake={() => onTake?.(field)}
+        onKeep={() => onKeep?.(field)}
+      />
+    );
 
   return (
     <View>
@@ -110,6 +129,7 @@ export function HomeworkForm({
         />
       </Shake>
       <View style={styles.line}>
+        {newerText("title")}
         <Shake times={form.shakes.title}>
           <WritingField
             ref={form.title}
@@ -126,6 +146,7 @@ export function HomeworkForm({
       </View>
       {form.description !== "folded" ? (
         <View style={styles.description}>
+          {newerText("description")}
           <WritingField
             label="Mehr dazu"
             value={values.description}
@@ -252,7 +273,7 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radius.pill,
     cursor: "pointer",
   },
-  line: { marginTop: Tokens.space.xs },
+  line: { marginTop: Tokens.space.xs, gap: Tokens.space.md },
   more: { flexDirection: "row", gap: Tokens.space.lg, marginVertical: Tokens.space.xxs },
   moreButton: {
     flexDirection: "row",
@@ -263,6 +284,6 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radius.cell,
     cursor: "pointer",
   },
-  description: { marginVertical: Tokens.space.md },
+  description: { marginVertical: Tokens.space.md, gap: Tokens.space.md },
   due: { gap: Tokens.space.md, marginBottom: Tokens.space.lg },
 });

@@ -24,12 +24,12 @@ import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { TimetableState } from "../school-timetable/TimetableState.ts";
@@ -240,12 +240,11 @@ export const dismiss = Atom.family((accountId: string) =>
 /** What the student touched in a term's sheet, kept across a restart. */
 export const draft = Atom.family(
   ({ accountId, termId }: { readonly accountId: string; readonly termId: string }) =>
-    Atom.kvs({
+    Kept.atom({
       runtime: runtime(accountId),
       key: AbsenceInput.draftKey(termId),
       schema: AbsenceInput.Draft,
-      defaultValue: () => ({}),
-      mode: "async",
+      empty: {},
     }),
 );
 
@@ -291,16 +290,6 @@ export class Unsaved extends Schema.TaggedError<Unsaved, { readonly brand: uniqu
 
 const unsaved = (refused: { readonly _tag: string }) => Unsaved.make({ reason: refused._tag });
 
-// From the store itself, not through the draft atom, which writes through an atom of its own that
-// the sheet closing right after would interrupt (as homework's sheet does).
-const dropDraft = (accountId: string, termId: string, registry: AtomRegistry.AtomRegistry) =>
-  Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
-    store.remove(AbsenceInput.draftKey(termId)),
-  ).pipe(
-    Effect.ignore,
-    Effect.andThen(Effect.sync(() => registry.set(draft({ accountId, termId }), {}))),
-  );
-
 /**
  * Notes the absence on this device at once; the engine sends it later. The draft goes only if
  * nothing changed since the press, so a change made meanwhile stays for the next sheet. It runs in
@@ -326,7 +315,7 @@ export const save = Atom.family((accountId: string) =>
       const now = AsyncResult.value(registry.get(draft({ accountId, termId: valid.termId })));
 
       if (!Option.exists(now, (each) => !AbsenceInput.unchangedSince(touched, each))) {
-        yield* dropDraft(accountId, valid.termId, registry);
+        yield* draft({ accountId, termId: valid.termId }).drop(registry);
       }
     }).pipe(AccountEngine.inEngineScope),
   ),
@@ -335,7 +324,7 @@ export const save = Atom.family((accountId: string) =>
 /** "Abbrechen": drops the term's draft. */
 export const discard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()((termId, { registry }) =>
-    AccountEngine.inEngineScope(dropDraft(accountId, termId, registry)),
+    AccountEngine.inEngineScope(draft({ accountId, termId }).drop(registry)),
   ),
 );
 

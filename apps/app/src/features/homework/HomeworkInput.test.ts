@@ -169,7 +169,7 @@ describe("HomeworkInput.values", () => {
 
   it("moves the date with the subject until a day is picked, and again after Nächste Stunde", () => {
     const touch = (draft: HomeworkInput.Draft, changes: HomeworkInput.Draft) =>
-      HomeworkInput.touch(draft, changes, HomeworkInput.values(undefined, draft, held), true);
+      HomeworkInput.touch(draft, changes, HomeworkInput.values(undefined, draft, held), undefined);
 
     const german = touch({}, { courseId: "course-de" });
     const picked = touch(german, { dueOn: date("2026-11-17") });
@@ -187,7 +187,7 @@ describe("HomeworkInput.values", () => {
 
   it("keeps the subject a text was written for when the next lesson begins", () => {
     const shown = HomeworkInput.values(undefined, {}, held);
-    const draft = HomeworkInput.touch({}, { title: "S. 112" }, shown, true);
+    const draft = HomeworkInput.touch({}, { title: "S. 112" }, shown, undefined);
 
     expect(HomeworkInput.values(undefined, draft, offer(13.5)).courseId).toBe("course-ma");
   });
@@ -195,7 +195,10 @@ describe("HomeworkInput.values", () => {
   it("touches nothing but the input in an edit, whose Nächste Stunde takes the lesson's day", () => {
     const shown = HomeworkInput.values(current, {}, held);
 
-    expect(HomeworkInput.touch({}, { title: "Neu" }, shown, false)).toEqual({ title: "Neu" });
+    expect(HomeworkInput.touch({}, { title: "Neu" }, shown, current)).toEqual({
+      title: "Neu",
+      base: { title: current.title },
+    });
     expect(HomeworkInput.dueNext({}, date("2026-11-20"), false)).toEqual({
       dueOn: date("2026-11-20"),
     });
@@ -268,12 +271,12 @@ describe("HomeworkInput.typedSince", () => {
     [
       "typed on after the press",
       { ...submitted, title: "Versuchsprotokoll, mit Skizze" },
-      { title: "Versuchsprotokoll, mit Skizze" },
+      { title: "Versuchsprotokoll, mit Skizze", base: { title: "Versuchsprotokoll" } },
     ],
     [
       "touched another field after the press",
       { ...submitted, description: "Skizze" },
-      { description: "Skizze" },
+      { description: "Skizze", base: { description: "" } },
     ],
     [
       "picked another date",

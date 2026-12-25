@@ -5,6 +5,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
+import { DraftBase } from "../../ui/DraftBase.ts";
+
 // The add and edit sheet's rules: which courses it offers and starts with, when it is due, what can
 // be saved, and what an edit sends. The sheet decodes its values with these before it calls a mutator, so an invalid
 // value never reaches the outbox.
@@ -21,6 +23,7 @@ export const Draft = Schema.Struct({
   title: Schema.optionalKey(Schema.String),
   description: Schema.optionalKey(Schema.String),
   dueOn: Schema.optionalKey(CivilTime.PlainDate),
+  base: DraftBase.Base,
 });
 
 export type Draft = typeof Draft.Type;
@@ -50,8 +53,14 @@ export const typedSince = (submitted: Draft, now: Draft): Draft => {
     typed.dueOn = now.dueOn;
   }
 
-  return typed;
+  return { ...typed, ...DraftBase.since(submitted, now, typed) };
 };
+
+/** The homework's texts, which another device may have changed since the draft began. */
+export const texts = (current: Current | undefined): DraftBase.Texts | undefined =>
+  current === undefined
+    ? undefined
+    : { title: current.title, description: current.description ?? "" };
 
 const empty: Values = { courseId: null, title: "", description: "", dueOn: null };
 
@@ -154,26 +163,35 @@ export const offer = (
  * student touched over it. A new one without a date is due in its course's next lesson.
  */
 export const values = (current: Current | undefined, touched: Draft, offer: Offer): Values => {
-  if (current !== undefined) return { ...fromCurrent(current), ...touched };
+  const typed = Struct.omit(touched, ["base"]);
+
+  if (current !== undefined) return { ...fromCurrent(current), ...typed };
 
   const courseId = touched.courseId ?? offer.course ?? null;
 
   return {
     ...empty,
     dueOn: (courseId === null ? undefined : offer.next.get(courseId)) ?? null,
-    ...touched,
+    ...typed,
     courseId,
   };
 };
 
 /**
  * The draft after an input. A new homework's course is kept with the first one, as what the sheet
- * starts with is another course by the next lesson.
+ * starts with is another course by the next lesson. An edit keeps the text it began from.
  */
-export const touch = (touched: Draft, changes: Change, shown: Values, isNew: boolean): Draft =>
-  isNew && shown.courseId !== null
-    ? { courseId: shown.courseId, ...touched, ...changes }
-    : { ...touched, ...changes };
+export const touch = (
+  touched: Draft,
+  changes: Change,
+  shown: Values,
+  current: Current | undefined,
+): Draft =>
+  current !== undefined
+    ? DraftBase.touch(touched, changes, texts(current))
+    : shown.courseId === null
+      ? { ...touched, ...changes }
+      : { courseId: shown.courseId, ...touched, ...changes };
 
 /** The draft once "Nächste Stunde" is picked: a new homework follows it, an edit takes its day. */
 export const dueNext = (

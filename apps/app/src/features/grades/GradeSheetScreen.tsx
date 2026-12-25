@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 
 import { Navigate } from "../../ui/navigation/Navigate.ts";
+import { DraftBase } from "../../ui/DraftBase.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { useRunning } from "../../ui/useRunning.ts";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
@@ -59,6 +60,8 @@ function AccountSheet({
   const status = useAtomValue(GradesState.screen(accountId));
   const [draft, setDraft] = useAtom(GradesState.draft({ accountId, key }));
   const [saved, reset] = useAtom(GradesState.save(accountId));
+  // The form still shows what was typed, but closing it would lose it.
+  const unkept = useAtomValue(GradesState.draft({ accountId, key }).unkept);
   const running = useRunning(GradesState.save(accountId));
   const save = useAtomSet(GradesState.save(accountId), { mode: "promiseExit" });
   const discard = useAtomSet(GradesState.discard(accountId), { mode: "promise" });
@@ -153,6 +156,7 @@ function AccountSheet({
   const { notebook } = reading.value;
   const current: GradeInput.Current | undefined = Option.getOrUndefined(stored);
   const touched = draft.value;
+  const texts = GradeInput.texts(current);
   const values = GradeInput.values(current, touched, Gradebook.firstDay(term.value, today));
   const days = Gradebook.days(term.value, today, current?.date);
   const valid = GradeInput.decode(values, scale.value, days);
@@ -162,7 +166,9 @@ function AccountSheet({
     Option.orElse(() => AsyncResult.error(removed)),
     Option.filter(() => !saved.waiting && !removed.waiting),
     Option.filter(Schema.is(GradesState.Unsaved)),
-    Option.map((unsaved) => RefusalText.sentence({ _tag: unsaved.reason })),
+    Option.map((unsaved) => unsaved.reason),
+    Option.orElse(() => unkept),
+    Option.map((reason) => RefusalText.sentence({ _tag: reason })),
   );
 
   const submit = async (ready: GradeInput.Valid) => {
@@ -206,7 +212,10 @@ function AccountSheet({
         about={`${course.value.subject}, ${term.value.name}`}
         scale={scale.value}
         values={values}
-        onChange={(changes) => setDraft({ ...touched, ...changes })}
+        onChange={(changes) => setDraft(DraftBase.touch(touched, changes, texts))}
+        newer={DraftBase.newer(touched, texts)}
+        onTake={(field) => setDraft(DraftBase.take(touched, field))}
+        onKeep={(field) => setDraft(DraftBase.keep(touched, field, texts))}
         days={days}
         today={today}
         canSave={Option.isSome(valid)}
