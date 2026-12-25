@@ -47,7 +47,9 @@ export type Name =
   | "padding"
   | "photos"
   | "refusal"
-  | "filed";
+  | "filed"
+  | "vanished"
+  | "false-card";
 
 export interface Violation {
   readonly invariant: Name;
@@ -210,6 +212,25 @@ export const oneTablePerId = Effect.fn("Invariants.oneTablePerId")(function* (
   }));
 }, Effect.orDie);
 
+/** A row's JSON as the device shows it, and as the last pull left it, `null` for no row. */
+export const shownAndPulled = Effect.fn("Invariants.shownAndPulled")(function* (
+  space: string,
+  table: string,
+  id: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql<{ readonly shown: string | null; readonly pulled: string | null }>`
+    select
+      (select data from sync_row_view where space = ${space} and tbl = ${table} and id = ${id})
+        as shown,
+      (select data from base_row where space = ${space} and tbl = ${table} and id = ${id})
+        as pulled
+  `;
+
+  return row ?? { shown: null, pulled: null };
+}, Effect.orDie);
+
 /** Whether a statement of this database waits for a lock on `table`. */
 export const waitingFor = Effect.fnUntraced(function* (table: "sync_row" | "command_log") {
   const sql = yield* SqlClient.SqlClient;
@@ -287,6 +308,10 @@ const rowValue = (row: BaseRow) => `v${row.version} ${canonical(row.data)}`;
 
 /** What a sealed row holds as a device opens it: its table, and its JSON in canonical form. */
 export const content = (table: string, json: string) => `${table} ${canonical(json)}`;
+
+/** The JSON in what {@link content} made of a row of `table`. */
+export const contentIn = (table: string, made: string) =>
+  made.startsWith(`${table} `) ? made.slice(table.length + 1) : undefined;
 
 /** A device's opened rows: its opened sealed rows, and its base rows of the `encrypted` tables. */
 export interface Opened {
@@ -864,7 +889,7 @@ const outcomeUnknown: Refusal.OutcomeUnknown["_tag"] = "SyncClient.OutcomeUnknow
 
 /**
  * Nothing is lost: an empty outbox, each command processed once and in order, applied as the device
- * counts it (only `deletes` may go out empty), and every refusal shown with its reason, but dismissed
+ * counts it (only `mayWriteNothing` may go out empty), and every refusal shown but dismissed
  * ones, the device's own verdicts that went out as empty `Seal`s, and forgotten ids it can't know.
  */
 export const nothingLost = (
@@ -872,9 +897,9 @@ export const nothingLost = (
   device: Effect.Success<typeof settledState>,
   log: ReadonlyArray<Processed>,
   dismissed: ReadonlySet<number>,
-  deletes: ReadonlySet<string>,
-  /** `emptySeal` of each delete the device made. */
-  emptyDeletes: ReadonlySet<string>,
+  mayWriteNothing: ReadonlySet<string>,
+  /** `emptySeal` of each such command the device made. */
+  emptySeals: ReadonlySet<string>,
   /** Waiting commands the device keeps for good, as one that refuses the server's keys does. */
   keeps: ReadonlySet<number> = new Set(),
 ): ReadonlyArray<Violation> => {
@@ -914,7 +939,7 @@ export const nothingLost = (
 
   for (const { mutationId, name, content } of device.applied) {
     const logged = byId.get(mutationId);
-    const wroteNothing = logged?.empty === true && deletes.has(name);
+    const wroteNothing = logged?.empty === true && mayWriteNothing.has(name);
 
     if (
       logged === undefined ||
@@ -948,11 +973,11 @@ export const nothingLost = (
   for (const mutationId of ownVerdicts) {
     const entry = byId.get(mutationId);
 
-    // The device keeps an applied delete a week, which `Collect` and `Forget` skip past. A refusal
+    // The device keeps an applied command a week, which `Collect` and `Forget` skip past. A refusal
     // stays until the user dismisses it.
-    const droppedDelete = entry?.aged === true && emptyDeletes.has(entry.content);
+    const droppedEmpty = entry?.aged === true && emptySeals.has(entry.content);
 
-    if (!accounted.has(mutationId) && !dismissed.has(mutationId) && !droppedDelete) {
+    if (!accounted.has(mutationId) && !dismissed.has(mutationId) && !droppedEmpty) {
       violation(`#${mutationId} went out as an empty Seal, and the device shows no refusal of it`);
     }
   }

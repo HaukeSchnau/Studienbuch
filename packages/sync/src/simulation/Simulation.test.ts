@@ -166,6 +166,28 @@ const forked = [
   Simulation.Sync.make({ device: "a" }),
 ];
 
+/** One note on a and b, both synced. */
+const held: ReadonlyArray<Simulation.Step> = [
+  Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+  Simulation.Add.make({ device: "a", course: "course-de" }),
+  Simulation.Sync.make({ device: "a" }),
+  Simulation.Sync.make({ device: "b" }),
+];
+
+/** As {@link held}, then a renames the note while b is offline. */
+const apart: ReadonlyArray<Simulation.Step> = [
+  ...held,
+  Simulation.Offline.make({ device: "b", offline: true }),
+  Simulation.Rename.make({ device: "a", pick: 0 }),
+];
+
+/** a's changes reach the server first, then b comes back. */
+const together: ReadonlyArray<Simulation.Step> = [
+  Simulation.Sync.make({ device: "a" }),
+  Simulation.Offline.make({ device: "b", offline: false }),
+  Simulation.Sync.make({ device: "b" }),
+];
+
 /**
  * Small workloads, each the shortest path to one guard, which random workloads reach only now and
  * then.
@@ -648,6 +670,116 @@ const cases = {
       Simulation.Sync.make({ device: "a" }),
     ],
     reaches: ['4 {"_tag":"Renew","device":"a"} renewed to generation 1', "unlock a unlocked"],
+  },
+  // Both rename one note, b offline. b's rename runs again on a's and replaces a title nobody saw
+  // there.
+  "a title replaced unseen stays on the device that replaced it": {
+    seed: 2,
+    steps: [...apart, Simulation.Rename.make({ device: "b", pick: 0 }), ...together],
+    reaches: ["settled a idle", "settled b idle, keeps title"],
+  },
+  // Both sign one note. a's signature came first and stays, so b's own never leaves the phone.
+  "a signature the note had no room for stays on its device": {
+    seed: 2,
+    steps: [
+      ...apart,
+      Simulation.Sign.make({ device: "a", pick: 0 }),
+      Simulation.Sign.make({ device: "b", pick: 0 }),
+      ...together,
+    ],
+    reaches: ["settled a idle", "settled b idle, keeps signed"],
+  },
+  // b deletes the note a renames, and takes it back: it returns on a, which pulled the deletion.
+  "a note deleted unseen comes back on every device": {
+    seed: 2,
+    steps: [
+      ...apart,
+      Simulation.Remove.make({ device: "b", pick: 0 }),
+      ...together,
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.TakeBack.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Rename.make({ device: "a", pick: 0 }),
+    ],
+    reaches: [
+      '11 {"_tag":"TakeBack","device":"b"} queued #2',
+      '14 {"_tag":"Rename","device":"a","pick":0} queued #4',
+      "settled b idle",
+    ],
+  },
+  // a puts a photo on the note that b deletes offline. Its text stays the same, so the photo is all
+  // that is lost. b takes the note back, and a's photo is on both devices again.
+  "a photo on a note deleted unseen comes back with it": {
+    seed: 2,
+    steps: [
+      ...held,
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.Attach.make({ device: "a", pick: 0 }),
+      Simulation.Remove.make({ device: "b", pick: 0 }),
+      ...together,
+      Simulation.TakeBack.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Detach.make({ device: "a", pick: 0 }),
+    ],
+    reaches: [
+      '10 {"_tag":"TakeBack","device":"b"} queued #2',
+      '13 {"_tag":"Detach","device":"a","pick":0} queued #4',
+      "settled b idle",
+    ],
+  },
+  // The same, but the server has deleted the photo by the time b takes the note back, and b never
+  // had it. The note comes back without it.
+  "a note taken back after its photo is gone comes back without it": {
+    seed: 2,
+    steps: [
+      ...held,
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.Attach.make({ device: "a", pick: 0 }),
+      Simulation.Remove.make({ device: "b", pick: 0 }),
+      ...together,
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Collect.make({}),
+      Simulation.TakeBack.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Detach.make({ device: "a", pick: 0 }),
+      Simulation.Rename.make({ device: "a", pick: 0 }),
+    ],
+    reaches: [
+      '12 {"_tag":"TakeBack","device":"b"} queued #2',
+      '15 {"_tag":"Detach","device":"a","pick":0} no photo',
+      '16 {"_tag":"Rename","device":"a","pick":0} queued #4',
+      "settled b idle",
+    ],
+  },
+  // b takes a's title back offline, while a renames again: the second title is as unseen.
+  "a value taken back over a newer one keeps the newer one": {
+    seed: 2,
+    steps: [
+      ...apart,
+      Simulation.Rename.make({ device: "b", pick: 0 }),
+      ...together,
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.TakeBack.make({ device: "b" }),
+      Simulation.Rename.make({ device: "a", pick: 0 }),
+      ...together,
+    ],
+    reaches: ["settled b idle, keeps title"],
+  },
+  // b deletes what it saw, though a ticked it off meanwhile. Nothing a student wrote is lost.
+  "a note deleted as it was seen leaves nothing behind": {
+    seed: 2,
+    steps: [
+      ...held,
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.Toggle.make({ device: "a", pick: 0, done: true }),
+      Simulation.Remove.make({ device: "b", pick: 0 }),
+      ...together,
+    ],
+    reaches: ["settled a idle", "settled b idle"],
   },
   // b signs out and writes a note meanwhile. The note waits for the next sign-in.
   "a note written signed out goes once the device signs in again": {
@@ -1561,8 +1693,13 @@ const explain = (result: Arbitrary.CheckResult<Simulation.Workload, never>, firs
     ].join("\n");
   });
 
-const random = Effect.gen(function* () {
+/**
+ * Runs `SIMULATION_RUNS` workloads of `arbitrary`, and gives in how many a value was kept for the
+ * student, or `None` for a replay.
+ */
+const random = Effect.fnUntraced(function* (arbitrary: Arbitrary.Arbitrary<Simulation.Workload>) {
   const { runs, seed, replay } = yield* settings;
+  let kept = 0;
   // What every workload armed and fired, so a generator that stops reaching faults fails.
   const faults = Simulation.noFaults();
   let first = Option.none<string>();
@@ -1572,7 +1709,7 @@ const random = Effect.gen(function* () {
     never,
     SqlClient.SqlClient | Listener.Service
   >(
-    Simulation.arbitrary,
+    arbitrary,
     (workload) =>
       Effect.gen(function* () {
         const result = yield* Simulation.run(workload);
@@ -1581,6 +1718,13 @@ const random = Effect.gen(function* () {
           faults[kind].armed += result.faults[kind].armed;
           faults[kind].fired += result.faults[kind].fired;
         }
+
+        if (
+          result.trace.some((line) =>
+            /^settled .*, keeps |"TakeBack".* queued|let go note/u.test(line),
+          )
+        )
+          kept += 1;
 
         if (result.violations.length === 0) return true;
 
@@ -1606,7 +1750,16 @@ const random = Effect.gen(function* () {
     ),
   ).toBeUndefined();
 
-  if (Option.isSome(replay)) return;
+  if (Option.isSome(replay)) return Option.none();
+
+  return Option.some({ runs, faults, kept });
+});
+
+const randomWorkloads = Effect.gen(function* () {
+  const done = yield* random(Simulation.arbitrary);
+
+  if (Option.isNone(done)) return;
+  const { runs, faults } = done.value;
   // A healed device answers again, so every armed drop fires. The others need a push or a second
   // answer close behind, which happens about once in 40 workloads; the tour fires every kind each run.
   expect(faults.dropNextResponse.fired).toBe(faults.dropNextResponse.armed);
@@ -1615,6 +1768,15 @@ const random = Effect.gen(function* () {
 
   for (const kind of Simulation.Counted.literals) {
     expect(faults[kind].fired, kind).toBeGreaterThan(0);
+  }
+});
+
+const contestedNotes = Effect.gen(function* () {
+  const done = yield* random(Simulation.contested);
+
+  // A generator that no longer takes texts away unseen checks nothing.
+  if (Option.exists(done, ({ runs }) => runs >= 10)) {
+    expect(Option.getOrThrow(done).kept).toBeGreaterThan(0);
   }
 });
 
@@ -1649,7 +1811,9 @@ describe("Simulation", () => {
       ([, each]) => runCase("pglite", each),
     );
 
-    it.effect("random workloads keep every invariant", () => random, randomTimeout);
+    it.effect("random workloads keep every invariant", () => randomWorkloads, randomTimeout);
+
+    it.effect("contested notes keep every invariant", () => contestedNotes, randomTimeout);
 
     it.effect("nothing outside the worlds saw a marker", () =>
       Effect.gen(function* () {
@@ -1678,7 +1842,9 @@ describe("Simulation", () => {
         ([, each]) => runCase("postgres", each),
       );
 
-      it.effect("random workloads keep every invariant", () => random, randomTimeout);
+      it.effect("random workloads keep every invariant", () => randomWorkloads, randomTimeout);
+
+      it.effect("contested notes keep every invariant", () => contestedNotes, randomTimeout);
 
       it.effect("nothing outside the worlds saw a marker", () =>
         Effect.gen(function* () {
