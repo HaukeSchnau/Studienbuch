@@ -64,7 +64,8 @@ const tallestFloating = 640;
 function Fitted({ footer, closing = false, steady, onClose, children }: SheetProps) {
   const { color } = Theme.useTheme();
   const { bottom } = useSafeAreaInsets();
-  const clear = Math.max(useClearTop(), SheetRoom.useTakenTop());
+  const banner = SheetRoom.useTakenByBanner();
+  const clear = Math.max(useClearTop(), banner.inset);
   const keyboard = useKeyboardHeight();
   const { height: window, width } = useWindowDimensions();
   const frame = useLayout();
@@ -72,8 +73,9 @@ function Fitted({ footer, closing = false, steady, onClose, children }: SheetPro
   // iOS keeps its sheets off the home indicator by itself, on top of their height.
   const room = SheetRoom.useHeight() ?? window - Tokens.space.sm - homeIndicator;
   const most = Math.min(room - clear, floats ? tallestFloating : Number.POSITIVE_INFINITY);
-  // Above the keyboard, whose height on Android leaves out the navigation bar below it.
-  const above = window - keyboard - (android ? bottom : 0) - clear;
+  // Above the keyboard, whose height on Android leaves out the navigation bar below it. Android lifts
+  // a sheet no higher than the banner's lower edge.
+  const above = window - keyboard - (android ? bottom + banner.height : 0) - clear;
   const { height, onContent, onFooter } = useNaturalHeight({ chrome: top, most, keyboard });
 
   useWhen(closing, onClose);

@@ -8,15 +8,22 @@ const Room = createContext<number | undefined>(undefined);
 export const Provider = Room.Provider;
 
 /**
- * The height from the window's top to where a sheet stands, `undefined` where that is the window's
- * bottom: iOS lays its sheets over the tab bar, Android's stand on it.
+ * The height of the screens a sheet opens over, `undefined` where that is the whole window: iOS lays
+ * its sheets over the tab bar and a `Banner`, Android's stand on the one and below the other.
  */
 export const useHeight = () => useContext(Room);
 
-const Taken = createContext(0);
+interface Taken {
+  /** The top inset. Sheets still keep off it, on iOS because they lie over the banner. */
+  readonly inset: number;
+  /** The banner's whole height, which lies above Android's sheets. */
+  readonly height: number;
+}
 
-/** Gives the top inset a `Banner` took to the sheets, which lie over it and still have to clear that. */
-export const TakenTop = Taken.Provider;
+const ByBanner = createContext<Taken>({ inset: 0, height: 0 });
 
-/** The top inset that a `Banner` above took, 0 without one. */
-export const useTakenTop = () => useContext(Taken);
+/** Tells the sheets what a `Banner` took from the top of the window. */
+export const TakenByBanner = ByBanner.Provider;
+
+/** What the banners above took, nothing without one. */
+export const useTakenByBanner = () => useContext(ByBanner);

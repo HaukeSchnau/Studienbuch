@@ -1,6 +1,7 @@
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLayout } from "@stu/ui/useLayout";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -33,7 +34,8 @@ export function Banner({
 }) {
   const insets = useSafeAreaInsets();
   const top = useClearTop();
-  const taken = SheetRoom.useTakenTop();
+  const taken = SheetRoom.useTakenByBanner();
+  const frame = useLayout();
   const { color } = Theme.useTheme();
 
   // One tree either way, so the screens keep their state when the notice comes or goes.
@@ -43,6 +45,7 @@ export function Banner({
         // A banner landmark on the web, beside the tabs' nav and main, so its way out is found.
         <View
           role="banner"
+          onLayout={frame.onLayout}
           accessibilityLiveRegion="polite"
           style={[
             styles.notice,
@@ -61,9 +64,18 @@ export function Banner({
         </View>
       )}
       <SafeAreaInsetsContext.Provider value={notice === undefined ? insets : { ...insets, top: 0 }}>
-        <SheetRoom.TakenTop value={notice === undefined ? taken : Math.max(taken, top)}>
+        <SheetRoom.TakenByBanner
+          value={
+            notice === undefined
+              ? taken
+              : {
+                  inset: Math.max(taken.inset, top),
+                  height: taken.height + (frame.layout?.height ?? 0),
+                }
+          }
+        >
           {children}
-        </SheetRoom.TakenTop>
+        </SheetRoom.TakenByBanner>
       </SafeAreaInsetsContext.Provider>
     </View>
   );
