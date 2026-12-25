@@ -213,6 +213,31 @@ describe("Timetable.examOf", () => {
   });
 });
 
+describe("Timetable.teachers", () => {
+  it("names who gives most of a course's lessons as planned, not who stands in", () => {
+    const by = (...ids: ReadonlyArray<string>) => ids.map((id) => Teacher.Id.make(id));
+
+    const standsIn: Partial<Timetable.Timed> = {
+      teacherIds: by("vos"),
+      status: "Changed",
+      change: { kind: "Substitution", previousTeacherIds: by("bra"), previousRoomIds: [] },
+    };
+
+    const teachers = Timetable.teachers([
+      lesson("2026-11-16 08:00-08:45 ma", standsIn),
+      lesson("2026-11-17 08:00-08:45 ma", standsIn),
+      lesson("2026-11-18 08:00-08:45 ma", { teacherIds: by("vos") }),
+      lesson("2026-11-16 09:50-10:35 de", { teacherIds: by("kle", "hof") }),
+      lesson("2026-11-16 11:40-12:25 sf", { teacherIds: [] }),
+    ]);
+
+    expect([...teachers]).toEqual([
+      ["ma", "bra"],
+      ["de", "kle"],
+    ]);
+  });
+});
+
 describe("Timetable.blocks", () => {
   const times = (lessons: ReadonlyArray<Listed>) =>
     lessons.map(

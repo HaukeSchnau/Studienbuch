@@ -350,6 +350,36 @@ export const hours = (
       });
 };
 
+/**
+ * Who teaches each course, by most of its lessons as they were planned: a teacher replaced for a day
+ * still counts, and their replacement doesn't.
+ */
+export const teachers = (
+  lessons: ReadonlyArray<Pick<Timed, "courseId" | "teacherIds" | "change">>,
+): ReadonlyMap<string, string> => {
+  const planned = lessons.flatMap(({ courseId, teacherIds, change: changed }) =>
+    Option.match(Arr.head([...(changed?.previousTeacherIds ?? []), ...teacherIds]), {
+      onNone: () => [],
+      onSome: (teacher) => [{ courseId, teacher }],
+    }),
+  );
+
+  const often = Order.mapInput(
+    Order.flip(Order.Number),
+    ({ lessons: count }: { readonly lessons: number }) => count,
+  );
+
+  return new Map(
+    Object.entries(Arr.groupBy(planned, (each) => each.courseId)).map(([courseId, ofCourse]) => {
+      const counted = Object.entries(Arr.groupBy(ofCourse, (each) => each.teacher)).map(
+        ([teacher, given]) => ({ teacher, lessons: given.length }),
+      );
+
+      return [courseId, Arr.sort(counted, often)[0]?.teacher ?? ofCourse[0].teacher] as const;
+    }),
+  );
+};
+
 /** Days a lesson stays published after its day (D113). The server then removes it from devices. */
 export const keptDays = 28;
 
