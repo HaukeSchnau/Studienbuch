@@ -10,15 +10,11 @@ import { StyleSheet, View } from "react-native";
 
 import { passwordManager } from "../../infra/password-manager/platform.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
-import { ProblemBox, ProblemText, reasonOf } from "../account/AccountForm.tsx";
+import { ProblemText, reasonOf } from "../account/AccountForm.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { KeyProblem, keyReasonOf, MethodRow } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
 import { ownDevice } from "./OwnDeviceScreen.tsx";
-
-// The sign-in screen's sentence sends the student to a sign-in, which this device has already.
-const noPasskeyHere =
-  "Auf diesem Gerät gibt es keinen Passkey für Studienbuch. Nimm deine Notfallkarte, oder erstell eine auf einem Gerät, das dein Notizbuch noch öffnet.";
 
 /** "Notizbuch entsperren": the ways a signed-in device without the notebook's key gets it. */
 export function UnlockScreen() {
@@ -70,11 +66,7 @@ function Unlock({ accountId }: { readonly accountId: string }) {
             onPress={() => router.push("/notfallkarte")}
           />
         </View>
-        {Option.contains(reasonOf(passkey), "passkey-none") ? (
-          <ProblemBox>{noPasskeyHere}</ProblemBox>
-        ) : (
-          <ProblemText reason={reasonOf(passkey)} />
-        )}
+        <ProblemText reason={reasonOf(passkey)} />
         <KeyProblem reason={Option.orElse(keyReasonOf(passkey), () => signInProblem)} />
         {current === "Offline" ? (
           <Text variant="subhead" style={{ color: color.inkSoft }}>

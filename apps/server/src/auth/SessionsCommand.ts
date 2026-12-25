@@ -81,7 +81,7 @@ export const described = (
 
 /** What ending an account's sessions from the console does to its key (`Containment`). */
 export const renewalNotice =
-  "Its key renewal is due. The first of its devices that signs in again and holds the key renews it, leaving out the ended devices and every passkey link; each passkey links itself again at its next use on a device with the key. Until then its encrypted changes wait. A device whose key another device renewed first asks for the Notfallkarte or a passkey before it sends.";
+  "Its key renewal is due. The first of its devices that signs in again and holds the key renews it, leaving out the ended devices and every passkey link; each passkey links itself again at its next use on a device with the key. Until then its encrypted changes wait. A device whose key another device renewed first needs the Notfallkarte, or a passkey used since on a device with the key, before it sends.";
 
 const end = Effect.fn("SessionsCommand.end")(function* (options: {
   readonly account: Option.Option<string>;

@@ -318,8 +318,9 @@ export const withPasskey = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()(
     (_, get) =>
       Effect.gen(function* () {
-        const used = yield* Account.attempt(
+        const used = yield* Account.attemptHere(
           Account.signInWithPasskey(yield* Device.PublicComputer),
+          "no-passkey-to-unlock",
         );
 
         // Also after a failure: an output the device kept opens the notebook once it's back.
@@ -337,7 +338,7 @@ export const confirmWithPasskey = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()(
     (_, get) =>
       Effect.gen(function* () {
-        const used = yield* Account.attempt(
+        const used = yield* Account.attemptHere(
           Account.signInWithPasskey(yield* Device.PublicComputer),
         );
 
@@ -353,7 +354,7 @@ export const withPassword = Atom.family((accountId: string) =>
   runtime(accountId).fn<{ readonly email: string; readonly password: string }>()(
     ({ email, password }) =>
       Effect.flatMap(Device.PublicComputer, (publicComputer) =>
-        Account.attempt(Account.signIn(email, password, publicComputer)),
+        Account.attemptHere(Account.signIn(email, password, publicComputer)),
       ),
     oneAttempt,
   ),
@@ -450,7 +451,7 @@ export const saveCard = Atom.family((accountId: string) =>
         const again =
           Option.contains(settled.card, "not-fresh") && Option.isSome(cardOnly)
             ? yield* Effect.andThen(
-                Account.attempt(
+                Account.attemptHere(
                   Account.signInWithCard(
                     Redacted.value(cardOnly.value.text),
                     yield* Device.PublicComputer,
@@ -491,7 +492,9 @@ export const withCard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()(
     (typed, get) =>
       Effect.gen(function* () {
-        yield* Account.attempt(Account.signInWithCard(typed, yield* Device.PublicComputer, kept));
+        yield* Account.attemptHere(
+          Account.signInWithCard(typed, yield* Device.PublicComputer, kept),
+        );
         const settled = yield* NotebookKeys.settle;
 
         if (Option.isSome(settled.card)) {
@@ -517,7 +520,9 @@ export const readBack = Atom.family((accountId: string) =>
           return yield* NotebookKeys.Problem.make({ reason: "not-this-card" });
         }
 
-        yield* Account.attempt(Account.signInWithCard(typed, yield* Device.PublicComputer, kept));
+        yield* Account.attemptHere(
+          Account.signInWithCard(typed, yield* Device.PublicComputer, kept),
+        );
         yield* NotebookKeys.cardSaved;
       }).pipe(Effect.ensuring(refresh(accountId, get))),
     oneAttempt,

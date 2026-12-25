@@ -43,7 +43,7 @@ function Edit({ accountId }: { readonly accountId: string }) {
   ) {
     return (
       <Shell cancel={cancel}>
-        <Waiting />
+        <Waiting school={Option.isSome(now)} />
       </Shell>
     );
   }

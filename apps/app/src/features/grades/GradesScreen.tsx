@@ -124,7 +124,7 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
       })}
       {status.value.locked ? (
         <Notice {...locked("Deine Noten")} />
-      ) : !status.value.readable ? null : Option.isNone(term) ? (
+      ) : !status.value.readable || Option.isNone(reading) ? null : Option.isNone(term) ? (
         <Notice
           title="Noch keine Kurse"
           text="Deine Kurse wählst du, sobald das neue Schuljahr hier steht. Danach trägst du hier deine Noten ein."

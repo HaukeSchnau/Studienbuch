@@ -145,7 +145,7 @@ const unlock = Effect.fn("LockoutsCommand.unlock")(function* (options: {
     yield* Lockouts.unlock(account);
 
     return yield* Console.log(
-      `Unlocked ${account}. Its devices sign in as before, then send what waited. A device whose key another device renewed first asks for the Notfallkarte or a passkey before it sends.`,
+      `Unlocked ${account}. Its devices sign in as before, then send what waited. A device whose key another device renewed first needs the Notfallkarte, or a passkey used since on a device with the key, before it sends.`,
     );
   }
 

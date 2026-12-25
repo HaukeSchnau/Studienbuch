@@ -366,8 +366,9 @@ export interface Signing {
   readonly drawn: Signature.Drawn | undefined;
   /**
    * `Again` is a teacher who has to sign once more, because the parent's signature theirs was drawn
-   * under was replaced or removed. `Void` is such a signature nobody needs any more, as another
-   * teacher signs for the same lessons.
+   * under was replaced or removed, or because they signed for a student of age who then says they
+   * aren't. `Void` is such a signature nobody needs any more, as another teacher signs for the same
+   * lessons.
    */
   readonly status: "Signed" | "Missing" | "Again" | "Void";
 }

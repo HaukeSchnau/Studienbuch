@@ -44,14 +44,18 @@ export const Reason = Schema.Literals([
   "offline",
   "server-error",
   "other-account",
+  "not-this-account",
   "passkey-unknown",
   "passkey-unsupported",
   "passkey-registered",
   "passkey-none",
+  "no-passkey-to-unlock",
+  "no-passkey-to-confirm",
   "passkey-no-biometrics",
   "passkey-failed",
   "not-fresh",
   "unknown-card",
+  "not-this-accounts-card",
   "account-locked",
   "card-not-kept",
   "busy",
@@ -82,7 +86,7 @@ export const sentence: Record<Reason, string> = {
   "weak-password": `Dein Passwort braucht mindestens ${Accounts.minPasswordLength} Zeichen.`,
   "sign-up-closed": "Neue Konten gibt es bald mit dem Zugangscode deiner Schule.",
   "reservation-refused":
-    "Das hat zu lange gedauert, oder der Zugangscode gilt nicht mehr. Gib ihn noch einmal ein. Klappt das nicht, frag deine Schule nach einem neuen.",
+    "Das hat zu lange gedauert, du hast es zu oft versucht, oder der Zugangscode gilt nicht mehr. Gib ihn noch einmal ein. Klappt das nicht, frag deine Schule nach einem neuen.",
   // The server answers a wrong, spent and expired code alike, so an address without an account
   // can't be told apart. The sentence covers all three.
   "wrong-code": `Der Code stimmt nicht oder gilt nicht mehr. Nach fünf falschen Versuchen und nach ${Accounts.codeMinutes} Minuten brauchst du einen neuen.`,
@@ -95,12 +99,18 @@ export const sentence: Record<Reason, string> = {
   "server-error": "Beim Server ist gerade etwas schiefgelaufen. Versuch es gleich noch einmal.",
   "other-account":
     "Auf diesem Gerät ist noch ein anderes Konto. Meldest du es ab, werden seine Einträge hier gelöscht, und was noch nicht übertragen ist, geht verloren. Melde dich deshalb zuerst mit diesem Konto an und warte, bis alles übertragen ist. Gehört es jemand anderem? Dann frag diese Person, bevor du es abmeldest.",
+  "not-this-account":
+    "Das gehört zu einem anderen Konto. Nimm den Passkey, das Passwort oder die Notfallkarte des Kontos, mit dem du hier angemeldet bist.",
   "passkey-unknown":
     "Diesen Passkey kennt Studienbuch nicht mehr. Wenn du ihn entfernt hast, lösch ihn auch in deinem Passwort-Manager.",
   "passkey-unsupported": "Dieses Gerät kann hier keine Passkeys nutzen.",
   "passkey-registered": "Dieser Passkey gehört schon zu deinem Konto.",
   "passkey-none":
     "Auf diesem Gerät gibt es keinen Passkey für Studienbuch. Nimm deine Notfallkarte. Hast du ein Konto mit E-Mail-Adresse, melde dich zuerst damit an.",
+  "no-passkey-to-unlock":
+    "Auf diesem Gerät gibt es keinen Passkey für Studienbuch. Nimm deine Notfallkarte, oder erstell eine auf einem Gerät, das dein Notizbuch noch öffnet.",
+  "no-passkey-to-confirm":
+    "Auf diesem Gerät gibt es keinen Passkey für Studienbuch. Nimm den anderen Weg hier darunter.",
   "passkey-no-biometrics":
     "Für einen Passkey braucht dein Gerät Face ID oder Touch ID. Richte es in den Einstellungen ein.",
   "passkey-failed": "Mit dem Passkey hat es nicht geklappt. Versuch es noch einmal.",
@@ -109,6 +119,8 @@ export const sentence: Record<Reason, string> = {
   // and answers it like a replaced one. The sentence covers both, so nobody throws a good card away.
   "unknown-card":
     "Mit dieser Karte kannst du dich nicht anmelden. Hast du ein Konto mit E-Mail-Adresse? Dann melde dich zuerst damit an und öffne dein Notizbuch danach mit der Karte. Vielleicht hast du sie auch durch eine neue ersetzt. Wirf sie erst weg, wenn dein Notizbuch wieder offen ist.",
+  "not-this-accounts-card":
+    "Diese Karte gehört nicht zu diesem Konto, oder du hast sie durch eine neue ersetzt.",
   "account-locked":
     "Dein Konto ist gesperrt. Wende dich an deine Schule. Deine Einträge bleiben auf den Geräten, auf denen du angemeldet warst. Lösch dort nichts. Sie gleichen sich wieder ab, sobald dein Konto entsperrt ist und du dich dort wieder anmeldest.",
   "card-not-kept":
@@ -486,6 +498,30 @@ export const attempt = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       }),
     ),
   );
+
+/**
+ * `attempt` on a device that holds its account already, as "Kurz bestätigen" and "Notizbuch
+ * entsperren" sign in again. What refuses "Anmelden" has another cause here, so it gets a reason, and
+ * with it a sentence, of its own.
+ */
+export const attemptHere = <A, E, R>(
+  effect: Effect.Effect<A, E | Problem, R>,
+  noPasskey: "no-passkey-to-unlock" | "no-passkey-to-confirm" = "no-passkey-to-confirm",
+) => {
+  const here = new Map<Reason, Reason>([
+    ["other-account", "not-this-account"],
+    ["unknown-card", "not-this-accounts-card"],
+    ["passkey-none", noPasskey],
+  ]);
+
+  return attempt(effect).pipe(
+    Effect.mapError((error) =>
+      isProblem(error) ? Problem.make({ reason: here.get(error.reason) ?? error.reason }) : error,
+    ),
+  );
+};
+
+const isProblem = Schema.is(Problem);
 
 /**
  * Runs a sign-out as the device's attempt in place of one under way, which may wait on a server

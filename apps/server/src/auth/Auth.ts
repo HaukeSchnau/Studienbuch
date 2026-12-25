@@ -713,10 +713,10 @@ const confirmInsteadMail = (to: string, code: string): Mail.Message => ({
     "Hallo,",
     "",
     "wir haben eine Anfrage bekommen, dein Studienbuch-Passwort zurückzusetzen. Deine E-Mail-Adresse ist aber noch nicht bestätigt, darum gibt es noch kein Passwort.",
-    `Dein Code ist ${code}.`,
+    `Dein Code ist ${code}. Er gilt ${Accounts.codeMinutes} Minuten.`,
     "",
     // "Passwort vergessen?", where the student asked for it, takes no such code.
-    `Gib ihn dort ein, wo du dein Konto angelegt hast. Siehst du das Feld nicht mehr, leg dein Konto mit dem Zugangscode noch einmal an. Er gilt ${Accounts.codeMinutes} Minuten.`,
+    "Gib ihn dort ein, wo du dein Konto angelegt hast. Siehst du das Feld nicht mehr, leg dein Konto mit dem Zugangscode noch einmal an.",
     "",
     "Wenn du das nicht angefordert hast, kannst du diese Mail ignorieren.",
   ].join("\n"),

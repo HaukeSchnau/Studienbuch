@@ -163,8 +163,7 @@ export const sentence: Record<Reason, string> = {
   "too-many": "Zu viele Versuche. Probier es morgen wieder.",
   offline: "Dafür brauchst du einmal Internet.",
   "not-fresh": "Melde dich kurz neu an, dann geht es weiter.",
-  stale:
-    "Der Schlüssel auf diesem Gerät ist nicht mehr aktuell. Entsperr dein Notizbuch hier noch einmal.",
+  stale: "Der Schlüssel auf diesem Gerät ist nicht mehr aktuell.",
   locked: "Entsperre zuerst dein Notizbuch.",
   "signed-out": "Du bist auf diesem Gerät abgemeldet. Melde dich neu an.",
   "not-this-card":

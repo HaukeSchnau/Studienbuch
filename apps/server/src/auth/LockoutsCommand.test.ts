@@ -32,7 +32,7 @@ const closing =
   "Its open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each device keeps its entries and unsent changes, and says the account is locked when it tries to sign in. Every way in refuses until `accounts unlock`.";
 
 const renewal =
-  "Its key renewal is due. The first of its devices that signs in again and holds the key renews it, leaving out the ended devices and every passkey link; each passkey links itself again at its next use on a device with the key. Until then its encrypted changes wait. A device whose key another device renewed first asks for the Notfallkarte or a passkey before it sends.";
+  "Its key renewal is due. The first of its devices that signs in again and holds the key renews it, leaving out the ended devices and every passkey link; each passkey links itself again at its next use on a device with the key. Until then its encrypted changes wait. A device whose key another device renewed first needs the Notfallkarte, or a passkey used since on a device with the key, before it sends.";
 
 /** Each account whose key renewal is due, with the hashes of the tokens whose end made it due. */
 const due = Effect.flatMap(
@@ -217,10 +217,10 @@ describe.skipIf(Postgres18.socket === null)("LockoutsCommand on PostgreSQL 18", 
                 closing,
                 renewal,
               ].join("\n"),
-              "Unlocked ole. Its devices sign in as before, then send what waited. A device whose key another device renewed first asks for the Notfallkarte or a passkey before it sends.",
+              "Unlocked ole. Its devices sign in as before, then send what waited. A device whose key another device renewed first needs the Notfallkarte, or a passkey used since on a device with the key, before it sends.",
               "lena  since <time>, reason incident-1, deletion <day>, mail unsent, held while locked",
               "Unlocking lena, locked since <time>, reason incident-1, lets every way in sign in again.",
-              "Unlocked lena. Its devices sign in as before, then send what waited. A device whose key another device renewed first asks for the Notfallkarte or a passkey before it sends.",
+              "Unlocked lena. Its devices sign in as before, then send what waited. A device whose key another device renewed first needs the Notfallkarte, or a passkey used since on a device with the key, before it sends.",
               "lena isn't locked.",
               "No account is locked.",
             ],
