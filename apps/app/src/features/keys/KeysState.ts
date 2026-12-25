@@ -209,8 +209,9 @@ export const reconciled = Atom.family((accountId: string) =>
 
 /**
  * Why the engine holds this account's encrypted changes back: the server has no key record for
- * it (`no-key-record`), the account's key is newer than this device's (`keys-behind`), or the
- * server lists an older notebook key than this device holds (`old-epoch`).
+ * it (`no-key-record`), the account's key is newer than this device's (`keys-behind`), the server
+ * lists an older notebook key than this device holds (`old-epoch`), or this build can't run the
+ * first of them (`no-verdict`).
  */
 export const held = Atom.family((accountId: string) =>
   runtime(accountId).atom(

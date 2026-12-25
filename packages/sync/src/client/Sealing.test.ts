@@ -679,7 +679,10 @@ describe("Seal", () => {
                 yield* replicate(server.remote);
 
                 // The rename waits, unsent: its rows are gone until a run gives them, and the
-                // other device's tick shows.
+                // other device's tick shows. The status says so, as every later command waits too.
+                expect((yield* (yield* SyncClient.Service).status.get).held, at).toEqual(
+                  Option.some("no-verdict"),
+                );
                 expect(
                   server.pushes.map((request) =>
                     Option.map(sealOf(request), (seal) => seal.writes.length),

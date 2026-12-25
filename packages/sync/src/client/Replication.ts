@@ -121,12 +121,17 @@ type Step =
   | Exclude<Outcome, "idle" | "retry">;
 
 /**
- * Why `Seal`s wait: the account has no key record on the server (`no-key-record`), the server and
- * the device hold different newest generations (`keys-behind`), the server asked for them later
- * (`retry`), it lists an older key epoch than the device holds (`old-epoch`, `Sealing.Blocked`), or
- * the device rejoined the server's chain and waits for the student's review (`rejoined`).
+ * Why `Seal`s wait: the server lacks the account's key record, holds another key generation or an
+ * older epoch than the device, or asked for them later; the device rejoined and waits for a review
+ * (`Rejoin`); or this build gives the first of them `no-verdict` (`Rebase.replay`).
  */
-export type Held = "no-key-record" | "keys-behind" | "retry" | "old-epoch" | "rejoined";
+export type Held =
+  | "no-key-record"
+  | "keys-behind"
+  | "retry"
+  | "old-epoch"
+  | "rejoined"
+  | "no-verdict";
 
 /** Where a round's push stands: what the server confirmed, and the generation it asked for. */
 interface Fence {
@@ -434,6 +439,9 @@ export const make = (device: Device) => {
         if (Option.contains(blocked, "rejoined")) yield* hold(Option.some("rejoined"));
 
         if (snapshot) return "snapshot";
+
+        // Only another build gives the command a verdict, and everything after it waits too.
+        if (Option.contains(blocked, "held")) yield* hold(Option.some("no-verdict"));
 
         return Option.contains(blocked, "key-missing") ? "key-missing" : "retry";
       }

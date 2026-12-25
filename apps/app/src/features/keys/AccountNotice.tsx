@@ -17,6 +17,8 @@ import { OwnDeviceScreen } from "./OwnDeviceScreen.tsx";
 
 const support = Links.mail("Mein Notizbuch passt nicht zu meinem Konto");
 
+const stopped = Links.mail("Meine neuen Einträge gleichen sich nicht ab");
+
 /**
  * Wraps the signed-in tabs, starts the account's engine and notebook key, and says above them what
  * threatens or blocks the account, with the way out (`Notice`). A notebook that can't start here
@@ -37,7 +39,8 @@ export function AccountNotice({ children }: { readonly children: ReactNode }) {
 
 /**
  * A deletion for inactivity or an ended session leads to "Anmelden", a notebook without its key
- * here to "Notizbuch entsperren", a key the account doesn't know or an older one to support.
+ * here to "Notizbuch entsperren", a key the account doesn't know, an older one or a change this
+ * build can't run to support.
  */
 function Notice({
   accountId,
@@ -113,11 +116,17 @@ function Notice({
                     text: "Deine neuen Einträge warten, bis der Server deinen Schlüssel wieder hat. Dieses Gerät schickt ihn gerade.",
                     action: <Link label="Erneut senden" onPress={republish} />,
                   }
-                : privateWindow
+                : held === "no-verdict"
                   ? {
-                      text: "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.",
+                      // Words approved by the legal thread on 25.12.2026.
+                      text: "Eine Änderung hält deine neuen Einträge auf diesem Gerät auf. Meist hilft ein Update der App. Sichere deine Einträge bis dahin als PDF.",
+                      action: <Link label="Hilfe holen" {...Links.press(stopped)} />,
                     }
-                  : undefined;
+                  : privateWindow
+                    ? {
+                        text: "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.",
+                      }
+                    : undefined;
 
   return <Banner notice={notice}>{children}</Banner>;
 }
