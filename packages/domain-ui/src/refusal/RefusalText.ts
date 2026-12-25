@@ -24,6 +24,8 @@ export const entryIsBack = "Der Eintrag dazu fehlte noch. Jetzt ist er da, versu
 // sentence.
 const sentences = {
   "Homework.NotFound": "Diese Hausaufgabe wurde auf einem anderen Gerät gelöscht.",
+  "Homework.TooManyPhotos":
+    "An dieser Hausaufgabe hängen schon vier Fotos. Vielleicht hast du auf einem anderen Gerät eins hinzugefügt.",
   "Grade.CourseNotChosen":
     "Dieser Kurs ist in diesem Halbjahr nicht in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
   "Grade.OffScale": "Diesen Wert gibt es in diesem Halbjahr nicht.",

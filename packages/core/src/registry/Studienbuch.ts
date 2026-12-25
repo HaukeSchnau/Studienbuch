@@ -33,7 +33,7 @@ import { WeekLabel } from "../school/WeekLabel.ts";
 
 export * as Studienbuch from "./Studienbuch.ts";
 
-export const version = 22;
+export const version = 23;
 
 export const tables = [
   School.Row,
@@ -66,6 +66,8 @@ export const mutators = [
   Homework.create,
   Homework.update,
   Homework.setDone,
+  Homework.addPhoto,
+  Homework.removePhoto,
   Homework.delete,
   Enrollment.set,
   NotebookProfile.set,
@@ -103,6 +105,8 @@ const refusalAreas = {
   [Homework.create.name]: "homework",
   [Homework.update.name]: "homework",
   [Homework.setDone.name]: "homework",
+  [Homework.addPhoto.name]: "homework",
+  [Homework.removePhoto.name]: "homework",
   [Homework.delete.name]: "homework",
   [NotebookProfile.set.name]: "homework",
   [NotebookProfile.update.name]: "homework",
