@@ -186,7 +186,7 @@ const signerLines = (absence: Stored, source: Lines): ReadonlyArray<SignerLine> 
 export const line = (absence: Stored, source: Lines): AbsenceLine => ({
   id: absence.id,
   days: absence.days,
-  reason: absence.reason,
+  reason: Absence.statedReason(absence),
   lessons: Absence.lessons(absence),
   courses: absence.courses
     .map(({ courseId }) => nameIn(absence.courses, source)(courseId))

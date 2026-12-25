@@ -34,7 +34,7 @@ import { HomeworkInput } from "./HomeworkInput.ts";
 import { HomeworkRoutes } from "./HomeworkRoutes.ts";
 import { HomeworkSheetState } from "./HomeworkSheetState.ts";
 import { HomeworkState } from "./HomeworkState.ts";
-import { useEntered } from "./useEntered.ts";
+import { useEntered } from "../../ui/useEntered.ts";
 
 /**
  * The add sheet, and with an id the same sheet to edit (D69). What the student writes stays in a draft

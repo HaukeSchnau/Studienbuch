@@ -139,30 +139,38 @@ const joins = (first: Timed, second: Timed) =>
   first.exam === second.exam;
 
 /**
- * The lessons in order of date and start, with the halves of a double period as one lesson: two
- * lessons of a course on a day that touch and agree on teachers, rooms, status, change and exam. A
- * block whose halves differ, as when only the second is cancelled, stays two lessons. The joined lesson
- * is the first half with the last half's end.
+ * The lessons in order of date and start, the halves of a double period together: two lessons of a
+ * course on a day that touch and agree on teachers, rooms, status, change and exam. A block whose
+ * halves differ, as when only the second is cancelled, stays two lessons.
  */
-export const blocks = <A extends Timed>(lessons: ReadonlyArray<A>): ReadonlyArray<A> => {
-  const joined: Array<A> = [];
-  const last = new Map<string, number>();
+export const joined = <A extends Timed>(
+  lessons: ReadonlyArray<A>,
+): ReadonlyArray<Arr.NonEmptyReadonlyArray<A>> => {
+  const groups: Array<Arr.NonEmptyArray<A>> = [];
+  const last = new Map<string, Arr.NonEmptyArray<A>>();
 
   for (const lesson of Arr.sort(lessons, byTime)) {
     const key = `${lesson.courseId} ${CivilTime.format(lesson.date)}`;
-    const index = last.get(key);
-    const before = index === undefined ? undefined : joined[index];
+    const before = last.get(key);
 
-    if (index !== undefined && before !== undefined && joins(before, lesson)) {
-      joined[index] = { ...before, end: lesson.end };
+    if (before !== undefined && joins(Arr.lastNonEmpty(before), lesson)) {
+      before.push(lesson);
     } else {
-      last.set(key, joined.length);
-      joined.push(lesson);
+      const group: Arr.NonEmptyArray<A> = [lesson];
+
+      last.set(key, group);
+      groups.push(group);
     }
   }
 
-  return joined;
+  return groups;
 };
+
+/** The {@link joined} lessons as one each: the first half with the last half's end. */
+export const blocks = <A extends Timed>(lessons: ReadonlyArray<A>): ReadonlyArray<A> =>
+  joined(lessons).map((halves) =>
+    halves.length === 1 ? halves[0] : { ...halves[0], end: Arr.lastNonEmpty(halves).end },
+  );
 
 /** A row of a day: a lesson, or a free period between two. */
 export type Row<A> = Data.TaggedEnum<{

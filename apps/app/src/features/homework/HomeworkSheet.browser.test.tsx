@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 
 import { render } from "../../infra/testing/render.tsx";
 import type { HomeworkInput } from "./HomeworkInput.ts";
-import { useEntered } from "./useEntered.ts";
+import { useEntered } from "../../ui/useEntered.ts";
 
 const stored = Atom.make<HomeworkInput.Draft>({ title: "Gedicht lernen" });
 

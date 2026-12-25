@@ -17,10 +17,10 @@ interface Slide {
 
 /**
  * A finger that slides across a row of `count` equal parts, such as `Segments`. `onReach` hears each
- * part it comes to, once. Spread `handlers` on the row and give it `ref` and `onLayout`; `width` is
+ * part it comes to, once, and the part it went down on. Spread `handlers` on the row and give it `ref` and `onLayout`; `width` is
  * the row's, `undefined` until its first layout.
  */
-export function useSlide(count: number, onReach: (index: number) => void) {
+export function useSlide(count: number, onReach: (index: number, from: number) => void) {
   const { layout, onLayout } = useLayout();
   const ref = useRef<ComponentRef<typeof View>>(null);
   const slide = useRef<Slide>(undefined);
@@ -51,13 +51,17 @@ export function useSlide(count: number, onReach: (index: number) => void) {
 
       if (current?.left === undefined || layout === undefined) return;
 
-      const part = Math.floor(((nativeEvent.pageX - current.left) / layout.width) * count);
-      const index = Math.max(0, Math.min(count - 1, part));
+      const { left, x } = current;
+
+      const partAt = (pageX: number) =>
+        Math.max(0, Math.min(count - 1, Math.floor(((pageX - left) / layout.width) * count)));
+
+      const index = partAt(nativeEvent.pageX);
 
       if (index === current.reached) return;
 
       current.reached = index;
-      onReach(index);
+      onReach(index, partAt(x));
     },
     // The list around it doesn't take the finger back halfway.
     onResponderTerminationRequest: () => false,

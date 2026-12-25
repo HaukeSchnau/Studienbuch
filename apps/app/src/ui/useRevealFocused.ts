@@ -14,10 +14,10 @@ import { revealed } from "./revealing.ts";
 /**
  * Keeps the field the keyboard types into in view, with what follows it, while its scroll view shrinks
  * above the keyboard or the text grows (`revealed`). What opens at the end while nothing is typed, such
- * as a calendar, comes into view too. Pass `scroll` to the scroll view and `content` to the view that
- * holds all of it.
+ * as a calendar, comes into view too, unless the content is `steady`. Pass `scroll` to the scroll view
+ * and `content` to the view that holds all of it.
  */
-export function useRevealFocused() {
+export function useRevealFocused(steady: boolean) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const content = useRef<ComponentRef<typeof View>>(null);
   const room = useRef(0);
@@ -84,7 +84,7 @@ export function useRevealFocused() {
         whole.current = height;
 
         if (isTyping()) reveal();
-        else if (!grew) settle();
+        else if (!grew || steady) settle();
         // The end is another one once the keyboard has gone. iOS wouldn't take back a scroll to this
         // one before it moved.
         else if (Keyboard.isVisible()) opened.current = true;
