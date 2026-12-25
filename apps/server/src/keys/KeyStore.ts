@@ -784,6 +784,25 @@ const verifyCurrent = Effect.fn("KeyStore.verifyCurrent")(function* (
   return newest.value;
 });
 
+/**
+ * Whether the wrapper links a passkey the account no longer has, in the caller's transaction, which
+ * holds the account, so a removal came first or waits and then drops the link (`dropRemoved`).
+ */
+const linksRemoved = Effect.fn("KeyStore.linksRemoved")(function* (
+  account: string,
+  { kind, credentialId }: Wrapper.Statement,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  if (kind !== Wrapper.kindByte.prf) return false;
+
+  const [passkey] = yield* sql`
+    select 1 from auth_passkey where "userId" = ${account} and "credentialID" = ${credentialId}
+  `;
+
+  return passkey === undefined;
+});
+
 /** Checks a new wrapper for the newest generation, which it locks, in the caller's transaction. */
 const verify = Effect.fn("KeyStore.verify")(function* (account: string, wrapper: Keys.Sealed) {
   const { statement } = wrapper;
@@ -797,8 +816,8 @@ const verify = Effect.fn("KeyStore.verify")(function* (account: string, wrapper:
     return yield* Keys.Invalid.make({ reason: "seal" });
   }
 
-  // Counted as `Keys.state` lists them, so a device that sees room for one more gets it.
   if (statement.kind === Wrapper.kindByte.prf) {
+    // Counted as `Keys.state` lists them, so a device that sees room for one more gets it.
     const count = (yield* listed(account)).filter(
       ({ statement: other }) =>
         other.kind === statement.kind &&
@@ -875,6 +894,10 @@ export const addWrapper = Effect.fn("KeyStore.addWrapper")(function* (
       // An older build's wrapper from an empty PRF output, whose seal the server opens: taken, and
       // not kept, so `listed` never hides one that `Keys.wrappersPerPasskey` doesn't count.
       if (yield* Wrapper.fromEmptyPrf(wrapper.statement)) return [];
+
+      // A device may still hold the output of a passkey another one removed. Taken and not kept too,
+      // as a refusal would stop the app one release back at every start.
+      if (yield* linksRemoved(account, wrapper.statement)) return [];
 
       return yield* store(account, session, wrapper, login, replacing);
     }),

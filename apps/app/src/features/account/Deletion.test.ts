@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { AccountDeletion } from "@stu/api/AccountDeletion";
+import { Busy } from "@stu/api/Busy";
 import { Ports } from "@stu/sync/client";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -703,6 +704,15 @@ describe("Deletion", () => {
                 ),
               ),
             ),
+            Effect.flip(
+              Deletion.deleteAccount(leave, report).pipe(
+                Effect.provide(
+                  server(new Set(), asked, {
+                    delete: () => Effect.fail(Busy.TryAgain.make()),
+                  }),
+                ),
+              ),
+            ),
           ],
           { concurrency: 1 },
         );
@@ -714,7 +724,7 @@ describe("Deletion", () => {
           left: yield* Ref.get(left),
           holder: yield* holder,
         }).toEqual({
-          reasons: ["not-fresh", "offline", "demo"],
+          reasons: ["not-fresh", "offline", "demo", "busy"],
           left: [],
           holder: Option.some("lena"),
         });

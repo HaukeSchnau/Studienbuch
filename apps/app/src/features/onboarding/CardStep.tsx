@@ -145,7 +145,7 @@ const risk: Record<Left, string> = {
   passkey:
     "Dann ist dein Passkey dein einziger Weg zurück. Verlierst du ihn oder das Konto, in dem er liegt, sind deine Einträge weg. Niemand kann sie zurückholen, auch Studienbuch nicht.",
   unknown:
-    "Dann kommst du nur mit diesem Gerät oder einem Passkey wieder an dein Notizbuch. Gehen beide verloren, sind deine Einträge weg. Niemand kann sie zurückholen, auch Studienbuch nicht.",
+    "Dann kommst du vielleicht nur noch mit diesem Gerät an dein Notizbuch. Geht es verloren oder kaputt, sind deine Einträge weg. Niemand kann sie zurückholen, auch Studienbuch nicht.",
 };
 
 function Decline({

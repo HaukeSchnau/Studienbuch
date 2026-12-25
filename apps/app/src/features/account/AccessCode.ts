@@ -17,13 +17,14 @@ class Client extends AtomRpc.Service<Client>()("AccessCode.Client", {
 export const redeem = Client.mutation("Access.redeem");
 
 /** Why a code didn't open the way, in words the screen shows. */
-export type Reason = "unavailable" | "rate-limited" | "offline";
+export type Reason = "unavailable" | "rate-limited" | "busy" | "offline";
 
 // After the old web's sentences (legacy-2026-10 apps/web/src/features/auth/messages.ts).
 export const sentence: Record<Reason, string> = {
   unavailable: "Dieser Zugangscode passt nicht. Er ist unbekannt, abgelaufen oder schon eingelöst.",
   "rate-limited":
     "Das waren zu viele Versuche hintereinander. Warte einen Moment und versuch es dann noch einmal.",
+  busy: "Unser Server hat gerade sehr viel zu tun. Dein Zugangscode gilt weiter. Versuch es gleich noch einmal.",
   offline: "Keine Verbindung zum Server. Für den Zugangscode brauchst du einmal Internet.",
 };
 
@@ -33,7 +34,9 @@ export const reasonOf = (error: { readonly _tag: string }): Reason =>
     ? "unavailable"
     : error._tag === "Access.RateLimited"
       ? "rate-limited"
-      : "offline";
+      : error._tag === "Busy.TryAgain"
+        ? "busy"
+        : "offline";
 
 /** What "Konto erstellen" says under its title: "Demoschule am Wiesengrund, Schülerzugang". */
 export const describe = (reservation: Pick<Access.Reservation, "schoolName" | "kind">) =>

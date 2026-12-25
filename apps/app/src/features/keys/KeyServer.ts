@@ -9,18 +9,20 @@ import * as Redacted from "effect/Redacted";
 import * as RpcClient from "effect/rpc/RpcClient";
 import * as Schema from "effect/Schema";
 
-import { Deadline } from "../../infra/api/Deadline.ts";
+import { ServerCall } from "../../infra/api/ServerCall.ts";
 
 // The `Keys` RPC group and `Demo.rootKey` as the signed-in account. Every call needs the server, so
 // each can fail with `Unreachable`. `layer` calls it over the RPC protocol; tests answer from memory.
 
 export * as KeyServer from "./KeyServer.ts";
 
-/** The server didn't answer: the device is offline, the server is down, or it didn't answer in time. */
+/** The call got no answer, and `why`: the device is offline, or the server is busy or failed. */
 export class Unreachable extends Schema.TaggedError<
   Unreachable,
   { readonly brand: unique symbol }
->()("KeyServer.Unreachable", {}) {}
+>()("KeyServer.Unreachable", {
+  why: ServerCall.Why.pipe(Schema.withConstructorDefault(Effect.succeed("offline" as const))),
+}) {}
 
 export class Service extends Context.Service<
   Service,
@@ -75,10 +77,12 @@ export class Service extends Context.Service<
   }
 >()("@stu/app/features/keys/KeyServer/Service") {}
 
-const unreachable = { RpcClientError: () => Effect.fail(Unreachable.make()) };
-
-/** No answer within `Deadline.answerWithin` counts as none, so no key step waits forever. */
-const inTime = Deadline.within(() => Unreachable.make());
+/**
+ * Every key call may go again: a repeat finds the same record, wrapper, card or renewal under the
+ * same id and changes nothing (`KeyStore`), and a fetch the server gave up on isn't counted.
+ * `resend` commits renewal by renewal, and one that went through before answers `applied`.
+ */
+const answered = ServerCall.patiently((why) => Unreachable.make({ why }));
 
 /** `Service` over the RPC protocol, which carries the session's token. */
 export const layer = Layer.effect(Service)(
@@ -86,38 +90,27 @@ export const layer = Layer.effect(Service)(
     const client = yield* RpcClient.make(Keys.Rpcs.merge(Demo.Rpcs));
 
     return Service.of({
-      state: client["Keys.state"]().pipe(Effect.catchTags({ ...unreachable }), inTime),
-      init: (record, wrapper) =>
-        client["Keys.init"]({ record, wrapper }).pipe(Effect.catchTags({ ...unreachable }), inTime),
+      state: client["Keys.state"]().pipe(answered),
+      init: (record, wrapper) => client["Keys.init"]({ record, wrapper }).pipe(answered),
       addWrapper: (wrapper, login) =>
         client["Keys.addWrapper"]({
           wrapper,
           login: Option.getOrUndefined(Option.map(login, Redacted.value)),
-        }).pipe(Effect.catchTags({ ...unreachable }), inTime),
+        }).pipe(answered),
       newCard: (wrapper, login) =>
-        client["Keys.newCard"]({ wrapper, login: Redacted.value(login) }).pipe(
-          Effect.catchTags({ ...unreachable }),
-          inTime,
-        ),
+        client["Keys.newCard"]({ wrapper, login: Redacted.value(login) }).pipe(answered),
       confirmCard: (login) =>
-        client["Keys.confirmCard"]({ login: Redacted.value(login) }).pipe(
-          Effect.catchTags({ ...unreachable }),
-          inTime,
-        ),
-      fetchSeals: (method) =>
-        client["Keys.fetchSeals"]({ method }).pipe(Effect.catchTags({ ...unreachable }), inTime),
-      rotate: (rotation) =>
-        client["Keys.rotateKept"]({ rotation }).pipe(Effect.catchTags({ ...unreachable }), inTime),
-      resend: (operations) =>
-        client["Keys.resend"]({ operations }).pipe(Effect.catchTags({ ...unreachable }), inTime),
+        client["Keys.confirmCard"]({ login: Redacted.value(login) }).pipe(answered),
+      fetchSeals: (method) => client["Keys.fetchSeals"]({ method }).pipe(answered),
+      rotate: (rotation) => client["Keys.rotateKept"]({ rotation }).pipe(answered),
+      resend: (operations) => client["Keys.resend"]({ operations }).pipe(answered),
       demoRootKey: client["Demo.rootKey"]().pipe(
         Effect.map(({ rootKey }) => Option.some(Redacted.make(rootKey))),
         Effect.catchTags({
-          ...unreachable,
           "Demo.NotDemo": () => Effect.succeedNone,
           "Demo.SignedOut": () => Effect.fail(Keys.SignedOut.make()),
         }),
-        inTime,
+        answered,
       ),
     });
   }),

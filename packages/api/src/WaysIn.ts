@@ -1,6 +1,7 @@
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
+import { Busy } from "./Busy.ts";
 import { Devices } from "./Devices.ts";
 import { Keys } from "./Keys.ts";
 
@@ -113,4 +114,4 @@ export const Rpcs = RpcGroup.make(
     success: Schema.NullOr(Keys.Kept),
     error: removalErrors,
   }),
-);
+).middleware(Busy.Answer);
