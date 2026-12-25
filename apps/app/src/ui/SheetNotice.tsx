@@ -1,3 +1,4 @@
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -9,7 +10,7 @@ export function SheetNotice({ title, text }: { readonly title: string; readonly 
 
   return (
     <View accessibilityLiveRegion="polite" style={styles.notice}>
-      <Text variant="dates">{title}</Text>
+      <Heading variant="dates">{title}</Heading>
       <Text variant="callout" weight="bold" style={{ color: color.inkSoft }}>
         {text}
       </Text>

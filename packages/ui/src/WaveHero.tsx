@@ -1,12 +1,14 @@
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { Heading } from "./Heading.tsx";
 import { Text } from "./Text.tsx";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
 import { Underline } from "./Underline.tsx";
 import { Veil } from "./Veil.tsx";
 import { useLastLine } from "./useLastLine.ts";
+import { useLayout } from "./useLayout.ts";
 
 export interface WaveHeroProps {
   readonly title: string;
@@ -45,6 +47,7 @@ export function WaveHero({
 }: WaveHeroProps) {
   const { color } = Theme.useTheme();
   const words = useLastLine();
+  const line = useLayout();
   const margin = { paddingHorizontal: wide ? Tokens.layout.wideMargin : Tokens.layout.margin };
 
   return (
@@ -61,23 +64,26 @@ export function WaveHero({
         ) : (
           <View style={[styles.heading, margin]}>
             {sky === undefined ? null : <Veil />}
-            <View {...words.container} style={styles.title}>
-              <Text
-                {...words.text}
-                variant="greeting"
-                accessibilityRole="header"
-                style={styles.onHero}
-              >
-                {title}
-              </Text>
-              {words.line === undefined ? null : (
-                <Underline
-                  line={{ ...words.line, height: words.line.height + drop }}
-                  color={color.heroUnderline}
-                  delay={240}
-                  duration={560}
-                />
-              )}
+            <View onLayout={line.onLayout} style={styles.title}>
+              <View {...words.container} style={styles.words}>
+                <Heading
+                  {...words.text}
+                  variant="greeting"
+                  room={line.layout?.width}
+                  accessibilityRole="header"
+                  style={styles.onHero}
+                >
+                  {title}
+                </Heading>
+                {words.line === undefined ? null : (
+                  <Underline
+                    line={{ ...words.line, height: words.line.height + drop }}
+                    color={color.heroUnderline}
+                    delay={240}
+                    duration={560}
+                  />
+                )}
+              </View>
             </View>
             {aside}
           </View>
@@ -111,7 +117,10 @@ const styles = StyleSheet.create({
     minHeight: Tokens.layout.minTarget + Tokens.space.sm,
     paddingBottom: Tokens.space.sm,
   },
-  title: { flexShrink: 1 },
+  // As wide as its line, so the greeting knows its room.
+  title: { flex: 1 },
+  // As wide as its words, for the line under them.
+  words: { alignSelf: "flex-start" },
   onHero: { color: "#FFFFFF" },
   content: {
     paddingHorizontal: Tokens.layout.margin,

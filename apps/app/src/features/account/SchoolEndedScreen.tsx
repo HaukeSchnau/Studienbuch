@@ -1,5 +1,6 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Button } from "@stu/ui/Button";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -32,9 +33,9 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
       <View style={styles.card}>
         {/* The step takes the focus, so a screen reader announces it. */}
         <View ref={focus} accessible accessibilityRole="header" aria-level={1} tabIndex={-1}>
-          <Text variant="title2" weight="bold">
+          <Heading variant="title2" weight="bold">
             Studienbuch ist an deiner Schule beendet.
-          </Text>
+          </Heading>
         </View>
         <Text variant="body" style={{ color: color.inkSoft }}>
           Dein Konto wurde gelöscht. Sichere jetzt deine Einträge. Mit „Weiter“ werden sie von

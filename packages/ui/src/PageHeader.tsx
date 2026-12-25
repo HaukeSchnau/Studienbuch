@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { Glide } from "./Glide.tsx";
+import { Heading } from "./Heading.tsx";
 import { LinePill, type LinePillProps, linePillWidth } from "./LinePill.tsx";
 import { Text } from "./Text.tsx";
 import { TextWidth } from "./TextWidth.ts";
@@ -90,14 +91,18 @@ export function PageHeader({
         ]}
       >
         {leading}
-        <View style={[above ? null : styles.text, dates?.wide === true ? styles.beside : null]}>
-          <Text
-            variant={dates === undefined ? "screen" : "dates"}
-            accessibilityRole="header"
-            style={dates === undefined ? null : datesType(title, dates)}
-          >
-            {title}
-          </Text>
+        <View
+          style={[above ? styles.wide : styles.text, dates?.wide === true ? styles.beside : null]}
+        >
+          {dates === undefined ? (
+            <Heading variant="screen" accessibilityRole="header">
+              {title}
+            </Heading>
+          ) : (
+            <Text variant="dates" accessibilityRole="header" style={datesType(title, dates)}>
+              {title}
+            </Text>
+          )}
           {subtitle === undefined ? null : (
             <View style={[styles.line, besideAction === undefined ? styles.wrap : null]}>
               <Text
@@ -183,6 +188,8 @@ const styles = StyleSheet.create({
   // At large text a word of the title needs the whole width, so the art stands above it.
   above: { flexDirection: "column", alignItems: "flex-start", gap: Tokens.space.sm },
   text: { flex: 1 },
+  // As wide as the line, which the title measures: as wide as its words, it would shrink them again.
+  wide: { alignSelf: "stretch" },
   beside: {
     flexDirection: "row",
     flexWrap: "wrap",

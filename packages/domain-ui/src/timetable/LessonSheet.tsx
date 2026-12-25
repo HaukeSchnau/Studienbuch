@@ -1,5 +1,6 @@
 import { Press } from "@stu/ui/Press";
 import { Button } from "@stu/ui/Button";
+import { Heading } from "@stu/ui/Heading";
 import { Icon } from "@stu/ui/Icon";
 import { Link, type LinkProps } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
@@ -52,9 +53,9 @@ export function LessonSheet({
     <View style={styles.sheet}>
       <View style={large ? styles.under : styles.besideHead}>
         <View style={styles.name}>
-          <Text variant="dates" accessibilityRole="header">
+          <Heading variant="dates" accessibilityRole="header">
             {lesson.subject}
-          </Text>
+          </Heading>
           <View style={styles.when}>
             {[lesson.day, lesson.hours].map((each) => (
               <Text key={each} variant="callout" weight="bold" style={{ color: color.inkSoft }}>
@@ -73,9 +74,9 @@ export function LessonSheet({
         </Press>
       </View>
       {lesson.off === undefined ? null : (
-        <Text variant="dates" style={{ color: color.danger }}>
+        <Heading variant="dates" style={{ color: color.danger }}>
           {lesson.off}
-        </Text>
+        </Heading>
       )}
       {lesson.note === undefined ? null : <ChangeNote text={lesson.note} style={styles.note} />}
       {lesson.phrase === undefined ? null : <Text variant="callout">{lesson.phrase}</Text>}

@@ -2,6 +2,7 @@ import { Drawing } from "@stu/ui/Drawing";
 import { Icon, type IconName } from "@stu/ui/Icon";
 import { Perch } from "@stu/ui/Perch";
 import { Press } from "@stu/ui/Press";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -45,9 +46,9 @@ export function DayList({ items, notice, note, stand, lastCourses, onOpen }: Day
           <View key={item.id} accessible style={[styles.row, stacked ? styles.stacked : null]}>
             <Drawing xml={DayArt.free} size={sticker} />
             <View style={stacked ? null : styles.text}>
-              <Text variant="title2" weight="black" style={{ color: color.inkSoft }}>
+              <Heading variant="title2" weight="black" style={{ color: color.inkSoft }}>
                 Freistunde
-              </Text>
+              </Heading>
               <Line text={timesOf(item.time)} color={color.inkSoft} />
             </View>
           </View>
@@ -58,9 +59,9 @@ export function DayList({ items, notice, note, stand, lastCourses, onOpen }: Day
       {notice === undefined ? null : (
         <View accessible style={styles.notice}>
           {notice.title === undefined ? null : (
-            <Text variant="title2" weight="black">
+            <Heading variant="title2" weight="black">
               {notice.title}
-            </Text>
+            </Heading>
           )}
           {notice.lines.map((line) => (
             <Line key={line} text={line} color={color.inkSoft} />
@@ -117,7 +118,7 @@ function Lesson({
         </Perch>
       </View>
       <View style={stacked ? null : styles.text}>
-        <Text
+        <Heading
           variant="title2"
           weight="black"
           style={[
@@ -126,7 +127,7 @@ function Lesson({
           ]}
         >
           {lesson.subject}
-        </Text>
+        </Heading>
         <Line
           text={remaining === undefined ? timesOf(lesson.time) : remaining.replace("Noch", "noch")}
           color={ink}

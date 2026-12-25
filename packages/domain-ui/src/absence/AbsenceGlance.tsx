@@ -2,9 +2,12 @@ import type { Absence, CivilTime } from "@stu/core";
 import { HeadingPress } from "@stu/ui/HeadingPress";
 import { Icon } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
+import { ScreenWidth } from "@stu/ui/ScreenWidth";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLayout } from "@stu/ui/useLayout";
 import { StyleSheet, View } from "react-native";
 
 import { type Board, NothingOpen } from "./AbsenceBoard.tsx";
@@ -54,6 +57,8 @@ export function AbsenceGlance({
   onSettle,
 }: AbsenceGlanceProps) {
   const { color } = Theme.useTheme();
+  const width = ScreenWidth.useScreenWidth() ?? Number.POSITIVE_INFINITY;
+  const { layout, onLayout } = useLayout();
   const { shown, release } = useStamped(board ?? nothing, visible, landed, first);
   const { exams, unsigned, done } = shown;
   // A paper that is done still lies there for a moment, and counts no more.
@@ -61,16 +66,21 @@ export function AbsenceGlance({
 
   return (
     <View>
-      <View style={styles.head}>
+      <View onLayout={onLayout} style={styles.head}>
         <HeadingPress
           label={open === 0 ? "Fehlzeiten" : `Fehlzeiten, ${String(open)} offen`}
           hint="Öffnet alle Fehlzeiten"
           onPress={onAll}
           style={styles.title}
         >
-          <Text variant="title1" weight="black" style={styles.name}>
+          <Heading
+            variant="title1"
+            weight="black"
+            room={(layout?.width ?? width - 2 * Tokens.layout.margin) - Tokens.layout.minTarget}
+            style={styles.name}
+          >
             Fehlzeiten
-          </Text>
+          </Heading>
           <Icon name="chevron" color={color.ink} size={24} />
           {open === 0 ? null : (
             <Text variant="callout" weight="heavy">

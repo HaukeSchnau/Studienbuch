@@ -3,6 +3,7 @@ import { StatusSticker } from "@stu/domain-ui/status/StatusSticker";
 import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
 import { Link } from "@stu/ui/Link";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -294,14 +295,14 @@ function Overview({
                   size={32}
                 />
                 <View style={styles.grow}>
-                  <Text
+                  <Heading
                     variant="title2"
                     style={{
                       color: securedBy === "card-or-passkey" ? color.accent : color.warning,
                     }}
                   >
                     {securedBy === "card-or-passkey" ? "Abgesichert" : "Nicht abgesichert"}
-                  </Text>
+                  </Heading>
                   <Text variant="subhead" style={{ color: color.inkSoft }}>
                     {securedText(risk)[securedBy]}
                   </Text>

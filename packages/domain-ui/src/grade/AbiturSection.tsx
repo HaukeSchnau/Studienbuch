@@ -2,6 +2,7 @@ import { Press } from "@stu/ui/Press";
 import { Abitur } from "@stu/core";
 import { Icon } from "@stu/ui/Icon";
 import { Link } from "@stu/ui/Link";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -104,9 +105,9 @@ export function AbiturSection({
 
   return (
     <View style={styles.section}>
-      <Text variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
+      <Heading variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
         Abitur
-      </Text>
+      </Heading>
       {Abitur.Projection.$match(projection, {
         Unmarked: ({ missing, exams }) => (
           <>

@@ -3,6 +3,7 @@ import { Drawing } from "@stu/ui/Drawing";
 import { notePaper } from "@stu/ui/Note";
 import { Press } from "@stu/ui/Press";
 import { StackingRow } from "@stu/ui/StackingRow";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -30,9 +31,9 @@ export function SettingsGroup({ title, children }: SettingsGroupProps) {
   return (
     <View>
       {title === undefined ? null : (
-        <Text variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
+        <Heading variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
           {title}
-        </Text>
+        </Heading>
       )}
       {children}
     </View>

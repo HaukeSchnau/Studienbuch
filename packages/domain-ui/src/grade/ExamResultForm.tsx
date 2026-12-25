@@ -1,3 +1,4 @@
+import { Heading } from "@stu/ui/Heading";
 import { Link } from "@stu/ui/Link";
 import { Shake } from "@stu/ui/Shake";
 import { Text } from "@stu/ui/Text";
@@ -47,9 +48,9 @@ export function ExamResultForm({
   return (
     <View style={styles.form}>
       <View ref={title} tabIndex={-1} style={styles.head}>
-        <Text variant="dates" accessibilityRole="header">
+        <Heading variant="dates" accessibilityRole="header">
           Prüfungsergebnis
-        </Text>
+        </Heading>
         <Text variant="subhead" weight="bold" style={{ color: color.inkSoft }}>
           {about}
         </Text>

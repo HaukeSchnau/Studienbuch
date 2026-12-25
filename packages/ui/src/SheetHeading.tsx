@@ -1,5 +1,6 @@
 import { StyleSheet, View } from "react-native";
 
+import { Heading } from "./Heading.tsx";
 import { Press } from "./Press.tsx";
 import { Text } from "./Text.tsx";
 import { Theme } from "./Theme.ts";
@@ -25,10 +26,10 @@ export function SheetHeading({ heading, about, leave }: SheetHeadingProps) {
   return (
     <View style={large ? styles.stacked : styles.row}>
       {/* It takes the first focus, which would otherwise be on the word that drops a kept draft. */}
-      <View ref={title} tabIndex={-1} style={styles.heading}>
-        <Text variant="dates" accessibilityRole="header">
+      <View ref={title} tabIndex={-1} style={[styles.heading, large ? styles.wide : styles.rest]}>
+        <Heading variant="dates" accessibilityRole="header">
           {heading}
-        </Text>
+        </Heading>
         {about === undefined ? null : (
           <Text variant="subhead" weight="bold" style={{ color: color.inkSoft }}>
             {about}
@@ -60,7 +61,10 @@ const styles = StyleSheet.create({
     minHeight: Tokens.layout.minTarget,
   },
   stacked: { alignItems: "flex-start" },
-  heading: { flexShrink: 1, borderRadius: Tokens.radius.cell },
+  // As wide as its line, so the heading knows its room.
+  heading: { borderRadius: Tokens.radius.cell },
+  rest: { flex: 1 },
+  wide: { alignSelf: "stretch" },
   leave: {
     minWidth: Tokens.layout.minTarget,
     minHeight: Tokens.layout.minTarget,

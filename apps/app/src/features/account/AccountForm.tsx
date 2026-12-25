@@ -2,10 +2,12 @@ import { Alert } from "@stu/ui/Alert";
 import { Arrive } from "@stu/ui/Arrive";
 import { Icon } from "@stu/ui/Icon";
 import { SuccessTick } from "@stu/ui/SuccessTick";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
+import { useLayout } from "@stu/ui/useLayout";
 import { useFocusWhenLost } from "@stu/ui/useFocusWhenLost";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
@@ -47,22 +49,29 @@ export function Done({
   readonly children: ReactNode;
 }) {
   const { color } = Theme.useTheme();
+  const line = useLayout();
   const focus = useFocusOnMount();
 
   return (
     <Arrive duration={480} style={styles.done}>
       <SuccessTick />
-      {/* The good news takes the focus, so a screen reader announces the step. */}
-      <View
-        ref={focus}
-        accessible
-        accessibilityRole="header"
-        accessibilityLabel={title}
-        tabIndex={-1}
-      >
-        <Text variant="title1" style={[styles.doneTitle, { color: color.accent }]}>
-          {title}
-        </Text>
+      <View onLayout={line.onLayout} style={styles.doneLine}>
+        {/* The good news takes the focus, so a screen reader announces the step. */}
+        <View
+          ref={focus}
+          accessible
+          accessibilityRole="header"
+          accessibilityLabel={title}
+          tabIndex={-1}
+        >
+          <Heading
+            variant="title1"
+            room={line.layout?.width}
+            style={[styles.doneTitle, { color: color.accent }]}
+          >
+            {title}
+          </Heading>
+        </View>
       </View>
       <Text style={[styles.lead, { color: color.inkSoft }]}>{children}</Text>
     </Arrive>
@@ -248,6 +257,7 @@ const styles = StyleSheet.create({
   // mt-4, text-base, centred
   lead: { marginTop: Tokens.space.lg, fontSize: 16, lineHeight: 24, textAlign: "center" },
   done: { alignItems: "center" },
+  doneLine: { alignSelf: "stretch", alignItems: "center" },
   // text-3xl
   doneTitle: {
     marginTop: Tokens.space.lg,
