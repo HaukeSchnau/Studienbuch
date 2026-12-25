@@ -36,7 +36,14 @@ export function UnlockScreen() {
 function Unlock({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
   const status = useAtomValue(KeysState.status(accountId));
-  const signInProblem = useAtomValue(KeysState.signInProblem);
+
+  // "no-match" is about the card that waits here: it signed in to this account or was made on this
+  // device, and may count once the notebook is open. So it is no card of another account.
+  const signInProblem = Option.filter(
+    useAtomValue(KeysState.signInProblem),
+    (reason) => reason !== "no-match",
+  );
+
   const [passkey, withPasskey] = useAtom(KeysState.withPasskey(accountId));
   const now = status.pipe(AsyncResult.value, Option.getOrUndefined);
   const current = now?._tag;
