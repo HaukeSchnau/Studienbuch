@@ -1819,7 +1819,7 @@ const INFO = {
   /* life */
   "l-out": { t: "Signed out", d: ["No account on this device. Before anyone signs in, the device finishes any sign-out an earlier run left half done, guided by a note in the keychain."], f: ["apps/app/src/infra/runtime/Forgetting.ts", "apps/app/src/features/account/AccountGates.tsx"] },
 
-  "l-code": { t: "Waiting for the code", d: ["A sign-up waiting for its email code. Address and reservation survive a reload or restart (keychain, or the tab's sessionStorage on the web); the password stays in memory, so after a restart the code screen asks for it again. An expired reservation drops the entry."], f: ["apps/app/src/features/account/Account.ts", "apps/app/src/infra/auth/PendingSignUp.ts"] },
+  "l-code": { t: "Waiting for the code", d: ["A sign-up waiting for its email code. Address and reservation survive a reload or restart (a phone's database of its own, or the tab's sessionStorage on the web); the password stays in memory, so after a restart the code screen asks for it again. An expired reservation drops the entry."], f: ["apps/app/src/features/account/Account.ts", "apps/app/src/infra/auth/PendingSignUp.ts", "apps/app/src/infra/auth/StepDatabase.ts"] },
 
   "l-open": { t: "Signed in, unlocked", k: "read", d: ["The normal state. Screens read local SQLite, writes land in the outbox and show at once, and the supervisor keeps one connection: a round of push and pull after each connect, after pokes, and every 2.5 to 5 minutes."], f: ["packages/sync/src/client/Supervisor.ts", "apps/app/src/features/keys/NotebookKeys.ts"] },
 

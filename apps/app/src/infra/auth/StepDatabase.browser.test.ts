@@ -112,13 +112,39 @@ it.effect("a sign-up an earlier build kept in the keychain moves out at the firs
   }),
 );
 
-it.effect("cancelling a sign-up also deletes what an earlier build kept", () =>
+it.effect("a sign-up started while the last one is cancelled is the one that stays", () =>
   Effect.gen(function* () {
-    const { store, entry, earlier, keep } = yield* phone("cancelled");
+    const { store } = yield* phone("hurried");
+    const { get, set, remove } = yield* store;
+
+    yield* set(lena);
+    yield* Effect.all([remove, set(tom)], { concurrency: "unbounded" });
+
+    assert.deepStrictEqual(yield* get, Option.some(tom));
+  }),
+);
+
+it.effect("cancelling deletes an earlier build's entry even when the database can't go", () =>
+  Effect.gen(function* () {
+    const { store, entry, earlier, keep, refuse } = yield* phone("cancelled");
 
     yield* keep(earlier, lena);
-    yield* Effect.flatMap(store, ({ remove }) => remove);
+    yield* refuse({ operation: "remove", name: "database." });
+    yield* Effect.flatMap(store, ({ remove }) => Effect.ignore(remove));
 
     assert.deepStrictEqual(yield* entry(earlier), Option.none());
+  }),
+);
+
+it.effect("a database left empty by a store that failed goes at the next start", () =>
+  Effect.gen(function* () {
+    const { store, entry, keep, databases, key } = yield* phone("empty");
+
+    yield* keep(key, "ab".repeat(32));
+
+    assert.deepStrictEqual(
+      [yield* Effect.flatMap(store, ({ get }) => get), yield* databases, yield* entry(key)],
+      [Option.none(), [], Option.none()],
+    );
   }),
 );

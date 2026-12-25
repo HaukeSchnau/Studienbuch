@@ -3,6 +3,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { Device } from "../device/Device.ts";
@@ -63,18 +64,33 @@ export const make = Effect.fn("StepDatabase.make")(function* (step: string) {
   const get = Effect.gen(function* () {
     const left = yield* keychain.get(earlier);
 
-    if (Option.isNone(left)) return (yield* holds(location)) ? yield* read : Option.none<string>();
+    if (Option.isSome(left)) {
+      // A move that fails leaves the entry to the next start, and this one still comes back to it.
+      yield* Effect.ignore(set(left.value));
 
-    // A move that fails leaves the entry to the next start, and this one still comes back to it.
-    yield* Effect.ignore(set(left.value));
+      return left;
+    }
 
-    return left;
+    if (!(yield* holds(location))) return Option.none<string>();
+
+    const text = yield* read;
+
+    // A `set` that failed halfway left it empty.
+    if (Option.isNone(text)) yield* removeDatabase(location);
+
+    return text;
   });
 
-  const remove = Effect.andThen(removeDatabase(location), keychain.remove(earlier));
+  // The entry first, so a database that can't be deleted now doesn't keep the address there.
+  const remove = Effect.andThen(keychain.remove(earlier), removeDatabase(location));
+
+  // One call at a time: a cancelled sign-up may still be going when the next one is kept, and an
+  // open database can't be deleted.
+  const turns = yield* Semaphore.make(1);
 
   const answered = <A, E>(call: Effect.Effect<A, E, Keychain.Store>) =>
     call.pipe(
+      Semaphore.withPermit(turns),
       Effect.provideService(Keychain.Store, keychain),
       Effect.mapError((cause) => PendingSignUp.Unavailable.make({ cause })),
     );
