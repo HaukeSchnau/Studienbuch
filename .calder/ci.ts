@@ -587,7 +587,7 @@ const stack = {
  * The stack as previews deploy and as their stages go. A preview runs its pull request's own code, so its
  * token opens srv-2's grant for previews and nothing of beta's (fleet `hosts/srv-2/services.nix`).
  */
-const previewStack = { ...stack, secrets: { FLEET_TOKEN_FILE: "preview-placement-token" } };
+const previewStack = { ...stack, secrets: { FLEET_TOKEN_FILE: "placement-token" } };
 
 const artifacts = { CALDER_BUNDLE: bundle, CALDER_BUN: bun };
 const readiness = (outputs: { readonly readiness: string }) => outputs.readiness;
