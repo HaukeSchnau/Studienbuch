@@ -9,9 +9,9 @@ Confidence: established
 Only two things delete the account: holding „Zum Löschen halten“ until it is full, or pressing it and
 answering „Konto endgültig löschen?“ with „Endgültig löschen“. A press is anything shorter, by a
 finger, a key, a screen reader, a switch or the voice. Whatever interrupts the hold, such as sliding
-off, another finger, an alert, another app or a lost connection, deletes nothing. With a screen reader
-on, a phone only ever asks. In the browser the question, like every one before
-a step that destroys something, takes that answer only after half a second, so the second click of a
+off, another finger, an alert, the print sheet, another app or a lost connection, deletes nothing.
+With a screen reader on, a phone only ever asks. In the browser the question, like every one before a
+step that destroys something, takes that answer only after half a second, so the second click of a
 double one deletes nothing either.
 
 ## Example
