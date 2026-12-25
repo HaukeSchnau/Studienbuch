@@ -8,7 +8,6 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 
 import { EngineScope } from "./EngineScope.ts";
 import { Kept } from "./Kept.ts";
@@ -93,49 +92,145 @@ it.effect("a write the database is slow to take outlives the form", () =>
   }).pipe(Effect.scoped),
 );
 
-it.effect("says when the device can't keep what was typed, until it can again", () =>
+/** A memory store that asks `gate` before each write, and answers with its failure. */
+const gated = (gate: (value: string) => Effect.Effect<void, KeyValueStore.KeyValueStoreError>) =>
+  Layer.effect(
+    KeyValueStore.KeyValueStore,
+    Effect.map(KeyValueStore.KeyValueStore, (store) =>
+      KeyValueStore.make({
+        ...store,
+        set: (key, value) => gate(String(value)).pipe(Effect.andThen(store.set(key, value))),
+      }),
+    ),
+  ).pipe(Layer.provide(KeyValueStore.layerMemory));
+
+const full = Effect.fail(
+  new KeyValueStore.KeyValueStoreError({ message: "full", method: "set", key: "draft" }),
+);
+
+/** `Kept.atom`s on one store, a registry that reads them, and what the store holds. */
+const drafts = Effect.fnUntraced(function* (
+  store: Layer.Layer<KeyValueStore.KeyValueStore>,
+  keys: ReadonlyArray<string>,
+) {
+  const registry = AtomRegistry.make();
+  yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+  const runtime = store.pipe(Layer.merge(engine), Atom.runtime);
+  const atoms = keys.map((key) => Kept.atom({ runtime, key, schema: Draft, empty: {} }));
+
+  for (const each of atoms) {
+    registry.mount(each);
+    registry.mount(each.unkept);
+    yield* AtomRegistry.getResult(registry, each);
+  }
+
+  const held = (key: string) =>
+    AtomRegistry.getResult(
+      registry,
+      runtime.atom(Effect.flatMap(KeyValueStore.KeyValueStore, (each) => each.get(key))),
+    );
+
+  return { registry, atoms, held };
+});
+
+const waitFor = (check: () => void) => Effect.promise(() => vi.waitFor(check));
+
+it.effect("says of the draft the device can't keep, and of no other, until it can again", () =>
   Effect.gen(function* () {
-    const registry = AtomRegistry.make();
-    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    let fails = true;
 
-    let full = true;
+    const { registry, atoms } = yield* drafts(
+      gated((value) => (fails && value.includes("lang") ? full : Effect.void)),
+      ["long", "short"],
+    );
 
-    const store = Layer.effect(
-      KeyValueStore.KeyValueStore,
-      Effect.map(KeyValueStore.KeyValueStore, (each) =>
-        KeyValueStore.make({
-          ...each,
-          set: (key, value) =>
-            full
-              ? Effect.fail(
-                  new KeyValueStore.KeyValueStoreError({ message: "full", method: "set", key }),
-                )
-              : each.set(key, value),
-        }),
+    const [long, short] = atoms;
+
+    if (long === undefined || short === undefined) return assert.fail("Two drafts");
+
+    registry.set(long, { title: "lang" });
+    yield* waitFor(() =>
+      assert.deepStrictEqual(registry.get(long.unkept), Option.some("SqlError")),
+    );
+    registry.set(short, { title: "kurz" });
+    yield* waitFor(() => assert.isFalse(AsyncResult.isWaiting(registry.get(short))));
+
+    assert.deepStrictEqual(registry.get(short.unkept), Option.none());
+    assert.deepStrictEqual(registry.get(long.unkept), Option.some("SqlError"));
+    assert.deepStrictEqual(AsyncResult.getOrThrow(registry.get(long)), { title: "lang" });
+
+    fails = false;
+    registry.set(long, { title: "lang genug" });
+    yield* waitFor(() => assert.deepStrictEqual(registry.get(long.unkept), Option.none()));
+  }).pipe(Effect.scoped),
+);
+
+// The store answers the first write last, as one that takes several at once may.
+it.effect.each([
+  { what: "typed on", next: { title: "Zweiter" }, left: Option.some("Zweiter") },
+  { what: "dropped", next: {}, left: Option.none() },
+])("a slow first write never replaces the draft $what after it", ({ next, left }) =>
+  Effect.gen(function* () {
+    const reached = yield* Deferred.make<void>();
+    const open = yield* Deferred.make<void>();
+
+    const { registry, atoms, held } = yield* drafts(
+      gated((value) =>
+        value.includes("Erster")
+          ? Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(open))
+          : Effect.void,
       ),
-    ).pipe(Layer.provide(KeyValueStore.layerMemory));
+      ["draft"],
+    );
 
-    const runtime = store.pipe(Layer.merge(engine), Atom.runtime);
-    const draft = Kept.atom({ runtime, key: "draft", schema: Draft, empty: {} });
-    const title = { title: "Aufsatz" };
+    const [draft] = atoms;
 
-    const reasons = (kept: Option.Option<string>) =>
-      AtomRegistry.toStream(registry, Kept.unkept).pipe(
-        Stream.filter((now) => Option.isSome(now) === Option.isSome(kept)),
-        Stream.runHead,
+    if (draft === undefined) return assert.fail("A draft");
+
+    registry.set(draft, { title: "Erster" });
+    yield* Deferred.await(reached);
+    registry.set(draft, next);
+    yield* Deferred.succeed(open, undefined);
+
+    for (let turn = 0; turn < 20; turn++) yield* Effect.yieldNow;
+
+    const stored = Option.fromUndefinedOr(yield* held("draft"));
+
+    assert.deepStrictEqual(
+      Option.map(stored, (text) => text.includes("Zweiter")),
+      Option.map(left, () => true),
+    );
+  }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a write from outside the form lands without one, and fails when the device is full",
+  () =>
+    Effect.gen(function* () {
+      const registry = AtomRegistry.make();
+      yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+      const store = gated((value) => (value.includes("lang") ? full : Effect.void));
+      const services = yield* Layer.build(store);
+      const runtime = services.pipe(Layer.succeedContext, Layer.merge(engine), Atom.runtime);
+      const draft = Kept.atom({ runtime, key: "draft", schema: Draft, empty: {} });
+
+      const held = Effect.flatMap(KeyValueStore.KeyValueStore, (each) => each.get("draft")).pipe(
+        Effect.map((text) => text?.includes("kurz")),
+        Effect.provide(services),
       );
 
-    registry.mount(draft);
-    yield* AtomRegistry.getResult(registry, draft);
-    registry.set(draft, title);
+      const put = (value: typeof Draft.Type) =>
+        draft.put(registry, value).pipe(Effect.provide(services));
 
-    assert.deepStrictEqual(yield* reasons(Option.some("")), Option.some(Option.some("SqlError")));
-    assert.deepStrictEqual(AsyncResult.getOrThrow(registry.get(draft)), title);
+      yield* put({ title: "kurz" });
+      assert.isTrue(yield* held);
 
-    full = false;
-    registry.set(draft, { title: "Aufsatz 2" });
-    yield* reasons(Option.none());
-  }).pipe(Effect.scoped),
+      assert.strictEqual((yield* Effect.flip(put({ title: "lang" })))._tag, "KeyValueStoreError");
+      assert.isTrue(yield* held);
+
+      yield* put({});
+      assert.isUndefined(yield* held);
+    }).pipe(Effect.scoped),
 );
 
 const typedIn = { title: "Aufsatz" };

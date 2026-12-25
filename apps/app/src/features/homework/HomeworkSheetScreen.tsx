@@ -14,7 +14,6 @@ import * as Schema from "effect/Schema";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
-import { Kept } from "../../infra/runtime/Kept.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { DraftBase } from "../../ui/DraftBase.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
@@ -60,7 +59,7 @@ function AccountSheet({
   const [draft, setDraft] = useAtom(HomeworkState.draft({ accountId, key }));
   const [saved, reset] = useAtom(HomeworkState.save(accountId));
   // The form still shows what was typed, but closing it would lose it.
-  const unkept = useAtomValue(Kept.unkept);
+  const unkept = useAtomValue(HomeworkState.draft({ accountId, key }).unkept);
   const running = useRunning(HomeworkState.save(accountId));
   const save = useAtomSet(HomeworkState.save(accountId), { mode: "promiseExit" });
   const discard = useAtomSet(HomeworkState.discard(accountId), { mode: "promise" });

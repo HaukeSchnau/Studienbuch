@@ -291,14 +291,9 @@ export class Unsaved extends Schema.TaggedError<Unsaved, { readonly brand: uniqu
 
 const unsaved = (refused: { readonly _tag: string }) => Unsaved.make({ reason: refused._tag });
 
-// From the store itself, not through the draft atom, which writes through an atom of its own that
-// the sheet closing right after would interrupt (as homework's sheet does).
+// The absence is saved by then, as homework's sheet explains.
 const dropDraft = (accountId: string, termId: string, registry: AtomRegistry.AtomRegistry) =>
-  Effect.sync(() => registry.set(draft({ accountId, termId }), {})).pipe(
-    Effect.andThen(KeyValueStore.KeyValueStore),
-    Effect.flatMap((store) => store.remove(AbsenceInput.draftKey(termId))),
-    Effect.ignore,
-  );
+  Effect.ignore(draft({ accountId, termId }).put(registry, {}));
 
 /**
  * Notes the absence on this device at once; the engine sends it later. The draft goes only if

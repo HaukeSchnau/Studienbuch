@@ -10,7 +10,6 @@ import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 
-import { Kept } from "../../infra/runtime/Kept.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { DraftBase } from "../../ui/DraftBase.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
@@ -62,7 +61,7 @@ function AccountSheet({
   const [draft, setDraft] = useAtom(GradesState.draft({ accountId, key }));
   const [saved, reset] = useAtom(GradesState.save(accountId));
   // The form still shows what was typed, but closing it would lose it.
-  const unkept = useAtomValue(Kept.unkept);
+  const unkept = useAtomValue(GradesState.draft({ accountId, key }).unkept);
   const running = useRunning(GradesState.save(accountId));
   const save = useAtomSet(GradesState.save(accountId), { mode: "promiseExit" });
   const discard = useAtomSet(GradesState.discard(accountId), { mode: "promise" });

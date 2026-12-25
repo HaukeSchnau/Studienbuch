@@ -439,14 +439,9 @@ export const discard = Atom.family((accountId: string) =>
   ),
 );
 
-// From the store itself, not through the draft atom, which writes through an atom of its own that
-// the sheet closing right after would interrupt (as homework's sheet does).
+// The grade is saved by then, as homework's sheet explains.
 const dropDraft = (accountId: string, key: string, registry: AtomRegistry.AtomRegistry) =>
-  Effect.sync(() => registry.set(draft({ accountId, key }), {})).pipe(
-    Effect.andThen(KeyValueStore.KeyValueStore),
-    Effect.flatMap((store) => store.remove(draftKey(key))),
-    Effect.ignore,
-  );
+  Effect.ignore(draft({ accountId, key }).put(registry, {}));
 
 /** Deletes a grade on this device at once, and its edit's draft; the engine sends it later. */
 export const remove = Atom.family((accountId: string) =>

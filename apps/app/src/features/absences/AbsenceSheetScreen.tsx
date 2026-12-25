@@ -12,7 +12,6 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 
-import { Kept } from "../../infra/runtime/Kept.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
 import { Sheet } from "../../ui/Sheet.tsx";
@@ -148,7 +147,7 @@ function TermForm({
   const [draft, setDraft] = useAtom(AbsencesState.draft({ accountId, termId: term.id }));
   const saved = useAtomValue(AbsencesState.save(accountId));
   // The form still shows what was typed, but closing it would lose it.
-  const unkept = useAtomValue(Kept.unkept);
+  const unkept = useAtomValue(AbsencesState.draft({ accountId, termId: term.id }).unkept);
   const save = useAtomSet(AbsencesState.save(accountId), { mode: "promiseExit" });
   const running = useRunning(AbsencesState.save(accountId));
   const discard = useAtomSet(AbsencesState.discard(accountId), { mode: "promise" });
