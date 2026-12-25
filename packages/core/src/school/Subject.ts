@@ -92,9 +92,28 @@ const shortestFirst = Order.combine(
   Order.String,
 );
 
-/** The one name for subjects that share their {@link letters}: the shortest, without its number. */
-export const sharedName = (rows: ReadonlyArray<Pick<Row, "name">>): string =>
-  Arr.sort(
+/** The words all names begin with, such as "Seminarfach" of "Seminarfach Klima" and "Seminarfach Film". */
+const sharedWords = (names: ReadonlyArray<string>) => {
+  const [first = [], ...others] = names.map((name) => name.split(" "));
+  const differs = first.findIndex((word, at) => others.some((other) => other[at] !== word));
+
+  return first.slice(0, differs < 0 ? first.length : differs).join(" ");
+};
+
+/**
+ * The one name for subjects that share their {@link letters}, without its number: the shortest that
+ * begins them all, else the words they share, else the letters. A name only one of them has would hide
+ * the others from their students.
+ */
+export const sharedName = (rows: ReadonlyArray<Pick<Row, "name" | "shortName">>): string => {
+  const names = Arr.sort(
     rows.map(({ name }) => withoutNumber(name) || name),
     shortestFirst,
-  )[0] ?? "";
+  );
+
+  const [shortest = ""] = names;
+
+  if (names.every((name) => name.startsWith(shortest))) return shortest;
+
+  return sharedWords(names) || (rows[0] === undefined ? "" : letters(rows[0]).toUpperCase());
+};

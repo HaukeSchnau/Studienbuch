@@ -23,6 +23,8 @@ export interface ButtonProps {
   readonly busy?: boolean;
   /** Greyed out and not pressable, as "Speichern" until a form is valid. */
   readonly disabled?: boolean;
+  /** What a screen reader says after the label, such as what a disabled button waits for. */
+  readonly note?: string | undefined;
   /** As wide as its container. */
   readonly block?: boolean;
   /** A shorter pill, for an action inside a card or panel. Its touch target stays 48 points. */
@@ -39,6 +41,7 @@ export function Button({
   icon,
   busy = false,
   disabled = false,
+  note,
   block = false,
   small = false,
   large = false,
@@ -102,7 +105,7 @@ export function Button({
       accessibilityRole="button"
       // Said outright, because TalkBack reads nothing but "busy" for a busy button named by its text,
       // and VoiceOver would add the spinner to the name.
-      accessibilityLabel={label}
+      accessibilityLabel={note === undefined ? label : `${label}, ${note}`}
       aria-busy={busy}
       disabled={busy || disabled}
       hitSlop={

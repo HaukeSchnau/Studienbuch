@@ -24,7 +24,7 @@ const useEnd = () => {
 };
 
 /**
- * "Profil & Kurse bearbeiten", as legacy's settings sheet had it: the first start's two steps over
+ * "Profil und Kurse", as legacy's settings sheet had it: the first start's two steps over
  * the whole screen, starting from what the notebook holds, then back to where it began (`useEnd`). "Fertig" writes on
  * this device first, so an edit made offline shows at once and waits in the outbox. A device that
  * can't read the name, as a locked one, has nothing to edit and goes back to Profil.

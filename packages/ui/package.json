@@ -102,6 +102,10 @@
     "./StruckText": "./src/StruckText.tsx",
     "./SubjectBlob": "./src/SubjectBlob.tsx",
     "./SuccessTick": "./src/SuccessTick.tsx",
+    "./Swell": {
+      "react-native": "./src/Swell.tsx",
+      "default": "./src/Swell.web.tsx"
+    },
     "./SwipeRow": {
       "react-native": "./src/SwipeRow.tsx",
       "default": "./src/SwipeRow.web.tsx"

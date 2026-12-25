@@ -10,6 +10,7 @@ import {
   SchoolClass,
   Studienbuch,
   Subject,
+  Teacher,
   Term,
 } from "@stu/core";
 import { Sync } from "@stu/sync";
@@ -52,6 +53,7 @@ const decode = {
   offering: DeviceSchema.decodeView(CourseOffering.Row),
   course: DeviceSchema.decodeView(Course.Row),
   subject: DeviceSchema.decodeView(Subject.Row),
+  teacher: DeviceSchema.decodeView(Teacher.Row),
   enrollment: DeviceSchema.decodeView(Enrollment.Row),
   history: DeviceSchema.decodeView(CourseHistory.Row),
   examSubjects: DeviceSchema.decodeView(ExamSubjects.Row),
@@ -136,6 +138,11 @@ const read = Effect.gen(function* () {
           (row) => [row.id, fields(row)],
         ),
       ),
+      teachers: new Map(
+        inSchool(yield* Effect.flatMap(db.select().from(Device.Teacher), decode.teacher)).map(
+          (row) => [row.id, fields(row)],
+        ),
+      ),
       enrollments: (yield* Effect.flatMap(
         db.select().from(Device.Enrollment),
         decode.enrollment,
@@ -164,6 +171,7 @@ export const query = SyncQuery.read({
     CourseOffering.Row,
     Course.Row,
     Subject.Row,
+    Teacher.Row,
     Enrollment.Row,
     CourseHistory.Row,
     ExamSubjects.Row,

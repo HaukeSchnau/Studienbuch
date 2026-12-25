@@ -21,9 +21,10 @@ export interface LinkProps extends Omit<PressableProps, "children" | "style"> {
   readonly label: string;
   /**
    * "action" in the link blue leads somewhere; "danger" in red removes something, as "Abmelden";
-   * "sky" is white and underlined on the green, where only text of 19 points bold is readable.
+   * "sky" is white and underlined on the green, where only text of 19 points bold is readable;
+   * "paper" is soft ink, underlined, on a sheet, whose shade in the dark leaves the blue too weak.
    */
-  readonly tone?: "action" | "danger" | "sky";
+  readonly tone?: "action" | "danger" | "sky" | "paper";
   /** A glyph before the label. */
   readonly icon?: IconName;
   /** While its action runs, such as sending a code again. */
@@ -51,7 +52,13 @@ export function Link({
 }: LinkProps) {
   const { color } = Theme.useTheme();
   const ref = useFocusPastDisabled(busy || disabled === true, beside);
-  const foreground = { action: color.action, danger: color.danger, sky: "#FFFFFF" }[tone];
+
+  const foreground = {
+    action: color.action,
+    danger: color.danger,
+    sky: "#FFFFFF",
+    paper: color.paperSoft,
+  }[tone];
 
   return (
     <Press
@@ -74,7 +81,10 @@ export function Link({
       <Text
         variant={tone === "sky" ? "sky" : variant}
         weight={tone === "sky" ? undefined : "bold"}
-        style={[tone === "sky" ? styles.underlined : null, { color: foreground }]}
+        style={[
+          tone === "sky" || tone === "paper" ? styles.underlined : null,
+          { color: foreground },
+        ]}
       >
         {label}
       </Text>

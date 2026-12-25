@@ -33,6 +33,8 @@ const light = {
   onAction: "#FFFFFF",
   // Legacy accentDesaturated: pale blue panels behind ink.
   actionTint: "#EBF1F9",
+  // What unfolds from a sticker on a card, joined to it: white cards stand on it.
+  unfolded: "#E0EBFB",
   danger: "#A42B33",
   dangerTint: "#F6E1E3",
   warning: "#8D5703",
@@ -51,6 +53,9 @@ const light = {
   paperInk: "#203755",
   paperSoft: "#56667C",
   paperAccent: "#097D00",
+  // What unfolds from a sticker on the sheet, as `unfolded` does on a card.
+  paperFold: "#E0EBFB",
+  paperWarning: "#8D5703",
   // The Halbjahr's squares: a school day, one missed and excused, and one someone still has to sign.
   // A missed exam has the mark, with white on it.
   examMark: "#C4303A",
@@ -126,6 +131,7 @@ const dark = {
   action: "#77ADF5",
   onAction: "#0B1B33",
   actionTint: "#132238",
+  unfolded: "#22324A",
   danger: "#F2979B",
   dangerTint: "#3D1D20",
   warning: "#E2A94F",
@@ -140,6 +146,8 @@ const dark = {
   paperInk: "#203755",
   paperSoft: "#4F5E73",
   paperAccent: "#076B00",
+  paperFold: "#C9D9EF",
+  paperWarning: "#7D4C02",
   examMark: "#C4303A",
   schoolDay: "#26392E",
   dayMissed: "#5B9AED",

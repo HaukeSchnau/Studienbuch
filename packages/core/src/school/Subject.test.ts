@@ -33,10 +33,12 @@ describe("Subject.sharedName", () => {
     { rows: ["Mathematik"], shown: "Mathematik" },
     { rows: ["Mathematik 23", "Mathematik 1"], shown: "Mathematik" },
     { rows: ["Mathematik erhöht", "Mathematik"], shown: "Mathematik" },
-    { rows: ["Kunst", "Musik"], shown: "Kunst" },
+    { rows: ["Mathematik", "Mathe"], shown: "Mathe" },
+    { rows: ["Seminarfach Klima", "Seminarfach Film"], shown: "Seminarfach" },
+    { rows: ["Theater", "Informatik"], shown: "WPK" },
     { rows: ["2"], shown: "2" },
   ])("$rows is shown as $shown, in any order", ({ rows, shown }) => {
-    const subjects = rows.map((name) => ({ name }));
+    const subjects = rows.map((name, index) => ({ name, shortName: `wpk${String(index + 1)}` }));
 
     assert.deepStrictEqual(
       [Subject.sharedName(subjects), Subject.sharedName([...subjects].reverse())],

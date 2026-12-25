@@ -87,6 +87,13 @@ const pairs = (palette: Tokens.Palette, scheme: Tokens.Scheme) =>
     ["paperInk on paper", palette.paperInk, palette.paper, body],
     ["paperSoft on paper", palette.paperSoft, palette.paper, body],
     ["paperAccent on paper", palette.paperAccent, palette.paper, body],
+    ["paperInk on paperFold", palette.paperInk, palette.paperFold, body],
+    ["paperSoft on paperFold", palette.paperSoft, palette.paperFold, body],
+    ["paperWarning on paper", palette.paperWarning, palette.paper, body],
+    ["paperWarning on paperFold", palette.paperWarning, palette.paperFold, body],
+    ["ink on unfolded", palette.ink, palette.unfolded, body],
+    ["inkSoft on unfolded", palette.inkSoft, palette.unfolded, body],
+    ["action on unfolded", palette.action, palette.unfolded, body],
     ["white on examMark", white, palette.examMark, body],
     // "Geklärt" on a missed exam's sheet.
     ["white on paperAccent", white, palette.paperAccent, body],

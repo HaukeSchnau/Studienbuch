@@ -15,7 +15,6 @@ import { useCanGoBack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import {
   type ComponentRef,
-  createContext,
   type ReactNode,
   type RefObject,
   useContext,
@@ -38,6 +37,7 @@ import appIcon from "../../assets/icon.png";
 import { useInPlaceOfTabs } from "./InPlaceOfTabs.tsx";
 import { KeyboardRoom, useFieldInView, useRoomHeight } from "./KeyboardRoom.tsx";
 import { Links } from "./Links.ts";
+import { Scroll } from "./scroll-around.ts";
 import { Walk } from "./Walk.ts";
 
 export interface SceneProps {
@@ -208,8 +208,6 @@ export function useProblemInView(scroll: RefObject<ComponentRef<typeof ScrollVie
     },
   };
 }
-
-const Scroll = createContext<RefObject<ComponentRef<typeof ScrollView> | null>>({ current: null });
 
 /**
  * What a choice opens at the end of a step. The step scrolls on to it: on a short phone it opens behind
