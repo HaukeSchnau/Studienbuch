@@ -5,14 +5,15 @@ import { Postgres18 } from "@stu/sync/testing";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as TestClock from "effect/testing/TestClock";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { Jobs } from "../infra/jobs/Jobs.ts";
+import { JobsTesting } from "../infra/jobs/JobsTesting.ts";
 import { Access } from "../school/Access.ts";
 import { SchoolTesting } from "../school/SchoolTesting.ts";
 import { Schools } from "../school/Schools.ts";
@@ -391,21 +392,9 @@ describe.skipIf(Postgres18.socket === null)("The retention job", () => {
             ),
           );
 
-          /** The generations kept once the slot of `hour` ran, a second at a time (`idle`). */
+          /** The generations kept once the slot of `hour` ran. */
           const keptAfter = Effect.fnUntraced(function* (hour: number) {
-            yield* DatabaseTesting.idle;
-            yield* TestClock.setTime(hour * 3_600_000 - 1000);
-
-            yield* Effect.andThen(
-              Effect.andThen(TestClock.adjust("1 second"), DatabaseTesting.idle),
-              sql<{ readonly ran: Date }>`
-              select last_run_at as ran from job_run where name = 'retention'
-            `,
-            ).pipe(
-              Effect.repeat({
-                until: ([row]) => row !== undefined && row.ran.getTime() >= hour * 3_600_000,
-              }),
-            );
+            yield* JobsTesting.run(Duration.hours(hour), Duration.hours(hour + 1));
 
             const rows = yield* sql<{ readonly generation: number }>`
             select generation from key_operation order by generation
@@ -417,7 +406,17 @@ describe.skipIf(Postgres18.socket === null)("The retention job", () => {
           expect({
             kept: [yield* keptAfter(1), yield* keptAfter(2)],
             awaited: yield* sql`select awaited_epochs as epochs from key_resent`,
-          }).toEqual({ kept: [[2, 3], [3]], awaited: [{ epochs: { below: 2, unopened: 2 } }] });
+            recorded: yield* sql`select name, last_run_at as at from job_run`,
+          }).toEqual({
+            kept: [[2, 3], [3]],
+            awaited: [{ epochs: { below: 2, unopened: 2 } }],
+            recorded: [
+              {
+                name: "retention",
+                at: DateTime.toDateUtc(DateTime.makeUnsafe("1970-01-01T02:00:00Z")),
+              },
+            ],
+          });
         }),
     );
   });
