@@ -159,7 +159,7 @@ function Step({
 
   if (!AsyncResult.isSuccess(shown)) {
     return (
-      <HeroScreen title="Gerät entfernen" back="/notizbuch-schluessel">
+      <HeroScreen title="Gerät entfernen" back="/notizbuch-schluessel" field>
         {AsyncResult.isFailure(shown) ? (
           <Card padded>
             <KeyProblem
@@ -189,6 +189,7 @@ function Step({
         title="Gerät entfernen"
         subtitle="Diese Anmeldung ist beendet"
         back="/notizbuch-schluessel"
+        field
       >
         <Card padded>
           <Text variant="subhead">
@@ -336,6 +337,7 @@ function Step({
       title={`${lost.title} entfernen`}
       subtitle="Prüf, was weiter funktioniert"
       back="/notizbuch-schluessel"
+      field
     >
       <Card padded>
         <WayRow row={lost} struck />

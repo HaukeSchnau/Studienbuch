@@ -14,7 +14,10 @@ export const Provider = Room.Provider;
 export const useHeight = () => useContext(Room);
 
 interface Taken {
-  /** The top inset. Sheets still keep off it, on iOS because they lie over the banner. */
+  /**
+   * The top inset. Sheets still keep off it: iOS's lie over the banner, and Android keeps this much
+   * free below it.
+   */
   readonly inset: number;
   /** The banner's whole height, which lies above Android's sheets. */
   readonly height: number;

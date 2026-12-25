@@ -72,7 +72,7 @@ export function ReadBackCard({
   }
 
   return (
-    <HeroScreen title="Deine Notfallkarte" subtitle={signInCardLead} back="/profil">
+    <HeroScreen title="Deine Notfallkarte" subtitle={signInCardLead} back="/profil" field>
       <Card padded>
         <CardCode text={text} />
       </Card>

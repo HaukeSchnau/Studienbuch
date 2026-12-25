@@ -74,7 +74,7 @@ function Fitted({ footer, closing = false, steady, onClose, children }: SheetPro
   const room = SheetRoom.useHeight() ?? window - Tokens.space.sm - homeIndicator;
   const most = Math.min(room - clear, floats ? tallestFloating : Number.POSITIVE_INFINITY);
   // Above the keyboard, whose height on Android leaves out the navigation bar below it. Android lifts
-  // a sheet no higher than the banner's lower edge.
+  // a sheet no higher than the top inset below the banner, so both come off.
   const above = window - keyboard - (android ? bottom + banner.height : 0) - clear;
   const { height, onContent, onFooter } = useNaturalHeight({ chrome: top, most, keyboard });
 

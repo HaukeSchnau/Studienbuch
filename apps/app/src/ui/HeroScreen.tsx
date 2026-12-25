@@ -84,7 +84,10 @@ export interface HeroScreenProps {
    * to do at its right. Its route hides iOS's header.
    */
   readonly bar?: Pick<PageBarProps, "action">;
-  /** A text field stands in the page itself, not in a sheet over it. An iPad keeps it above the keyboard. */
+  /**
+   * The page, or another step in the same place, has a text field of its own, not one in a sheet over
+   * it. Without this, an iPad's keyboard may cover that field.
+   */
   readonly field?: boolean;
   readonly children?: ReactNode;
 }
