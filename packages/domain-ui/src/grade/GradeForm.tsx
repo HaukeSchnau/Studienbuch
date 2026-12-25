@@ -17,6 +17,7 @@ import { StyleSheet, View } from "react-native";
 import { DateChips, useDateCalendar } from "../calendar/DateChips.tsx";
 import { MonthPicker } from "../calendar/MonthPicker.tsx";
 import { Pickable } from "../calendar/Pickable.ts";
+import { NewerText } from "../refusal/NewerText.tsx";
 import { GradeArt } from "./GradeArt.ts";
 import type { Graded } from "./GradeOverview.tsx";
 import { GradeDial } from "./GradeDial.tsx";
@@ -57,6 +58,10 @@ export interface GradeFormProps {
   /** The dates the calendar offers. */
   readonly days: Pickable.Days;
   readonly today: CivilTime.PlainDate;
+  /** The topic, when another device changed it since the student began typing (`NewerText`). */
+  readonly newer: string | undefined;
+  readonly onTake: () => void;
+  readonly onKeep: () => void;
   /** `useGradeForm`'s, whose button stands below the form. */
   readonly form: ReturnType<typeof useGradeForm>["form"];
   /** "Löschen", in an edit. */
@@ -78,6 +83,9 @@ export function GradeForm({
   onTick,
   days,
   today,
+  newer,
+  onTake,
+  onKeep,
   form,
   onDelete,
 }: GradeFormProps) {
@@ -138,6 +146,7 @@ export function GradeForm({
         />
       </Shake>
       <View style={styles.rest}>
+        {newer === undefined ? null : <NewerText text={newer} onTake={onTake} onKeep={onKeep} />}
         <WritingField
           short
           label="Thema, wenn du magst"

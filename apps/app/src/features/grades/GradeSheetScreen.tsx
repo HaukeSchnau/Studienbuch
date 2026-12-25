@@ -17,6 +17,7 @@ import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
+import { DraftBase } from "../../ui/DraftBase.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { useClearRefusal } from "../../ui/useClearRefusal.ts";
@@ -247,7 +248,10 @@ function Entry({
   const clearRemoved = useClearRefusal(GradesState.remove(accountId));
   const confirm = useConfirm(true);
   const { touched, closing, send, close } = useEntered(draft);
+  // The form still shows what was typed, but closing it would lose it.
+  const unkept = useAtomValue(GradesState.draft({ accountId, key: draftKey }).unkept);
   const isNew = current === undefined;
+  const texts = GradeInput.texts(current);
   const days = Gradebook.days(term, today, current?.date);
 
   const values = GradeInput.values(current, touched, {
@@ -261,8 +265,18 @@ function Entry({
     Option.orElse(() => AsyncResult.error(removed)),
     Option.filter(() => !saved.waiting && !removed.waiting),
     Option.filter(Schema.is(GradesState.Unsaved)),
-    Option.map((unsaved) => RefusalText.sentence({ _tag: unsaved.reason })),
+    Option.map((unsaved) => unsaved.reason),
+    Option.orElse(() => unkept),
+    Option.map((reason) => RefusalText.sentence({ _tag: reason })),
   );
+
+  const change = (next: GradeInput.Draft) => {
+    if (closing) return;
+
+    clearSaved();
+    clearRemoved();
+    setDraft(next);
+  };
 
   const submit = async (valid: GradeInput.Valid) => {
     send(touched);
@@ -353,18 +367,16 @@ function Entry({
         scale={scale}
         values={values}
         onChange={(changes) => {
-          if (closing) return;
-
-          clearSaved();
-          clearRemoved();
-
           // The dial ticks by itself.
-          if (changes.note === undefined && changes.value === undefined) haptic("tick");
+          if (!closing && changes.note === undefined && changes.value === undefined) haptic("tick");
 
-          const next = { ...touched, ...changes };
+          const next = DraftBase.touch(touched, changes, texts);
 
-          setDraft(changes.value === undefined ? next : { ...next, scale });
+          change(changes.value === undefined ? next : { ...next, scale });
         }}
+        newer={DraftBase.newer(touched, texts).note}
+        onTake={() => change(DraftBase.take(touched, "note"))}
+        onKeep={() => change(DraftBase.keep(touched, "note", texts))}
         onTick={() => haptic("tick")}
         days={days}
         today={today}

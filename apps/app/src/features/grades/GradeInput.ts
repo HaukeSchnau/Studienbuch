@@ -79,7 +79,7 @@ const fitted = (
  */
 export const values = (
   current: Current | undefined,
-  { scale: picked, value, ...touched }: Draft,
+  touched: Draft,
   {
     scale,
     days,
@@ -90,11 +90,13 @@ export const values = (
     readonly firstDay: CivilTime.PlainDate;
   },
 ): Values => {
+  const { scale: picked, value, ...fields } = Struct.omit(touched, ["base"]);
+
   const held: Values = {
     ...(current === undefined
       ? { kind: null, value: null, date: firstDay, note: "", endOfTerm: false }
       : { ...current, note: current.note ?? "" }),
-    ...touched,
+    ...fields,
   };
 
   const picks = value !== undefined && (picked === undefined || picked === scale);
