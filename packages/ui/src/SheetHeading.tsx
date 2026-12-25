@@ -1,0 +1,76 @@
+import { StyleSheet, View } from "react-native";
+
+import { Press } from "./Press.tsx";
+import { Text } from "./Text.tsx";
+import { Theme } from "./Theme.ts";
+import { Tokens } from "./Tokens.ts";
+import { useFocusOnMount } from "./useFocusOnMount.ts";
+import { useLargeFont } from "./useLargeText.ts";
+
+export interface SheetHeadingProps {
+  readonly heading: string;
+  /** A line below it, such as the Halbjahr a grade goes into. */
+  readonly about?: string | undefined;
+  /** The word beside the heading that drops what was entered, once there is something to drop. */
+  readonly leave: { readonly label: string; readonly onPress: () => void } | undefined;
+}
+
+/** What a sheet with a form is called, and the way out that drops the draft. */
+export function SheetHeading({ heading, about, leave }: SheetHeadingProps) {
+  const { color } = Theme.useTheme();
+  const title = useFocusOnMount();
+  // At large text the word would leave the heading a column one letter wide.
+  const large = useLargeFont();
+
+  return (
+    <View style={large ? styles.stacked : styles.row}>
+      {/* It takes the first focus, which would otherwise be on the word that drops a kept draft. */}
+      <View ref={title} tabIndex={-1} style={styles.heading}>
+        <Text variant="dates" accessibilityRole="header">
+          {heading}
+        </Text>
+        {about === undefined ? null : (
+          <Text variant="subhead" weight="bold" style={{ color: color.inkSoft }}>
+            {about}
+          </Text>
+        )}
+      </View>
+      {leave === undefined ? null : (
+        <Press
+          accessibilityRole="button"
+          onPress={leave.onPress}
+          style={[styles.leave, large ? styles.below : styles.beside]}
+        >
+          <Text variant="subhead" weight="heavy" style={{ color: color.inkSoft }}>
+            {leave.label}
+          </Text>
+        </Press>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  // As tall with the word beside it as without, so nothing moves with the first pick or letter.
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Tokens.space.md,
+    minHeight: Tokens.layout.minTarget,
+  },
+  stacked: { alignItems: "flex-start" },
+  heading: { flexShrink: 1, borderRadius: Tokens.radius.cell },
+  leave: {
+    minWidth: Tokens.layout.minTarget,
+    minHeight: Tokens.layout.minTarget,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: Tokens.space.md,
+    borderRadius: Tokens.radius.pill,
+    cursor: "pointer",
+  },
+  // Its text stands on the margin, its target reaches past it.
+  beside: { marginRight: -Tokens.space.md },
+  below: { marginLeft: -Tokens.space.md },
+});

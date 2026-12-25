@@ -3,13 +3,12 @@ import { Checkable } from "@stu/ui/Checkable";
 import { Checkbox } from "@stu/ui/Checkbox";
 import { Drawing } from "@stu/ui/Drawing";
 import { Link } from "@stu/ui/Link";
-import { Press } from "@stu/ui/Press";
 import { Shake } from "@stu/ui/Shake";
+import { SheetHeading } from "@stu/ui/SheetHeading";
 import { StandOut } from "@stu/ui/StandOut";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import { useLargeFont } from "@stu/ui/useLargeText";
 import { WritingField } from "@stu/ui/WritingField";
 import type { ReactNode } from "react";
@@ -93,8 +92,6 @@ export function GradeForm({
   onDelete,
   children,
 }: GradeFormProps) {
-  const { color } = Theme.useTheme();
-  const title = useFocusOnMount();
   const whole = values.value === null ? null : Math.floor(values.value);
   const endOfTerm = values.kind === "Overall" && values.endOfTerm;
 
@@ -109,26 +106,7 @@ export function GradeForm({
 
   return (
     <View>
-      <View style={styles.head}>
-        {/* It takes the first focus, which would otherwise be on the word that drops a kept draft. */}
-        <View ref={title} tabIndex={-1} style={styles.heading}>
-          <Text variant="dates" accessibilityRole="header">
-            {heading}
-          </Text>
-          {about === undefined ? null : (
-            <Text variant="subhead" weight="bold" style={{ color: color.inkSoft }}>
-              {about}
-            </Text>
-          )}
-        </View>
-        {leave === undefined ? null : (
-          <Press accessibilityRole="button" onPress={leave.onPress} style={styles.leave}>
-            <Text variant="subhead" weight="heavy" style={{ color: color.inkSoft }}>
-              {leave.label}
-            </Text>
-          </Press>
-        )}
-      </View>
+      <SheetHeading heading={heading} about={about} leave={leave} />
       <Shake times={form.shakes.kind}>
         <Kinds value={values.kind} onPick={pickKind} />
       </Shake>
@@ -279,26 +257,6 @@ function Kinds({
 }
 
 const styles = StyleSheet.create({
-  // As tall with the word beside it as without, so nothing moves with the first pick.
-  head: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: Tokens.space.md,
-    minHeight: Tokens.layout.minTarget,
-  },
-  heading: { flexShrink: 1, borderRadius: Tokens.radius.cell },
-  // Its text stands on the margin, its target reaches past it.
-  leave: {
-    minWidth: Tokens.layout.minTarget,
-    minHeight: Tokens.layout.minTarget,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: Tokens.space.md,
-    marginRight: -Tokens.space.md,
-    borderRadius: Tokens.radius.pill,
-    cursor: "pointer",
-  },
   kinds: { flexDirection: "row", justifyContent: "center", gap: Tokens.space.sm },
   // Three share the narrowest phone.
   kind: { flex: 1, maxWidth: 96, alignItems: "center", borderRadius: Tokens.radius.cell },

@@ -70,6 +70,7 @@
       "react-native": "./src/Shake.tsx",
       "default": "./src/Shake.web.tsx"
     },
+    "./SheetHeading": "./src/SheetHeading.tsx",
     "./Springs": "./src/Springs.ts",
     "./StackingRow": "./src/StackingRow.tsx",
     "./StandOut": {

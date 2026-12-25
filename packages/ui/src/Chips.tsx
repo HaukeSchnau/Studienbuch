@@ -4,6 +4,7 @@ import { Checkable } from "./Checkable.tsx";
 import { Text } from "./Text.tsx";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
+import { useLargeFont } from "./useLargeText.ts";
 
 export interface ChipsProps {
   /** The question, for screen readers. */
@@ -38,12 +39,14 @@ export function Chip({
 }) {
   const { color } = Theme.useTheme();
   const narrow = useWindowDimensions().width < Tokens.layout.phoneWidth;
+  const large = useLargeFont();
 
   return (
     <View
       style={[
         styles.pill,
         narrow ? styles.narrow : null,
+        large ? styles.wrapping : null,
         { backgroundColor: chosen ? color.chosen : color.sheetField },
       ]}
     >
@@ -69,6 +72,12 @@ const styles = StyleSheet.create({
   },
   // So all three stand in one row on a phone of 360 points.
   narrow: { paddingHorizontal: Tokens.space.sm },
+  // Two lines of large text would start in a pill's round corners.
+  wrapping: {
+    paddingHorizontal: Tokens.space.lg,
+    paddingVertical: Tokens.space.xs,
+    borderRadius: Tokens.radius.tile,
+  },
   label: { fontSize: 14.5 },
   smaller: { fontSize: 13.5 },
   white: { color: "#FFFFFF" },
