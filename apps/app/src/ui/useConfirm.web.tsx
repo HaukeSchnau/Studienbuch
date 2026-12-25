@@ -8,11 +8,14 @@ import * as Option from "effect/Option";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Modal, ScrollView, StyleSheet, View } from "react-native";
 
+import { isHurried } from "./hurry.ts";
 import type { Answer, Question } from "./useConfirm.tsx";
 
 interface Asked {
   readonly question: Question;
   readonly answer: (answer: Answer) => void;
+  /** `answer` for a press, which an `unhurried` question may not take yet. */
+  readonly choose: (answer: Answer) => void;
 }
 
 /**
@@ -31,7 +34,17 @@ export function useConfirm(askable = true) {
           resolve(given);
         };
 
-        setAsked(Option.some({ question, answer }));
+        let since = performance.now();
+
+        const choose = (given: Answer) => {
+          const hurried = isHurried(question, since);
+
+          since = performance.now();
+
+          if (!hurried) answer(given);
+        };
+
+        setAsked(Option.some({ question, answer, choose }));
       }),
     [],
   );
@@ -45,20 +58,14 @@ export function useConfirm(askable = true) {
     Option.filter(asked, () => askable),
     {
       onNone: () => null,
-      onSome: ({ question, answer }) => <Dialog question={question} onAnswer={answer} />,
+      onSome: (each) => <Dialog {...each} />,
     },
   );
 
   return { ask, dialog };
 }
 
-function Dialog({
-  question,
-  onAnswer,
-}: {
-  readonly question: Question;
-  readonly onAnswer: (answer: Answer) => void;
-}) {
+function Dialog({ question, answer, choose }: Asked) {
   const { color, elevation } = Theme.useTheme();
   const title = useFocusOnMount();
   const titleId = useId();
@@ -68,7 +75,7 @@ function Dialog({
     <Modal
       transparent
       animationType="fade"
-      onRequestClose={() => onAnswer("cancel")}
+      onRequestClose={() => answer("cancel")}
       aria-labelledby={titleId}
       aria-describedby={textId}
     >
@@ -78,7 +85,7 @@ function Dialog({
         <View
           aria-hidden
           onStartShouldSetResponder={() => true}
-          onResponderRelease={() => onAnswer("cancel")}
+          onResponderRelease={() => choose("cancel")}
           style={[StyleSheet.absoluteFill, styles.scrim]}
         />
         <View
@@ -113,15 +120,15 @@ function Dialog({
             </View>
             <View style={styles.choices}>
               {question.instead === undefined ? null : (
-                <Button label={question.instead} block onPress={() => onAnswer("instead")} />
+                <Button label={question.instead} block onPress={() => choose("instead")} />
               )}
               <Button
                 label={question.proceed}
                 kind={question.harmless === true ? "filled" : "danger"}
                 block
-                onPress={() => onAnswer("proceed")}
+                onPress={() => choose("proceed")}
               />
-              <Button label="Abbrechen" kind="secondary" block onPress={() => onAnswer("cancel")} />
+              <Button label="Abbrechen" kind="secondary" block onPress={() => choose("cancel")} />
             </View>
           </ScrollView>
         </View>

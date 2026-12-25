@@ -22,9 +22,11 @@ const offline = Atom.make(false);
 function Page({
   said,
   answer,
+  onlyAsks,
 }: {
   readonly said: Array<string>;
   readonly answer: () => Promise<void>;
+  readonly onlyAsks: boolean;
 }) {
   return (
     <View>
@@ -34,6 +36,7 @@ function Page({
           holdingLabel="Weiter halten …"
           hint="Tipp kurz."
           busy={false}
+          onlyAsks={onlyAsks}
           onTake={() => said.push("taken")}
           onHeld={() => said.push("held")}
           onAsk={() => {
@@ -54,13 +57,13 @@ const answered = () => Promise.resolve();
 const open = () => new Promise<void>(() => undefined);
 
 /** Shows the button and holds the clock. */
-const show = async (answer = answered) => {
+const show = async (answer = answered, onlyAsks = false) => {
   const registry = AtomRegistry.make();
   const said: Array<string> = [];
 
   const view = await render(
     <RegistryContext.Provider value={registry}>
-      <Page said={said} answer={answer} />
+      <Page said={said} answer={answer} onlyAsks={onlyAsks} />
     </RegistryContext.Provider>,
   );
 
@@ -81,8 +84,8 @@ const show = async (answer = answered) => {
     bar,
     lose: () => registry.set(offline, true),
     /**
-     * Puts the finger down and waits until the bar grows, so that what ends it has something to end. The
-     * clock moves once, by 20 ms, however slow the machine is.
+     * Puts the finger down and waits until the bar grows, so that what ends it has something to end.
+     * Answers `until`, which moves the clock to so many ms after that, because every wait moves it too.
      */
     hold: async () => {
       const frames = vi.spyOn(globalThis, "requestAnimationFrame");
@@ -90,8 +93,12 @@ const show = async (answer = answered) => {
       await userEvent.pointer({ keys: "[MouseLeft>]", target: button });
       await vi.waitFor(() => expect(frames).toHaveBeenCalled());
       frames.mockRestore();
+      const start = clockNow();
+
       vi.advanceTimersByTime(20);
       await expect.poll(bar).toBeGreaterThan(0);
+
+      return (ms: number) => vi.advanceTimersByTime(Math.max(0, start + ms - clockNow()));
     },
     up: () => userEvent.pointer({ keys: "[/MouseLeft]" }),
     [Symbol.asyncDispose]: async () => {
@@ -101,14 +108,17 @@ const show = async (answer = answered) => {
   };
 };
 
+/** The held clock's time, which every wait moves. */
+const clockNow = () => Number(vi.getMockedSystemTime());
+
 /** Longer than it has to be held. */
 const long = () => vi.advanceTimersByTime(5000);
 
 it("acts once when it is held to the end, and its release asks nothing", async () => {
   await using page = await show();
 
-  await page.hold();
-  vi.advanceTimersByTime(1000);
+  const until = await page.hold();
+  until(1000);
   expect(page.said).toEqual(["taken"]);
 
   long();
@@ -122,8 +132,8 @@ it("acts once when it is held to the end, and its release asks nothing", async (
 it("asks when it is let go early", async () => {
   await using page = await show();
 
-  await page.hold();
-  vi.advanceTimersByTime(1000);
+  const until = await page.hold();
+  until(1000);
   await page.up();
   long();
 
@@ -157,9 +167,9 @@ it.each([
       button.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, isPrimary: true })),
   },
   {
-    case: "a second finger",
-    end: (button: Element) =>
-      button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 9 })),
+    case: "a second finger beside the button",
+    end: () =>
+      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 9 })),
   },
   {
     case: "a release the page didn't hear",
@@ -214,6 +224,35 @@ it("asks when it is pressed without a finger, as by a screen reader or the voice
   long();
 
   expect(page.said).toEqual(["asked"]);
+});
+
+it("only asks with a screen reader on, however long the finger rests", async () => {
+  await using page = await show(answered, true);
+
+  await userEvent.pointer({ keys: "[MouseLeft>]", target: page.button });
+  long();
+  expect(page.said).toEqual([]);
+
+  await page.up();
+  expect(page.said).toEqual(["asked"]);
+});
+
+// A laptop with a touchscreen: the mouse's release must not count for the finger that slides off.
+it("asks nothing when a finger slides off after a click", async () => {
+  await using page = await show();
+
+  await userEvent.click(page.button);
+  await expect.poll(() => page.said).toEqual(["taken", "asked"]);
+
+  const button = page.button.element();
+  const touch = { bubbles: true, isPrimary: true, pointerId: 5, pointerType: "touch" };
+
+  button.dispatchEvent(new PointerEvent("pointerdown", touch));
+  button.dispatchEvent(new PointerEvent("pointerout", { ...touch, relatedTarget: document.body }));
+  button.dispatchEvent(new Event("touchend", { bubbles: true, cancelable: true }));
+  long();
+
+  expect(page.said).toEqual(["taken", "asked", "taken"]);
 });
 
 it("can't be held while the question is open", async () => {

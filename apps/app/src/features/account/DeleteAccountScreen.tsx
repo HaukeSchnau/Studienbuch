@@ -13,6 +13,7 @@ import { Redirect } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
@@ -60,6 +61,7 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
   const offline = Option.exists(lifecycle, (state) => !state.online);
   const ended = AccountState.useAccess() === "ended";
   const problem = useAtomValue(AccountState.deletionProblem);
+  const reader = useAtomValue(screenReaderOn);
 
   const away: Option.Option<Deletion.Reason> = ended
     ? Option.some("signed-out")
@@ -93,6 +95,7 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
       title: "Konto endgültig löschen?",
       paragraphs: [gone],
       proceed: "Endgültig löschen",
+      unhurried: true,
     });
 
     if (answer === "proceed") await run();
@@ -122,6 +125,7 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
                 holdingLabel="Weiter halten …"
                 hint="Du kannst nicht halten? Tipp kurz, dann fragen wir noch einmal nach."
                 busy={deleted.waiting}
+                onlyAsks={reader}
                 onTake={() => haptic("light")}
                 onHeld={() => {
                   haptic("firm");

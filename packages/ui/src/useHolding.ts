@@ -5,6 +5,11 @@ import { isDone, next, rest, taken, takes, type Hold } from "./holding.ts";
 export interface HoldOptions {
   /** What holding or the question started is running, so neither starts again. */
   readonly busy: boolean;
+  /**
+   * Holding does nothing and every press asks, as while a screen reader is on: it can pass a finger
+   * through that rests after a double tap, and nobody hears the bar.
+   */
+  readonly onlyAsks: boolean;
   /** A finger took hold of the button. */
   readonly onTake: () => void;
   /** It was held to the end. */
@@ -18,7 +23,7 @@ export interface HoldOptions {
  * the hold, `lift` as the finger goes, and `press` for a press of any kind, by a finger, a key, a
  * screen reader, a switch or the voice.
  */
-export function useHolding({ busy, onTake, onHeld, onAsk }: HoldOptions) {
+export function useHolding({ busy, onlyAsks, onTake, onHeld, onAsk }: HoldOptions) {
   const [shown, setShown] = useState(rest);
   const hold = useRef(rest);
   const asking = useRef(false);
@@ -69,7 +74,7 @@ export function useHolding({ busy, onTake, onHeld, onAsk }: HoldOptions) {
   }, [moving]);
 
   const take = () => {
-    if (busy || asking.current) return;
+    if (busy || onlyAsks || asking.current) return;
 
     spent.current = false;
     show(taken);

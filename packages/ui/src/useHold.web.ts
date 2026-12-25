@@ -23,17 +23,21 @@ export function useHold(options: HoldOptions) {
 
   useEffect(() => {
     globalThis.addEventListener("blur", leave);
+    // Another finger, wherever it lands. A new one on the button takes hold right after.
+    globalThis.addEventListener("pointerdown", leave, { capture: true });
     document.addEventListener("visibilitychange", leave);
 
     return () => {
       globalThis.removeEventListener("blur", leave);
+      globalThis.removeEventListener("pointerdown", leave, { capture: true });
       document.removeEventListener("visibilitychange", leave);
     };
   }, [leave]);
 
   const handlers: PressableProps = {
     onPointerDown: ({ nativeEvent: event, target }) => {
-      if (!event.isPrimary) stop();
+      // A mouse ends without a touch's end, which would count for the next touch.
+      lifted.current = false;
 
       if (!event.isPrimary || event.button !== 0) return;
 
