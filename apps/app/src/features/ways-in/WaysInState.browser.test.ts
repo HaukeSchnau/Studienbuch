@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
+import { AccountState } from "../account/AccountState.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import type { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Onboarding } from "../onboarding/Onboarding.ts";
@@ -67,12 +68,18 @@ it("the notice about a passkey that only signs in waits for the end of the first
   );
 });
 
-// The server refuses a new card or passkey while a renewal is due, so no screen offers one.
+// The server refuses a new card or passkey while a renewal is due, so no screen offers one. The page
+// sends the student to another device only where this one can't end that by itself.
 it("a new card or passkey is offered only while the server takes one", () => {
-  const offered = (stands: NotebookKeys.Reconciled, takesNew: Option.Option<boolean>) => {
+  const offered = (
+    stands: NotebookKeys.Reconciled,
+    takesNew: Option.Option<boolean>,
+    publicComputer = false,
+  ) => {
     const registry = AtomRegistry.make({
       initialValues: [
         [KeysState.stands, stands],
+        [AccountState.keepsNothing, AsyncResult.success(publicComputer), { skipInitialRun: true }],
         [
           WaysInState.shown(accountId),
           Option.match(takesNew, {
@@ -84,21 +91,32 @@ it("a new card or passkey is offered only while the server takes one", () => {
       ],
     });
 
-    const found = registry.get(WaysInState.takesNew(accountId));
+    const here = registry.get(WaysInState.takesNew(accountId));
+    const elsewhere = registry.get(WaysInState.onlyElsewhere(accountId));
     registry.dispose();
 
-    return found;
+    return here ? "here" : elsewhere ? "elsewhere" : "later";
   };
 
   assert.deepStrictEqual(
     {
       usual: offered("current", Option.some(true)),
-      // As a public computer after an operator's lock, which can't renew.
-      renewalDue: offered("current", Option.some(false)),
-      onTheOtherDevice: offered("keys-missing", Option.some(false)),
+      renewsItself: offered("current", Option.some(false)),
+      // As after an operator's lock.
+      publicComputer: offered("current", Option.some(false), true),
+      keysMissing: offered("keys-missing", Option.some(false)),
       review: offered("unreviewed", Option.none()),
+      reviewOnPublicComputer: offered("unreviewed", Option.some(false), true),
       noAnswer: offered("current", Option.none()),
     },
-    { usual: true, renewalDue: false, onTheOtherDevice: false, review: false, noAnswer: true },
+    {
+      usual: "here",
+      renewsItself: "later",
+      publicComputer: "elsewhere",
+      keysMissing: "elsewhere",
+      review: "later",
+      reviewOnPublicComputer: "later",
+      noAnswer: "here",
+    },
   );
 });

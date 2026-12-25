@@ -2,7 +2,7 @@ import { assert, it } from "@effect/vitest";
 import { Keys } from "@stu/api/Keys";
 import { AccountKey } from "@stu/e2ee";
 import { TestCrypto } from "@stu/e2ee/testing";
-import { Ports } from "@stu/sync/client";
+import { Ports, SyncClient } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -24,52 +24,83 @@ import { Offered } from "./Offered.ts";
 
 const accountId = "lena";
 
-/** A device without the key of an account whose notebook no passkey and no card opens. */
-const locked = Layer.mergeAll(
-  Layer.mock(NotebookKeys.Keyring)({}),
-  NotebookKeys.guard,
-  SessionStore.layer.pipe(
-    Layer.provide(DeviceSessions.layer),
-    Layer.provide(Layer.succeed(Ports.Server)({ origin: new URL("https://one.example") })),
-  ),
-  Layer.unwrap(
-    Effect.gen(function* () {
-      const keys = yield* AccountKey.generate(accountId, 0);
-      const records = [yield* AccountKey.record(keys, "first")];
+const offline: SyncClient.Status = {
+  connection: "offline",
+  pushing: false,
+  pulling: false,
+  waiting: 0,
+  updateRequired: Option.none(),
+  held: Option.none(),
+  revoked: false,
+  behind: false,
+};
 
-      const state = Keys.State.make({
-        records,
-        wrappers: [],
-        renewal: false,
-        staged: [],
-        droppedCard: false,
-        restoredTo: null,
-      });
-
-      return Layer.mock(KeyServer.Service)({
-        state: Effect.succeed(state),
-        fetchSeals: () => Effect.succeed(Keys.Seals.make({ records, wrappers: [] })),
-      });
-    }),
-  ),
-).pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(
-      Layer.succeed(Ports.Session)({
-        accountId,
-        token: Effect.succeedNone,
-        changes: Stream.empty,
-        ended: () => Effect.void,
-      }),
-      Device.layer({ name: "test" }),
-      Layer.succeed(Device.PublicComputer)(false),
-      Keychain.secrets("test"),
-      Keychain.keyPin("test"),
-      TestCrypto.layer("KeysState.test"),
-    ),
-  ),
-  Layer.provideMerge(MemoryKeychain.layer()),
+const signedIn = AsyncResult.success(
+  Option.some({ accountId, token: Option.none(), demo: false, publicComputer: false }),
 );
+
+/** A device of an account whose notebook no passkey and no card opens. */
+const device = (keyring: Partial<NotebookKeys.Keyring["Service"]>) =>
+  Layer.mergeAll(
+    Layer.mock(NotebookKeys.Keyring)(keyring),
+    Layer.mock(SyncClient.Service)({
+      status: {
+        get: Effect.succeed(offline),
+        changes: Stream.make(offline),
+      },
+    }),
+    NotebookKeys.guard,
+    SessionStore.layer.pipe(
+      Layer.provide(DeviceSessions.layer),
+      Layer.provide(Layer.succeed(Ports.Server)({ origin: new URL("https://one.example") })),
+    ),
+    Layer.unwrap(
+      Effect.gen(function* () {
+        const keys = yield* AccountKey.generate(accountId, 0);
+        const records = [yield* AccountKey.record(keys, "first")];
+
+        const state = Keys.State.make({
+          records,
+          wrappers: [],
+          renewal: false,
+          staged: [],
+          droppedCard: false,
+          restoredTo: null,
+        });
+
+        return Layer.mock(KeyServer.Service)({
+          state: Effect.succeed(state),
+          fetchSeals: () => Effect.succeed(Keys.Seals.make({ records, wrappers: [] })),
+        });
+      }),
+    ),
+  ).pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        Layer.succeed(Ports.Session)({
+          accountId,
+          token: Effect.succeedNone,
+          changes: Stream.empty,
+          ended: () => Effect.void,
+        }),
+        Device.layer({ name: "test" }),
+        Layer.succeed(Device.PublicComputer)(false),
+        Keychain.secrets("test"),
+        Keychain.keyPin("test"),
+        TestCrypto.layer("KeysState.test"),
+      ),
+    ),
+    Layer.provideMerge(MemoryKeychain.layer()),
+  );
+
+const locked = device({});
+
+/** It holds the newest key, and no renewal is due. */
+const settledDevice = Layer.unwrap(
+  Effect.map(AccountKey.generate(accountId, 0), (keys) =>
+    device({ held: () => Effect.succeedSome(keys) }),
+  ),
+).pipe(Layer.provide(TestCrypto.layer("KeysState.test")));
 
 /** What a sign-in with a passkey leaves for the step, with the PRF output where the passkey has one. */
 const passkey =
@@ -101,13 +132,7 @@ it.effect.each([
     const registry = AtomRegistry.make({
       initialValues: [
         [KeysState.runtime(accountId).layer, locked],
-        [
-          AccountState.current,
-          AsyncResult.success(
-            Option.some({ accountId, token: Option.none(), demo: false, publicComputer: false }),
-          ),
-          { skipInitialRun: true },
-        ],
+        [AccountState.current, signedIn, { skipInitialRun: true }],
       ],
     });
 
@@ -127,13 +152,55 @@ it.effect.each([
       { concurrency: 1 },
     );
 
-    const status = yield* AtomRegistry.getResult(registry, KeysState.status(accountId), {
+    const settled = Effect.map(
+      AtomRegistry.getResult(registry, KeysState.status(accountId), { suspendOnWaiting: true }),
+      (status) => ({ status: status._tag, says: registry.get(KeysState.signInProblem) }),
+    );
+
+    const first = yield* settled;
+    // As after a passkey prompt the student cancelled.
+    registry.refresh(KeysState.status(accountId));
+
+    assert.deepStrictEqual(
+      [first, yield* settled],
+      [
+        { status: "Locked", says: Option.some(says) },
+        { status: "Locked", says: Option.some(says) },
+      ],
+    );
+  }).pipe(Effect.scoped),
+);
+
+// Another device may have linked a passkey or made the first card. Nothing tells this one, whose line
+// above the tabs would stand for as long as it stays online.
+it.effect.each([
+  { onlyDevices: true, runs: true },
+  { onlyDevices: false, runs: false },
+])("counts the ways in again on a look at the page: $onlyDevices", ({ onlyDevices, runs }) =>
+  Effect.gen(function* () {
+    const registry = AtomRegistry.make({
+      initialValues: [
+        [KeysState.runtime(accountId).layer, settledDevice],
+        [AccountState.current, signedIn, { skipInitialRun: true }],
+        [KeysState.onlyDevices, onlyDevices],
+      ],
+    });
+
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    // Offline here, so a round ends at once.
+    const round = KeysState.reconciled(accountId);
+    registry.mount(round);
+    yield* AtomRegistry.getResult(registry, round, { suspendOnWaiting: true });
+    let again = false;
+
+    registry.subscribe(round, () => {
+      again = true;
+    });
+
+    yield* AtomRegistry.getResult(registry, KeysState.checkedHere(accountId), {
       suspendOnWaiting: true,
     });
 
-    assert.deepStrictEqual(
-      { status: status._tag, says: registry.get(KeysState.signInProblem) },
-      { status: "Locked", says: Option.some(says) },
-    );
+    assert.strictEqual(again, runs);
   }).pipe(Effect.scoped),
 );

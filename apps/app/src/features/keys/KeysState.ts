@@ -177,12 +177,11 @@ export const status = Atom.family((accountId: string) =>
           ? NotebookKeys.Status.Unanswered({ why: why.value })
           : found;
 
-      get.set(
-        signInProblem,
-        now._tag === "Locked"
-          ? Option.firstSomeOf([passkeyProblem, settled.passkey, settled.card])
-          : Option.none(),
-      );
+      const problem = Option.firstSomeOf([passkeyProblem, settled.passkey, settled.card]);
+
+      // A later run finds nothing left of the sign-in, so it leaves the reason standing.
+      if (now._tag !== "Locked") get.set(signInProblem, Option.none());
+      else if (Option.isSome(problem)) get.set(signInProblem, problem);
 
       // What went offline waits on the device, and goes out from here too. A busy server is
       // connected already, so there the student asks again (`AccountNotice`).
@@ -291,12 +290,17 @@ const awake = Atom.map(AppLifecycle.state, (state) =>
   Option.exists(AsyncResult.value(state), (now) => now.foreground),
 );
 
-/** Runs `reconciled` again if another device left it work (`NotebookKeys.unsettled`). */
+/**
+ * Runs `reconciled` again if another device left it work (`NotebookKeys.unsettled`), and wherever
+ * only devices opened the notebook: another one may have linked a passkey or made a card since.
+ */
 const recheck = (accountId: string, get: Atom.AtomContext) =>
   NotebookKeys.unsettled.pipe(
     Effect.orElseSucceed(() => false),
     Effect.flatMap((found) =>
-      found ? Effect.sync(() => get.registry.refresh(reconciled(accountId))) : Effect.void,
+      found || get.once(onlyDevices)
+        ? Effect.sync(() => get.registry.refresh(reconciled(accountId)))
+        : Effect.void,
     ),
   );
 

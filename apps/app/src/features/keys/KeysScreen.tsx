@@ -97,8 +97,8 @@ function Overview({
   const router = useRouter();
   const { color } = Theme.useTheme();
   const summary = useAtomValue(KeysState.summary(accountId));
-  const unreviewed = useAtomValue(KeysState.stands) === "unreviewed";
   const takesNew = useAtomValue(WaysInState.takesNew(accountId));
+  const onlyElsewhere = useAtomValue(WaysInState.onlyElsewhere(accountId));
   const opened = useOpenedBefore();
 
   const used = useUsedHere();
@@ -181,16 +181,14 @@ function Overview({
       {/* A review comes before "Abgesichert", which would say that all is well, and before a new way
           in, which the server takes only after it. */}
       <ConfirmWaysIn accountId={accountId} opened={opened}>
-        {!takesNew ? (
-          // During the review the page says itself what to do first.
-          !unreviewed &&
-          AsyncResult.isSuccess(summary) &&
-          summary.value.securedBy !== "card-or-passkey" ? (
-            <Card padded title="Notizbuch absichern">
-              <Text variant="subhead">{NotebookKeys.sentence.elsewhere}</Text>
-            </Card>
-          ) : null
-        ) : confirmAbove ? (
+        {onlyElsewhere &&
+        AsyncResult.isSuccess(summary) &&
+        summary.value.securedBy !== "card-or-passkey" ? (
+          <Card padded title="Notizbuch absichern">
+            <Text variant="subhead">{NotebookKeys.sentence.elsewhere}</Text>
+          </Card>
+        ) : null}
+        {!takesNew ? null : confirmAbove ? (
           // The confirmation shows where the student pressed.
           confirmation
         ) : (

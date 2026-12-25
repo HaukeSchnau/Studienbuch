@@ -165,6 +165,23 @@ export const takesNew = Atom.family((accountId: string) =>
 );
 
 /**
+ * Whether only another device can add a card or passkey: outside a review, this one lacks a notebook
+ * key or is a public computer, which renews nothing. A device that renews itself needs a moment.
+ */
+export const onlyElsewhere = Atom.family((accountId: string) =>
+  Atom.make((get) => {
+    const stands = get(KeysState.stands);
+
+    return (
+      !get(takesNew(accountId)) &&
+      stands !== "unreviewed" &&
+      (stands === "keys-missing" ||
+        AsyncResult.getOrElse(get(AccountState.keepsNothing), () => false))
+    );
+  }),
+);
+
+/**
  * The list as "Entfernen" is pressed, for the question (`WaysIn.removalWarning`), so a way in that
  * came or went since the screen read it counts. It gives up after a few seconds, as
  * `KeysState.checkSignOut` does. Nobody reads the rows' names here.

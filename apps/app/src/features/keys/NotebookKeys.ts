@@ -1400,7 +1400,9 @@ export const upkeep = Effect.fn("NotebookKeys.upkeep")(function* (
 
   if (link === "linked") yield* report(stands);
 
-  // Not while a renewal is due: until then the server leaves out links that still open the notebook.
+  // Until a due renewal is through, the server leaves out links that still open the notebook.
+  if (waiting.has(stands)) return true;
+
   const last = link === "linked" ? Option.none<Keys.State>() : yield* Ref.get(read);
 
   const state = Option.isSome(last)
@@ -1409,7 +1411,7 @@ export const upkeep = Effect.fn("NotebookKeys.upkeep")(function* (
 
   if (!state.renewal) yield* count(state);
 
-  return link === "waits" || waiting.has(stands);
+  return link === "waits";
 });
 
 /** Adds a `prf` wrapper for a passkey whose output opens none of its wrappers yet. */
