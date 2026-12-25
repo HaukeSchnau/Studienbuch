@@ -2,6 +2,7 @@ import { describe, expect, layer } from "@effect/vitest";
 import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
 import { KeyStore } from "@stu/server/src/keys/KeyStore.ts";
 import { KeyStoreTesting } from "@stu/server/src/keys/KeyStoreTesting.ts";
+import { Wrapper } from "@stu/e2ee";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Effect from "effect/Effect";
 import * as MutableRef from "effect/MutableRef";
@@ -191,6 +192,42 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
           shown: false,
           typed: opened,
           after: true,
+        });
+      }),
+    );
+
+    // S3: each device counted the other as a way back, so both signed out without a word. The other
+    // one may also be an installation that is long gone.
+    it.effect("is offered at sign-out where only other devices open the notebook", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* AppServerTesting.student("zoe");
+        const phone = yield* started("zoe", yield* signedIn("zoe", 5));
+        const laptop = yield* signedIn("zoe", 0);
+        yield* laptop.run(withPasskey("zoe"));
+        yield* laptop.settled;
+
+        const both = Effect.all(
+          [phone.run(NotebookKeys.atSignOut), laptop.run(NotebookKeys.atSignOut)],
+          { concurrency: 2 },
+        );
+
+        const withThePasskey = yield* both;
+        // The student removed it.
+        yield* sql`
+          delete from key_wrapper where account_id = 'zoe' and kind = ${Wrapper.kindByte.prf}
+        `;
+        const devicesOnly = yield* both;
+        // A code nobody confirmed is no way back either.
+        yield* laptop.run(NotebookKeys.replaceCard);
+        const waiting = yield* both;
+        yield* laptop.run(NotebookKeys.cardSaved);
+
+        expect({ withThePasskey, devicesOnly, waiting, confirmed: yield* both }).toEqual({
+          withThePasskey: ["kept", "kept"],
+          devicesOnly: ["devices", "devices"],
+          waiting: ["devices", "devices"],
+          confirmed: ["kept", "kept"],
         });
       }),
     );

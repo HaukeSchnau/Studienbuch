@@ -2005,13 +2005,17 @@ export const summary = Effect.gen(function* () {
 });
 
 /**
- * What signing out does to the notebook, which goes with this device's key: `lost` when no other
- * way in survives the device, `unknown` while the server can't say, else `kept`. A device without
- * the key loses nothing, unless its first key waits as `pending-key` (the server may hold it). The
- * server derives a demo account's key again at every sign-in.
+ * What signing out does to the notebook, which goes with this device's key: `kept` when a passkey or
+ * a confirmed card opens it, `devices` when only other devices do, `lost` when nothing does, and
+ * `unknown` while the server can't say. Another device may be an installation that is gone, or sign
+ * out at the same moment.
  */
-export type AtSignOut = "kept" | "lost" | "unknown";
+export type AtSignOut = "kept" | "devices" | "lost" | "unknown";
 
+/**
+ * A device without the key loses nothing, unless its first key waits as `pending-key` (the server
+ * may hold it). The server derives a demo account's key again at every sign-in.
+ */
 export const atSignOut = Effect.gen(function* () {
   if (yield* demoSignIn) return "kept" as const;
 
@@ -2020,7 +2024,11 @@ export const atSignOut = Effect.gen(function* () {
   }
 
   return yield* summary.pipe(
-    Effect.map(({ secured }): AtSignOut => (secured ? "kept" : "lost")),
+    Effect.map(({ methods }): AtSignOut => {
+      if (methods.some((each) => each.kind !== "device")) return "kept";
+
+      return methods.some((each) => !each.thisDevice) ? "devices" : "lost";
+    }),
     Effect.catchTags({ "NotebookKeys.Problem": () => Effect.succeed<AtSignOut>("unknown") }),
   );
 });

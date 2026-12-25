@@ -1207,6 +1207,9 @@ const unsentLoss = (unsent: AsyncResult.AsyncResult<number, unknown>): Option.Op
 
 const notebookLoss: Record<NotebookKeys.AtSignOut, Option.Option<string>> = {
   kept: Option.none(),
+  devices: Option.some(
+    "Danach öffnen nur noch deine anderen Geräte dein Notizbuch. Verlierst du sie alle, sind deine Einträge weg.",
+  ),
   lost: Option.some(
     "Dein Notizbuch hängt an diesem Gerät. Wenn du dich abmeldest, sind deine Noten und Hausaufgaben weg, und niemand kann sie zurückholen. Mit einer Notfallkarte kommst du wieder rein.",
   ),
@@ -1228,7 +1231,7 @@ export const signOutWarning = (
   const paragraphs = Arr.getSomes([notebookLoss[atSignOut], unsentLoss(unsent)]);
 
   return Arr.isReadonlyArrayNonEmpty(paragraphs)
-    ? Option.some({ paragraphs, offerCard: atSignOut === "lost" })
+    ? Option.some({ paragraphs, offerCard: atSignOut === "lost" || atSignOut === "devices" })
     : Option.none();
 };
 
