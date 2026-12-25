@@ -59,8 +59,9 @@ export function Datenschutz() {
       <p>
         Rechtsgrundlage ist Artikel&nbsp;6 Absatz&nbsp;1 Buchstabe&nbsp;f DSGVO. Unser berechtigtes
         Interesse liegt im sicheren und stabilen Betrieb der Website sowie in der Abwehr von
-        Angriffen. Die Protokolle löschen wir nach höchstens 10&nbsp;Tagen. Eine Zusammenführung mit
-        anderen Daten findet nicht statt.
+        Angriffen. Die Protokolle löschen wir nach höchstens 10&nbsp;Tagen. Nur Auszüge, die wir zur
+        Aufklärung eines konkreten Sicherheitsvorfalls brauchen, bewahren wir länger auf, bis der
+        Vorfall abgeschlossen ist. Eine Zusammenführung mit anderen Daten findet nicht statt.
       </p>
 
       <h3>Keine Cookies auf den informativen Seiten</h3>
@@ -263,7 +264,8 @@ export function Datenschutz() {
         Damit wir Fehler und Leistungsprobleme erkennen, protokolliert unser Server technische
         Abläufe. Diese Protokolle enthalten Kennungen und Zeitpunkte, aber keine Inhalte Ihrer
         Einträge: Diese erreichen den Server nur verschlüsselt. Wir löschen die Protokolle nach
-        höchstens 10&nbsp;Tagen.
+        höchstens 10&nbsp;Tagen. Nur Auszüge, die wir zur Aufklärung eines konkreten
+        Sicherheitsvorfalls brauchen, bewahren wir länger auf, bis der Vorfall abgeschlossen ist.
       </p>
 
       <h3>Absturzberichte</h3>
@@ -353,6 +355,7 @@ export function Datenschutz() {
         nicht. Gesetzliche Aufbewahrungspflichten, etwa aus Handels- und Steuerrecht, bleiben
         unberührt.
       </p>
+
       <p>
         Konten und die zugehörigen Zugangsdaten speichern wir, solange das Konto besteht. Entfernen
         Sie Ihre E-Mail-Adresse in der App, löschen wir sie und Ihr Passwort, sobald der Hinweis an
@@ -366,7 +369,9 @@ export function Datenschutz() {
         sich ein Gerät 12&nbsp;Monate lang nicht gemeldet, löschen wir seine Kennung für den
         Abgleich und alle Angaben, die noch für es bereitliegen. Von gelöschten Einträgen behalten
         wir 180&nbsp;Tage lang nur einen Vermerk ohne Inhalt: wo der Eintrag lag, seine Kennung und
-        den Tag der Löschung. So löschen ihn auch Geräte, die so lange nicht abgeglichen haben. Ihr
+        den Tag der Löschung. So löschen ihn auch Geräte, die so lange nicht abgeglichen haben.
+        Löschen Sie etwas ohne Internetverbindung, erreicht uns die Löschung erst, wenn sich Ihr
+        Gerät wieder verbindet. Erst dann beginnen die in diesem Abschnitt genannten Fristen. Ihr
         Konto können Sie jederzeit in der App löschen. Haben Sie Ihr Passwort in den letzten
         24&nbsp;Stunden zurückgesetzt, geht das zu Ihrem Schutz erst danach oder sofort mit einem
         Passkey. Ein Konto, mit dem sich 13&nbsp;Monate lang kein Gerät angemeldet oder abgeglichen
@@ -412,8 +417,9 @@ export function Datenschutz() {
       </ul>
       <p>
         Datensicherungen bewahren wir bis zu 35&nbsp;Tage auf, Server-Protokolle und Absturzberichte
-        bis zu 10&nbsp;Tage. Mit einem Konto löschen wir auch die Sicherungen seiner Schlüssel. In
-        den Datensicherungen bleiben sie, solange wir diese aufbewahren (bis zu 35&nbsp;Tage).
+        bis zu 10&nbsp;Tage, Auszüge zu einem Sicherheitsvorfall bis zu dessen Abschluss. Mit einem
+        Konto löschen wir auch die Sicherungen seiner Schlüssel. In den Datensicherungen bleiben
+        sie, solange wir diese aufbewahren (bis zu 35&nbsp;Tage).
       </p>
 
       <h2>6. Ihre Rechte</h2>

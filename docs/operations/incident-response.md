@@ -478,7 +478,8 @@ who asks, in person (Art. 12(6)), and instructs Urbs, which helps it answer with
      this one, without a basis.
 4. Run it again with `--confirm`. Tell the school's contact by the channel [Who is told](#who-is-told-by-when)
    names that its school's data for the account is deleted, and what stays: ids in logs until they
-   rotate out after 10 days, entries of the sync log with ids, sizes and hashes but nothing
+   rotate out after 10 days, log extracts longer only if a security incident needs them and then
+   until it closes, entries of the sync log with ids, sizes and hashes but nothing
    readable for up to 90 days, backups until they expire after 35, and the copy on each device the
    account was signed out on, which after a lock is every device. The student removes those by
    deleting the app, or in a browser the site's data.
