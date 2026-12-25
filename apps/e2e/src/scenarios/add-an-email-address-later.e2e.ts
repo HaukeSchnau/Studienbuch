@@ -64,7 +64,11 @@ RunSchool.test(
 
     const d = await device();
     await Address.signIn(d, email, second);
-    await expect(d.getByText("E-Mail-Adresse oder Passwort stimmt nicht.")).toBeVisible();
+    await expect(
+      d.getByText(
+        "E-Mail-Adresse oder Passwort stimmt nicht, oder du hast deine Adresse noch nicht bestätigt.",
+      ),
+    ).toBeVisible();
     await Student.signInWithCard(d, card, "Ida");
 
     for (const context of contexts) await context.close();
