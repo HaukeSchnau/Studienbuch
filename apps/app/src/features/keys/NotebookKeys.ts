@@ -967,15 +967,16 @@ export const unsettled = Effect.gen(function* () {
   return state.renewal || Option.isNone(yield* (yield* Keyring).held(newest.generation));
 });
 
+/** Where the account's newest key hasn't reached the device, which unlocks again to get it. */
+const lacksNewest = new Set<Reconciled>(["behind", "mismatch"]);
+
 /**
  * Keeps the renewals the server still has, for a device `reconcile` found on the server's chain:
  * the server's would replace those of another chain. It takes no `Guard`, so no other key step
  * waits for it.
  */
 export const keepServed = (stands: Reconciled) =>
-  stands === "mismatch" || stands === "behind"
-    ? Effect.void
-    : Effect.flatMap(Keyring, (keyring) => keyring.keepServed);
+  lacksNewest.has(stands) ? Effect.void : Effect.flatMap(Keyring, (keyring) => keyring.keepServed);
 
 /** How often a key step goes again: while the server holds entries, or after it gave no answer. */
 export const again = Schedule.min([
@@ -1522,7 +1523,9 @@ export const upkeep = Effect.fn("NotebookKeys.upkeep")(function* (
   const link = yield* relink(stands);
 
   if (link === "linked") yield* report(stands);
-  const word = yield* sendWord;
+  // Without the newest key the card could only fetch its seal again, which an account may do a few
+  // times a day (`Keys.fetchesPerDay`). A press of the student and unlocking still do.
+  const word = lacksNewest.has(stands) ? Option.none() : yield* sendWord;
 
   if (Option.isSome(word)) yield* report(stands, word.value);
 
