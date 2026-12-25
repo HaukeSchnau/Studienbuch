@@ -1,11 +1,13 @@
 import { RegistryContext, useAtom, useAtomMount } from "@effect/atom-react";
 import { Studienbuch } from "@stu/core";
 import { Button } from "@stu/ui/Button";
+import { Link } from "@stu/ui/Link";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
 import { use } from "react";
+import { StyleSheet, View } from "react-native";
 
 import type { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { type Answer, useConfirm } from "../../ui/useConfirm.tsx";
@@ -33,13 +35,16 @@ const pageOf = (refusals: AccountEngine.Unsent["refusals"]) =>
  * "Abmelden": asks first unless nothing would be lost (`Account.signOutWarning`), then forgets this
  * device's account. `offerCard` is false where the card's screen can't open, as behind the app lock.
  * `offerRefusals` is for inside the tabs, and wins: Android's alert has room for one way out.
+ * `plain` is words without a pill, for a row of them on the canvas, where a problem takes a line of its own.
  */
 export function SignOutButton({
   offerCard = true,
   offerRefusals = false,
+  plain = false,
 }: {
   readonly offerCard?: boolean;
   readonly offerRefusals?: boolean;
+  readonly plain?: boolean;
 }) {
   const access = AccountState.useAccess();
   const account = KeysState.useAccountId();
@@ -49,7 +54,12 @@ export function SignOutButton({
   return Option.match(account, {
     onNone: () => null,
     onSome: (accountId) => (
-      <SignOut accountId={accountId} offerCard={offerCard} offerRefusals={offerRefusals} />
+      <SignOut
+        accountId={accountId}
+        offerCard={offerCard}
+        offerRefusals={offerRefusals}
+        plain={plain}
+      />
     ),
   });
 }
@@ -58,10 +68,12 @@ function SignOut({
   accountId,
   offerCard,
   offerRefusals,
+  plain,
 }: {
   readonly accountId: string;
   readonly offerCard: boolean;
   readonly offerRefusals: boolean;
+  readonly plain: boolean;
 }) {
   const router = useRouter();
   const registry = use(RegistryContext);
@@ -127,18 +139,24 @@ function SignOut({
     }
   };
 
+  const problem = <ProblemText reason={reasonOf(result)} />;
+
+  // Not `busy`: that disables the button, which then loses the focus the dialog returns.
+  const start = () => {
+    if (!checked.waiting) void press();
+  };
+
   return (
     <>
-      <ProblemText reason={reasonOf(result)} />
-      {/* Not `busy`: that disables the button, which then loses the focus the dialog returns. */}
-      <Button
-        kind="quiet"
-        label="Abmelden"
-        onPress={() => {
-          if (!checked.waiting) void press();
-        }}
-      />
+      {plain ? <View style={styles.line}>{problem}</View> : problem}
+      {plain ? (
+        <Link tone="accent" label="Abmelden" onPress={start} />
+      ) : (
+        <Button kind="quiet" label="Abmelden" onPress={start} />
+      )}
       {confirm.dialog}
     </>
   );
 }
+
+const styles = StyleSheet.create({ line: { width: "100%" } });

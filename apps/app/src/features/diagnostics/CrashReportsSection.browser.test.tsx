@@ -22,7 +22,7 @@ import { MemoryKeychain } from "../../infra/keychain/MemoryKeychain.ts";
 import { layer as openDatabase } from "../../infra/sqlite/database.ts";
 import { render } from "../../infra/testing/render.tsx";
 import { CrashedScreen } from "./CrashedScreen.tsx";
-import { CrashReportsCard } from "./CrashReportsCard.tsx";
+import { CrashReportsSection } from "./CrashReportsSection.tsx";
 
 const decodeId = Schema.decodeUnknownEffect(Grade.Id);
 
@@ -242,7 +242,7 @@ describe("A crash report", () => {
           await expect.element(view.getByText("Übersicht")).not.toBeInTheDocument();
         }
 
-        await using view = await render(<CrashReportsCard />, {
+        await using view = await render(<CrashReportsSection />, {
           errorBoundary: CrashedScreen,
           routes,
         });
