@@ -48,7 +48,7 @@ export function SelfTestScreen() {
         Implementierung: {provider}
       </Text>
       {Option.match(outcomes, {
-        onNone: () => <ActivityIndicator color={color.inkSoft} />,
+        onNone: () => <ActivityIndicator accessibilityLabel="Lädt" color={color.inkSoft} />,
         onSome: (all) => (
           <Card>
             {all.map((outcome, index) => (
