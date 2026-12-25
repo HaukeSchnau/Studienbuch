@@ -1,21 +1,22 @@
-import { CivilTime, Course, Homework } from "@stu/core";
+import { CivilTime, Course, Homework, Timetable } from "@stu/core";
 import { Pickable } from "@stu/domain-ui/calendar/Pickable";
-import type { Values } from "@stu/domain-ui/homework/HomeworkForm";
+import type { Change, CourseChoice, Values } from "@stu/domain-ui/homework/HomeworkForm";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import { DraftBase } from "../../ui/DraftBase.ts";
 
-// The add and edit sheet's rules: which courses it offers, when "Speichern" may run, and what an
-// edit sends. The sheet decodes its values with these before it calls a mutator, so an invalid
+// The add and edit sheet's rules: which courses it offers and starts with, when it is due, what can
+// be saved, and what an edit sends. The sheet decodes its values with these before it calls a mutator, so an invalid
 // value never reaches the outbox.
 
 export * as HomeworkInput from "./HomeworkInput.ts";
 
 /**
- * What the student touched in the sheet, kept across a restart until "Speichern" or "Abbrechen".
- * Fields they didn't touch aren't kept, so they follow the homework as it is now (`values`).
+ * What the student touched in the sheet, kept across a restart until it is saved or dropped. Fields
+ * they didn't touch aren't kept: an edit's follow the homework as it is now, and a new homework
+ * without a date is due in its course's next lesson, whenever that is by then (`values`).
  */
 export const Draft = Schema.Struct({
   courseId: Schema.optionalKey(Schema.String),
@@ -78,26 +79,10 @@ export const fromCurrent = (current: Current): Values => ({
   dueOn: current.dueOn,
 });
 
-/** What a new homework starts from, when "Hausaufgabe eintragen" on a lesson opened the sheet. */
-export type Prefilled = Pick<Values, "courseId" | "dueOn">;
-
-/**
- * The sheet's values: the homework as it is now, or a new one empty or `prefilled`, with what the
- * student touched over it.
- */
-export const values = (
-  current: Current | undefined,
-  touched: Draft,
-  prefilled?: Prefilled,
-): Values => ({
-  ...(current === undefined ? { ...empty, ...prefilled } : fromCurrent(current)),
-  ...Struct.omit(touched, ["base"]),
-});
-
-/** The add sheet's route params, as the router passes them on. */
+/** The add sheet's route params, as the router passes them on: the lesson it was given in. */
 export interface Params {
   readonly courseId?: string | ReadonlyArray<string> | undefined;
-  readonly dueOn?: string | ReadonlyArray<string> | undefined;
+  readonly givenOn?: string | ReadonlyArray<string> | undefined;
 }
 
 const decodeParam = Schema.decodeUnknownOption(Schema.String);
@@ -105,30 +90,129 @@ const decodeDate = Schema.decodeUnknownOption(CivilTime.PlainDate);
 
 /**
  * The draft the sheet keeps: an edit's under the homework's id, a new homework's under `new`, and
- * one that "Hausaufgabe eintragen" started under its course and due date, so each opens again as it
- * was left and a lesson's sheet never opens with what was picked for another lesson.
+ * one that "Hausaufgabe eintragen" started under its lesson's course and day, so each opens again as
+ * it was left and a lesson's sheet never opens with what was typed for another lesson.
  */
 export const draftKey = (id: string | undefined, params: Params): string =>
   id ??
   [
     "new",
-    ...[params.courseId, params.dueOn].flatMap((param) => Option.toArray(decodeParam(param))),
+    ...[params.courseId, params.givenOn].flatMap((param) => Option.toArray(decodeParam(param))),
   ].join("-");
 
+/** What the sheet offers, put together from the course choice and the timetable. */
+export interface Offer {
+  /** The courses, the likeliest first. */
+  readonly courses: ReadonlyArray<CourseChoice>;
+  /** The course a new homework starts with, where the lesson or today's timetable names one. */
+  readonly course: string | undefined;
+  /** When each course has its next lesson, as far as the school has published one. */
+  readonly next: ReadonlyMap<string, CivilTime.PlainDate>;
+}
+
 /**
- * What a new homework starts from by the sheet's route params: the course while it is offered, and
- * the due date while the sheet offers it. A param that doesn't fit stays unpicked.
+ * Puts the sheet's courses in order: the one it opens for, today's, then the others as `choices`
+ * lists them. Of today's, the lesson that runs or ended last comes first, since homework is given at
+ * a lesson's end, and what is still to come follows. On a day without lessons nothing hints at a
+ * course, so none is chosen.
  */
-export const prefilled = (params: Params, context: Omit<Context, "current">): Prefilled => ({
-  courseId: Option.getOrNull(
-    Option.filter(decodeParam(params.courseId), (id) => context.offered.includes(id)),
-  ),
-  dueOn: Option.getOrNull(
-    Option.filter(decodeDate(params.dueOn), (date) =>
-      Pickable.contains(dueDays(context.today, undefined), date),
+export const offer = (
+  choices: ReadonlyArray<CourseChoice>,
+  plan: Timetable.Plan<Timetable.Timed> | undefined,
+  now: CivilTime.Moment,
+  params: Params,
+  current: Pick<Current, "courseId"> | undefined,
+): Offer => {
+  const today =
+    plan === undefined
+      ? []
+      : [...Timetable.takingPlace(plan, { start: now.date, end: now.date })].sort(
+          (a, b) => a.start - b.start,
+        );
+
+  const opened = current?.courseId ?? Option.getOrUndefined(decodeParam(params.courseId));
+
+  const begun = today.filter((lesson) => lesson.start <= now.time).reverse();
+
+  const likely = [
+    ...(opened === undefined ? [] : [opened]),
+    ...[...begun, ...today].map((lesson) => lesson.courseId),
+  ].filter((id) => choices.some((choice) => choice.id === id));
+
+  const ids = new Set([...likely, ...choices.map((choice) => choice.id)]);
+  const givenOn = Option.getOrElse(decodeDate(params.givenOn), () => now.date);
+
+  return {
+    courses: [...ids].flatMap((id) => choices.filter((choice) => choice.id === id)),
+    course: likely[0],
+    next: new Map(
+      plan === undefined
+        ? []
+        : choices.flatMap(({ id }) =>
+            Option.match(Timetable.nextLesson(plan, id, givenOn, now.date), {
+              onNone: () => [],
+              onSome: (lesson) => [[id, lesson.date] as const],
+            }),
+          ),
     ),
-  ),
-});
+  };
+};
+
+/**
+ * The sheet's values: the homework as it is now, or a new one as `offer` starts it, with what the
+ * student touched over it. A new one without a date is due in its course's next lesson.
+ */
+export const values = (current: Current | undefined, touched: Draft, offer: Offer): Values => {
+  const typed = Struct.omit(touched, ["base"]);
+
+  if (current !== undefined) return { ...fromCurrent(current), ...typed };
+
+  const courseId = touched.courseId ?? offer.course ?? null;
+
+  return {
+    ...empty,
+    dueOn: (courseId === null ? undefined : offer.next.get(courseId)) ?? null,
+    ...typed,
+    courseId,
+  };
+};
+
+/**
+ * The draft after an input. A new homework's course is kept with the first one, as what the sheet
+ * starts with is another course by the next lesson. An edit keeps the text it began from.
+ */
+export const touch = (
+  touched: Draft,
+  changes: Change,
+  shown: Values,
+  current: Current | undefined,
+): Draft =>
+  current !== undefined
+    ? DraftBase.touch(touched, changes, texts(current))
+    : shown.courseId === null
+      ? { ...touched, ...changes }
+      : { courseId: shown.courseId, ...touched, ...changes };
+
+/** The draft once "Nächste Stunde" is picked: a new homework follows it, an edit takes its day. */
+export const dueNext = (
+  touched: Draft,
+  next: ReturnType<typeof nextLesson>,
+  isNew: boolean,
+): Draft =>
+  isNew || next === undefined || next === "any"
+    ? Struct.omit(touched, ["dueOn"])
+    : { ...touched, dueOn: next };
+
+/**
+ * When the chosen course has its next lesson. `"any"` before one is chosen, which will then decide it,
+ * as long as the school has published a lesson at all.
+ */
+export const nextLesson = (offer: Offer, { courseId }: Pick<Values, "courseId">) =>
+  courseId !== null ? offer.next.get(courseId) : offer.next.size > 0 ? "any" : undefined;
+
+/** Whether the student wrote something, so that the draft is worth keeping and dropping. */
+export const isWritten = ({ title = "", description = "" }: Draft): boolean =>
+  title.trim() !== "" || description.trim() !== "";
 
 /** An enrollment as the device holds it: the courses chosen in one term. */
 export interface Chosen {
@@ -174,8 +258,8 @@ const dayAllowed = (dueOn: CivilTime.PlainDate, context: Context) =>
   Pickable.contains(dueDays(context.today, context.current), dueOn);
 
 /**
- * Why "Speichern" stays disabled when the sheet can't show it: a course or day picked before that
- * the sheet no longer offers, as in a draft kept from an earlier day.
+ * Why the sheet can't save what it holds: a course or day picked before that it no longer offers, as
+ * in a draft kept from an earlier day. What is only missing isn't a problem.
  */
 export const problem = (values: Values, context: Context): string | undefined => {
   if (values.courseId !== null && !courseAllowed(values.courseId, context)) {

@@ -4,7 +4,6 @@ import { Tokens } from "@stu/ui/Tokens";
 import { useConfetti } from "@stu/ui/useConfetti";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import type { CivilTime } from "@stu/core";
-import * as Equal from "effect/Equal";
 import { type ComponentRef, type RefObject, useEffect, useRef, useState } from "react";
 import type { View } from "react-native";
 
@@ -48,13 +47,9 @@ export function useHomeworkList({
   const { burst, layer } = useConfetti();
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
-  if (
-    state.homework !== homework ||
-    (homework !== undefined && state.today !== today) ||
-    !Equal.equals(state.seen, seen)
-  ) {
-    setState(Lines.read(state, homework, today, seen));
-  }
+  const next = Lines.follow(state, homework, today, seen);
+
+  if (next !== state) setState(next);
 
   // One timer per line that moves. A line that turns back, as after an undo, loses its own.
   useEffect(() => {

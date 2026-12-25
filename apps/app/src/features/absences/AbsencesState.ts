@@ -33,7 +33,7 @@ import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
-import { TimetableState } from "../timetable/TimetableState.ts";
+import { TimetableState } from "../school-timetable/TimetableState.ts";
 import { AbsenceBook } from "./AbsenceBook.ts";
 import { AbsenceInput } from "./AbsenceInput.ts";
 

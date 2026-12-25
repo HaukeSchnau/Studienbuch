@@ -15,7 +15,7 @@ import { DraftBase } from "../../ui/DraftBase.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { useRunning } from "../../ui/useRunning.ts";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
-import { useDropWhenGone } from "../../ui/useDropWhenGone.ts";
+import { useWhen } from "../../ui/useWhen.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { Gradebook } from "./Gradebook.ts";
@@ -79,7 +79,7 @@ function AccountSheet({
   // Gone, as when another device deleted it. Its edit draft would never be read again.
   const gone = id !== undefined && Option.isSome(reading) && Option.isNone(stored);
 
-  useDropWhenGone(gone, () => void discard(key));
+  useWhen(gone, () => void discard(key));
 
   const sheetTerm = Option.match(stored, { onNone: () => termId, onSome: (each) => each.termId });
 

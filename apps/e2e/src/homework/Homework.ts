@@ -16,14 +16,23 @@ export const open = async (page: Page): Promise<Locator> => {
   return page.getByRole("dialog", { name: "Hausaufgabe hinzufügen" });
 };
 
-export const save = (form: Locator) => form.getByRole("button", { name: "Speichern" });
+/** The line for what to do. */
+export const line = (form: Locator) => form.getByRole("textbox", { name: "Was ist zu tun?" });
+
+export const save = (form: Locator) => form.getByRole("button", { name: "Eintragen" });
+
+/** "Verwerfen": drops what was entered and closes the form. */
+export const drop = async (form: Locator) => {
+  await form.getByRole("button", { name: "Verwerfen" }).click();
+  await expect(form).toBeHidden();
+};
 
 /**
  * The 15th of next month in the form's picker, always a day it allows. Answers the day as the picker
  * names it, such as "Freitag, 15. Januar".
  */
 export const pickDue = async (form: Locator): Promise<string> => {
-  await form.getByRole("button", { name: "Datum wählen, Abgabetermin" }).click();
+  await form.getByRole("button", { name: /Datum wählen$/ }).click();
   await form.getByRole("button", { name: "Nächster Monat" }).click();
   const day = form.getByRole("button", { name: /, 15\. / });
   const due = (await day.getAttribute("aria-label")) ?? "";
@@ -36,8 +45,9 @@ export const pickDue = async (form: Locator): Promise<string> => {
 export const add = async (page: Page, entry: Entry): Promise<string> => {
   const form = await open(page);
   await form.getByRole("radio", { name: entry.course }).click();
-  await form.getByRole("textbox", { name: "Titel" }).fill(entry.title);
-  await form.getByRole("textbox", { name: "Beschreibung" }).fill(entry.description);
+  await line(form).fill(entry.title);
+  await form.getByRole("button", { name: "Mehr dazu" }).click();
+  await form.getByRole("textbox", { name: "Mehr dazu" }).fill(entry.description);
   const due = await pickDue(form);
   await save(form).click();
   await expect(form).toBeHidden();
