@@ -18,6 +18,7 @@ import * as TestClock from "effect/testing/TestClock";
 // The recorded messages are read once while the test file loads, before any Effect runs.
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- see above
 import * as NodeFS from "node:fs";
+import { Devices } from "../client/fixture/Devices.ts";
 import { Ports } from "../client/Ports.ts";
 import { Protocol } from "../protocol/Protocol.ts";
 import { Network } from "../simulation/Network.ts";
@@ -96,6 +97,7 @@ const harness = Effect.gen(function* () {
         Effect.provide(handlers),
         Effect.ensuring(Deferred.succeed(serverEnded, undefined)),
       ),
+    () => Devices.noBlobs,
     (frame) => Effect.sync(() => frames.push(frame)),
   );
 

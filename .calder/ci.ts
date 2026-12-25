@@ -318,6 +318,7 @@ const tests = [
       "src/main.test.ts",
       "src/routes/WebBuilds.test.ts",
       "src/routes/WellKnown.test.ts",
+      "src/sync/BlobRoutes.test.ts",
       "src/updates/Updates.test.ts",
     ],
     inputs: Files.of("apps/server/vite.config.ts", postgresSetup),

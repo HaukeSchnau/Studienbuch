@@ -34,6 +34,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { AccountLock } from "../account/AccountLock.ts";
 import { Deletion } from "../account/Deletion.ts";
+import { S3Bucket } from "../infra/blobs/S3Bucket.ts";
 import type { Schools } from "../school/Schools.ts";
 import { Sync as ServerSync } from "../sync/Sync.ts";
 import { DemoAccounts } from "./DemoAccounts.ts";
@@ -933,5 +934,5 @@ export const follow = Effect.fn("DemoNotebooks.follow")(function* (
  */
 export const layer = Push.layer(Studienbuch.schema.contract).pipe(
   Layer.provideMerge(SyncServer.writers(Studienbuch.schema)),
-  Layer.provide(Layer.merge(ServerSync.accountKeys, Deletion.accounts)),
+  Layer.provide(Layer.mergeAll(ServerSync.accountKeys, Deletion.accounts, S3Bucket.layer)),
 );

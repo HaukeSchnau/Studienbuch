@@ -6,8 +6,7 @@
  */
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import type { CryptoSuite } from "@stu/e2ee";
-import { SealedRow } from "@stu/e2ee";
+import { type CryptoSuite, SealedRow } from "@stu/e2ee";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
@@ -17,6 +16,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import { Sync } from "../definition/Sync.ts";
@@ -61,6 +61,9 @@ const MutateDetail = Schema.Struct({ args: Schema.Json });
  */
 const OpaqueDetail = Schema.Struct({ bytes: Schema.Int, sha256: Schema.String });
 
+/** An envelope without the blobs it lists, so the log ties no account to a photo that is gone. */
+const LoggedEnvelope = Schema.Struct(Struct.omit(SealedRow.Envelope.fields, ["blobs"]));
+
 /** What it keeps of a `Seal`: what the server checked, and a hash of each ciphertext. */
 const SealDetail = Schema.Struct({
   writes: Schema.Array(
@@ -68,7 +71,7 @@ const SealDetail = Schema.Struct({
       space: Ids.Id,
       id: Ids.Id,
       base: Command.Base,
-      envelope: SealedRow.Envelope,
+      envelope: LoggedEnvelope,
       bytes: Schema.NullOr(Schema.Int),
       sha256: Schema.NullOr(Schema.String),
     }),
@@ -170,10 +173,26 @@ interface Fingerprint {
 }
 
 /**
+ * The command without its rows' blobs. A release from before blobs drops the lists, so a command it
+ * took and one it sees again must read the same. The ciphertexts still tell two commands apart.
+ */
+const unlisted = (command: Command.Any): Command.Any =>
+  command._tag === "Mutate"
+    ? command
+    : {
+        ...command,
+        writes: command.writes.map((write) => ({
+          ...write,
+          envelope: SealedRow.Envelope.make(Struct.omit(write.envelope, ["blobs"])),
+        })),
+      };
+
+/**
  * A command's size and SHA-256 as JSON, keys sorted where it can be stored, so a command sent again
  * matches however the device ordered its keys.
  */
-const fingerprint = Effect.fn("Push.fingerprint")(function* (command: Command.Any) {
+const fingerprint = Effect.fn("Push.fingerprint")(function* (sent: Command.Any) {
+  const command = unlisted(sent);
   const canonical = CanonicalJson.encode(yield* encodeCommandJson(command));
   const text = Result.isSuccess(canonical) ? canonical.success : yield* encodeCommand(command);
   const bytes = utf8.encode(text);
@@ -210,7 +229,11 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
   const definition = yield* SyncSchema.Service;
 
   const services = yield* Effect.context<
-    SqlClient.SqlClient | SyncSchema.Service | Ports.AccountKeys | CryptoSuite.Service
+    | SqlClient.SqlClient
+    | SyncSchema.Service
+    | Ports.AccountKeys
+    | Ports.BlobStore
+    | CryptoSuite.Service
   >();
 
   const accounts = yield* Ports.Accounts;
@@ -385,7 +408,11 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
         const decided: Effect.Effect<
           Decision.Decision,
           SqlError.SqlError,
-          SqlClient.SqlClient | SyncSchema.Service | Ports.AccountKeys | CryptoSuite.Service
+          | SqlClient.SqlClient
+          | SyncSchema.Service
+          | Ports.AccountKeys
+          | Ports.BlobStore
+          | CryptoSuite.Service
         > =
           command._tag === "Mutate"
             ? MutateCommand.decide(account, command)
@@ -466,6 +493,10 @@ export const make = Effect.fn("Push.make")(function* (minimum: Contract.Minimum)
         case "KeysBehind":
           return Effect.succeed(
             Protocol.KeysBehind.make({ mutationId, generation: decision.generation }),
+          );
+        case "BlobsMissing":
+          return Effect.succeed(
+            Protocol.BlobsMissing.make({ mutationId, hashes: decision.hashes }),
           );
       }
     };

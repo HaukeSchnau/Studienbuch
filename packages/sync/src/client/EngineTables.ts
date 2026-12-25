@@ -72,6 +72,22 @@ export const sync_outbox = sqliteTable("sync_outbox", {
    * answer, because the server answers a different command under a used id `ClientUnknown`.
    */
   sealed: text(),
+  /**
+   * The device's own refusal of a command whose blob the server will never have, which every later
+   * run keeps, unlike `failure`: the rows would run fine, and only the upload can't.
+   */
+  refused: text(),
+});
+
+/**
+ * The ciphertexts of the files the device's rows name, by hash (`BlobCache`). `uploaded` is 0 for one
+ * the device made until the server took it.
+ */
+export const sync_blob = sqliteTable("sync_blob", {
+  hash: text().primaryKey(),
+  // Before the bytes, which SQLite would read through to reach a column behind them.
+  uploaded: integer().notNull(),
+  ct: blob({ mode: "buffer" }).notNull(),
 });
 
 /**

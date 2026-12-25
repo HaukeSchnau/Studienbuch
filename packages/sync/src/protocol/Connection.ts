@@ -3,7 +3,9 @@
  * ticket route and opens the WebSocket with the ticket in the URL, because a browser can't set
  * headers on an upgrade, and one tab may hold devices of several accounts.
  */
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
+import { Ids } from "./Ids.ts";
 
 export * as Connection from "./Connection.ts";
 
@@ -12,6 +14,30 @@ export const ticketPath = "/api/sync/ticket";
 
 /** A ticket opens one connection, within 30 seconds of its issue. */
 export const Ticket = Schema.Struct({ ticket: Schema.String });
+
+/**
+ * A blob by its hash, 503 without a bucket. `PUT`, with `Upload` in the query, stores it: 204, or
+ * 400 for other bytes, 403 outside the space, 413 past `SealedBlob.maxSealed`, 507 past the quota.
+ * `GET` answers a member of a space whose live row names the blob, and 404 to everyone else.
+ */
+export const blobPath = "/api/blobs/:hash";
+
+export const blobUrl = (origin: URL, hash: string): URL =>
+  new URL(blobPath.replace(":hash", hash), origin);
+
+/** The space of the command that brings the blob, and when the user made it. */
+export const Upload = Schema.Struct({ space: Ids.Id, at: Schema.DateTimeUtcFromString });
+
+export type Upload = typeof Upload.Type;
+
+export const uploadUrl = (origin: URL, hash: string, { space, at }: Upload): URL => {
+  const url = blobUrl(origin, hash);
+
+  url.searchParams.set("space", space);
+  url.searchParams.set("at", DateTime.formatIso(at));
+
+  return url;
+};
 
 /** The WebSocket, with the ticket in the query parameter `ticket`. An unknown ticket gets 401. */
 export const socketPath = "/api/sync";

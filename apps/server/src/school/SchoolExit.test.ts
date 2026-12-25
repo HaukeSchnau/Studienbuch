@@ -6,7 +6,7 @@ import { CivilTime, Enrollment, School, SchoolEnd, Studienbuch, Term } from "@st
 import { CryptoSuite } from "@stu/e2ee";
 import { Command as SyncCommand } from "@stu/sync";
 import { Listener, Ports, Pull, Push, SyncServer } from "@stu/sync/server";
-import { Postgres18 } from "@stu/sync/testing";
+import { MemoryBucket, Postgres18 } from "@stu/sync/testing";
 import * as Command from "effect/cli/Command";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -728,6 +728,7 @@ const engine = SyncServer.layer(Studienbuch.schema).pipe(
       ),
       Sync.accountKeys,
       Deletion.accounts,
+      MemoryBucket.layer,
       Deletion.ended,
     ),
   ),
@@ -1088,11 +1089,21 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
     );
 
     it.effect(
-      "refuses before the day, without the archive the school chose, and without --confirm, and finishes once",
+      "refuses before the day, without the archive the school chose, and without --confirm, and finishes once, with the photos' time from the day",
       () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const { school, other } = yield* leaving("refusals", false);
+          const { school, other, tom, notebook } = yield* leaving("refusals", false);
+
+          yield* sql`
+            insert into blob (hash, account_id, bytes)
+            values ('refusals-photo', ${tom}, 65564)
+          `;
+
+          yield* sql`
+            insert into sync_row (space_id, tbl, id, version, envelope, ct)
+            values (${notebook}, '', 'with-photo', 1, '{"blobs":["refusals-photo"]}', '\\x00')
+          `;
 
           const returning = [
             "exit",
@@ -1129,7 +1140,13 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
           `;
 
           expect({
-            deleted: yield* remove(school, "--confirm").pipe(on(endsOn)),
+            // Later than its day, as when a restore brought the school back.
+            deleted: yield* remove(school, "--confirm").pipe(on("2026-12-05")),
+            photo: yield* sql`
+              select account_id as account, (unreferenced_since at time zone 'utc')::text as since
+              from blob
+              where hash = 'refusals-photo'
+            `,
             again: yield* printed("exit", "delete", "--school", school, "--by", "hauke").pipe(
               on(endsOn),
             ),
@@ -1137,6 +1154,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
             cancel: yield* outcome("exit", "cancel", "--school", school, "--by", "hauke"),
           }).toEqual({
             deleted: "ok",
+            photo: [{ account: null, since: `${endsOn} 00:00:00` }],
             again: expect.stringMatching(/^leaving-refusals was deleted at /u),
             record: "Schools.UnknownSchool",
             cancel: "Schools.UnknownSchool",

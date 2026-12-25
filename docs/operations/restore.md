@@ -101,8 +101,9 @@ the server is stopped first and the whole database comes back, never single tabl
 
 9. **Repeat what the restore took back,** as far as the console can while the server is closed:
    removed devices and locked accounts ([incident-response.md](incident-response.md), "Before
-   reopening after a restore"), deletions a school instructed, and deleted schools
-   ([school-exit.md](school-exit.md), "A restore within 35 days"). If the import was paused in step 1,
+   reopening after a restore"), then deletions in the order of "Deletions after a restore" there:
+   ended schools first, with their original days, then the accounts, those students deleted
+   themselves and those a school instructed. If the import was paused in step 1,
    pause it again with `import pause --by <you>`, or it logs in to WebUntis once the server starts.
 
 10. **Open and deploy,** once the notice is out and with the Geschäftsführer's go for this command:

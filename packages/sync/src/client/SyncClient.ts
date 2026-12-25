@@ -10,10 +10,11 @@
  * ```
  */
 import type { E2ee, SpaceKey } from "@stu/e2ee";
-import { AccountKey, CryptoSuite, SealedRow } from "@stu/e2ee";
+import { AccountKey, CryptoSuite, SealedBlob, SealedRow } from "@stu/e2ee";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import type * as Duration from "effect/Duration";
@@ -29,6 +30,7 @@ import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import type { Attachments } from "../definition/Attachments.ts";
 import { Sync } from "../definition/Sync.ts";
 import { Bounds } from "../protocol/Bounds.ts";
 import { Command } from "../protocol/Command.ts";
@@ -36,6 +38,7 @@ import { Ids } from "../protocol/Ids.ts";
 import { Protocol } from "../protocol/Protocol.ts";
 import { Refusal } from "../protocol/Refusal.ts";
 import { Tx } from "../transaction/Tx.ts";
+import { BlobCache } from "./BlobCache.ts";
 import { DeviceSchema } from "./DeviceSchema.ts";
 import { Outbox } from "./Outbox.ts";
 import { Ports } from "./Ports.ts";
@@ -47,6 +50,7 @@ import { Sealing } from "./Sealing.ts";
 import { SqliteTx } from "./SqliteTx.ts";
 import { Supervisor } from "./Supervisor.ts";
 import type { SyncQuery } from "./SyncQuery.ts";
+import { Transfers } from "./Transfers.ts";
 
 export * as SyncClient from "./SyncClient.ts";
 
@@ -97,6 +101,16 @@ interface Bound<out E> {
   readonly args: Schema.Json;
   readonly spaces: ReadonlyArray<string>;
   readonly run: Effect.Effect<void, E | Tx.Error, Tx.Service>;
+  readonly blobs: ReadonlyArray<SealedBlob.Sealed>;
+}
+
+export interface CallOptions {
+  /**
+   * New files for the rows the command writes, sealed. The device keeps them in the command's
+   * transaction and uploads them before it sends the command. The arguments carry each one's
+   * `Attachments.Ref`, and the mutator puts it into its row, or the call dies.
+   */
+  readonly blobs?: ReadonlyArray<SealedBlob.Sealed>;
 }
 
 /** A command for `mutateAll`: `mutator` with its arguments, as `mutate` takes them. */
@@ -107,6 +121,7 @@ export const call = <
 >(
   mutator: Sync.Mutator<string, Args, E, Writes>,
   args: Args,
+  options?: CallOptions,
 ): Call<E> => ({
   bind: Schema.encodeEffect(mutator.args)(args).pipe(
     // Replays and the server run the command on its stored arguments, so this first run does too.
@@ -117,6 +132,7 @@ export const call = <
         args: encoded,
         spaces: mutator.spaces(decoded),
         run: mutator.run(decoded),
+        blobs: options?.blobs ?? [],
       })),
     ),
     Effect.mapError(() =>
@@ -148,6 +164,17 @@ export interface Status {
   readonly behind: boolean;
 }
 
+/** A row's file on this device. */
+export type File = Data.TaggedEnum<{
+  Here: { readonly bytes: Uint8Array };
+  /** On its way, or waiting for a connection. */
+  Coming: {};
+  /** The server has it no more, or its bytes don't open. */
+  Missing: {};
+}>;
+
+export const File = Data.taggedEnum<File>();
+
 export interface Interface {
   /**
    * Runs the mutator on the device and queues the command, or fails and queues nothing. Returns
@@ -160,7 +187,13 @@ export interface Interface {
   >(
     mutator: Sync.Mutator<string, Args, E, Writes>,
     args: Args,
+    options?: CallOptions,
   ) => Effect.Effect<Mutation, MutateError<E>>;
+  /**
+   * A row's file, decrypted for a screen, which reads it again when `keys.blobs` changes. A file that
+   * isn't here yet is fetched next.
+   */
+  readonly file: (ref: Attachments.Ref) => Effect.Effect<File, SqlError.SqlError>;
   /**
    * Queues several commands in one local transaction, in order: all of them, or none when one fails
    * or the app stops first. The screens read again once. From then on each command settles or is
@@ -413,6 +446,8 @@ const withinBounds = (command: Command.Any) =>
 
 const encodeRevoked = Schema.encodeEffect(Protocol.DeviceRevoked);
 
+const encodeRefusal = Schema.encodeEffect(Refusal.Device);
+
 const SpaceRow = Schema.Struct({ id: Schema.String, kind: Schema.String, role: Schema.String });
 
 const decodeSpaces = Schema.decodeUnknownEffect(Schema.Array(SpaceRow));
@@ -438,6 +473,11 @@ export interface Options {
    * Without it, such a box waits until `unlock` brings that generation's root key.
    */
   readonly ownSeal?: Effect.Effect<Option.Option<Keyring.OwnSeal>>;
+  /**
+   * Which files the device downloads by itself: `all` its rows name, by default, or only those
+   * `opened` by a screen, on a public computer, which keeps them in memory.
+   */
+  readonly downloads?: Transfers.Downloads;
 }
 
 export const make = Effect.fnUntraced(function* (
@@ -513,6 +553,7 @@ export const make = Effect.fnUntraced(function* (
   const queue = Effect.fnUntraced(function* <E>(commands: Arr.NonEmptyReadonlyArray<Bound<E>>) {
     const at = yield* Clock.currentTimeMillis;
     const { lastMutationId } = yield* Outbox.meta;
+    const blobs = commands.flatMap((each) => each.blobs);
     const spaces = yield* knownSpaces([...new Set(commands.flatMap((each) => each.spaces))]);
     /** The commands of this call that ran so far. */
     const writers = Outbox.noWriters();
@@ -554,7 +595,11 @@ export const make = Effect.fnUntraced(function* (
         tables.add(row.table);
       }
 
-      if (entry.mode === "Mutate") return { ...entry, writes: null };
+      if (entry.mode === "Mutate") {
+        return command.blobs.length === 0
+          ? { ...entry, writes: null }
+          : yield* Effect.die(`${mutator.name} writes readable rows, which hold no blobs`);
+      }
 
       // A sealed command keeps its rows as drafts for the push, which seals them. The server checks
       // the bounds on their number and ids first and the size of each sealed row later.
@@ -564,7 +609,13 @@ export const make = Effect.fnUntraced(function* (
         Command.Seal.make({
           mutationId,
           at: DateTime.makeUnsafe(at),
-          writes: writes.map(({ space, id, base }) => ({ space, id, base, envelope, ct: null })),
+          writes: writes.map(({ space, id, base, data }) => ({
+            space,
+            id,
+            base,
+            envelope: data === null ? envelope : Sealing.listing(envelope, data),
+            ct: null,
+          })),
           boxes: [],
           links: [],
         }),
@@ -576,12 +627,21 @@ export const make = Effect.fnUntraced(function* (
         return yield* Refusal.TooLarge.make({ space: large.space, id: large.id });
       }
 
+      if (BlobCache.unnamed(command.blobs, writes) !== undefined) {
+        return yield* Effect.die(`${mutator.name} put a new blob into none of its rows`);
+      }
+
       writers.wrote(mutationId, writes);
 
       return { ...entry, writes };
     });
 
     const ran = yield* Effect.forEach(commands, run, { concurrency: 1 });
+
+    if (blobs.length > 0) {
+      for (const blob of blobs) yield* BlobCache.keep(blob, "made");
+      tables.add(keys.blobs);
+    }
 
     // A row the call wrote first may follow an earlier command that still waits. One search of the
     // outbox finds those for the whole call, before the call's own commands are in it.
@@ -592,6 +652,7 @@ export const make = Effect.fnUntraced(function* (
       writes: each.writes?.map((draft) => Sealing.after(draft, earlier)) ?? null,
       failure: null,
       sealed: null,
+      refused: null,
     }));
 
     const { clientId, first } = yield* Outbox.append(entries);
@@ -929,6 +990,33 @@ export const make = Effect.fnUntraced(function* (
       Effect.provideService(SqlClient.SqlClient, sql),
     );
 
+  /** Refuses the command that brought a blob the server will never have, and runs the rest again. */
+  const refuseBlob = (hash: string, refusal: Refusal.Device) =>
+    commit(
+      Effect.gen(function* () {
+        const reason = yield* Effect.orDie(encodeRefusal(refusal));
+
+        if (!(yield* BlobCache.refuse(hash, reason))) return { tables: [] };
+
+        return { tables: [...(yield* Rebase.replay(definition, actor)), keys.outbox] };
+      }),
+    ).pipe(Effect.andThen(PubSub.publish(writes, undefined)), Effect.asVoid);
+
+  const transfers = yield* Transfers.make({
+    downloads: options.downloads ?? "all",
+    quiet: SubscriptionRef.changes(status).pipe(
+      Stream.filter(({ pushing, pulling }) => !pushing && !pulling),
+      Stream.runHead,
+      Effect.asVoid,
+    ),
+    uploaded: (hash) =>
+      Effect.andThen(BlobCache.uploaded(hash), PubSub.publish(writes, undefined)).pipe(
+        Effect.asVoid,
+      ),
+    quotaFull: (hash) => refuseBlob(hash, Refusal.BlobQuotaFull.make()),
+    arrived: reactivity.invalidate([keys.blobs]),
+  });
+
   const replication = Replication.make({
     definition,
     actor,
@@ -939,7 +1027,25 @@ export const make = Effect.fnUntraced(function* (
     wipe,
     opener,
     keyring,
-    afterPull: Effect.andThen(retryBoxes, renew),
+    afterPull: retryBoxes.pipe(
+      Effect.andThen(renew),
+      Effect.andThen(Effect.provideService(BlobCache.sweep, SqlClient.SqlClient, sql)),
+    ),
+    blobsMissing: Effect.fnUntraced(function* ({ mutationId, hashes }) {
+      const lost = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            if (yield* Outbox.forgetSealedAfter(mutationId - 1)) yield* Outbox.setReplayDue(true);
+
+            return yield* BlobCache.missing(hashes);
+          }),
+        )
+        .pipe(Effect.provideService(SqlClient.SqlClient, sql));
+
+      for (const hash of lost) yield* refuseBlob(hash, Refusal.BlobLost.make());
+
+      return lost.length < hashes.length;
+    }),
     renewTo,
   });
 
@@ -962,6 +1068,7 @@ export const make = Effect.fnUntraced(function* (
   }
 
   yield* retryBoxes;
+  yield* BlobCache.sweep;
   yield* Keyring.forgetExpired(yield* Clock.currentTimeMillis);
 
   const rounds = yield* Semaphore.make(1);
@@ -971,6 +1078,7 @@ export const make = Effect.fnUntraced(function* (
       replication
         .round(remote)
         .pipe(
+          Effect.ensuring(transfers.wake),
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(CryptoSuite.Service, suite),
         ),
@@ -988,8 +1096,8 @@ export const make = Effect.fnUntraced(function* (
     Args,
     E extends { readonly _tag: string },
     Writes extends ReadonlyArray<Sync.Any>,
-  >(mutator: Sync.Mutator<string, Args, E, Writes>, args: Args) {
-    const { mutations } = yield* commit(queue([yield* bound(call(mutator, args))]));
+  >(mutator: Sync.Mutator<string, Args, E, Writes>, args: Args, options?: CallOptions) {
+    const { mutations } = yield* commit(queue([yield* bound(call(mutator, args, options))]));
     yield* PubSub.publish(writes, undefined);
 
     return Arr.headNonEmpty(mutations);
@@ -1025,7 +1133,8 @@ export const make = Effect.fnUntraced(function* (
           Refusal.InvalidArgs.make({ mutator: name, version }),
         );
 
-        const queued = yield* queue([{ mutator, version, args, ...invocation }]);
+        // The device kept its blobs with the refusal, and an upload that failed starts over.
+        const queued = yield* queue([{ mutator, version, args, ...invocation, blobs: [] }]);
 
         return {
           mutation: Option.some(Arr.headNonEmpty(queued.mutations)),
@@ -1051,6 +1160,13 @@ export const make = Effect.fnUntraced(function* (
         Supervisor.overRpc(connected, definition.contract),
       ),
     replicate,
+    transfer: (blobs) =>
+      transfers
+        .run(blobs)
+        .pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(CryptoSuite.Service, suite),
+        ),
     session,
     lifecycle,
     writes: Stream.fromPubSub(writes),
@@ -1067,9 +1183,28 @@ export const make = Effect.fnUntraced(function* (
     pullEvery: options.pullEvery ?? Supervisor.pullEvery,
   }).pipe(Effect.forkScoped);
 
+  const file = Effect.fn("SyncClient.file")(function* (ref: Attachments.Ref) {
+    const ct = yield* Effect.provideService(BlobCache.read(ref.blob), SqlClient.SqlClient, sql);
+
+    if (Option.isNone(ct)) {
+      if (transfers.isMissing(ref.blob)) return File.Missing();
+      yield* transfers.ask(ref.blob);
+
+      return File.Coming();
+    }
+
+    return yield* withSuite(SealedBlob.open(ref.key, ct.value)).pipe(
+      Effect.match({
+        onSuccess: (bytes) => File.Here({ bytes }),
+        onFailure: () => File.Missing(),
+      }),
+    );
+  });
+
   return Service.of({
     mutate,
     mutateAll,
+    file,
     redo,
     dismiss,
     replicate,

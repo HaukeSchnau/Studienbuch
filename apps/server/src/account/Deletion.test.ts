@@ -221,7 +221,10 @@ const card = (rootKey: Uint8Array) =>
     return Keys.Sealed.make(made);
   }).pipe(Effect.provide(TestCrypto.layer("Deletion.test")));
 
-/** Lena on two devices, with a passkey, a Notfallkarte she used once and a reset code waiting. */
+/**
+ * Lena on two devices, with a passkey, a Notfallkarte she used once and a reset code waiting. She
+ * uploaded two photos, and an entry names one.
+ */
 const lenaEverywhere = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const client = yield* rpc;
@@ -235,6 +238,17 @@ const lenaEverywhere = Effect.gen(function* () {
     insert into auth_passkey
       (id, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp", "createdAt")
     values ('lena-passkey', 'key', 'demo-lena', 'lena-credential', 0, 'multiDevice', true, now())
+  `;
+
+  yield* sql`
+    insert into blob (hash, account_id, bytes)
+    values ('named', 'demo-lena', 65564), ('waiting', 'demo-lena', 65564)
+  `;
+
+  yield* sql`
+    insert into sync_row (space_id, tbl, id, version, envelope, ct)
+    select notebook_id, '', 'with-photo', 1, '{"blobs":["named"]}', '\\x00'
+    from school_access where account_id = 'demo-lena'
   `;
 
   yield* (yield* HttpClient.HttpClient).execute(
@@ -390,6 +404,11 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
               phone: yield* client["AccountDeletion.endedBy"](undefined, bearer(devices.phone)),
               tom: yield* client["AccountDeletion.endedBy"](undefined, bearer(tom)),
             },
+            // The files go later (`BlobJob`), so their rows stay, and say since when.
+            photos: yield* sql`
+              select hash, unreferenced_since is not null as marked from blob
+              where hash in ('named', 'waiting') order by hash
+            `,
           }).toEqual({
             stale: "AccountDeletion.NotFresh",
             nobody: "AccountDeletion.SignedOut",
@@ -408,6 +427,10 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
               forged: false,
             },
             endedBy: { phone: "accountDeleted", tom: null },
+            photos: [
+              { hash: "named", marked: true },
+              { hash: "waiting", marked: false },
+            ],
           });
         }),
     );

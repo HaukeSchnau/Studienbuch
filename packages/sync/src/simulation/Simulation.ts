@@ -25,13 +25,16 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 import { Outbox } from "../client/Outbox.ts";
 import { SyncClient } from "../client/SyncClient.ts";
+import { Attachments } from "../definition/Attachments.ts";
 import { Faults } from "../lab/Faults.ts";
+import { Blobs } from "../server/Blobs.ts";
 import { Compaction } from "../server/Compaction.ts";
 import type { Listener } from "../server/Listener.ts";
 import { Pokes } from "../server/Pokes.ts";
 import { Spaces } from "../server/Spaces.ts";
 import { SyncEpoch } from "../server/SyncEpoch.ts";
 import { SyncWriter } from "../server/SyncWriter.ts";
+import { MemoryBucket } from "../testing/MemoryBucket.ts";
 import { Invariants } from "./Invariants.ts";
 import { Leaks } from "./Leaks.ts";
 import { Model } from "./Model.ts";
@@ -63,6 +66,12 @@ export const Toggle = Schema.TaggedStruct("Toggle", {
 });
 
 export const Remove = Schema.TaggedStruct("Remove", { device: Device, pick: Pick });
+
+/** Puts a new photo on the device's `pick`th note. */
+export const Attach = Schema.TaggedStruct("Attach", { device: Device, pick: Pick });
+
+/** Takes the first photo off the device's `pick`th note. */
+export const Detach = Schema.TaggedStruct("Detach", { device: Device, pick: Pick });
 
 export const Choose = Schema.TaggedStruct("Choose", {
   device: Device,
@@ -197,6 +206,15 @@ export const RestoreEarlier = Schema.TaggedStruct("RestoreEarlier", { device: De
  */
 export const Forget = Schema.TaggedStruct("Forget", {});
 
+/**
+ * One day more than `Blobs.keptDays` passes, and the server's daily cleanup deletes every photo no row
+ * named by then. The nightly backups went on, so the last one is from just before it.
+ */
+export const Collect = Schema.TaggedStruct("Collect", {});
+
+/** The photos' bucket stops answering the server, or answers again. */
+export const Bucket = Schema.TaggedStruct("Bucket", { down: Schema.Boolean });
+
 /** The server's database is copied, as its nightly backup is. The world starts with one. */
 export const ServerBackup = Schema.TaggedStruct("ServerBackup", {});
 
@@ -316,6 +334,8 @@ const noteSteps = [
   Add,
   Rename,
   Toggle,
+  Attach,
+  Detach,
   Remove,
   Name,
   Pin,
@@ -358,7 +378,7 @@ const readableSteps = [
 ] as const;
 
 /** What happens to the server's database as a whole. */
-const serverSteps = [Forget, ServerBackup, ServerRestore, LoseListen] as const;
+const serverSteps = [Forget, Collect, Bucket, ServerBackup, ServerRestore, LoseListen] as const;
 
 /** One thing that happens. */
 export const Step = Schema.Union([
@@ -488,6 +508,9 @@ const reconcilePasses = 4;
 /** How far `Forget` moves the calendar: one day past the command log's period. */
 const forgetAfter = Duration.days(Compaction.commandDays + 1);
 
+/** How far `Collect` moves the calendar: one day past a photo's period. */
+const collectAfter = Duration.days(Blobs.keptDays + 1);
+
 /** Moves the calendar ahead of the test clock. */
 class Calendar extends Context.Service<
   Calendar,
@@ -524,6 +547,18 @@ const calendar = Layer.effectContext(
 
 /** A fresh note id: random, as encrypted rows' ids are, so the server can't date them. */
 const noteId = Effect.map(World.uuid, (id) => Planner.NoteId.make(`note-${id}`));
+
+/** The photos of a note as the device shows it, in order. */
+const photosOf = Effect.fnUntraced(function* (notebook: string, id: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* Effect.orDie(sql<{ readonly data: string }>`
+    select data from sync_row_view
+    where space = ${notebook} and tbl = ${Planner.Note.name} and id = ${id}
+  `);
+
+  return rows.flatMap(({ data }) => Attachments.hashesOf(data));
+});
 
 /** The id of the device's `pick`th note in id order, if it has any. */
 const picked = (device: World.Device, pick: number) =>
@@ -612,7 +647,7 @@ const encrypted = Planner.schema.tables.flatMap((table) =>
 );
 
 /** The mutators that only delete, whose replay writes nothing once another device deleted the row. */
-const deletes = new Set([Planner.remove.name, Planner.unpin.name]);
+const deletes: ReadonlySet<string> = new Set([Planner.remove.name, Planner.unpin.name]);
 
 /** Where the membership rule reads a notebook's chosen courses. */
 const choice = { table: Planner.Choice.name, id: Planner.choiceId, kind: Planner.Course.name };
@@ -741,6 +776,9 @@ export const run = (workload: Workload) =>
 
       return yield* done;
     });
+
+    /** The objects of the bucket whose bytes were checked for a marker. */
+    const objectsChecked = new Set<string>();
 
     let markers = 0;
     let framesChecked = 0;
@@ -986,6 +1024,11 @@ export const run = (workload: Workload) =>
 
     const noted = new Set<string>();
 
+    /** `Invariants.emptySeal` of each delete a device made, which may go out without rows. */
+    const emptyDeletes = new Map<World.DeviceId, Set<string>>(
+      World.deviceIds.map((id) => [id, new Set<string>()]),
+    );
+
     /** Lets the server apply one more command under `key` from `on`. */
     const allowOnce = (on: World.DeviceId, key: string) => {
       const counts = made.get(on) ?? new Map<string, number>();
@@ -1011,6 +1054,10 @@ export const run = (workload: Workload) =>
       if (!noted.has(once)) {
         noted.add(once);
         allowOnce(on.id, key);
+      }
+
+      if (deletes.has(command.name)) {
+        emptyDeletes.get(on.id)?.add(Invariants.emptySeal(command.at));
       }
 
       return { command, key };
@@ -1217,6 +1264,17 @@ export const run = (workload: Workload) =>
         : `${outcome}, then crashed`;
     });
 
+    const backUp = Effect.andThen(
+      world.backupServer,
+      Effect.sync(() => {
+        forgottenAtBackup = [...forgotten];
+        newerAtBackup = new Map(newer);
+      }),
+    );
+
+    const bucketDown = (down: boolean) =>
+      Effect.map(world.server(MemoryBucket.Service), (bucket) => void (bucket.down = down));
+
     const apply = Effect.fnUntraced(function* (step: Step) {
       switch (step._tag) {
         case "Add":
@@ -1245,6 +1303,29 @@ export const run = (workload: Workload) =>
                 ? sync.mutate(Planner.toggle, { notebook, id, done: step.done ? marker() : null })
                 : sync.mutate(Planner.remove, { notebook, id }),
           );
+        }
+
+        case "Attach":
+        case "Detach": {
+          const on = yield* device(step.device);
+          const notebook = on.notebook;
+          const id = yield* picked(on, step.pick);
+
+          if (id === undefined) return "no note";
+
+          if (step._tag === "Attach") {
+            const { sealed, ref } = yield* world.photograph(marker());
+
+            return yield* mutate(on, (sync) =>
+              sync.mutate(Planner.attach, { notebook, id, photo: ref }, { blobs: [sealed] }),
+            );
+          }
+
+          const [blob] = yield* on.sql(photosOf(notebook, id));
+
+          return blob === undefined
+            ? "no photo"
+            : yield* mutate(on, (sync) => sync.mutate(Planner.detach, { notebook, id, blob }));
         }
 
         case "Name": {
@@ -1439,6 +1520,12 @@ export const run = (workload: Workload) =>
           yield* world.sessions.endOnPush(step.device);
 
           return "armed";
+        }
+
+        case "Bucket": {
+          yield* bucketDown(step.down);
+
+          return step.down ? "stopped answering" : "answers";
         }
 
         case "LoseListen": {
@@ -1761,10 +1848,30 @@ export const run = (workload: Workload) =>
           return [`forgot ${counts.commands} commands`, ...waiting].join(", ");
         }
 
+        case "Collect": {
+          yield* advance(Duration.zero);
+          yield* (yield* Calendar).skip(collectAfter);
+          yield* backUp;
+
+          return yield* world.server(Effect.flatMap(DateTime.now, Blobs.collect)).pipe(
+            Effect.map(
+              Option.match({
+                onNone: () => "no bucket",
+                onSome: ({ adopted, deleted }) => `deleted ${deleted} photos, adopted ${adopted}`,
+              }),
+            ),
+            Effect.catchTags({
+              "BlobStore.BucketUnavailable": (error) =>
+                Effect.flatMap(world.server(MemoryBucket.Service), ({ down }) =>
+                  down ? Effect.succeed("the bucket doesn't answer") : Effect.die(error),
+                ),
+            }),
+            Effect.orDie,
+          );
+        }
+
         case "ServerBackup": {
-          yield* world.backupServer;
-          forgottenAtBackup = [...forgotten];
-          newerAtBackup = new Map(newer);
+          yield* backUp;
 
           return "backed up the server";
         }
@@ -1917,6 +2024,17 @@ export const run = (workload: Workload) =>
 
       for (const leak of yield* world.server(Leaks.sealedRows).pipe(Effect.orDie)) {
         found.push({ invariant: "plaintext", place: leak.place, detail: leak.excerpt });
+      }
+
+      const { objects } = yield* world.server(MemoryBucket.Service);
+
+      for (const [hash, { ct }] of objects) {
+        if (objectsChecked.has(hash)) continue;
+        objectsChecked.add(hash);
+
+        if (Leaks.inBytes(ct)) {
+          found.push({ invariant: "plaintext", place: "bucket", detail: `in the object ${hash}` });
+        }
       }
 
       const frames = world.frames();
@@ -2094,7 +2212,17 @@ export const run = (workload: Workload) =>
             : [],
         );
 
-        found.push(...Invariants.nothingLost(place, state, log, dismissedHere, deletes, keeps));
+        found.push(
+          ...Invariants.nothingLost(
+            place,
+            state,
+            log,
+            dismissedHere,
+            deletes,
+            emptyDeletes.get(each.id) ?? new Set(),
+            keeps,
+          ),
+        );
 
         const mine = clientIds.get(each.id) ?? new Set<string>();
 
@@ -2137,6 +2265,23 @@ export const run = (workload: Workload) =>
         );
 
         if (refused.has(each.id)) continue;
+
+        const files = yield* each.sql(Invariants.deviceFiles);
+        const developed = new Map<string, string>();
+
+        for (const { hash, key, ct } of files) {
+          if (ct !== null) developed.set(hash, yield* world.develop(key, ct));
+        }
+
+        found.push(
+          ...Invariants.photos(
+            place,
+            files,
+            yield* world.server(Invariants.serverFiles(each.account)),
+            developed,
+            world.photos,
+          ),
+        );
 
         found.push(
           ...Invariants.sealedConverged(
@@ -2205,6 +2350,8 @@ export const run = (workload: Workload) =>
 
       if (violations.length > 0) return result();
     }
+
+    yield* bucketDown(false);
 
     // Every device back online at full speed, signed in and holding the newest key, however late.
     // What is armed stays armed, but a session no longer ends: nobody would sign in again.

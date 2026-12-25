@@ -11,6 +11,8 @@ import "${sdk}/lib/toolchain.nix" {
   postgresql = pkgs.postgresql_18;
   # check:changed takes a lock per host around each typecheck. macOS has no flock(1) of its own.
   flock = pkgs.flock;
+  # The bucket in dev, and in the tests of the S3 adapter and serverSmoke.
+  garage = pkgs.garage_2;
   # The app's PDF tests read their files back with pdftotext, as a viewer would.
   poppler-utils = pkgs.poppler-utils;
 }

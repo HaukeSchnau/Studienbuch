@@ -5,6 +5,7 @@
  */
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { Attachments } from "../../definition/Attachments.ts";
 import { Sync } from "../../definition/Sync.ts";
 import { Tx } from "../../transaction/Tx.ts";
 
@@ -40,10 +41,21 @@ export const Pin = Sync.table("Pin", {
   writableBy: { notebook: ["owner"] },
 });
 
+/** A worksheet, which is a photo. */
+export const Sheet = Sync.table("Sheet", {
+  class: "encrypted",
+  ids: "random",
+  fields: { title: Schema.String },
+  attachments: true,
+  writableBy: { notebook: ["owner"] },
+});
+
 /** The fixture's random ids are short names such as `n1`, which the brands alone tell apart. */
 export const NoteId = Schema.String.pipe(Schema.brand("NoteId"));
 
 export const PinId = Schema.String.pipe(Schema.brand("PinId"));
+
+export const SheetId = Schema.String.pipe(Schema.brand("SheetId"));
 
 export const Choice = Sync.table("Choice", {
   class: "readable",
@@ -82,6 +94,21 @@ export const create = Sync.mutator("note.create", {
 
     if ((yield* tx.list(Note, args.notebook)).length >= limit) return yield* Full.make();
     yield* tx.insert(Note, args.notebook, args.id, { title: args.title });
+  }),
+});
+
+export const photograph = Sync.mutator("sheet.photograph", {
+  version: 1,
+  args: Schema.Struct({
+    notebook: Schema.String,
+    id: SheetId,
+    title: Schema.String,
+    photo: Attachments.Ref,
+  }),
+  writes: [Sheet],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Notes.photograph")(function* ({ notebook, id, title, photo }) {
+    yield* (yield* Tx.Service).insert(Sheet, notebook, id, { title, attachments: [photo] });
   }),
 });
 
@@ -181,6 +208,6 @@ export const createMany = Sync.mutator("note.createMany", {
 export const schema = Sync.schema({
   version: 1,
   spaceKinds: [Notebook, School],
-  tables: [Note, Pin, Choice, Course],
-  mutators: [create, rename, remove, pin, choose, chooseByNote, comment, createMany],
+  tables: [Note, Pin, Sheet, Choice, Course],
+  mutators: [create, photograph, rename, remove, pin, choose, chooseByNote, comment, createMany],
 });
