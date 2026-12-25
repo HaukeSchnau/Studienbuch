@@ -1,5 +1,6 @@
 import { assert, it, vi } from "@effect/vitest";
 import { CivilTime, Course, Homework, Notebook } from "@stu/core";
+import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
 import { Refusal } from "@stu/sync";
 import { type Outbox, SyncClient } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
@@ -474,3 +475,49 @@ it.effect("a retry refused again fails with the new reason, and its card stays",
     leave();
   }),
 );
+
+// The save never left the phone, so the sentence over the sheet's button may not blame the server.
+it.effect("a save this device's full storage refuses says so, and queues nothing", () =>
+  Effect.gen(function* () {
+    const accountId = "full-storage";
+    const { registry, result } = yield* notebookAccount(accountId);
+    const engine = Atom.runtime(AccountEngine.app(accountId));
+
+    yield* result(
+      engine.atom(
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) => sql`
+            create trigger full before insert on sync_outbox
+            begin select raise(abort, 'database or disk is full'); end
+          `,
+        ),
+      ),
+    );
+
+    const save = HomeworkState.save(accountId);
+    const title = Homework.Title.make("Referat vorbereiten");
+
+    registry.set(save, {
+      draft: "new",
+      save: HomeworkState.Save.Create({
+        notebook,
+        id: homeworkA,
+        valid: { courseId: Course.Id.make("c-1"), title, description: undefined, dueOn },
+        touched: { title },
+      }),
+    });
+
+    const refused = yield* Effect.flip(result(save));
+    const waiting = yield* result(engine.atom(SyncClient.pending.run()));
+
+    assert.deepStrictEqual(waiting, []);
+    assert.isTrue(isUnsaved(refused));
+
+    if (isUnsaved(refused)) {
+      assert.include(RefusalText.sentence({ _tag: refused.reason }), "Dieses Gerät konnte");
+    }
+  }),
+);
+
+const isUnsaved = Schema.is(HomeworkState.Unsaved);

@@ -7,15 +7,21 @@ import { useRouter } from "expo-router";
 import { use } from "react";
 
 import { type Answer, useConfirm } from "../../ui/useConfirm.tsx";
+import { GradesRoutes } from "../grades/GradesRoutes.ts";
 import { KeysState } from "../keys/KeysState.ts";
+import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Account } from "./Account.ts";
 import { ProblemText, reasonOf } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 
+/** The screen that shows an area's refused changes: the Übersicht has homework's and absences'. */
+const cards = { homework: "/", absences: "/", grades: GradesRoutes.tab } as const;
+
 /**
  * "Abmelden": asks first unless nothing would be lost (`Account.signOutWarning`), then forgets this
- * device's account. Where only this device opens the notebook, it offers "Notfallkarte erstellen"
- * first, unless `offerCard` is false, as behind the app lock, where that screen can't open.
+ * device's account. Before that it offers "Ansehen" for refused changes, else "Notfallkarte
+ * erstellen" where only this device opens the notebook. Neither while `offerCard` is false, as
+ * behind the app lock, where no other screen can open. Android's alert has room for one of them.
  */
 export function SignOutButton({ offerCard = true }: { readonly offerCard?: boolean }) {
   const access = AccountState.useAccess();
@@ -42,18 +48,23 @@ function SignOut({
   const [result, signOut] = useAtom(AccountState.signOut, { mode: "promiseExit" });
   const confirm = useConfirm();
 
-  // Reading the unsent changes starts the account's engine, so they are current at the press.
+  // Reading what only this device holds starts the account's engine, so it is current at the press.
   useAtomMount(AccountState.unsent(accountId));
+
+  const status = KeysState.status(accountId);
+  useAtomMount(status);
 
   const press = async (): Promise<void> => {
     const notebook = AsyncResult.fromExit(await check());
     // After the check, which can take seconds: a change saved meanwhile counts too.
     const unsent = registry.get(AccountState.unsent(accountId));
 
-    const warning = Account.signOutWarning(
-      AsyncResult.map(unsent, (each) => each.count),
-      notebook,
-    );
+    const warning = Account.signOutWarning(unsent, notebook);
+
+    // A locked notebook shows no cards.
+    const refusedIn = Option.contains(NotebookKeys.unlocked(registry.get(status)), true)
+      ? Option.flatMapNullishOr(AsyncResult.value(unsent), (each) => each.refusedIn)
+      : Option.none();
 
     const answer = await Option.match(warning, {
       onNone: () => Promise.resolve<Answer>("proceed"),
@@ -62,11 +73,24 @@ function SignOut({
           title: "Abmelden?",
           paragraphs,
           proceed: "Trotzdem abmelden",
-          instead: offerCard && cardHelps ? "Notfallkarte erstellen" : undefined,
+          instead: !offerCard
+            ? undefined
+            : Option.isSome(refusedIn)
+              ? "Ansehen"
+              : cardHelps
+                ? "Notfallkarte erstellen"
+                : undefined,
         }),
     });
 
-    if (answer === "instead") router.push("/notizbuch-schluessel");
+    if (answer === "instead") {
+      router.push(
+        Option.match(refusedIn, {
+          onNone: () => "/notizbuch-schluessel" as const,
+          onSome: (area) => cards[area],
+        }),
+      );
+    }
 
     if (answer !== "proceed") return;
 
