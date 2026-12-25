@@ -16,6 +16,7 @@ import {
 import { generateRandomString } from "better-auth/crypto";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -24,6 +25,8 @@ import * as SqlError from "effect/sql/SqlError";
 import { AccountLock } from "../account/AccountLock.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import { Mail } from "../infra/mail/Mail.ts";
+import { DeletionList } from "../restore/DeletionList.ts";
+import { DeletionStore } from "../restore/DeletionStore.ts";
 import { Limits } from "../limits/Limits.ts";
 import { CardLogins } from "./CardLogins.ts";
 import { EmailCodes } from "./EmailCodes.ts";
@@ -119,12 +122,10 @@ export const signsIn = Effect.fn("AccountAddress.signsIn")(function* (account: s
 });
 
 /**
- * Why the account's address has to stay, if it has to. Afterwards something must sign in, and
- * something besides the devices must open the notebook, also for an account that signed up with it.
- * A card that only opens stops the removal even beside a passkey: once that is lost, the card would
- * reach no account. A card the student hasn't confirmed is neither. The one place that decides it.
+ * What the account would lack without its address, also one that signed up with it. A card the
+ * student hasn't confirmed counts for nothing. The one place that decides it.
  */
-const staysFor = Effect.fn("AccountAddress.staysFor")(function* (
+const without = Effect.fn("AccountAddress.without")(function* (
   account: string,
   openedBy: Callbacks["openedBy"],
 ) {
@@ -134,12 +135,15 @@ const staysFor = Effect.fn("AccountAddress.staysFor")(function* (
   const signsIn = { card: yield* CardLogins.confirmed(account), passkey: passkeys.length > 0 };
 
   const opens = yield* openedBy(account);
-  const stranded = opens.card && !signsIn.card;
-  const closed = opens.started && !opens.card && !opens.passkey;
 
-  if (stranded || closed) return Option.some(newCardFirst);
-
-  return signsIn.card || signsIn.passkey ? Option.none() : Option.some(lastWayIn);
+  return {
+    /** Nothing else signs in. */
+    noWayIn: !signsIn.card && !signsIn.passkey,
+    /** Its card only opens the notebook, so it would reach no account once a passkey is lost. */
+    strandedCard: opens.card && !signsIn.card,
+    /** Nothing besides the devices opens the notebook, with the address or without it. */
+    closedNotebook: opens.started && !opens.card && !opens.passkey,
+  };
 });
 
 /**
@@ -163,6 +167,54 @@ const hold = Effect.fn("AccountAddress.hold")(function* (account: string, addres
   yield* AccountLock.hold(account, "update");
 
   return true;
+});
+
+/** Takes the address off the account that `hold` holds, with the password that came with it. */
+const takeOff = Effect.fn("AccountAddress.takeOff")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`
+    delete from auth_account where "userId" = ${account} and "providerId" = 'credential'
+  `;
+  yield* sql`
+    update auth_user
+    set email = ${WithoutAddress.placeholder()}, "emailVerified" = false, "updatedAt" = now()
+    where id = ${account}
+  `;
+});
+
+/**
+ * After a restore, takes off again the address that left the account `at` a time, with no second
+ * notice. One added later stays, and one that leads back to the account, since the backup may be
+ * older than the passkey or card that took its place. A closed notebook keeps none: no address
+ * opens it.
+ */
+export const removeAgain = Effect.fn("AccountAddress.removeAgain")(function* (
+  account: string,
+  at: DateTime.Utc,
+  openedBy: Callbacks["openedBy"],
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const [user] = yield* sql<{ readonly email: string }>`
+        select email from auth_user
+        where id = ${account} and "updatedAt" <= ${DateTime.toDateUtc(at)}
+      `;
+
+      if (user === undefined || Accounts.isPlaceholder(user.email)) return "gone";
+
+      if (!(yield* hold(account, user.email))) return "gone";
+
+      const { noWayIn, strandedCard } = yield* without(account, openedBy);
+
+      if (noWayIn || strandedCard) return "kept";
+      yield* takeOff(account);
+
+      return "removed";
+    }),
+  );
 });
 
 const codeMail = (to: string, code: string): Mail.Message => ({
@@ -286,7 +338,10 @@ export const make = (callbacks: Callbacks) => {
             where id = ${account}
           `;
 
-          if (!Accounts.isPlaceholder(current)) yield* notify(current, "geändert");
+          if (!Accounts.isPlaceholder(current)) {
+            yield* DeletionList.note(DeletionStore.Address.make({ account }), yield* DateTime.now);
+            yield* notify(current, "geändert");
+          }
 
           return true;
         }),
@@ -448,21 +503,19 @@ export const make = (callbacks: Callbacks) => {
               // Under the lock, so a reset that ended the session meanwhile counts.
               yield* Requests.fresh(account, session);
 
-              const stays = yield* staysFor(account, openedBy);
+              const { noWayIn, strandedCard, closedNotebook } = yield* without(account, openedBy);
 
-              if (Option.isSome(stays)) return yield* Requests.refused("BAD_REQUEST", stays.value);
+              if (strandedCard || closedNotebook) {
+                return yield* Requests.refused("BAD_REQUEST", newCardFirst);
+              }
 
-              yield* sql`
-                delete from auth_account
-                where "userId" = ${account} and "providerId" = 'credential'
-              `;
-              yield* sql`
-                update auth_user
-                set email = ${WithoutAddress.placeholder()}, "emailVerified" = false,
-                  "updatedAt" = now()
-                where id = ${account}
-              `;
+              if (noWayIn) return yield* Requests.refused("BAD_REQUEST", lastWayIn);
 
+              yield* takeOff(account);
+              yield* DeletionList.note(
+                DeletionStore.Address.make({ account }),
+                yield* DateTime.now,
+              );
               yield* notify(address, "entfernt");
             }),
           );

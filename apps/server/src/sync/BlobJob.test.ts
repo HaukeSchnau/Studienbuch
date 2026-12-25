@@ -262,7 +262,10 @@ describe.skipIf(Postgres18.socket === null)("BlobJob on PostgreSQL 18", () => {
         `;
 
         expect((yield* owners).map(({ account }) => account)).toEqual(["nour", "nour"]);
-        yield* Deletion.run("nour").pipe(Effect.provide(Deletion.ended), ImportTesting.at(start));
+        yield* Deletion.run("nour", { listed: true }).pipe(
+          Effect.provide(Deletion.ended),
+          ImportTesting.at(start),
+        );
         expect((yield* owners).map(({ account }) => account)).toEqual([null, null]);
         expect(yield* goneAfter(hash, 0)).toBeLessThan(promised);
       }),

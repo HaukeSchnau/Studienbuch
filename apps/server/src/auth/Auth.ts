@@ -258,14 +258,25 @@ const serverOnly = <const Type extends "string" | "date" | "boolean">(type: Type
 export const options = (settings: Settings, callbacks: Callbacks) => {
   // Through Better Auth's own adapter, so it joins the transaction that sets the password. A second
   // connection could wait for a lock that transaction's sessions hold, which PostgreSQL can't see.
-  const noteReset = (context: GenericEndpointContext | null) =>
-    context?.path === "/email-otp/reset-password"
-      ? context.context.internalAdapter
-          .updateUserByEmail(emailIn(context.body).toLowerCase(), {
-            passwordResetAt: DateTime.toDateUtc(DateTime.nowUnsafe()),
-          })
-          .then(() => undefined)
-      : Promise.resolve();
+  const noteReset = (context: GenericEndpointContext | null) => {
+    if (context?.path !== "/email-otp/reset-password") return Promise.resolve();
+
+    const { internalAdapter } = context.context;
+    const email = emailIn(context.body).toLowerCase();
+
+    return internalAdapter.findUserByEmail(email).then((found) =>
+      found === null
+        ? undefined
+        : internalAdapter
+            .updateUserByEmail(email, {
+              passwordResetAt: DateTime.toDateUtc(DateTime.nowUnsafe()),
+              // Better Auth would set it to now, but it says since when the account has its address
+              // (`AccountAddress.removeAgain`).
+              updatedAt: found.user.updatedAt,
+            })
+            .then(() => undefined),
+    );
+  };
 
   return {
     appName: "Studienbuch",

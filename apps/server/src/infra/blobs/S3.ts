@@ -42,11 +42,7 @@ export interface Stored {
 /** Every call answers or fails within `deadline`. */
 export interface Objects {
   /** Writes the object. `sha256` is the body's, in hex. */
-  readonly put: (
-    key: string,
-    body: Uint8Array,
-    sha256: string,
-  ) => Effect.Effect<void, Unavailable>;
+  readonly put: (key: string, body: Uint8Array, sha256: string) => Effect.Effect<void, Unavailable>;
   readonly get: (key: string) => Effect.Effect<Option.Option<Uint8Array>, Unavailable>;
   readonly holds: (key: string) => Effect.Effect<boolean, Unavailable>;
   /** Deleting an object that is gone succeeds. */

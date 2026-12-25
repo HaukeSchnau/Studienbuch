@@ -22,6 +22,7 @@ export const Name = Schema.Literals([
   "inactive-accounts",
   "admissions",
   "blobs",
+  "deletions",
 ]);
 
 export type Name = typeof Name.Type;

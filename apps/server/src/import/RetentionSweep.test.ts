@@ -383,6 +383,7 @@ describe.skipIf(Postgres18.socket === null)("The retention job", () => {
               "inactive-accounts": none,
               admissions: none,
               blobs: none,
+              deletions: none,
             }).pipe(
               Layer.provide(DatabaseTesting.serving),
               Layer.provide(
