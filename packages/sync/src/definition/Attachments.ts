@@ -71,3 +71,21 @@ export const without = (row: Readonly<Record<string, Schema.Json>>, hash: string
 
   return left.length === 0 ? rest : { ...rest, [field]: left };
 };
+
+/** `row` with the files `other` has beyond its own. */
+export const joined = (
+  row: Readonly<Record<string, Schema.Json>>,
+  other: Readonly<Record<string, Schema.Json>>,
+) => {
+  const own = new Set(hashesOf(JSON.stringify(row)));
+  const { [field]: files } = row;
+  const { [field]: others } = other;
+
+  const more = (Array.isArray(others) ? others : []).filter((each) =>
+    Option.exists(decodeNamed(each), ({ blob }) => !own.has(blob)),
+  );
+
+  return more.length === 0
+    ? row
+    : { ...row, [field]: [...(Array.isArray(files) ? files : []), ...more] };
+};

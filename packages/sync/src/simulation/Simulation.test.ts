@@ -754,6 +754,33 @@ const cases = {
       "settled b idle",
     ],
   },
+  // Both hold a card of one note: b a title of a's, a the whole note, which it deleted unseen. a
+  // takes its card back offline. b's brought the note back first, and has a photo on it since.
+  "a note taken back on both devices keeps the photo added in between": {
+    seed: 2,
+    steps: [
+      ...apart,
+      Simulation.Rename.make({ device: "b", pick: 0 }),
+      ...together,
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Sign.make({ device: "b", pick: 0 }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Remove.make({ device: "a", pick: 0 }),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.TakeBack.make({ device: "a" }),
+      Simulation.TakeBack.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Attach.make({ device: "b", pick: 0 }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: ["settled b idle"],
+  },
   // b takes a's title back offline, while a renames again: the second title is as unseen.
   "a value taken back over a newer one keeps the newer one": {
     seed: 2,

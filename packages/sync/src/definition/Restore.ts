@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Tx } from "../transaction/Tx.ts";
+import { Attachments } from "./Attachments.ts";
 import type { Sync } from "./Sync.ts";
 
 export * as Restore from "./Restore.ts";
@@ -49,9 +50,18 @@ export const put = (row: Stored, [field, key]: Part, value: Schema.Json): Stored
     ? entries(value)
     : { ...row, [field]: key === undefined ? value : { ...entries(row[field]), [key]: value } };
 
-/** What `row` holds at `part`. */
-const at = (row: Stored, [field, key]: Part): Schema.Json | undefined =>
-  field === undefined ? row : key === undefined ? row[field] : entries(row[field])[key];
+/**
+ * `row` with what `kept` holds at `part`. An entry another device brought back first stays as it is
+ * and gets the photos: the replay puts the texts and signatures it differs in on cards of their own.
+ */
+const into = (row: Stored, part: Part, kept: Stored): Stored => {
+  const [field, key] = part;
+
+  if (field === undefined) return Attachments.joined(row, kept);
+  const value = key === undefined ? kept[field] : entries(kept[field])[key];
+
+  return value === undefined ? row : put(row, part, value);
+};
 
 export const Args = Schema.Struct({
   space: Schema.String,
@@ -85,13 +95,15 @@ const mutator = (table: Sync.Any): Sync.AnyMutator => ({
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
     const id = args.id as Sync.IdOf<Sync.Any>;
     const held = Option.filter(yield* tx.get(table, args.space, id), isStored);
-    const value = at(args.row, args.part);
 
     yield* tx.put(
       table,
       args.space,
       id,
-      Option.isNone(held) || value === undefined ? args.row : put(held.value, args.part, value),
+      Option.match(held, {
+        onNone: () => args.row,
+        onSome: (row) => into(row, args.part, args.row),
+      }),
     );
   }),
 });

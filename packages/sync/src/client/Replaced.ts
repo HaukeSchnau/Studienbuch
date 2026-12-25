@@ -84,7 +84,7 @@ const missing = (these: Values, those: Values) =>
 
 const keeping = (definition: Sync.Definition, name: string) =>
   Option.fromUndefinedOr(definition.byName.tables.get(name)).pipe(
-    Option.filter((table) => table.keeps.length + table.keepsEach.length > 0),
+    Option.filter((table) => table.attachments || table.keeps.length + table.keepsEach.length > 0),
     Option.getOrUndefined,
   );
 

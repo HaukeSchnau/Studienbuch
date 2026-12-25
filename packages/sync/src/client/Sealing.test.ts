@@ -3009,35 +3009,40 @@ const pulledBack = (
   });
 
 /**
- * Device A holds `n1` and runs `offline` on it while another device stores `theirs`. A round then
- * runs the commands again on that row, and the server takes them. `id` names another row of theirs.
+ * Another device stores `theirs` as the row `id` at `version`, after the server took this device's
+ * commands up to `applied`. A round runs the waiting ones again on it, and the server takes them.
  */
-const meets = <E, R>(offline: Effect.Effect<unknown, E, R>, theirs: string, id = "n1") =>
-  Effect.gen(function* () {
-    yield* established;
-    yield* offline;
-    const key = yield* Keyring.spaceKey("nb-lena", 0);
+const rerunOn = Effect.fnUntraced(function* (
+  theirs: string,
+  { id = "n1", version = 2, applied = 1 } = {},
+) {
+  const key = yield* Keyring.spaceKey("nb-lena", 0);
 
-    if (Option.isNone(key)) return yield* Effect.die("No space key");
+  if (Option.isNone(key)) return yield* Effect.die("No space key");
 
-    const row = { space: "nb-lena", id, table: "Note", json: theirs };
-    const sealed = yield* SealedRow.seal(row, Devices.actor, 0, key.value);
+  const row = { space: "nb-lena", id, table: "Note", json: theirs };
+  const sealed = yield* SealedRow.seal(row, Devices.actor, 0, key.value);
+  const ops = [yield* rowOp(id, sealed, version)];
 
-    const server = Scripted.scripted({
-      push: [staleFirst, Scripted.applyAll],
-      pull: [
-        Scripted.page({
-          spaces: notebook(2, 0),
-          patches: [{ space: "nb-lena", reset: false, to: 2, ops: [yield* rowOp(id, sealed, 2)] }],
-          lastMutationId: 1,
-        }),
-        (request) => pulledBack(server.pushes, 1, 3)(request),
-      ],
-    });
-
-    yield* replicate(server.remote);
-    expect(yield* Outbox.pending).toEqual([]);
+  const server = Scripted.scripted({
+    push: [staleFirst, Scripted.applyAll],
+    pull: [
+      Scripted.page({
+        spaces: notebook(version, 0),
+        patches: [{ space: "nb-lena", reset: false, to: version, ops }],
+        lastMutationId: applied,
+      }),
+      (request) => pulledBack(server.pushes, 1, version + 1)(request),
+    ],
   });
+
+  yield* replicate(server.remote);
+  expect(yield* Outbox.pending).toEqual([]);
+});
+
+/** Device A holds `n1` and runs `offline` on it while another device stores `theirs`. */
+const meets = <E, R>(offline: Effect.Effect<unknown, E, R>, theirs: string, id = "n1") =>
+  established.pipe(Effect.andThen(offline), Effect.andThen(rerunOn(theirs, { id })));
 
 describe("a value a rerun takes away unseen", () => {
   const before = "Geheimnis 4711";
@@ -3194,6 +3199,29 @@ describe("a value a rerun takes away unseen", () => {
         expect(yield* sync.restore(kept), driver).toEqual(Option.none());
         expect(yield* rowNow, driver).toEqual([{ data: '{"signed":"neu","title":"Wieder da"}' }]);
         expect(yield* keptNow, driver).toHaveLength(1);
+      }).pipe(Effect.provide(device(driver, "a"))),
+    ),
+  );
+
+  // The other device took the entry back first, from its own card, and wrote on it.
+  it.effect("an entry taken back on both devices keeps what is there and gets the photos", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        const mine = { attachments: [gone], signed: "dort", title: "Dort" };
+        yield* meets(remove("n1"), yield* encodeJson(mine));
+        yield* sync.restore(yield* once(yield* keptNow));
+        const theirs = { attachments: [held], done: true, title: "Wieder da" };
+        yield* rerunOn(yield* encodeJson(theirs), { version: 4, applied: 2 });
+
+        expect(yield* rowNow, driver).toEqual([
+          { data: yield* encodeJson({ ...theirs, attachments: [held, gone] }) },
+        ]);
+        // The student decides about each text and signature the entry has no room for.
+        expect(
+          (yield* keptNow).map(({ part }) => part),
+          driver,
+        ).toEqual([["signed"], ["title"]]);
       }).pipe(Effect.provide(device(driver, "a"))),
     ),
   );
