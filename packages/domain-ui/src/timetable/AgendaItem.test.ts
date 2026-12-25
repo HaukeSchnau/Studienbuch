@@ -108,16 +108,16 @@ describe("AgendaItem", () => {
     ]).toEqual([true, true, false, false, true]);
   });
 
-  it("writes out a lesson's sheet: its day, the change with what it replaced, the phrase, and the next lesson", () => {
+  it("writes out a lesson's sheet: its day, the change, the phrase, and the next lesson", () => {
     const sheet = (source: Partial<AgendaItem.Source>, next = Option.none<AgendaItem.Source>()) => {
-      const { when, note, off, phrase, due } = AgendaItem.detail(
+      const { day, hours, note, off, phrase, due } = AgendaItem.detail(
         lesson(source),
         names,
         next,
         date(wednesday),
       );
 
-      return { when, note, off, phrase, due };
+      return { day, hours, note, off, phrase, due };
     };
 
     expect(
@@ -126,24 +126,23 @@ describe("AgendaItem", () => {
         Option.some(lesson({ date: date("2026-11-20"), start: at("08:00") })),
       ),
     ).toEqual({
-      when: "Mittwoch, 18. November · 09:50–11:20",
-      note: "Vertretung: Voss statt Brandt",
+      day: "Mittwoch, 18. November",
+      hours: "9:50 bis 11:20",
+      note: "Vertretung",
       off: undefined,
       phrase: undefined,
-      due: "Fällig zur nächsten Stunde: Fr, 20.11., 08:00",
+      due: "Fällig zur nächsten Stunde: Fr, 20.11., 8:00",
     });
 
     expect([
       sheet({ roomIds: [Room.Id.make("nw3")], ...changed("RoomChange", { rooms: ["nw1"] }) }).note,
-      sheet({ teacherIds: [], ...changed("Substitution", { teachers: ["bra"] }) }).note,
       sheet(changed("Other", {}, "Exkursion")).phrase,
       sheet(changed("Moved", {}, "Exkursion")).phrase,
       sheet(changed("Substitution", { teachers: ["bra"] }, "Vertretung")).phrase,
       sheet(changed("Cancelled", {}, "Klassenfahrt")).off,
       sheet({}).due,
     ]).toEqual([
-      "Raumänderung: NW3 statt NW1",
-      "Vertretung",
+      "Raumänderung",
       undefined,
       "Exkursion",
       undefined,
@@ -152,7 +151,7 @@ describe("AgendaItem", () => {
     ]);
   });
 
-  it("names the exam written in a lesson on its row, and on its sheet with the exam's own time", () => {
+  it("names the exam written in a lesson on its row, and on its sheet with its time where that isn't the lesson's", () => {
     const unnamed: Timetable.Written = {
       courseId: Course.Id.make("ma"),
       date: date(wednesday),
@@ -160,19 +159,26 @@ describe("AgendaItem", () => {
       end: at("10:35"),
     };
 
-    const exam = (kind?: string) =>
-      lesson({ exam: kind === undefined ? unnamed : { ...unnamed, kind } });
+    const exam = (kind?: string, end = "10:35") =>
+      lesson({
+        exam: { ...unnamed, end: at(end), ...(kind === undefined ? undefined : { kind }) },
+      });
+
+    const onSheet = (source: AgendaItem.Source) =>
+      AgendaItem.detail(source, names, Option.none(), date(wednesday)).exam;
 
     const now = moment(wednesday, "08:00");
 
     expect({
       row: AgendaItem.lesson(exam("Klausur Sek2"), names, now, []).exam,
-      sheet: AgendaItem.detail(exam("Lernkontrolle"), names, Option.none(), date(wednesday)).exam,
+      sheet: onSheet(exam("Lernkontrolle")),
+      wholeLesson: onSheet(exam("Lernkontrolle", "11:20")),
       unnamed: AgendaItem.lesson(exam(), names, now, []).exam,
       none: AgendaItem.lesson(lesson(), names, now, []).exam,
     }).toEqual({
       row: "Klausur Sek2",
-      sheet: "Lernkontrolle · 09:50–10:35",
+      sheet: "Lernkontrolle, 9:50 bis 10:35",
+      wholeLesson: "Lernkontrolle",
       unnamed: "Klausur",
       none: undefined,
     });

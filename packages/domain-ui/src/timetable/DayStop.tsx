@@ -1,7 +1,7 @@
 import { Drawing } from "@stu/ui/Drawing";
 import { Icon, type IconName } from "@stu/ui/Icon";
+import { Perch } from "@stu/ui/Perch";
 import { Press } from "@stu/ui/Press";
-import { SubjectBlob } from "@stu/ui/SubjectBlob";
 import { Text } from "@stu/ui/Text";
 import { TextWidth } from "@stu/ui/TextWidth";
 import { Theme } from "@stu/ui/Theme";
@@ -11,7 +11,7 @@ import type { Crowd } from "@stu/ui/wave";
 import { StyleSheet, View, type ViewStyle } from "react-native";
 
 import { ExamLine } from "../exam/ExamLine.ts";
-import { SubjectSticker } from "../subject/SubjectSticker.tsx";
+import { LessonSticker } from "../subject/LessonSticker.tsx";
 import { AgendaItem } from "./AgendaItem.ts";
 import { CellWords } from "./CellWords.ts";
 import { DayArt } from "./DayArt.ts";
@@ -209,22 +209,28 @@ export function DayStop({
   const content = (
     <>
       <Rider x={x} crowd={crowd} delay={delay}>
-        <Art stop={stop} size={crowd.size} />
-        {stop.kind === "lesson" && stop.homework === true ? (
-          <Badge icon="book" fill={color.homework} glyph={color.onHomework} style={styles.book} />
-        ) : null}
-        {label.exam ? (
-          <Badge icon="edit" fill={color.exam} glyph={color.onExam} style={styles.pencil} />
-        ) : null}
-        {label.changed ? (
-          <View
-            style={[
-              styles.changed,
-              label.exam ? styles.underPencil : null,
-              { backgroundColor: color.note },
-            ]}
-          />
-        ) : null}
+        <Perch id={stop.id}>
+          {stop.kind === "free" ? (
+            <Drawing xml={DayArt.free} size={crowd.size} />
+          ) : (
+            <LessonSticker mark={stop.mark} off={off} size={crowd.size} />
+          )}
+          {stop.kind === "lesson" && stop.homework === true ? (
+            <Badge icon="book" fill={color.homework} glyph={color.onHomework} style={styles.book} />
+          ) : null}
+          {label.exam ? (
+            <Badge icon="edit" fill={color.exam} glyph={color.onExam} style={styles.pencil} />
+          ) : null}
+          {label.changed ? (
+            <View
+              style={[
+                styles.changed,
+                label.exam ? styles.underPencil : null,
+                { backgroundColor: color.note },
+              ]}
+            />
+          ) : null}
+        </Perch>
       </Rider>
       <View style={[styles.label, { top }]}>
         <Struck by={off ? 2 * scale : undefined} color={color.inkSoft}>
@@ -295,28 +301,6 @@ export function DayStop({
     >
       {content}
     </Press>
-  );
-}
-
-/** What stands on the line, drawn at a sticker's full size. */
-function Art({ stop, size }: { readonly stop: DayLine.Stop; readonly size: number }) {
-  const { color, subject } = Theme.useTheme();
-
-  if (stop.kind === "free") return <Drawing xml={DayArt.free} size={size} />;
-
-  const { mark, off } = stop;
-
-  return mark.art === undefined ? (
-    <SubjectBlob
-      drawing={undefined}
-      label={mark.letters}
-      tint={off === undefined ? subject[mark.slot].tint : color.hairline}
-      ink={off === undefined ? subject[mark.slot].text : color.inkSoft}
-      seed={mark.seed}
-      size={size}
-    />
-  ) : (
-    <SubjectSticker art={mark.art} size={size} grey={off !== undefined} />
   );
 }
 

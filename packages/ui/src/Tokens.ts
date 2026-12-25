@@ -349,6 +349,8 @@ export const layout = {
   wideMargin: space.xxl + space.xs,
   // From a card's edge to its content, as legacy's cards.
   cardPadding: space.lg,
+  // What stands over a sheet's upper edge: how large it is, how far in and how far over the edge.
+  sheetHead: { size: 100, left: space.lg + space.xxs, over: space.xl + space.md },
   // The larger of Apple's 44 pt and Android's 48 dp, on every platform.
   minTarget: 48,
   wideBreakpoint: 768,

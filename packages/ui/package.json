@@ -37,6 +37,11 @@
       "default": "./src/Fall.web.tsx"
     },
     "./Field": "./src/Field.tsx",
+    "./Flier": {
+      "react-native": "./src/Flier.tsx",
+      "default": "./src/Flier.web.tsx"
+    },
+    "./Flight": "./src/Flight.ts",
     "./Fold": {
       "react-native": "./src/Fold.tsx",
       "default": "./src/Fold.web.tsx"
@@ -64,6 +69,7 @@
       "default": "./src/Pager.web.tsx"
     },
     "./Paper": "./src/Paper.tsx",
+    "./Perch": "./src/Perch.tsx",
     "./Pill": "./src/Pill.tsx",
     "./PillChoice": "./src/PillChoice.tsx",
     "./Press": {
@@ -118,12 +124,12 @@
       "react-native": "./src/useFocusComesBack.ts",
       "default": "./src/useFocusComesBack.web.ts"
     },
+    "./useDrag": "./src/useDrag.web.ts",
     "./useFocusGoesOn": {
       "react-native": "./src/useFocusGoesOn.ts",
       "default": "./src/useFocusGoesOn.web.ts"
     },
     "./useArrived": "./src/useArrived.web.ts",
-    "./useDrag": "./src/useDrag.web.ts",
     "./useFocusOnMount": {
       "react-native": "./src/useFocusOnMount.ts",
       "default": "./src/useFocusOnMount.web.ts"
@@ -143,6 +149,7 @@
     "./useLargeText": "./src/useLargeText.ts",
     "./useLayout": "./src/useLayout.ts",
     "./useLingeringOrder": "./src/useLingeringOrder.ts",
+    "./usePerch": "./src/usePerch.ts",
     "./useReducedMotion": {
       "react-native": "./src/useReducedMotion.ts",
       "default": "./src/useReducedMotion.web.ts"
