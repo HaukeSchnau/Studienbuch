@@ -3388,6 +3388,22 @@ describe("a value a rerun takes away unseen", () => {
     ),
   );
 
+  // It waits for up to 90 days, and a photo the student removes meanwhile goes in 35.
+  it.effect("a text's card holds no photos, so it brings none back that was removed", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* meets(rename("n1", "Hier"), yield* encodeJson({ ...photographed, title: "Dort" }));
+        const kept = yield* once(yield* keptNow);
+        expect([kept.part, kept.row], driver).toEqual([["title"], { title: "Dort" }]);
+
+        yield* remove("n1");
+        yield* sync.restore(kept);
+        expect(yield* rowNow, driver).toEqual([{ data: '{"title":"Dort"}' }]);
+      }).pipe(Effect.provide(device(driver, "a"))),
+    ),
+  );
+
   // The server deletes a photo no entry names after 32 days, and a card waits for up to 90.
   it.effect("an entry comes back with its text and the photos there still are", () =>
     onEachDriver((driver) => {

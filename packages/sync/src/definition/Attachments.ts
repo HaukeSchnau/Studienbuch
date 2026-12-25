@@ -54,6 +54,13 @@ export const hashesOf = (json: string): ReadonlyArray<string> => [
   ),
 ];
 
+/** A row's JSON without any files. */
+export const bare = (row: Readonly<Record<string, Schema.Json>>) => {
+  const { [field]: _files, ...rest } = row;
+
+  return rest;
+};
+
 /**
  * A row's JSON without its files of blob `hash`, and without the field once it names none. `row`
  * itself if it names no such file.

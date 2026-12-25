@@ -190,12 +190,18 @@ const kept = ({ path, ...value }: { readonly path: string } & Omit<Kept, "part">
   part: Restore.partOf(path),
 });
 
-/** Keeps lost values, each in place of an older one of the same entry and part. */
+/**
+ * Keeps lost values, each in place of an older one of the same entry and part. Only a whole entry
+ * keeps its files: beside a lost text they would outlive the day the user removed them.
+ */
 export const file = Effect.fnUntraced(function* (lost: ReadonlyArray<Lost>, at: number) {
   const sql = yield* SqlClient.SqlClient;
 
   for (const { space, table, id, part, row } of lost) {
-    const data = yield* CanonicalJson.encode(row).pipe(Effect.fromResult, Effect.orDie);
+    const data = yield* CanonicalJson.encode(part.length === 0 ? row : Attachments.bare(row)).pipe(
+      Effect.fromResult,
+      Effect.orDie,
+    );
 
     yield* sql`
       insert into sync_replaced (space, tbl, id, part, data, at)
