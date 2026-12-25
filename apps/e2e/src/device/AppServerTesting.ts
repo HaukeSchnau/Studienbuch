@@ -149,7 +149,12 @@ const layers = (
 
   // As `AccountEngine` builds the engine, whose own imports need React Native.
   const engine = KeptRenewals.ownSeal.pipe(
-    Effect.map((ownSeal) => SyncClient.layer(Studienbuch.schema, { ownSeal })),
+    Effect.map((ownSeal) =>
+      SyncClient.layer(Studienbuch.schema, {
+        ownSeal,
+        downloads: publicComputer ? "opened" : "all",
+      }),
+    ),
     Layer.unwrap,
     Layer.provide(protocol),
   );
