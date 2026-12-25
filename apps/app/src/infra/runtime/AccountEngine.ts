@@ -1,7 +1,7 @@
 import { Keys } from "@stu/api/Keys";
 import { Studienbuch } from "@stu/core";
 import { CryptoSuite } from "@stu/e2ee";
-import { type Outbox, Ports, SyncClient, WebSocketTransport } from "@stu/sync/client";
+import { type Outbox, Ports, SyncClient, SyncQuery, WebSocketTransport } from "@stu/sync/client";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -105,7 +105,7 @@ export class SignedOut extends Schema.TaggedError<SignedOut, { readonly brand: u
   { accountId: Schema.String },
 ) {}
 
-/** A command the sign-out's question didn't show waits for the server, the newest one here. */
+/** A change the sign-out's question didn't show waits or was refused; the newest command here. */
 export class MoreUnsent extends Schema.TaggedError<MoreUnsent, { readonly brand: unique symbol }>()(
   "AccountEngine.MoreUnsent",
   { newest: Schema.Int },
@@ -147,33 +147,46 @@ export class Engines extends Context.Service<
 >()("@stu/app/infra/runtime/AccountEngine/Engines") {}
 
 /**
- * The commands waiting for the server as the question before sign-out shows them: the client id
- * they go out under, how many, and the newest one's mutation id, 0 for none.
+ * The changes only this device holds, as the question before sign-out shows them: the client id the
+ * waiting commands go out under, how many, the newest one's mutation id, 0 for none, and the keys
+ * of the refused ones.
  */
 export interface Unsent {
   readonly clientId: string;
   readonly count: number;
   readonly newest: number;
+  readonly refusals: ReadonlyArray<string>;
 }
 
-/** `Unsent` of `SyncClient.outbox`, which lists the commands oldest first. */
-export const unsentOf = ({
+/** `Unsent` of `SyncClient.outbox`, which lists the commands oldest first, and the refused ones. */
+export const unsentOf = (
+  {
+    clientId,
+    commands,
+  }: { readonly clientId: string; readonly commands: ReadonlyArray<Outbox.Command> },
+  refusals: ReadonlyArray<Outbox.Rejected>,
+): Unsent => ({
   clientId,
-  commands,
-}: {
-  readonly clientId: string;
-  readonly commands: ReadonlyArray<Outbox.Command>;
-}): Unsent => ({ clientId, count: commands.length, newest: commands.at(-1)?.mutationId ?? 0 });
+  count: commands.length,
+  newest: commands.at(-1)?.mutationId ?? 0,
+  refusals: refusals.map((each) => `${each.clientId} ${String(each.mutationId)}`),
+});
 
 /**
- * Whether a command waits that the question showing `shown` didn't. Ids only grow under one client
- * id, so a newer id is a newer command also when older ones were sent meanwhile. A renumber starts
- * a new client id from 1, so under another client id every waiting command is one it didn't show.
+ * Whether a command waits or was refused that the question showing `shown` didn't. Ids only grow
+ * under one client id, so a newer id is a newer command also when older ones were sent meanwhile. A
+ * renumber starts a new client id from 1, so under another one every waiting command is new to it.
  */
 export const moreThan = (now: Unsent, shown: Unsent) =>
-  now.count > 0 && (now.clientId !== shown.clientId || now.newest > shown.newest);
+  now.refusals.some((each) => !shown.refusals.includes(each)) ||
+  (now.count > 0 && (now.clientId !== shown.clientId || now.newest > shown.newest));
 
-const unsentNow = Effect.map(SyncClient.outbox.run(), unsentOf);
+/** `Unsent` now, both tables read in one transaction, so a change that settles is in one of them. */
+export const onlyHere = SyncQuery.read({
+  tables: [],
+  queries: [SyncClient.outbox, SyncClient.refusals],
+  run: () => Effect.zipWith(SyncClient.outbox.run(), SyncClient.refusals.run(), unsentOf),
+});
 
 /** `Engines` on the device's layers, one per device. */
 export const engines = Layer.effect(Engines)(
@@ -307,12 +320,14 @@ export const engines = Layer.effect(Engines)(
 
             const leave = Effect.gen(function* () {
               if (known !== undefined && Option.isSome(unsent)) {
-                const now = yield* unsentNow.pipe(
-                  Effect.provideService(
-                    SqlClient.SqlClient,
-                    Context.get(known.context, SqlClient.SqlClient),
-                  ),
-                );
+                const now = yield* onlyHere
+                  .run()
+                  .pipe(
+                    Effect.provideService(
+                      SqlClient.SqlClient,
+                      Context.get(known.context, SqlClient.SqlClient),
+                    ),
+                  );
 
                 if (moreThan(now, unsent.value)) {
                   return yield* MoreUnsent.make({ newest: now.newest });

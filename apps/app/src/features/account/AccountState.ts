@@ -121,28 +121,30 @@ export const keepsNothing = Atom.make((get) =>
 /** What the gates show: see `Account.access`. A build without a server renders, never throws. */
 export const useAccess = () => Account.access(useAtomValue(current));
 
-/** The areas whose cards show without a step of their own, in the order "Ansehen" looks for one. */
-const cardAreas = ["homework", "absences", "grades"] as const;
-
-/** The commands waiting for the server, how many refused ones the device keeps, and where. */
-const onlyHere = SyncQuery.read({
-  tables: [],
-  queries: [SyncClient.outbox, SyncClient.refusals],
-  run: () =>
-    Effect.zipWith(SyncClient.outbox.run(), SyncClient.refusals.run(), (outbox, refusals) => ({
-      ...AccountEngine.unsentOf(outbox),
-      refused: refusals.length,
-      refusedIn: cardAreas.find((area) => refusals.some(Studienbuch.shownIn(area))),
-    })),
-});
-
 /**
  * The changes of `accountId` that only this device holds, for "Abmelden": the commands the server
  * hasn't settled, and those that were refused. Reading it starts the engine. When the engine can't
  * start, nothing else can open the account's database either, so they stay unknown.
  */
 export const unsent = Atom.family((accountId: string) =>
-  SyncQuery.family(Atom.runtime(AccountEngine.app(accountId)), onlyHere)(),
+  SyncQuery.family(Atom.runtime(AccountEngine.app(accountId)), AccountEngine.onlyHere)(),
+);
+
+/** The areas whose page shows their refused changes, in the order "Ansehen" looks for one. */
+const cardAreas = ["homework", "absences", "grades"] as const;
+
+const refusedIn = SyncQuery.read({
+  tables: [],
+  queries: [SyncClient.refusals],
+  run: () =>
+    Effect.map(SyncClient.refusals.run(), (refusals) =>
+      Option.fromUndefinedOr(cardAreas.find((area) => refusals.some(Studienbuch.shownIn(area)))),
+    ),
+});
+
+/** The first area that shows a refused change of `accountId`, for "Ansehen" before "Abmelden". */
+export const refusalArea = Atom.family((accountId: string) =>
+  SyncQuery.family(Atom.runtime(AccountEngine.app(accountId)), refusedIn)(),
 );
 
 /** The confirmed session waiting for its passkey offer, then every change. */

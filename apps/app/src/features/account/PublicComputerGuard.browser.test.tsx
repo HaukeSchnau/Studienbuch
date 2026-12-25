@@ -235,8 +235,8 @@ it.effect("keeps a public computer's tab with a refused change until she lets it
     yield* Effect.promise(() => expect.poll(asksBeforeLeaving).toBe(true));
 
     // "Ansehen" in the sign-out's question leads to the homework's cards.
-    const held = yield* AtomRegistry.getResult(registry, AccountState.unsent("refused-lena"));
-    assert.deepInclude(held, { count: 0, refused: 1, refusedIn: "homework" });
+    const area = yield* AtomRegistry.getResult(registry, AccountState.refusalArea("refused-lena"));
+    assert.deepStrictEqual(area, Option.some("homework"));
 
     const refused = yield* Effect.promise(() => TabOwner.takeOver(device));
 

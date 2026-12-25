@@ -1177,14 +1177,14 @@ export const unsentSummary = (count: number): Option.Option<string> =>
 /** The changes only this device holds: those the server hasn't settled, and the refused ones. */
 export interface OnlyHere {
   readonly count: number;
-  readonly refused: number;
+  readonly refusals: ReadonlyArray<string>;
 }
 
 /**
  * Why a tab that keeps its account in memory only stays when another tab asks for "Hier verwenden":
  * leaving would sign the account out there, with the changes only that tab holds.
  */
-export const heldInAnotherTab = ({ count, refused }: OnlyHere) =>
+export const heldInAnotherTab = ({ count, refusals: { length: refused } }: OnlyHere) =>
   [
     "Im anderen Tab ist jemand angemeldet, ohne etwas auf diesem Computer zu speichern.",
     ...(count === 0
@@ -1220,7 +1220,7 @@ const changesLoss = (
   onlyHere: AsyncResult.AsyncResult<OnlyHere, unknown>,
 ): ReadonlyArray<Option.Option<string>> =>
   AsyncResult.isSuccess(onlyHere)
-    ? [unsentLoss(onlyHere.value.count), refusedLoss(onlyHere.value.refused)]
+    ? [unsentLoss(onlyHere.value.count), refusedLoss(onlyHere.value.refusals.length)]
     : [
         Option.some(
           "Dieses Gerät kann gerade nicht prüfen, ob alle Änderungen übertragen sind. Wenn du dich jetzt abmeldest, sind nicht übertragene Änderungen weg.",

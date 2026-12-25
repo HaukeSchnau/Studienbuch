@@ -1844,7 +1844,9 @@ describe("Account", () => {
     const kept = AsyncResult.success("kept" as const);
     const lost = AsyncResult.success("lost" as const);
     const failed = AsyncResult.fail("AccountDatabase.Unavailable");
-    const changes = (count: number, refused = 0) => AsyncResult.success({ count, refused });
+
+    const changes = (count: number, refused = 0) =>
+      AsyncResult.success({ count, refusals: Array.from({ length: refused }, String) });
 
     const asks = (
       [

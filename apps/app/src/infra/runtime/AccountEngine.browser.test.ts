@@ -137,15 +137,12 @@ const unsentOf = (accountId: string) =>
     ),
   );
 
-/** What a question before sign-out would show of Lena's unsent commands now. */
+/** What a question before sign-out would show of Lena's changes now. */
 const shown = Effect.flatMap(AccountEngine.Engines, (engines) =>
   Effect.flatMap(engines.context("lena"), (context) =>
-    SyncClient.outbox
+    AccountEngine.onlyHere
       .run()
-      .pipe(
-        Effect.map(AccountEngine.unsentOf),
-        Effect.provideService(SqlClient.SqlClient, Context.get(context, SqlClient.SqlClient)),
-      ),
+      .pipe(Effect.provideService(SqlClient.SqlClient, Context.get(context, SqlClient.SqlClient))),
   ),
 );
 
@@ -239,6 +236,34 @@ it.effect("refuses to sign out when a change was saved after the question, and k
       { refused: "AccountEngine.MoreUnsent", waiting: 1, signedIn: Option.none() },
     );
   }).pipe(Effect.provide(engines("engines-unsent"))),
+);
+
+// A change saved after the question can reach the server and come back refused before the answer. It
+// left the outbox by then, and its card is the only copy.
+it.effect("refuses to sign out when a change was refused after the question, and keeps it", () =>
+  Effect.gen(function* () {
+    const engines = yield* AccountEngine.Engines;
+    yield* lenasEngine;
+    const sql = Context.get(yield* engines.context("lena"), SqlClient.SqlClient);
+    const before = yield* shown;
+
+    yield* sql`
+      insert into sync_rejected_command (client_id, mutation_id, name, version, args, at, reason)
+      values (${before.clientId}, 1, 'homework.create', 1, '{"title":"Aufsatz"}', 0,
+        '{"_tag":"Sync.BadEnvelope"}')
+    `;
+
+    const refused = yield* Effect.flip(engines.forget("lena", Option.some(before), erase("lena")));
+    const after = yield* shown;
+
+    // The question comes again with it, and the student's answer counts.
+    yield* engines.forget("lena", Option.some(after), erase("lena"));
+
+    assert.deepStrictEqual(
+      { refused: refused._tag, count: after.count, refusals: after.refusals.length },
+      { refused: "AccountEngine.MoreUnsent", count: 0, refusals: 1 },
+    );
+  }).pipe(Effect.provide(engines("engines-refused"))),
 );
 
 // "Konto löschen": the account and its unsent changes are gone on the server, so the device leaves
@@ -365,9 +390,9 @@ it.effect("refuses to sign out when a change was saved after the outbox was renu
     assert.deepStrictEqual(
       { before, refused: refused._tag, now },
       {
-        before: { clientId: before.clientId, count: 3, newest: 3 },
+        before: { clientId: before.clientId, count: 3, newest: 3, refusals: [] },
         refused: "AccountEngine.MoreUnsent",
-        now: { clientId: "renumbered", count: 2, newest: 2 },
+        now: { clientId: "renumbered", count: 2, newest: 2, refusals: [] },
       },
     );
   }).pipe(Effect.provide(engines("engines-renumbered"))),
@@ -422,9 +447,7 @@ it.effect("reads the outbox and its client id together while a renumber lands", 
 
     // Takes the connection first, so the renumber below queues behind its first statement.
     const reading = yield* Effect.forkChild(
-      SyncClient.outbox
-        .run()
-        .pipe(Effect.map(AccountEngine.unsentOf), Effect.provideService(SqlClient.SqlClient, sql)),
+      AccountEngine.onlyHere.run().pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       { startImmediately: true },
     );
 
@@ -444,7 +467,7 @@ it.effect("reads the outbox and its client id together while a renumber lands", 
 
     assert.deepStrictEqual(
       { read, refuses: AccountEngine.moreThan(read, question) },
-      { read: { clientId: question.clientId, count: 2, newest: 4 }, refuses: true },
+      { read: { clientId: question.clientId, count: 2, newest: 4, refusals: [] }, refuses: true },
     );
   }).pipe(Effect.provide(engines("engines-renumbering"))),
 );

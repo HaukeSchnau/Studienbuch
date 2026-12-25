@@ -29,7 +29,7 @@ export function PublicComputerGuard() {
   });
 }
 
-const nothing: Account.OnlyHere = { count: 0, refused: 0 };
+const nothing: Account.OnlyHere = { count: 0, refusals: [] };
 
 function Guard({
   accountId,
@@ -52,5 +52,5 @@ function Guard({
   TabOwner.useHold(VirtualDevice.current, Account.heldInAnotherTab(onlyHere));
   useSignOutOnLeave(token);
 
-  return <LeaveWarning active={onlyHere.count > 0 || onlyHere.refused > 0 || cardWaits} />;
+  return <LeaveWarning active={onlyHere.count > 0 || onlyHere.refusals.length > 0 || cardWaits} />;
 }

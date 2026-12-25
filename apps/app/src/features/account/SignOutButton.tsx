@@ -7,15 +7,21 @@ import { useRouter } from "expo-router";
 import { use } from "react";
 
 import { type Answer, useConfirm } from "../../ui/useConfirm.tsx";
+import { AbsencesRoutes } from "../absences/AbsencesRoutes.ts";
 import { GradesRoutes } from "../grades/GradesRoutes.ts";
+import { HomeworkRoutes } from "../homework/HomeworkRoutes.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Account } from "./Account.ts";
 import { ProblemText, reasonOf } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 
-/** The screen that shows an area's refused changes: the Übersicht has homework's and absences'. */
-const cards = { homework: "/", absences: "/", grades: GradesRoutes.tab } as const;
+/** The page that shows an area's refused changes at its top. */
+const cards = {
+  homework: HomeworkRoutes.list,
+  absences: AbsencesRoutes.list,
+  grades: GradesRoutes.tab,
+} as const;
 
 /**
  * "Abmelden": asks first unless nothing would be lost (`Account.signOutWarning`), then forgets this
@@ -53,6 +59,7 @@ function SignOut({
 
   const status = KeysState.status(accountId);
   useAtomMount(status);
+  useAtomMount(AccountState.refusalArea(accountId));
 
   const press = async (): Promise<void> => {
     const notebook = AsyncResult.fromExit(await check());
@@ -63,7 +70,7 @@ function SignOut({
 
     // A locked notebook shows no cards.
     const refusedIn = Option.contains(NotebookKeys.unlocked(registry.get(status)), true)
-      ? Option.flatMapNullishOr(AsyncResult.value(unsent), (each) => each.refusedIn)
+      ? Option.flatten(AsyncResult.value(registry.get(AccountState.refusalArea(accountId))))
       : Option.none();
 
     const answer = await Option.match(warning, {
