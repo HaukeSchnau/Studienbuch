@@ -116,6 +116,7 @@ const styles = StyleSheet.create({
   },
   // Below Checkable's own minimum, as six parts share the narrowest phone.
   part: { flex: 1, minWidth: 0, alignItems: "center", justifyContent: "center" },
-  word: { paddingHorizontal: Tokens.space.sm, paddingVertical: Tokens.space.xxs },
+  // No wider, or "Nein" loses its end as one of six on a phone of 360 points.
+  word: { paddingHorizontal: Tokens.space.xs, paddingVertical: Tokens.space.xxs },
   outlined: { borderWidth: 1.5, borderStyle: "dashed", borderRadius: Tokens.radius.pill },
 });
