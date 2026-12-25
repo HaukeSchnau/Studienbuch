@@ -191,8 +191,9 @@ export function Datenschutz() {
         Halbjahre nachtragen.
       </p>
       <p>
-        Einige weitere Angaben, etwa den Tag der letzten Nutzung, speichern wir nur, um Löschfristen
-        einzuhalten. Sie stehen in Abschnitt&nbsp;5.
+        Einige weitere Angaben, etwa den Tag der letzten Nutzung oder Zeitpunkt und Grund einer
+        Sperre, speichern wir nur, um Löschfristen einzuhalten und Konten zu schützen. Sie stehen in
+        Abschnitt&nbsp;5.
       </p>
 
       <h3>Konto und Schulzugang</h3>
@@ -225,14 +226,13 @@ export function Datenschutz() {
         „Öffentlicher Computer“ wählen. Dann liegen Ihre Einträge und Schlüssel nur im
         Arbeitsspeicher. Sobald Sie sich abmelden, die Seite neu laden oder den Tab schließen, sind
         sie auf dem Computer gelöscht; was schon übertragen ist, bleibt verschlüsselt auf unserem
-        Server. Während einer Registrierung, einer Passwort-Zurücksetzung oder während Sie eine
-        E-Mail-Adresse hinzufügen, behält der Browser Ihre E-Mail-Adresse, bis alle Browserfenster
-        geschlossen sind, und länger, wenn er die letzte Sitzung wiederherstellt. Schließen Sie
-        deshalb am Ende alle Browserfenster. Die Programmdateien der App behält der Browser. Manche
-        Browser löschen gespeicherte Websitedaten von selbst, wenn Sie Studienbuch längere Zeit
-        nicht öffnen, Safari zum Teil schon nach sieben Tagen. An Ihre Einträge kommen Sie dann nur
-        mit einem anderen Gerät, der Notfallkarte oder einem Passkey, der das Studienbuch öffnen
-        kann.
+        Server. Während einer Registrierung oder einer Passwort-Zurücksetzung behält der Browser
+        Ihre E-Mail-Adresse, bis alle Browserfenster geschlossen sind, und länger, wenn er die
+        letzte Sitzung wiederherstellt. Schließen Sie deshalb am Ende alle Browserfenster. Die
+        Programmdateien der App behält der Browser. Manche Browser löschen gespeicherte Websitedaten
+        von selbst, wenn Sie Studienbuch längere Zeit nicht öffnen, Safari zum Teil schon nach
+        sieben Tagen. An Ihre Einträge kommen Sie dann nur mit einem anderen Gerät, der Notfallkarte
+        oder einem Passkey, der das Studienbuch öffnen kann.
       </p>
 
       <h3>Wiederherstellung</h3>
@@ -240,8 +240,9 @@ export function Datenschutz() {
         Ein neues Gerät erhält Ihre Schlüssel über ein Gerät, das Sie schon nutzen, über einen
         Passkey oder über die Notfallkarte, die die App beim Einrichten ausgibt. Manche Passkeys
         können nur anmelden und das Studienbuch nicht öffnen. Die App sagt Ihnen das, und Sie
-        brauchen dann eine Notfallkarte oder ein weiteres Gerät. Haben Sie nichts davon mehr, können
-        wir Ihre verschlüsselten Inhalte nicht wiederherstellen: Ihre Schlüssel liegen bei uns nur
+        brauchen dann eine Notfallkarte oder ein weiteres Gerät. Haben Sie kein Gerät, keine
+        Notfallkarte und keinen Passkey mehr, der das Studienbuch öffnet, können wir Ihre
+        verschlüsselten Inhalte nicht wiederherstellen: Ihre Schlüssel liegen bei uns nur
         verschlüsselt, und wir können sie nicht öffnen. Konto, Stundenplan und Kurswahl bleiben
         erhalten.
       </p>
@@ -335,7 +336,7 @@ export function Datenschutz() {
 
       <h2>5. Speicherdauer</h2>
       <table>
-        <caption>Die wichtigsten Fristen:</caption>
+        <caption>Die wichtigsten Fristen. Ausnahmen stehen darunter.</caption>
         <thead>
           <tr>
             <th scope="col">Was</th>
@@ -392,18 +393,20 @@ export function Datenschutz() {
       </p>
       <ul>
         <li>
-          <strong>Sie löschen es.</strong> Das können Sie jederzeit in der App. Haben Sie Ihr
-          Passwort in den letzten 24&nbsp;Stunden zurückgesetzt, geht das zu Ihrem Schutz erst
-          danach oder sofort mit einem Passkey.
+          <strong>Sie löschen es.</strong> Das können Sie in der App, sobald Sie mit dem Internet
+          verbunden sind. Haben Sie Ihr Passwort in den letzten 24&nbsp;Stunden zurückgesetzt, geht
+          das zu Ihrem Schutz erst danach oder sofort, wenn Sie sich mit einem Passkey oder einer
+          Notfallkarte anmelden.
         </li>
         <li>
           <strong>Niemand nutzt es.</strong> Hat sich 13&nbsp;Monate lang kein Gerät mit dem Konto
           angemeldet oder abgeglichen, löschen wir es. Vorher weist die App auf den Geräten des
           Kontos darauf hin, und Konten mit bestätigter E-Mail-Adresse erhalten eine E-Mail, sofern
-          es die Adresse noch gibt. Dafür speichern wir den Tag, an dem sich zuletzt eines Ihrer
-          Geräte gemeldet hat. Solange ein Konto bei uns vollständig gesperrt ist, löschen wir es
-          nicht aus diesem Grund. Heben wir die Sperre ganz oder teilweise auf, bleiben mindestens
-          30&nbsp;Tage; den Zeitpunkt speichern wir, bis sich wieder ein Gerät meldet.
+          es die Adresse noch gibt. Dafür speichern wir, solange das Konto besteht, den Tag, an dem
+          sich zuletzt eines Ihrer Geräte gemeldet hat. Solange ein Konto bei uns vollständig
+          gesperrt ist, löschen wir es nicht aus diesem Grund. Heben wir die Sperre ganz oder
+          teilweise auf, bleiben mindestens 30&nbsp;Tage; den Zeitpunkt speichern wir, bis sich
+          wieder ein Gerät meldet.
         </li>
         <li>
           <strong>Die E-Mail-Adresse wurde nie bestätigt.</strong> Ein Konto, das mit einer solchen
@@ -412,12 +415,17 @@ export function Datenschutz() {
           Bestätigungscodes.
         </li>
         <li>
+          <strong>Ihre Schule weist uns an.</strong> Darum können Sie Ihre Schule bitten, etwa wenn
+          Sie sich nicht mehr anmelden können. Dann löschen wir Ihre Daten an dieser Schule und auch
+          Ihr Konto, wenn es zu keiner anderen Schule gehört.
+        </li>
+        <li>
           <strong>Der Einsatz an Ihrer Schule endet.</strong> Dann löschen wir nach Weisung der
           Schule auch Ihr Konto, wenn es zu keiner anderen Schule gehört. Die App nennt Ihnen vorher
           den Tag, damit Sie Ihre Einträge sichern können.
         </li>
       </ul>
-      <p>Diese Angaben löschen wir schon vorher:</p>
+      <p>Spätestens mit dem Konto löschen wir auch diese Angaben, meist aber schon vorher:</p>
       <ul>
         <li>
           Eine E-Mail-Adresse, die Sie hinzufügen und nicht bestätigen: nach spätestens zwei
@@ -435,9 +443,13 @@ export function Datenschutz() {
           wenn es sich 12&nbsp;Monate lang nicht gemeldet hat.
         </li>
         <li>
+          Zeitpunkt und Grund einer Sperre, etwa die Nummer eines Sicherheitsvorfalls: sobald wir
+          die Sperre ganz aufheben.
+        </li>
+        <li>
           Von gelöschten Einträgen behalten wir 180&nbsp;Tage lang nur einen Vermerk ohne Inhalt: wo
           der Eintrag lag, seine Kennung und den Tag der Löschung. So löschen ihn auch Geräte, die
-          lange nicht abgeglichen haben.
+          so lange nicht abgeglichen haben.
         </li>
       </ul>
       <p>
@@ -455,46 +467,56 @@ export function Datenschutz() {
         die Schlüssel und die Anmeldung.
       </p>
       <p>
-        Von Ihrem Konto bleibt nach dem Abmelden nur ein Prüfwert auf dem Gerät. Er enthält die
-        zufällige Kennung Ihres Kontos und öffentliche Schlüssel, aber weder Ihren Namen noch Ihre
-        E-Mail-Adresse oder Ihre Einträge. Er öffnet nichts und verhindert, dass dem Gerät später
-        ein alter Schlüssel untergeschoben wird. Er verschwindet mit der App, auf iPhones und iPads
-        erst mit der nächsten Installation oder dem Zurücksetzen des Geräts, im Browser mit den
-        Websitedaten. Im Modus „Öffentlicher Computer“ entsteht er nicht.
+        Von Ihrem Konto bleibt nach dem Abmelden nur ein Prüfwert auf dem Gerät. Er ist aus der
+        zufälligen Kennung Ihres Kontos und Ihren öffentlichen Schlüsseln berechnet und enthält
+        weder Ihren Namen noch Ihre E-Mail-Adresse oder Ihre Einträge. Er öffnet nichts und
+        verhindert, dass dem Gerät später ein alter Schlüssel untergeschoben wird. Er verschwindet
+        mit der App, auf iPhones und iPads erst mit der nächsten Installation oder dem Zurücksetzen
+        des Geräts, im Browser mit den Websitedaten. Im Modus „Öffentlicher Computer“ entsteht er
+        nicht.
       </p>
       <p>
         Wird Ihr Konto gelöscht, löschen auch Ihre Geräte ihre Kopie, wenn sie sich innerhalb von
         13&nbsp;Monaten wieder verbinden. Das gilt für Geräte, die dann noch angemeldet sind oder
-        die wir in den 90&nbsp;Tagen davor abgemeldet haben. Endet der Einsatz an Ihrer Schule,
-        zeigt die App vorher einen letzten Hinweis, mit dem Sie Ihre Einträge sichern können; sobald
-        Sie ihn bestätigen, löscht sie die Kopie. Auf allen anderen Geräten bleiben Ihre Einträge,
+        deren Sitzungen wir in den 90&nbsp;Tagen davor gezielt für Ihr Konto beendet haben, etwa bei
+        einer Sperre. Auch ein Gerät, das Sie in der App entfernen, löscht seine Kopie, wenn es sich
+        innerhalb von 13&nbsp;Monaten danach wieder verbindet. Auf allen anderen Geräten bleiben
+        Ihre Einträge, auch wenn ein neues Passwort oder eine neue Notfallkarte sie abgemeldet hat,
         bis Sie dort die App oder die Websitedaten löschen.
+      </p>
+      <p>
+        Endet der Einsatz an Ihrer Schule, zeigt die App vor dem Löschen einen letzten Hinweis, mit
+        dem Sie Ihre Einträge sichern können; sobald Sie ihn bestätigen, löscht sie die Kopie. Auf
+        einem öffentlichen Computer und auf Geräten, auf denen Ihr Studienbuch nie geöffnet war,
+        entfällt dieser Hinweis.
       </p>
 
       <h3>Beendete Sitzungen</h3>
       <p>
-        Damit ein Gerät, das sich später meldet, seine Kopie löschen kann, behalten wir von
-        Sitzungen, die nicht von selbst enden, einen nicht umkehrbaren Prüfwert und den Zeitpunkt:
+        In diesen Fällen behalten wir von den betroffenen Sitzungen einen nicht umkehrbaren Prüfwert
+        und den Zeitpunkt:
       </p>
       <ul>
         <li>
           <strong>Nach dem Löschen eines Kontos oder dem Entfernen eines Geräts:</strong> bis zu
           13&nbsp;Monate, ohne Kennung des Kontos und mit dem Grund, etwa ob der Einsatz an Ihrer
-          Schule geendet hat. So erfährt das Gerät auch, warum es abgemeldet ist.
+          Schule geendet hat. So erfährt ein Gerät, das sich später meldet, warum es abgemeldet ist,
+          und löscht seine Kopie.
         </li>
         <li>
-          <strong>Wenn wir nur Sitzungen beenden,</strong> etwa bei einer Sperre: bis zu
-          90&nbsp;Tage mit Bezug zum Konto. Das Gerät behält dann seine Kopie und löscht sie nur,
-          wenn in dieser Zeit auch das Konto gelöscht wird.
+          <strong>Wenn wir nur die Sitzungen Ihres Kontos beenden,</strong> etwa bei einer Sperre:
+          bis zu 90&nbsp;Tage mit Bezug zum Konto. Das Gerät behält dann seine Kopie und löscht sie
+          nur, wenn in dieser Zeit auch das Konto gelöscht wird.
         </li>
         <li>
           <strong>
             Nach dem Entfernen eines Geräts, nach einer Sperre und wenn ein anderer Vorgang Ihre
             Geräte abmeldet,
           </strong>{" "}
-          etwa eine neue Notfallkarte: außerdem bei Ihrem Konto, bis ein Gerät den Schlüssel Ihres
-          Studienbuchs erneuert hat, und danach 35&nbsp;Tage, längstens bis zur Löschung des Kontos.
-          So gilt die Erneuerung auch, wenn wir eine Datensicherung einspielen müssen.
+          etwa eine neue Notfallkarte, nicht aber ein neues Passwort: bei Ihrem Konto, bis ein Gerät
+          den Schlüssel Ihres Studienbuchs erneuert hat, und danach 35&nbsp;Tage, längstens bis zur
+          Löschung des Kontos. So gilt die Erneuerung auch, wenn wir eine Datensicherung einspielen
+          müssen.
         </li>
       </ul>
 
