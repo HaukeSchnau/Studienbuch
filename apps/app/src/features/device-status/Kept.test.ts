@@ -32,6 +32,20 @@ describe.each(places)("entries kept on a %s", (place) => {
     assert.notMatch(text, place === "device" ? whileOpen : stay);
   });
 
+  // An update reloads the page, so only a device that keeps its entries may be told to update.
+  it("nothing after a restore or a blocked change leads to a reload", () => {
+    for (const text of [
+      Kept.unreviewed(place),
+      Kept.onTheOtherDevice(Option.none(), place),
+      Kept.stuck(place),
+    ]) {
+      assert.strictEqual(/es nicht neu/u.test(text), place !== "device");
+    }
+
+    assert.strictEqual(Kept.stuck(place).includes("Update"), place === "device");
+    assert.strictEqual(Kept.stuck(place).includes("PDF"), place !== "public computer");
+  });
+
   // A public computer gets no file (`EntriesRow`).
   it("the PDF is offered only in a private window", () => {
     for (const text of [Kept.notTheAccounts(place), Kept.outdated(2, place)]) {
