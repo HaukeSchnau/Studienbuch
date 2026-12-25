@@ -407,6 +407,15 @@ export const carried = (
   });
 
 /**
+ * Whether a {@link carried} row holds a course that isn't among the `last` ones, such as project days of
+ * the whole Jahrgang. The device gets its lessons only once the student has answered (`courseMembership`).
+ */
+export const hasMore = (
+  { courseIds }: Pick<Row, "courseIds">,
+  last: ReadonlyArray<Course.Id>,
+): boolean => courseIds.some((id) => !last.includes(id));
+
+/**
  * The rows of the Halbjahre that were over by the import's `lastRead` without an answer, as the app showed
  * them ({@link carried}), for `courseHistory.record`: their grades would leave the Schnitt once the year's
  * Kurswahlen are deleted. By then no lesson tells a course that ended from one that went on, so all stay.

@@ -14,6 +14,9 @@ has become another course, or has split into groups to choose from. While one is
 of a day is called free. Where three or more are missing, or none goes on, the course step asks from
 the Halbjahr's first day.
 
+Something for the whole Jahrgang, such as project days, reaches a student only with an answer. Until then
+the slip and the Halbjahr's days say that it is missing.
+
 Without an answer, and while every course goes on, the app saves them, two school weeks after the
 Halbjahr began and after the student first saw the slip on that device. If the slip named a course in
 between, the two weeks start again. Until the Halbjahr begins, Profil's "Kurse im neuen Halbjahr"
@@ -39,3 +42,4 @@ lessons are still missing, and calls no gap free.
 | What the slip says and each answer saves  | `TermChangeSlip.test.ts`                                      |
 | The step asks only where too much changed | `Onboarding.test.ts`, "asks about a new Halbjahr on the slip" |
 | The app saves only right after a pull     | `TermChangeState.browser.test.ts`                             |
+| The days say what only an answer brings   | `CourseNotes.test.ts`, `TimetableState.browser.test.ts`       |

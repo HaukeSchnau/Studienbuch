@@ -1,4 +1,4 @@
-import type { Course, Enrollment } from "@stu/core";
+import { type Course, Enrollment } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import type { TermSlipProps } from "@stu/domain-ui/term/TermSlip";
 import { TermText } from "@stu/domain-ui/term/TermText";
@@ -73,7 +73,7 @@ const slip = (
       })),
       row.courseIds.length > 0,
     ),
-    more: row.courseIds.some((id) => !last.includes(id)) && Option.isNone(term.enrollment),
+    more: Enrollment.hasMore(row, last) && Option.isNone(term.enrollment),
     groups:
       groups.length === 2
         ? groups.map((id) => ({

@@ -30,7 +30,7 @@ A lesson in the past is no sign that a course goes on, because it stays on the d
 
 **The note keeps every course the new Halbjahr offers.** By its end no lesson tells a course that ended from one that went on. One too many has no grade, while one too few would take its grades out of the Schnitt. A course the new Halbjahr never offered, as after a split in January, isn't in the note. Its subject counts as not taken in that Halbjahr until the student adds it in Noten.
 
-**Who ignores a named course stays without a Kurswahl.** The app never saves while something is missing, and from the middle of March it may stop asking. Such a student gets no project days until they answer in Profil. Saving the rest by itself would take the missing course out, and its grades out of the Schnitt.
+**Who ignores a named course stays without a Kurswahl.** The app never saves while something is missing, and from the middle of March it may stop asking. Such a student gets no project days until they answer in Profil, and the Halbjahr's days say that something for their Jahrgang is missing. Saving the rest by itself would take the missing course out, and its grades out of the Schnitt.
 
 What it costs: two devices can disagree for a moment. The app saves only while connected, after a whole pull, and within a minute of it, because a round sends a device's commands before it pulls. An answer another device gives in that minute can still be replaced, and the student has to give it again. A mutator that writes only where no row exists would close the gap, for a new schema version.
 

@@ -1,4 +1,5 @@
 import type { CivilTime } from "@stu/core";
+import { TermText } from "@stu/domain-ui/term/TermText";
 import { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import * as Option from "effect/Option";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -31,7 +32,10 @@ export const of = (
       dates,
       text: AgendaItem.awaited(subjects),
     })),
-    ...carried.map((dates) => ({ dates, text: AgendaItem.lastCoursesLine })),
+    ...carried.map(({ dates, hasMore }) => ({
+      dates,
+      text: hasMore ? TermText.more : AgendaItem.lastCoursesLine,
+    })),
     ...Option.toArray(Onboarding.unchosen(student)).map((dates) => ({
       dates,
       text: AgendaItem.noCoursesLine,

@@ -48,8 +48,12 @@ export interface Reading {
   readonly observedAt: Option.Option<number>;
   /** The school's label of a week, such as "A", by ISO week (`CivilTime.isoWeek`). */
   readonly weekLabels: ReadonlyMap<string, string>;
-  /** The dates of the terms read with the last Kurswahl, until they have one (`Enrollment.carried`). */
-  readonly carried: ReadonlyArray<CivilTime.DateRange>;
+  /** The terms read with the last Kurswahl, until they have one (`Enrollment.carried`). */
+  readonly carried: ReadonlyArray<{
+    readonly dates: CivilTime.DateRange;
+    /** `Enrollment.hasMore`: lessons are missing until the student answers. */
+    readonly hasMore: boolean;
+  }>;
   /**
    * The terms with subjects the student just chose and the server hasn't confirmed, whose lessons the
    * device can't have yet (`Enrollment.courseMembership`).
@@ -175,8 +179,12 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
       DateTime.toEpochMillis(row.observedAt),
     ),
     weekLabels: new Map(weekLabels.map((row) => [row.id, row.label])),
-    carried: terms.flatMap(({ id, row }) =>
-      carried.some(({ termId }) => termId === id) ? [row.dates] : [],
+    carried: Enrollment.following(enrollments, terms).flatMap(({ term, last }) =>
+      carried.flatMap((row) =>
+        row.termId === term.id
+          ? [{ dates: term.row.dates, hasMore: Enrollment.hasMore(row, last.courseIds) }]
+          : [],
+      ),
     ),
     ungranted: terms.flatMap(({ id, row }) => {
       const chosen = enrollments.find(({ termId }) => termId === id)?.courseIds ?? [];

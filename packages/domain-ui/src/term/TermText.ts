@@ -64,7 +64,10 @@ export const said = (missing: ReadonlyArray<Missing>, goesOn: boolean): Readonly
   ];
 };
 
-/** Where the new Halbjahr has something for the whole Jahrgang, which only an answer brings. */
+/**
+ * Where the new Halbjahr has something for the whole Jahrgang, which only an answer brings: on the slip,
+ * and under the Halbjahr's days, where the student would miss it.
+ */
 export const more =
   "Für deinen Jahrgang steht noch etwas im Plan. Es fehlt hier, bis du antwortest.";
 

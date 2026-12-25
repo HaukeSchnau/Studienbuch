@@ -195,6 +195,27 @@ describe("TermChangeSlip.of", () => {
     ]);
   });
 
+  it("says that something for the whole Jahrgang is missing, until the student has answered", () => {
+    const more = (
+      enrollment: Onboarding.TermChoices["enrollment"],
+      ...goOn: ReadonlyArray<string>
+    ) =>
+      Option.map(
+        TermChangeSlip.of({
+          change: named(goOn, missing("ku-1")),
+          term: { ...term, enrollment },
+          last: ["de-1", "ku-1", "ma-1"].map(id),
+        }),
+        (shown) => shown.more,
+      );
+
+    expect([
+      more(Option.none(), "de-1", "ma-1"),
+      more(Option.none(), "de-1", "ma-1", "projekt"),
+      more(Option.some(row("de-1", "ku-1", "ma-1", "projekt")), "de-1", "ma-1", "projekt"),
+    ]).toEqual([false, true, false].map(Option.some));
+  });
+
   it("leaves a Halbjahr in which too much changed to the course step", () => {
     expect(slip(TermChange.Change.Choose({ termId: summer, row: row() }))).toEqual(Option.none());
   });
