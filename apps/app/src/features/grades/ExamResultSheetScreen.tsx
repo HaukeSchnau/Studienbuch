@@ -13,6 +13,7 @@ import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
+import { useRunning } from "../../ui/useRunning.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { Gradebook } from "./Gradebook.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
@@ -45,10 +46,13 @@ function AccountSheet({
   const navigation = useNavigation();
   const status = useAtomValue(GradesState.screen(accountId));
   const [entered, reset] = useAtom(GradesState.enterExamResult(accountId));
+  const running = useRunning(GradesState.enterExamResult(accountId));
   const enter = useAtomSet(GradesState.enterExamResult(accountId), { mode: "promiseExit" });
 
   const close = () => {
-    reset(Atom.Reset);
+    // A refusal is cleared for the next sheet. A reset while the save runs would let a second press on
+    // the closing sheet save again.
+    if (!running()) reset(Atom.Reset);
     Navigate.back(router, GradesRoutes.tab);
   };
 
@@ -119,12 +123,12 @@ function AccountSheet({
         }
         estimate={Option.map(exam.value.points, (points) => `≈ ${GradeText.decimal(points)}`)}
         problem={Option.getOrUndefined(problem)}
-        // A second press while the first runs would interrupt it.
+        // A second press while the first runs would save again.
         onPick={(points) => {
-          if (!entered.waiting) void submit(points);
+          if (!running()) void submit(points);
         }}
         onRemove={() => {
-          if (!entered.waiting) void submit(null);
+          if (!running()) void submit(null);
         }}
         onClose={close}
       />

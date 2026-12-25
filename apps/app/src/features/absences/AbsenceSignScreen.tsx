@@ -28,6 +28,7 @@ import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
 import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
+import { useRunning } from "../../ui/useRunning.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { AbsenceBook } from "./AbsenceBook.ts";
 import { AbsencesRoutes } from "./AbsencesRoutes.ts";
@@ -164,6 +165,7 @@ function Signing({
   const navigation = useNavigation();
   const { color } = Theme.useTheme();
   const [saved, sign] = useAtom(AbsencesState.sign(accountId), { mode: "promiseExit" });
+  const running = useRunning(AbsencesState.sign(accountId));
   const drawing = useSignatureDrawing(Absence.strokesRoom(absence));
   const confirm = useConfirm();
 
@@ -216,7 +218,7 @@ function Signing({
             drawing={drawing}
             problem={Option.getOrUndefined(problem)}
             onSave={(strokes) => {
-              if (saved.waiting) return;
+              if (running()) return;
 
               onSaving(true);
               void save(strokes);
