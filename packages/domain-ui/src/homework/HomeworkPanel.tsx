@@ -1,19 +1,14 @@
 import { HeadingPress } from "@stu/ui/HeadingPress";
 import { Icon } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
+import { ScreenWidth } from "@stu/ui/ScreenWidth";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLayout } from "@stu/ui/useLayout";
 import { useRowsInSteps } from "@stu/ui/useRowsInSteps";
 import type { CivilTime } from "@stu/core";
-import {
-  type StyleProp,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-  type ViewStyle,
-} from "react-native";
+import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 
 import { BlueNote } from "./BlueNote.tsx";
 import { HomeworkItem } from "./HomeworkItem.ts";
@@ -65,7 +60,7 @@ export function HomeworkPanel({
   style,
 }: HomeworkPanelProps) {
   const { color } = Theme.useTheme();
-  const { width } = useWindowDimensions();
+  const width = ScreenWidth.useScreenWidth() ?? 0;
   // Beside another part, as on a wide screen, the panel is narrower than the window.
   const { layout, onLayout } = useLayout();
 

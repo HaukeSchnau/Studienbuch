@@ -40,7 +40,6 @@
       "react-native": "./src/HeadingPress.tsx",
       "default": "./src/HeadingPress.web.tsx"
     },
-    "./Hero": "./src/Hero.tsx",
     "./Hop": {
       "react-native": "./src/Hop.tsx",
       "default": "./src/Hop.web.tsx"
@@ -61,6 +60,7 @@
       "react-native": "./src/Press.tsx",
       "default": "./src/Press.web.tsx"
     },
+    "./ProfileButton": "./src/ProfileButton.tsx",
     "./RevisionCard": "./src/RevisionCard.tsx",
     "./Segments": "./src/Segments.tsx",
     "./Springs": "./src/Springs.ts",

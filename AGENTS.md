@@ -16,7 +16,7 @@ Most users are minors. Grades, absences, homework, signatures, photos and the di
 
 ### 3. Three platforms
 
-iOS, Android and the web are one Expo app. A feature works on all three, or the PR says why not. The landing page shows the app's screens with demo data. The Übersicht's card, the week, a course's grades and the homework rows are the app's own `AgendaCard`, `WeekGrid`, `CourseGrades` and `HomeworkLine` from `packages/domain-ui`; Fehlzeiten is still a stand-in in `apps/web/src/domain-ui/app/`.
+iOS, Android and the web are one Expo app. A feature works on all three, or the PR says why not. The landing page shows the app's screens with demo data. The Übersicht, the week, a course's grades and the homework rows are the app's own `DayWave`, `WeekGrid`, `CourseGrades` and `HomeworkLine` from `packages/domain-ui`; Fehlzeiten is still a stand-in in `apps/web/src/domain-ui/app/`.
 
 ### 4. Long-term maintainability
 

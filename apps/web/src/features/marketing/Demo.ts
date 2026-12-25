@@ -1,11 +1,25 @@
-import { CivilTime, DateText, Standing } from "@stu/core";
+import {
+  type Absence,
+  CivilTime,
+  type Course,
+  DateText,
+  type Room,
+  Standing,
+  type Teacher,
+  Timetable,
+} from "@stu/core";
+import type { Board } from "@stu/domain-ui/absence/AbsenceBoard";
+import type { NamedSigner, Slip } from "@stu/domain-ui/absence/AbsenceSlip";
 import type { GradeLine } from "@stu/domain-ui/grade/CourseGrades";
 import type { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import type { SubjectArt } from "@stu/domain-ui/subject/SubjectArt";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import type { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
+import { DayLine } from "@stu/domain-ui/timetable/DayLine";
 import type { WeekItem } from "@stu/domain-ui/timetable/WeekItem";
 import type { Tokens } from "@stu/ui/Tokens";
+import * as Brand from "effect/Brand";
+import * as Data from "effect/Data";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useReducer } from "react";
@@ -18,11 +32,18 @@ export * as Demo from "./Demo.ts";
 
 export const student = "Lena";
 export const clock = "10:31";
+export const morningClock = "7:32";
 
 /** A day, as rows write it. `School.now` would make the page load the cryptography, 22 kB of it. */
 const day = Schema.decodeSync(CivilTime.PlainDate);
 
 export const date = day("2026-10-28");
+
+// `Course.Id.make`, `Absence.Parent` and their like would load the rows of those modules too.
+const courseId = Brand.nominal<Course.Id>();
+const teacherId = Brand.nominal<Teacher.Id>();
+const roomId = Brand.nominal<Room.Id>();
+const Signer = Data.taggedEnum<Absence.Signer>();
 
 /** The Halbjahr whose grades the page shows. */
 export const term = {
@@ -89,54 +110,7 @@ export const courses = {
 
 export type CourseId = keyof typeof courses;
 
-/** Today's agenda at 10:31, as the app words it. Lesson ids are course ids, so a lesson opens its course. */
-export const today: ReadonlyArray<AgendaItem.Item> = [
-  {
-    kind: "lesson",
-    id: "ma",
-    time: "08:00–09:30",
-    subject: "Mathematik",
-    mark: SubjectMark.ofSubject({ name: "Mathematik", shortName: "MA" }),
-    teacher: { now: "Brandt" },
-    room: { now: "R 2.14" },
-    phase: "past",
-  },
-  {
-    kind: "lesson",
-    id: "de",
-    time: "09:45–11:15",
-    subject: "Deutsch",
-    mark: SubjectMark.ofSubject({ name: "Deutsch", shortName: "DE" }),
-    teacher: { now: "Albers" },
-    room: { now: "R 1.07" },
-    phase: "now",
-    remaining: "Noch 44 Minuten",
-  },
-  {
-    kind: "lesson",
-    id: "en",
-    time: "11:30–13:00",
-    subject: "Englisch",
-    mark: SubjectMark.ofSubject({ name: "Englisch", shortName: "EN" }),
-    teacher: { now: "Wendt", was: "Oka" },
-    room: { now: "R 1.12" },
-    phase: "later",
-    note: "Vertretung",
-  },
-  { kind: "free", id: "free", time: "13:50–15:15" },
-  {
-    kind: "lesson",
-    id: "bi",
-    time: "15:15–16:45",
-    subject: "Biologie",
-    mark: SubjectMark.ofSubject({ name: "Biologie", shortName: "BI" }),
-    teacher: { now: "Yilmaz" },
-    room: { now: "R 0.12" },
-    phase: "later",
-    off: "Entfall",
-  },
-];
-
+/** Whether a lesson's id is that of a course the page has. */
 export const isCourse = (id: string): id is CourseId => id in courses;
 
 const exercises = { subject: "Mathe", title: "S. 84, Nr. 3 bis 7" } as const;
@@ -178,6 +152,42 @@ export const absences: ReadonlyArray<AbsenceEntry> = [
   { id: "ab-3", weekday: "Do", date: "1.10.", hours: 2, reason: "krank", excused: false },
 ];
 
+/** Who signs an absence: the parents first, then the teacher of each course it missed. */
+const parents = {
+  signer: Signer.Parent(),
+  whose: "parent",
+  name: "Eltern",
+  drawn: undefined,
+  due: true,
+  status: "Missing",
+} as const satisfies NamedSigner;
+
+const teacherOf = (id: CourseId, course: string, name: string): NamedSigner => ({
+  signer: Signer.Teacher({ courseId: courseId(id) }),
+  whose: { course },
+  name,
+  teacher: name,
+  drawn: undefined,
+  due: false,
+  status: "Missing",
+});
+
+/** Yesterday's absence, which nobody has signed yet. */
+const unsigned: Slip = {
+  id: "ab-4",
+  days: { start: day("2026-10-27"), end: day("2026-10-27") },
+  reason: "krank",
+  lessons: 2,
+  courses: ["Biologie"],
+  brief: ["Bio"],
+  signers: [parents, teacherOf("bi", "Biologie", "Yilmaz")],
+  excused: false,
+  waiting: false,
+};
+
+/** What Fehlzeiten on the Übersicht shows. */
+export const board: Board = { exams: [], unsigned: [unsigned], done: [] };
+
 /** What the encryption card seals: records the other cards show. */
 export const sealed = {
   course: courses.de,
@@ -209,16 +219,16 @@ interface Week {
 }
 
 const subjects = {
-  Mathe: ["Mathematik", "MA", "Brandt", "R 2.14"],
-  Bio: ["Biologie", "BI", "Yilmaz", "R 0.12"],
-  Deutsch: ["Deutsch", "DE", "Albers", "R 1.07"],
-  Englisch: ["Englisch", "EN", "Oka", "R 1.12"],
-  Chemie: ["Chemie", "CH", "Kowalski", "R 0.14"],
-  Spanisch: ["Spanisch", "SN", "Ortega", "R 1.15"],
-  PoWi: ["Politik-Wirtschaft", "PW", "Nguyen", "R 2.03"],
-  "Gesch.": ["Geschichte", "GE", "Hartmann", "R 2.10"],
+  Mathe: ["Mathematik", "MA", "Brandt", "2.14"],
+  Bio: ["Biologie", "BI", "Yilmaz", "0.12"],
+  Deutsch: ["Deutsch", "DE", "Albers", "1.07"],
+  Englisch: ["Englisch", "EN", "Oka", "1.12"],
+  Chemie: ["Chemie", "CH", "Kowalski", "0.14"],
+  Spanisch: ["Spanisch", "SN", "Ortega", "1.15"],
+  PoWi: ["Politik-Wirtschaft", "PW", "Nguyen", "2.03"],
+  "Gesch.": ["Geschichte", "GE", "Hartmann", "2.10"],
   Sport: ["Sport", "SP", "Berger", "Halle"],
-  Seminar: ["Seminarfach", "SF", "Lindner", "R 1.20"],
+  Seminar: ["Seminarfach", "SF", "Lindner", "1.20"],
 } as const;
 
 type Subject = keyof typeof subjects;
@@ -282,6 +292,73 @@ const cells = (
     ];
   });
 
+const named = (name: string) => [name, name] as const;
+
+/** Teachers and rooms go by their names here, so a name is its own id. */
+const names: AgendaItem.Names = {
+  teachers: new Map([
+    ...Object.values(subjects).map(([, , teacher]) => named(teacher)),
+    named("Wendt"),
+  ]),
+  rooms: new Map(Object.values(subjects).map(([, , , room]) => named(room))),
+};
+
+/** A lesson of today, whose id is its course's, so it opens that. */
+const lesson = (
+  id: CourseId,
+  subject: Subject,
+  period: number,
+  change: Partial<AgendaItem.Source> = {},
+): AgendaItem.Source => {
+  const [name, shortName, teacher, room] = subjects[subject];
+  const [start, end] = periods[period] ?? [0, 0];
+
+  return {
+    id,
+    courseId: courseId(id),
+    course: shortName,
+    subject: Option.some({ name, shortName }),
+    date,
+    start,
+    end,
+    teacherIds: [teacherId(teacher)],
+    roomIds: [roomId(room)],
+    status: "Regular",
+    ...change,
+  };
+};
+
+// The week's other lessons would give Wednesday a free period after Englisch, which the wave leaves
+// out for room. Thursday's first is what the evening looks ahead to.
+const plan: Timetable.Plan<AgendaItem.Source> = {
+  lessons: [
+    lesson("ma", "Mathe", 0),
+    lesson("de", "Deutsch", 1),
+    lesson("en", "Englisch", 2, {
+      teacherIds: [teacherId("Wendt")],
+      status: "Changed",
+      change: { kind: "Substitution", previousTeacherIds: [teacherId("Oka")], previousRoomIds: [] },
+    }),
+    lesson("bi", "Bio", 4, {
+      status: "Cancelled",
+      change: { kind: "Cancelled", previousTeacherIds: [], previousRoomIds: [] },
+    }),
+    lesson("de", "Deutsch", 0, { id: "tomorrow", date: CivilTime.addDays(date, 1) }),
+  ],
+  closures: [],
+  coveredUntil: term.dates.end,
+};
+
+const dayAt = (time: number) => {
+  const moment = { date, time };
+
+  return DayLine.day(plan, Timetable.shown(plan, moment), names, moment, []);
+};
+
+/** Today on the Übersicht's wave: at {@link clock}, and before school at {@link morningClock}. */
+export const today = dayAt(now.time);
+export const morning = dayAt(at(7, 32));
+
 const hours = { start: at(8, 0), end: at(16, 45), labels: periods.map(([start]) => start) };
 
 export const weeks: ReadonlyArray<Week> = [
@@ -320,7 +397,7 @@ export const weeks: ReadonlyArray<Week> = [
           4: { off: "Entfall" },
         }),
         ...cells(3, ["Deutsch", "Spanisch", "Chemie", "Bio", null], true, {
-          1: { room: { now: "R 2.01", was: "R 1.15" }, note: "Raumänderung" },
+          1: { room: { now: "2.01", was: "1.15" }, note: "Raumänderung" },
         }),
         ...cells(4, ["Englisch", "Mathe", "Gesch.", "PoWi", null], true, {
           1: { exam: "Klausur" },

@@ -1,4 +1,3 @@
-import { AgendaCard } from "@stu/domain-ui/timetable/AgendaCard";
 import type { ReactNode } from "react";
 
 import { AbsenceCard } from "#/domain-ui/app/AbsenceCard.tsx";
@@ -8,9 +7,7 @@ import { Blob } from "#/ui/Blob.tsx";
 
 import { Demo } from "./Demo.ts";
 import { PhoneWindow } from "./PhoneFrame.tsx";
-import { CourseScreen } from "./Screens.tsx";
-
-const changes = Demo.today.filter((row) => row.id !== "ma" && row.id !== "de");
+import { CourseScreen, MorningScreen } from "./Screens.tsx";
 
 function Feature({
   area,
@@ -62,7 +59,16 @@ export function Features({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.
         <div className="feature-grid reveal-group">
           <Feature
             area="timetable"
-            preview={<AgendaCard items={changes} />}
+            preview={
+              <PhoneWindow
+                clock={Demo.morningClock}
+                height={400}
+                label="Die Übersicht am Morgen: Los geht’s um 8:00. Englisch hat eine Vertretung, Biologie fällt aus."
+                wave
+              >
+                <MorningScreen />
+              </PhoneWindow>
+            }
             title="Stundenplan und Vertretungen"
           >
             Der Plan kommt direkt aus dem Stundenplan deiner Schule. Was heute ausfällt oder

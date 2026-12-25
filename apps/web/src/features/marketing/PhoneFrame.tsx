@@ -81,11 +81,16 @@ export function PhoneFrame({
  * tall. Nothing in it answers a tap.
  */
 export function PhoneWindow({
+  clock = Demo.clock,
   height,
+  wave = false,
   label,
   children,
 }: {
+  clock?: string;
   height: number;
+  /** As {@link PhoneFrame}'s. */
+  wave?: boolean;
   /** What it shows, as {@link PhoneFrame}'s. */
   label: string;
   children: ReactNode;
@@ -93,14 +98,14 @@ export function PhoneWindow({
   return (
     <figure aria-label={label} className="phone-window">
       <div aria-hidden className="phone-window-screen" inert style={{ height }}>
-        <StatusBar clock={Demo.clock} />
+        <StatusBar clock={clock} wave={wave} />
         {children}
       </div>
     </figure>
   );
 }
 
-function StatusBar({ clock, wave = false }: { clock: string; wave?: boolean }) {
+function StatusBar({ clock, wave }: { clock: string; wave: boolean }) {
   return (
     <div className="phone-status" data-wave={wave}>
       <span>{clock}</span>

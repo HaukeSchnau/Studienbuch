@@ -1,19 +1,21 @@
+import { AbsenceGlance } from "@stu/domain-ui/absence/AbsenceGlance";
 import { CourseFigures, GradeList } from "@stu/domain-ui/grade/CourseGrades";
 import { GradeCurve } from "@stu/domain-ui/grade/GradeCurve";
 import { Subject } from "@stu/domain-ui/grade/SubjectScale";
-import { AgendaCard } from "@stu/domain-ui/timetable/AgendaCard";
+import { HomeworkPanel } from "@stu/domain-ui/homework/HomeworkPanel";
+import type { DayLine } from "@stu/domain-ui/timetable/DayLine";
+import { DayWave } from "@stu/domain-ui/timetable/DayWave";
 import { WeekGrid } from "@stu/domain-ui/timetable/WeekGrid";
-import { Hero } from "@stu/ui/Hero";
 import { PageBar } from "@stu/ui/PageBar";
 import { PageHeader, type PageHeaderProps } from "@stu/ui/PageHeader";
 import { Pill } from "@stu/ui/Pill";
+import { ProfileButton } from "@stu/ui/ProfileButton";
 import { ScreenWidth } from "@stu/ui/ScreenWidth";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { WaveHero } from "@stu/ui/WaveHero";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-
-import { AbsenceCard } from "#/domain-ui/app/AbsenceCard.tsx";
 
 import { Demo } from "./Demo.ts";
 
@@ -39,17 +41,84 @@ const PhonePage = (props: Omit<PageHeaderProps, "top">) => (
   </PhoneScreen>
 );
 
-/** Übersicht: the day, the absences, and a way into each course. */
-export function TodayScreen({ onOpen }: { onOpen?: (id: string) => void }) {
+/**
+ * The Übersicht: the day on its wave, the open absence and the homework, as far as the phone reaches.
+ * The wave can be dragged and a lesson opens its course; the rest is for looking only.
+ */
+export function TodayScreen({ onOpen }: { onOpen: (id: string) => void }) {
+  const { color } = Theme.useTheme();
+
   return (
     <PhoneScreen>
-      <Hero subtitle="Das steht heute an:" title={`Moin, ${Demo.student}!`} top={70}>
-        <AgendaCard items={Demo.today} onOpen={onOpen} />
-        <AbsenceCard entries={Demo.absences} />
-      </Hero>
+      <DayHero day={Demo.today} onOpen={onOpen}>
+        <View style={styles.still}>
+          <AbsenceGlance
+            board={Demo.board}
+            today={Demo.date}
+            visible
+            reader={false}
+            landed={0}
+            onStamp={nothing}
+            onAdd={nothing}
+            onAll={nothing}
+            onOpen={nothing}
+            onSign={nothing}
+            onSettle={nothing}
+          />
+        </View>
+      </DayHero>
+      <View style={[styles.panel, styles.still, { backgroundColor: color.canvas }]}>
+        <HomeworkPanel
+          homework={Demo.homework}
+          today={Demo.date}
+          evening={false}
+          onToggle={nothing}
+          onFeel={nothing}
+          seen={seen}
+          onOpen={nothing}
+          onAll={nothing}
+          onAdd={nothing}
+          style={styles.grow}
+        />
+      </View>
     </PhoneScreen>
   );
 }
+
+/** The top of the Übersicht before school, with what changed today. */
+export const MorningScreen = () => (
+  <PhoneScreen>
+    <DayHero day={Demo.morning} onOpen={nothing} />
+  </PhoneScreen>
+);
+
+const DayHero = ({
+  day,
+  onOpen,
+  children,
+}: {
+  day: DayLine.Day;
+  onOpen: (id: string) => void;
+  children?: ReactNode;
+}) => (
+  <WaveHero
+    title={`Moin, ${Demo.student}!`}
+    top={62}
+    aside={
+      <View style={styles.still}>
+        <ProfileButton initials={Demo.student.slice(0, 1)} onPress={nothing} />
+      </View>
+    }
+    wave={<DayWave day={day} onOpen={onOpen} />}
+  >
+    {children}
+  </WaveHero>
+);
+
+const nothing = () => undefined;
+
+/** A visitor with no screen reader in front of the phone: the page hides its phones from one. */
+const seen = { visible: true, reader: false };
 
 /** A course's page in Noten. With `onBack`, it was opened from the Übersicht and leads back. */
 export function CourseScreen({ course, onBack }: { course: Demo.CourseId; onBack?: () => void }) {
@@ -61,8 +130,8 @@ export function CourseScreen({ course, onBack }: { course: Demo.CourseId; onBack
       back={
         <PageBar
           color={color.accent}
-          onBack={() => onBack?.()}
-          action={{ label: "Note eintragen", icon: "plus", onPress: () => undefined }}
+          onBack={onBack ?? nothing}
+          action={{ label: "Note eintragen", icon: "plus", onPress: nothing }}
         />
       }
       leading={<Subject mark={mark} size={76} />}
@@ -127,4 +196,8 @@ const styles = StyleSheet.create({
   screen: { width: phone, minHeight: "100%" },
   arrows: { flexDirection: "row", marginRight: Tokens.space.sm - Tokens.layout.margin },
   grades: { gap: Tokens.space.xl },
+  still: { pointerEvents: "none" },
+  // Down to the phone's end, whose tab bar floats over it.
+  panel: { flexGrow: 1, marginTop: Tokens.space.lg },
+  grow: { flexGrow: 1 },
 });
