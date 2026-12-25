@@ -26,6 +26,7 @@ import { passwordManager } from "../../infra/password-manager/platform.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
 import { layer as authenticator } from "../../infra/passkeys/platform.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { EngineScope } from "../../infra/runtime/EngineScope.ts";
 import { Dates } from "../../ui/Dates.ts";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
@@ -463,16 +464,27 @@ const refresh = (accountId: string, get: Atom.FnContext) =>
  * the page below says by the same sign what the student does first (`KeyStop`). Not once another
  * account or none holds the device.
  */
-export const mayRenew = (accountId: string, get: Atom.FnContext) =>
-  Effect.provideService(NotebookKeys.Stood, (found) =>
-    Effect.sync(() => {
-      const signed = Option.flatten(AsyncResult.value(get.registry.get(AccountState.current)));
+export const mayRenew =
+  (accountId: string, get: Atom.FnContext) =>
+  <A, E, R>(step: Effect.Effect<A, E, R>) =>
+    Effect.flatMap(EngineScope.Service, (engine) =>
+      step.pipe(
+        Effect.provideService(NotebookKeys.Around, (renewal) =>
+          Effect.provideService(EngineScope.run(renewal), EngineScope.Service, engine),
+        ),
+        Effect.provideService(NotebookKeys.Stood, (found) =>
+          Effect.sync(() => {
+            const signed = Option.flatten(
+              AsyncResult.value(get.registry.get(AccountState.current)),
+            );
 
-      if (Option.exists(signed, (now) => now.accountId === accountId)) {
-        get.registry.set(stands, found);
-      }
-    }),
-  );
+            if (Option.exists(signed, (now) => now.accountId === accountId)) {
+              get.registry.set(stands, found);
+            }
+          }),
+        ),
+      ),
+    );
 
 // The confirmations that sign in again run as the device's one attempt (`Account.attempt`), with
 // the sign-in screens. A second call of the same one must meet that refusal rather than interrupt
@@ -658,18 +670,23 @@ export const cardWaits = Atom.family((accountId: string) =>
   ),
 );
 
+// Each new card below ends with the page that asked for it, so an abandoned one can't take the place
+// of the card another page shows.
+
 /**
  * "Notfallkarte erstellen" (`NotebookKeys.replaceCard`): the new code's text, which the screen
  * shows until the student saved it (`cardSaved`) or typed it back (`confirmCard`). Fails with
  * "not-fresh" when the sign-in is older than `Keys.freshSignInMinutes`.
  */
 export const createRecoveryCode = Atom.family((accountId: string) =>
-  runtime(accountId).fn<void>()((_, get) =>
-    NotebookKeys.replaceCard.pipe(
-      mayRenew(accountId, get),
-      Effect.ensuring(refresh(accountId, get)),
-    ),
-  ),
+  runtime(accountId)
+    .fn<void>()((_, get) =>
+      NotebookKeys.replaceCard.pipe(
+        mayRenew(accountId, get),
+        Effect.ensuring(refresh(accountId, get)),
+      ),
+    )
+    .pipe(Atom.setIdleTTL(0)),
 );
 
 /**
@@ -677,12 +694,14 @@ export const createRecoveryCode = Atom.family((accountId: string) =>
  * `createRecoveryCode`.
  */
 export const createSignInCard = Atom.family((accountId: string) =>
-  runtime(accountId).fn<void>()((_, get) =>
-    NotebookKeys.replaceCardToSignIn.pipe(
-      mayRenew(accountId, get),
-      Effect.ensuring(refresh(accountId, get)),
-    ),
-  ),
+  runtime(accountId)
+    .fn<void>()((_, get) =>
+      NotebookKeys.replaceCardToSignIn.pipe(
+        mayRenew(accountId, get),
+        Effect.ensuring(refresh(accountId, get)),
+      ),
+    )
+    .pipe(Atom.setIdleTTL(0)),
 );
 
 /**
@@ -690,14 +709,16 @@ export const createSignInCard = Atom.family((accountId: string) =>
  * card by now, as one the student's other device made meanwhile, which a new card would retire.
  */
 export const createFirstCard = Atom.family((accountId: string) =>
-  runtime(accountId).fn<void>()((_, get) =>
-    Effect.gen(function* () {
-      if (NotebookKeys.holdsCard(yield* NotebookKeys.summary))
-        return Option.none<Redacted.Redacted>();
+  runtime(accountId)
+    .fn<void>()((_, get) =>
+      Effect.gen(function* () {
+        if (NotebookKeys.holdsCard(yield* NotebookKeys.summary))
+          return Option.none<Redacted.Redacted>();
 
-      return Option.some((yield* NotebookKeys.firstCard).text);
-    }).pipe(mayRenew(accountId, get), Effect.ensuring(refresh(accountId, get))),
-  ),
+        return Option.some((yield* NotebookKeys.firstCard).text);
+      }).pipe(mayRenew(accountId, get), Effect.ensuring(refresh(accountId, get))),
+    )
+    .pipe(Atom.setIdleTTL(0)),
 );
 
 /**

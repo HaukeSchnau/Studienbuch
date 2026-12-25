@@ -914,13 +914,23 @@ export const reconcile = guarded(
 );
 
 /**
+ * Runs the renewal of `renewFirst` where leaving the page doesn't end it (`KeysState.mayRenew`): a
+ * public computer has no seal of its own to pick up a key the server took and it didn't keep.
+ */
+export const Around = Context.Reference<
+  <A, E, R>(renewal: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+>("@stu/app/features/keys/NotebookKeys/Around", { defaultValue: () => (renewal) => renewal });
+
+/**
  * Renews the key now, for a step the server takes only after a due renewal. Fails with what the step
  * waits for where this device can't bring that about by itself.
  */
 export const renewFirst = Effect.gen(function* () {
   if (!(yield* holdsKey)) return yield* problem("locked");
 
-  switch (yield* reconcile) {
+  const around = yield* Around;
+
+  switch (yield* around(reconcile)) {
     case "unreviewed":
       return yield* problem("unreviewed");
     case "keys-missing":
@@ -2138,13 +2148,16 @@ export const takeCard = (card: CardIn) => guarded(Effect.andThen(holdCard(card),
 
 /**
  * The student has the card: the card step ends, and the card counts once the server heard so. The
- * device keeps it until then, so a press without a connection goes out later (`settle`).
+ * device keeps it until then, so a press without a connection goes out later (`settle`). Not for a
+ * `replacing` card, which only its read-back confirms: it took the place of the one on the screen.
  */
 export const cardSaved = guarded(
   Effect.gen(function* () {
     const card = yield* pendingCard;
 
     if (Option.isNone(card)) return;
+
+    if (card.value.replacing) return yield* problem("not-staged");
 
     yield* writeCard({ ...card.value, unsaved: false });
     yield* settleNow;
