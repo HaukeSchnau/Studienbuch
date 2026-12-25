@@ -605,10 +605,24 @@ describe("NaiveImport", () => {
       day: withExam(twoGroups(), "2026-11-05", "LE"),
       exam: "MA-E/12/LC",
     },
-  ])("keeps an exam in its course by day $name", ({ night, day, exam }) =>
+    {
+      name: "of a split course under a teacher the import can't place",
+      first: TinySchool.corpus,
+      night: twoGroups(),
+      day: withExam(twoGroups(), "2026-11-05", "LE"),
+      exam: "MA-E/12/LC",
+    },
+  ])("keeps an exam in its course by day $name", ({ first, night, day, exam }) =>
     Effect.gen(function* () {
-      const { result: before } = yield* ImportTesting.naive(night);
-      const previous = SchoolImport.apply(SchoolImport.empty, before);
+      const store = (corpus: Corpus.Corpus, previous: SchoolImport.ImportResult) =>
+        Effect.map(ImportTesting.naive(corpus, { previous }), ({ result }) =>
+          SchoolImport.apply(previous, result),
+        );
+
+      const whole =
+        first === undefined ? SchoolImport.empty : yield* store(first, SchoolImport.empty);
+
+      const previous = yield* store(night, whole);
 
       const { result } = yield* ImportTesting.naive(day, {
         previous,
@@ -616,12 +630,12 @@ describe("NaiveImport", () => {
         now: ImportTesting.noon,
       });
 
-      const kept = { id: "exam-901", courseId: course(exam) };
-
-      assert.deepStrictEqual(
-        [previous, result].map(({ exams }) => exams.map(({ id, courseId }) => ({ id, courseId }))),
-        [[kept], [kept]],
+      const [before, after] = [previous, result].map(({ exams }) =>
+        exams.map(({ id, courseId }) => `${id} ${courseId}`).toSorted(),
       );
+
+      assert.isTrue(before?.some((each) => each.endsWith(course(exam))));
+      assert.deepStrictEqual(after, before);
     }),
   );
 

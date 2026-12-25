@@ -160,6 +160,7 @@ const held = (
 
 const parallel = [...weekly("LC"), ...beside("LB")];
 const lastTwo = mondays.slice(2);
+const december = ["2026-11-30", "2026-12-07"];
 const january = ["2027-01-18", "2027-01-25"];
 const joined = { family: "MA/12+13", classes: [112, 113] };
 
@@ -390,6 +391,28 @@ describe("CourseFiling from run to run", () => {
       held: { "MA/12/LB": 2, "MA/12/LC": 2 },
     },
     {
+      name: "keeps a group's course whose teacher left, also in weeks the plan shows later",
+      rows: [
+        parallel,
+        [...weekly(""), ...beside("LB")],
+        [...weekly("", december), ...beside("LB", december)],
+      ],
+      held: { "MA/12/LB": 2, "MA/12/LC": 2 },
+    },
+    {
+      name: "gives another group in a cancelled lesson's slot its day, though its teacher adds one",
+      rows: [
+        weekly("LC"),
+        [
+          ...weekly("LC", mondays.slice(0, 1), { status: "Cancelled" }),
+          ...weekly("LC", mondays.slice(1)),
+          ...beside("LB", mondays.slice(0, 1)),
+          added("LB"),
+        ],
+      ],
+      held: { "MA/12": 5, "MA/12/LB@2026-11-02": 1 },
+    },
+    {
       name: "files a moved lesson with its group's new teacher by day",
       rows: [
         parallel,
@@ -460,17 +483,43 @@ describe("CourseFiling from run to run", () => {
     });
   });
 
-  it("changes nothing on a checkpoint without filings that spans two Halbjahre", () => {
-    const rows = [...weekly("LC", [...january, ...february]), ...beside("LB", february)];
-    const before = runs([{ rows: weekly("LC", january) }, { rows }]);
+  it.each([
+    {
+      name: "spans two Halbjahre",
+      rows: [...weekly("LC", [...january, ...february]), ...beside("LB", february)],
+      before: weekly("LC", january),
+    },
+    {
+      name: "has a course of one day",
+      rows: [
+        ...weekly("LC", mondays.slice(0, 1), { status: "Cancelled" }),
+        ...weekly("LC", mondays.slice(1)),
+        ...beside("LB", mondays.slice(0, 1)),
+      ],
+      before: weekly("LC"),
+    },
+  ])("changes nothing on a checkpoint without filings that $name", ({ rows, before }) => {
+    const state = runs([{ rows: before }, { rows }]);
 
-    assert.deepStrictEqual(store({ ...before, filings: [] }, { rows }), before);
+    assert.deepStrictEqual(store({ ...state, filings: [] }, { rows }), state);
+  });
+
+  it("keeps a group's course on a checkpoint without filings when all its lessons change", () => {
+    const state = store(SchoolImport.empty, { rows: parallel });
+    const rows = [...weekly("LC", mondays, { status: "Changed" }), ...beside("LB")];
+
+    assert.deepStrictEqual(held(store({ ...state, filings: [] }, { rows })), {
+      "MA/12/LB": 4,
+      "MA/12/LC": 4,
+    });
   });
 
   /** An entry of a slot: its teacher, `""` for none, and what else the plan says of it. */
   const entry = Arbitrary.all({
     teacher: Arbitrary.schema(Schema.Literals(["LA", "LB", "LC", "LD", ""])),
-    status: Arbitrary.schema(Schema.Literals(["Regular", "Regular", "Cancelled", "Added"])),
+    status: Arbitrary.schema(
+      Schema.Literals(["Regular", "Regular", "Cancelled", "Added", "Changed"]),
+    ),
     isJoined: Arbitrary.schema(Schema.Boolean),
     isDouble: Arbitrary.schema(Schema.Boolean),
   });

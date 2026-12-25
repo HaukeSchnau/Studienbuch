@@ -658,10 +658,12 @@ export const layer = Layer.effect(SchoolImport.Service)(
               ids: [],
             });
 
-            // It stays in the course it had while the import can't tell a better one.
             const there = found.filter((course) => courses.has(course) || knownCourses.has(course));
             const had = (examCourses.get(id) ?? []).map(({ courseId }) => courseId);
-            const filedUnder = there.length > 0 ? there : had.length > 0 ? had : found;
+
+            // It stays in the courses it had while its teacher's own course isn't there.
+            const kept = there.includes(found[0]) ? there : Arr.dedupe([...had, ...there]);
+            const filedUnder = Arr.isReadonlyArrayNonEmpty(kept) ? kept : found;
 
             // WebUntis pads some names, such as "Lernkontrolle ".
             const kind = exam.examType.longName.trim();

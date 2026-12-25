@@ -146,9 +146,12 @@ export const file = (input: {
 
   /** One Halbjahr's `filings`, and where its rows go by them. `earlier` are the Halbjahre before. */
   const termOf = (
+    term: Term.Id,
     ofTerm: ReadonlyArray<Row>,
     filings: ReadonlyArray<Filing>,
     earlier: ReadonlyArray<Filing>,
+    /** The groups the Halbjahr knows by more than an added or a substituted lesson. */
+    lasting: ReadonlySet<string>,
   ) => {
     const byName = new Map(filings.map((filing) => [filing.group, filing]));
     const once = CourseKey.once(ofTerm);
@@ -222,11 +225,13 @@ export const file = (input: {
 
     /**
      * Whether the row is another group's, in a cancelled lesson's slot: a course of that day. It
-     * isn't when it stands where a course lost its lesson, which it takes over.
+     * isn't when it stands where a course lost its lesson, which it takes over, nor when the
+     * Halbjahr knows the group.
      */
     const isOnce = (row: Row) =>
       row.status === "Regular" &&
       isTaught(row) &&
+      !lasting.has(groupOf(row)) &&
       (once.has(CourseKey.onceKey(groupOf(row), row.date)) || before.known(ofDay(row))) &&
       followed(row).length === 0;
 
@@ -242,8 +247,7 @@ export const file = (input: {
     const place = (ofGroup: Arr.NonEmptyReadonlyArray<Row>): Courses | undefined => {
       const [{ family }] = ofGroup;
       const group = groupOf(ofGroup[0]);
-      const taught = ofGroup.filter(isTaught);
-      const [only, ...others] = sorted(taught.flatMap(followed));
+      const [only, ...others] = sorted(ofGroup.flatMap(followed));
 
       if (only !== undefined) {
         // It could follow any of several, so each of them shows it.
@@ -262,12 +266,13 @@ export const file = (input: {
 
       if (sibling === undefined) return undefined;
 
+      const isOneCourse = siblings.every(({ courseId }) => courseId === sibling.courseId);
+      const hasOwn = before.offered(idOf(group), term) && !named.has(idOf(group));
+
       // Beside the family's one course both show. Of a family that is split, another group is
       // another course, which the family's old course shows too.
       return [
-        siblings.every(({ courseId }) => courseId === sibling.courseId)
-          ? sibling.courseId
-          : own(group),
+        isOneCourse && !hasOwn ? sibling.courseId : own(group),
         ...siblings.flatMap(({ also }) => also),
       ];
     };
@@ -292,26 +297,34 @@ export const file = (input: {
     term: Term.Id,
     ofTerm: ReadonlyArray<Row>,
     stored: ReadonlyArray<Filing>,
-  ): ReadonlyArray<Filing> =>
-    Object.entries(
-      Arr.groupBy(
-        ofTerm.filter((row) => isPlanned(row) && isTaught(row)),
-        ({ family }) => family,
-      ),
-    ).flatMap(([family, ofFamily]) => {
-      if (stored.some((filing) => filing.family === family)) return [];
+  ): ReadonlyArray<Filing> => {
+    const once = CourseKey.once(ofTerm);
 
-      const whole = idOf(family);
-      const also = before.offered(whole, term) ? [whole] : [];
-      const groups = sorted(ofFamily.map(groupOf));
-      const own = groups.filter((group) => before.offered(idOf(group), term));
+    // A substituted lesson has its group's teacher too. One of a course of one day has no group.
+    const ofGroups = ofTerm.filter(
+      (row) =>
+        isTaught(row) &&
+        row.status !== "Added" &&
+        !once.has(CourseKey.onceKey(groupOf(row), row.date)),
+    );
 
-      return own.length > 0
-        ? own.map((group) => ({ termId: term, family, group, courseId: idOf(group), also }))
-        : also.flatMap((courseId) =>
-            groups.map((group) => ({ termId: term, family, group, courseId, also: [] })),
-          );
-    });
+    return Object.entries(Arr.groupBy(ofGroups, ({ family }) => family)).flatMap(
+      ([family, ofFamily]) => {
+        if (stored.some((filing) => filing.family === family)) return [];
+
+        const whole = idOf(family);
+        const also = before.offered(whole, term) ? [whole] : [];
+        const groups = sorted(ofFamily.map(groupOf));
+        const own = groups.filter((group) => before.offered(idOf(group), term));
+
+        return own.length > 0
+          ? own.map((group) => ({ termId: term, family, group, courseId: idOf(group), also }))
+          : also.flatMap((courseId) =>
+              groups.map((group) => ({ termId: term, family, group, courseId, also: [] })),
+            );
+      },
+    );
+  };
 
   /** Gives each group of a course its own once two of them met at once in enough weeks. */
   const split = (filings: ReadonlyArray<Filing>, ofTerm: ReadonlyArray<Row>) => {
@@ -359,7 +372,8 @@ export const file = (input: {
     earlier: ReadonlyArray<Filing>,
   ) => {
     // Every new group is filed against the same filings, so their order decides nothing.
-    const known = termOf(ofTerm, stored, earlier);
+    const isStored = new Set(stored.map(({ group }) => group));
+    const known = termOf(term, ofTerm, stored, earlier, isStored);
     const groups = ofTerm.filter((row) => !known.isOnce(row));
     const taught = groups.filter(isTaught);
     const fresh = groups.filter((row) => known.filingOf(row) === undefined);
@@ -380,7 +394,14 @@ export const file = (input: {
       };
     });
 
-    return split([...stored, ...found], taught);
+    return {
+      filings: split([...stored, ...found], taught),
+      // What only an added or a substituted lesson shows is filed anew each time.
+      lasting: new Set([
+        ...isStored,
+        ...groups.flatMap((row) => (isPlanned(row) ? [groupOf(row)] : [])),
+      ]),
+    };
   };
 
   const terms = sorted([
@@ -396,15 +417,9 @@ export const file = (input: {
     const earlier = [...kept];
     const past = before.filings.filter(({ termId }) => termId === term);
     const stored = [...past, ...adopted(term, ofTerm, past)];
-    const filings = fileTerm(term, ofTerm, stored, earlier);
+    const { filings, lasting } = fileTerm(term, ofTerm, stored, earlier);
 
-    // A group that only a substitute or an added lesson shows is filed anew each time.
-    const lasting = new Set([
-      ...stored.map(({ group }) => group),
-      ...ofTerm.filter(isPlanned).map(groupOf),
-    ]);
-
-    filed.set(term, termOf(ofTerm, filings, earlier));
+    filed.set(term, termOf(term, ofTerm, filings, earlier, lasting));
     kept.push(...filings.filter(({ group }) => lasting.has(group)));
   }
 
@@ -413,9 +428,9 @@ export const file = (input: {
 
     if (known === undefined) return [idOf(row.family)];
 
-    const filing = known.filingOf(row);
+    if (known.isOnce(row)) return [known.ofDay(row)];
 
-    if (filing === undefined && known.isOnce(row)) return [known.ofDay(row)];
+    const filing = known.filingOf(row);
 
     const courses: Courses =
       filing === undefined
