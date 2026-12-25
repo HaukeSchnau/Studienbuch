@@ -2419,8 +2419,12 @@ describe("NotebookKeys", () => {
       const login = yield* phone.run(NotebookKeys.cardLogin(code));
 
       assert.deepStrictEqual(
-        { typed, due: yield* Ref.get(server.due), login: yield* Ref.get(server.cardLogin) },
-        { typed: "counts", due: false, login: Option.some(Redacted.value(login)) },
+        {
+          typed,
+          renewals: (yield* Ref.get(server.rotations)).length,
+          login: yield* Ref.get(server.cardLogin),
+        },
+        { typed: "counts", renewals: 1, login: Option.some(Redacted.value(login)) },
       );
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );

@@ -154,15 +154,15 @@ export const make = Effect.gen(function* () {
   const admit = Effect.fn("KeyServerTesting.admit")(function* (wrapper: Keys.Sealed) {
     const { statement } = wrapper;
 
-    if (statement.kind !== Wrapper.kindByte.device && (yield* Ref.get(notFresh))) {
-      return yield* Keys.NotFresh.make();
-    }
-
     if (
       statement.kind === Wrapper.kindByte.code &&
       (yield* Ref.get(retired)).some((key) => sameKey(key, statement.publicKey))
     ) {
       return yield* Keys.Invalid.make({ reason: "statement" });
+    }
+
+    if (statement.kind !== Wrapper.kindByte.device && (yield* Ref.get(notFresh))) {
+      return yield* Keys.NotFresh.make();
     }
 
     // A passkey or card waits for a due renewal, as `KeyStore.admit` has it.
@@ -203,6 +203,9 @@ export const make = Effect.gen(function* () {
     yield* bind(wrapper);
 
     if (card) yield* Ref.set(unconfirmed, new Map());
+
+    // Whoever found the old card may hold the root key, so a renewal is due (`KeyStore.makeTheCard`).
+    if (others.length > 0) yield* Ref.set(due, true);
 
     if (card && (yield* Ref.get(cardOnly)) && Option.isSome(login)) {
       yield* Ref.set(cardLogin, Option.some(Redacted.value(login.value)));
@@ -490,7 +493,18 @@ export const make = Effect.gen(function* () {
         ({ statement }) => unsaid.get(statement.id) === Redacted.value(login),
       );
 
-      if (beside !== undefined) return yield* answer(add(beside, Option.some(login)));
+      if (beside !== undefined) {
+        const own = (yield* Ref.get(bound)).get(beside.statement.id) === (yield* Caller);
+
+        // As `KeyStore.confirmCard`: only the first way in may wait longer than a fresh sign-in.
+        const first = (yield* Ref.get(stored)).wrappers.every(
+          ({ statement }) => statement.kind === Wrapper.kindByte.device || unsaid.has(statement.id),
+        );
+
+        if (!(own && first) && (yield* Ref.get(notFresh))) return yield* Keys.NotFresh.make();
+
+        return yield* answer(add(beside, Option.some(login)));
+      }
 
       // A resend after a lost answer: the card is the account's already.
       if (Option.contains(yield* Ref.get(cardLogin), Redacted.value(login))) return;
