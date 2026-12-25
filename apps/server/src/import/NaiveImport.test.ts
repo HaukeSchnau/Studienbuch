@@ -268,12 +268,34 @@ describe("NaiveImport", () => {
 
   // `ZZ` is a teacher the directory lacks, whose name the import drops.
   it.effect.each([
-    { name: "somebody takes over", now: "LB", text: "", kind: "Substitution", teachers: 1 },
-    { name: "a stranger takes over", now: "ZZ", text: "", kind: "Substitution", teachers: 0 },
-    { name: "nobody takes over", now: undefined, text: "", kind: "Other", teachers: 0 },
-    { name: "the class works alone", now: undefined, text: "EVA", kind: "Other", teachers: 0 },
-    { name: "is free", now: undefined, text: "Freisetzung", kind: "Released", teachers: 0 },
-  ])("a lesson whose teacher is gone and $name is $kind", ({ now, text, kind, teachers }) =>
+    {
+      name: "LC, LB instead",
+      now: "LB",
+      text: "Vertretung",
+      is: ["Substitution", "Vertretung", 1],
+    },
+    { name: "LC, a stranger instead", now: "ZZ", text: "", is: ["Substitution", "", 0] },
+    { name: "LC, nobody instead", now: "", text: "", is: ["Other", "", 0] },
+    { name: "LC, and the class works alone", now: "", text: "EVA", is: ["Other", "EVA", 0] },
+    {
+      name: "LC, a Vertretung by nobody",
+      now: "",
+      text: "vertretung ",
+      is: ["Other", undefined, 0],
+    },
+    {
+      name: "LC, and the class is free",
+      now: "",
+      text: "Freisetzung",
+      is: ["Released", "Freisetzung", 0],
+    },
+    {
+      name: "nobody, and the class is free",
+      now: "LC",
+      text: "Freisetzung",
+      is: ["Released", "Freisetzung", 1],
+    },
+  ])("names what changed when a lesson loses $name", ({ now, text, is }) =>
     Effect.gen(function* () {
       const { result } = yield* ImportTesting.naive(
         planted(TinySchool.corpus, entriesOf(112), (body) => {
@@ -283,9 +305,11 @@ describe("NaiveImport", () => {
 
           entry.status = "CHANGED";
           entry.substitutionText = text;
+
+          if (now === "LC") return;
+
           position.removed = planned;
-          position.current =
-            now === undefined ? null : { ...planned, shortName: now, status: "ADDED" };
+          position.current = now === "" ? null : { ...planned, shortName: now, status: "ADDED" };
         }),
       );
 
@@ -295,13 +319,10 @@ describe("NaiveImport", () => {
       );
 
       assert.deepStrictEqual(
-        [
-          lesson?.change?.kind,
-          lesson?.teacherIds.length,
-          lesson?.change?.previousTeacherIds.length,
-        ],
-        [kind, teachers, 1],
+        [lesson?.change?.kind, lesson?.change?.text, lesson?.teacherIds.length],
+        is,
       );
+      assert.strictEqual(lesson?.change?.previousTeacherIds.length, now === "LC" ? 0 : 1);
     }),
   );
 

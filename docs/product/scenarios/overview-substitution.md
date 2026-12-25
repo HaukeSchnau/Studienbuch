@@ -13,7 +13,8 @@ change.
 
 When the teacher is gone and the plan names nobody instead, the note says so, because the school hasn't
 said yet who comes or whether the lesson takes place. The school's own phrase takes its place, such as
-"EVA", and "Freisetzung" cancels the lesson. The app never says why a teacher is missing.
+"EVA", but not a "Vertretung" that names nobody. "Freisetzung" cancels the lesson, whoever it names.
+The app never says why a teacher is missing.
 
 ## Example
 

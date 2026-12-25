@@ -93,27 +93,35 @@ const idsFor = (
   });
 
 /**
- * What changed about a lesson. A teacher who is gone makes a substitution only when somebody takes
- * over. Only the entry can tell: a lesson drops a substitute whom the directory lacks.
+ * What changed about a lesson, with the school's text. A teacher who is gone makes a substitution
+ * only when somebody takes over, which only the entry can tell: a lesson drops a substitute whom the
+ * directory lacks.
  */
-const changeKind = (
+const changeOf = (
   profile: SchoolProfile.SchoolProfile,
   entry: TimetableEntry,
   status: Lesson.Status,
-): Lesson.ChangeKind => {
-  if (status === "Cancelled") return "Cancelled";
+): Pick<NonNullable<SchoolImport.ImportedLesson["change"]>, "kind" | "text"> => {
+  const text = entry.substitutionText ?? undefined;
+
+  if (status === "Cancelled") return { kind: "Cancelled", text };
+
+  const phrase = Option.getOrUndefined(SchoolProfile.stockPhrase(profile, text ?? ""));
+
+  if (phrase === "Freisetzung") return { kind: "Released", text };
 
   const teachers = WebUntisEntry.names(entry, "TEACHER");
 
   if (teachers.removed.length > 0) {
-    if (teachers.current.length > 0) return "Substitution";
+    if (teachers.current.length > 0) return { kind: "Substitution", text };
 
-    const phrase = SchoolProfile.stockPhrase(profile, entry.substitutionText ?? "");
-
-    return Option.contains(phrase, "Freisetzung") ? "Released" : "Other";
+    // The word would promise somebody whom the plan doesn't name.
+    return { kind: "Other", text: phrase === "Vertretung" ? undefined : text };
   }
 
-  return WebUntisEntry.names(entry, "ROOM").removed.length > 0 ? "RoomChange" : "Other";
+  const isMoved = WebUntisEntry.names(entry, "ROOM").removed.length > 0;
+
+  return { kind: isMoved ? "RoomChange" : "Other", text };
 };
 
 const union = (lists: ReadonlyArray<ReadonlyArray<string>>) => Arr.dedupe(lists.flat()).toSorted();
@@ -446,7 +454,6 @@ export const layer = Layer.effect(SchoolImport.Service)(
         const teacherNames = WebUntisEntry.names(entry, "TEACHER");
         const roomNames = WebUntisEntry.names(entry, "ROOM");
         const status = WebUntisEntry.status(entry);
-        const text = entry.substitutionText ?? undefined;
 
         const row: Row = {
           ids,
@@ -463,10 +470,9 @@ export const layer = Layer.effect(SchoolImport.Service)(
               status === "Regular"
                 ? undefined
                 : {
-                    kind: changeKind(profile, entry, status),
+                    ...changeOf(profile, entry, status),
                     previousTeacherIds: idsFor(teacherNames.removed, teacherIds, teacherId),
                     previousRoomIds: idsFor(roomNames.removed, roomIds, roomId),
-                    text,
                   },
           },
         };
