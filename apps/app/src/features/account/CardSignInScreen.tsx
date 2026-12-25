@@ -34,7 +34,8 @@ export function CardSignInScreen() {
     <>
       <AuthHeading>Mit Notfallkarte anmelden</AuthHeading>
       <Lead>
-        Tipp den Code von deiner Karte ein. Damit meldest du dich an und öffnest dein Notizbuch.
+        Tipp den Code von deiner Karte ein. Damit öffnest du dein Notizbuch. Hast du kein Konto mit
+        E-Mail-Adresse, meldest du dich damit auch an.
       </Lead>
       <Form>
         <PublicComputerChoice />

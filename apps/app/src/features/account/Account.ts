@@ -93,7 +93,7 @@ export const sentence: Record<Reason, string> = {
   offline: "Keine Verbindung zum Server. Zum Anmelden brauchst du einmal Internet.",
   "server-error": "Beim Server ist gerade etwas schiefgelaufen. Versuch es gleich noch einmal.",
   "other-account":
-    "Auf diesem Gerät ist noch ein anderes Konto angemeldet. Melde es zuerst ab, damit seine Daten nicht verloren gehen.",
+    "Auf diesem Gerät ist noch ein anderes Konto. Meldest du es ab, werden seine Einträge hier gelöscht, und was noch nicht übertragen ist, geht verloren. Melde dich deshalb zuerst mit diesem Konto an und warte, bis alles übertragen ist. Gehört es jemand anderem? Dann frag diese Person, bevor du es abmeldest.",
   "passkey-unknown":
     "Diesen Passkey kennt Studienbuch nicht mehr. Wenn du ihn entfernt hast, lösch ihn auch in deinem Passwort-Manager.",
   "passkey-unsupported": "Dieses Gerät kann hier keine Passkeys nutzen.",
@@ -104,8 +104,10 @@ export const sentence: Record<Reason, string> = {
     "Für einen Passkey braucht dein Gerät Face ID oder Touch ID. Richte es in den Einstellungen ein.",
   "passkey-failed": "Mit dem Passkey hat es nicht geklappt. Versuch es noch einmal.",
   "not-fresh": "Melde dich kurz neu an, dann geht es weiter.",
+  // The server knows no login of an email account's card, which opens the notebook only (ADR 0030),
+  // and answers it like a replaced one. The sentence covers both, so nobody throws a good card away.
   "unknown-card":
-    "Diese Notfallkarte gehört zu keinem Konto. Vielleicht hast du sie durch eine neue ersetzt.",
+    "Mit dieser Karte kannst du dich nicht anmelden. Hast du ein Konto mit E-Mail-Adresse? Dann melde dich zuerst damit an und öffne dein Notizbuch danach mit der Karte. Vielleicht hast du sie auch durch eine neue ersetzt. Wirf sie erst weg, wenn dein Notizbuch wieder offen ist.",
   "account-locked":
     "Dein Konto ist gesperrt. Wende dich an deine Schule. Deine Einträge bleiben auf diesem Gerät und gleichen sich wieder ab, sobald dein Konto entsperrt ist und du dich wieder anmeldest.",
   "card-not-kept":

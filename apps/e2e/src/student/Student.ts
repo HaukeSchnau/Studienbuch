@@ -101,7 +101,7 @@ export const signInWithCard = async (page: Page, card: Card, name: string) => {
 /** `card` signs in to no account on a signed-out device. */
 export const cardRefused = async (page: Page, card: Card) => {
   await typeCard(page, card);
-  await expect(page.getByText("Diese Notfallkarte gehört zu keinem Konto")).toBeVisible();
+  await expect(page.getByText("Mit dieser Karte kannst du dich nicht anmelden")).toBeVisible();
 };
 
 /** "Notfallkarte erstellen" on "Geräte und Schlüssel", within a fresh sign-in. Answers the new card. */
