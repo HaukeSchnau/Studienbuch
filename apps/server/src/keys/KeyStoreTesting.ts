@@ -5,15 +5,17 @@
  */
 import { Keys } from "@stu/api/Keys";
 import { AccountKey, SpaceKey, Wrapper } from "@stu/e2ee";
+import { SyncEpoch } from "@stu/sync/server";
 import * as ConfigProvider from "effect/ConfigProvider";
+import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { KeyStore } from "./KeyStore.ts";
 import { Receipts } from "./Receipts.ts";
 
 export * as KeyStoreTesting from "./KeyStoreTesting.ts";
@@ -44,10 +46,21 @@ export const backup = Effect.gen(function* () {
 });
 
 /**
- * Puts the last `backup` back in place of every table under a new restore epoch, and starts the
- * server on it, as the restore procedure and `prepare` do (ADR 0021).
+ * Makes the server one no backup was restored on, whatever earlier tests on this database did, so
+ * it takes automatic renewals (`KeyStore.quarantined`).
  */
-export const restore = Effect.gen(function* () {
+export const neverRestored = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`delete from restore_start where epoch <> ${yield* SyncEpoch.current}`;
+});
+
+/**
+ * Puts the last `backup` back in place of every table, the restore epoch's id with them, as
+ * `pg_restore` does, and starts the server on it, as `prepare` does. `heartbeat` is the last one
+ * the backup holds.
+ */
+export const restoreUntil = Effect.fnUntraced(function* (heartbeat: Option.Option<DateTime.Utc>) {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* publicTables;
 
@@ -61,12 +74,13 @@ export const restore = Effect.gen(function* () {
           `insert into public.${table} overriding system value select * from ${backupSchema}.${table}`,
         );
       }
-
-      yield* sql`update sync_epoch set id = gen_random_uuid()`;
     }),
   );
-  yield* KeyStore.restoreStarted;
+  yield* SyncEpoch.start(heartbeat);
 });
+
+/** `restoreUntil` with a backup that holds no heartbeat. */
+export const restore = restoreUntil(Option.none());
 
 /** The server's receipts under a fixed `AUTH_SECRET`, as every test of the key store needs. */
 export const receipts = Receipts.layer.pipe(
@@ -142,14 +156,18 @@ export const passkey = (id: string, credentialId: string, fill: number, keys: Ac
 
 /**
  * What a device that holds `keys` and nothing else sends to renew them: the next generation, every
- * listed wrapper and `staged` card endorsed again and sealed to, and for each notebook a box at its
- * next epoch with a new key and its older ones, newest first.
+ * listed wrapper and `staged` card endorsed again and sealed to, and for each notebook a box at the
+ * epoch after `epoch`, 0 by default, with a new key and the one of `epoch`.
  */
 export const renewal = Effect.fn("KeyStoreTesting.renewal")(function* (
   keys: AccountKey.Keys,
   record: AccountKey.Record,
   listed: ReadonlyArray<Keys.Listed>,
-  notebooks: ReadonlyArray<{ readonly space: string; readonly key: Redacted.Redacted<Uint8Array> }>,
+  notebooks: ReadonlyArray<{
+    readonly space: string;
+    readonly key: Redacted.Redacted<Uint8Array>;
+    readonly epoch?: number;
+  }>,
   staged: ReadonlyArray<Wrapper.Statement> = [],
 ) {
   const next = yield* AccountKey.generate(keys.accountId, keys.generation + 1);
@@ -171,13 +189,13 @@ export const renewal = Effect.fn("KeyStoreTesting.renewal")(function* (
 
   const boxes = yield* Effect.forEach(
     notebooks,
-    ({ space, key }) =>
+    ({ space, key, epoch = 0 }) =>
       Effect.flatMap(SpaceKey.generate, (fresh) =>
         SpaceKey.box(
           space,
           [
-            { epoch: 1, key: fresh },
-            { epoch: 0, key },
+            { epoch: epoch + 1, key: fresh },
+            { epoch, key },
           ],
           nextRecord,
           next,

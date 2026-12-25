@@ -287,7 +287,9 @@ const keep = Effect.fn("Account.keep")(function* <R = never>(
     .pipe(Effect.catchTags({ "Forgetting.Unfinished": failed, "Keychain.Unavailable": failed }));
 
   // The device forgot its token, so a failed sign-out leaves the session to expire.
-  if (Option.isSome(replaced)) yield* Effect.ignore(api.signOut(replaced.value));
+  if (Option.isSome(replaced)) {
+    yield* Effect.ignore(api.signOut(replaced.value, signedIn.token));
+  }
 });
 
 export const signIn = Effect.fn("Account.signIn")(function* (

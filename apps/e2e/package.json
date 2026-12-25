@@ -8,9 +8,20 @@
     "e2e": "playwright test"
   },
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/sql-pg": "catalog:",
+    "@effect/sql-sqlite-node": "catalog:",
+    "@effect/vitest": "catalog:",
     "@stu/api": "workspace:*",
+    "@stu/app": "workspace:*",
+    "@stu/core": "workspace:*",
+    "@stu/e2ee": "workspace:*",
+    "@stu/server": "workspace:*",
+    "@stu/sync": "workspace:*",
     "@types/node": "catalog:",
+    "better-call": "catalog:",
     "effect": "catalog:",
-    "playwright": "catalog:"
+    "playwright": "catalog:",
+    "vite-plus": "catalog:"
   }
 }

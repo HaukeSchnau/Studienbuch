@@ -9,6 +9,7 @@ import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
 import { SubjectMark } from "../subject/SubjectMark.ts";
 import { AgendaItem } from "./AgendaItem.ts";
+import { HolidayArt } from "./HolidayArt.ts";
 
 export * as WeekItem from "./WeekItem.ts";
 
@@ -18,8 +19,8 @@ export interface Day {
   readonly short: string;
   /** "Montag" */
   readonly long: string;
-  /** "16." */
-  readonly date: string;
+  /** The day of the month. */
+  readonly date: number;
   readonly today: boolean;
 }
 
@@ -35,6 +36,8 @@ export interface Cell extends AgendaItem.Lesson {
   readonly lanes: number;
   /** The subject as a phone's cell writes it: "Mathe", "Gesch.". */
   readonly short: string;
+  /** The note, or what the lesson is off for, as a phone's cell writes it: "Vertr.", "Frei". */
+  readonly shortChange?: string | undefined;
 }
 
 /** Days without lessons to draw, as one block across their columns, `from` and `to` included. */
@@ -45,8 +48,9 @@ export type Span =
       readonly to: number;
       /** "Weihnachtsferien" */
       readonly name: string;
-      /** "bis Sa, 9. Januar" */
+      /** "bis 9. Januar" */
       readonly until: string;
+      readonly art: HolidayArt.Name;
     }
   | {
       readonly kind: "unpublished" | "expired";
@@ -78,12 +82,13 @@ const spans = (columns: ReadonlyArray<Timetable.Column<AgendaItem.Source>>) => {
   for (const [index, column] of columns.entries()) {
     const span = Timetable.Column.$match(column, {
       Open: (): Span | undefined => undefined,
-      Closed: ({ name, until }): Span => ({
+      Closed: ({ date, name, until }): Span => ({
         kind: "closure",
         from: index,
         to: index,
         name,
-        until: `bis ${DateText.medium(until)}`,
+        until: `bis ${String(until.day)}. ${DateText.month(until)}`,
+        art: HolidayArt.of(name, Timetable.schoolWeek(date), until),
       }),
       Unpublished: (): Span => ({ kind: "unpublished", from: index, to: index }),
       Expired: (): Span => ({ kind: "expired", from: index, to: index }),
@@ -125,7 +130,7 @@ export const week = (
       id: CivilTime.format(column.date),
       short: DateText.shortWeekday(column.date),
       long: DateText.weekday(column.date),
-      date: `${String(column.date.day)}.`,
+      date: column.date.day,
       today: index === today,
     })),
     hours:
@@ -134,18 +139,24 @@ export const week = (
         : { start: hours.start, end: hours.end, labels: hours.starts },
     cells: shown.columns.flatMap((column, day) =>
       column._tag === "Open"
-        ? column.lessons.map(({ lesson, lane, lanes }): Cell => ({
-            ...AgendaItem.lesson(lesson, names, now, homework),
-            day,
-            start: lesson.start,
-            end: lesson.end,
-            lane,
-            lanes,
-            short: Option.match(lesson.subject, {
-              onNone: () => lesson.course,
-              onSome: SubjectMark.short,
-            }),
-          }))
+        ? column.lessons.map(({ lesson, lane, lanes }): Cell => {
+            const shown = AgendaItem.lesson(lesson, names, now, homework);
+            const change = shown.off ?? shown.note;
+
+            return {
+              ...shown,
+              day,
+              start: lesson.start,
+              end: lesson.end,
+              lane,
+              lanes,
+              short: Option.match(lesson.subject, {
+                onNone: () => lesson.course,
+                onSome: SubjectMark.short,
+              }),
+              shortChange: change === undefined ? undefined : AgendaItem.shortChange(change),
+            };
+          })
         : [],
     ),
     spans: spans(shown.columns),
@@ -159,24 +170,27 @@ export const week = (
   };
 };
 
-/** The hero's line under "Meine Woche": "16.–20. November", to Saturday when it shows. */
+/** The hero's line under "Meine Woche": "16. bis 20. November", to Saturday when it shows. */
 export const heading = (monday: CivilTime.PlainDate, days: number): string =>
   DateText.span(monday, CivilTime.addDays(monday, days - 1));
 
-/** "A" as "A-Woche"; a longer label as the school writes it. */
-const labelled = (label: string) => (label.length <= 2 ? `${label}-Woche` : label);
+/**
+ * "A" as "A-Woche"; a longer label as the school writes it. A word joiner keeps its line from breaking
+ * after the hyphen, because Nunito has no non-breaking one.
+ */
+const labelled = (label: string) => (label.length <= 2 ? `${label}-\u2060Woche` : label);
 
-/** The hero's chips: "KW 47", and the school's label for the week, such as "A-Woche". */
-export const chips = (
-  monday: CivilTime.PlainDate,
-  label: string | undefined,
-): ReadonlyArray<string> => [
-  `KW ${String(PlainDateFns.weekOfYear(monday))}`,
-  ...(label === undefined ? [] : [labelled(label)]),
-];
+/** "KW 47, A-Woche": the week's number, and the school's label for it. */
+export const name = (monday: CivilTime.PlainDate, label: string | undefined): string =>
+  [
+    `KW ${String(PlainDateFns.weekOfYear(monday))}`,
+    ...(label === undefined ? [] : [labelled(label)]),
+  ].join(", ");
 
 /** A day of the week as the day list shows it at large text sizes: the Übersicht's card. */
 export interface DayList {
+  /** "16. Dezember" */
+  readonly date: string;
   readonly items: ReadonlyArray<AgendaItem.Item>;
   readonly notice?: AgendaItem.Notice;
 }
@@ -191,13 +205,16 @@ export const day = (
 ): DayList => {
   const column = shown.columns[index];
 
-  if (column === undefined) return { items: [] };
+  if (column === undefined) return { date: "", items: [] };
+
+  const date = `${String(column.date.day)}. ${DateText.month(column.date)}`;
 
   return Timetable.Column.$match(column, {
     Open: ({ lessons }) =>
       lessons.length === 0
-        ? { items: [], notice: { lines: ["Kein Unterricht."] } }
+        ? { date, items: [], notice: { lines: ["Kein Unterricht."] } }
         : {
+            date,
             items: AgendaItem.items(
               Timetable.day(
                 lessons.map(({ lesson }) => lesson),
@@ -209,14 +226,17 @@ export const day = (
             ),
           },
     Closed: ({ name, until }) => ({
+      date,
       items: [],
       notice: { title: name, lines: [`bis ${DateText.medium(until)}`] },
     }),
-    Unpublished: ({ date }) => ({
+    Unpublished: () => ({
+      date,
       items: [],
-      notice: AgendaItem.unpublished(DateText.weekday(date)),
+      notice: AgendaItem.unpublished(DateText.weekday(column.date)),
     }),
     Expired: () => ({
+      date,
       items: [],
       notice: { lines: ["Ältere Stunden hebt Studienbuch nicht auf."] },
     }),

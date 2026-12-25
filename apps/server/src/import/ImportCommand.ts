@@ -64,8 +64,59 @@ const selfCheckLines = (startedAt: string, result: SelfCheck.Result) => {
 };
 
 /**
+ * This Halbjahr's chosen courses, in counts: those with no lesson from `today` on, which a student
+ * sees as a subject that is gone, and those that show several groups' lessons because the import
+ * can't tell which group a student is in (`CourseFiling`), with the notebooks that chose them.
+ */
+export const chosenCourses = Effect.fn("ImportCommand.chosenCourses")(function* (
+  school: School.Id,
+  today: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [counts] = yield* sql<{
+    readonly chosen: number;
+    readonly empty: number;
+    readonly emptyIn: number;
+    readonly shared: number;
+    readonly sharedIn: number;
+  }>`
+    with held as (
+      select r.space_id, r.tbl, r.id, r.data from sync_row r join space s on s.id = r.space_id
+      where (s.id = ${school} or s.parent_id = ${school}) and r.data is not null
+    ), term as (
+      select id from held where tbl = 'Term'
+        and ${today} between data->'dates'->>'start' and data->'dates'->>'end'
+    ), chosen as (
+      select e.space_id as notebook, c.id as course from held e
+      cross join lateral jsonb_array_elements_text(e.data->'courseIds') as named(id)
+      join held c on c.tbl = 'Course' and c.id = named.id and c.data ? 'subjectId'
+      where e.tbl = 'Enrollment' and e.data->>'termId' in (select id from term)
+    ), empty as (
+      select * from chosen where course not in (
+        select data->>'courseId' from held where tbl = 'Lesson' and data->>'date' >= ${today}
+      )
+    ), shared as (
+      select * from chosen where course in (
+        select also.id from import_school i
+        cross join lateral jsonb_array_elements(i.previous->'filings') as filing(row)
+        cross join lateral jsonb_array_elements_text(filing.row->'also') as also(id)
+        where i.school_id = ${school} and filing.row->>'termId' in (select id from term)
+      )
+    )
+    select (select count(distinct course) from chosen)::int as chosen,
+      (select count(distinct course) from empty)::int as empty,
+      (select count(distinct notebook) from empty)::int as "emptyIn",
+      (select count(distinct course) from shared)::int as shared,
+      (select count(distinct notebook) from shared)::int as "sharedIn"
+  `;
+
+  return counts ?? { chosen: 0, empty: 0, emptyIn: 0, shared: 0, sharedIn: 0 };
+});
+
+/**
  * What `import status` prints: where the job runs, the pause and lease, the last retention sweep,
- * today's budget, the last self-check and the last runs.
+ * the chosen courses, today's budget, the last self-check and the last runs.
  */
 export const status = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -119,6 +170,8 @@ export const status = Effect.gen(function* () {
     from retention_sweep where school_id = ${profile.id}
   `;
 
+  const courses = yield* chosenCourses(profile.id, today);
+
   const sweptLine =
     swept === undefined
       ? "swept       not yet"
@@ -150,6 +203,7 @@ export const status = Effect.gen(function* () {
     `reading     ${leased ? `a run holds the lease until ${iso(state?.leaseUntil ?? null)}` : "no"}`,
     `checkpoint  revision ${state?.revision ?? 0}, snapshot of ${iso(state?.observedAt ?? null)}`,
     sweptLine,
+    `courses     ${courses.chosen} chosen this Halbjahr: ${courses.empty} with no lesson ahead, in ${courses.emptyIn} notebooks; ${courses.shared} showing several groups, in ${courses.sharedIn} notebooks`,
     `today       ${today}: ${budget?.reserved ?? 0} of ${ImportRun.dailyCap} requests reserved by ${budget?.runs ?? 0} runs`,
     ...selfCheck,
     ...(runs.length === 0

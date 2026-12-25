@@ -40,13 +40,14 @@ export const sopsSecrets = (environment: Environment): Secrets => {
 /** Scaleway sends for studienbuch.app (infra `stacks/domains.ts` holds its DKIM and SPF records). */
 const mailFrom = "Studienbuch <konto@studienbuch.app>";
 
-/** The host, whose grant lets Studienbuch run its services (infra `hosts/srv-2`). */
+/** The host, whose grants let Studienbuch run its services (infra `hosts/srv-2`). */
 const host = "srv-2";
 
 /**
  * srv-2's service controller, on 18120 because Calder's controller holds the module's default port
  * there (infra `hosts/srv-2/services.nix`). `Fleet.Service` takes another address only from
- * `FLEET_SERVICES_URL`; this goes once the module's default port no longer clashes with Calder's.
+ * `FLEET_SERVICES_URL`. That stays set even once the ports no longer clash, as long as branches can
+ * write beta's Alchemy state: without it, a forged host there would get main's placement token.
  */
 export const controller = `http://${host}:18120`;
 

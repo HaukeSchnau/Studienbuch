@@ -1,11 +1,13 @@
+import { Press } from "@stu/ui/Press";
 import { type CivilTime, DateText } from "@stu/core";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useFocusPastDisabled } from "@stu/ui/useFocusPastDisabled";
 import * as Arr from "effect/Array";
-import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { useRef, useState, type ComponentRef, type RefObject } from "react";
+import { StyleSheet, View } from "react-native";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
 import { Pickable } from "./Pickable.ts";
@@ -33,15 +35,18 @@ export interface MonthPickerProps {
 export function MonthPicker({ value, onChange, days, today }: MonthPickerProps) {
   const { color } = Theme.useTheme();
   const { month, previous, next } = useShownMonth(value ?? days.range.start, Pickable.reach(days));
+  const name = useRef<ComponentRef<typeof View>>(null);
 
   return (
     <View style={styles.picker}>
       <View style={styles.head}>
-        <Step label="Voriger Monat" icon="back" onPress={previous} />
-        <Text variant="headline" weight="bold" accessibilityLiveRegion="polite">
-          {`${DateText.month(month)} ${String(month.year)}`}
-        </Text>
-        <Step label="Nächster Monat" icon="chevron" onPress={next} />
+        <Step label="Voriger Monat" icon="back" onPress={previous} beside={name} />
+        <View ref={name} tabIndex={-1}>
+          <Text variant="headline" weight="bold" accessibilityLiveRegion="polite">
+            {`${DateText.month(month)} ${String(month.year)}`}
+          </Text>
+        </View>
+        <Step label="Nächster Monat" icon="chevron" onPress={next} beside={name} />
       </View>
       <View style={styles.week}>
         {weekdays.map((day) => (
@@ -62,15 +67,16 @@ export function MonthPicker({ value, onChange, days, today }: MonthPickerProps) 
             const isToday = PlainDateFns.equals(day, today);
 
             return (
-              <Pressable
+              <Press
                 key={key}
                 accessibilityRole="button"
                 accessibilityLabel={DateText.full(day, today)}
-                // The browser announces a pressed button and today's date; VoiceOver and TalkBack
-                // read `aria-selected`, which the browser ignores on a button.
+                // The browser announces a pressed button and today's date. VoiceOver and TalkBack
+                // read the selected state, which react-native-web leaves out, as ARIA has none for
+                // a button.
                 aria-pressed={selected}
                 aria-current={isToday ? "date" : undefined}
-                aria-selected={selected}
+                accessibilityState={{ selected }}
                 disabled={!enabled}
                 onPress={() => onChange(day)}
                 style={styles.cell}
@@ -96,7 +102,7 @@ export function MonthPicker({ value, onChange, days, today }: MonthPickerProps) 
                     {String(day.day)}
                   </Text>
                 </View>
-              </Pressable>
+              </Press>
             );
           })}
         </View>
@@ -145,16 +151,21 @@ function Step({
   label,
   icon,
   onPress,
+  beside,
 }: {
   readonly label: string;
   readonly icon: "back" | "chevron";
   /** Absent at the edge of the range. */
   readonly onPress: (() => void) | undefined;
+  /** The month's name, which takes the keyboard focus from the arrow at the edge. */
+  readonly beside: RefObject<ComponentRef<typeof View> | null>;
 }) {
   const { color } = Theme.useTheme();
+  const ref = useFocusPastDisabled(onPress === undefined, beside);
 
   return (
-    <Pressable
+    <Press
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={onPress === undefined}
@@ -165,7 +176,7 @@ function Step({
       ]}
     >
       <Icon name={icon} color={color.ink} size={22} />
-    </Pressable>
+    </Press>
   );
 }
 

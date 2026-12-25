@@ -12,4 +12,6 @@ pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
   # CI's nightly `test-clock-ahead` (.calder/ci.ts) preloads it to move Node's clock, and the dev
   # shell has it so the step's command runs here too. The multithreaded build, for Node's threads.
   LIBFAKETIME = "${pkgs.libfaketime}/lib/libfaketimeMT.so.1";
+  # apps/app/vite.config.ts preloads it into the test Firefox, whose profile then never syncs to disk.
+  LIBEATMYDATA = "${pkgs.libeatmydata}/lib/libeatmydata.so";
 }

@@ -261,11 +261,13 @@ export interface Interface {
     keys: AccountKey.Keys,
     record: AccountKey.Record,
   ) => Effect.Effect<Option.Option<Keyring.Renewal>, SqlError.SqlError>;
-  /** `renewal`'s boxes, for an app that doesn't send the basis yet. */
-  readonly rekey: (
-    keys: AccountKey.Keys,
-    record: AccountKey.Record,
-  ) => Effect.Effect<Option.Option<ReadonlyArray<SpaceKey.KeyBox>>, SqlError.SqlError>;
+  /**
+   * Whether every space arrived whole. After a restore of the server, one waits for its snapshot,
+   * and its keys don't count until then.
+   */
+  readonly arrived: Effect.Effect<boolean, SqlError.SqlError>;
+  /** Whether a row arrived that the device can't open, for lack of the space's current key. */
+  readonly unopened: Effect.Effect<boolean, SqlError.SqlError>;
   /**
    * After the server took a renewal to `keys`, keeps the epoch keys of its `boxes`, so nothing new
    * seals under an older epoch before the boxes come back in a pull (`Keyring.opened`).
@@ -282,6 +284,12 @@ export interface Interface {
   readonly keep: (
     operations: ReadonlyArray<Keyring.KeptOperation>,
   ) => Effect.Effect<void, SqlError.SqlError>;
+  /**
+   * Keeps the renewals the server hands out with the device's own seal, once per generation and
+   * engine: a device that unlocked after a renewal, or renewed on an older build, has none yet. No
+   * answer changes nothing, and the next call asks again.
+   */
+  readonly keepServed: Effect.Effect<void, SqlError.SqlError>;
   /** The kept renewals that made generations above `newest`, the server's newest, oldest first. */
   readonly toResend: (
     newest: number,
@@ -875,6 +883,10 @@ export const make = Effect.fnUntraced(function* (
       const keys = yield* withSuite(keyring.renewed(fetched.value));
 
       if (Option.isNone(keys) || keys.value.generation < generation) return false;
+
+      // Before the key: a device that stops in between asks for its seal again only while it is
+      // behind.
+      yield* Keyring.keep(fetched.value.kept, yield* Clock.currentTimeMillis);
       yield* unlock(keys.value, fetched.value.records);
 
       return true;
@@ -887,6 +899,30 @@ export const make = Effect.fnUntraced(function* (
       "E2ee.Untrusted": () =>
         Effect.as(Effect.logWarning("The renewed root key doesn't chain from the pin"), false),
     }),
+  );
+
+  // The newest generation whose renewals this engine got from the server.
+  let servedTo = 0;
+
+  const keepServed = Effect.gen(function* () {
+    const own = yield* keyring.generation;
+
+    if (Option.isNone(own) || own.value <= servedTo || options.ownSeal === undefined) return;
+    const fetched = yield* options.ownSeal;
+    const held = yield* withSuite(keyring.account);
+
+    if (Option.isNone(fetched) || Option.isNone(held)) return;
+
+    // The server may have been restored and renewed by another device since the caller looked.
+    const { keys } = held.value;
+    const served = fetched.value.records.find((record) => record.generation === keys.generation);
+
+    if (served === undefined || !AccountKey.matches(keys, served)) return;
+    yield* Keyring.keep(fetched.value.kept, yield* Clock.currentTimeMillis);
+    servedTo = own.value;
+  }).pipe(
+    Effect.withSpan("SyncClient.keepServed"),
+    Effect.provideService(SqlClient.SqlClient, sql),
   );
 
   /**
@@ -1031,6 +1067,7 @@ export const make = Effect.fnUntraced(function* (
 
   yield* retryBoxes;
   yield* BlobCache.sweep;
+  yield* Keyring.forgetExpired(yield* Clock.currentTimeMillis);
 
   const rounds = yield* Semaphore.make(1);
 
@@ -1173,11 +1210,11 @@ export const make = Effect.fnUntraced(function* (
     accountKeys,
     renewTo,
     renewal,
-    rekey: (keys, record) =>
-      Effect.map(
-        renewal(keys, record),
-        Option.map((each) => each.boxes),
-      ),
+    arrived: Effect.map(
+      Effect.provideService(Rebase.awaitingSnapshot, SqlClient.SqlClient, sql),
+      (waiting) => waiting.size === 0,
+    ),
+    unopened: Effect.provideService(Keyring.unopened, SqlClient.SqlClient, sql),
     opened: (boxes, keys, record) =>
       commit(
         Keyring.opened(boxes, { keys, record }).pipe(
@@ -1189,8 +1226,13 @@ export const make = Effect.fnUntraced(function* (
       Effect.flatMap(Clock.currentTimeMillis, (now) => Keyring.keep(operations, now)).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       ),
+    keepServed,
     toResend: (newest) =>
-      Keyring.toResend(newest).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      Clock.currentTimeMillis.pipe(
+        Effect.flatMap(Keyring.forgetExpired),
+        Effect.andThen(Keyring.toResend(newest)),
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ),
     reviewed: (record) =>
       commit(Rejoin.name(record).pipe(Effect.as({ tables: [DeviceSchema.keys.rejoin] }))).pipe(
         Effect.asVoid,

@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as SQLite from "expo-sqlite";
 
 import { excludeDatabases } from "../device/files.ts";
@@ -34,6 +35,9 @@ export const layer: Databases.Open = (location) =>
       });
     }),
   );
+
+export const holds: Databases.Holds = (location) =>
+  Effect.map(Keychain.storedDatabaseKey(location.name), Option.isSome);
 
 // expo-sqlite reports a missing file with the same code as an open one, so only its message tells
 // them apart: "Database … not found" on both platforms.

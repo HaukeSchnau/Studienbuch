@@ -25,10 +25,10 @@ here; change this file with the entry it explains.
   @vitejs/plugin-react's peer range (`^0.152.0` in 6.1.2), so it moves when the plugin does.
 - `react`, `react-dom`, `react-native`, `react-native-web`: React, React Native and React Native Web
   follow Expo SDK 58's pins, so the landing page renders with the versions the app runs.
-- `expo`, `expo-constants`, `expo-font`, `expo-linking`, `expo-local-authentication`, `expo-router`,
-  `expo-secure-store`, `expo-splash-screen`, `expo-sqlite`, `expo-status-bar`, `expo-symbols`,
-  `expo-system-ui`, `expo-updates`, `@expo/metro-runtime`, `react-native-safe-area-context`,
-  `react-native-screens`, `react-native-svg`: The Expo app. Expo 58.1.2 pins React Native 0.88.2
+- `expo`, `expo-constants`, `expo-font`, `expo-haptics`, `expo-linking`, `expo-local-authentication`,
+  `expo-router`, `expo-secure-store`, `expo-splash-screen`, `expo-sqlite`, `expo-status-bar`,
+  `expo-symbols`, `expo-system-ui`, `expo-updates`, `@expo/metro-runtime`,
+  `react-native-safe-area-context`, `react-native-screens`, `react-native-svg`: The Expo app. Expo 58.1.2 pins React Native 0.88.2
   above, the first pair whose StatusBar works on iOS 27. Every Expo module in this entry sits at the
   version Expo 58.1.2 names in `bundledNativeModules.json`, so the native SDK moves as one.
 - `@expo-google-fonts/nunito`: Nunito as static TTFs, which native builds embed. The web keeps the
@@ -60,9 +60,10 @@ here; change this file with the entry it explains.
   maps PRF on iOS (stack.md).
 - `@noble/ciphers`: AES-256-GCM for NobleCrypto, the synchronous suite in @stu/e2ee/testing. The
   version Better Auth and @noble/post-quantum already install.
-- `react-native-reanimated`, `react-native-worklets`: Motion on iOS, Android and the web (stack.md),
-  at the versions Expo 58.1.2 names in `bundledNativeModules.json`. babel-preset-expo adds the
-  worklets plugin once it resolves.
+- `react-native-gesture-handler`, `react-native-reanimated`, `react-native-worklets`: Gestures and
+  motion on iOS and Android, at the versions Expo 58.1.2 names in `bundledNativeModules.json`. The
+  web's motion is CSS and loads none of them. babel-preset-expo adds the worklets plugin once it
+  resolves.
 - `@better-auth/core`: Better Auth's placeholder address and its transactions for our own sign-in
   routes, at the version Better Auth itself depends on, so both share one instance.
 - `@schnau/webuntis-api`: WebUntis, read-only, behind the import's seam (m2-import-corpus.md). The
@@ -78,9 +79,6 @@ here; change this file with the entry it explains.
 - `@electric-sql/pglite@*`: @effect/sql-pglite would otherwise bring its own older PGlite.
 - `react-native-worklets@*`, `react-native-gesture-handler@*`: A native module links once, so Expo's
   own optional peer gets the app's version too.
-- `react-native-gesture-handler@*` names its version here, outside the catalog, because no package
-  depends on it: it links natively through expo-router's drawer (react-native-drawer-layout's
-  peer), at the version Expo 58.1.2 names in `bundledNativeModules.json`.
 
 ## Patches
 

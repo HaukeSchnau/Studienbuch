@@ -26,6 +26,7 @@ import type { Corpus } from "./corpus/Corpus.ts";
 import { NamedSchoolTesting } from "./corpus/NamedSchoolTesting.ts";
 import { Evaluator } from "./evaluation/Evaluator.ts";
 import { TinySchool } from "./evaluation/TinySchool.ts";
+import { ImportCommand } from "./ImportCommand.ts";
 import { ImportIds } from "./ImportIds.ts";
 import { ImportRun } from "./ImportRun.ts";
 import { ImportTesting } from "./ImportTesting.ts";
@@ -336,6 +337,36 @@ const withOuting = planted(TinySchool.corpus, entriesOf(111), (body) => {
   object(object(list(outing.position1)[0]).current).shortName = "LZ";
   day.gridEntries = [...list(day.gridEntries), outing];
 });
+
+/** `12`'s `MA-E` on Mondays, 11:30, with a second group beside it on `dates`, under `LB`. */
+const withParallelMaE = (dates = ["2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23"]) =>
+  planted(TinySchool.corpus, entriesOf(112), (body) => {
+    for (const [index, date] of dates.entries()) {
+      const day = dayOf(body, date);
+      const second = object(structuredClone(firstEntryOn(body, date)));
+
+      second.ids = [9101 + index];
+      object(object(list(second.position1)[0]).current).shortName = "LB";
+      day.gridEntries = [...list(day.gridEntries), second];
+    }
+  });
+
+/** `12`'s lessons under `LD` instead of `LC` from 16 November on. */
+const withNewTeacher = (corpus: Corpus.Corpus) =>
+  planted(corpus, entriesOf(112), (body) => {
+    for (const date of ["2026-11-16", "2026-11-17", "2026-11-23", "2026-11-24"]) {
+      const day = dayOf(body, date);
+
+      for (const entry of list(day.gridEntries).map(object)) {
+        const [first] = entry.position1 === null ? [] : list(entry.position1);
+        const teacher = first === undefined ? undefined : object(object(first).current);
+
+        if (teacher?.shortName === "LC") {
+          teacher.shortName = "LD";
+        }
+      }
+    }
+  });
 
 const bridgeDay = {
   id: 3,
@@ -910,6 +941,122 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           // The daytime run covers nothing past the day it couldn't attribute an entry of, and
           // the days the nightly run covered still stand.
           coveredUntil: Option.some("2026-11-29"),
+        });
+      }),
+    );
+
+    // As beta's first night after `filings` came: its parallel groups were a course each from the
+    // start, and no course it offers is without a lesson.
+    it.effect("the first night on a checkpoint without filings changes no row", () =>
+      Effect.gen(function* () {
+        const school = "tiny-without-filings";
+        const sql = yield* SqlClient.SqlClient;
+        const source = recorded(throughJanuary(withParallelMaE()));
+
+        yield* runAt(morning, options(school, { source }));
+        yield* sql`
+          update import_school set previous = previous - 'filings' where school_id = ${school}
+        `;
+
+        const night = yield* runAt(minutesAfter(10), options(school, { source }));
+
+        const [filed] = yield* sql<{ readonly courses: number }>`
+          select count(distinct filing->>'courseId')::int as courses
+          from import_school, jsonb_array_elements(previous->'filings') filing
+          where school_id = ${school}
+        `;
+
+        expect({ outcome: night.outcome, changed: changed(night), filed }).toEqual({
+          outcome: "Published",
+          changed: {},
+          // Every course of the invented school with a teacher, the parallel group's too.
+          filed: { courses: 14 },
+        });
+      }),
+    );
+
+    // A Kurswahl names a course by its id, so a night that files its lessons under another course
+    // would leave the student without the subject.
+    it.effect.each([
+      {
+        name: "a second group in one slot of the window",
+        school: "tiny-odd-slot",
+        before: TinySchool.corpus,
+        after: withParallelMaE(["2026-11-23"]),
+        chosen: "MA-E/12",
+        shared: 0,
+      },
+      {
+        name: "a second group for good",
+        school: "tiny-second-group",
+        before: TinySchool.corpus,
+        after: withParallelMaE(["2026-11-16", "2026-11-23"]),
+        chosen: "MA-E/12",
+        shared: 1,
+      },
+      {
+        name: "a new teacher of one of two parallel groups",
+        school: "tiny-new-teacher",
+        before: withParallelMaE(),
+        after: withNewTeacher(withParallelMaE()),
+        chosen: "MA-E/12/LC",
+        shared: 0,
+      },
+    ])("$name leaves a chosen course its lessons", ({ school: name, before, after, ...of }) =>
+      Effect.gen(function* () {
+        const school = School.Id.make(name);
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* runAt(morning, options(school, { source: recorded(throughJanuary(before)) }));
+        yield* SchoolTesting.account(name);
+        const { notebook } = yield* Access.admit(name, school, Option.none());
+        const offered = Option.getOrThrow(yield* Schools.offered(school, 12));
+        const course = ImportIds.course(school, thisYear, of.chosen);
+
+        yield* Access.enroll(notebook, { ...offered, courseIds: [course] });
+
+        /** The slots of the lessons the notebook's courses hold from 3 November on. */
+        const plan = Effect.map(
+          sql<{ readonly slot: string }>`
+            select distinct (r.data->>'date') || ' ' || (r.data->>'start') as slot
+            from sync_row r join space s on s.id = r.space_id
+            join sync_row e on e.space_id = ${notebook} and e.tbl = 'Enrollment'
+              and e.data->'courseIds' ? s.key
+            where s.parent_id = ${school} and r.tbl = 'Lesson' and r.data is not null
+              and r.data->>'date' >= '2026-11-03'
+            order by slot
+          `,
+          (rows) => rows.map(({ slot }) => slot),
+        );
+
+        const chosenFor = yield* plan;
+        const source = recorded(throughJanuary(after));
+        const outcomes = [];
+
+        // A night, and the days after it, which confirm what is gone.
+        for (const [minutes, nightly] of [
+          [24 * 60, true],
+          [24 * 60 + 60, false],
+          [24 * 60 + 120, false],
+        ] as const) {
+          const ran = yield* runAt(minutesAfter(minutes), options(school, { nightly, source }));
+
+          outcomes.push(ran.outcome);
+        }
+
+        expect({
+          outcomes,
+          plan: yield* plan,
+          any: chosenFor.length > 0,
+          counts: yield* ImportCommand.chosenCourses(school, "2026-11-03"),
+          // Past the recording's last lesson, as for a course that ended.
+          ended: (yield* ImportCommand.chosenCourses(school, "2026-12-01")).empty,
+        }).toEqual({
+          outcomes: ["Published", "Published", "Published"],
+          plan: chosenFor,
+          any: true,
+          counts: { chosen: 1, empty: 0, emptyIn: 0, shared: of.shared, sharedIn: of.shared },
+          ended: 1,
         });
       }),
     );

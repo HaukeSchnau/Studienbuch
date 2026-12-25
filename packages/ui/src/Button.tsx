@@ -1,10 +1,12 @@
-import { ActivityIndicator, Pressable, StyleSheet } from "react-native";
+import { Press } from "./Press.tsx";
+import { ActivityIndicator, StyleSheet } from "react-native";
 
 import { Icon, type IconName } from "./Icon.tsx";
 import { steadyPress } from "./steady-press.ts";
 import { Text } from "./Text.tsx";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
+import { useFocusPastDisabled } from "./useFocusPastDisabled.ts";
 
 export interface ButtonProps {
   readonly label: string;
@@ -39,6 +41,7 @@ export function Button({
   small = false,
 }: ButtonProps) {
   const { color, elevation } = Theme.useTheme();
+  const ref = useFocusPastDisabled(busy);
 
   // The old web dimmed its blue button rather than greying it, so "Weiter" keeps its colour.
   const dimmed = disabled && kind === "action";
@@ -91,7 +94,8 @@ export function Button({
         }[kind];
 
   return (
-    <Pressable
+    <Press
+      ref={ref}
       accessibilityRole="button"
       aria-busy={busy}
       disabled={busy || disabled}
@@ -99,7 +103,7 @@ export function Button({
         small || kind === "secondary" ? (Tokens.layout.minTarget - smallHeight) / 2 : undefined
       }
       {...steadyPress(onPress, busy || disabled)}
-      style={({ pressed }) => [
+      style={[
         styles.button,
         small ? styles.small : null,
         kind === "secondary" ? styles.secondary : null,
@@ -110,7 +114,6 @@ export function Button({
           backgroundColor: look.background,
           borderColor: look.edge,
           boxShadow: look.shadow,
-          transform: [{ scale: pressed ? Tokens.motion.press.scale : 1 }],
         },
       ]}
     >
@@ -126,7 +129,7 @@ export function Button({
       >
         {label}
       </Text>
-    </Pressable>
+    </Press>
   );
 }
 

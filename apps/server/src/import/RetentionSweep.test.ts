@@ -2,6 +2,7 @@ import { describe, expect, it, layer } from "@effect/vitest";
 import { CivilTime, School, Studienbuch } from "@stu/core";
 import { Pull } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -9,7 +10,9 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
+import { Jobs } from "../infra/jobs/Jobs.ts";
 import { Access } from "../school/Access.ts";
 import { SchoolTesting } from "../school/SchoolTesting.ts";
 import { Schools } from "../school/Schools.ts";
@@ -338,6 +341,84 @@ describe.skipIf(Postgres18.socket === null)("RetentionSweep on PostgreSQL 18", (
             held: 6,
             later: keysOn(held, ["2026-11-13", "2026-11-16"], "Deleted"),
           });
+        }),
+    );
+  });
+});
+
+describe.skipIf(Postgres18.socket === null)("The retention job", () => {
+  layer(SchoolTesting.database)((it) => {
+    // The clock starts on 1 January 1970, and the job was never run before.
+    it.effect(
+      "deletes a renewal kept for 35 days at the next full hour, also on its first run",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* SchoolTesting.account("renewed");
+          yield* sql`
+          insert into key_operation (account_id, generation, kept, created_at) values
+            ('renewed', 1, '{}', '1969-06-01T00:00:00Z'), ('renewed', 2, '{}', '1969-11-27T01:30:00Z'),
+            ('renewed', 3, '{}', '1969-11-28T00:00:00Z')
+        `;
+
+          // Epoch 2 is awaited in each: only `below` and `unopened` still have it ahead.
+          yield* sql`
+            insert into space (id, kind, key_epoch)
+            values ('below', 'notebook', 1), ('unopened', 'notebook', null), ('reached', 'notebook', 2)
+          `;
+          yield* sql`
+            insert into key_resent (account_id, epoch, awaited_epochs)
+            values ('renewed', 'a', '{"below": 2, "unopened": 2, "reached": 2, "gone": 2}')
+          `;
+
+          const none = Layer.empty;
+
+          yield* Layer.build(
+            Jobs.layer({
+              import: none,
+              retention: RetentionSweep.layer,
+              expiry: none,
+              compaction: none,
+              "inactive-accounts": none,
+              admissions: none,
+              blobs: none,
+            }).pipe(
+              Layer.provide(DatabaseTesting.serving),
+              Layer.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnv({ env: { STUDIENBUCH_JOBS: "retention" } }),
+                ),
+              ),
+            ),
+          );
+
+          /** The generations kept once the slot of `hour` ran, a second at a time (`idle`). */
+          const keptAfter = Effect.fnUntraced(function* (hour: number) {
+            yield* DatabaseTesting.idle;
+            yield* TestClock.setTime(hour * 3_600_000 - 1000);
+
+            yield* Effect.andThen(
+              Effect.andThen(TestClock.adjust("1 second"), DatabaseTesting.idle),
+              sql<{ readonly ran: Date }>`
+              select last_run_at as ran from job_run where name = 'retention'
+            `,
+            ).pipe(
+              Effect.repeat({
+                until: ([row]) => row !== undefined && row.ran.getTime() >= hour * 3_600_000,
+              }),
+            );
+
+            const rows = yield* sql<{ readonly generation: number }>`
+            select generation from key_operation order by generation
+          `;
+
+            return rows.map(({ generation }) => generation);
+          });
+
+          expect({
+            kept: [yield* keptAfter(1), yield* keptAfter(2)],
+            awaited: yield* sql`select awaited_epochs as epochs from key_resent`,
+          }).toEqual({ kept: [[2, 3], [3]], awaited: [{ epochs: { below: 2, unopened: 2 } }] });
         }),
     );
   });

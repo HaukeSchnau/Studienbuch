@@ -10,6 +10,7 @@ import { PgliteClient } from "@effect/sql-pglite";
 import { describe, expect, layer } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Config from "effect/Config";
+import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -519,6 +520,71 @@ const cases = {
     ],
     timed: true,
   },
+  // A restore to before the notebook's first entry takes back its key epochs as well as b's renewal.
+  // b holds epoch 1 and seals nothing below it, so its pin waits until the renewal b sends again
+  // opens that epoch in the notebook, which lists none.
+  "a renewal sent again opens a notebook the restore left without a key": {
+    seed: 1,
+    steps: [
+      Simulation.Pin.make({ device: "b", course: "course-bio" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Renew.make({ device: "b" }),
+      Simulation.ServerRestore.make({}),
+    ],
+    reaches: ["reconcile b sent 1 renewals again: taken", "settled b idle"],
+  },
+  // As above with two renewals, while a, which saw neither, opens the notebook again at epoch 0. Its
+  // renewal opens epoch 1 only, and b holds epoch 2, so a renews once more.
+  "a renewal stays due until the notebook reaches the epoch a device holds": {
+    seed: 1,
+    steps: [
+      Simulation.Pin.make({ device: "b", course: "course-bio" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Renew.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Renew.make({ device: "b" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Pin.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+    reaches: [
+      "reconcile b sent 2 renewals again: taken, a renewal is due, taken, a renewal is due, keys missing, no renewal",
+      "settled b idle",
+    ],
+  },
+  // As above, but the server is restored again once a renewed: a sends all three renewals again, and
+  // its own opens epoch 1. b still holds epoch 2, so a renewal stays due.
+  "a renewal stays due after a second restore": {
+    seed: 1,
+    steps: [
+      Simulation.Pin.make({ device: "b", course: "course-bio" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Renew.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Renew.make({ device: "b" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Pin.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Reconcile.make({ device: "b" }),
+      Simulation.Reconcile.make({ device: "a" }),
+      Simulation.ServerRestore.make({}),
+    ],
+    reaches: ["settled b idle"],
+  },
+  // a's first pin opens the notebook's epoch 0 under the account's first key, and b renews that key
+  // before the push commits. The server holds the account for the push, so the renewal waits, finds
+  // a sealed notebook its boxes don't cover, and b renews again. Without the lock nobody seals the
+  // epoch-0 key to the new root key, and b never opens the pin (soak of 13.12.).
+  "a renewal waits for a push under way": {
+    seed: 1,
+    steps: [
+      Simulation.Pin.make({ device: "a", course: "course-bio" }),
+      Simulation.RenewDuringPush.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Renew.make({ device: "b" }),
+    ],
+  },
   // b renews, and a restore of the server takes the renewal back. a renews on the restored chain,
   // which opens epoch 1 again with another key. b still holds its own epoch-1 key, whose box the
   // server no longer lists, and must not seal its pin under it: a could never open the pin.
@@ -549,6 +615,22 @@ const cases = {
       '15 {"_tag":"Sync","device":"b"} idle',
       "settled b idle",
     ],
+  },
+  // The log forgets b's pin, b rejoins, and a restore of the server brings the pin's entry back. b
+  // sealed it long before, and what b writes from now on still waits for the review.
+  "an entry a restore brings back wasn't sealed while the device waits for the review": {
+    seed: 1,
+    steps: [
+      Simulation.Pin.make({ device: "b", course: "course-bio" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Forget.make({}),
+      Simulation.Rejoin.make({ device: "b" }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Pin.make({ device: "b", course: "course-de" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+    reaches: ['7 {"_tag":"Sync","device":"b"} busy', "settled b idle"],
   },
   // a renews, then its backup from before comes back: the keychain keeps the new root key, but the
   // database the generation before. a counts as holding the newest key only once it unlocks again.
@@ -874,6 +956,72 @@ const cases = {
       Simulation.Sync.make({ device: "a" }),
     ],
     reaches: ['13 {"_tag":"Sync","device":"a"} idle'],
+  },
+  // No device writes. The restore takes back a change of the school's plan that every device has
+  // seen, and the next import's change takes its version number. c comes back after that.
+  "after a restore of the server, a device that only reads gets the plan's next change": {
+    seed: 3,
+    steps: [
+      Simulation.ServerBackup.make({}),
+      Simulation.Offer.make({ course: "course-ma", offered: false }),
+      Simulation.Sync.make({ device: "c" }),
+      Simulation.Offline.make({ device: "c", offline: true }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Offer.make({ course: "course-bio", offered: false }),
+      Simulation.Offline.make({ device: "c", offline: false }),
+      Simulation.Sync.make({ device: "c" }),
+    ],
+    reaches: ['7 {"_tag":"Sync","device":"c"} idle'],
+  },
+  // b, a tablet, first wrote after the backup, as one that signed in since then, so the restored
+  // server doesn't know its client id.
+  // a's entries, made offline, take the version numbers of b's before b comes back.
+  "after a restore of the server, a tablet's first entries go again": {
+    seed: 1,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-ma"] }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Pin.make({ device: "a", course: "course-ma" }),
+      Simulation.Add.make({ device: "b", course: "course-de" }),
+      Simulation.Pin.make({ device: "b", course: "course-de" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Offline.make({ device: "b", offline: false }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+    reaches: ['16 {"_tag":"Sync","device":"b"} idle'],
+  },
+  // b renamed a's entry after the backup, and again offline. a marked it done offline, which takes
+  // the version number b's second rename names. b must not write over it unseen.
+  "after a restore of the server, a tablet's edit keeps what the phone marked done": {
+    seed: 4,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Toggle.make({ device: "a", pick: 0, done: true }),
+      Simulation.Rename.make({ device: "b", pick: 0 }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.Rename.make({ device: "b", pick: 0 }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Offline.make({ device: "b", offline: false }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+    reaches: ['15 {"_tag":"Sync","device":"b"} idle'],
   },
   // The phone's choice waited when it was backed up, and the old copy sent it and one more. The
   // restored phone sends it again: the server answers it applied, and counts more commands than the
@@ -1341,8 +1489,21 @@ const settings = Config.all({
  */
 const randomTimeout = 1_800_000;
 
-/** What a failed check prints: how to replay it, the shrunk workload's trace and violations. */
-const explain = (result: Arbitrary.CheckResult<Simulation.Workload, never>) =>
+/** What a run did, step by step, and the violations it ended on. */
+const report = (seed: number, { trace, violations }: Simulation.Result) =>
+  [
+    `Seed ${seed}. The steps, and what each did:`,
+    ...trace,
+    ...violations.map(
+      ({ step, invariant, place, detail }) => `step ${step}: ${invariant} at ${place}: ${detail}`,
+    ),
+  ].join("\n");
+
+/**
+ * What a failed check prints: how to replay it, the shrunk workload's run, and the run that failed
+ * first. On PostgreSQL 18 a race may not come back, and then only the first run shows it.
+ */
+const explain = (result: Arbitrary.CheckResult<Simulation.Workload, never>, first: string) =>
   Effect.gen(function* () {
     if (result._tag !== "Falsified") return Arbitrary.formatCheckFailure(result);
     const again = yield* Simulation.run(result.shrunkInput);
@@ -1350,12 +1511,10 @@ const explain = (result: Arbitrary.CheckResult<Simulation.Workload, never>) =>
     return [
       `Falsified after ${result.runs} workloads and ${result.shrinks} shrinks.`,
       `SIMULATION_REPLAY='${result.replay}' runs it again.`,
-      `Seed ${result.shrunkInput.seed}. The steps left, and what each did:`,
-      ...again.trace,
-      ...again.violations.map(
-        (violation) =>
-          `step ${violation.step}: ${violation.invariant} at ${violation.place}: ${violation.detail}`,
-      ),
+      again.violations.length === 0
+        ? "The shrunk workload passed when it ran again."
+        : `Shrunk and run again. ${report(result.shrunkInput.seed, again)}`,
+      `Failed first. ${first}`,
     ].join("\n");
   });
 
@@ -1363,6 +1522,7 @@ const random = Effect.gen(function* () {
   const { runs, seed, replay } = yield* settings;
   // What every workload armed and fired, so a generator that stops reaching faults fails.
   const faults = Simulation.noFaults();
+  let first = Option.none<string>();
 
   const result = yield* Arbitrary.checkEffect<
     Simulation.Workload,
@@ -1371,18 +1531,37 @@ const random = Effect.gen(function* () {
   >(
     Simulation.arbitrary,
     (workload) =>
-      Effect.map(Simulation.run(workload), (result) => {
+      Effect.gen(function* () {
+        const result = yield* Simulation.run(workload);
+
         for (const kind of Simulation.Counted.literals) {
           faults[kind].armed += result.faults[kind].armed;
           faults[kind].fired += result.faults[kind].fired;
         }
 
-        return result.violations.length === 0;
+        if (result.violations.length === 0) return true;
+
+        const failed = report(workload.seed, result);
+
+        // Printed at once, since shrinking may outlast the test's time, and past the test console,
+        // which keeps what it gets.
+        if (Option.isNone(first)) {
+          yield* Effect.provideService(Console.error(failed), Console.Console, globalThis.console);
+        }
+
+        first = Option.orElseSome(first, () => failed);
+
+        return false;
       }),
     { runs, seed, replay: Option.getOrUndefined(replay) },
   );
 
-  expect(yield* explain(result)).toBeUndefined();
+  expect(
+    yield* explain(
+      result,
+      Option.getOrElse(first, () => ""),
+    ),
+  ).toBeUndefined();
 
   if (Option.isSome(replay)) return;
   // A healed device answers again, so every armed drop fires. The others need a push or a second

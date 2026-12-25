@@ -49,7 +49,6 @@ function AccountSignatures({ accountId, id }: { readonly accountId: string; read
   return (
     <HeroScreen
       title="Unterschriften"
-      underline
       status={<OfflineChip offline={offline} />}
       back={AbsencesRoutes.list}
     >
@@ -96,13 +95,17 @@ function Signatures({
   const unsign = useAtomSet(AbsencesState.unsign(accountId), { mode: "promiseExit" });
   const confirm = useConfirm();
 
+  const line = AbsenceBook.line(absence, reading);
+
   const askToRemove = async ({ signer, whose, drawn }: SignerLine) => {
     if (drawn === undefined) return;
 
-    const others =
-      signer._tag === "Parent" && !reading.ofAge && absence.teacherSignatures !== undefined;
+    const teachers =
+      whose === "parent" && !reading.ofAge
+        ? line.signers.filter((each) => each.whose !== "parent" && each.status === "Signed")
+        : [];
 
-    if ((await confirm.ask(removeQuestion(whose, others))) === "proceed") {
+    if ((await confirm.ask(removeQuestion(whose, teachers))) === "proceed") {
       await unsign({ notebook: reading.notebook, id: absence.id, signer, signature: drawn.id });
     }
   };
@@ -110,7 +113,7 @@ function Signatures({
   return (
     <>
       <AbsenceSignatures
-        absence={AbsenceBook.line(absence, reading)}
+        absence={line}
         today={today}
         onSign={(signer) => router.push(AbsencesRoutes.sign(absence.id, signer))}
         onRemove={(signer) => void askToRemove(signer)}
@@ -120,12 +123,21 @@ function Signatures({
   );
 }
 
-/** `others` when removing the parent's signature makes the teachers' stop counting. */
-const removeQuestion = (whose: SignatureText.Whose, others: boolean): Question => ({
+/** `teachers` are those whose signatures stop counting once the parent's is gone. */
+const removeQuestion = (
+  whose: SignatureText.Whose,
+  teachers: ReadonlyArray<SignerLine>,
+): Question => ({
   title: `${SignatureText.of(whose)} entfernen?`,
   paragraphs: [
     "Sie verschwindet auf allen deinen Geräten.",
-    ...(others ? ["Auch die Unterschriften der Lehrkräfte zählen dann nicht mehr."] : []),
+    ...(teachers.length === 0
+      ? []
+      : [
+          teachers.every((each) => each.whose === "classTeacher")
+            ? "Auch die Unterschrift der Klassenlehrkraft zählt dann nicht mehr."
+            : "Auch die Unterschriften der Lehrkräfte zählen dann nicht mehr.",
+        ]),
   ],
   proceed: "Entfernen",
 });

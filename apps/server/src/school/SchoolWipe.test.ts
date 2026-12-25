@@ -299,8 +299,9 @@ describe.skipIf(Postgres18.socket === null)("SchoolWipe on PostgreSQL 18", () =>
             left: {},
             // The import's store forgot every read of the school, and none of the other's.
             reads: { school: 0, control: controlReads },
-            // The checkpoint keeps only its courses, which publish with a fresh offering alone.
-            reset: { revision: 1, kept: ["courses"], pending: "[]", kurswahl: "[]" },
+            // The checkpoint keeps only its courses and which group's lessons each holds. A course
+            // publishes with a fresh offering alone.
+            reset: { revision: 1, kept: ["courses", "filings"], pending: "[]", kurswahl: "[]" },
             daytime: ["Published", { written: 0, removed: 0 }, { written: 0, removed: 0 }],
             fresh: "Published",
             after: { lesson: false, outing: false },

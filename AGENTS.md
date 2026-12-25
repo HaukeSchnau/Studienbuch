@@ -12,11 +12,11 @@ Screens read local SQLite and never wait for the network. A write lands in the l
 
 ### 2. Students' privacy
 
-Most users are minors. Grades, absences, homework, signatures, photos and the display name are end-to-end encrypted: they leave the device as an envelope plus ciphertext, and the server enforces membership, roles, key epochs and signatures without reading them. School data stays readable, because the server imports it. Our privacy claim names what the server still sees: the email address of accounts that use one, course choices, who is in which space, activity times, padded sizes and school data.
+Most users are minors. Grades, absences, homework, signatures, photos and the display name are end-to-end encrypted: they leave the device as an envelope plus ciphertext, and the server enforces membership, roles, key epochs and signatures without reading them. School data stays readable, because the server imports it. Our privacy claim names what the server still sees: the email address of accounts that use one, course choices, who is in which space, activity times, padded sizes, school data, and crash reports that name no account and quote no text.
 
 ### 3. Three platforms
 
-iOS, Android and the web are one Expo app. A feature works on all three, or the PR says why not. The landing page shows the app's screens with demo data. The Übersicht's card and the week are the app's own `AgendaCard` and `WeekGrid` from `packages/domain-ui`; the other screens are still stand-ins in `apps/web/src/domain-ui/app/`.
+iOS, Android and the web are one Expo app. A feature works on all three, or the PR says why not. The landing page shows the app's screens with demo data. The Übersicht's card, the week and the homework rows are the app's own `AgendaCard`, `WeekGrid` and `HomeworkLine` from `packages/domain-ui`; the other screens are still stand-ins in `apps/web/src/domain-ui/app/`.
 
 ### 4. Long-term maintainability
 

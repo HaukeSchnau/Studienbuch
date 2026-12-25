@@ -107,7 +107,8 @@ export const keyRenewal = pgTable(
 /**
  * Each renewal of an account's root key the server took, as its devices keep it (`Keys.Kept`): the
  * rotation as sent and what it ended, with the server's receipt. Served with the own seal for 35
- * days, so a device can send it again after a restore took it back (`KeyStore.resend`).
+ * days, so a device can send it again after a restore took it back (`KeyStore.replay`), and then
+ * deleted by the hourly `retention` job (`KeyStore.forgetKept`).
  */
 export const keyOperation = pgTable(
   "key_operation",
@@ -116,6 +117,7 @@ export const keyOperation = pgTable(
     generation: integer("generation").notNull(),
     /** `Keys.Kept`. */
     kept: jsonb("kept").notNull(),
+    /** When the server took it, or took it again after a restore (`KeyStore.keptDays`). */
     createdAt: createdAt(),
   },
   (table) => [
@@ -126,16 +128,6 @@ export const keyOperation = pgTable(
   ],
 );
 
-/**
- * Each restore epoch the server started on, and when it first did (`prepare`). For 35 days after a
- * start on a restored backup, automatic renewals wait for a fresh sign-in (`KeyStore.renew`).
- */
-export const restoreStart = pgTable("restore_start", {
-  /** `SyncEpoch.current`. */
-  epoch: text("epoch").primaryKey(),
-  startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
-});
-
 /** The accounts a device sent renewals again for since the server started on a restore epoch. */
 export const keyResent = pgTable(
   "key_resent",
@@ -144,6 +136,11 @@ export const keyResent = pgTable(
     epoch: text("epoch").notNull(),
     /** The re-send dropped a Notfallkarte made in the time the restore took back (`Keys.State`). */
     droppedCard: boolean("dropped_card").notNull().default(false),
+    /**
+     * By space id, the newest key epoch the renewals sent again had opened. Renewals stay due until
+     * the space reaches it (`KeyStore.belowResent`), and then `KeyStore.forgetKept` drops it.
+     */
+    awaitedEpochs: jsonb("awaited_epochs").notNull().default({}),
   },
   (table) => [
     primaryKey({ columns: [table.accountId, table.epoch] }),

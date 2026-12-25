@@ -209,15 +209,29 @@ export const oneTablePerId = Effect.fn("Invariants.oneTablePerId")(function* (
   }));
 }, Effect.orDie);
 
-/** Whether a statement of this database waits for a lock on `sync_row`. */
-export const waitingForRows = Effect.gen(function* () {
+/** Whether a statement of this database waits for a lock on `table`. */
+export const waitingFor = Effect.fnUntraced(function* (table: "sync_row" | "command_log") {
   const sql = yield* SqlClient.SqlClient;
 
   const [row] = yield* sql<{ readonly waiting: boolean }>`
     select exists (
       select 1 from pg_locks l join pg_class c on c.oid = l.relation
-      where c.relname = 'sync_row' and not l.granted
+      where c.relname = ${table} and not l.granted
         and l.database = (select oid from pg_database where datname = current_database())
+    ) as waiting
+  `;
+
+  return row?.waiting === true;
+}, Effect.orDie);
+
+/** Whether a transaction of this database waits for another's account or row, not for a table. */
+export const waitingForTransaction = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql<{ readonly waiting: boolean }>`
+    select exists (
+      select 1 from pg_stat_activity where datname = current_database()
+        and wait_event_type = 'Lock' and wait_event <> 'relation'
     ) as waiting
   `;
 

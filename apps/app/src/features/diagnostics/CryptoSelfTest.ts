@@ -1,16 +1,21 @@
+import { useAtomValue } from "@effect/atom-react";
 import { AccountKey, CryptoSuite, SealedRow, SpaceKey, Wrapper } from "@stu/e2ee";
 import { Vectors } from "@stu/e2ee/vectors";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import { useIsFocused } from "expo-router";
+
 import { Logging } from "../../infra/telemetry/Logging.ts";
 
 // On every start, the device computes every vector of packages/e2ee with its own crypto stack
 // (quick-crypto on iOS and Android, the browser's WebCrypto on the web), then times the operations
-// whose cost a student would feel. Node runs the same checks in CryptoSelfTest.test.ts.
+// whose cost a student would feel.
 
 export * as CryptoSelfTest from "./CryptoSelfTest.ts";
 
@@ -30,6 +35,39 @@ const reason = (cause: Cause.Cause<unknown>) => {
   return error instanceof Error ? error.message : String(error);
 };
 
+/**
+ * Gives the device a turn, so a tap or the back button answers while the test runs. It takes a timer:
+ * React Native's `setImmediate`, which Effect's own yields use, runs before the next event.
+ */
+const pause = Effect.sleep("1 millis");
+
+/** How long rows are worked on before a pause. */
+const turn = 50;
+
+/** Runs `step` for each item with pauses in between: the results, and the time without the pauses. */
+const inTurns = Effect.fnUntraced(function* <A, B, E, R>(
+  items: ReadonlyArray<A>,
+  step: (item: A) => Effect.Effect<B, E, R>,
+) {
+  const results: Array<B> = [];
+  let worked = 0;
+  let paused = 0;
+
+  for (const item of items) {
+    const [duration, result] = yield* Effect.timed(step(item));
+
+    results.push(result);
+    worked += Duration.toMillis(duration);
+
+    if (worked - paused >= turn) {
+      paused = worked;
+      yield* pause;
+    }
+  }
+
+  return { results, duration: Duration.millis(worked) };
+});
+
 /** Prepares with `setup`, then times `measured` alone and describes the result. */
 const timing = <S, E>(
   name: string,
@@ -37,13 +75,26 @@ const timing = <S, E>(
   measured: (prepared: S) => Effect.Effect<unknown, E, CryptoSuite.Service>,
   describe: (duration: Duration.Duration) => string,
 ) =>
-  setup.pipe(
-    Effect.flatMap((prepared) => Effect.timed(measured(prepared))),
+  outcomeOf(
+    name,
+    Effect.flatMap(setup, (prepared) =>
+      Effect.map(Effect.timed(measured(prepared)), ([duration]) => duration),
+    ),
+    describe,
+  );
+
+/** What a check that ends in its own time comes to. */
+const outcomeOf = <E>(
+  name: string,
+  timed: Effect.Effect<Duration.Duration, E, CryptoSuite.Service>,
+  describe: (duration: Duration.Duration) => string,
+) =>
+  timed.pipe(
     Effect.provide(CryptoSuite.layer),
     Effect.exit,
     Effect.map((exit): Outcome =>
       Exit.isSuccess(exit)
-        ? { name, status: "passed", detail: describe(exit.value[0]), duration: exit.value[0] }
+        ? { name, status: "passed", detail: describe(exit.value), duration: exit.value }
         : { name, status: "failed", detail: reason(exit.cause), duration: Duration.zero },
     ),
   );
@@ -66,7 +117,7 @@ const randomness = timing(
 const rowCount = 1000;
 const key = Redacted.make(new Uint8Array(32).fill(1));
 
-const sealedRows = Effect.forEach(
+const sealedRows = inTurns(
   Array.from({ length: rowCount }, (_, index) => index),
   (index) => {
     const row = {
@@ -78,18 +129,19 @@ const sealedRows = Effect.forEach(
 
     return Effect.map(SealedRow.seal(row, "konto", 0, key), (sealed) => ({ row, sealed }));
   },
-  { concurrency: 1 },
 );
 
-const openRows = timing(
+const openRows = outcomeOf(
   "1.000 Zeilen öffnen",
-  sealedRows,
-  (prepared) =>
-    Effect.forEach(
-      prepared,
-      ({ row, sealed }) => SealedRow.open(row, sealed.envelope, sealed.ct, key),
-      { concurrency: 1 },
-    ),
+  Effect.gen(function* () {
+    const { results } = yield* sealedRows;
+
+    const opened = yield* inTurns(results, ({ row, sealed }) =>
+      SealedRow.open(row, sealed.envelope, sealed.ct, key),
+    );
+
+    return opened.duration;
+  }),
   (duration) => `${milliseconds.format(Duration.toMillis(duration) / rowCount)} ms je Zeile`,
 );
 
@@ -136,7 +188,7 @@ const recover = timing(
   () => "Anker, Kette, Bestätigung und Schlüssel geprüft",
 );
 
-const vectors = Effect.map(Vectors.run, (outcomes) =>
+const vectors = Effect.map(Vectors.run(pause), (outcomes) =>
   outcomes.map(({ title, status, detail, duration }): Outcome => ({
     name: title,
     status,
@@ -149,10 +201,35 @@ const vectors = Effect.map(Vectors.run, (outcomes) =>
 export const run = Effect.gen(function* () {
   const first = yield* randomness;
   const checked = yield* vectors;
-  const timed = yield* Effect.all([openRows, sealBox, openBox, recover], { concurrency: 1 });
+  const checks = [openRows, sealBox, openBox, recover];
+
+  const timed = yield* Effect.forEach(
+    checks,
+    Effect.tap(() => pause),
+    { concurrency: 1 },
+  );
 
   return [first, ...checked, ...timed];
 });
 
-/** The outcomes of this start's run. Refresh it to check again. */
-export const outcomes = Logging.runtime.atom(run).pipe(Atom.keepAlive);
+/** The outcomes of this start's last whole run. `None` checks again. */
+export const finished = Atom.make(Option.none<ReadonlyArray<Outcome>>()).pipe(Atom.keepAlive);
+
+/** The finished run, or one that runs while something reads it and starts over when that stops. */
+export const outcomes = Logging.runtime.atom((get) =>
+  Option.match(get(finished), {
+    onSome: Effect.succeed,
+    onNone: () => Effect.tap(run, (all) => Effect.sync(() => get.set(finished, Option.some(all)))),
+  }),
+);
+
+const unread = Atom.make((get) =>
+  Option.match(get(finished), {
+    onSome: (all) => AsyncResult.success(all),
+    onNone: () => AsyncResult.initial(),
+  }),
+);
+
+/** The self-test on a screen. It runs only while that screen is in front. */
+export const useOutcomes = (): AsyncResult.AsyncResult<ReadonlyArray<Outcome>> =>
+  useAtomValue(useIsFocused() ? outcomes : unread);

@@ -1,5 +1,5 @@
-import { useAtomMount, useAtomValue } from "@effect/atom-react";
-import { AgendaCard } from "@stu/domain-ui/timetable/AgendaCard";
+import { useAtomValue } from "@effect/atom-react";
+import { DayList } from "@stu/domain-ui/timetable/DayList";
 import { DaySwitch } from "@stu/domain-ui/timetable/DaySwitch";
 import { WeekGrid } from "@stu/domain-ui/timetable/WeekGrid";
 import { Arrive } from "@stu/ui/Arrive";
@@ -11,10 +11,12 @@ import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLargeText } from "@stu/ui/useLargeText";
+import { useRefocus } from "@stu/ui/useRefocus";
 import * as Option from "effect/Option";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
+import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
 import { ArrowKeys } from "../../ui/ArrowKeys.tsx";
@@ -25,10 +27,10 @@ import { TimetableRoutes } from "./TimetableRoutes.ts";
 import { WeekState } from "./WeekState.ts";
 
 /**
- * "Meine Woche", the Flutter app's week: the grid of the shown week under the green hero, with
- * "KW 47" and the school's "A-Woche", and arrows between weeks. At large text sizes a day list with
- * a day switcher takes the grid's place. A lesson opens its sheet over the week. A school without a
- * timetable gets a card saying so.
+ * "Meine Woche": the grid of the shown week under its dates, with "KW 47, A-Woche" and arrows between
+ * weeks, which also turn under the finger. A tapped weekday grows and shows everything. At large text
+ * sizes a day list with a day switcher takes the grid's place. A lesson opens its sheet over the
+ * week. A school without a timetable gets a card saying so.
  */
 export function WeekScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -44,75 +46,131 @@ export function WeekScreen() {
 function AccountWeek({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
   const refresh = DeviceStatus.useRefresh(accountId);
+  const haptic = useHaptics();
   const { color } = Theme.useTheme();
   const { width } = useWindowDimensions();
   const list = useLargeText();
-  // The shown week and the list's day live in the address: `?kw=2026-W48&tag=2026-11-26`.
+  const { ref: arrow, refocus: toArrow } = useRefocus();
+  // The shown week and its chosen day, in the list or grown in the grid, live in the address:
+  // `?kw=2026-W48&tag=2026-11-26`.
   const { kw = "", tag } = useLocalSearchParams<{ kw?: string; tag?: string }>();
-  const screen = useAtomValue(WeekState.screen({ accountId, requested: kw }));
-  // The week it opens on stays read while the student browses, so stepping to another week never
-  // drops the hero, and the focus on its arrows, for a fresh read.
-  useAtomMount(WeekState.screen({ accountId, requested: "" }));
 
-  const show = (week: string | undefined) => router.setParams({ kw: week, tag: undefined });
-  const open = (id: string) => router.push(TimetableRoutes.lesson(id));
+  const page = Option.getOrElse(
+    useAtomValue(WeekState.page({ accountId, requested: kw })),
+    () => 0,
+  );
 
-  // Until the timetable is read, the canvas alone, so the hero's line doesn't change as it appears.
-  if (Option.isNone(screen)) {
+  const weeks = useAtomValue(WeekState.around({ accountId, page }));
+  const current = weeks.get(page);
+  const hours = Option.getOrUndefined(useAtomValue(WeekState.hours(accountId)));
+
+  // Until the timetable is read, the canvas alone, so the header's line doesn't change as it appears.
+  if (current === undefined) {
     return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
   }
 
-  const { week, current, heading, chips, offline, card } = screen.value;
+  const { heading, name, offline, card } = current;
   const wide = width >= Tokens.layout.wideBreakpoint;
+  // It stays while an older week is still read, so the finger can go on.
+  const grid = card._tag !== "NoTimetable" && !list;
+
+  const gridOf = (each: number) => {
+    const shown = weeks.get(each)?.card;
+
+    return shown?._tag === "Week" ? shown.week : undefined;
+  };
+
+  const chosen = gridOf(page)?.days.findIndex((day) => day.id === tag) ?? -1;
+  const grown = chosen === -1 ? undefined : chosen;
+  const show = (day: string | undefined) => router.setParams({ tag: day });
+
+  const listed = list && card._tag === "Week" ? card : undefined;
+  const today = listed?.week.days.findIndex((day) => day.today) ?? -1;
+  const selected = grown ?? Math.max(today, 0);
+  // The day the list shows, whose date is the title.
+  const day = listed?.days[selected];
+
+  // The grown weekday stays grown in the next week. The list starts anew.
+  const turn = (to: number) => {
+    haptic("tick");
+    router.setParams({
+      kw: to === 0 ? undefined : weeks.get(to)?.id,
+      tag: list || grown === undefined ? undefined : gridOf(to)?.days[grown]?.id,
+    });
+  };
+
+  const open = (id: string) => router.push(TimetableRoutes.lesson(id));
 
   return (
     <HeroScreen
-      title="Meine Woche"
-      subtitle={heading}
-      chips={chips}
+      title={day?.date ?? heading}
+      dates
+      fill={grid}
+      subtitle={name}
       maxWidth={Tokens.layout.weekMaxWidth}
       status={<OfflineChip offline={offline} />}
       refresh={refresh}
-      actions={
-        <>
-          <Pill icon="back" iconOnly label="Vorige Woche" onPress={() => show(week.previous)} />
-          {current ? null : <Pill label="Heute" onPress={() => show(undefined)} />}
-          <Pill icon="chevron" iconOnly label="Nächste Woche" onPress={() => show(week.next)} />
-        </>
+      action={{
+        label: "Heute",
+        shown: page !== 0,
+        onPress: () => {
+          turn(0);
+          // "Heute" hides itself, and its focus would fall to the page.
+          toArrow();
+        },
+      }}
+      aside={
+        <View style={styles.arrows}>
+          <Pill
+            ref={arrow}
+            icon="back"
+            iconOnly
+            bare
+            label="Vorige Woche"
+            onPress={() => turn(page - 1)}
+          />
+          <Pill icon="chevron" iconOnly bare label="Nächste Woche" onPress={() => turn(page + 1)} />
+        </View>
       }
     >
-      <ArrowKeys left={() => show(week.previous)} right={() => show(week.next)} />
-      <Arrive delay={110} style={styles.band}>
-        {WeekState.Card.$match(card, {
-          Reading: () => null,
-          NoTimetable: () => <NoTimetable />,
-          Week: (shown) => {
-            if (!list) {
-              return <WeekGrid week={shown.week} wide={wide} stand={shown.stand} onOpen={open} />;
-            }
-
-            const chosen = shown.week.days.findIndex((day) => day.id === tag);
-            const today = shown.week.days.findIndex((day) => day.today);
-            const selected = chosen === -1 ? Math.max(today, 0) : chosen;
-            const day = shown.days[selected];
-
-            return (
+      <ArrowKeys left={() => turn(page - 1)} right={() => turn(page + 1)} />
+      <Arrive delay={110} style={[styles.band, grid ? styles.grow : null]}>
+        {grid ? (
+          <WeekGrid
+            page={page}
+            week={gridOf}
+            onTurn={turn}
+            hours={hours}
+            wide={wide}
+            grown={grown}
+            onGrow={(day) => {
+              haptic("tick");
+              show(day === grown ? undefined : gridOf(page)?.days[day]?.id);
+            }}
+            stand={card._tag === "Week" ? card.stand : undefined}
+            onOpen={open}
+          />
+        ) : (
+          WeekState.Card.$match(card, {
+            Reading: () => null,
+            NoTimetable: () => <NoTimetable />,
+            Week: (shown) => (
               <>
                 <DaySwitch
                   days={shown.week.days}
                   selected={selected}
-                  onSelect={(index) => router.setParams({ tag: shown.week.days[index]?.id })}
+                  onSelect={(index) => show(shown.week.days[index]?.id)}
                 />
-                <AgendaCard
+                <DayList
                   items={day?.items ?? []}
                   notice={day?.notice}
                   stand={shown.stand}
                   onOpen={open}
                 />
               </>
-            );
-          },
-        })}
+            ),
+          })
+        )}
       </Arrive>
     </HeroScreen>
   );
@@ -140,7 +198,10 @@ function NoTimetable() {
 
 const styles = StyleSheet.create({
   blank: { flex: 1 },
+  // Out to the grid's right edge.
+  arrows: { flexDirection: "row", marginRight: Tokens.space.sm - Tokens.layout.margin },
   band: { gap: Tokens.space.md },
+  grow: { flexGrow: 1 },
   empty: {
     alignItems: "center",
     gap: Tokens.space.sm,

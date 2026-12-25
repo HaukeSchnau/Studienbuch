@@ -83,7 +83,6 @@ function AccountCourse({
   return (
     <HeroScreen
       title={Option.match(course, { onNone: () => "Noten", onSome: (each) => each.subject })}
-      underline
       subtitle={Option.getOrUndefined(Option.map(term, (each) => each.name))}
       aside={Option.getOrUndefined(
         Option.map(course, (each) => <SubjectMarker mark={each.mark} size={60} />),

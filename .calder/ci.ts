@@ -205,6 +205,7 @@ const testClockAhead = Task.make("test-clock-ahead", {
     "suite test . --project root",
     "suite test-app apps/app --project node",
     "suite test-server apps/server",
+    "suite test-app-server apps/e2e",
     "suite test-sync packages/sync",
     '[ "${#failed[@]}" -eq 0 ] && exit 0',
     // The run's excerpt is the log's last 40 lines. A suite that failed without a failed test, such
@@ -226,6 +227,7 @@ const tests = [
       "**/*.test.ts",
       "!apps/app/**",
       "!apps/server/**",
+      "!apps/e2e/**",
       "!packages/sync/**",
       "!deploy/**",
       "!tools/oxlint/fixtures/**",
@@ -284,6 +286,17 @@ const tests = [
     dir: "apps/server",
     tests: ["src/**/*.test.ts"],
     inputs: Files.of("apps/server/vite.config.ts", postgresSetup),
+    before: postgres18,
+    vitest: ["vp", "test"],
+  }),
+  // The app's key steps and engine against the server's own code, which neither may import.
+  Vitest.files({
+    name: "test-app-server",
+    shell,
+    setup: install,
+    dir: "apps/e2e",
+    tests: ["src/**/*.test.ts"],
+    inputs: Files.of("apps/e2e/vite.config.ts", postgresSetup),
     before: postgres18,
     vitest: ["vp", "test"],
   }),
@@ -516,9 +529,13 @@ const appFiles = Files.union(
  * the JavaScript over the air (ADR 0041). Any other key, a revert's included, builds and uploads.
  *
  * A `refresh` is also keyed by `appFiles`, so it uploads when the app changed since the last refresh.
- * Should the update path break, testers are a day behind at most. It has steps of its own: a store build
- * takes only its own step's newest result, so under the push's names its key would make the next push
- * build again.
+ * Should the update path break, testers get what they missed with the next one. It has steps of its own:
+ * a store build takes only its own step's newest result, so under the push's names its key would make the
+ * next push build again.
+ *
+ * A busy night may skip the refresh, on purpose: it waits until the run of main's head ends, and the next
+ * push to main cancels it unless it builds already. The next night tries again. Only TestFlight's 90 days
+ * need an upload, and any native change or the manual trigger below makes one.
  */
 const storeBuilds = (ready: Step.Any, options: { readonly refresh?: true } = {}) => {
   const suffix = options.refresh ? "-refresh" : "";
@@ -615,6 +632,15 @@ const stack = {
 };
 
 /**
+ * The stack as previews deploy and as their stages go. A preview runs its pull request's own code, so its
+ * token opens srv-2's grant for previews and nothing of beta's (fleet `hosts/srv-2/services.nix`).
+ */
+const previewStack = { ...stack, secrets: { FLEET_TOKEN_FILE: "preview-placement-token" } };
+
+const artifacts = { CALDER_BUNDLE: bundle, CALDER_BUN: bun };
+const readiness = (outputs: { readonly readiness: string }) => outputs.readiness;
+
+/**
  * Destroys the preview stage of every closed pull request, as `destroy-preview` does on the close.
  * Calder can miss a close (F54), and the stage then holds one of the six preview slots
  * (`Environments.noRoomFor`). Remove it once Calder retries and catches up every closing.
@@ -623,8 +649,8 @@ const reconcilePreviews = Task.make("reconcile-previews", {
   shell,
   setup: deployInstall,
   secrets: {
-    FLEET_TOKEN_FILE: Secret.file(stack.secrets.FLEET_TOKEN_FILE),
-    ALCHEMY_ENV_FILE: Secret.file(stack.env),
+    FLEET_TOKEN_FILE: Secret.file(previewStack.secrets.FLEET_TOKEN_FILE),
+    ALCHEMY_ENV_FILE: Secret.file(previewStack.env),
   },
   // One at a time, with a fence newer than the closed pull request's last deploy.
   lease: "reconcile-previews",
@@ -657,12 +683,10 @@ const reconcilePreviews = Task.make("reconcile-previews", {
 export default Environments.project({
   stack,
   checks,
-  artifacts: { CALDER_BUNDLE: bundle, CALDER_BUN: bun },
-  readiness: (outputs) => outputs.readiness,
-  // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
-  // stack exits with the skip code (`noPreviewCode` in deploy/alchemy.run.ts) when six previews run
-  // or the pull request changes nothing a preview deploys, and the run passes without it (ADR 0033).
-  previews: { url: (_pr, outputs) => outputs.url, after: [serverSmoke], skipCode: 75, then: e2e },
+  artifacts,
+  readiness,
+  // A plan of beta runs the pull request's own code with beta's token, so no pull request gets one.
+  planDeploys: false,
   environments: {
     beta: {
       on: { push: "main" },
@@ -673,6 +697,13 @@ export default Environments.project({
   },
   nightly,
   rules: [
+    // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
+    // stack exits with the skip code (`noPreviewCode` in deploy/alchemy.run.ts) when six previews run
+    // or the pull request changes nothing a preview deploys, and the run passes without it (ADR 0033).
+    ...Environments.preview(
+      { stack: previewStack, artifacts, readiness },
+      { url: (_pr, outputs) => outputs.url, gate: [serverSmoke], skipCode: 75, then: e2e },
+    ),
     On.pullRequest([importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
     On.schedule(nightly, { reuse: "none" }, [simulationSoak, testClockAhead]),
     On.manual({ inputs: { nightly: Schema.Literal("clock-ahead") } }, [testClockAhead]),

@@ -77,6 +77,50 @@ it("a locked notebook shows no homework title, and its refusals return with the 
   assert.deepStrictEqual(unlocked.homework, held.homework);
 });
 
+it("a box shows what was last asked of it until a read holds that change", () => {
+  const [open] = held.homework;
+  assert.isDefined(open);
+
+  const done = { ...open, doneOn: dueOn };
+  const toggle = (doneOn: CivilTime.PlainDate | undefined) => ({ notebook, id: open.id, doneOn });
+
+  /** The day the box shows when a read that holds the device's changes up to `last` says `row`. */
+  const shows = (change: HomeworkState.Asked, row: HomeworkState.Stored, last: number) =>
+    HomeworkState.withAsked([row], new Map([[open.id, change]]), { clientId: "a", last }).map(
+      (each) => each.doneOn,
+    )[0];
+
+  const undo = HomeworkState.Asked.Writing({ toggle: toggle(undefined) });
+
+  const undone = HomeworkState.Asked.Written({
+    toggle: toggle(undefined),
+    change: { clientId: "a", last: 8 },
+  });
+
+  // Change 7 ticked the box and change 8 is "Rückgängig". A read of 7 may land at any time.
+  assert.deepStrictEqual([shows(undo, open, 6), shows(undo, done, 7)], [undefined, undefined]);
+  assert.deepStrictEqual([shows(undone, open, 6), shows(undone, done, 7)], [undefined, undefined]);
+  // From the read that holds 8 on, the row itself counts, such as another device's tick after it.
+  assert.deepStrictEqual([shows(undone, open, 8), shows(undone, done, 8)], [undefined, dueOn]);
+});
+
+it("a list knows of no homework, not even that there is none, before it is read or while locked", () => {
+  const screen = (readable: boolean, reading: Option.Option<HomeworkState.Reading>) =>
+    HomeworkState.known({
+      readable,
+      reading,
+      today: dueOn,
+      locked: !readable,
+      offline: Option.none(),
+      disconnected: false,
+      updateRequired: Option.none(),
+    });
+
+  assert.isUndefined(screen(true, Option.none()));
+  assert.isUndefined(screen(false, Option.some(held)));
+  assert.deepStrictEqual(screen(true, Option.some(held)), held.homework);
+});
+
 /** A store in memory whose writes to the new homework's draft fail, as a full disk would. */
 const fullForCreated = Layer.effect(
   KeyValueStore.KeyValueStore,
@@ -184,6 +228,7 @@ const isNotToggled = Schema.is(HomeworkState.NotToggled);
 
 const homeworkA = "6f9619ff-8b86-4011-b42d-00c04fc964ff";
 const homeworkB = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
+const deletedElsewhere = "0b5c1f5e-52f0-4d3b-9a55-7c1d0f7f3c11";
 
 // A week offline ends with several changes refused at once; each keeps its card.
 it.effect("refusals that arrive together all stay, and cards dismissed together all go", () =>
@@ -222,6 +267,47 @@ it.effect("refusals that arrive together all stay, and cards dismissed together 
     assert.isTrue(Option.isSome(left));
     leave();
   }),
+);
+
+it.effect(
+  "a homework marked done can be undone until the next change, and a refused tick can't",
+  () =>
+    Effect.gen(function* () {
+      const accountId = "undo";
+      const { registry, result } = yield* notebookAccount(accountId);
+      const undoable = HomeworkState.undoable(accountId);
+      const setDone = HomeworkState.setDone(accountId);
+      const save = HomeworkState.save(accountId);
+
+      registry.mount(undoable);
+
+      for (const id of [homeworkA, homeworkB]) {
+        registry.set(save, {
+          draft: id,
+          save: HomeworkState.Save.Create({ notebook, id, valid, touched: {} }),
+        });
+        yield* result(save);
+      }
+
+      const offered = () => Option.getOrUndefined(registry.get(undoable))?.id;
+
+      const toggle = Effect.fnUntraced(function* (id: string, done: boolean) {
+        registry.set(setDone, { notebook, id, doneOn: done ? dueOn : undefined });
+        yield* Effect.exit(result(setDone));
+
+        return offered();
+      });
+
+      assert.deepStrictEqual(
+        [
+          yield* toggle(homeworkA, true),
+          yield* toggle(homeworkB, true),
+          yield* toggle(homeworkB, false),
+          yield* toggle(deletedElsewhere, true),
+        ],
+        [homeworkA, homeworkB, undefined, undefined],
+      );
+    }),
 );
 
 // Sign-out stops the account's engine and deletes its database; a public computer's account lives
@@ -379,6 +465,50 @@ it.effect("a save keeps only what was typed after its press, in the add sheet an
     assert.deepStrictEqual(yield* result(editing), { title: "Gedicht auswendig lernen" });
 
     for (const each of leave) each();
+  }),
+);
+
+// The sheet can be swiped away right after the press. Saved without its draft going, the homework would
+// stand in the next sheet again.
+it.effect("a save whose sheet closes at once still saves, and its draft goes", () =>
+  Effect.gen(function* () {
+    const accountId = "save-closed";
+    const { registry, result } = yield* notebookAccount(accountId);
+    const save = HomeworkState.save(accountId);
+    const adding = HomeworkState.draft({ accountId, key: "new" });
+    const reading = HomeworkState.reading(accountId);
+    const sheet = [registry.mount(save), registry.mount(adding)];
+    const list = registry.mount(reading);
+
+    yield* result(adding);
+
+    const touched = { courseId: "c-1", title: "Gedicht lernen", dueOn };
+    registry.set(adding, touched);
+    registry.set(save, {
+      draft: "new",
+      save: HomeworkState.Save.Create({ notebook, id: homeworkA, valid, touched }),
+    });
+    registry.set(save, Atom.Reset);
+
+    for (const leave of sheet) leave();
+
+    const saved = yield* AtomRegistry.toStreamResult(registry, reading).pipe(
+      Stream.filter(Option.exists(({ homework }) => homework.length > 0)),
+      Stream.runHead,
+    );
+
+    assert.isTrue(Option.isSome(saved));
+
+    const again = registry.mount(adding);
+
+    const emptied = yield* AtomRegistry.toStreamResult(registry, adding).pipe(
+      Stream.filter((draft) => Object.keys(draft).length === 0),
+      Stream.runHead,
+    );
+
+    assert.isTrue(Option.isSome(emptied));
+    again();
+    list();
   }),
 );
 

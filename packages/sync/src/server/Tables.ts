@@ -37,11 +37,27 @@ const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({
 const counter = (name: string) => bigint(name, { mode: "number" });
 
 /**
- * One row with a random id that `SyncEpoch.initialize` writes when `prepare` meets an empty
- * database. A backup restore rewrites it, so devices notice the rewind (ADR 0021).
+ * One row with a random id, which only `SyncEpoch.start` writes: a new one after each restore, so
+ * devices notice the rewind (ADR 0021). A migration that writes the row looks like a restore.
  */
 export const syncEpoch = pgTable("sync_epoch", {
   id: uuid("id").primaryKey(),
+});
+
+/**
+ * Each restore epoch the server started on, and when it first did (`SyncEpoch.start`). For 35 days
+ * after a start on a restored backup, automatic key renewals wait for a fresh sign-in.
+ */
+export const restoreStart = pgTable("restore_start", {
+  /** `SyncEpoch.current`. */
+  epoch: text("epoch").primaryKey(),
+  startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  /** The mark of `sync_epoch` at that start. Null after a start by a release before the mark. */
+  mark: text("mark"),
+  /** After a restore, the last heartbeat in the backup: its data goes until then. */
+  dataUntil: timestamp("data_until", { withTimezone: true, mode: "date" }),
+  /** Null while the server stays closed after a restore (`SyncEpoch.open`). */
+  openedAt: timestamp("opened_at", { withTimezone: true, mode: "date" }),
 });
 
 /** A unit of sync: a set of rows that the same accounts read. */
@@ -276,6 +292,7 @@ export const blob = pgTable(
 /** Every table, in an order that creates referenced tables first. */
 export const all = {
   syncEpoch,
+  restoreStart,
   space,
   spaceMember,
   syncClient,

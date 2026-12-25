@@ -2,20 +2,18 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { Platform } from "react-native";
 
-// How the tabs' stacks present their screens, so every tab draws a page over the hero and a sheet
-// the same way.
+// How the tabs' stacks present their screens, so every tab draws a page and a sheet the same way.
 
 export * as StackOptions from "./StackOptions.ts";
 
 /**
- * A page whose hero carries its title. On iOS the header adds only the way back over it; the web
- * and Android draw "Zurück" in the hero (HeroScreen's `back`).
+ * A page that draws its title itself. On iOS the header adds only the way back over it; the web and
+ * Android draw "Zurück" above the title (HeroScreen's `back`).
  */
 export const overHero = {
   headerShown: Platform.OS === "ios",
   headerTransparent: true,
   headerTitle: "",
-  headerTintColor: "#FFFFFF",
 } as const;
 
 /**

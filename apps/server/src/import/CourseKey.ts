@@ -1,7 +1,7 @@
 /**
  * Which course an entry of a class view is a lesson of: its subject and the classes it lists with
- * the view's own, so a Kopplung is one course in every view. Groups of one subject and classes that
- * meet at once under different teachers are parallel groups, a course each.
+ * the view's own, so a Kopplung is one course in every view. `CourseFiling` decides when the groups
+ * of one subject and classes under different teachers are a course each.
  */
 import type { TimetableEntry } from "@schnau/webuntis-api/schemas";
 import type { Lesson } from "@stu/core";
@@ -40,7 +40,7 @@ export const familyOf = (
 export const group = (familyKey: string, teachers: Iterable<string>) =>
   `${familyKey}/${sorted(teachers).join("+")}`;
 
-/** An entry as parallel groups show in it. */
+/** An entry as its teachers' group meets in it. */
 export interface Meeting {
   readonly family: string;
   readonly date: string;
@@ -51,32 +51,18 @@ export interface Meeting {
   readonly status: Lesson.Status;
 }
 
-/** Which groups of the families `meetings` show are courses of their own, for {@link resolver}. */
-export interface Grouping {
-  /** Families two of whose groups meet at once as planned, each group a course. */
-  readonly parallels: ReadonlySet<string>;
-  /** Groups that meet once, in a cancelled lesson's slot, each a course for that day only. */
-  readonly once: ReadonlySet<string>;
-}
-
 /** The key of a group's course for one day only. */
-const onceKey = (ofGroup: string, date: string) => `${ofGroup}@${date}`;
+export const onceKey = (ofGroup: string, date: string) => `${ofGroup}@${date}`;
 
 /**
- * Two rows of a family at the same start on the same day, under different teachers, are parallel
- * groups when both take place as planned. A group planned only once in the window, beside a
- * cancelled lesson of a group planned elsewhere too, is a course of its own for that day: in corpus
- * v1 such pairs never shared students. Substitutes', added and teacherless rows make neither.
+ * The groups that meet once in the window, beside a cancelled lesson of a group planned elsewhere
+ * too: each is a course of its own for that day, by {@link onceKey}. In corpus v1 such pairs never
+ * shared students. Substitutes', added and teacherless rows make none.
  */
-export const grouping = (meetings: Iterable<Meeting>): Grouping => {
+export const once = (meetings: Iterable<Meeting>): ReadonlySet<string> => {
   const slots = new Map<
     string,
-    {
-      family: string;
-      date: string;
-      regular: Map<string, string>;
-      cancelled: Map<string, string>;
-    }
+    { date: string; regular: Map<string, string>; cancelled: Map<string, string> }
   >();
 
   // How many slots each group is planned in, held or cancelled.
@@ -92,7 +78,6 @@ export const grouping = (meetings: Iterable<Meeting>): Grouping => {
     const ofGroup = group(meeting.family, meeting.teachers);
 
     const known = slots.get(slot) ?? {
-      family: meeting.family,
       date: meeting.date,
       regular: new Map<string, string>(),
       cancelled: new Map<string, string>(),
@@ -108,43 +93,22 @@ export const grouping = (meetings: Iterable<Meeting>): Grouping => {
 
   const recurring = (ofGroup: string) => (plannedIn.get(ofGroup) ?? 0) > 1;
 
-  return {
-    parallels: new Set(
-      [...slots.values()].flatMap((slot) => (slot.regular.size > 1 ? [slot.family] : [])),
-    ),
-    once: new Set(
-      [...slots.values()].flatMap(({ date, regular, cancelled }) =>
-        [...regular].flatMap(([teachers, ofGroup]) =>
-          !recurring(ofGroup) &&
-          !cancelled.has(teachers) &&
-          [...cancelled].some(([other, theirs]) => other !== teachers && recurring(theirs))
-            ? [onceKey(ofGroup, date)]
-            : [],
-        ),
+  return new Set(
+    [...slots.values()].flatMap(({ date, regular, cancelled }) =>
+      [...regular].flatMap(([teachers, ofGroup]) =>
+        !recurring(ofGroup) &&
+        !cancelled.has(teachers) &&
+        [...cancelled].some(([other, theirs]) => other !== teachers && recurring(theirs))
+          ? [onceKey(ofGroup, date)]
+          : [],
       ),
     ),
-  };
+  );
 };
 
-/**
- * The key of the course of a family's entry under its planned teachers, on `date` if it has one. A
- * group of a family in `parallels` is a course of its own, and one in `once` a course of that day,
- * and each stays one in a run whose reads show no such meeting, once `known` says a run made it.
- */
-export const resolver =
-  ({ parallels, once }: Grouping, known: (key: string) => boolean) =>
-  (familyKey: string, teachers: Iterable<string>, date?: string) => {
-    const ofGroup = group(familyKey, teachers);
-    const ofDay = date === undefined ? undefined : onceKey(ofGroup, date);
-
-    if (parallels.has(familyKey) || known(ofGroup)) return ofGroup;
-
-    return ofDay !== undefined && (once.has(ofDay) || known(ofDay)) ? ofDay : familyKey;
-  };
-
 /** A lesson of a course with a subject, as an outing looks for its own course among them. */
-export interface Taught {
-  readonly key: string;
+export interface Taught<Key extends string> {
+  readonly key: Key;
   readonly date: string;
   /** The planned teachers' short names. */
   readonly teachers: ReadonlyArray<string>;
@@ -157,11 +121,11 @@ export interface Taught {
  * its classes, or else the one of those that meets on its day. None when that leaves several, as
  * for a teacher with two courses in a grade who meets both that day.
  */
-export const outingCourse = (
-  outing: Omit<Taught, "key">,
-  taught: Iterable<Taught>,
-): Option.Option<string> => {
-  const days = new Map<string, Set<string>>();
+export const outingCourse = <Key extends string>(
+  outing: Omit<Taught<Key>, "key">,
+  taught: Iterable<Taught<Key>>,
+): Option.Option<Key> => {
+  const days = new Map<Key, Set<string>>();
 
   for (const lesson of taught) {
     if (
@@ -172,7 +136,7 @@ export const outingCourse = (
     }
   }
 
-  const only = (keys: ReadonlyArray<string>) =>
+  const only = (keys: ReadonlyArray<Key>) =>
     keys.length === 1 ? Option.fromUndefinedOr(keys[0]) : Option.none();
 
   const keys = [...days.keys()];

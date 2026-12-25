@@ -1,4 +1,3 @@
-import { Keys } from "@stu/api/Keys";
 import { Studienbuch } from "@stu/core";
 import { CryptoSuite } from "@stu/e2ee";
 import { type Outbox, Ports, SyncClient, WebSocketTransport } from "@stu/sync/client";
@@ -9,7 +8,6 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Reactivity from "effect/reactivity/Reactivity";
-import * as RpcClient from "effect/rpc/RpcClient";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -18,11 +16,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
 import { ApiProtocol } from "../api/ApiProtocol.ts";
-import { Deadline } from "../api/Deadline.ts";
 import { AuthApi } from "../auth/AuthApi.ts";
 import { SessionStore } from "../auth/SessionStore.ts";
 import type { Keychain } from "../keychain/Keychain.ts";
 import { Forgetting } from "./Forgetting.ts";
+import { KeptRenewals } from "./KeptRenewals.ts";
 import { Layers } from "./Layers.ts";
 
 // The sync engine of the account signed in on a device, on that account's database, secrets and
@@ -58,20 +56,12 @@ export const layer = (
  */
 const engine = (publicComputer: boolean) =>
   Layer.unwrap(
-    Effect.gen(function* () {
-      const keys = yield* RpcClient.make(Keys.Rpcs);
-
-      const ownSeal = keys["Keys.ownSeal"]().pipe(
-        Deadline.within(() => "late" as const),
-        Effect.map(Option.fromNullishOr),
-        Effect.orElseSucceed(() => Option.none<Keys.OwnSeal>()),
-      );
-
-      return SyncClient.layer(Studienbuch.schema, {
+    Effect.map(KeptRenewals.ownSeal, (ownSeal) =>
+      SyncClient.layer(Studienbuch.schema, {
         ownSeal,
         downloads: publicComputer ? "opened" : "all",
-      });
-    }),
+      }),
+    ),
   ).pipe(
     Layer.provide(
       Layer.unwrap(
@@ -95,7 +85,9 @@ export class EngineScope extends Context.Service<EngineScope, Scope.Scope>()(
 
 /**
  * Runs `effect` in the engine's scope and waits for it. A screen that unmounts meanwhile stops
- * waiting but not the effect, and sign-out, which closes the engine, still ends it.
+ * waiting but not the effect, and sign-out, which closes the engine, still ends it. Every write a
+ * screen starts goes through here, or a sheet closed with its press loses it. The atom's context is
+ * gone by then too, so such a write sets other atoms through the registry.
  */
 export const inEngineScope = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.flatMap(EngineScope, (scope) => Effect.flatMap(Effect.forkIn(effect, scope), Fiber.join));
