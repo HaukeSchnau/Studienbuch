@@ -85,10 +85,12 @@ type KeyStep<A = void> = (
   account: string,
 ) => Effect.Effect<A, SqlError.SqlError, SqlClient.SqlClient>;
 
-/** A key step that also hears the SHA-256 of each ended session's token. */
+/** A key step that also hears the SHA-256 of each ended session's token, and whose step it was. */
 type EndedStep = (
   account: string,
   ended?: ReadonlyArray<string>,
+  dropEndedLinks?: boolean,
+  by?: string | null,
 ) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
 
 /**
@@ -165,9 +167,14 @@ export interface Callbacks {
   readonly signingOut: (headers: Headers | undefined, replacedBy: string) => Promise<void>;
   /**
    * `request` set a new password, which ended the account's other sessions (`KeySteps.removed`), and
-   * a change of its address that waits for its code.
+   * a change of its address that waits for its code. `session` is the one the change began, which a
+   * reset doesn't.
    */
-  readonly passwordChanged: (account: string, request: Request | undefined) => Promise<void>;
+  readonly passwordChanged: (
+    account: string,
+    request: Request | undefined,
+    session: string | null,
+  ) => Promise<void>;
   /** Whether the request's session belongs to a demo account. */
   readonly isDemo: (headers: Headers | undefined) => Promise<boolean>;
   readonly isDemoAddress: (email: string) => Promise<boolean>;
@@ -322,7 +329,7 @@ export const options = (settings: Settings, callbacks: Callbacks) => {
       // A forgotten password may be a stolen one, so the reset ends every session of the account.
       // A thief's passkey stays; the reset mail lists the account's passkeys instead.
       revokeSessionsOnPasswordReset: true,
-      onPasswordReset: ({ user }, request) => callbacks.passwordChanged(user.id, request),
+      onPasswordReset: ({ user }, request) => callbacks.passwordChanged(user.id, request, null),
       password: settings.password,
       onExistingUserSignUp: ({ user }) => callbacks.signedUpAgain(user.email, user.emailVerified),
     },
@@ -468,7 +475,7 @@ export const options = (settings: Settings, callbacks: Callbacks) => {
 
           return changed === null
             ? Promise.resolve()
-            : callbacks.passwordChanged(changed.user.id, context.request);
+            : callbacks.passwordChanged(changed.user.id, context.request, changed.session.id);
         }
 
         const reservation = context.headers?.get(Access.reservationHeader) ?? null;
@@ -1241,6 +1248,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
   const passwordChanged = Effect.fn("Auth.passwordChanged")(function* (
     account: string,
     request: Request | undefined,
+    session: string | null,
   ) {
     const tokens = request === undefined ? [] : (endedBy.get(request) ?? []);
 
@@ -1250,7 +1258,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
       { concurrency: 1 },
     ).pipe(Effect.orDie);
 
-    yield* keys.removed(account, hashes);
+    yield* keys.removed(account, hashes, false, session);
 
     const [user] = yield* sql<{ readonly email: string }>`
       select email from auth_user where id = ${account}
@@ -1377,7 +1385,8 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
                   ),
               ),
         ),
-      passwordChanged: (account, request) => run(passwordChanged(account, request)),
+      passwordChanged: (account, request, session) =>
+        run(passwordChanged(account, request, session)),
       isDemo: demoSession,
       isDemoAddress: (email) => run(DemoAccounts.isDemoAddress(email).pipe(Effect.orDie)),
       withoutAddress: { run, session: sessionOf },

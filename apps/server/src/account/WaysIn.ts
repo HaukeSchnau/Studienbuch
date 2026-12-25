@@ -324,6 +324,8 @@ export const remove = Effect.fn("WaysIn.remove")(function* (
       yield* KeyStore.removed(
         account,
         live.map((each) => each.hash),
+        false,
+        session,
       );
 
       if (Option.isNone(removal.rotation)) return { ended, kept: Option.none<Keys.Kept>() };

@@ -19,15 +19,15 @@ const outputs = {
   planted: Redacted.make(new Uint8Array(32).fill(9)),
 };
 
-/** A device of `account` that signed in `minutes` ago, online. */
+/** The `count`th device of `account`, which signs in now, online. */
 const signedIn = Effect.fnUntraced(function* (
   account: string,
-  minutes: number,
+  count: number,
   options: AppServerTesting.Options = {},
 ) {
   const device = yield* AppServerTesting.device(
     account,
-    yield* KeyStoreTesting.signedIn(account, minutes),
+    yield* KeyStoreTesting.signsIn(account, `${count}`),
     options,
   );
 
@@ -45,10 +45,10 @@ const unlock = (account: string, output: keyof typeof outputs = "own") =>
 /** What the passkey does on another new device, and the homework it shows there. */
 const onANewDevice = Effect.fnUntraced(function* (
   account: string,
-  minutes: number,
+  count: number,
   output: keyof typeof outputs = "own",
 ) {
-  const device = yield* signedIn(account, minutes);
+  const device = yield* signedIn(account, count);
   const said = yield* device.run(unlock(account, output));
 
   if (said === "opened") yield* device.settled;

@@ -678,18 +678,21 @@ export const removed = Effect.fn("KeyStore.removed")(function* (
   ended: ReadonlyArray<string> = [],
   /** Whether the renewal drops the passkey links of sessions that ended, until it's done. */
   dropEndedLinks = false,
+  /** The session whose step this is, which may add its device before the renewal (`admit`). */
+  by: string | null = null,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
   if (yield* DemoAccounts.isDemo(account)) return;
 
   yield* sql`
-    insert into key_renewal (account_id, ended_sessions, drop_ended_links)
-    select ${account}, ${ended}::text[], ${dropEndedLinks}
+    insert into key_renewal (account_id, ended_sessions, drop_ended_links, due_by)
+    select ${account}, ${ended}::text[], ${dropEndedLinks}, ${by}
     where exists (select 1 from account_key where account_id = ${account})
     on conflict (account_id) do update
       set ended_sessions = key_renewal.ended_sessions || excluded.ended_sessions,
-        drop_ended_links = key_renewal.drop_ended_links or excluded.drop_ended_links
+        drop_ended_links = key_renewal.drop_ended_links or excluded.drop_ended_links,
+        due_at = excluded.due_at, due_by = excluded.due_by
   `;
 });
 
@@ -805,9 +808,28 @@ export const holdCaller = Effect.fn("KeyStore.holdCaller")(function* (
 });
 
 /**
- * Holds the caller (`holdCaller`) for a new wrapper. A passkey or card also needs a fresh sign-in
- * (`FreshSignIn.isFresh`), so a thief with an unlocked phone can't quietly add one, and no renewal
- * due, so a thief who holds the old root key can't add one the renewal seals to.
+ * Whether the session signed in after the newest reason for the account's renewal due, or its own
+ * step was that reason, such as a new password, whose session is a moment older than the renewal.
+ */
+const signedInSinceDue = Effect.fn("KeyStore.signedInSinceDue")(function* (
+  account: string,
+  session: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [before] = yield* sql`
+    select 1 from key_renewal r join auth_session s on s.id = ${session}
+    where r.account_id = ${account} and s."createdAt" <= r.due_at
+      and s.id is distinct from r.due_by
+  `;
+
+  return before === undefined;
+});
+
+/**
+ * Holds the caller (`holdCaller`) for a new wrapper, which the next renewal may seal to. A passkey or
+ * card needs a fresh sign-in, and no renewal due. While one is due, a device's own needs one from
+ * after that (`signedInSinceDue`). An older session sends it again after the renewal.
  */
 const admit = Effect.fn("KeyStore.admit")(function* (
   account: string,
@@ -819,7 +841,9 @@ const admit = Effect.fn("KeyStore.admit")(function* (
 
   const { statement } = wrapper;
 
-  if (statement.kind === Wrapper.kindByte.device) return;
+  if (statement.kind === Wrapper.kindByte.device) {
+    return (yield* signedInSinceDue(account, session)) ? undefined : yield* Keys.Stale.make();
+  }
 
   // Before the sign-in's age, or a device that was offline longer would never hear of it.
   if (statement.kind === Wrapper.kindByte.code && (yield* isRetired(account, statement))) {
@@ -924,6 +948,8 @@ const makeTheCard = Effect.fn("KeyStore.makeTheCard")(function* (
     yield* removed(
       account,
       ended.map((each) => each.hash),
+      false,
+      session,
     );
   }
 

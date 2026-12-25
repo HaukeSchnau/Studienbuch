@@ -525,8 +525,9 @@ const older = Effect.fn("NotebookKeys.older")(function* (
 
 /**
  * Sends this device's wrapper at `keys` unless the server lists one for its seed under this
- * session, the only one whose seal reaches it (`Keys.ownSeal`). One under a session the device no
- * longer uses, as after "Kurz bestätigen" whose sign-out failed, stays until that session ends.
+ * session, the only one whose seal reaches it (`Keys.ownSeal`), and answers whether it holds one
+ * now. One under a session the device no longer uses, as after "Kurz bestätigen" whose sign-out
+ * failed, stays until that session ends.
  */
 const ownWrapper = Effect.fn("NotebookKeys.ownWrapper")(function* (
   keys: AccountKey.Keys,
@@ -539,17 +540,21 @@ const ownWrapper = Effect.fn("NotebookKeys.ownWrapper")(function* (
     ({ statement, own }) => own && sameBytes(statement.publicKey, mine.publicKey),
   );
 
-  if (listed) return;
+  if (listed) return true;
 
-  yield* (yield* KeyServer.Service)
+  return yield* (yield* KeyServer.Service)
     .addWrapper(yield* wrap("device", seed, keys), Option.none())
     .pipe(
+      Effect.as(true),
       Effect.catchTags({
         ...fromServer,
         // This session added its device's wrapper already, under another seed, or a server from
         // before `own` marks none.
-        "Keys.Invalid": () => Effect.logWarning("The server took no device wrapper"),
-        "Keys.Stale": () => Effect.logWarning("The account renewed its key"),
+        "Keys.Invalid": () =>
+          Effect.as(Effect.logWarning("The server took no device wrapper"), false),
+        // The account renewed its key, or a renewal is due that this session is older than.
+        "Keys.Stale": () =>
+          Effect.as(Effect.logWarning("The server takes no device wrapper yet"), false),
         "Keys.NotFresh": Effect.die,
       }),
     );
@@ -701,15 +706,20 @@ const resend = Effect.fn("NotebookKeys.resend")(function* (state: Keys.State) {
 const renewalsAtOnce = 10;
 
 /**
- * Renews until none is due. After a restore, one renewal can leave the next one due: each brings a
- * notebook one key epoch closer to the newest one its devices hold.
+ * Renews until none is due, and answers the newest keys. After a restore, one renewal can leave the
+ * next one due: each brings a notebook one key epoch closer to the newest one its devices hold.
  */
 const renewUntilDone = Effect.fn("NotebookKeys.renewUntilDone")(function* (keys: AccountKey.Keys) {
-  let held = Option.some(keys);
+  let newest = keys;
 
-  for (let made = 0; made < renewalsAtOnce && Option.isSome(held); made += 1) {
-    held = yield* renew(held.value);
+  for (let made = 0; made < renewalsAtOnce; made += 1) {
+    const next = yield* renew(newest);
+
+    if (Option.isNone(next)) break;
+    newest = next.value;
   }
+
+  return newest;
 });
 
 /**
@@ -843,11 +853,14 @@ export const reconcile = guarded(
 
     if (!kept) return "mismatch" satisfies Reconciled;
 
-    if (Option.isSome(seed)) yield* ownWrapper(keys.value, seed.value, state);
+    const held = Option.isNone(seed) || (yield* ownWrapper(keys.value, seed.value, state));
 
     const stands =
       state.renewal && !(yield* demoSignIn)
         ? yield* renewUntilDone(keys.value).pipe(
+            Effect.tap((newest) =>
+              held || Option.isNone(seed) ? Effect.void : ownWrapper(newest, seed.value, state),
+            ),
             Effect.as("current" as const),
             Effect.catchTags({
               // Without an answer the device stands as it did before, and tries again (`untilAnswered`).

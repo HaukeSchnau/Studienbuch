@@ -269,23 +269,31 @@ export const signedIn = (account: string, minutes: number) =>
     );
   });
 
-/** `KeyStore.fetchSeals` for a new device, which signs in for it and out again. */
-export const fetchSeals = Effect.fn("KeyStoreTesting.fetchSeals")(function* (
-  account: string,
-  method: Keys.Method,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const id = `${account}-fetching`;
+/** A session of the account that signs in now, on the device `name`. */
+export const signsIn = (account: string, name: string) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) => {
+    const id = `${account}-${name}`;
 
-  return yield* Effect.acquireUseRelease(
-    sql`
-      insert into auth_session (id, "expiresAt", token, "userId")
-      values (${id}, now() + interval '90 days', ${id}, ${account})
-    `,
-    () => KeyStore.fetchSeals(account, id, method),
-    () => Effect.orDie(sql`delete from auth_session where id = ${id}`),
+    return Effect.as(
+      sql`
+        insert into auth_session (id, "expiresAt", token, "userId")
+        values (${id}, now() + interval '90 days', ${id}, ${account})
+      `,
+      id,
+    );
+  });
+
+/** `KeyStore.fetchSeals` for a new device, which signs in for it and out again. */
+export const fetchSeals = (account: string, method: Keys.Method) =>
+  Effect.acquireUseRelease(
+    signsIn(account, "fetching"),
+    (session) => KeyStore.fetchSeals(account, session, method),
+    (session) =>
+      Effect.flatMap(
+        SqlClient.SqlClient,
+        (sql) => sql`delete from auth_session where id = ${session}`,
+      ).pipe(Effect.orDie),
   );
-});
 
 /** The ids of the account's sessions. */
 export const sessions = (account: string) =>

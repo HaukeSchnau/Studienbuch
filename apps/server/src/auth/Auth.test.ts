@@ -1567,6 +1567,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
       it.effect("ends every other device's session when the password changes", () =>
         Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
           const resolver = yield* Ports.SessionResolver;
           const first = yield* signUp("lena.password@example.org");
 
@@ -1590,6 +1591,17 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           // Whoever held the old password may hold the notebook's key on a device it ended.
           assert.isTrue(yield* KeyStore.renewalDue(account));
           assert.deepStrictEqual(yield* endedByRenewal(account), before);
+
+          // The session the change began may add its device, though it is older than the renewal due.
+          const [due] = yield* sql<{ readonly by: string | null }>`
+            select due_by as by from key_renewal where account_id = ${account}
+          `;
+
+          const now = yield* resolver.resolve(bearer(changed.token ?? ""));
+          assert.deepStrictEqual(
+            Option.fromNullishOr(due?.by),
+            Option.map(now, (found) => found.sessionId),
+          );
           // A change of address asked for before it ended with it.
           assert.strictEqual((yield* confirmAddress(changed.token ?? "", newEmail)).status, 400);
           assert.includeMembers(

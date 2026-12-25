@@ -102,6 +102,10 @@ export const keyRenewal = pgTable(
      * console's end of the account's sessions asks (`Containment.endSessions`, ADR 0047).
      */
     dropEndedLinks: boolean("drop_ended_links").notNull().default(false),
+    /** When the newest reason to renew came. A session from before it adds nothing (`KeyStore.admit`). */
+    dueAt: timestamp("due_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    /** The session whose step was that reason, which may still add its device. None for the console. */
+    dueBy: text("due_by"),
   },
   (table) => [
     foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(

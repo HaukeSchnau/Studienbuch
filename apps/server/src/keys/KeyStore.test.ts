@@ -301,7 +301,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
             // B signed out device 1 of an account without an address; it signs in again, as with
             // its passkey, and still holds A.
-            const again = yield* signedIn(account, 3);
+            const again = yield* KeyStoreTesting.signsIn(account, "again");
 
             const replayed = yield* Effect.flip(
               KeyStore.addWrapper(account, again, yield* card("a", fill + 1, renewed.next), loginA),
@@ -360,7 +360,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
     // ADR 0043: a thief who holds the old root key can't add a way in the renewal seals to.
     it.effect(
-      "takes a passkey or Notfallkarte only from a sign-in in the last ten minutes and while no renewal is due, a device wrapper from any",
+      "takes a passkey or Notfallkarte only from a sign-in in the last ten minutes and while no renewal is due, a device wrapper from any sign-in, and while one is due from a later one",
       () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -410,12 +410,33 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
                 ),
               ),
             ),
+            earlierDevice: reason(
+              yield* Effect.flip(
+                KeyStore.addWrapper(
+                  "mia",
+                  phone,
+                  yield* device("mia-phone", 54, mia.keys),
+                  Option.none(),
+                ),
+              ),
+            ),
           };
+
+          // The session whose own step it was adds its device, as after changing the password.
+          const step = yield* signedIn("mia", 3);
+          yield* KeyStore.removed("mia", [], false, step);
+          yield* KeyStore.addWrapper(
+            "mia",
+            step,
+            yield* device("mia-step", 56, mia.keys),
+            Option.none(),
+          );
+          const later = yield* KeyStoreTesting.signsIn("mia", "later");
 
           yield* KeyStore.addWrapper(
             "mia",
-            phone,
-            yield* device("mia-phone", 54, mia.keys),
+            later,
+            yield* device("mia-new-phone", 55, mia.keys),
             Option.none(),
           );
 
@@ -427,8 +448,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             ),
           }).toEqual({
             refused: "Keys.NotFresh",
-            due: { passkey: "Keys.Stale", newCard: "Keys.Stale" },
-            wrappers: ["mia-device", "mia-laptop", "mia-card", "mia-phone"],
+            due: { passkey: "Keys.Stale", newCard: "Keys.Stale", earlierDevice: "Keys.Stale" },
+            wrappers: ["mia-device", "mia-laptop", "mia-card", "mia-step", "mia-new-phone"],
           });
         }),
     );
@@ -1521,7 +1542,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               };
 
               // The phone signs in again, sends its key again from its new session, and renews.
-              const again = yield* signedIn(account, 3);
+              const again = yield* KeyStoreTesting.signsIn(account, "again");
               const phoneAgain = yield* device(`${account}-phone-again`, fill + 4, first.keys);
               yield* KeyStore.addWrapper(account, again, phoneAgain, Option.none());
               const { wrappers } = yield* KeyStore.state(account, Option.some(again));
