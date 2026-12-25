@@ -848,9 +848,10 @@
   }
 }
 
-/* The page's blue ring would vanish on homework's blue. */
+/* The page's blue ring would vanish on homework's blue, and outside the box the next row covers it. */
 .feature-offline-preview :focus-visible {
   outline-color: #ffffff;
+  outline-offset: -3px;
 }
 
 /* The sync status line on homework's blue, which only white reads on. */
