@@ -1,5 +1,4 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
-import { Theme } from "@stu/ui/Theme";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -13,7 +12,6 @@ import { LockScreen } from "./LockScreen.tsx";
  * mount under the lock screen, which opens on them. The mark lifts the native cover after a return.
  */
 export function AppLockGate({ children }: { readonly children: ReactNode }) {
-  const { color } = Theme.useTheme();
   const view = useAtomValue(AppLockState.view);
   const returns = useAtomValue(AppLockState.returns);
   const lockings = useAtomValue(AppLockState.lockings);
@@ -22,11 +20,7 @@ export function AppLockGate({ children }: { readonly children: ReactNode }) {
 
   return (
     <>
-      {view === "loading" ? (
-        <View style={[styles.blank, { backgroundColor: color.canvas }]} />
-      ) : view === "locked" ? null : (
-        children
-      )}
+      {view === "loading" ? <View style={styles.blank} /> : view === "locked" ? null : children}
       {view === "locked" || view === "opening" ? (
         <LockScreen key={lockings} confirmed={view === "opening"} />
       ) : null}
@@ -35,4 +29,7 @@ export function AppLockGate({ children }: { readonly children: ReactNode }) {
   );
 }
 
-const styles = StyleSheet.create({ blank: { flex: 1 } });
+const styles = StyleSheet.create({
+  // The splash screen's colour in app.config.ts, in light and dark, so the start shows no step here.
+  blank: { flex: 1, backgroundColor: "#6DB868" },
+});
