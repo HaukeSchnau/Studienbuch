@@ -579,6 +579,7 @@ describe("NotebookKeys", () => {
           endsAtSaved: false,
           unsaved: true,
           replacing: false,
+          signsIn: false,
           replaced: false,
         };
 
@@ -2244,6 +2245,58 @@ describe("NotebookKeys", () => {
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
+  // Its PDF says that it signs in, so "Notfallkarte erstellen" makes another one, which doesn't.
+  it.effect("a card that was to sign in never comes back as one that only opens", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeServer;
+      const phone = yield* device(server);
+      yield* phone.run(NotebookKeys.status);
+      yield* phone.run(Effect.tap(NotebookKeys.firstCard, () => NotebookKeys.cardSaved));
+
+      const left = yield* phone.run(NotebookKeys.replaceCardToSignIn);
+      const plain = yield* phone.run(NotebookKeys.replaceCard);
+      const again = yield* phone.run(NotebookKeys.replaceCard);
+
+      assert.deepStrictEqual(
+        {
+          readBack: [left.readBack, plain.readBack],
+          same: Redacted.value(plain.text) === Redacted.value(left.text),
+          keeps: Redacted.value(again.text) === Redacted.value(plain.text),
+        },
+        { readBack: [true, false], same: false, keeps: true },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  // The session that staged the card is gone, and so is the card, and a renewal came due meanwhile.
+  it.effect("a card typed back while a renewal is due counts after it", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeServer;
+      const phone = yield* device(server);
+      yield* phone.run(NotebookKeys.status);
+      yield* phone.run(Effect.tap(NotebookKeys.firstCard, () => NotebookKeys.cardSaved));
+      const made = yield* phone.run(NotebookKeys.replaceCardToSignIn);
+      yield* Ref.set(server.staged, Option.none());
+      yield* Ref.set(server.due, true);
+
+      const typed = yield* phone.run(
+        NotebookKeys.confirmCard(Redacted.value(made.text)).pipe(
+          Effect.as("counts"),
+          Effect.catchTags({ "NotebookKeys.Problem": ({ reason }) => Effect.succeed(reason) }),
+        ),
+      );
+
+      const typedBack = Redacted.value(made.text);
+      const code = yield* phone.run(NotebookKeys.typedCard(typedBack));
+      const login = yield* phone.run(NotebookKeys.cardLogin(code));
+
+      assert.deepStrictEqual(
+        { typed, due: yield* Ref.get(server.due), login: yield* Ref.get(server.cardLogin) },
+        { typed: "counts", due: false, login: Option.some(Redacted.value(login)) },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
   // Another device made a new card while this one still showed the old one, or held it to send.
   it.effect(
     "a card another one retired stops its work here, and the card step says so, also for one the student has",
@@ -2659,6 +2712,52 @@ it.effect.each([
         { left, answered: stands, due: false, links: 1 },
       );
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+);
+
+// "E-Mail-Adresse entfernen" and "Notfallkarte erstellen" can't go on before a due renewal.
+it.effect("a step that needs the renewal makes it, or says what the student does first", () =>
+  Effect.gen(function* () {
+    const attempt = (
+      before: (server: Effect.Success<typeof fakeServer>) => Effect.Effect<void>,
+      unlocks = true,
+    ) =>
+      Effect.gen(function* () {
+        const server = yield* fakeServer;
+        const phone = yield* device(server);
+        const laptop = yield* device(server);
+        yield* phone.run(NotebookKeys.status);
+        const code = Redacted.value(yield* phone.run(createCard));
+
+        if (unlocks) yield* laptop.run(NotebookKeys.unlockWithCode(code));
+
+        yield* Ref.set(server.due, true);
+        yield* before(server);
+
+        const answered = yield* laptop.run(
+          NotebookKeys.renewFirst.pipe(
+            Effect.as("renewed"),
+            Effect.catchTags({ "NotebookKeys.Problem": ({ reason }) => Effect.succeed(reason) }),
+          ),
+        );
+
+        return [answered, (yield* Ref.get(server.due)) ? "still due" : "done"];
+      });
+
+    assert.deepStrictEqual(
+      {
+        renews: yield* attempt(() => Effect.void),
+        locked: yield* attempt(() => Effect.void, false),
+        review: yield* attempt((server) => Ref.set(server.quarantined, true)),
+        noAnswer: yield* attempt((server) => Ref.set(server.offline, true)),
+      },
+      {
+        renews: ["renewed", "done"],
+        locked: ["locked", "still due"],
+        review: ["unreviewed", "still due"],
+        noAnswer: ["offline", "still due"],
+      },
+    );
+  }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
 );
 
 it.effect("a passkey that unlocked is forgotten once its sign-in can't add a link any more", () =>

@@ -812,6 +812,33 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
       }),
     );
 
+    it.effect("a card that waits for its read-back moves on with the session that made it", () =>
+      Effect.gen(function* () {
+        const yara = yield* keyed("yara", 243);
+        const old = yield* signedIn("yara", 5);
+        const card = yield* cardFrom("yara-card", 244, yara.keys);
+
+        const staged = yield* KeyStore.newCard("yara", old, card, loginOf(244), { signsIn: true });
+
+        const next = yield* signedIn("yara", 3);
+        yield* KeyStore.authSteps.sessionReplaced("yara", { from: old, to: next });
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`delete from auth_session where id = ${old}`;
+
+        expect({
+          staged,
+          typedBack: yield* outcome(
+            Effect.asVoid(KeyStore.confirmCard("yara", next, loginOf(244))),
+          ),
+          wrappers: yield* wrapperIds("yara"),
+        }).toEqual({
+          staged: "staged",
+          typedBack: "removed",
+          wrappers: ["yara-card", "yara-device"],
+        });
+      }),
+    );
+
     it.effect("counts an address as a way in only with its password", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;

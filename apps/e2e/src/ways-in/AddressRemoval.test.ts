@@ -1,6 +1,7 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { Accounts } from "@stu/api/Accounts";
 import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
+import { AddressRemoval } from "@stu/app/src/features/ways-in/AddressRemoval.ts";
 import { WaysIn } from "@stu/app/src/features/ways-in/WaysIn.ts";
 import { WaysInServer } from "@stu/app/src/features/ways-in/WaysInServer.ts";
 import { KeyStoreTesting } from "@stu/server/src/keys/KeyStoreTesting.ts";
@@ -10,6 +11,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as SqlClient from "effect/sql/SqlClient";
 import { AppServerTesting } from "../device/AppServerTesting.ts";
 
 const prf = Redacted.make(new Uint8Array(32).fill(7));
@@ -159,6 +161,48 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Taking the address off", 
           card: steps === 0 ? null : { signsIn: steps > 1, opens: steps > 1 },
           passkey: ["Seite 42", "Seite 43"],
           laptop: ["Seite 42", "Seite 43"],
+        });
+      }),
+    );
+
+    it.effect("the key's renewal comes before the new card, or the student unlocks first", () =>
+      Effect.gen(function* () {
+        yield* AppServerTesting.student("ida");
+        const session = yield* KeyStoreTesting.signedIn("ida", 0);
+        const phone = yield* AppServerTesting.device("ida", session);
+        yield* phone.online;
+        yield* phone.run(NotebookKeys.settle);
+        yield* phone.settled;
+        yield* phone.run(NotebookKeys.replaceCard);
+        yield* phone.run(NotebookKeys.cardSaved);
+        yield* phone.settled;
+
+        const laptop = yield* AppServerTesting.device(
+          "ida",
+          yield* KeyStoreTesting.signedIn("ida", 5),
+        );
+
+        yield* laptop.online;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`insert into key_renewal (account_id) values ('ida') on conflict do nothing`;
+        const due = Effect.map(sql`select 1 from key_renewal`, (rows) => rows.length > 0);
+
+        const answers = (device: typeof phone) =>
+          Effect.gen(function* () {
+            const left = yield* device.run(
+              AddressRemoval.left.pipe(
+                Effect.catchTags({
+                  "NotebookKeys.Problem": ({ reason }) => Effect.succeed(reason),
+                }),
+              ),
+            );
+
+            return { left, due: yield* due };
+          });
+
+        expect({ locked: yield* answers(laptop), open: yield* answers(phone) }).toEqual({
+          locked: { left: "locked", due: true },
+          open: { left: "new-card", due: false },
         });
       }),
     );

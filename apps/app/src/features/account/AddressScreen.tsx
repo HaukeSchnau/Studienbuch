@@ -1,4 +1,4 @@
-import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomRefresh, useAtomSet } from "@effect/atom-react";
 import { Accounts } from "@stu/api/Accounts";
 import { Keys } from "@stu/api/Keys";
 import { StatusSticker } from "@stu/domain-ui/status/StatusSticker";
@@ -28,7 +28,8 @@ import { useConfirm } from "../../ui/useConfirm.tsx";
 import { useRunning } from "../../ui/useRunning.ts";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
 import { KeysState } from "../keys/KeysState.ts";
-import { KeyProblemBox, keyReasonOfExit } from "../keys/KeysUi.tsx";
+import { KeyStop } from "../keys/KeyStop.tsx";
+import { keyReasonOfExit } from "../keys/KeysUi.tsx";
 import type { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { ReadBackCard } from "../keys/ReadBackCard.tsx";
 import { WithoutCard } from "../keys/WithoutCard.ts";
@@ -614,12 +615,10 @@ function Confirmed({
   readonly onChange: () => void;
   readonly onRemoved: (staysBy: StaysBy) => void;
 }) {
-  const router = useRouter();
   const confirm = useConfirm();
   const [asked, ask] = useAtom(WaysInState.withoutAddress(accountId), { mode: "promiseExit" });
   const [made, makeCard] = useAtom(KeysState.createSignInCard(accountId), { mode: "promiseExit" });
   const [removed, remove] = useAtom(AddressState.remove, { mode: "promiseExit" });
-  const whileRenewing = useAtomValue(WaysInState.whileRenewing);
   const { cardFirst, setCardFirst, after, setAfter, stopped, setStopped } = useRemoval();
 
   const stop = (reason: Address.Reason) => setStopped(Option.some({ at: "address", reason }));
@@ -662,8 +661,6 @@ function Confirmed({
     if (Exit.isFailure(asked)) return failed(asked, earlier);
 
     const left = asked.value;
-
-    if (left === "later") return setStopped(Option.some({ at: "card", reason: whileRenewing }));
 
     // The student typed a card back that should sign in, and the server took it without a login.
     if (needsCard(left) && Option.exists(earlier, (yes) => yes.left === "card")) {
@@ -747,15 +744,7 @@ function Confirmed({
                 why.at === "address" ? (
                   <Problem reason={Option.some(why.reason)} />
                 ) : (
-                  <>
-                    <KeyProblemBox reason={Option.some(why.reason)} />
-                    {why.reason === "locked" ? (
-                      <Link
-                        label="Notizbuch entsperren"
-                        onPress={() => router.push("/notizbuch-entsperren")}
-                      />
-                    ) : null}
-                  </>
+                  <KeyStop accountId={accountId} reason={why.reason} />
                 ),
             })}
           </>

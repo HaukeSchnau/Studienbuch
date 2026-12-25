@@ -392,6 +392,8 @@ export const make = Effect.gen(function* () {
       yield* Ref.update(logins, (all) => [...all, Option.some(Redacted.value(login))]);
       yield* admit(wrapper);
 
+      if (yield* Ref.get(due)) return yield* Keys.Stale.make();
+
       const { records, wrappers } = yield* Ref.get(stored);
       const unsaid = yield* Ref.get(unconfirmed);
 
