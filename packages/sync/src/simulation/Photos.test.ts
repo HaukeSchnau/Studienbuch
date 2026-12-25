@@ -64,10 +64,15 @@ const phones = Effect.gen(function* () {
       ),
     );
 
-  /** Both phones' notes, once nothing waits to be sent or loaded. */
-  const both = Effect.all([note(a), note(b), a.idle, b.idle], { concurrency: 1 }).pipe(
-    Effect.map(([one, other, ...idle]) => (idle.every(Boolean) ? [...one, ...other] : ["busy"])),
-  );
+  /** The phones' notes, once nothing waits to be sent or loaded. */
+  const settled = (...these: ReadonlyArray<World.Device>) =>
+    Effect.forEach(these, (phone) => Effect.zip(note(phone), phone.idle), { concurrency: 1 }).pipe(
+      Effect.map((read) =>
+        read.every(([, idle]) => idle) ? read.flatMap(([notes]) => notes) : ["busy"],
+      ),
+    );
+
+  const both = settled(a, b);
 
   const refused = (phone: World.Device) => Effect.orDie(phone.sql(SyncClient.refusals.run()));
 
@@ -99,7 +104,7 @@ const phones = Effect.gen(function* () {
   );
   yield* settles(both, ["one 0", "one 0"]);
 
-  return { world, a, b, settles, on, note, both, refused, file };
+  return { world, a, b, settles, on, note, settled, both, refused, file };
 });
 
 const later = Layer.fresh(TestClock.layer());
@@ -140,11 +145,22 @@ describe("Photos", () => {
             "SyncClient.BlobQuotaFull",
             0,
           ]);
-
-          yield* quota(0);
+          expect(a.blobsLost()).toBe(0);
 
           if (refusal === undefined) return;
+
+          // An account that may store none hears that instead, however little it has stored.
+          world.allowBlobs(0);
           yield* on(a, (sync) => sync.redo(refusal));
+          yield* settles(both, ["two 0", "two 0"]);
+          const [again] = yield* refused(a);
+          expect(again?.reason._tag).toBe("SyncClient.BlobNotAllowed");
+
+          if (again === undefined) return;
+
+          world.allowBlobs(Blobs.quotaBytes);
+          yield* quota(0);
+          yield* on(a, (sync) => sync.redo(again));
           yield* settles(both, ["two 1", "two 1"]);
           expect(yield* refused(a)).toEqual([]);
           expect(yield* on(b, (sync) => sync.file(ref))).toEqual(
@@ -181,6 +197,74 @@ describe("Photos", () => {
       }).pipe(Effect.scoped, Effect.provide(later)),
     );
 
+    it.effect("an account that may add no more keeps its photos, also on a new phone", () =>
+      Effect.gen(function* () {
+        const { world, a, b, settles, on, settled, both, refused, file } = yield* phones;
+        yield* b.faults.setOffline(true);
+        const [board, sheet] = [yield* world.photograph("board"), yield* world.photograph("sheet")];
+
+        for (const { sealed, ref } of [board, sheet]) {
+          yield* on(a, (sync) =>
+            sync.mutate(Planner.attach, { notebook, id, photo: ref }, { blobs: [sealed] }),
+          );
+        }
+
+        yield* settles(settled(a), ["one 2"]);
+        world.allowBlobs(0);
+
+        // This phone sees both for the first time, and takes one off.
+        yield* b.faults.setOffline(false);
+        yield* settles(both, ["one 2", "one 2"]);
+        expect([yield* file(b, board.ref), yield* file(b, sheet.ref)]).toEqual(["Here", "Here"]);
+        yield* on(b, (sync) => sync.mutate(Planner.detach, { notebook, id, blob: board.ref.blob }));
+        yield* settles(both, ["one 1", "one 1"]);
+        expect([yield* file(a, sheet.ref), yield* refused(a), yield* refused(b)]).toEqual([
+          "Here",
+          [],
+          [],
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(later)),
+    );
+
+    it.effect("an account that may add no more takes a deleted note back without its photo", () =>
+      Effect.gen(function* () {
+        const { world, a, b, settles, on, settled, both, refused } = yield* phones;
+        const { sealed, ref } = yield* world.photograph("board");
+
+        yield* on(a, (sync) =>
+          sync.mutate(Planner.attach, { notebook, id, photo: ref }, { blobs: [sealed] }),
+        );
+        yield* settles(both, ["one 1", "one 1"]);
+
+        // One phone deletes the note, and never saw the text the other gave it.
+        yield* a.faults.setOffline(true);
+        yield* on(a, (sync) => sync.mutate(Planner.remove, { notebook, id }));
+        yield* on(b, (sync) => sync.mutate(Planner.rename, { notebook, id, title: "two" }));
+        yield* settles(settled(b), ["two 1"]);
+        yield* a.faults.setOffline(false);
+        yield* settles(both, []);
+
+        const [kept] = yield* Effect.orDie(a.sql(SyncClient.replaced.run()));
+        expect(kept?.part).toEqual([]);
+
+        if (kept === undefined) return;
+
+        // Weeks later the server has deleted the photo, which the phone still holds for the card.
+        const bucket = yield* world.server(MemoryBucket.Service);
+        bucket.objects.delete(sealed.hash);
+        yield* world.server(
+          Effect.flatMap(SqlClient.SqlClient, (sql) =>
+            Effect.orDie(sql`delete from blob where hash = ${sealed.hash}`),
+          ),
+        );
+        world.allowBlobs(0);
+
+        yield* on(a, (sync) => sync.restore(kept));
+        yield* settles(both, ["two 0", "two 0"]);
+        expect([yield* refused(a), a.blobsLost()]).toEqual([[], 0]);
+      }).pipe(Effect.scoped, Effect.provide(later)),
+    );
+
     it.effect(
       "a command whose photo no device holds any more is refused, and nothing waits behind it",
       () =>
@@ -202,6 +286,8 @@ describe("Photos", () => {
           expect((yield* refused(a)).map(({ reason }) => reason._tag)).toEqual([
             "SyncClient.BlobLost",
           ]);
+          // The app reports this one, because only a bug causes it.
+          expect(a.blobsLost()).toBe(1);
         }).pipe(Effect.scoped, Effect.provide(later)),
     );
 

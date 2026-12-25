@@ -9,7 +9,7 @@ import { StyleSheet, View } from "react-native";
 
 import { FormProblem } from "../refusal/FormProblem.tsx";
 import { HomeworkPhoto } from "./HomeworkPhoto.ts";
-import { PhotoChoice } from "./PhotoChoice.tsx";
+import { PhotoChoice, type PhotoChoiceProps } from "./PhotoChoice.tsx";
 import { PhotoPrint } from "./PhotoPrint.tsx";
 import { PhotoViewer, type PhotoViewerProps } from "./PhotoViewer.tsx";
 import type { Feel } from "./useHomeworkList.tsx";
@@ -27,7 +27,10 @@ export interface PagePhotosProps {
   readonly problem?: string | undefined;
   /** Lets the student choose one. Absent where no more photo can be added. */
   readonly onChoose?: (() => void) | undefined;
+  readonly ownCopy: PhotoChoiceProps["ownCopy"];
   readonly onRemove: (id: string) => void;
+  /** Asks before a photo goes that nobody can pick up, because it isn't here. */
+  readonly onRemoveUnseen: (id: string) => void;
   readonly insets: PhotoViewerProps["insets"];
   readonly onFeel: Feel;
 }
@@ -42,7 +45,9 @@ export function PagePhotos({
   reading,
   problem,
   onChoose,
+  ownCopy,
   onRemove,
+  onRemoveUnseen,
   insets,
   onFeel,
 }: PagePhotosProps) {
@@ -93,10 +98,7 @@ export function PagePhotos({
                   onFeel("light");
                   lift(photo.id);
                 }}
-                onRemove={() => {
-                  onFeel("firm");
-                  onRemove(photo.id);
-                }}
+                onRemove={() => onRemoveUnseen(photo.id)}
               />
             </Arrive>
           </View>
@@ -110,7 +112,7 @@ export function PagePhotos({
       </View>
       <Unfold open={choice.open && adds}>
         <View style={styles.choice}>
-          <PhotoChoice onChoose={() => onChoose?.()} />
+          <PhotoChoice onChoose={() => onChoose?.()} ownCopy={ownCopy} />
         </View>
       </Unfold>
       {problem === undefined ? null : <FormProblem problem={problem} />}

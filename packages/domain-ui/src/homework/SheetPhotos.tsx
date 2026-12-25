@@ -9,7 +9,7 @@ import { Image, StyleSheet, View } from "react-native";
 
 import { FormProblem } from "../refusal/FormProblem.tsx";
 import { HomeworkPhoto } from "./HomeworkPhoto.ts";
-import { PhotoChoice } from "./PhotoChoice.tsx";
+import { PhotoChoice, type PhotoChoiceProps } from "./PhotoChoice.tsx";
 import type { Feel } from "./useHomeworkList.tsx";
 import { useNewcomers } from "./useNewcomers.ts";
 import type { usePhotoChoice } from "./usePhotoChoice.ts";
@@ -22,6 +22,7 @@ export interface SheetPhotosProps {
   readonly problem?: string | undefined;
   /** Lets the student choose one. Absent where no more photo can be added. */
   readonly onChoose?: (() => void) | undefined;
+  readonly ownCopy: PhotoChoiceProps["ownCopy"];
   readonly onRemove: (id: string) => void;
 }
 
@@ -31,6 +32,7 @@ export function SheetPhotos({
   reading,
   problem,
   onChoose,
+  ownCopy,
   onRemove,
   choice,
   onFeel,
@@ -106,7 +108,7 @@ export function SheetPhotos({
       </Unfold>
       <Unfold open={choice.open && adds}>
         <View style={styles.choice}>
-          <PhotoChoice onChoose={() => onChoose?.()} />
+          <PhotoChoice onChoose={() => onChoose?.()} ownCopy={ownCopy} />
         </View>
       </Unfold>
       {problem === undefined ? null : (

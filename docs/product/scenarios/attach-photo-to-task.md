@@ -9,7 +9,7 @@ Confidence: established
 A student can put up to four photos on a homework, while entering it and later on its page. A photo is
 there at once, offline too, and reaches the student's other devices and nobody else. It carries nothing
 of where, when and with what it was taken. A photo can stand alone: the homework's line then reads
-"Siehe Foto".
+"Siehe Foto". An account that may no longer add photos still sees and removes those it has.
 
 ## Example
 

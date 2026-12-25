@@ -570,6 +570,8 @@ export interface Options {
    * `opened` by a screen, on a public computer, which keeps them in memory.
    */
   readonly downloads?: Transfers.Downloads;
+  /** Runs each time the device refuses a command for a blob it lost (`Refusal.BlobLost`), a bug. */
+  readonly blobLost?: Effect.Effect<void>;
 }
 
 export const make = Effect.fnUntraced(function* (
@@ -1093,18 +1095,31 @@ export const make = Effect.fnUntraced(function* (
     );
 
   /** Refuses the command that brought a blob the server will never have, and runs the rest again. */
-  const refuseBlob = (hash: string, refusal: Refusal.BlobLost | Refusal.BlobQuotaFull) =>
+  const refuseBlob = (
+    hash: string,
+    refusal: Refusal.BlobLost | Refusal.BlobQuotaFull | Refusal.BlobNotAllowed,
+  ) =>
     commit(
       Effect.gen(function* () {
         const reason = yield* Effect.orDie(encodeRefusal(refusal));
 
         const lost = refusal._tag === "SyncClient.BlobLost";
 
-        if (!(yield* BlobCache.refuse(hash, reason, lost))) return { tables: [] };
+        // Only a full storage has room again once the user deletes something.
+        const gone = refusal._tag !== "SyncClient.BlobQuotaFull";
+        const came = yield* BlobCache.refuse(hash, reason, gone);
 
-        return { tables: [...(yield* Rebase.replay(definition, actor)), keys.outbox] };
+        return {
+          tables:
+            came === "none" ? [] : [...(yield* Rebase.replay(definition, actor)), keys.outbox],
+          isBug: lost && came === "refused",
+        };
       }),
-    ).pipe(Effect.andThen(PubSub.publish(writes, undefined)), Effect.asVoid);
+    ).pipe(
+      Effect.tap(({ isBug }) => (isBug ? (options.blobLost ?? Effect.void) : Effect.void)),
+      Effect.andThen(PubSub.publish(writes, undefined)),
+      Effect.asVoid,
+    );
 
   const transfers = yield* Transfers.make({
     downloads: options.downloads ?? "all",
@@ -1117,7 +1132,11 @@ export const make = Effect.fnUntraced(function* (
       Effect.andThen(BlobCache.uploaded(hash), PubSub.publish(writes, undefined)).pipe(
         Effect.asVoid,
       ),
-    quotaFull: (hash) => refuseBlob(hash, Refusal.BlobQuotaFull.make()),
+    refused: (hash, why) =>
+      refuseBlob(
+        hash,
+        why === "quota-full" ? Refusal.BlobQuotaFull.make() : Refusal.BlobNotAllowed.make(),
+      ),
     arrived: reactivity.invalidate([keys.blobs]),
   });
 

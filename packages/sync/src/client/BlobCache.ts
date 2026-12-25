@@ -118,13 +118,14 @@ const decodeRestore = Schema.decodeUnknownOption(Schema.fromJsonString(Restore.A
 
 /**
  * Refuses the oldest waiting command whose rows name a blob the server will never have, and drops
- * what the push sealed from there on, for the caller's replay. Whether there was such a command.
- * A `Restore` goes on without a `lost` blob: the server deletes a file weeks before its card ends.
+ * what the push sealed from there on, for the caller's replay. `none` without such a command.
+ * A `Restore` goes on `without` a `gone` blob, one that neither the server nor another try brings
+ * back: the server deletes a file weeks before its card ends.
  */
 export const refuse = Effect.fnUntraced(function* (
   hash: string,
   reason: Refusal.Reason,
-  lost: boolean,
+  gone: boolean,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -139,17 +140,21 @@ export const refuse = Effect.fnUntraced(function* (
     )
   `;
 
-  if (command === undefined) return false;
+  if (command === undefined) return "none" as const;
 
   const restored =
-    lost && Restore.isOne(command.name) ? decodeRestore(command.args) : Option.none();
+    gone && Restore.isOne(command.name) ? decodeRestore(command.args) : Option.none();
 
   if (Option.exists(restored, ({ row }) => Attachments.without(row, hash) !== row)) {
     const { row, ...args } = Option.getOrThrow(restored);
     yield* Outbox.amend(command.mutation_id, { ...args, row: Attachments.without(row, hash) });
-  } else yield* Outbox.refuse(command.mutation_id, reason);
 
-  return true;
+    return "without" as const;
+  }
+
+  yield* Outbox.refuse(command.mutation_id, reason);
+
+  return "refused" as const;
 });
 
 const isHash = Schema.is(Attachments.Ref.fields.blob);

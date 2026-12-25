@@ -6,6 +6,7 @@ import { Text } from "@stu/ui/Text";
 import { Tokens } from "@stu/ui/Tokens";
 import { ScrollView, StyleSheet, View } from "react-native";
 
+import { HomeworkPhoto } from "./HomeworkPhoto.ts";
 import type { Feel } from "./useHomeworkList.tsx";
 import { usePhotoViewer } from "./usePhotoViewer.ts";
 
@@ -64,14 +65,14 @@ export function PhotoViewer({ from, insets, onRemove, onFeel, ...viewer }: Photo
             ]}
           >
             <Text variant="title2" weight="black" accessibilityRole="header" style={styles.white}>
-              Foto entfernen?
+              {HomeworkPhoto.removal.title}
             </Text>
             <Text variant="callout" weight="bold" style={styles.soft}>
-              Es verschwindet aus Studienbuch, auf allen deinen Geräten.
+              {HomeworkPhoto.removal.text}
             </Text>
             <View style={styles.answers}>
               <Bar label="Behalten" wide onPress={keep} />
-              <Bar label="Entfernen" wide danger onPress={remove} />
+              <Bar label={HomeworkPhoto.removal.proceed} wide danger onPress={remove} />
             </View>
           </ScrollView>
         </View>

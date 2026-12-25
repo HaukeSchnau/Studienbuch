@@ -7,6 +7,7 @@ import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
 import { useEffect, useState } from "react";
 
+import { keepsOwnCopy } from "../../infra/photos/platform.ts";
 import { HomeworkPhotos } from "./HomeworkPhotos.ts";
 import { PhotosOffered } from "./PhotosOffered.ts";
 
@@ -49,6 +50,7 @@ export function usePhotos({
     photos,
     reading: running,
     problem: Option.getOrUndefined(Option.map(problem, photoProblem)),
+    ownCopy: keepsOwnCopy,
     onChoose:
       offered && refs.length < Homework.maxPhotos
         ? () => choose({ source: "file", place })

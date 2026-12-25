@@ -46,35 +46,45 @@ const asked = RpcClient.make(Api.Rpcs).pipe(
 );
 
 /**
- * The last answer, which the device keeps for when it is offline, and a new one each time the engine
- * reaches the server. The root layout mounts it, so it is there before a sheet opens.
+ * The last answer, which the device keeps for when it is offline, and a new one each time `online`
+ * turns true. No answer changes nothing, and before the first one the account may not.
  */
+export const answers = (
+  online: Stream.Stream<boolean>,
+  ask: Effect.Effect<Option.Option<boolean>>,
+) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const { sources } = yield* Photos.Service;
+
+      const store = KeyValueStore.toSchemaStore(yield* KeyValueStore.KeyValueStore, Schema.Boolean);
+
+      if (sources.length === 0) return Stream.make(false);
+      const kept = yield* Effect.orElseSucceed(store.get(key), () => Option.none<boolean>());
+
+      return online.pipe(
+        Stream.changes,
+        Stream.filter((reached) => reached),
+        Stream.mapEffect(() => ask),
+        Stream.flatMap((open) => (Option.isSome(open) ? Stream.make(open.value) : Stream.empty)),
+        Stream.tap((open) => Effect.ignore(store.set(key, open))),
+        Stream.prepend([Option.getOrElse(kept, () => false)]),
+      );
+    }),
+  );
+
+/** The root layout mounts it, so the answer is there before a sheet opens. */
 const answer = Atom.family((accountId: string) =>
   runtime(accountId).atom(
     Stream.unwrap(
       Effect.gen(function* () {
-        const { sources } = yield* Photos.Service;
-
-        const store = KeyValueStore.toSchemaStore(
-          yield* KeyValueStore.KeyValueStore,
-          Schema.Boolean,
-        );
-
         const sync = yield* SyncClient.Service;
+        const context = yield* Effect.context<RpcClient.Protocol>();
 
-        if (sources.length === 0) return Stream.make(false);
-        const kept = yield* Effect.orElseSucceed(store.get(key), () => Option.none<boolean>());
-
-        const answers = sync.status.changes.pipe(
-          Stream.map((status) => status.connection === "online"),
-          Stream.changes,
-          Stream.filter((online) => online),
-          Stream.mapEffect(() => asked),
-          Stream.flatMap((open) => (Option.isSome(open) ? Stream.make(open.value) : Stream.empty)),
-          Stream.tap((open) => Effect.ignore(store.set(key, open))),
+        return answers(
+          Stream.map(sync.status.changes, (status) => status.connection === "online"),
+          Effect.provideContext(asked, context),
         );
-
-        return answers.pipe(Stream.prepend([Option.getOrElse(kept, () => false)]));
       }),
     ),
   ),

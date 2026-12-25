@@ -75,8 +75,10 @@ const sheet = Effect.fnUntraced(function* (accountId: string) {
   const choose = (reading: Effect.Effect<Photos.Taken, Photos.Unreadable>) =>
     run(AccountEngine.inEngineScope(HomeworkPhotos.put(accountId, place, reading, registry)));
 
-  // As its screen does, or a press would run only once something reads it.
+  // As its screen does. A press decides at once which photos it means, on a state that runs already.
   registry.mount(save);
+  registry.mount(HomeworkState.reading(accountId));
+  yield* until(HomeworkState.reading(accountId), Option.isSome);
 
   const press = (open: () => boolean) => {
     registry.set(save, {

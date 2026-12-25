@@ -81,26 +81,29 @@ function Empty({
   return (
     <View style={[styles.print, styles.empty, { backgroundColor: color.paperRule }, lies]}>
       {text === "loading" ? <Shine /> : null}
-      <Text
-        variant="callout"
-        weight="heavy"
-        accessibilityLabel={`${label}: ${HomeworkPhoto.sentences[text]}`}
-        style={[styles.words, { color: color.paperSoft }]}
-      >
-        {HomeworkPhoto.sentences[text]}
-      </Text>
-      {onRemove === undefined ? null : (
-        <Press
-          accessibilityRole="button"
-          accessibilityLabel={`${label} entfernen`}
-          onPress={onRemove}
-          style={styles.remove}
+      <View style={styles.tall} />
+      <View style={styles.says}>
+        <Text
+          variant="callout"
+          weight="heavy"
+          accessibilityLabel={`${label}: ${HomeworkPhoto.sentences[text]}`}
+          style={[styles.words, { color: color.paperSoft }]}
         >
-          <Text variant="callout" weight="heavy" style={styles.removeWord}>
-            Entfernen
-          </Text>
-        </Press>
-      )}
+          {HomeworkPhoto.sentences[text]}
+        </Text>
+        {onRemove === undefined ? null : (
+          <Press
+            accessibilityRole="button"
+            accessibilityLabel={`${label} entfernen`}
+            onPress={onRemove}
+            style={styles.remove}
+          >
+            <Text variant="callout" weight="heavy" style={styles.removeWord}>
+              Entfernen
+            </Text>
+          </Press>
+        )}
+      </View>
     </View>
   );
 }
@@ -139,12 +142,15 @@ const styles = StyleSheet.create({
     boxShadow: "0 1px 2px rgba(32, 55, 85, 0.35), 0 9px 16px -6px rgba(32, 55, 85, 0.5)",
   },
   picture: { width: "100%", height: "100%", borderRadius: 1 },
-  empty: {
+  // As high as a photo, or as its words need.
+  empty: { aspectRatio: undefined, flexDirection: "row", overflow: "hidden" },
+  tall: { width: 0, paddingBottom: "133.33%" },
+  says: {
+    flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: Tokens.space.sm,
+    gap: Tokens.space.xs,
     padding: Tokens.space.xs,
-    overflow: "hidden",
   },
   words: { textAlign: "center" },
   remove: {

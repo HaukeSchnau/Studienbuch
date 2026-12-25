@@ -10,17 +10,22 @@ import { HomeworkPhoto } from "./HomeworkPhoto.ts";
 export interface PhotoChoiceProps {
   /** The browser's own dialog, which on a phone offers its camera too. */
   readonly onChoose: () => void;
+  /** The phone's camera app may keep a copy of its own, which the student should know. */
+  readonly ownCopy: boolean;
 }
 
 /** Where a new photo comes from, folded out in the sheet itself, below legal's sentence. */
-export function PhotoChoice({ onChoose }: PhotoChoiceProps) {
+export function PhotoChoice({ onChoose, ownCopy }: PhotoChoiceProps) {
   const { color } = Theme.useTheme();
 
   return (
     <View style={styles.choice}>
-      <Text variant="callout" weight="bold">
-        {HomeworkPhoto.sentences.onlyTasks}
-      </Text>
+      <View style={styles.words}>
+        <Text variant="callout" weight="bold">
+          {HomeworkPhoto.sentences.onlyTasks}
+        </Text>
+        {ownCopy ? <Text variant="callout">{HomeworkPhoto.sentences.ownCopy}</Text> : null}
+      </View>
       <Press
         accessibilityRole="button"
         onPress={onChoose}
@@ -37,6 +42,7 @@ export function PhotoChoice({ onChoose }: PhotoChoiceProps) {
 
 const styles = StyleSheet.create({
   choice: { gap: Tokens.space.md },
+  words: { gap: Tokens.space.xs },
   source: {
     flexDirection: "row",
     alignItems: "center",

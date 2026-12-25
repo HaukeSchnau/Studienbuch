@@ -208,9 +208,9 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         bucket.down = false;
 
         expect([refused, withoutBucket, whileDown]).toEqual([
-          "Blobs.QuotaFull",
-          "Blobs.QuotaFull",
-          "Blobs.QuotaFull",
+          "Blobs.NotAllowed",
+          "Blobs.NotAllowed",
+          "Blobs.NotAllowed",
         ]);
         expect([yield* stored(worksheet.hash), yield* rowsOf(worksheet.hash)]).toEqual([false, []]);
         expect(yield* downloads(lena.account, board.hash)).toBe(true);

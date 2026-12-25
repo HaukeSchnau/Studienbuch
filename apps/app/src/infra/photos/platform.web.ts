@@ -69,6 +69,9 @@ export const read = (file: Blob) =>
     ),
   );
 
+/** Whether the camera app may keep its own copy of a photo taken for the app, as Android's do. */
+export const keepsOwnCopy = navigator.userAgent.includes("Android");
+
 export const layer = Layer.succeed(Photos.Service)({
   sources: ["file"],
   pick: () => Effect.map(chosen, Option.map(read)),

@@ -70,7 +70,7 @@ const device = (changes: Partial<Transfers.Device> = {}): Transfers.Device => ({
   downloads: "all",
   quiet: Effect.void,
   uploaded: BlobCache.uploaded,
-  quotaFull: () => Effect.void,
+  refused: () => Effect.void,
   arrived: Effect.void,
   ...changes,
 });

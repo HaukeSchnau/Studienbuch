@@ -33,9 +33,18 @@ export const spoken = (count: number) =>
 export const sentences = {
   /** Legal's, wherever a photo is added (roadmap design/legal-answers-1224.md). */
   onlyTasks: "Fotografiere nur deine Aufgaben, keine Personen.",
+  /** Legal's too, below it on Android, whose camera apps may save what they take. */
+  ownCopy: "Deine Kamera-App kann eine eigene Kopie in der Galerie behalten.",
   loading: "Foto lädt",
   offline: "Das Foto kommt, sobald du wieder Netz hast.",
-  missing: "Foto nicht verfügbar",
+  missing: "Foto nicht verfügbar. Vielleicht ist es noch auf einem anderen Gerät.",
   Unreadable: "Dieses Foto lässt sich hier nicht öffnen. Nimm ein anderes.",
   TooLarge: "Dieses Foto ist zu groß. Nimm ein anderes.",
+} as const;
+
+/** Asked before a photo goes, in the hand and on the page. */
+export const removal = {
+  title: "Foto entfernen?",
+  text: "Es verschwindet aus Studienbuch, auf allen deinen Geräten.",
+  proceed: "Entfernen",
 } as const;

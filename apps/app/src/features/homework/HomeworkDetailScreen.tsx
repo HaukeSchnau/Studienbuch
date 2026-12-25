@@ -3,6 +3,7 @@ import type { Notebook } from "@stu/core";
 import { HomeworkDetail } from "@stu/domain-ui/homework/HomeworkDetail";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { HomeworkNote } from "@stu/domain-ui/homework/HomeworkNote";
+import { HomeworkPhoto } from "@stu/domain-ui/homework/HomeworkPhoto";
 import { sheetWidth } from "@stu/domain-ui/homework/HomeworkSheet";
 import { PagePhotos } from "@stu/domain-ui/homework/PagePhotos";
 import { Button } from "@stu/ui/Button";
@@ -159,6 +160,7 @@ function Page({
           notebook={notebook.value}
           homework={lying.value.value}
           clip={subject[detail.mark.slot].text}
+          ask={async (question) => (await confirm.ask(question)) === "proceed" && isHeld()}
         />
       )}
     </HomeworkDetail>
@@ -215,23 +217,35 @@ function Photos({
   notebook,
   homework: { id, photos: refs },
   clip,
+  ask,
 }: {
   readonly accountId: string;
   readonly notebook: Notebook.Id;
   readonly homework: HomeworkState.Stored;
   readonly clip: string;
+  /** Whether the student said yes, with the homework still there. */
+  readonly ask: (question: Question) => Promise<boolean>;
 }) {
   const insets = useWindowInsets();
   const onFeel = useHaptics();
   const photos = usePhotos({ accountId, place: { notebook, id }, refs });
-  const remove = useAtomSet(HomeworkPhotos.remove(accountId));
+  const send = useAtomSet(HomeworkPhotos.remove(accountId));
+  const remove = (blob: string) => send({ notebook, id, blob });
+
+  const removeUnseen = async (blob: string) => {
+    if (!(await ask(removeQuestion))) return;
+
+    onFeel("firm");
+    remove(blob);
+  };
 
   return (
     <PagePhotos
       {...photos}
       clip={clip}
       insets={insets}
-      onRemove={(blob) => remove({ notebook, id, blob })}
+      onRemove={remove}
+      onRemoveUnseen={(blob) => void removeUnseen(blob)}
       onFeel={onFeel}
     />
   );
@@ -243,6 +257,12 @@ const deleteQuestion: Question = {
   title: "Hausaufgabe löschen?",
   paragraphs: ["Sie verschwindet auf allen deinen Geräten."],
   proceed: "Löschen",
+};
+
+const removeQuestion: Question = {
+  title: HomeworkPhoto.removal.title,
+  paragraphs: [HomeworkPhoto.removal.text],
+  proceed: HomeworkPhoto.removal.proceed,
 };
 
 // The blue is dark in both schemes, so its text is white.

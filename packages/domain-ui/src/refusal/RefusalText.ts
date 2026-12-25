@@ -69,7 +69,8 @@ const sentences = {
     "Diese Änderung ist schon älter, und der Server weiß nicht mehr, ob er sie übernommen hat. Prüf den Eintrag und mach die Änderung noch einmal, wenn sie fehlt.",
   // The server took no upload of a photo, so the device refuses its command itself.
   "SyncClient.BlobQuotaFull":
-    "Dein Speicherplatz für Fotos ist voll. Lösch Fotos, die du nicht mehr brauchst, und versuch es in ein paar Wochen noch einmal.",
+    "Dein Speicherplatz für Fotos ist voll. Lösch Fotos, die du nicht mehr brauchst. Ihr Platz wird nach etwa fünf Wochen frei.",
+  "SyncClient.BlobNotAllowed": "Für dein Konto sind Fotos gerade nicht freigeschaltet.",
   // The device lacks the photo of its own command, which is a bug.
   "SyncClient.BlobLost":
     "Das Foto ist nicht mehr auf diesem Gerät. Das ist ein Fehler in der App. Mach das Foto noch einmal.",
