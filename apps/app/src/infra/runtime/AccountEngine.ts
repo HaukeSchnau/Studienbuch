@@ -4,7 +4,6 @@ import { type Outbox, Ports, SyncClient, WebSocketTransport } from "@stu/sync/cl
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Reactivity from "effect/reactivity/Reactivity";
@@ -19,6 +18,7 @@ import { ApiProtocol } from "../api/ApiProtocol.ts";
 import { AuthApi } from "../auth/AuthApi.ts";
 import { SessionStore } from "../auth/SessionStore.ts";
 import type { Keychain } from "../keychain/Keychain.ts";
+import { EngineScope } from "./EngineScope.ts";
 import { Forgetting } from "./Forgetting.ts";
 import { KeptRenewals } from "./KeptRenewals.ts";
 import { Layers } from "./Layers.ts";
@@ -66,25 +66,11 @@ const forApp = (accountId: string, publicComputer: boolean) =>
     Layer.provideMerge(Layer.mergeAll(CryptoSuite.layer, Layer.fresh(Reactivity.layer))),
   );
 
-/**
- * The scope of the account's running engine. Work that belongs to the account, such as publishing
- * its keys, forks into it, so sign-out stops it with the engine.
- */
-export class EngineScope extends Context.Service<EngineScope, Scope.Scope>()(
-  "@stu/app/infra/runtime/AccountEngine/EngineScope",
-) {}
-
-/**
- * Runs `effect` in the engine's scope and waits for it. A screen that unmounts meanwhile stops
- * waiting but not the effect, and sign-out, which closes the engine, still ends it. Every write a
- * screen starts goes through here, or a sheet closed with its press loses it. The atom's context is
- * gone by then too, so such a write sets other atoms through the registry.
- */
-export const inEngineScope = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(EngineScope, (scope) => Effect.flatMap(Effect.forkIn(effect, scope), Fiber.join));
+/** Where a screen's writes run (`EngineScope.run`). */
+export const inEngineScope = EngineScope.run;
 
 /** What an account's running engine offers: its rows, its secrets and its connection. */
-export type Running = Layer.Success<ReturnType<typeof forApp>> | EngineScope;
+export type Running = Layer.Success<ReturnType<typeof forApp>> | EngineScope.Service;
 
 type Failure = Layer.Error<ReturnType<typeof forApp>>;
 
@@ -290,7 +276,7 @@ export const engines = Layer.effect(Engines)(
                   remove: (name) => gated(secrets.remove(name)),
                 }),
               ),
-              Context.add(EngineScope, scope),
+              Context.add(EngineScope.Service, scope),
             );
 
             running.set(accountId, { scope, context, writes, stopped });

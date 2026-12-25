@@ -21,6 +21,7 @@ import { Device } from "../device/Device.ts";
 import { Names } from "../device/Names.ts";
 import { Keychain } from "../keychain/Keychain.ts";
 import { AccountEngine } from "./AccountEngine.ts";
+import { EngineScope } from "./EngineScope.ts";
 import { Forgetting } from "./Forgetting.ts";
 import { Layers } from "./Layers.ts";
 
@@ -349,9 +350,7 @@ it.effect("work in the engine's scope outlives the screen that waits for it, not
     const engine = yield* Scope.make();
 
     const inEngine = <A, E>(effect: Effect.Effect<A, E>) =>
-      AccountEngine.inEngineScope(effect).pipe(
-        Effect.provideService(AccountEngine.EngineScope, engine),
-      );
+      AccountEngine.inEngineScope(effect).pipe(Effect.provideService(EngineScope.Service, engine));
 
     const started = yield* Deferred.make<void>();
     const gate = yield* Deferred.make<void>();

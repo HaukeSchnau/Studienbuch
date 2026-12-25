@@ -69,3 +69,13 @@ describe("GradeInput.changes", () => {
     });
   });
 });
+
+// "So lassen" beside a newer note changes only what the draft compares with.
+it("counts a draft as unchanged since its save when only its base moved", () => {
+  const submitted = { note: "neu", base: { note: "alt" } };
+
+  expect(GradeInput.unchangedSince(submitted, { note: "neu", base: { note: "Laptop" } })).toBe(
+    true,
+  );
+  expect(GradeInput.unchangedSince(submitted, { ...submitted, note: "neuer" })).toBe(false);
+});
